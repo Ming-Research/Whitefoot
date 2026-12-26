@@ -1,0 +1,158 @@
+const names: Array<u8, 1> =[97_u8];
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn raise_entries(left: Shared<ConcurrentHashMap<u64>>, right: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  doc "Adds 1 to one entry of each map, both in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic l = &left[a], r = &right[a] {
+      let old = worth(slot: l);
+      let more = old +wrap 1_u64;
+      set l^ = Some<u64>(value: more);
+      set r^ = Some<u64>(value: more);
+    }
+  }
+  return unit;
+}
+
+fn entries_in_branch(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>, turn: u64) -> sum: u64 reads(left), reads(right) waits {
+  doc "The left entry less the right one, in a loop of a loop of a branch some turns skip, and once more after it.";
+  let a = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  let third = turn % 3_u64;
+  atomic l = &left^[a], r = &right^[a] {
+    if third != 0_u64 {
+      for (j in 0_u64..2_u64) {
+        for (i in 0_u64..64_u64) {
+          let odd = i % 2_u64;
+          let v = 0_u64;
+          if odd == 0_u64 {
+            set v = worth(slot: l);
+          } else {
+            let taken = worth(slot: r);
+            set v = 0_u64 -wrap taken;
+          }
+          set sum = sum +wrap v;
+        }
+      }
+    }
+    let last = worth(slot: l);
+    let other = worth(slot: r);
+    let gap = last -wrap other;
+    set sum = sum +wrap gap;
+  }
+  return sum;
+}
+
+fn total_nested(map: &ConcurrentHashMap<u64>, keys: &KeySet) -> sum: u64 reads(keys), writes(map) {
+  doc "Selects the entries again in each round of a loop in a loop, only to read one, then clears the map.";
+  let sum = 0_u64;
+  for (j in 0_u64..4_u64) {
+    for (i in 0_u64..64_u64) {
+      let entries = &map^[keys^];
+      let v = 0_u64;
+      if i < entries^.len {
+        set v = worth(slot: &entries^[i]);
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  map_clear::<u64>(map: map);
+  return sum;
+}
+
+fn fill_beside_other(first: &Shared<ConcurrentHashMap<u64>>, second: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet, others: &KeySet) -> found: u64 reads(first), reads(second), reads(keys), reads(others) waits {
+  doc "Writes entries selected before the loop, and selects entries in each round through a second target, which may name the same map.";
+  let found = 0_u64;
+  atomic t = &first^, u = &second^ {
+    let entries = &t^[keys^];
+    for (i in 0_u64..entries^.len) {
+      let beside = &u^[others^];
+      let v = beside^.len;
+      set entries^[i] = Some<u64>(value: 1_u64);
+      set found = found +wrap v;
+    }
+    let filled = map_count::<u64>(map: t);
+    set found = found +wrap filled;
+  }
+  return found;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Loops in a statement over a map's entries, in the form the number of arguments picks: over two entry targets, in a loop in a branch; over entries selected again in each round of a loop in a loop; and over one target's entries, with a second target's selected in each round, where the two name two maps and where they name one. The status is 1 where a result is wrong.";
+  let argument_count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let form = argument_count -wrap 1_u64;
+  let bytes = array_filled::<u8, 128>(value: 0_u8);
+  let keys = key_set_new(capacity: 64_u64);
+  let others = key_set_new(capacity: 64_u64);
+  for (i in 0_u64..64_u64) {
+    let end = i + 1_u64;
+    key_set_insert(keys: &keys, key: &bytes[0_u64..end]);
+    let far = i + 65_u64;
+    key_set_insert(keys: &others, key: &bytes[0_u64..far]);
+  }
+  let wrong = 0_u64;
+  if form == 0_u64 {
+    let left = shared_map_new::<u64>(capacity: 1_u64);
+    let right = shared_map_new::<u64>(capacity: 1_u64);
+    let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
+    let right_two = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
+    spawn raise_entries(left: move left_two, right: move right_two);
+    for (round in 0_u64..400_u64) {
+      let sum = entries_in_branch(left: &left, right: &right, turn: round);
+      if sum != 0_u64 {
+        set wrong = 1_u64;
+      }
+    }
+  } else {
+    for (round in 0_u64..20_u64) {
+      let first = shared_map_new::<u64>(capacity: 1_u64);
+      let second = shared_map_new::<u64>(capacity: 1_u64);
+      if form == 1_u64 {
+        atomic t = &first {
+          let entries = &t^[keys];
+          for (i in 0_u64..entries^.len) {
+            set entries^[i] = Some<u64>(value: 1_u64);
+          }
+          let sum = total_nested(map: t, keys: &keys);
+          let left_over = map_count::<u64>(map: t);
+          if sum != 256_u64 {
+            set wrong = 1_u64;
+          }
+          if left_over != 0_u64 {
+            set wrong = 1_u64;
+          }
+        }
+      } else {
+        let found = 0_u64;
+        if form == 2_u64 {
+          set found = fill_beside_other(first: &first, second: &second, keys: &keys, others: &others);
+        } else {
+          let again = shared_share::<ConcurrentHashMap<u64>>(shared: &first);
+          set found = fill_beside_other(first: &first, second: &again, keys: &keys, others: &others);
+        }
+        if found != 4160_u64 {
+          set wrong = 1_u64;
+        }
+      }
+    }
+  }
+  if wrong != 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

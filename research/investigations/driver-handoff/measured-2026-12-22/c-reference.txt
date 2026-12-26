@@ -1,0 +1,12 @@
+run=1 witness=c_plain contexts=1 drivers=1 ops=1982715904 ns=3000000047 ops_per_s=660905291 check=5480624107314165760 wrong=0
+run=1 witness=c_locked contexts=1 drivers=1 ops=366054400 ns=3000007135 ops_per_s=122017843 check=11482744016597136384 wrong=0
+run=2 witness=c_plain contexts=1 drivers=1 ops=1982593024 ns=3000000440 ops_per_s=660864244 check=638763010573408256 wrong=0
+run=2 witness=c_locked contexts=1 drivers=1 ops=363004928 ns=3000003799 ops_per_s=121001489 check=5938306100076637184 wrong=0
+run=3 witness=c_plain contexts=1 drivers=1 ops=1984646144 ns=3000000657 ops_per_s=661548570 check=6224740197497926656 wrong=0
+run=3 witness=c_locked contexts=1 drivers=1 ops=363280384 ns=3000000812 ops_per_s=121093429 check=6756466375108155392 wrong=0
+run=4 witness=c_plain contexts=1 drivers=1 ops=1982238720 ns=3000000680 ops_per_s=660746090 check=2437227001496891392 wrong=0
+run=4 witness=c_locked contexts=1 drivers=1 ops=365252608 ns=3000008067 ops_per_s=121750542 check=14454360328134701056 wrong=0
+run=5 witness=c_plain contexts=1 drivers=1 ops=1985293312 ns=3000000508 ops_per_s=661764325 check=14355371210685617152 wrong=0
+run=5 witness=c_locked contexts=1 drivers=1 ops=360383488 ns=3000007571 ops_per_s=120127526 check=10356018759896034304 wrong=0
+run=6 witness=c_plain contexts=1 drivers=1 ops=1985097728 ns=3000000280 ops_per_s=661699181 check=2369133409599164416 wrong=0
+run=6 witness=c_locked contexts=1 drivers=1 ops=362371072 ns=3000000485 ops_per_s=120790338 check=153525784468895744 wrong=0

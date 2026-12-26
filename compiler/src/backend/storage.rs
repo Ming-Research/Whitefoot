@@ -1127,7 +1127,7 @@ impl FlowInstruction {
                 };
                 let exposed = match operation {
                     IrOperation::AddressOf { value, .. } => Some(index(*value)),
-                    IrOperation::SliceFromRun { run } => Some(index(*run)),
+                    IrOperation::SliceFromRun { run, .. } => Some(index(*run)),
                     _ => None,
                 };
                 (Some(index(*result)), reuse, exposed)
@@ -1734,7 +1734,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
             panic!("resolve")
         };
-        let checked = match check_semantics(&resolved) {
+        let checked = match check_semantics(&resolved, crate::VerdictScope::BUNDLE) {
             SemanticOutcome::Complete(checked) => checked,
             other => panic!("semantics: {other:?}"),
         };

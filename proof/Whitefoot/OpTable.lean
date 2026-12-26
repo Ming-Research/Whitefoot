@@ -94,7 +94,7 @@ def domainFailureText (spelling : String) : String :=
   s!"the domain of {spelling}'s row does not hold at its operands"
 
 /-- The operation table as the construct table's operation parameter (part
-L2's `Params.operation`): the value row a spelling names, applied at the type
+L2's `RowParams.operation`): the value row a spelling names, applied at the type
 arguments a call writes to the operand values. It gives no value, and says
 why, for a spelling that names no value row, a written type argument that is
 no numeric type, operands no row of the family takes, or operands outside the

@@ -25,9 +25,11 @@ machine that has ended (the kernel evaluates it, `decide +kernel`), and
 it, since it takes only steps of strands under the empty environment, each
 a step of the walk (`firstCase_fair_exists`).
 
-Every fair execution ends, the host's termination included, so each meets
-WAIT-2's premise of progress (`firstCase_reachesWaits`), on which the
-runtime's progress promise rests.
+Every fair execution ends, the host's termination included, so in none does a
+context compute for ever (`firstCase_reachesWaits`), and each meets WAIT-2's
+premises of progress, on which the runtime's progress promise rests: the first
+at every driver count (`boundedComputing_of_reachesWaits`), and the second
+because an execution that has ended counts as past every block (`BlocksEnd`).
 -/
 
 namespace Kernel
@@ -187,10 +189,11 @@ theorem firstCaseProgress : FirstCaseProgress := by
   · rw [hN]
     exact horder
 
-/-- WAIT-2's premise of progress holds of every fair execution of the first
-case under every environment with every order open: each reaches a machine
-at which no source steps, which has ended, by the host's termination or with
-the end the walk tests, and an execution that has ended meets the premise
+/-- No context computes for ever in a fair execution of the first case under
+any environment with every order open, so WAIT-2's first premise of progress
+holds of each at every driver count (`boundedComputing_of_reachesWaits`): each
+reaches a machine at which no source steps, which has ended, by the host's termination or with
+the end the walk tests, and an execution that has ended is settled
 from then on (`reachesWaits_of_ended`). So `FirstCaseProgress`, a statement
 under `Fair`, is backed by the runtime's progress promise [WAIT-2]. -/
 theorem firstCase_reachesWaits (env : Env) (ms : Nat → Machine SourcePt) (sched : Nat → StepSource)

@@ -80,7 +80,7 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
     }
     let mut conditions = Vec::new();
     for (read_step, written_step) in read.iter().zip(written) {
-        match pair(*read_step, *written_step, &|_| true).0 {
+        match value_pair(*read_step, *written_step) {
             Pair::Same => {}
             Pair::Disjoint => return Overlap::Disjoint,
             Pair::If(condition) => conditions.push(condition),
@@ -117,9 +117,23 @@ pub(crate) fn compare(read: &[Step], written: &[Step]) -> Overlap {
     Overlap::Meet { conditions, meet }
 }
 
-/// Whether `path` reads the `len` of a range, which is no storage [REF-4].
+/// Whether `path` reads the `len` of a range or of a selection of entries,
+/// which is no storage [REF-4, SHARE-2].
 const fn range_length(path: &[Step]) -> bool {
-    matches!(path, [.., Step::Range { .. }, Step::Measure(CheckedMeasure::Length)])
+    matches!(
+        path,
+        [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)]
+    )
+}
+
+/// [`pair`] where the question is what a read finds: a payload is read only
+/// where its variant is held, which a write of another variant's payload
+/// neither is reached under nor changes [STATE-3].
+fn value_pair(read: Step, written: Step) -> Pair {
+    match (read, written) {
+        (Step::Payload { variant: read, .. }, Step::Payload { variant: written, .. }) if read != written => Pair::Disjoint,
+        _ => pair(read, written, &|_| true).0,
+    }
 }
 
 /// The answer for one step of the read path beside the written path's step
@@ -163,8 +177,17 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
                 Pair::If(Condition::Equal(left, right))
             }
         }
-        (Step::Page(left), Step::Page(right))
-        | (Step::Key(left), Step::Key(right))
+        // [OWN-7] two pages whose offsets are proved distinct are disjoint;
+        // nothing below two that may be one is compared.
+        (Step::Page(left), Step::Page(right)) => {
+            if left == right && same(left) {
+                Pair::Same
+            } else {
+                Pair::IfThenStop(Condition::Equal(left, right))
+            }
+        }
+        (Step::Key(left), Step::Key(right))
+        | (Step::Entries(left), Step::Entries(right))
         | (Step::Tail(left), Step::Tail(right))
             if left == right && same(left) =>
         {
@@ -278,17 +301,54 @@ pub(crate) enum Answer {
     OverCeiling,
 }
 
+/// The lengths a page step's window had where each reference that names the
+/// page was formed [REF-4]; `None` where one is not known.
+pub(crate) type FormedUnder<'p> = Option<&'p [ValueId]>;
+
 /// How two steps at one position stand, where `ask` says what the condition
 /// under which they meet comes to, given with whether its first operand
 /// group is the left step's: the left operand of `Equal` and `RangesMeet`,
-/// the index of `Within` and `AtOrPast`, and the run of `RangePast`. A value
-/// both steps name is one storage only where `same` says so.
+/// the index of `Within` and `AtOrPast`, the run of `RangePast`, and the part
+/// beside a page. A value both steps name is one storage only where `same`
+/// says so.
+///
+/// `formed` gives what the pages of the left and of the right step were
+/// formed under: a page ends at or below that length, so it is apart from a
+/// window's `next` and `free` where each such length is at most the length
+/// the part begins at [WIN-2].
 pub(crate) fn position<F>(
     left: Step,
     right: Step,
+    formed: [FormedUnder<'_>; 2],
     same: &dyn Fn(ValueId) -> bool,
-    ask: impl FnOnce(Condition, bool) -> Result<Answer, F>,
+    mut ask: impl FnMut(Condition, bool) -> Result<Answer, F>,
 ) -> Result<Position, F> {
+    let beside = match (left, right) {
+        (Step::Page(_), Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }) => {
+            formed[0].map(|formed| (length, formed, false))
+        }
+        (Step::Part { part: WindowPart::Next | WindowPart::Free, length: Some(length) }, Step::Page(_)) => {
+            formed[1].map(|formed| (length, formed, true))
+        }
+        _ => None,
+    };
+    if let Some((length, formed, part_first)) = beside {
+        let (mut apart, mut over) = (!formed.is_empty(), false);
+        for formed in formed {
+            let answer = ask(Condition::Less(length, *formed), part_first)?;
+            apart &= answer == Answer::Fails;
+            over |= answer == Answer::OverCeiling;
+        }
+        return Ok(if apart {
+            Position::Apart
+        } else {
+            Position::Meet {
+                surely: false,
+                on: false,
+                over,
+            }
+        });
+    }
     let (pair, left_first) = pair(left, right, same);
     let (condition, on) = match pair {
         Pair::Same => return Ok(Position::SAME),
@@ -321,8 +381,8 @@ pub(crate) fn position<F>(
     })
 }
 
-/// The places of `node` that are storage: the `len` of a range is none
-/// [REF-4]; `None` where no place is left.
+/// The places of `node` that are storage: the `len` of a range or of a
+/// selection of entries is none [REF-4, SHARE-2]; `None` where no place is left.
 pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> Option<PlaceId> {
     let mut kept = Vec::new();
     for arm in graph.arms(node) {
@@ -333,7 +393,7 @@ pub(crate) fn stored(graph: &mut PlaceGraph<IrRootId, Step>, node: PlaceId) -> O
         let measured = graph
             .arms(parent)
             .into_iter()
-            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. }))))
+            .filter(|above| !matches!(graph.last(*above), Some((_, Step::Range { .. } | Step::Entries(_)))))
             .collect::<Vec<_>>();
         if let Some(measured) = graph.join(measured) {
             kept.push(graph.step(measured, step));
@@ -421,7 +481,7 @@ pub(crate) fn may_meet(
         }
 
         fn position(&mut self, left: Step, right: Step) -> Result<Position, Infallible> {
-            position(left, right, &|_| true, |condition, _| {
+            position(left, right, [None, None], &|_| true, |condition, _| {
                 Ok(if (self.never)(&condition) { Answer::Fails } else { Answer::Open })
             })
         }
@@ -447,7 +507,9 @@ pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read
         graph,
         root,
         read,
+        tails: None,
         known: HashMap::new(),
+        passed: HashMap::new(),
     };
     aligned.graph.along(written).into_iter().any(|one| {
         let Some((parent, step)) = aligned.graph.last(one) else {
@@ -460,36 +522,129 @@ pub(crate) fn above(graph: &mut PlaceGraph<IrRootId, Step>, root: IrRootId, read
     })
 }
 
-/// The paths of a graph that agree with the first steps of a read path.
+/// Where the unknown steps of a loop's written places may lead beside a read
+/// path [STATE-5].
+pub(crate) struct Tails {
+    /// For each identity of unknown steps, the positions of the read path at
+    /// which the place they end at may stand: those of its type.
+    pub(crate) stands: HashMap<ValueId, Vec<usize>>,
+    /// Whether unknown steps may also lead below the read path's end.
+    pub(crate) below: bool,
+}
+
+/// Whether a loop's write of some place of `written` may change what the path
+/// `read` below `root` finds, whatever the values of their subscripts
+/// [STATE-5]. The steps after unknown ones are compared from each position
+/// `tails` gives, which names every identity of unknown steps along
+/// `written`.
+pub(crate) fn may_change(
+    graph: &mut PlaceGraph<IrRootId, Step>,
+    root: IrRootId,
+    read: &[Step],
+    written: PlaceId,
+    tails: &Tails,
+) -> bool {
+    let Some(written) = stored(graph, written) else {
+        return false;
+    };
+    let mut aligned = Aligned {
+        graph,
+        root,
+        read,
+        tails: Some(tails),
+        known: HashMap::new(),
+        passed: HashMap::new(),
+    };
+    aligned.reached(written) || aligned.past(written)
+}
+
+/// The paths of a graph that agree with the first steps of a read path. Each
+/// answer is kept by the node and the position it is asked at, so a walk's
+/// work is bounded by the nodes and the read path's length, however many
+/// paths the nodes join.
 struct Aligned<'g> {
     graph: &'g PlaceGraph<IrRootId, Step>,
     root: IrRootId,
     read: &'g [Step],
+    /// Where unknown steps may lead; `None` where they lead nowhere known.
+    tails: Option<&'g Tails>,
     known: HashMap<(PlaceId, usize), bool>,
+    passed: HashMap<PlaceId, bool>,
 }
 
 impl Aligned<'_> {
-    /// Whether some path of `node` has `depth` steps, each selecting the
-    /// storage the read path's does, or doing so under a condition.
+    /// Whether some path of `node` ends at the read path's position `depth`,
+    /// each of its steps selecting the storage the read path's does, or doing
+    /// so under a condition.
     fn some(&mut self, node: PlaceId, depth: usize) -> bool {
-        self.graph.fits(node, depth) && self.graph.arms(node).into_iter().any(|one| self.one(one, depth))
+        self.fits(node, depth) && self.graph.arms(node).into_iter().any(|one| self.one(one, depth))
+    }
+
+    /// Whether a path of `node` may have `depth` steps: unknown ones are any
+    /// number.
+    fn fits(&self, node: PlaceId, depth: usize) -> bool {
+        self.tails.is_some() || self.graph.fits(node, depth)
     }
 
     fn one(&mut self, one: PlaceId, depth: usize) -> bool {
-        if !self.graph.fits(one, depth) {
+        if !self.fits(one, depth) {
             return false;
         }
         if let Some(known) = self.known.get(&(one, depth)) {
             return *known;
         }
-        let agrees = match (self.graph.last(one), depth.checked_sub(1)) {
-            (Some((parent, step)), Some(above)) => {
-                matches!(pair(self.read[above], step, &|_| true).0, Pair::Same | Pair::If(_)) && self.some(parent, above)
+        #[cfg(test)]
+        place_graph::counted::add(1, 0);
+        let agrees = match (self.graph.last(one), self.tails, depth.checked_sub(1)) {
+            (Some((parent, Step::Tail(end))), Some(tails), _) => {
+                tails.stands.get(&end).is_some_and(|stands| stands.contains(&depth))
+                    && (0..=depth).any(|above| self.some(parent, above))
             }
-            (None, None) => self.graph.roots(one).contains(&self.root),
+            (Some((parent, step)), _, Some(above)) => {
+                matches!(value_pair(self.read[above], step), Pair::Same | Pair::If(_)) && self.some(parent, above)
+            }
+            (None, _, None) => self.graph.roots(one).contains(&self.root),
             _ => false,
         };
         self.known.insert((one, depth), agrees);
         agrees
+    }
+
+    /// Whether some path of `node` ends at a position of the read path.
+    fn reached(&mut self, node: PlaceId) -> bool {
+        (0..=self.read.len()).any(|depth| self.some(node, depth))
+    }
+
+    /// Whether some path of `node` agrees with the read path up to its end
+    /// and goes on below it, or up to a step that may share storage with the
+    /// read path's and after which no step separates them.
+    fn past(&mut self, node: PlaceId) -> bool {
+        self.graph.arms(node).into_iter().any(|one| self.past_one(one))
+    }
+
+    fn past_one(&mut self, one: PlaceId) -> bool {
+        if let Some(passed) = self.passed.get(&one) {
+            return *passed;
+        }
+        #[cfg(test)]
+        place_graph::counted::add(1, 0);
+        let passed = match (self.graph.last(one), self.tails) {
+            (None, _) => false,
+            (Some((parent, Step::Tail(_))), Some(tails)) => {
+                self.past(parent) || (tails.below && self.reached(parent))
+            }
+            (Some((parent, step)), _) => {
+                self.past(parent)
+                    || self.some(parent, self.read.len())
+                    || (0..self.read.len()).any(|depth| {
+                        matches!(
+                            value_pair(self.read[depth], step),
+                            Pair::MayOverlap | Pair::IfThenStop(_) | Pair::Contains
+                        ) && self.some(parent, depth)
+                    })
+            }
+        };
+        self.passed.insert(one, passed);
+        passed
     }
 }

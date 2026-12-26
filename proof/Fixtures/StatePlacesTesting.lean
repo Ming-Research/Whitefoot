@@ -1,0 +1,392 @@
+import Fixtures.StateJudgments
+import Whitefoot.StatePlaces
+
+/-!
+# The places of small programs, read by the rows and by a setting
+
+The two whole programs select no field, read no measure, match, construct and
+destructure nothing, return no list and propagate nothing. The programs here
+do, and `PlacesRead` is asked of the rows' parameters and the setting that
+`DeclaredPlaces.lean` compares step by step with the machine's runs.
+
+Each check decides, at sampled values, what a clause of `PlacesRead` asks,
+and the theorems before the programs say so: where a clause holds, its check
+does. So a check that fails on a true reading is a clause that refuses it,
+and a check that fails on an altered reading is a refusal. What is true is
+read off the draft: a field and a payload field are numbered in the order of
+their declaration, a variant in its enum's [TYPE-5], an array's `len` is its
+`N` [TYPE-12], `v[i]` is the element at offset `i` [OP-4], and `propagate`
+gives an `Ok`'s payload and passes an `Err` on [ERR-3].
+-/
+
+namespace StatePlacesTesting
+
+open Kernel Fixture DeclaredPlaces
+
+/-! ## What a clause makes hold -/
+
+section Checks
+
+variable {σ : StateSetting}
+
+/-- `MeasureSelects` at the values `ws`. -/
+def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
+  | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
+  | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .elements => true
+
+theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
+    measureOk σ t m ws how = true := by
+  cases how with
+  | elements => rfl
+  | constant n =>
+    refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
+    cases ht : σ.typed w t with
+    | false => rfl
+    | true => simp [h.2 w ht]
+  | word path =>
+    refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
+    cases ht : σ.typed w t with
+    | false => rfl
+    | true =>
+      obtain ⟨z, _, hz⟩ := h.2 w ht
+      simp [hz]
+
+/-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
+no word of the value. -/
+def slotOk (σ : StateSetting) (t : σ.Ty) (sub : Subscript) (ws : List Owned) (z : Nat) : Bool :=
+  sub.reads || ws.all fun w => !σ.typed w t ||
+    match σ.measure t "len" w with
+    | some n => !decide ((z : Int) < n) ||
+        (σ.slot t w (z : Int)).map (σ.toRelSetting.slotPath t) == some (Layout.slotPath (sub.slot 0 0 z))
+    | none => false
+
+theorem slotOk_of {t : σ.Ty} {sub : Subscript} (ws : List Owned) (z : Nat) (h : SlotSelects σ t sub) :
+    slotOk σ t sub ws z = true := by
+  unfold slotOk
+  cases hr : sub.reads with
+  | true => rfl
+  | false =>
+    refine List.all_eq_true.mpr fun w _ => ?_
+    cases ht : σ.typed w t with
+    | false => rfl
+    | true =>
+      obtain ⟨n, a, c, hn, _, direct, slots⟩ := h w ht
+      obtain ⟨rfl, rfl⟩ := direct hr
+      rw [hn]
+      by_cases hz : z < n
+      · obtain ⟨k, hk, hp⟩ := slots z hz
+        simp [hk, hp]
+      · simp [hz]
+
+/-- `VariantRead`. -/
+def variantOk (σ : StateSetting) (t : σ.Ty) (v : String) (tag : Nat) (fields : List String) : Bool :=
+  (σ.variants t).bind (indexIn v) == some tag &&
+    fields.zipIdx.all fun x => (σ.payloadField t v x.1).map (·.1) == some x.2
+
+theorem variantOk_of {t : σ.Ty} {v : String} {tag : Nat} {fields : List String} (h : VariantRead σ t v tag fields) :
+    variantOk σ t v tag fields = true := by
+  refine Bool.and_eq_true_iff.mpr ⟨by simp [h.1], List.all_eq_true.mpr fun x hx => ?_⟩
+  simp [h.2 x.2 x.1 (List.mem_zipIdx_iff_getElem?.mp hx)]
+
+/-- `StructRead`. -/
+def structOk (σ : StateSetting) (t : σ.Ty) (tag : Nat) (fields : List String) : Bool :=
+  (σ.variants t).isNone && (tag == 0 && fields.zipIdx.all fun x => (σ.field t x.1).map (·.1) == some x.2)
+
+theorem structOk_of {t : σ.Ty} {tag : Nat} {fields : List String} (h : StructRead σ t tag fields) :
+    structOk σ t tag fields = true := by
+  obtain ⟨none_, zero, order⟩ := h
+  refine Bool.and_eq_true_iff.mpr ⟨by simp [none_], Bool.and_eq_true_iff.mpr ⟨by simp [zero],
+    List.all_eq_true.mpr fun x hx => ?_⟩⟩
+  simp [order x.2 x.1 (List.mem_zipIdx_iff_getElem?.mp hx)]
+
+/-- `OutcomeRead` of one value: the row goes on with a success and returns a
+failure, of the variants the setting numbers so. -/
+def outcomeOk (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (w : Owned) : Bool :=
+  match σ.variants t, w.tag? with
+  | some vs, some tag =>
+    let went := (prm.outcome src w).toOption.map (·.1)
+    (indexIn "Ok" vs != some tag || went == some true) && (indexIn "Err" vs != some tag || went == some false)
+  | _, _ => false
+
+theorem outcomeOk_of {prm : RowParams} {src : Source} {t : σ.Ty} {result : Option σ.Ty} {w : Owned}
+    (h : OutcomeRead σ prm src t result w) : outcomeOk σ prm src t w = true := by
+  obtain ⟨vs, tag, parts, hv, rfl, success, failure⟩ := h
+  unfold outcomeOk
+  rw [hv]
+  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+  · by_cases e : indexIn "Ok" vs = some tag
+    · obtain ⟨k, y, _, _, out⟩ := success e
+      simp [out, Except.toOption]
+    · simp [e]
+  · by_cases e : indexIn "Err" vs = some tag
+    · obtain ⟨k, y, r, n, _, _, _, _, _, out⟩ := failure e
+      simp [out, Except.toOption]
+    · simp [e]
+
+end Checks
+
+/-! ## A program's problems -/
+
+/-- Values of a type: each variant of a declared enum, each field of one value. -/
+def samples (d : TypeDecls) : Nat → Whitefoot.Ty → List Owned
+  | 0, _ => []
+  | fuel + 1, ty =>
+    let whole := fun (tag : Nat) (fs : List (String × Whitefoot.Ty)) =>
+      Owned.agg false tag (Parts.ofList (fs.map fun f => (samples d fuel f.2).head?))
+    match ty with
+    | .int t => [.int t.bits t.signed 1, .int t.bits t.signed 0]
+    | .bool => [.agg false 0 .nil, .agg false 1 .nil]
+    | .unit => [.unit]
+    | .array _ n => (Fixture.operation "array_filled" ["u64", toString n] [.int 64 false 7]).toOption.toList
+    | .named [x] =>
+      match d.structs.lookup x, d.enums.lookup x with
+      | some fs, _ => [whole 0 fs]
+      | none, some vs => vs.zipIdx.map fun (v, i) => whole i v.2
+      | none, none => []
+    | _ => []
+
+section Program
+
+variable (prm : RowParams) (src : Source) (σ : StateSetting) (values : σ.Ty → List Owned)
+
+/-- What a step asks (`StepSelects`), by its name. -/
+def stepProblems (t : σ.Ty) (last : Bool) (s : Tree) : List String :=
+  let bad := fun (ok : Bool) (what : String) => if ok then [] else [s!"{what} {String.join (s.tokens.map (·.text))}"]
+  match s.kids with
+  | [.leaf _, .leaf f] =>
+    match (if last then prm.measure src s else none) with
+    | some how => bad (measureOk σ t f.text (values t) how) "measure"
+    | none => bad ((prm.step src s).all fun i => (σ.field t f.text).map (·.1) == some i) "field"
+  | [.leaf _, .leaf v, .leaf _, .leaf f] =>
+    bad ((prm.step src s).all fun i => (σ.payloadField t v.text f.text).map (·.1) == some i) "payload"
+  | .leaf _ :: _ :: _ =>
+    if hasNode s.kids "range_tail" then []
+    else bad ((prm.subscript src s).all fun sub => (List.range 4).all (slotOk σ t sub (values t))) "slot"
+  | _ => []
+
+/-- What a place's steps ask (`StepsSelect`). -/
+def stepsProblems : σ.Ty → List Tree → List String
+  | _, [] => []
+  | t, s :: rest => stepProblems prm src σ values t rest.isEmpty s ++
+      if hasNode s.kids "range_tail" then stepsProblems t rest
+      else if rest.isEmpty then []
+      else match wildStep s with
+        | none => []
+        | some step => match pathTy σ t [step] with
+          | some u => stepsProblems u rest
+          | none => [s!"no type after {String.join (s.tokens.map (·.text))}"]
+
+/-- What each clause of `PlacesRead` asks of a program, its bindings typed by
+`rootTy`, its expressions by `exprTy` and what each function returns by `resultTy`. -/
+def readingProblems (exprTy : SourceFn → SPos → Tree → Option σ.Ty)
+    (resultTy : String → Option σ.Ty) (rootTy : SourceFn → String → Option σ.Ty) : List String :=
+  src.fns.flatMap fun f =>
+    let result := resultTy f.name
+    let lists := if f.results.length == 1 then [] else
+      match result with
+      | none => ["a list with no type"]
+      | some t => f.results.zipIdx.flatMap fun (r, k) =>
+          if (σ.field t r).map (·.1) == some k then [] else [s!"list {r}"]
+    let exprs := (typedExprs f).flatMap fun (pos, e) =>
+      let place := match e.kids with
+        | [.node "atom" [p]] => match placeBase? f pos p with
+          | some (b, held, steps) => match Kernel.baseTy σ (rootTy f) b held with
+            | some t => stepsProblems prm src σ values t steps
+            | none => [s!"no type of {b}"]
+          | none => []
+        | _ => []
+      let made := match e.kids with
+        | [.node "call" ck] => match resolveCall prm src (.node "call" ck), exprTy f pos e with
+          | .construction tag fields, some t =>
+            if structOk σ t tag fields || variantOk σ t (calleeVariant ck) tag fields then []
+            else [s!"construction {calleeVariant ck}"]
+          | .construction .., none => [s!"no type of {calleeVariant ck}"]
+          | _, _ => []
+        | _ => []
+      place ++ made
+    let parts := (statementsOf f).flatMap fun (pos, s) =>
+      let matched := (((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")).bind fun e => exprTy f pos (dispatchedExpr e)
+      let arms := (armsOf s).flatMap fun arm => match firstLeaf? arm.kids with
+        | some n => match prm.arm src arm, matched with
+          | some (tag, fields), some t =>
+            if n.shape != .upper || variantOk σ t n.text tag fields then [] else [s!"arm {n.text}"]
+          | some _, none => [s!"no type of the value matched with {n.text}"]
+          | _, _ => []
+        | none => []
+      let apart := if hasNode s.stmt.kids "fieldbind_list" && s.stmt.prod == "let_stmt" then
+          match prm.callee src (destructuredPath s.stmt),
+            (s.stmt.kids.find? (·.prod == "place")).bind fun p => exprTy f pos (placeExpr p) with
+          | .construction tag fields, some t => if structOk σ t tag fields then [] else ["destructuring"]
+          | _, _ => ["a destructuring that is not read"]
+        else []
+      let passed := match propagated? s.stmt with
+        | some e => match exprTy f pos e with
+          | some t =>
+            let ws := (values t).filter fun w => σ.typed w t
+            if ws.length < 2 then ["a propagation with no value"]
+            else if ws.all (outcomeOk σ prm src t) then [] else ["propagation"]
+          | none => ["a propagation with no type"]
+        | none => []
+      arms ++ apart ++ passed
+    lists ++ exprs ++ parts
+
+end Program
+
+/-! ## The programs -/
+
+/-- A field, a length, an element, a construction, an assigned field, a
+destructuring, a propagation, a match and a result list. -/
+def partsText : String := program
+  ("struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n  len: u64;\n}\n\n" ++
+    choiceDecl ++ sumDecl ++ FirstCaseCorners.textOf [
+    "fn two(a: u64) -> (first: u64, second: u64) pure {",
+    "  return a, 4_u64;",
+    "}",
+    "",
+    "fn of(p: &Pair, w: &Row, v: &Array<u64, 3>, s: Sum) -> r: Sum reads(p), reads(w), reads(v) {",
+    "  let a = p^.right;",
+    "  let n = v^.len;",
+    "  let e = v^[1_u64];",
+    "  let c = w^.cells[2_u64];",
+    "  let m = w^.cells.len;",
+    "  let k = w^.len;",
+    "  let q = Pair(left: a, right: n);",
+    "  set q.left = e;",
+    "  let Pair(left: x, right: y) = move q;",
+    "  let t = propagate s;",
+    "  let o = Taken(amount: x, spare: t);",
+    "  let u = o.Taken.spare;",
+    "  let z = 0_u64;",
+    "  match o {",
+    "    Missing() => {",
+    "    }",
+    "    Taken(amount: g, spare: h) => {",
+    "      set z = h;",
+    "    }",
+    "  }",
+    "  return Ok(value: z);",
+    "}",
+    ""]) []
+
+/-- The program, its functions' types and its declared types. -/
+def parts? : Option (Source × List FnInfo × TypeDecls) :=
+  (treeOf partsText).map fun tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    (src, fnInfos tree src d, d)
+
+/-- The problems of the program where its types are declared to the setting as
+`declare` changes them; the rows keep the source's. -/
+def problemsAs (declare : TypeDecls → TypeDecls) : List String :=
+  match parts? with
+  | none => ["the text derives no tree"]
+  | some (src, fis, d) =>
+    let d := declare d
+    let sp := sourceParams src fis d
+    readingProblems DeclaredPlaces.params src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun f => (sp.declared f).map (·.resultTy))
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- The problems where the setting's lengths and slots of an array are others. -/
+def problemsWith (measure : Whitefoot.Ty → String → Owned → Option Int)
+    (slot : Whitefoot.Ty → Owned → Int → Option Nat) : List String :=
+  match parts? with
+  | none => ["the text derives no tree"]
+  | some (src, fis, d) =>
+    let sp := sourceParams src fis d
+    let σ : StateSetting := { sourceStateSettingOf d with measure := measure, slot := slot }
+    readingProblems DeclaredPlaces.params src σ (samples d 5) sp.exprTy
+      (fun f => (sp.declared f).map (·.resultTy))
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- An altered setting whose problems leave one of these out. -/
+def unrefused (what : String) (problems wanted : List String) : List String :=
+  (wanted.filter fun w => !problems.contains w).map fun w => s!"{what}: nothing refuses {w}; found {problems}"
+
+def rightMeasure : Whitefoot.Ty → String → Owned → Option Int := (sourceStateSettingOf {}).measure
+def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSettingOf {}).slot
+
+-- The program's own reading meets every clause.
+#eval FirstCaseCorners.expectNone "a true reading" (problemsAs id ++ problemsWith rightMeasure rightSlot)
+
+#eval FirstCaseCorners.expectNone "an altered reading" <|
+  unrefused "fields in the opposite order" (problemsAs fun d => { d with structs := d.structs.map fun (n, fs) => (n, fs.reverse) })
+    ["field .right", "field .left", "field .len", "construction Pair", "destructuring", "list first", "list second"] ++
+  unrefused "variants in the opposite order" (problemsAs fun d => { d with enums := d.enums.map fun (n, vs) => (n, vs.reverse) })
+    ["construction Taken", "construction Ok", "arm Missing", "arm Taken", "propagation"] ++
+  unrefused "payload fields in the opposite order"
+    (problemsAs fun d => { d with enums := d.enums.map fun (n, vs) => (n, vs.map fun (v, fs) => (v, fs.reverse)) })
+    ["payload .Taken.spare", "construction Taken", "arm Taken"] ++
+  unrefused "a longer array" (problemsWith (fun t m w => (rightMeasure t m w).map (· + 1)) rightSlot) ["measure .len", "slot [1_u64]"] ++
+  unrefused "an array from its end"
+    (problemsWith rightMeasure fun t w z => (rightSlot t w z).bind fun k => (rightMeasure t "len" w).map fun n => n.toNat - 1 - k)
+    ["slot [1_u64]", "slot [2_u64]"]
+
+/-! ## Names that two types declare -/
+
+/-- Two structs with one name for fields at other places, and two enums with
+one name for a variant of another tag and another order. -/
+def sharedText : String := program
+  ("struct Pair {\n  left: u64;\n  right: u64;\n}\n\nstruct Swapped {\n  right: u64;\n  left: u64;\n}\n\n" ++
+    "enum First {\n  Made(a: u64, b: u64);\n}\n\nenum Second {\n  Empty();\n  Made(b: u64, a: u64);\n}\n\n" ++
+    FirstCaseCorners.textOf [
+    "fn of(p: &Pair, s: &Swapped, x: First, y: Second) -> r: u64 reads(p), reads(s) {",
+    "  let a = p^.left;",
+    "  let b = s^.left;",
+    "  let c = x.Made.a;",
+    "  let d = y.Made.a;",
+    "  let z = 0_u64;",
+    "  match x {",
+    "    Made(a: g, b: h) => {",
+    "      set z = g;",
+    "    }",
+    "  }",
+    "  match y {",
+    "    Empty() => {",
+    "    }",
+    "    Made(b: g, a: h) => {",
+    "      set z = h;",
+    "    }",
+    "  }",
+    "  return z;",
+    "}",
+    ""]) []
+
+/-- The problems of that program under these parameters of the rows. -/
+def sharedProblems (prm : RowParams) : List String :=
+  match treeOf sharedText with
+  | none => ["the text derives no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let fis := fnInfos tree src d
+    let sp := sourceParams src fis d
+    readingProblems prm src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun f => (sp.declared f).map (·.resultTy))
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+/-- Rows that find a field by its name, as `Pair` and `First` declare it. -/
+def stepOfFirst (s : Tree) : Option Nat :=
+  match s.kids with
+  | [.leaf _, .leaf f] => indexIn f.text ["left", "right"]
+  | [.leaf _, .leaf _, .leaf _, .leaf f] => indexIn f.text ["a", "b"]
+  | _ => none
+
+/-- Rows that find an arm's variant by its name, as `First` declares it. -/
+def armOfFirst (arm : Tree) : Option (Nat × List String) :=
+  (firstLeaf? arm.kids).map fun n => (0, if n.text == "Made" then ["a", "b"] else [])
+
+-- Each field and variant is that of the type it is taken of.
+#eval FirstCaseCorners.expectNone "a true reading of shared names" (sharedProblems DeclaredPlaces.params)
+
+-- With the other type's answer, the places and the arm of that type alone are refused.
+#eval FirstCaseCorners.expectNone "another type's field"
+  (let found := sharedProblems { DeclaredPlaces.params with step := fun _ s => stepOfFirst s }
+   if found.eraseDups == ["field .left", "payload .Made.a"] then [] else [s!"found {found}"])
+
+#eval FirstCaseCorners.expectNone "another enum's arm"
+  (let found := sharedProblems { DeclaredPlaces.params with arm := fun _ a => armOfFirst a }
+   if found == ["arm Made"] then [] else [s!"found {found}"])
+
+end StatePlacesTesting

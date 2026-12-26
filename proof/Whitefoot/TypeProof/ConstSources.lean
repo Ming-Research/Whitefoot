@@ -28,7 +28,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · refine List.mem_append_left _ (List.mem_append.mpr ?_)
+  · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append.mpr ?_))
     rcases h with name | slot
     · exact .inl (List.mem_append_right _ name)
     · exact .inr slot
@@ -1593,7 +1593,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
       | some (.direct k c) => some (src, k, c)
       | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConstFrom, if_neg fresh, written]
+    rw [bindingConstFrom, ite_eq_right fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1721,10 +1721,10 @@ private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.
   | cons x xs ih =>
     by_cases h : x = k
     · subst h
-      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp
       rw [drop, List.length_cons]
       exact Nat.lt_succ_of_le (List.length_filter_le _ _)
-    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [h]
       rcases List.mem_cons.mp mem with e | t
       · exact (h e.symm).elim
       · rw [keep, List.length_cons, List.length_cons]

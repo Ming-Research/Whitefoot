@@ -1834,7 +1834,7 @@ pub(super) fn goal_projection_of_step(step: &PlaceStep) -> Option<GoalProjection
         // whose immutable affine image gives the anonymous range its length.
         // Canonicalizing those captures by endpoint spelling would merge two
         // formations that read the same binding at different times.
-        PlaceStep::Range(range) => Some(GoalProjection::Range(*range)),
+        PlaceStep::Range(range) => Some(GoalProjection::Range(range.goal_identity())),
         PlaceStep::Part(_) | PlaceStep::Descendant(_) => None,
     }
 }
@@ -2024,6 +2024,7 @@ pub(super) fn substituted_steps(
             Step::Range { start, end } => PlaceStep::Range(CapturedRange {
                 start: offset(start),
                 end: offset(end),
+                all: false,
             }),
             Step::Part(part) => PlaceStep::Part(*part),
             Step::Measure(measure) => PlaceStep::Measure(*measure),

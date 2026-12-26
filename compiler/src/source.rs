@@ -804,8 +804,8 @@ impl SourceBundle {
         Self::with_prelude_under(inputs, limits, crate::RuleSet::Active)
     }
 
-    /// [`Self::with_prelude`] formed under `rule_set`, whose prelude records
-    /// it carries.
+    /// [`Self::with_prelude`] formed under `rule_set`, whose prelude and
+    /// library records it carries.
     pub(crate) fn with_prelude_under(
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
@@ -814,7 +814,7 @@ impl SourceBundle {
         if inputs.is_empty() {
             return Err(SourceBundleError::EmptySourceSequence);
         }
-        match crate::library::bundle_part(inputs) {
+        match crate::library::bundle_part(inputs, rule_set) {
             Some((records, modules)) => {
                 let mut bundle = Self::with_prelude_records(&records, limits, rule_set)?;
                 bundle.modules = modules;

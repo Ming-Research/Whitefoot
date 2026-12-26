@@ -31,13 +31,14 @@ structure SecondCaseJudgment where
   incompleteFlow : List SourcePt := []
   missingCalls : List (SPt × String) := []
   unformedCalls : List (SPt × String) := []
+  unformedSteps : List SPt := []
   others : Bool
   failures : List (IndexUse × IndexFailure) := []
 
 /-- All components of the judgment after parsing must pass. -/
 def SecondCaseJudgment.accepts (d : SecondCaseJudgment) : Bool :=
   d.unreadableContracts.isEmpty && d.incompleteFlow.isEmpty && d.missingCalls.isEmpty &&
-    d.unformedCalls.isEmpty && d.others && d.failures.isEmpty
+    d.unformedCalls.isEmpty && d.unformedSteps.isEmpty && d.others && d.failures.isEmpty
 
 /-- Identify every failed occurrence and require the OP-4 payload and
 disposition for an underived bound. -/
@@ -55,7 +56,7 @@ calls owe their instantiated requirements in the caller [REL-6]. -/
 def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) : SecondCaseJudgment := Id.run do
   let src := readSource tree
   let unreadableContracts := src.decls.filterMap fun decl =>
-    if decl.prod == "fn_decl" && (secondCaseContractOf decl).isNone then some (readFn decl).name else none
+    if decl.prod == "fn_decl" && (writtenContract decl).isNone then some (readFn decl).name else none
   if !unreadableContracts.isEmpty then
     return { unreadableContracts, others := false }
   let sym := secondCaseSymOf src
@@ -63,8 +64,10 @@ def secondCaseChecks (tree : Tree) (pr : Nat → Nat → Query String → Bool) 
   let incomplete := incompleteFlow secondCaseParams src sym states
   let missing := missingCalls secondCaseParams (secondCaseStateParams src) src sym
   let unformed := unformedCalls sym states
-  if !incomplete.isEmpty || !missing.isEmpty || !unformed.isEmpty then
-    return { incompleteFlow := incomplete, missingCalls := missing, unformedCalls := unformed, others := false }
+  let steps := unformedSteps sym secondCaseDerives states
+  if !incomplete.isEmpty || !missing.isEmpty || !unformed.isEmpty || !steps.isEmpty then
+    return { incompleteFlow := incomplete, missingCalls := missing, unformedCalls := unformed, unformedSteps := steps,
+             others := false }
   let others := (giveFailures tree).isEmpty &&
     (sourceRejections secondCaseParams src secondCaseTyping).isEmpty &&
     accepted secondCaseCells pr secondCaseProg &&
@@ -110,7 +113,7 @@ def SecondCaseEnds : Prop :=
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
   ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
-    secondCaseSym.joinOf secondCaseSym.preds referentBinding SPt.of
+    secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
 answers. -/
@@ -134,8 +137,9 @@ def SecondCaseOwnership : Prop :=
       secondCaseDerives →
     QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-      Reaches c env (Machine.start c) m → m.record = true → ¬ Race m.trace →
-      RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+      Reaches c env (Machine.start c) m →
+      PassedFacts c env secondCaseCells secondCasePr secondCaseProg nodeOf m → m.record = true →
+      ¬ Race m.trace → RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
           p = base.extend [.index t i] →

@@ -1,6 +1,6 @@
 # What the one derivation of the new checker answers on a downstream program
 # (Firn's firn-test, Halo's end-to-end program or Snowghost's renderer, at the
-# commits `.github/measure-programs.pin` names), in four jobs:
+# commits `.github/measure-programs.pin` names), in five jobs:
 #
 #   check      each function's fact sources are judged with the derivation's
 #              shortcut on and off, in the gate profile with debug assertions,
@@ -9,7 +9,14 @@
 #              obligation (the comparison of the corpus test
 #              `no_obligation_the_old_checker_refutes_is_proved_by_the_new`);
 #              an obligation the active checker refutes that the new one proves
-#              fails the job, and the rest are counted.
+#              fails the job, and the rest are counted. Whether a proved goal's
+#              state is contradictory is asked only in the functions with a goal
+#              the new checker proves and the active one does not.
+#   loops      the two checkers' permissions of each pair of adjacent
+#              statements, each run of them and each counted loop are compared;
+#              each pair and run on which they differ is named with why, and
+#              each loop that one of them refuses. A program with no permission
+#              both judged fails the job.
 #   time       the derivation's seconds with the shortcut on and off, by phase,
 #              on one core of a hosted runner (release profile); the settings
 #              alternate for each function inside one process.
@@ -114,7 +121,7 @@ jobs:
       matrix:
         shard: [0, 1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -139,7 +146,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -157,6 +164,30 @@ jobs:
         run: |
           perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
 
+  loops:
+    name: The two checkers' permissions compared (${{ inputs.program }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v7
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source "${{ needs.plan.outputs.pin }}")
+          test -f "$source_dir/${{ needs.plan.outputs.graph }}"
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Compare the permission of each pair, run and loop (release profile)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: permission
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/loops.tsv
+        run: |
+          perl .github/run-check.pl shortcut-loops cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+
   time:
     name: Both settings timed on one core, shard ${{ matrix.shard }} of 3 (${{ inputs.program }})
     needs: plan
@@ -167,7 +198,7 @@ jobs:
       matrix:
         shard: [0, 1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Fetch the compiler dependencies
         run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Prepare the pinned source
@@ -198,7 +229,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start the LLVM toolchain
         run: sh .github/host-toolchain.sh start
       - name: Fetch the compiler dependencies

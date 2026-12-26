@@ -910,3 +910,55 @@ fn routed_range_conjunction_keeps_the_range_repair() {
         }
     }
 }
+
+#[test]
+fn a_suffixed_const_argument_is_repaired_to_its_digits() {
+    let fix = Some(SyntaxRepair::Fixed(
+        crate::diagnostic_repairs::CONST_ARGUMENT_FIX,
+    ));
+    let call = |argument: &str| {
+        format!("fn f() -> r: unit pure {{ let v = g::<{argument}>(); return unit; }}")
+    };
+    let size = |argument: &str| {
+        format!("fn f(row: &Array<u8, {argument}>) -> r: unit pure {{ return unit; }}")
+    };
+    let proof = |times: &str| {
+        format!(
+            "fn f(n: u64) -> r: unit pure {{ invariant bound: n <= n {{ use {times} times (n <= n); }} return unit; }}"
+        )
+    };
+    for (source, literal, repair) in [
+        (call("4_u64"), "4_u64", fix),
+        (call("u8, 4_i32"), "4_i32", fix),
+        (call("n + 4_u64"), "4_u64", fix),
+        (size("4_u8"), "4_u8", fix),
+        // No digits of a float are its value, and no range holds this
+        // integer.
+        (call("4.0_f64"), "4.0_f64", None),
+        (call("18446744073709551616_u64"), "18446744073709551616_u64", None),
+        // A multiplicity is no const argument.
+        (proof("2_u64"), "2_u64", None),
+    ] {
+        let result = outcome(source.as_bytes(), false);
+        let ParseOutcome::SourceIssue(issue) = result else {
+            panic!("a suffixed literal must reject: {source}: {result:?}");
+        };
+        assert_eq!(issue_bytes(source.as_bytes(), issue), literal.as_bytes(), "{source}");
+        assert_eq!(issue.mechanical_fix, repair, "{source}");
+        if repair.is_some() {
+            let digits = literal.split('_').next().expect("digits");
+            assert!(
+                matches!(
+                    outcome(source.replace(literal, digits).as_bytes(), false),
+                    ParseOutcome::Complete(_)
+                ),
+                "{source}"
+            );
+        }
+    }
+    let bare = proof("2");
+    assert!(
+        matches!(outcome(bare.as_bytes(), false), ParseOutcome::Complete(_)),
+        "{bare}"
+    );
+}

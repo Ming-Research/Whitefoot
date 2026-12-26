@@ -255,6 +255,12 @@ def cells : Sparse → Nat → List (Nat × Parts)
 
 end Sparse
 
+/-- An order for the entries of a map, given the entries it holds: some
+arrangement of them, each once. -/
+structure EntryOrder where
+  arrange : List (Nat × Parts) → List (Nat × Parts) := id
+  perm : ∀ l, (arrange l).Perm l := by exact fun l => List.Perm.refl l
+
 -- spec WIN-1 a625e3ddc04d3723
 /-- The model's layout of a storage value: `len` is a runtime number stored
 as the value's part 0, beside `cap` and `head`, and the slots are its part 3
@@ -270,6 +276,10 @@ def Layout.head : Nat := 2
 
 /-- The part that holds the slots, one part per slot. -/
 def Layout.slots : Nat := 3
+
+/-- The part after the slots that holds the boundaries of a run of segments,
+one aggregate of words [OP-13]. No other storage has it. -/
+def Layout.bounds : Nat := Layout.slots + 1
 
 /-- Path of a physical slot in machine storage. -/
 def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]

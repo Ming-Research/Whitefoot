@@ -1,45 +1,183 @@
 //! Block-parameter simplification: dead-parameter elimination of every
-//! function's blocks and of chunk captures, and the merge of parameters whose
-//! every incoming edge carries one value.
+//! function's blocks and of chunk captures, with the references nothing uses,
+//! and the merge of parameters whose every incoming edge carries one value.
 
-use crate::{IrFunction, IrInstruction, IrTerminator, IrValueId, LoweringFailure};
+use std::collections::HashSet;
+
+use crate::{
+    IrFunction, IrInstruction, IrOperation, IrTerminator, IrType, IrValueId, LoweringFailure,
+};
+
+/// What a use needs of a value. A range, a run and an entries reference are an
+/// address and an extent, and reading the extent alone needs nothing the
+/// address is formed from. Any other value is its address alone.
+#[derive(Clone, Copy)]
+enum Need {
+    Address(IrValueId),
+    Extent(IrValueId),
+}
+
+impl Need {
+    fn whole(value: IrValueId) -> [Self; 2] {
+        [Self::Address(value), Self::Extent(value)]
+    }
+
+    fn all(values: impl IntoIterator<Item = IrValueId>) -> Vec<Self> {
+        values.into_iter().flat_map(Self::whole).collect()
+    }
+}
+
+/// What a value's definition needs for each part of the value a use needs.
+#[derive(Clone, Default)]
+struct Dependencies {
+    address: Vec<Need>,
+    extent: Vec<Need>,
+}
+
+/// What `operation`, which defines `result`, needs where it only forms a
+/// reference: it reads no more than the pointers and lengths its result is
+/// made of, and an entry it makes holds `None`, as an absent key reads
+/// [SHARE-1], so it is needed exactly where its result is. `None` is an
+/// operation that stays whatever its result is used for. `tables` are the
+/// values an entry lookup takes as its table, whose read gives a map's
+/// pointer.
+fn formation(
+    result: IrValueId,
+    operation: &IrOperation,
+    tables: &HashSet<IrValueId>,
+) -> Option<Dependencies> {
+    let (address, extent) = match operation {
+        IrOperation::ProjectAddress { .. }
+        | IrOperation::AddressOf { .. }
+        | IrOperation::SliceFromBuffer { .. }
+        | IrOperation::SliceFromRun { .. }
+        | IrOperation::PagedPage { .. }
+        | IrOperation::SegmentSlice { .. }
+        | IrOperation::SegmentsAll { .. }
+        | IrOperation::TableHeldEntry { .. }
+        | IrOperation::MapOwnEntry { .. }
+        | IrOperation::UnusedReference => {
+            let operands = Need::all(operation.operands());
+            (operands.clone(), operands)
+        }
+        IrOperation::Load { address, .. } if tables.contains(&result) => {
+            (Need::all([*address]), Vec::new())
+        }
+        IrOperation::SliceAddress { slice, offset, .. } => (
+            vec![Need::Address(*slice), Need::Address(*offset)],
+            Vec::new(),
+        ),
+        IrOperation::EntriesSlot { entries, offset } => (
+            vec![Need::Address(*entries), Need::Address(*offset)],
+            Vec::new(),
+        ),
+        IrOperation::SliceRange { slice, start, end } => {
+            let extent = vec![Need::Address(*start), Need::Address(*end)];
+            let mut address = extent.clone();
+            address.push(Need::Address(*slice));
+            (address, extent)
+        }
+        IrOperation::TableHeldEntries { table, set, .. }
+        | IrOperation::MapOwnEntries { table, set, .. } => {
+            (Need::all([*table, *set]), Need::all([*set]))
+        }
+        _ => return None,
+    };
+    Some(Dependencies { address, extent })
+}
 
 /// Keep a parameter exactly when forwarding it can reach a runtime use.
 /// Instruction operands (including calls, stores and cleanup places), match
 /// scrutinees, returns and drops seed the walk. An edge argument depends on
 /// its destination parameter, not the reverse: a forwarding cycle with no
-/// observation is dead. Each value is visited once, so cycles terminate.
+/// observation is dead. Each part of a value is visited once, so cycles
+/// terminate.
 ///
-/// Ordinary lowering passes zero for `reconstruction_count`: every instruction
-/// remains, including unused results with effects or owned contents. Outlined
-/// chunks may additionally remove their generated entry reconstruction prefix,
-/// whose operands are needed only if its result is needed. `retained` roots
-/// describe captures used by the chunk's caller rather than its body.
+/// An operation that only forms a reference ([`formation`]) is a dependency
+/// of its result like an edge argument: it leaves with its source when
+/// nothing reads or writes through the result, passes it on or takes its
+/// extent, and with it leave the pointers it loads. Where only the extent of a
+/// subrange or of a key set's entries is used, what the address came from is
+/// replaced by [`IrOperation::UnusedReference`]. A formation an overlap group
+/// names stays. Every other instruction remains, including unused results with
+/// effects or owned contents.
+///
+/// Ordinary lowering passes zero for `reconstruction_count`. Outlined chunks
+/// may additionally remove their generated entry reconstruction prefix, whose
+/// operands are needed only if its result is needed. `retained` roots describe
+/// captures used by the chunk's caller rather than its body.
 ///
 /// Function parameters and all IDs stay stable. The caller alone may prune a
 /// synthesized capture ABI; source-call, overlap and counted-range identities
 /// are not renumbered. No cleanup action, ordering or storage lifetime changes.
-/// Dead reconstructions leave with their sources. No instruction operand
-/// is rewritten (see [`merge_equal_block_parameters`] for that).
+/// The answer says which of the values the function had are needed.
 pub(super) fn prune_block_parameters(
     function: &mut IrFunction,
     reconstruction_count: usize,
     retained: &[IrValueId],
 ) -> Result<Vec<bool>, LoweringFailure> {
-    let mut dependencies = vec![Vec::new(); function.values.len()];
-    let mut pending = retained.to_vec();
+    let count = function.values.len();
+    let mut tables = HashSet::new();
+    for instruction in function.blocks.iter().flat_map(|block| &block.instructions) {
+        if let IrInstruction::Define {
+            operation:
+                IrOperation::TableHeldEntry { table, .. }
+                | IrOperation::TableHeldEntries { table, .. }
+                | IrOperation::MapOwnEntry { table, .. }
+                | IrOperation::MapOwnEntries { table, .. },
+            ..
+        } = instruction
+        {
+            tables.insert(*table);
+        }
+    }
+    let grouped = function
+        .overlaps
+        .iter()
+        .flat_map(|overlap| &overlap.members)
+        .copied()
+        .collect::<HashSet<_>>();
+    let mut dependencies = vec![Dependencies::default(); count];
+    let mut removable = vec![false; count];
+    let mut pending = Need::all(retained.iter().copied());
     for (block_index, block) in function.blocks.iter().enumerate() {
         for (instruction_index, instruction) in block.instructions.iter().enumerate() {
-            if block_index == 0 && instruction_index < reconstruction_count {
-                let IrInstruction::Define {
-                    result, operation, ..
-                } = instruction
-                else {
-                    return Err(LoweringFailure::InvalidCheckedProgram);
+            if let IrInstruction::Define {
+                result, operation, ..
+            } = instruction
+            {
+                let formed = if grouped.contains(result) {
+                    None
+                } else {
+                    formation(*result, operation, &tables)
                 };
-                dependencies[result.index()] = operation.operands();
-            } else {
-                pending.extend(instruction.operands());
+                let formed = match formed {
+                    None if block_index == 0 && instruction_index < reconstruction_count => {
+                        let operands = Need::all(operation.operands());
+                        Some(Dependencies {
+                            address: operands.clone(),
+                            extent: operands,
+                        })
+                    }
+                    formed => formed,
+                };
+                if let Some(formed) = formed {
+                    dependencies[result.index()] = formed;
+                    removable[result.index()] = true;
+                    continue;
+                }
+            } else if block_index == 0 && instruction_index < reconstruction_count {
+                return Err(LoweringFailure::InvalidCheckedProgram);
+            }
+            match instruction {
+                IrInstruction::Define {
+                    operation:
+                        IrOperation::SliceMeasure { slice: reference }
+                        | IrOperation::EntriesCount { entries: reference }
+                        | IrOperation::EntriesSet { entries: reference },
+                    ..
+                } => pending.push(Need::Extent(*reference)),
+                _ => pending.extend(Need::all(instruction.operands())),
             }
         }
         if let IrTerminator::Jump {
@@ -56,20 +194,35 @@ pub(super) fn prune_block_parameters(
                 return Err(LoweringFailure::InvalidCheckedProgram);
             }
             for ((parameter, _), argument) in target.parameters.iter().zip(arguments) {
-                dependencies[parameter.index()].push(*argument);
+                let carried = &mut dependencies[parameter.index()];
+                carried.address.push(Need::Address(*argument));
+                carried.extent.push(Need::Extent(*argument));
             }
-            pending.extend(drops.iter().map(|drop| drop.operand()));
+            pending.extend(Need::all(drops.iter().map(|drop| drop.operand())));
         } else {
-            pending.extend(block.terminator.operands());
+            pending.extend(Need::all(block.terminator.operands()));
         }
     }
-    let mut needed = vec![false; function.values.len()];
-    while let Some(value) = pending.pop() {
-        if !needed[value.index()] {
-            needed[value.index()] = true;
-            pending.extend(dependencies[value.index()].iter().copied());
+    let mut addressed = vec![false; count];
+    let mut measured = vec![false; count];
+    while let Some(need) = pending.pop() {
+        let (seen, value) = match need {
+            Need::Address(value) => (&mut addressed, value),
+            Need::Extent(value) => (&mut measured, value),
+        };
+        if !std::mem::replace(&mut seen[value.index()], true) {
+            let needs = &dependencies[value.index()];
+            pending.extend(match need {
+                Need::Address(_) => &needs.address,
+                Need::Extent(_) => &needs.extent,
+            });
         }
     }
+    let needed = addressed
+        .iter()
+        .zip(&measured)
+        .map(|(addressed, measured)| *addressed || *measured)
+        .collect::<Vec<_>>();
     let block_parameters = function
         .blocks
         .iter()
@@ -81,7 +234,7 @@ pub(super) fn prune_block_parameters(
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    for (block_index, block) in function.blocks.iter_mut().enumerate() {
+    for block in &mut function.blocks {
         block.parameters.retain(|(value, _)| needed[value.index()]);
         if let IrTerminator::Jump {
             target, arguments, ..
@@ -90,17 +243,71 @@ pub(super) fn prune_block_parameters(
             let mut keep = block_parameters[target.index()].iter();
             arguments.retain(|_| *keep.next().expect("checked jump arity"));
         }
-        if block_index == 0 && reconstruction_count != 0 {
-            let keep = block.instructions.iter().take(reconstruction_count)
-                .map(|instruction| matches!(instruction, IrInstruction::Define { result, .. } if needed[result.index()]))
-                .collect::<Vec<_>>();
-            let mut instructions = keep.iter();
-            block.instructions.retain(|_| instructions.next().copied().unwrap_or(true));
-            let mut sources = keep.into_iter();
-            block.sources.retain(|_| sources.next().unwrap_or(true));
+        let mut sources = std::mem::take(&mut block.sources).into_iter();
+        for mut instruction in std::mem::take(&mut block.instructions) {
+            let source = sources.next();
+            if let IrInstruction::Define {
+                result, operation, ..
+            } = &mut instruction
+                && removable[result.index()]
+            {
+                if !needed[result.index()] {
+                    continue;
+                }
+                if !addressed[result.index()]
+                    && let Some(unused) = extent_alone(&mut function.values, operation)?
+                {
+                    block.instructions.push(unused);
+                    block.sources.extend(source);
+                }
+            }
+            block.instructions.push(instruction);
+            block.sources.extend(source);
         }
     }
     Ok(needed)
+}
+
+/// Rewrites `operation`, only the extent of whose result is used, to form the
+/// address from no storage, and gives the reference it takes instead. `None`
+/// is an operation whose extent is read from the storage it names.
+fn extent_alone(
+    values: &mut Vec<IrType>,
+    operation: &mut IrOperation,
+) -> Result<Option<IrInstruction>, LoweringFailure> {
+    // The entries an exclusive write would make are not needed for their count.
+    if let IrOperation::MapOwnEntries {
+        table,
+        set,
+        element,
+        ..
+    } = *operation
+    {
+        *operation = IrOperation::TableHeldEntries {
+            table,
+            set,
+            write: false,
+            element,
+        };
+    }
+    let base = match operation {
+        IrOperation::SliceRange { slice, .. } => slice,
+        IrOperation::TableHeldEntries { table, write, .. } => {
+            // An entries reference that writes is placed in the map's hold.
+            *write = false;
+            table
+        }
+        _ => return Ok(None),
+    };
+    let ty = values[base.index()];
+    let result = IrValueId::from_index(values.len()).ok_or(LoweringFailure::CounterOverflow)?;
+    values.push(ty);
+    *base = result;
+    Ok(Some(IrInstruction::Define {
+        result,
+        ty,
+        operation: IrOperation::UnusedReference,
+    }))
 }
 
 /// Replace every block parameter whose incoming `Jump` edges all carry one
@@ -468,6 +675,7 @@ mod tests {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),
@@ -650,6 +858,7 @@ mod tests {
             whole_read_reference_parameters: Vec::new(),
             whole_write_reference_parameters: Vec::new(),
             box_keeping_reference_parameters: Vec::new(),
+            unnamed_reference_parameters: Vec::new(),
             source_signature: None,
             source_calls: Vec::new(),
             lock_ledger: Vec::new(),
@@ -736,6 +945,179 @@ mod tests {
     }
 
     const B: IrType = IrType::Bool;
+
+    const ADDRESS: IrType = IrType::Address(IrAddressed::Integer {
+        width: 64,
+        signed: false,
+    });
+
+    const RANGE: IrType = IrType::Range {
+        element: crate::IrElement(0),
+    };
+
+    fn define(result: u32, ty: IrType, operation: IrOperation) -> IrInstruction {
+        IrInstruction::Define {
+            result: value(result),
+            ty,
+            operation,
+        }
+    }
+
+    fn below_box(result: u32, address: u32) -> IrInstruction {
+        define(
+            result,
+            ADDRESS,
+            IrOperation::ProjectAddress {
+                address: value(address),
+                projection: crate::IrPlaceStep::BoxReferent {
+                    nominal: crate::IrNominalId(0),
+                },
+            },
+        )
+    }
+
+    /// An address formed before a loop and again in each round is carried to
+    /// the round after: both formations and the carry leave when nothing
+    /// uses it, and all stay when something reads through it.
+    #[test]
+    fn an_address_carried_round_a_loop_leaves_unless_something_uses_it() {
+        // 0 reference, 1 condition, 2 formed at entry, 3 carried, 4 formed in
+        // the body, 5 read through the carry, 6 the result.
+        let types = [ADDRESS, B, ADDRESS, ADDRESS, ADDRESS, WORD, WORD];
+        let build = |used: bool| {
+            let read = define(
+                5,
+                WORD,
+                IrOperation::Load {
+                    address: value(3),
+                    referent: IrAddressed::Integer {
+                        width: 64,
+                        signed: false,
+                    },
+                },
+            );
+            let constant = define(
+                6,
+                WORD,
+                IrOperation::Constant(crate::IrConstant::Integer { ty: WORD, bits: 1 }),
+            );
+            function_of(
+                &types,
+                2,
+                vec![
+                    block(&types, &[], vec![below_box(2, 0)], jump(1, &[2])),
+                    block(
+                        &types,
+                        &[3],
+                        if used { vec![read] } else { Vec::new() },
+                        branch(1, 2, 3),
+                    ),
+                    block(&types, &[], vec![below_box(4, 3)], jump(1, &[4])),
+                    block(&types, &[], vec![constant], ret(6)),
+                ],
+            )
+        };
+        let mut used = build(true);
+        prune_block_parameters(&mut used, 0, &[]).expect("valid graph");
+        assert_eq!(used, build(true));
+
+        let mut unused = build(false);
+        let needed = prune_block_parameters(&mut unused, 0, &[]).expect("valid graph");
+        assert!([0, 2, 3, 4].iter().all(|index| !needed[*index]));
+        assert!(unused.blocks[0].instructions.is_empty());
+        assert!(unused.blocks[1].parameters.is_empty());
+        assert!(unused.blocks[2].instructions.is_empty());
+        assert_eq!(unused.blocks[0].terminator, jump(1, &[]));
+        assert_eq!(unused.blocks[2].terminator, jump(1, &[]));
+    }
+
+    /// A subrange's length comes from its endpoints: where only that is used,
+    /// the range is cut from no storage, and what formed its base leaves.
+    #[test]
+    fn a_subrange_whose_length_alone_is_used_is_cut_from_no_storage() {
+        // 0 reference, 1 start, 2 end, 3 whole range, 4 subrange, 5 length.
+        let types = [ADDRESS, WORD, WORD, RANGE, RANGE, WORD];
+        let whole = define(3, RANGE, IrOperation::SliceFromBuffer { buffer: value(0) });
+        let cut = |base: u32| {
+            define(
+                4,
+                RANGE,
+                IrOperation::SliceRange {
+                    slice: value(base),
+                    start: value(1),
+                    end: value(2),
+                },
+            )
+        };
+        let length = define(5, WORD, IrOperation::SliceMeasure { slice: value(4) });
+        let mut entry = block(&types, &[], vec![whole, cut(3), length.clone()], ret(5));
+        let node = |index| Some(crate::IrNodeId(index));
+        entry.sources = vec![node(0), node(1), node(2)];
+        let mut function = function_of(&types, 3, vec![entry]);
+        let needed = prune_block_parameters(&mut function, 0, &[]).expect("valid graph");
+        assert_eq!(needed, [false, true, true, false, true, true]);
+        assert_eq!(
+            function.blocks[0].instructions,
+            [
+                define(6, RANGE, IrOperation::UnusedReference),
+                cut(6),
+                length
+            ]
+        );
+        assert_eq!(function.blocks[0].sources, [node(1), node(1), node(2)]);
+        assert_eq!(function.values[6], RANGE);
+    }
+
+    /// The table a map's entry is looked up in is read for the lookup alone.
+    /// A value an overlap group names stays with what it is formed from.
+    #[test]
+    fn an_unused_entry_lookup_leaves_with_its_table_unless_a_group_names_it() {
+        // 0 the map's state, 1 the key, 2 the table, 3 the entry.
+        let map = crate::IrNominalId(0);
+        let types = [ADDRESS, RANGE, IrType::Nominal(map), ADDRESS, WORD];
+        let load = define(
+            2,
+            IrType::Nominal(map),
+            IrOperation::Load {
+                address: value(0),
+                referent: IrAddressed::Nominal(map),
+            },
+        );
+        let entry = define(
+            3,
+            ADDRESS,
+            IrOperation::TableHeldEntry {
+                nominal: map,
+                table: value(2),
+                key: value(1),
+                write: true,
+            },
+        );
+        let constant = define(
+            4,
+            WORD,
+            IrOperation::Constant(crate::IrConstant::Integer { ty: WORD, bits: 1 }),
+        );
+        let mut function = function_of(
+            &types,
+            2,
+            vec![block(
+                &types,
+                &[],
+                vec![load, entry, constant.clone()],
+                ret(4),
+            )],
+        );
+        let mut grouped = function.clone();
+        grouped.overlaps.push(IrOverlap {
+            members: vec![value(3)],
+        });
+        let before = grouped.clone();
+        prune_block_parameters(&mut grouped, 0, &[]).expect("valid graph");
+        assert_eq!(grouped, before);
+        prune_block_parameters(&mut function, 0, &[]).expect("valid graph");
+        assert_eq!(function.blocks[0].instructions, [constant]);
+    }
 
     #[test]
     fn a_join_every_edge_gives_the_same_value_is_replaced_by_that_value() {

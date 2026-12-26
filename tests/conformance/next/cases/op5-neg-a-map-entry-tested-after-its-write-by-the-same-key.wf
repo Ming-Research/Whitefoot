@@ -1,0 +1,26 @@
+fn given(value: u64) -> result: u64 pure {
+  doc "Returns its argument, which its signature does not say.";
+  return value;
+}
+
+fn f(map: &ConcurrentHashMap<u64>, key: &[u8]) -> r: u8 reads(key), writes(map) {
+  doc "The entry holds the literal written last, so the test is decided.";
+  let kept = given(value: 4_u64);
+  set map^[key] = Some<u64>(value: kept);
+  set map^[key] = Some<u64>(value: 3_u64);
+  match map^[key] {
+    Some(value: seen) => {
+      if seen^ != 3_u64 {
+        return 1_u8;
+      }
+    }
+    None() => {
+      return 2_u8;
+    }
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

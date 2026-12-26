@@ -57,15 +57,6 @@ theorem setStrand_strands (m : Machine P) (st : Strand P) :
 theorem setCounts_strands (m : Machine P) (o : StrandId) (k : Counts) :
     (m.setCounts o k).strands = m.strands := rfl
 
-theorem noteClaims_counts : ∀ (accs : List Access) (m : Machine P) (o : StrandId),
-    (m.noteClaims accs).counts o = m.counts o
-  | [], _, _ => rfl
-  | a :: as, m, o => by
-    have ih := noteClaims_counts as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem strandAt_some {xs : List (Strand P)} {i : StrandId} {y : Strand P}
     (h : strandAt xs i = some y) : y ∈ xs ∧ y.id = i := by
   refine ⟨List.mem_of_find?_eq_some h, ?_⟩
@@ -216,6 +207,7 @@ structure Replaces (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Op
   res : st'.resultTo = st.resultTo
   fit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t
 
+omit [DecidableEq Ty] in
 theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i : StrandId}
     (r : Replaces tc prog nodeOf xs st st') (h : ChildOf tc prog nodeOf xs g i) :
     ChildOf tc prog nodeOf (setL xs st') g i := by
@@ -227,6 +219,7 @@ theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i 
     exact ⟨fn, k, b, t, h1, h2, h3, r.fit _ t (r.res.symm.trans hn) h4⟩
   · exact ⟨y, strandAt_setL_other hy he, hk⟩
 
+omit [DecidableEq Ty] in
 theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {ids : List StrandId}
     {next : P} (r : Replaces tc prog nodeOf xs st st') (h : Joining tc prog nodeOf xs g ids next) :
     Joining tc prog nodeOf (setL xs st') g ids next := by
@@ -250,6 +243,7 @@ theorem Joining.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {id
       exact .inr ⟨name, i, st', hl, rfl, strandAt_setL_self hy he, by rw [r.res]; exact hr⟩
     · exact .inr ⟨name, i, y, hl, rfl, strandAt_setL_other hy he, hr⟩
 
+omit [DecidableEq Ty] in
 theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
     (r : Replaces tc prog nodeOf xs st st') (h : StrandShape tc prog nodeOf xs x) :
     StrandShape tc prog nodeOf (setL xs st') x where
@@ -261,6 +255,7 @@ theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.set r⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).set r
 
+omit [DecidableEq Ty] in
 theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc prog nodeOf xs)
     (r : Replaces tc prog nodeOf xs st st') (hnew : StrandShape tc prog nodeOf (setL xs st') st') :
     ShapeL tc prog nodeOf (setL xs st') := by
@@ -281,11 +276,13 @@ theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc p
 
 /-! ## Appending a strand -/
 
+omit [DecidableEq Ty] in
 theorem ChildOf.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {i : StrandId}
     (h : ChildOf tc prog nodeOf xs g i) : ChildOf tc prog nodeOf (xs ++ [c]) g i := by
   obtain ⟨y, hy, hk⟩ := h
   exact ⟨y, strandAt_append_some hy, hk⟩
 
+omit [DecidableEq Ty] in
 theorem Joining.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {ids : List StrandId}
     {next : P} (h : Joining tc prog nodeOf xs g ids next) : Joining tc prog nodeOf (xs ++ [c]) g ids next := by
   obtain ⟨fn, j, b, node, h1, h2, h3, h4, h5, h6⟩ := h
@@ -299,6 +296,7 @@ theorem Joining.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {ids 
     exact hi'
   · exact .inr ⟨name, i, y, hl, rfl, strandAt_append_some hy, hr⟩
 
+omit [DecidableEq Ty] in
 theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
     (h : StrandShape tc prog nodeOf xs x) : StrandShape tc prog nodeOf (xs ++ [c]) x where
   redirect := h.redirect
@@ -309,6 +307,7 @@ theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.append⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).append
 
+omit [DecidableEq Ty] in
 theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc prog nodeOf xs)
     (fresh : ∀ y ∈ xs, y.id ≠ c.id) (hseq : prog.sequential = false)
     (hc : StrandShape tc prog nodeOf (xs ++ [c]) c) : ShapeL tc prog nodeOf (xs ++ [c]) := by
@@ -328,6 +327,7 @@ theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc pro
 
 /-! ## Frames that go on in their function -/
 
+omit [DecidableEq Ty] in
 theorem ChildOf.repoint {xs : List (Strand P)} {g : Frame P} {i : StrandId}
     (h : ChildOf tc prog nodeOf xs g i) (g' : Frame P) (hact : g'.act = g.act)
     (hpt : ∀ fn k, nodeOf g.point = some (fn, k) → ∃ k', nodeOf g'.point = some (fn, k')) :
@@ -362,6 +362,7 @@ theorem lastFn_head {g g' : Frame P} {rest : List (Frame P)}
   | nil => exact h
   | cons b rest => rw [lastFn_cons_cons, lastFn_cons_cons]
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result, that has
 not completed and whose last frame runs the same function, keeps the shape,
 holding no object or one; its own mode and frames are judged among the strands
@@ -393,6 +394,7 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
   · intro g hg i hi
     exact (children g hg i hi).set r
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by one of its identity, with the same result and the
 same objects held, that has not completed and whose last frame runs the same
 function, keeps the shape (`ShapeL.stepHold`). -/
@@ -412,6 +414,7 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
   hsh.stepHold hst hmem hid hres hred hwit (by rw [hhold]; exact (hsh.2.2 st hmem).holding) hcomp' hcomp hr'
     hlast frames mode children
 
+omit [DecidableEq Ty] in
 /-- A strand replaced by its last return or the last step of its cleanup. -/
 theorem ShapeL.finish {xs : List (Strand P)} {st st' : Strand P}
     (hsh : ShapeL tc prog nodeOf xs) (hst : strandAt xs st.id = some st) (hmem : st ∈ xs)
@@ -773,7 +776,7 @@ theorem goto_strands {n : P} (h : applyControl env m1 st f callers (.goto n) acc
   cases h
   rfl
 
-theorem scopeExit_strands {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_strands {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env m1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
     ∃ ps, m₂.strands = setL m1.strands { st with frames := { f with point := n } :: callers, pending := ps } := by
   simp only [applyControl] at h
@@ -1048,7 +1051,7 @@ theorem StrandsShape.no_production {C : Type} [Code C P] {c : C} {env : Env} {m 
 theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val) :
     StrandsShape tc prog nodeOf (Machine.start c : Machine P) := by
-  have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.1
   refine ⟨by simp [Machine.start], fun _ => rfl, ?_⟩
   intro x hx
   simp only [Machine.start, List.mem_singleton] at hx

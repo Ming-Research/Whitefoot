@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.HandlesAtEnd
 import Whitefoot.OwnProofs.Waiting
 import Fixtures.OwnershipCounterexamples
 import Whitefoot.Sparse
@@ -146,7 +146,7 @@ def holeSlotsStore : Store := { roots := [(.binding ([], 0) "s", .owned holeSlot
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [0, 0] == some "u64"
 #guard typeAtPath cells "Outer" (strct [strct [u 1], u 2]) [2] == none
 #guard typeAtPath cells "Slots<u64>" (full [u 1]) [Layout.slots, 0] == some "u64"
--- A descriptor word has no typed position: a reference to one is outside the model.
+-- A descriptor word has no typed position: a reference to one is typed apart (`wordTyped`).
 #guard typeAtPath cells "Slots<u64>" (full [u 1]) [Layout.len] == none
 
 /-! ## An effect row's steps
@@ -815,7 +815,8 @@ private theorem extentBound (moving : Bool) (t : T) (_ : (table moving).segmente
   · simp [extent, hn] at h
 
 /-- The fixture lowering has no segment step. Supply the call's reference
-read and the range passed at that read, identical under both tables. -/
+read, the read of the run's boundaries [REF-4] and the range passed,
+identical under both tables. -/
 def program : Lowered :=
   let run := boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])
   let arg := via "cur" [.segment "Segments<u64>" 0]
@@ -828,7 +829,7 @@ def program : Lowered :=
     | .read r _ => .read r fun
       | .ref q _ =>
         let args := bindingsOf (some writer) [.range q [q.below [Layout.slots, 0]]]
-        .finish (.call (1, 0) args [] (0, 5))
+        .read (q.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
       | _ => .outside "the cursor holds no place"
     | _ => .outside "the call did not read its cursor"
   { prog := [{
@@ -894,8 +895,8 @@ def bounds (moving : Bool) : Option (Bool × Bool) := do
   let tc := table moving
   let (_, a, node) ← nodeAt? tc program.prog program.pr 0 4
   let [.call _ [.ref p] _ _ false] := node.evs | none
-  let [.cover anchor name suffix] := resolve a p | none
-  let l := Loc.cover anchor name suffix
+  let [.cover anchor name suffix crossed] := resolve a p | none
+  let l := Loc.cover anchor name suffix crossed
   let kept := l.boundedAt tc Sym.own m.store f.act
   return (kept, kept && !suffix.any fun | .segment .. => true | _ => false)
 
@@ -936,8 +937,8 @@ private theorem fixedLawful : LawfulCells (table false) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro _ _ _ _ _ _ _ _ _ _ h
     exact h
-  · intro _ _ _ _ _ h
-    exact h
+  · intro _ _ _ _
+    exact ⟨fun _ h => h, fun _ _ _ _ h => h⟩
   · intro _ _
     rfl
   · intro _ _
@@ -1010,11 +1011,11 @@ def twoSegments (second : Nat) : Lowered :=
     nodes := [nd [retUnit] []] }
   let call : Row Pt → Row Pt := fun
     | .read r _ => .read r fun
-      | .ref x => .read r fun
+      | .ref x => .read (x.below [Layout.bounds]) fun _ => .read r fun
         | .ref y =>
           let args := bindingsOf (some cb)
             [.range x [x.below [Layout.slots, 0]], .range y [y.below [Layout.slots, second]]]
-          .finish (.call (1, 0) args [] (0, 5))
+          .read (y.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
         | _ => .outside "the second argument did not read a reference"
       | _ => .outside "the first argument did not read a reference"
     | _ => .outside "the call did not read its cursor"
@@ -1932,17 +1933,36 @@ end DescriptorBeside
 
 /-! ## Release at termination (STOR-3, EXEC-2)
 
-The terminal proof must fit the composition using just the frame, row,
-scope and counting obligations, with no extra assumption about the final store,
-for a sequential program (`OwnProgram.sequential`). -/
+The composition needs just the facts of the frame invariant and the premises
+the statement names, of a program that starts strands and shares objects as of
+any other. Every handle ends where no object leads back to itself through the
+states left, and in every sequential program (`OwnProgram.sequential`). -/
 
 example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (hFrames : R.ReachableFrames) (hScope : R.ScopeAndReturn) (hCount : R.CountHandles) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
+    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) : HandlesEndedOrKept m :=
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1
+
+example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
+    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true)
+    (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr he hs hg).2.1.allEnded acyclic
+
+example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
+    (hm : R.premises m) (hr : RowsKeepHandles R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hseq hFrames hScope hCount (terminalHandles R) m
-    hm hr he hg).2.1
+  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr he hs hg
+
+/-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms releasedExactlyOnce_of_obligations
 
 /-! ## Realizing calls and successive reference bindings -/
 

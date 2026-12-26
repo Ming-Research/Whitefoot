@@ -46,8 +46,8 @@ or `u8` states. The candidate readings give the watched state a declared
 state type. The declarations and signature obligations are supplied for the
 comparison. They are not current source verdicts. The local row checks are
 evidence for the comparison, not a derivation of the complete source view.
-The first-case state fixture's `firstCaseDerives` stand-in checks integer
-constant comparisons. It supplies the counted header's endpoint facts.
+The first-case state's `firstCaseDerives` derives these integer constant
+comparisons. It supplies the counted header's endpoint facts.
 `skippedRestoreRefused` checks that an exit with the original duty and no
 signature exports fails. The candidate still needs a source derivation
 excluding the zero-iteration edge for these bounds.
@@ -132,11 +132,10 @@ takes, and its correspondence to the L12 premises remain open.
   `earlyJoin_false_guard_check` shows that the child in the witness has a
   false guard and that no strand holds the object at that point.
 - `relayWaitingChildMet` proves that one execution reaches a restoring
-  step with the child in `consume` above `relay`. For the all-interleavings
-  preservation claim the Lean implication `relayWaitingChildKept_of_walk`
-  takes a true walk as its premise. The fixture evaluates the walk natively
-  and the universal entry remains open in the theorem table. See
-  [the relay evidence](FIRST-CASE.md#the-relay-program-what-the-probe-gave).
+  step with the child in `consume` above `relay`. `relayWaitingChildKept`
+  proves preservation over all interleavings, from a kernel check of the
+  program's distinct machines. See
+  [the relay evidence](FIRST-CASE.md#the-relay-program-distinct-states-item-1209).
 
 ## Correspondence still to prove
 

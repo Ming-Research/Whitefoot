@@ -75,8 +75,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
   have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have reach := hfrom.1
-  have next : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
   obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach run.2.1 hfrom.2.2.1).1
   rw [Strand.reached_nil straight, Machine.afterRow_counts, sid] at hmc
@@ -88,7 +86,7 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     unfold Machine.strand?
     rw [create_strands hmc]
     exact (ExitOthers.afterRow_strand? m s store evs s).trans hfrom.2.2.1
-  refine ⟨⟨reach.1, reach.2.1, next, reach.2.2.2⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hfrom.next_reached, ?_, ?_, ?_, ?_⟩
   · rw [he]
     change mc.ended = none
     rw [create_ended hmc]
@@ -301,9 +299,9 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     frameAgrees R.tc (R.val m f) (store.setRoot (.state o) (some (.owned v)))
       (stateWritten (m.afterRow s store evs) s a o v).trace
       (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
-  let r : RowRun C P Ty :=
+  let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create .shared w v d n, reached := reach, running := run, point, body, atNode, ordinary
+      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_
@@ -331,7 +329,8 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
   have holders : ∀ g ∈ out.holders, g.invalid = none → NamedIn (Readable s st.holding) store f.act g.name :=
     fun g hg valid => named _ (states.1 g hg valid)
   have types : R.rootTy st.frames (store.setRoot (.state o) (some (.owned v))) = R.rootTy st.frames store :=
-    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) write.same st.frames (fun g hg _ => ids g hg)
+    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) write.same st.frames
+      (fun g hg => .of_all fun _ => ids g hg)
   rw [types]
   refine frameAgrees_local write.same write.unique write.uniqueAfter (fun _ => id) ?_
     (fun i x t hi => named _ (states.2 i x t hi).2) holders (write.rangesAfter.trans write.ranges.symm)
@@ -347,14 +346,14 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       (state_apart fresh s s a)).2
     exact extended
 
-/-- The handle's binding is own-mode, and an atomic statement binds a
-reference, so the second write keeps the declared types of the stack's roots. -/
-theorem handle_types {u u' : Store} {h : Held} {name : String} {fn j : Nat} {b : Body Ty}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+/-- An owned result lands in an own-mode binding, and an atomic statement binds
+a reference, so the write keeps the declared types of the stack's roots. -/
+theorem landed_types {u u' : Store} {h : Held} {name : String} {fn j : Nat} {b : Body Ty}
+    (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.frames = f :: callers)
     (hd : d = Place.binding f.act name) (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) (own : b.isOwn name = true) (put : u.put d (some h) = some u') :
     R.rootTy st.frames u' = R.rootTy st.frames u := by
-  have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
+  have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
   refine RowShares.stackRootTy_put put ?_
   intro _ g hg c hc x hx same
@@ -406,8 +405,9 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   rw [hfr] at order
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have stored := step.stored
-  refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name) (v := .handle (f.origin, (m.counts f.origin).creations))
-    (d := d) (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ ?_ older written
+  refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name)
+    (v := .handle (f.origin, (m.counts f.origin).creations)) (d := d) (fun _ h => List.mem_singleton.mp h)
+    (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ ?_ older written
   · rw [hd, Place.binding, Store.put_root] at stored
     rw [stateWritten_store, Machine.afterRow_store]
     exact (Option.some.inj stored).symm
@@ -451,6 +451,6 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
           (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some m'.store := by
       rw [stateWritten_store, Machine.afterRow_store]
       exact stored
-    exact handle_types reach run hfr hd point body own put
+    exact landed_types reach mem hfr hd point body own put
 
 end Kernel

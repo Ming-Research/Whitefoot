@@ -97,7 +97,7 @@ impl Tally {
 }
 
 /// The values the definition being formed names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collector {
     tally: Tally,
     /// Whether it is a write's through a reference that may name several
@@ -180,6 +180,8 @@ pub(crate) struct Trial {
     pub(crate) leaves_out_open: bool,
     /// Reads back across a write that meets the read only under a condition.
     pub(crate) crosses_open: bool,
+    /// Forms every input of a join, however many values they name.
+    pub(crate) forms_all: bool,
 }
 
 impl Asked {
@@ -410,16 +412,37 @@ impl State<'_> {
 
     /// The value at `below` the place `naming` names, as the place's root
     /// stands at `at`.
-    pub(super) fn held(&mut self, mut naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        Ok(self.held_with(naming, at, below)?.and_then(|held| held.value))
+    }
+
+    /// [`Self::held`] for the definition being formed, which names the values
+    /// this one's does.
+    pub(super) fn counted_held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        let Some(held) = self.held_with(naming, at, below)? else {
+            return Ok(None);
+        };
+        self.count(&held.tally);
+        Ok(held.value)
+    }
+
+    fn held_with(&mut self, mut naming: Naming, at: Point, below: &[Step]) -> Result<Option<Held>, StateFailure> {
         naming.extend(below);
         match self.sought(&naming)? {
             None => Ok(None),
-            Some(Sought::Place(target)) => match self.target_path(&target)? {
-                Some(path) => self.value_at(at, target.0, &path),
-                None => Ok(None),
-            },
+            Some(Sought::Place(target)) => {
+                let Some(path) = self.target_path(&target)? else {
+                    return Ok(None);
+                };
+                let value = self.value_at(at, target.0, &path)?;
+                let tally = self
+                    .content_at(target.0, at)
+                    .and_then(|content| self.tallies.get(&(content, path)).cloned())
+                    .unwrap_or_default();
+                Ok(Some(Held { value, tally }))
+            }
             Some(Sought::Several(asked)) => match self.contents_at(&asked, at) {
-                Some(contents) => Ok(self.read(&asked, contents, None)?.value),
+                Some(contents) => self.read(&asked, contents, None).map(Some),
                 None => Ok(None),
             },
         }
@@ -677,9 +700,6 @@ impl State<'_> {
         };
         // A content of the definition, by its position among the contents.
         let given = (0..contents.len()).filter(|at| places[*at] == newest).collect::<Vec<_>>();
-        if given.iter().any(|at| self.freed_binder == Some(contents[*at].1)) {
-            return Ok(ends);
-        }
         let first = contents[given[0]].1;
         match self.graph.defs.get(first.index()).copied().flatten() {
             None => Ok(ends),
@@ -689,6 +709,8 @@ impl State<'_> {
                     None => ends,
                 })
             }
+            // A binder no backedge changes is the header's own value [STATE-5].
+            Some(Def::Parameter { .. }) if self.graph.binders.contains(&first) => Ok(ends),
             Some(Def::Parameter { block, .. }) => self.before_join(asked, contents, block).map(Back::Ends),
             Some(Def::Instruction { block, index }) => {
                 let roots = given.iter().map(|at| contents[*at].0).collect::<Vec<_>>();
@@ -764,15 +786,22 @@ impl State<'_> {
     /// asks for the place its own names, so the reads can double at each such
     /// join: what they find is counted here, and past the ceiling no further
     /// arm is asked. An arm past it puts the whole read past it, as it would
-    /// if the arms were read one by one, so the arms' order changes nothing.
+    /// if the arms were read one by one, so the arms' order changes nothing. An
+    /// arm the join leaves out [STATE-4] is not asked, and decides none of it.
     fn before_join(&mut self, asked: &Asked, contents: &Contents, block: usize) -> Result<Traced, StateFailure> {
         let ends = Traced::At(contents.clone());
         let selected = match self.values.node(asked.reference) {
             Node::Select { join, arms } if join.index() == block => Some(arms.clone()),
             _ => None,
         };
+        let left_out = self.left_out(Point::at(block, 0)?.block).to_vec();
+        // What each remaining arm finds; nothing for one left out.
         let mut found = Vec::new();
         for (arm, edge) in self.graph.arms(block).into_iter().enumerate() {
+            if left_out.contains(&arm) {
+                found.push(None);
+                continue;
+            }
             let entering = self.entering(contents, block, &edge.arguments)?;
             let traced = match &selected {
                 None => self.traced(asked, &entering)?,
@@ -795,32 +824,41 @@ impl State<'_> {
                     }
                 }
             };
-            found.push(traced);
+            found.push(Some(traced));
         }
+        let mut remaining = found.iter().flatten();
         if selected.is_none()
-            && let Some(first) = found.first()
-            && found.iter().all(|traced| traced.same(first))
+            && let Some(first) = remaining.next()
+            && remaining.all(|traced| traced.same(first))
         {
             return Ok(first.clone());
         }
         let most = self.most();
-        let (mut values, mut tally) = (Vec::with_capacity(found.len()), Tally::default());
-        for traced in &found {
+        let (mut values, mut tally) = (Vec::new(), Tally::default());
+        let mut written = true;
+        for traced in found.iter().flatten() {
             match traced {
                 Traced::Written { value, tally: own, .. } => {
                     values.push(*value);
                     tally.add(own, most);
                 }
-                Traced::At(_) => {}
+                Traced::At(_) => written = false,
                 Traced::Over(_) => tally = Tally::Over,
             }
         }
         if tally.is_over() {
             return Ok(Traced::Over(contents.clone()));
         }
-        if values.is_empty() || values.len() < found.len() {
+        let Some(first) = values.first().copied().filter(|_| written) else {
             return Ok(ends);
-        }
+        };
+        // The selection has a value for each arm; one left out has the first
+        // remaining one's, as `set_aside` gives it.
+        let mut given = values.into_iter();
+        let values = found
+            .iter()
+            .map(|traced| traced.as_ref().and_then(|_| given.next()).unwrap_or(first))
+            .collect::<Vec<_>>();
         Ok(Traced::Written {
             contents: contents.clone(),
             value: self.chosen(Selector::Join(block), &values)?,
@@ -863,6 +901,11 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => {}
             _ => return Ok(Passed::Ends),
+        }
+        // Two targets of one atomic statement may name one object, so places
+        // of different targets are not apart.
+        if roots.iter().any(|root| self.reaches_states_held_together(*root, instruction)) {
+            return Ok(Passed::Ends);
         }
         let mut reached = Vec::new();
         for access in self.accesses(point)? {

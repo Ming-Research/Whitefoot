@@ -28,7 +28,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
     {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
     ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  simp only [endHandle, ite_self] at h
+  simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
@@ -113,6 +113,7 @@ theorem objRoot_ne {k : ObjKind} {o : ObjId} {a : ActId} {x : String} :
   intro h
   cases k <;> simp [ObjKind.root] at h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that replaces a strand by one of the same frames, holding and mode, queuing work
 that is no release of a binding of a statement, and keeps the roots of open and awaited
 bindings, keeps the invariant. -/
@@ -129,7 +130,7 @@ theorem pend_inv (hinv : HoldInv R m) {st st' : Strand P} {m₃ : Machine P}
 /-! ## What the head of the queue can be -/
 
 /-- No place a strand owes a release of is the root of an open or awaited binding. -/
-theorem due_release_ne (reach : R.Reached m) (hinv : HoldInv R m) {st : Strand P}
+theorem due_release_ne {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {st : Strand P}
     (hmem : st ∈ m.strands) {q : Place} {w : Owned → List ObjId} {tail : List Pending}
     (hd : ExitHistory.DueHead R st.id st.frames (.release q w) tail)
     (hq : Pending.release q w ∈ st.pending) {a : ActId} {x : String} (hpr : Pr R m a x) :
@@ -164,7 +165,7 @@ theorem due_release_ne (reach : R.Reached m) (hinv : HoldInv R m) {st : Strand P
 
 /-! ## A pending step -/
 
-theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem pending_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {p : Pending} {rest : List Pending} {m₂ : Machine P} {e : List Effect}
     (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) :
@@ -237,7 +238,7 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
           intro y heq
           obtain ⟨e1, _⟩ := Root.binding.inj heq
           obtain ⟨y0, hy0, g, hg, hga, _⟩ := hpr
-          have own := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g hg
+          have own := (reached_inv1 reach.1 reach.2.2.1).2 y0 hy0 g hg
           have hid : y0.id = st.id := by
             rw [← own.1, hga, e1]
             exact ha1

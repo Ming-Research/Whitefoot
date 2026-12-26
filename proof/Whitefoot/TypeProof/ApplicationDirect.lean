@@ -95,7 +95,7 @@ theorem implicit_mem (written : (i, c) ∈ sc.d.writtenCalls)
   unfold callTy
   refine reportsResolved (cx := ⟨sc, programInv sc, b, ls⟩) found ?_
   simp only [record, noExtra, Prelude.callArgs, Prelude.inferredArgs, implicit, more, Bool.not_false,
-    Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+    ↓reduceIte, bind_assoc, pure_bind]
   exact reportChecked
 
 private def extraFault (sc : NameScope) (i : Nat) (c : CallW) :=

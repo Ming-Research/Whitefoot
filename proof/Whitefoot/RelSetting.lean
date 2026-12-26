@@ -52,6 +52,9 @@ structure RelSetting where
   /-- The integer type of a width and a signedness, the type of a typed
   integer literal (L3). -/
   int : Nat → Bool → Ty
+  /-- The float type of a format's width, the type of a float literal, where
+  the setting has float types (L3). -/
+  float : Nat → Option Ty := fun _ => none
   /-- Whether a type is an integer type (L3). -/
   isInteger : Ty → Bool
   /-- Whether a type is an unsigned integer type, which a certificate's
@@ -116,8 +119,8 @@ structure RelSetting where
   type of one of its owned parts declares, lifted to the path that reaches
   that part (L11). -/
   Carried : Type
-  /-- The invariants a type carries, in the carried set's order: by path, a
-  shorter path first, then in the declaring type's order [INV-2] (L11). -/
+  /-- The invariants a type carries, in the carried set's order [INV-2]
+  (L11). -/
   carries : Ty → List Carried
 
 /-- The nonempty machine path to a physical slot of this type. -/

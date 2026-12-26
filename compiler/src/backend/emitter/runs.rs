@@ -326,6 +326,8 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
     ///
     /// A complete array instead contributes its type's length and the address
     /// of its first slot, without descriptor metadata in the owner.
+    /// A descriptor that is not `measured` states no length, and the window's
+    /// is not read.
     /// Both view modes point into the checked owner's stable storage. A
     /// descriptor copy does not create storage or prolong its lifetime.
     pub(super) fn emit_slice_from_run(
@@ -333,9 +335,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
         result: IrValueId,
         ty: IrType,
         run: IrValueId,
+        measured: bool,
     ) -> Result<(), BackendFailure> {
         if let IrType::Run { element } = ty {
-            return self.emit_paged_run(result, run, element);
+            return self.emit_paged_run(result, run, element, measured);
         }
         let IrType::Range { element } = ty else {
             return Err(BackendFailure::InvalidIr);
@@ -364,6 +367,16 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return Err(BackendFailure::InvalidIr);
         }
         let head = self.window_origin(shape, run_type, run)?;
+        if !measured {
+            let pointer = self.element_pointer(result, shape, run_type, run, &head)?;
+            let descriptor_type = self.output.type_name(self.program, ty)?;
+            return writeln!(
+                self.output,
+                "  {} = insertvalue {descriptor_type} zeroinitializer, ptr %{pointer}, 0",
+                self.value_name(result),
+            )
+            .map_err(|_| BackendFailure::TextEmission);
+        }
         let length = self.run_word(run_type, run, shape.length_field())?;
         let pointer = self.element_pointer(result, shape, run_type, run, &head)?;
         let descriptor_type = self.output.type_name(self.program, ty)?;

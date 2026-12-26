@@ -5,24 +5,70 @@
 
 use std::ops::Range;
 
+mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
+mod carried_positions;
+mod certificates;
 mod changed_places;
+mod computed_values;
+mod condition_corners;
+mod conditions;
 mod constants;
+mod contract_check_corners;
+mod contract_subscript_corners;
+mod contradictory_contracts;
 mod corners;
+mod effect_order;
+mod expansion;
+mod given_and_ranged;
+mod join_part_places;
+mod join_parts;
 mod joined_references;
+mod lock_units;
+mod map_overlap;
+mod map_key_sets;
+mod misplaced_types;
+mod measures;
+mod nested_definitions;
+mod nested_invariants;
+mod nested_map_key_sets;
+mod nested_subscripts;
+mod node_forms;
+mod node_limit;
+mod permissions;
+mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
+mod result_names;
+mod ring_element_corners;
+mod ring_elements;
+mod self_containment;
 mod sources;
+mod truth_values;
+mod type_invariants;
 mod variants;
+mod window_measures;
 
 use super::{check_under, compile_under};
 use crate::{
-    CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
+    CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
+
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict, and a write of the range `out`.
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (spot in 0_u64..2_u64) {
+    if spot < out^.len {
+      set out^[spot] = spot;
+    }
+  }
+";
 
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
     check_under(
@@ -395,8 +441,9 @@ const KEY_SET_TARGET: &str =
 }
 ";
 
-/// [SHARE-2] under the draft's rules a statement names one target, a handle
-/// place alone: a second target is refused at its place, and an entry or a
+/// [SHARE-2] under the draft's rules a statement names one target whose state
+/// may change more than once, each target a handle place alone: a second such
+/// target is refused at its place, and an entry or a
 /// key-set target at its index atom. The active rules accept all three.
 #[test]
 fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
@@ -489,7 +536,7 @@ fn draft_rules_place_a_map_as_an_ordinary_value() {
     // of a shared state, a local, an Option payload, a Box, another map's
     // entry and a frozen object. The active rules stop it at its first
     // `map_new`.
-    let every_position = include_str!("map_values.wf");
+    let every_position = include_str!("../../../../tests/programs/next/map_values.wf");
     assert_accepted(every_position, RuleSet::Draft);
     let (failure, at) = rejected(every_position, RuleSet::Active);
     assert_eq!(failure.kind_name(), Some("UnresolvedUse"), "{failure}");
@@ -563,20 +610,18 @@ fn update(state: Shared<Zeroes>) -> result: unit pure waits {
 }
 ";
 
-/// [REL-6, ENT-2] under the draft's rules a block that rebinds its binding
-/// leaves the state's invariant unproved where it leaves the block: the
-/// affine witness, which the active rules accept, and the range witness are
-/// both refused at the statement. The affine witness's instance is not
-/// derived [REL-6], whose payload names the place, the clause, the instance,
-/// its first atom not derived and its disposition, and its repair names the
-/// rebinding; the range witness is judged by the range path, which cites
-/// [TYPE-11] under both rule sets.
+/// [REL-6, STATE-3] the state an atomic statement holds is a root of its own,
+/// so a block that breaks it and then rebinds the binding leaves it broken:
+/// under the draft's rules the affine witness, which the active rules accept,
+/// and the range witness are both refused at the statement [REL-6], with the
+/// broken instance. A block that rebinds its binding and leaves the state
+/// whole is accepted.
 #[test]
 fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
-    for (witness, rule) in [(REBOUND_AFFINE, "REL-6"), (REBOUND_RANGE, "TYPE-11")] {
+    for witness in [REBOUND_AFFINE, REBOUND_RANGE] {
         let source = format!("{witness}{MAIN}");
         let (failure, at) = rejected(&source, RuleSet::Draft);
-        assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         assert!(at.starts_with("atomic a = &state {"), "{failure}");
     }
     let affine = format!("{REBOUND_AFFINE}{MAIN}");
@@ -587,15 +632,16 @@ fn draft_rules_owe_the_state_its_invariant_after_a_rebinding() {
         "\n  place: TypeInvariant\n",
         "\n  instance: a^.low < a^.high\n",
         "\n  atom: a^.low < a^.high\n",
-        "\n  disposition: Unproved\n",
+        "\n  disposition: Refuted\n",
     ] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
     assert!(text.contains("\n  clause: "), "{text}");
-    assert!(
-        text.contains("because the `set` on line 12 rebinds `a`"),
-        "{text}"
-    );
+    // The state mended before the rebinding, and a block that never breaks it.
+    let mended = affine.replace("    set a = &fresh;", "    set a^.low = 0_u64;\n    set a^.high = 1_u64;\n    set a = &fresh;");
+    let whole = affine.replace("    let top = a^.high;\n    set a^.low = top;\n", "");
+    assert_accepted(&mended, RuleSet::Draft);
+    assert_accepted(&whole, RuleSet::Draft);
     // The active rules accept the affine witness, and cite [TYPE-11] for the
     // same block when it breaks the state through a copy (below).
     assert_accepted(&affine, RuleSet::Active);
@@ -671,11 +717,11 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
 }
 "
     );
-    for rule_set in [RuleSet::Active, RuleSet::Draft] {
+    for (rule_set, rule) in [(RuleSet::Active, "TYPE-11"), (RuleSet::Draft, "REL-6")] {
         let (failure, at) = rejected(&source, rule_set);
         assert_eq!(
             failure.rule_id(),
-            Some("TYPE-11"),
+            Some(rule),
             "{rule_set:?}: {failure}"
         );
         assert!(
@@ -702,28 +748,11 @@ fn a_draft_check_leaves_the_active_cache_alone() {
         .expect("the active verdict is unchanged after the draft check");
 }
 
-/// [TYPE-9] lowering builds a map only as a shared object's state or a
-/// reference's referent: a draft program with a map in a field stops there
-/// as an unsupported capability, and a program both rule sets form alike
-/// lowers to the same module under each.
+/// [SHARE-2] a program both rule sets form alike lowers to the same module
+/// under each.
 #[test]
-fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
+fn a_program_without_a_map_emits_the_same_module_under_both_rule_sets() {
     let limits = CompilerLimits::default();
-    let failure = compile_under(
-        &[SourceInput::new(
-            "draft.wf",
-            format!("{STORE_WITH_A_MAP_FIELD}{MAIN_MAKING_THE_STORE}").as_bytes(),
-        )],
-        limits,
-        RuleSet::Draft,
-    )
-    .expect_err("this lowering builds no map in a field");
-    assert_eq!(
-        failure.kind(),
-        CompilationFailureKind::Unsupported,
-        "{failure}"
-    );
-    assert_eq!(failure.stage(), CompilationStage::Lowering, "{failure}");
     let common = "fn main() -> status: std::process::ExitStatus pure waits {
   let state = shared_new::<u64>(value: 5_u64);
   let seen = 0_u64;
@@ -744,7 +773,13 @@ fn lowering_stops_at_a_draft_map_and_emits_the_same_module_otherwise() {
     let draft = compile_under(&inputs, limits, RuleSet::Draft)
         .expect("the draft's rules compile the program")
         .into_string();
-    assert!(active == draft, "the two modules differ");
+    let differing = active
+        .lines()
+        .zip(draft.lines())
+        .filter(|(active, draft)| active != draft)
+        .take(3)
+        .collect::<Vec<_>>();
+    assert!(active == draft, "the two modules differ, first in {differing:#?}");
 }
 
 const ENTRY_MATCHED_THROUGH_A_REFERENCE: &str = "const names: Array<u8, 1> =[97_u8];
@@ -1034,7 +1069,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
 fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
     let source = |body: &str| {
         format!(
-            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
     let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";

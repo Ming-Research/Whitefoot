@@ -533,11 +533,16 @@ structure MemberView where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A subscript's offset atom or a range step's bound, as written: a decimal
-literal or a name. -/
+literal with its suffix, or a name, each at its own site. The grammar admits
+any place there; an offset with steps of its own (`x[p^]`, `x[s.n]`) has no
+form in this view. -/
 inductive IndexW where
-  | lit (n : Nat)
-  | name (s : String)
+  | lit (n : Nat) (suffix : String) (site : Site)
+  | name (s : String) (site : Site)
   deriving Repr, BEq, DecidableEq, Inhabited
+
+def IndexW.site : IndexW → Site
+  | .lit _ _ s | .name _ s => s
 
 /-- A step of a written place, `psuffix` [GRAM-5]: a field suffix (a field,
 a measure, a window part or the page selector, which the base's type tells
@@ -549,6 +554,13 @@ inductive PStep where
   | range (lo hi : IndexW)
   | referent
   deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- The atoms a step evaluates: a subscript's offset, or a range step's lower
+and then its upper bound. -/
+def PStep.offsets : PStep → List IndexW
+  | .index i => [i]
+  | .range lo hi => [lo, hi]
+  | _ => []
 
 /-- A written place: its base name and its steps, in order. -/
 structure PlaceW where
@@ -902,14 +914,13 @@ structure RecordView where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The local declarations of the record's declarations that may shadow a
-name of the record's scope, each with its domain: every local name but a
-result binder, a result reservation that shadows nothing, and a label, which
-no domain of this part holds [TYPE-6]. -/
+name of the record's scope, each with its domain: every local name, a result
+binder included, but a label, which no domain of this part holds [TYPE-6]. -/
 def RecordView.locals (r : RecordView) : List (String × Domain) :=
   (r.items.filterMap fun
     | .decl d => some d
     | _ => none).flatMap fun d =>
-      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+      d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory

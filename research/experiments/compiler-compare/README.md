@@ -1,14 +1,13 @@
 # Two-compiler comparison
 
 This manual experiment answers one question for a change to the compiler:
-does it make programs slower or faster, and by how much, on the owner's
-i9-14900K? The measurement `compiler-compare` of `wf-agents.toml`
+does it make programs slower or faster, and by how much? The measurement `compiler-compare` of `wf-agents.toml`
 (`measure/compiler-compare`, run by the engine on the NUC: `measure_run.py`
 here gives it each run's launch and checks) answers it with the seconds of the
 cells, the base and a twin of it, paired round by round and judged by the
 engine. The stages of `run.sh` below, which the retired workflow ran with its
-own rounds, floors and `perf stat` counts, remain callable from a temporary
-workflow on a work branch; it is never a gate. The measurement `hash-map-bench`
+own rounds, floors and `perf stat` counts, remain callable by hand; they are
+never a gate. The measurement `hash-map-bench`
 compares two library revisions under one compiler; this compares two whole
 compilers (each with the standard library and runtime of its own commit) on the
 same programs. Keep these files while a compiler change still needs this
@@ -41,7 +40,7 @@ but this run's noise.
 | --- | --- | --- |
 | `hash_map` | the seven `HashMap` operations at three sizes, memory cells, the removal tails and their shrinking removals, and the candidate's scan hold times of [hash-map-compare](../hash-map-compare/README.md) | its decision rule, unchanged |
 | `interpreters` | Halo (Lua) running `fib(32)`, and the wasm interpreter v2h running CoreMark, 2000 iterations | the same rule, below |
-| `perf` (in the `interpreters` stage, 14900K only) | the same two programs under `perf stat` | not judged: counts, times, page faults and ratios |
+| `perf` (in the `interpreters` stage) | the same two programs under `perf stat` | not judged: counts, times, page faults and ratios |
 
 `hash_map`: `compare.py build` takes the base's own runtime for the memory
 cell's observed image (`--base-runtime-root`) and accepts equal images
@@ -184,32 +183,22 @@ commit the script pins (`555dac4f`, 2026-11-25), the newest commit of its main
 line that the compilers of 2026-11-25 to 2026-12-05 accept; the commit the retired
 workflow pinned (`df3eb9ec`) is no longer in a clone of the repository. Halo-wf
 follows the language, so a request names another with `halo=` when a side's
-compiler refuses the pin, and the measurement then fails and says so. The retired workflow's
-inputs (`groups`, `floor`, `interp_floor`, `min_rounds`, `max_rounds`, `cpu`,
-`residual_limit`) and its commands, as they stood at the commit that retired it
-(`git log -- .github/workflows/compiler-compare.yml`), were:
+compiler refuses the pin, and the measurement then fails and says so.
 
-```sh
-# the wall clock probe, the null run, then a comparison, on the 14900K
-gh workflow run compiler-compare.yml --ref main -f runner=14900k \
-  -f candidate=BRANCH -f groups=wallclock
-gh workflow run compiler-compare.yml --ref main -f runner=14900k \
-  -f candidate=BRANCH -f base=BRANCH
-gh workflow run compiler-compare.yml --ref main -f runner=14900k \
-  -f candidate=BRANCH -f floor="..." -f interp_floor="..."
-```
-
-`groups` selects `hash_map`, `interpreters`, `perf` and `wallclock` (a
-comma-separated list; `perf` runs inside the `interpreters` stage, on the
-14900K only, so it needs `interpreters`; `wallclock` builds nothing). The first
-step refuses a list that names no group, an unknown name or `perf` without
-`interpreters`, before anything is built. The
-job summary holds each group's `summary.txt`; the artifact holds the raw rows
-(`raw.tsv`, `memory.tsv`, `hold.tsv`, `time.tsv`, `perf.json` and the
-`perf stat` CSV files) and the manifests with the resolved commits, compiler
-and image digests, CPU, rounds and host. On the 14900K the default CPU is 2,
-one hyperthread of a P core other than CPU 0. A hosted runner shares its
-host, so its runs show the instrument working and decide nothing.
+The other stages are started by hand, as `run.sh STAGE` with `OUT` and
+`CANDIDATE` set, on a Linux host; `run.sh`'s header names the stages and their
+other variables. No workflow runs them: a push-started workflow may not read a
+research script (`.github/check-research-inputs.py`), and GitHub starts a
+dispatched one only once its file is on the default branch. `GROUP_LIST` selects `hash_map`,
+`interpreters`, `perf` and `wallclock` (a comma-separated list; `perf` runs
+inside the `interpreters` stage, so it needs `interpreters`, and `PERF=1` turns
+it on; `wallclock` builds nothing). The `groups` stage refuses a list that names
+no group, an unknown name or `perf` without `interpreters`, before anything is
+built. The `summary` stage holds each group's `summary.txt`; `OUT` holds the raw
+rows (`raw.tsv`, `memory.tsv`, `hold.tsv`, `time.tsv`, `perf.json` and the
+`perf stat` CSV files) and the manifests with the resolved commits, compiler and
+image digests, CPU, rounds and host. A hosted runner shares its host, so its
+runs show the instrument working and decide nothing.
 
 ## Limits
 

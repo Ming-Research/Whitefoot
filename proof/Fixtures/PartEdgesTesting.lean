@@ -120,6 +120,41 @@ private def formedAgain : List Trial := ["set ^ = 9_u64;", "bump(slot: );"].flat
         "  let i = 1_u64;", "  let h = &r.cells;", "  let q = &h^[i];", "  set i = 2_u64;", write "q", "  let e = r.cells[1_u64];",
         "  let o = r.cells[2_u64];", "  let u = r.used;"] } ]
 
+/-- References the loop rebinds after their use, so that the header's own
+value has both the place they enter with and the place an iteration gives
+them: two paths, two roots, one shape at two subscripts, and paths of two
+lengths, which the header describes by their common prefix [REF-1, STATE-5]. -/
+private def reboundInLoop : List Trial := ([true, false].flatMap fun call =>
+  let write := if call then "  bump(slot: x);" else "  set x^ = 9_u64;"
+  let named := fun (what : String) => what ++ (if call then ", called" else ", written")
+  let decls := pairDecl ++ rowDecl ++ bumpDecl
+  let row := ["  let z = array_filled::<u64, 3>(value: 1_u64);", "  let r = Row(used: 5_u64, cells: z);"]
+  let ofRow := ["  let e = r.used;", "  let o = r.cells[1_u64];", "  let u = r.cells[2_u64];", "  let g = o;"]
+  [ { what := named "reference rebound to another field", holds := ends 9 9 3, stale := [([5], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++ twice [write, "  set x = &p.right;"] ++ reads) },
+    { what := named "reference rebound to another field, used after the loop", holds := ends 1 9 4, stale := [([6], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++ twice ["  set x = &p.right;"] ++ [write] ++ reads) },
+    { what := named "reference rebound before its use and back after it", holds := ends 1 9 3, stale := [([5], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++ twice ["  set x = &p.right;", write, "  set x = &p.left;"] ++ reads) },
+    { what := named "reference rebound on a branch before its use and back after it", holds := ends 9 9 3, stale := [([5], "o", 2)]
+      text := program decls ([pair, "  let x = &p.left;"] ++
+        twice ["  if i == 0_u64 {", "    set x = &p.right;", "  }", write, "  set x = &p.left;"] ++ reads) },
+    { what := named "reference rebound to another root", holds := [("e", [4], 9), ("o", [5], 9), ("c", [6], 7)], stale := [([7], "o", 2)]
+      text := program decls (["  let a = 1_u64;", "  let b = 2_u64;", "  let x = &a;"] ++ twice [write, "  set x = &b;"] ++
+        ["  let e = a;", "  let o = b;", "  let c = 7_u64;", "  let g = o;"]) },
+    { what := named "reference rebound to the iteration's element", holds := [("e", [3], 9), ("o", [4], 1)]
+      text := program decls ([array, "  let x = &v[2_u64];"] ++ twice [write, "  set x = &v[i];"] ++
+        ["  let e = v[0_u64];", "  let o = v[1_u64];"]) },
+    { what := named "reference rebound from a field to an element", holds := [("e", [4], 9), ("o", [5], 9), ("u", [6], 1)]
+      text := program decls (row ++ ["  let x = &r.used;"] ++ twice [write, "  set x = &r.cells[1_u64];"] ++ ofRow) },
+    { what := named "reference below one rebound from a pair to a pair", holds := [("e", [4], 9), ("o", [5], 2), ("c", [6], 9), ("d", [7], 6)]
+      text := program decls ([pair, "  let q = Pair(left: 5_u64, right: 6_u64);", "  let h = &p;"] ++
+        twice (["  let x = &h^.left;", write, "  set h = &q;"]) ++
+        ["  let e = p.left;", "  let o = p.right;", "  let c = q.left;", "  let d = q.right;"]) } ]) ++
+  [ { what := "reference rebound to another field, read", holds := [("s", [1], 2), ("e", [4], 2)]
+      text := program pairDecl ([pair, "  let s = 0_u64;", "  let x = &p.left;"] ++ twice ["  set s = x^;", "  set x = &p.right;"] ++
+        ["  let e = s;"]) } ]
+
 /-! ## What a call writes [CALL-6, EFF-5] -/
 
 private def calls : List Trial := [
@@ -263,6 +298,7 @@ private def report (what : String) (ts : List Trial) : IO Unit := do
 
 #eval report "references with several paths" severalPaths
 #eval report "references formed again" formedAgain
+#eval report "references rebound in a loop" reboundInLoop
 #eval report "what a call writes" calls
 #eval report "deliveries" deliveries
 #eval report "destructurings" destructured
@@ -278,20 +314,21 @@ private def report (what : String) (ts : List Trial) : IO Unit := do
 /-! ## Deliveries and atomic blocks [GIVE-1]
 
 A delivery inside an atomic block to an initializer in that block has its edge.
-One that leaves the block has none, as its row ends outside the model
-(`leavingAtomic`). The setting has no shared objects, so these read the
-delivery's own edges. -/
+One that leaves the block has its edge too, to the atomic statement's
+completion. The setting has no shared objects, so these read the
+delivery's own edges; `Fixtures/LeavingAtomic.lean` runs such deliveries. -/
 
-private def edgeCount (text : String) (pos : SPos) : Option Nat := do
+private def edgesTo (text : String) (pos : SPos) : Option (List (SPos × Nat)) := do
   let tree ← treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
   let f ← src.fn? "main"
-  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).length
+  return (symEdgesOf params (sourceParams src (fnInfos tree src d) d) src f { fn := "main", pos }).map
+    fun e => (e.dst.pos, e.dst.phase)
 
-#guard edgeCount (program "" ["  let c = 1_u64;", "  atomic s = &c {", "    let x = if c == 1_u64 {", "      give 5_u64;", "    } else {",
-  "      give 6_u64;", "    }", "    let y = x;", "  }"]) [1, 0, 0, 0, 0] == some 1
-#guard edgeCount (program "" ["  let c = 1_u64;", "  let x = if c == 1_u64 {", "    atomic s = &c {", "      give 5_u64;", "    }",
-  "  } else {", "    give 6_u64;", "  }"]) [1, 0, 0, 0, 0] == some 0
+#guard edgesTo (program "" ["  let c = 1_u64;", "  atomic s = &c {", "    let x = if c == 1_u64 {", "      give 5_u64;", "    } else {",
+  "      give 6_u64;", "    }", "    let y = x;", "  }"]) [1, 0, 0, 0, 0] == some [([1, 0, 1], 0)]
+#guard edgesTo (program "" ["  let c = 1_u64;", "  let x = if c == 1_u64 {", "    atomic s = &c {", "      give 5_u64;", "    }",
+  "  } else {", "    give 6_u64;", "  }"]) [1, 0, 0, 0, 0] == some [([1, 0, 0, 0, 0], 12)]
 
 end DeclaredPlaces.PartEdgesTesting

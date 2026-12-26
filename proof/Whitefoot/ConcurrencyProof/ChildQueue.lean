@@ -65,9 +65,9 @@ theorem strand?_setStrand {m : Machine P} {st t' : Strand P} {s : StrandId} (hid
   have pred : (t'.id == s) = true := by simpa using List.find?_some h'
   obtain ⟨y, _, e⟩ := List.mem_map.mp mem
   by_cases hid' : (y.id == st.id) = true
-  · rw [if_pos hid'] at e
+  · rw [ite_eq_left hid'] at e
     exact e.symm
-  · rw [if_neg hid'] at e
+  · rw [ite_eq_right hid'] at e
     subst e
     rw [hid] at hid'
     exact absurd pred hid'
@@ -83,11 +83,11 @@ theorem afterRow_strand? (m : Machine P) (s : StrandId) (store : Store) (evs : L
   unfold Machine.strand? Machine.afterRow
   rw [Machine.noteClaims_strands, Machine.emit_strands]
 
-theorem emit_trace {m : Machine P} (rec : m.record = true) (s : StrandId) (ks : List EvKind) :
+theorem emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) (rec : m.record = true) :
     (m.emit s ks).trace.toList =
       m.trace.toList ++ ks.map (fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)) := by
   unfold Machine.emit
-  rw [if_pos rec]
+  rw [ite_eq_left rec]
   simp
 
 theorem lastOf_set {m : Machine P} {st : Strand P} {e : List Effect} (s : StrandId) :
@@ -144,22 +144,25 @@ theorem release_pending {walk : Owned → List ObjId} {m u : Machine P} {s : Str
     | exact endHandles_pending ok
 
 /-- The end of life of an object no close receives queues the release of its
-root and ends in its own record. -/
+root, ends in its own record, leaves the strands as they were and makes the
+object dead. -/
 theorem endOfLife_shape {m u : Machine P} {s : StrandId} {o : ObjId} {ps : List Pending}
     (rec : m.record = true) (ok : endOfLife m s o none = .ok (u, ps)) :
     ∃ (ob : Obj) (w : Owned → List ObjId), ps = [Pending.release ⟨ob.kind.root o, []⟩ w] ∧
-      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] := by
+      u.trace.toList = m.trace.toList ++ [⟨s, EvKind.endOfLife o false, m.originOf s, false⟩] ∧
+      u.strands = m.strands ∧ m.obj? o = some ob ∧ u.obj? o = some { ob with live := false } := by
   simp only [endOfLife] at ok
   split at ok <;> try contradiction
-  rename_i ob _
+  rename_i ob look
   split at ok <;> try contradiction
   try simp only at ok
   split at ok <;> try contradiction
   rename_i walk _
   cases ok
-  refine ⟨ob, walk, rfl, ?_⟩
+  refine ⟨ob, walk, rfl, ?_, Machine.emit_strands _ _ _, look,
+    by simp [HeldLive.obj?_emit, HeldLive.obj?_setObj_self, look]⟩
   have rec' : (m.setObj o { ob with live := false }).record = true := rec
-  have tr := emit_trace rec' s [EvKind.endOfLife o false]
+  have tr := emit_trace _ s [EvKind.endOfLife o false] rec'
   exact tr
 
 /-- The release of a root consumes it with the strand's own event first and
@@ -175,9 +178,9 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
   have rec' : (({ m with store } : Machine P).emit s
       [EvKind.access { kind := .consume, place := p }]).record = true := by
     unfold Machine.emit
-    split <;> simp [Machine.noteBindings, rec]
-  have first := emit_trace (m := ({ m with store } : Machine P)) rec s
-    [EvKind.access { kind := .consume, place := p }]
+    split <;> simp [rec]
+  have first := emit_trace ({ m with store } : Machine P) s
+    [EvKind.access { kind := .consume, place := p }] rec
   have changed : Adds NonAcc
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }])
       (({ m with store } : Machine P).emit s [EvKind.access { kind := .consume, place := p }]) :=
@@ -198,6 +201,61 @@ theorem release_shape {walk : Owned → List ObjId} {m u : Machine P} {s : Stran
        intro k hk
        obtain rfl := List.mem_singleton.mp hk
        exact fun _ e => nomatch e)
+
+/-- What a step the strand `t` owes makes of the machine `m`: the step's own
+machine with the strand's record set. -/
+inductive PendingRun (m : Machine P) (t : Strand P) (u : Machine P) : Pending → Prop
+  /-- A release consumes the root with the strand's own event first, appends
+  no other access and queues only ends of life that no close receives. -/
+  | release (p : Place) (w : Owned → List ObjId) (n : Machine P) (qs : List Pending)
+      (es : List Event) (out : u = n.setStrand { t with pending := qs ++ t.pending })
+      (trace : n.trace.toList = m.trace.toList ++
+        (⟨t.id, EvKind.access ⟨.consume, p, false, false⟩, m.originOf t.id, false⟩ :: es))
+      (still : ∀ e ∈ es, NonAcc e.kind) (ends : ∀ it ∈ qs, ∃ o, it = Pending.endOfLife o none) :
+      PendingRun m t u (.release p w)
+  /-- An end of life that no close receives makes its object dead, in its own
+  event, and queues the release of the object's root. -/
+  | endOfLife (o : ObjId) (n : Machine P) (ob : Obj) (w : Owned → List ObjId)
+      (out : u = n.setStrand
+        { t with pending := Pending.release ⟨ob.kind.root o, []⟩ w :: t.pending })
+      (trace : n.trace.toList = m.trace.toList ++
+        [⟨t.id, EvKind.endOfLife o false, m.originOf t.id, false⟩])
+      (strands : n.strands = m.strands) (was : m.obj? o = some ob)
+      (dead : n.obj? o = some { ob with live := false }) :
+      PendingRun m t u (.endOfLife o none)
+  /-- The retirement of an activation makes no access and queues nothing. -/
+  | drop (act : ActId) (n : Machine P) (completed : Bool)
+      (out : u = n.setStrand { t with completed := completed }) (events : Adds NonAcc m n) :
+      PendingRun m t u (.drop act)
+
+/-- The one case split over a step a strand owes, for a strand that owes no
+end of life to a close. The walks over a member's run alone (`shape_step`,
+`stepClass`, `ChildWalk.walkStep`) read a step's events and queue here. -/
+theorem pendingRun {m u : Machine P} {t : Strand P} {p : Pending} {e : List Effect}
+    (rec : m.record = true) (noRecv : ∀ o r, p = Pending.endOfLife o r → r = none)
+    (step : pendingStep m t p = .next u e) : PendingRun m t u p := by
+  cases p with
+  | release p w =>
+    simp only [pendingStep] at step
+    split at step <;> try contradiction
+    rename_i n qs run
+    cases step
+    obtain ⟨es, trace, still⟩ := release_shape rec run
+    exact .release p w n qs es rfl trace still (release_pending run)
+  | endOfLife o r =>
+    obtain rfl := noRecv o r rfl
+    simp only [pendingStep] at step
+    split at step <;> try contradiction
+    rename_i n qs run
+    cases step
+    obtain ⟨ob, w, rfl, trace, strands, was, dead⟩ := endOfLife_shape rec run
+    exact .endOfLife o n ob w rfl trace strands was dead
+  | drop act =>
+    simp only [pendingStep] at step
+    split at step
+    · cases step
+    · cases step
+      exact .drop act _ _ rfl (((Adds.refl m).emit (activationEnd_nonAcc _ _)).dropOne _)
 
 /-! ## A row queues only plain steps -/
 
@@ -397,6 +455,14 @@ theorem Shape.rest {x : Machine P} {t : Strand P} (sh : Shape x t) {q : Pending}
   · intro o r hm
     exact sh.noRecv o r (by rw [hp]; exact List.mem_cons_of_mem _ hm)
 
+theorem Shape.noReceiver {x : Machine P} {t : Strand P} (sh : Shape x t) {q : Pending}
+    {rest : List Pending} (hp : t.pending = q :: rest) :
+    ∀ o r, q = Pending.endOfLife o r → r = none := by
+  intro o r e
+  cases r with
+  | none => rfl
+  | some r' => exact absurd (by rw [hp, e]; exact List.mem_cons_self) (sh.noRecv o r')
+
 theorem tail_append {qs rs : List Pending} (hq : ∀ it ∈ qs, ∃ o', it = Pending.endOfLife o' none)
     (hr : Tail rs) (hn : NoRecvQ rs) : Tail (qs ++ rs) ∧ NoRecvQ (qs ++ rs) := by
   refine ⟨?_, ?_⟩
@@ -422,66 +488,48 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
   have tid : t.id = s := StepWalk.found_id found
   rcases branch with ⟨p, rest, hp, raw⟩ | ⟨hp, raw⟩
   · obtain ⟨restTail, restNo⟩ := shx.rest hp
-    cases p with
-    | release q w =>
-      simp only [pendingStep] at raw
-      split at raw <;> try contradiction
-      rename_i m' qs run
-      cases raw
-      intro t' ht'
+    rcases pendingRun rec (shx.noReceiver hp) raw with
+      ⟨q, w, n, qs, es, rfl, _, _, ends⟩ | ⟨o, n, ob, wk, rfl, htr, _, _, _⟩ |
+      ⟨act, n, completed, rfl, _⟩
+    · intro t' ht'
       have eq := strand?_setStrand (by rw [← tid]) ht'
       subst eq
-      obtain ⟨hT, hN⟩ := tail_append (release_pending run) restTail restNo
+      obtain ⟨hT, hN⟩ := tail_append ends restTail restNo
       exact Shape.of_tail hT hN
-    | endOfLife o r =>
-      cases r with
-      | some r' =>
-        exact absurd (by rw [hp]; exact List.mem_cons_self) (shx.noRecv o r')
-      | none =>
-        simp only [pendingStep] at raw
-        split at raw <;> try contradiction
-        rename_i m' qs run
-        cases raw
-        obtain ⟨ob, wk, hqs, htr⟩ := endOfLife_shape rec run
-        subst hqs
-        intro t' ht'
-        have eq := strand?_setStrand (by rw [← tid]) ht'
-        subst eq
-        refine ⟨?_, ?_, ?_⟩
-        · intro o' r' hm
-          rcases List.mem_append.mp hm with h | h
-          · simp at h
-          · exact restNo o' r' h
-        · intro it hit p' w' e'
-          have hit' : it ∈ rest := by simpa using hit
-          exact restTail it hit' p' w' e'
-        · intro p' w' rest' hhead hord
-          change Pending.release ⟨ob.kind.root o, []⟩ wk :: rest =
-            Pending.release p' w' :: rest' at hhead
-          obtain ⟨hpl, _⟩ := List.cons.inj hhead
-          obtain ⟨hpl, _⟩ := Pending.release.inj hpl
-          subst hpl
-          have org : x.originOf t.id = t.origin := by
-            simp [Machine.originOf, found, tid]
-          rw [org] at htr
-          have lastE := lastOf_endOfLife (s := t.id) htr
-          cases hk : ob.kind with
-          | shared => simp [hk, ObjKind.root, OrdinaryRoot] at hord
-          | frozen =>
-            refine ⟨o, Or.inl (by simp [hk, ObjKind.root]), ?_⟩
-            exact (lastOf_set _).trans lastE
-          | word =>
-            refine ⟨o, Or.inr (by simp [hk, ObjKind.root]), ?_⟩
-            exact (lastOf_set _).trans lastE
-    | drop act =>
-      simp only [pendingStep] at raw
-      split at raw
-      · cases raw
-      · cases raw
-        intro t' ht'
-        have eq := strand?_setStrand (by rw [← tid]) ht'
-        subst eq
-        exact Shape.of_tail restTail restNo
+    · intro t' ht'
+      have eq := strand?_setStrand (by rw [← tid]) ht'
+      subst eq
+      refine ⟨?_, ?_, ?_⟩
+      · intro o' r' hm
+        rcases List.mem_cons.mp hm with h | h
+        · cases h
+        · exact restNo o' r' h
+      · intro it hit p' w' e'
+        have hit' : it ∈ rest := by simpa using hit
+        exact restTail it hit' p' w' e'
+      · intro p' w' rest' hhead hord
+        change Pending.release ⟨ob.kind.root o, []⟩ wk :: rest =
+          Pending.release p' w' :: rest' at hhead
+        obtain ⟨hpl, _⟩ := List.cons.inj hhead
+        obtain ⟨hpl, _⟩ := Pending.release.inj hpl
+        subst hpl
+        have org : x.originOf t.id = t.origin := by
+          simp [Machine.originOf, found, tid]
+        try dsimp only at htr
+        rw [org] at htr
+        have lastE := lastOf_endOfLife (s := t.id) htr
+        cases hk : ob.kind with
+        | shared => simp [hk, ObjKind.root, OrdinaryRoot] at hord
+        | frozen =>
+          refine ⟨o, Or.inl (by simp [ObjKind.root]), ?_⟩
+          exact (lastOf_set _).trans lastE
+        | word =>
+          refine ⟨o, Or.inr (by simp [ObjKind.root]), ?_⟩
+          exact (lastOf_set _).trans lastE
+    · intro t' ht'
+      have eq := strand?_setStrand (by rw [← tid]) ht'
+      subst eq
+      exact Shape.of_tail restTail restNo
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
     have kept : ∀ t', (x.afterRow t.id store evs).strand? t.id = some t' → t'.pending = [] := by

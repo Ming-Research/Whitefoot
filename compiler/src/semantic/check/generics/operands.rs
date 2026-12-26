@@ -690,6 +690,18 @@ impl<'unit> TypeContext<'unit> {
                     SelectedPlaceType::Value(CheckedType::Segments { element }) => {
                         ty = SelectedPlaceType::Range(self.element_type(element)?);
                     }
+                    // [SHARE-2] a key selects the map's `Option<V>`. A key
+                    // set selects a run of them, whose subscript selects that
+                    // same type.
+                    SelectedPlaceType::Value(CheckedType::Nominal(nominal)) => {
+                        if let CheckedNominalKind::Shared {
+                            shape: crate::semantic::CheckedShared::Map { entry },
+                            ..
+                        } = &self.nominal(nominal)?.kind
+                        {
+                            ty = SelectedPlaceType::Value(*entry);
+                        }
+                    }
                     // [REF-4] a `&[T]` binding already carries the element
                     // type the dereference selects, so its subscript selects
                     // that same type.

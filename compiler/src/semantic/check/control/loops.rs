@@ -190,9 +190,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths = described.clone();
+                reference.paths = described;
                 reference.anchors = anchors;
-                self.body.record_reference_origins(token.owner, &described);
+                self.body.record_reference(token.owner, reference);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so
@@ -229,7 +229,8 @@ impl<'unit> Checker<'_, 'unit> {
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }
@@ -926,6 +927,16 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             AffineProofOwner::InvariantTarget,
         )?;
+        if relation.reads_a_computed_place() {
+            // Only the draft's checker has a value for such a measure.
+            if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
+            self.body.computed_invariants.insert(declaration.id());
+        }
 
         Ok(CheckedLoopInvariant {
             loop_id,
@@ -986,10 +997,21 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
-        if !self
-            .types
-            .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
+        // [GRAM-13] the draft's endpoint is any `u64` atom; ENT-2's terms are
+        // the active rules' alone.
+        if self.types.declarations.rule_set() == crate::RuleSet::Active
+            && !self
+                .types
+                .counted_endpoint_is_term_or_constant(node, &endpoint.expression)?
         {
+            // ENT-2 admits the endpoint, and the flow has no term for its
+            // offset.
+            if endpoint.expression.reads_an_admitted_place(&self.types.nominals) {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
             return self.types.declarations.issue_node(
                 SemanticRule::Ent2,
                 node,
@@ -1652,15 +1674,11 @@ impl<'unit> TypeContext<'unit> {
         endpoint: &CheckedExpression,
     ) -> Result<bool, CheckStop> {
         match endpoint {
-            CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                return Ok(true);
-            }
-            // A measure over a place with any other offset is no term.
-            CheckedExpression::BufferMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::ContainerMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::RangeElementMeasure { place, .. } => {
-                return Ok(place.has_term_offsets());
-            }
+            CheckedExpression::ArrayMeasure { .. }
+            | CheckedExpression::RangeMeasure { .. }
+            | CheckedExpression::BufferMeasure { .. }
+            | CheckedExpression::ContainerMeasure { .. }
+            | CheckedExpression::RangeElementMeasure { .. } => return Ok(endpoint.measures_a_term()),
             CheckedExpression::ReadStorage { root, .. }
                 if root.readonly_field_term(&self.nominals) =>
             {

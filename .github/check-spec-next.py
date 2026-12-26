@@ -18,6 +18,7 @@ fail it with the message that names the fault.
 """
 
 from pathlib import Path
+from typing import NamedTuple
 import json
 import re
 import shutil
@@ -32,10 +33,18 @@ CORE = Path("spec/next/kernel-spec.md")
 APPENDIX = Path("spec/next/kernel-appendix.md")
 RULES = Path("spec/next/rules")
 LEDGER = Path("tests/conformance/next/ledger")
+READY = Path("tests/conformance/next/ready")
 NEXT_CASES = Path("tests/conformance/next/cases")
 MANIFEST = Path("tests/conformance/manifest.jsonl")
 CASES = Path("tests/conformance/cases")
 LIBRARY = Path("lib/std")
+# Each part of a lib/std record that the draft writes otherwise until the
+# switch: the module, the part as the record has it, and as appendix B does.
+DRAFT_RECORD_LINES = (
+    ("process", "release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>,",
+     "release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>,"),
+    ("time", "public opaque struct CancelState {", "public opaque nocopy struct CancelState {"),
+)
 
 CORE_HEADINGS = [
     "# Kernel Specification",
@@ -85,7 +94,7 @@ REJECTION = re.compile(r"^Rejection: (?:none|\[([^\]]+)\] at .+, payload .+)\.$"
 PROPERTY_HEADER = [
     "Type form", "Parts", "Copy", "Drop", "`==`", "Placement", "Storage",
     "Subscript (slot map injective; contiguous)", "Measures", "Release does work",
-    "Changes by itself", "Shared access (shared handle; one-word cell; host handle)", "Layout ceiling",
+    "Changes by itself", "Settles once", "Shared access (shared handle; one-word cell; host handle)", "Layout ceiling",
     "Reference origin",
 ]
 VALUES_HEADER = ["Column", "Value", "Meaning"]
@@ -98,7 +107,7 @@ OPAQUE_FIELDS = re.compile(r"^[ \t]*(?:public[ \t]+)?opaque[ \t]+(?:(?:nocopy|no
 MARKER = re.compile(r"^`std::([a-z_]+)`, the record `([a-z_]+)/module\.wfm`:$")
 DECLARATION = re.compile(r"^(?:public )?(?:(?:opaque|nocopy|nodrop) )*(?:struct|enum|fn) ([A-Za-z_][A-Za-z_0-9]*)")
 OPAQUE = re.compile(r"^(?:public )?opaque (?:(?:nocopy|nodrop) )*struct ([A-Za-z_][A-Za-z_0-9]*)")
-CHANGES_TABLE = "| Opaque struct | Changes by itself |"
+HOST_CELLS_TABLE = "| Opaque struct | Changes by itself | Settles once |"
 # The opening of a grammar fence, whose info string the grammar generator reads
 # (compiler/src/syntax/grammar/generator/ebnf.rs).
 GRAMMAR_FENCE = "```wf-ebnf"
@@ -738,33 +747,73 @@ def map_errors(rows, active):
     return files, errors
 
 
+class Route(NamedTuple):
+    """Where a case that cites an old id maps: the id's distinct surviving
+    destinations, in map order, and whether the id is ambiguous, so that the
+    map alone does not say which rule such a case exercises (README, "A
+    case's rules")."""
+    to: list
+    ambiguous: bool
+
+
 def destinations(rows):
-    """Each old id's distinct surviving destinations, in map order (README)."""
-    result = {}
+    """Each old id's Route.
+
+    An id is ambiguous where it has several destinations, and where part of
+    its block retires while the rest merges into or becomes another rule: the
+    case may exercise the part that is gone.
+    """
+    targets, partly_retired = {}, set()
     for _, _, old, _, disposition, new in rows:
         if old == "-":
             continue
-        targets = result.setdefault(old, [])
-        if disposition != "retire" and new not in targets:
-            targets.append(new)
-    return result
+        to = targets.setdefault(old, [])
+        if disposition == "retire":
+            partly_retired.add(old)
+        elif new not in to:
+            to.append(new)
+    return {old: Route(to, len(to) > 1 or (len(to) == 1 and old in partly_retired and to != [old]))
+            for old, to in targets.items()}
 
 
 def mapped_rules(case_rules, routes):
     """A manifest case's cited ids in the redesigned language (README).
 
-    Gives the mapped list and the cited ids with several destinations. A case
-    that cites such an id has no mapped list of its own: its ledger entry
+    Gives the mapped list and the ambiguous ids cited. A case that cites such
+    an id has no mapped list of its own: its ledger entry or its ready line
     names the new ids, and it is never spread over every destination.
     """
     result, ambiguous = [], []
     for rule in case_rules:
-        targets = routes.get(rule, [rule])
-        if len(targets) > 1:
+        to, unsettled = routes.get(rule, Route([rule], False))
+        if unsettled:
             ambiguous.append(rule)
-        elif targets and targets[0] not in result:
-            result.append(targets[0])
+        elif to and to[0] not in result:
+            result.append(to[0])
     return result, ambiguous
+
+
+class Draft(NamedTuple):
+    """What the draft and the rule map say that judging a ledger line reads."""
+    known: set  # the ids the draft defines or the map reserves
+    routes: dict  # each old id's Route
+    silent: set  # the defined rules whose Rejection line is `none`
+    semantic: set  # the defined rules whose text names the semantic stage
+
+
+def target_rules(expect):
+    """The rules a reject EXPECT names, each once, in order."""
+    if not isinstance(expect, dict) or expect.get("kind") != "reject":
+        return []
+    named = expect.get("diagnostics")
+    rules = [item.get("rule") for item in named if isinstance(item, dict)] if named else [expect.get("rule")]
+    return list(dict.fromkeys(rules))
+
+
+def silent_errors(case_id, expect, draft):
+    """A rejection cites a rule that rejects: not one whose Rejection line is `none`."""
+    return [f"{case_id}: the target rejects by {rule}, whose Rejection line is none"
+            for rule in target_rules(expect) if rule in draft.silent]
 
 
 def key_errors(label, key):
@@ -807,13 +856,16 @@ def obligation_errors(where, obligations):
     return errors
 
 
-def read_ledger(root):
-    """The ledger's entries by case id, and the errors of each line's form."""
+def read_ledger(root, part=LEDGER):
+    """The lines by case id of the ledger, or of the ready lines when `part` is
+    READY, and the errors of each line's form. A ready line has the ledger's
+    form and says in `waits` what its target waits for."""
     errors, entries = [], {}
-    directory = root / LEDGER
+    kind, waits = ("ready line", {"waits"}) if part == READY else ("ledger entry", set())
+    directory = root / part
     for path in sorted(directory.glob("*.jsonl")) if directory.is_dir() else []:
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            where = f"{LEDGER / path.name}:{number}"
+            where = f"{part / path.name}:{number}"
             if not line.strip():
                 continue
             try:
@@ -825,10 +877,11 @@ def read_ledger(root):
                 continue
             fields = set(entry)
             verdict = ("target" in fields) + ("removed" in fields)
-            allowed = {"id", "class", "why", "rules", "obligations", "target", "removed", "replaced_by"}
-            if not {"id", "class", "why"} <= fields or fields - allowed:
-                errors.append(f"{where}: fields must be id, target or removed, class, why "
-                              "and optional replaced_by, rules and obligations")
+            needed = {"id", "class", "why"} | waits
+            allowed = needed | {"rules", "obligations", "target", "removed", "replaced_by"}
+            if not needed <= fields or fields - allowed:
+                errors.append(f"{where}: fields must be id, target or removed, class, why"
+                              + (", waits" if waits else "") + " and optional replaced_by, rules and obligations")
                 continue
             if verdict != 1:
                 errors.append(f"{where}: an entry has exactly one of target and removed")
@@ -841,91 +894,153 @@ def read_ledger(root):
                 errors.append(f"{where}: replaced_by belongs to a removed entry")
                 continue
             case_id = entry["id"]
-            if not isinstance(case_id, str) or not isinstance(entry["why"], str) or not entry["why"]:
-                errors.append(f"{where}: id and why must be nonempty strings")
+            words = [entry[field] for field in ["id", "why", *sorted(waits)]]
+            if not all(isinstance(word, str) and word.strip() for word in words):
+                errors.append(f"{where}: id and why{' and waits' if waits else ''} must be nonempty strings")
                 continue
             if entry["class"] not in CLASSES:
                 errors.append(f"{where}: unknown class {entry['class']!r}")
             if "obligations" in fields:
                 errors += obligation_errors(where, entry["obligations"])
             if case_id in entries:
-                errors.append(f"{where}: case {case_id} already has a ledger entry at {entries[case_id][0]}")
+                errors.append(f"{where}: case {case_id} already has a {kind} at {entries[case_id][0]}")
                 continue
             entries[case_id] = (where, entry)
     return entries, errors
 
 
-def ledger_errors(root, known, routes):
-    """Each entry against the manifest and the map, and the cases still owed."""
-    entries, errors = read_ledger(root)
+class Suite(NamedTuple):
+    """The manifest's cases by id and both directories' case sources."""
+    manifest: dict
+    sources: set
+    next_sources: set
+    root: Path
+
+    def new_source(self, case_id):
+        return f"{case_id}.wf" in self.next_sources or f"{case_id}/" in self.next_sources
+
+    def sources_of(self, case_id):
+        """The source names a case is validated against, and their directory."""
+        if case_id in self.manifest:
+            return self.sources, self.root / CASES
+        return self.next_sources, self.root / NEXT_CASES
+
+
+def read_suite(root):
     cases, _ = load_manifest(root / MANIFEST)
-    manifest = {case.get("id"): case for case in cases}
     next_cases = root / NEXT_CASES
-    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
-    manifest_sources = runner.case_source_names(root / CASES)
-    new_cases = {case_id for case_id, (_, entry) in entries.items() if entry["class"] == "new-case"}
-    for case_id, (where, entry) in entries.items():
-        in_manifest = case_id in manifest
-        has_new_source = f"{case_id}.wf" in next_sources or f"{case_id}/" in next_sources
-        if not in_manifest and not has_new_source:
-            errors.append(f"{where}: case {case_id} names no manifest case and no case source in {NEXT_CASES}")
+    return Suite({case.get("id"): case for case in cases}, runner.case_source_names(root / CASES),
+                 runner.case_source_names(next_cases) if next_cases.is_dir() else set(), root)
+
+
+def line_errors(where, entry, suite, draft, new_cases):
+    """One ledger entry or ready line against the manifest, the sources and the
+    map; `new_cases` are the ids a `replaced_by` may name."""
+    case_id = entry["id"]
+    in_manifest = case_id in suite.manifest
+    if not in_manifest and not suite.new_source(case_id):
+        return [f"{where}: case {case_id} names no manifest case and no case source in {NEXT_CASES}"]
+    if entry["class"] == "new-case" and in_manifest:
+        return [f"{where}: new-case entry {case_id} has a manifest case"]
+    if entry["class"] != "new-case" and not in_manifest:
+        return [f"{where}: case {case_id} has no manifest case and is not a new-case entry"]
+    cited = suite.manifest[case_id].get("rules") or [] if in_manifest else []
+    if "removed" in entry:
+        if entry["class"] == "new-case":
+            return [f"{where}: a new-case entry is not removed"]
+        replaced = entry["replaced_by"]
+        if not isinstance(replaced, list) or not all(isinstance(r, str) for r in replaced):
+            return [f"{where}: replaced_by must be a list of case ids"]
+        errors = [f"{where}: replacement {replacement} has no new-case entry"
+                  for replacement in replaced if replacement not in new_cases]
+        if not replaced:
+            if entry["class"] != "capability-retired":
+                errors.append(f"{where}: an empty replacement needs class capability-retired")
+            if not any(rule in draft.routes and not draft.routes[rule].to for rule in cited):
+                errors.append(f"{where}: an empty replacement needs a cited rule that retires whole")
+        return errors
+    if "rules" in entry:
+        rules = entry["rules"]
+    else:
+        rules, ambiguous = mapped_rules(cited, draft.routes)
+        if ambiguous:
+            return [f"{where}: {case_id} cites {', '.join(ambiguous)}, which the map alone does not "
+                    "settle; the entry must give rules"]
+    sources, directory = suite.sources_of(case_id)
+    found = runner.expectation_errors(case_id, entry["target"], rules, draft.known, sources, directory)
+    return [f"{where}: {error}" for error in found + silent_errors(case_id, entry["target"], draft)]
+
+
+def is_owed(case, suite, draft):
+    """Whether a manifest case's mapped verdict does not stand by itself: it
+    cites an ambiguous id, fails the runner's validation, or rejects by a rule
+    that rejects nothing. Gives that and whether an ambiguous id is the reason."""
+    rules, ambiguous = mapped_rules(case.get("rules") or [], draft.routes)
+    if ambiguous:
+        return True, True
+    expect = case.get("expect")
+    mapped = [rule for item in rejections(expect, draft.routes) for rule in item["rules"]]
+    return bool(runner.expectation_errors(case["id"], expect, rules, draft.known, suite.sources, suite.root / CASES)
+                or any(rule in draft.silent for rule in mapped)), False
+
+
+def poses_obligation(entry, draft):
+    """Whether an entry's verdict comes from the semantic stage, where
+    obligations are: every one but a rejection by rules judged before it."""
+    rules = target_rules(entry.get("target"))
+    return not rules or any(rule in draft.semantic for rule in rules)
+
+
+def ledger_errors(root, draft):
+    """Each entry and ready line against the manifest, the map and each other,
+    and how many there are: the entries, the ready lines, and the manifest
+    cases whose verdict only a ready line gives, those citing an ambiguous id
+    counted apart."""
+    entries, errors = read_ledger(root)
+    ready, malformed = read_ledger(root, READY)
+    errors += malformed
+    suite = read_suite(root)
+    in_ledger, in_either = (
+        {case_id for part in parts for case_id, (_, entry) in part.items() if entry["class"] == "new-case"}
+        for parts in ((entries,), (entries, ready)))
+    for where, entry in entries.values():
+        errors += line_errors(where, entry, suite, draft, in_ledger)
+    for case_id, (where, line) in ready.items():
+        errors += line_errors(where, line, suite, draft, in_either)
+        if case_id not in entries:
             continue
-        if entry["class"] == "new-case" and in_manifest:
-            errors.append(f"{where}: new-case entry {case_id} has a manifest case")
-            continue
-        if entry["class"] != "new-case" and not in_manifest:
-            errors.append(f"{where}: case {case_id} has no manifest case and is not a new-case entry")
-            continue
-        cited = manifest[case_id].get("rules") or [] if in_manifest else []
-        if "removed" in entry:
-            if entry["class"] == "new-case":
-                errors.append(f"{where}: a new-case entry is not removed")
-                continue
-            replaced = entry["replaced_by"]
-            if not isinstance(replaced, list) or not all(isinstance(r, str) for r in replaced):
-                errors.append(f"{where}: replaced_by must be a list of case ids")
-                continue
-            for replacement in replaced:
-                if replacement not in new_cases:
-                    errors.append(f"{where}: replacement {replacement} has no new-case entry")
-            if not replaced:
-                if entry["class"] != "capability-retired":
-                    errors.append(f"{where}: an empty replacement needs class capability-retired")
-                if not any(rule in routes and not routes[rule] for rule in cited):
-                    errors.append(f"{where}: an empty replacement needs a cited rule that retires whole")
-            continue
-        if "rules" in entry:
-            rules = entry["rules"]
-        else:
-            rules, ambiguous = mapped_rules(cited, routes)
-            if ambiguous:
-                errors.append(f"{where}: {case_id} cites {', '.join(ambiguous)}, which has several "
-                              "destinations; the entry must give rules")
-                continue
-        sources, cases_dir = ((manifest_sources, root / CASES) if in_manifest
-                              else (next_sources, next_cases))
-        for error in runner.expectation_errors(case_id, entry["target"], rules, known,
-                                               sources, cases_dir):
-            errors.append(f"{where}: {error}")
-    owed = ambiguous_owed = 0
-    for case_id, case in manifest.items():
+        # The entry holds what the draft's rules reach today and the ready line
+        # what the draft's text gives, so the two differ; the obligation that
+        # differs is written down for the side-by-side comparison.
+        _, entry = entries[case_id]
+        if all(entry.get(field) == line.get(field) for field in ("target", "removed", "replaced_by")):
+            errors.append(f"{where}: case {case_id}'s ledger entry has the ready line's target; delete the ready line")
+        elif "obligations" not in entry and poses_obligation(entry, draft):
+            errors.append(f"{where}: case {case_id} also has a ledger entry, which must pair the obligation the "
+                          "two targets differ in")
+    for name in sorted(suite.next_sources):
+        case_id = name.removesuffix(".wf").removesuffix("/")
+        if case_id not in entries and case_id not in ready:
+            errors.append(f"{NEXT_CASES / case_id}: no ledger entry and no ready line names this case")
+    waiting = waiting_ambiguous = 0
+    for case_id, case in suite.manifest.items():
         if case_id in entries:
             continue
-        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
-        if ambiguous:
-            owed += 1
-            ambiguous_owed += 1
-        elif runner.expectation_errors(case_id, case.get("expect"), rules, known,
-                                       manifest_sources, root / CASES):
-            owed += 1
-    return len(entries), owed, ambiguous_owed, errors
+        owed, ambiguous = is_owed(case, suite, draft)
+        if owed and case_id not in ready:
+            errors.append(f"{MANIFEST}: case {case_id} needs a ledger entry or a ready line: "
+                          + ("it cites an id the map alone does not settle" if ambiguous
+                             else "its mapped verdict does not stand under the draft's rules"))
+        waiting += owed
+        waiting_ambiguous += ambiguous
+    return len(entries), len(ready), waiting, waiting_ambiguous, errors
 
 
 def rejections(expect, routes):
     """Each rejection an EXPECT names, its rule mapped through `routes`.
 
     A rejection gives the ids its rule maps to (several where the map splits
-    the rule), and, for an entry of the `diagnostics` form or a pinned span,
+    the rule, and none where it retires), and, for an entry of the `diagnostics` form or a pinned span,
     the source ordinal and the first byte it names; an accept or run EXPECT
     names none. An EXPECT a ledger entry gives is in new ids already, so it is
     read with no routes.
@@ -935,7 +1050,7 @@ def rejections(expect, routes):
     named = expect.get("diagnostics") or [
         {"rule": expect.get("rule"), "source_ordinal": 0 if "span" in expect else None,
          "byte_start": expect["span"]["start"] if "span" in expect else None}]
-    return [{"rules": routes.get(item.get("rule"), [item.get("rule")]),
+    return [{"rules": routes[item.get("rule")].to if item.get("rule") in routes else [item.get("rule")],
              "source_ordinal": item.get("source_ordinal"), "byte_start": item.get("byte_start")}
             for item in named if isinstance(item, dict)]
 
@@ -954,13 +1069,24 @@ def fences_of(lines):
     return result
 
 
+ENTRIES = re.compile(r"(?:reads|writes)\([^()]*\)(?:, (?:reads|writes)\([^()]*\))*")
+
+
+def without_entry_order(record):
+    """A record with each effect row's entries in one order. The library's rows
+    are the active specification's text until the switch, and the draft's EFF-1
+    orders the entries of a category."""
+    return ENTRIES.sub(lambda row: ", ".join(sorted(row[0].split(", "))), record)
+
+
 def host_errors(root, core, appendix):
     """Appendix B against the library, and the core against appendix B (README).
 
     Appendix B's first fence is the host modules' graph rows, each a row of
     lib/std/modules.wfg. Each module of those rows, in their order, has its
-    marker line, then its record's fence, which equals its lib/std record byte
-    for byte, then a table with one row per opaque struct the record declares.
+    marker line, then its record's fence, which equals its lib/std record
+    outside DRAFT_RECORD_LINES and but for the order of an effect row's
+    entries, then a table with one row per opaque struct the record declares.
     The core names none of the records' declarations outside the rows of the
     naming tables name_errors exempts and grammar fences: in prose and in
     another table's row inside backticks, in any other fence as an identifier.
@@ -1016,17 +1142,24 @@ def host_errors(root, core, appendix):
         path = LIBRARY / module / "module.wfm"
         if not (root / path).is_file():
             errors.append(f"{where(at)}: std::{module} has no record {path}")
-        elif record[1] != (root / path).read_text():
-            errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
+        else:
+            expected = (root / path).read_text()
+            for changed, active, draft in DRAFT_RECORD_LINES:
+                if changed == module and expected.count(active) != 1:
+                    errors.append(f"{path}: does not have once the part the draft changes, '{active}'")
+                elif changed == module:
+                    expected = expected.replace(active, draft)
+            if without_entry_order(record[1]) != without_entry_order(expected):
+                errors.append(f"{where(record[0])}: the record of std::{module} differs from {path}")
         opaque = set()
         for line in record[1].splitlines():
             if DECLARATION.match(line):
                 declared.setdefault(DECLARATION.match(line)[1], module)
             if OPAQUE.match(line):
                 opaque.add(OPAQUE.match(line)[1])
-        tables = [index for index in range(at, stop) if section[index] == CHANGES_TABLE]
+        tables = [index for index in range(at, stop) if section[index] == HOST_CELLS_TABLE]
         if len(tables) != 1:
-            errors.append(f"{where(at)}: std::{module} has {len(tables)} tables '{CHANGES_TABLE}'; it needs one")
+            errors.append(f"{where(at)}: std::{module} has {len(tables)} tables '{HOST_CELLS_TABLE}'; it needs one")
             continue
         rows, seen = section[tables[0] + 2:], set()
         for offset, row in enumerate(rows):
@@ -1035,8 +1168,8 @@ def host_errors(root, core, appendix):
             cells = [cell.strip() for cell in row.strip("|").split("|")]
             name = re.fullmatch(r"`([A-Za-z_][A-Za-z_0-9]*)`", cells[0])
             label = where(tables[0] + 2 + offset)
-            if len(cells) != 2 or not name or cells[1] not in ("yes", "no"):
-                errors.append(f"{label}: malformed row '{row}'; write | `Name` | yes | or | `Name` | no |")
+            if len(cells) != 3 or not name or not {cells[1], cells[2]} <= {"yes", "no"}:
+                errors.append(f"{label}: malformed row '{row}'; write | `Name` | yes | no |, each cell yes or no")
             elif name[1] not in opaque:
                 errors.append(f"{label}: row `{name[1]}` names no opaque struct of std::{module}'s record")
             elif name[1] in seen:
@@ -1085,13 +1218,12 @@ def load_manifest(path):
 
 def check(root):
     """Every fault found, and a summary line when there is none."""
-    errors, summary, _, _ = checked(root)
+    errors, summary, _ = checked(root)
     return errors, summary
 
 
 def checked(root):
-    """check's faults and summary, with the rule ids the draft knows and each
-    old id's destinations, which the overlay reads."""
+    """check's faults and summary, with what the overlay reads of the draft."""
     errors = []
     texts = {}
     for path, expected in ((CORE, CORE_HEADINGS), (APPENDIX, APPENDIX_HEADINGS)):
@@ -1101,7 +1233,7 @@ def checked(root):
         texts[path] = (root / path).read_text()
         errors += headings(str(path), texts[path], expected)
     if len(texts) != 2:
-        return errors, None, set(), {}
+        return errors, None, Draft(set(), {}, set(), set())
 
     active = {rule: len(lines) for rule, _, _, lines in
               blocks_of(runner.active_spec_text(root))}
@@ -1123,10 +1255,12 @@ def checked(root):
             return f"{path}:{number}"
         errors.append(re.sub(r"specification line ([0-9]+)", located, str(error)))
 
-    written = 0
+    written, silent, semantic = 0, set(), set()
     for path in (CORE, APPENDIX):
         blocks = blocks_of(texts[path])
         written += len(blocks)
+        silent |= {rule for rule, _, _, lines in blocks if lines[-1] == "Rejection: none."}
+        semantic |= {rule for rule, _, _, lines in blocks if any("semantic stage" in line for line in lines)}
         errors += form_errors(str(path), blocks)
         for rule, part, _, _ in blocks:
             if rule not in reserved:
@@ -1143,64 +1277,61 @@ def checked(root):
     errors += constructs
     errors += name_errors(core, vocabulary)
 
-    known = defined | set(reserved)
-    routes = destinations(rows)
-    entries, owed, ambiguous, ledger = ledger_errors(root, known, routes)
+    draft = Draft(defined | set(reserved), destinations(rows), silent, semantic)
+    entries, ready, waiting, ambiguous, ledger = ledger_errors(root, draft)
     errors += ledger
     sub = sum(1 for rule in active if "." in rule)
     summary = (f"spec-next: {len(rows)} map rows cover {len(active)} rule blocks "
                f"({len(active) - sub} rules, {sub} sub-ids); {len(reserved)} reserved ids, "
                f"{written} rules written, {property_rows} type property rows, "
-               f"{records} host module records equal to {LIBRARY}, {entries} ledger entries; "
-               f"{owed} manifest cases still owe a ledger entry, "
-               f"{ambiguous} of them citing a rule with several destinations")
-    return errors, summary, known, routes
+               f"{records} host module records equal to {LIBRARY}, {entries} ledger entries, "
+               f"{ready} ready lines; {waiting} manifest cases owe a ledger entry and wait in a ready line, "
+               f"{ambiguous} of them citing an id the map alone does not settle")
+    return errors, summary, draft
 
 
-def overlay(root, known, routes):
+def overlay(root, draft):
     """The overlaid verdict table (README, "The overlay"), one line per case.
 
     Each line gives a case's id; its source relative to the repository, a
-    `.wf` file or a module-form directory; its `expect` and `rules`, its
-    ledger entry's target and rules when it has one, else the manifest's
-    EXPECT and the mapped rules; whether it is `owed`, having no entry while
-    its overlay fails the runner's validation or cites an id with several
-    destinations; those `destinations` for each such cited id; and its
-    `rejections`. A removed case has no line, and a `new-case` entry's case
-    has one, its source under `NEXT_CASES`. The Lean model reads this table
-    through `proof/Overlay.lean` (`lake exe syntax`, `lake exe runs`) and keeps
-    no map or ledger logic of its own, so the overlay is defined only here.
+    `.wf` file or a module-form directory; its `expect` and `rules`, those of
+    its ready line, else of its ledger entry, else the manifest's EXPECT and
+    the mapped rules; whether it is `owed`, having no line of either kind
+    while its mapped verdict does not stand; the `destinations` of each
+    ambiguous id it cites; and its `rejections`. A ready line goes first
+    because it gives the draft's text's verdict where the entry gives the one
+    reached today. A case the line that counts removes has no line here, and a
+    `new-case` line's case has one, its source under `NEXT_CASES`. The Lean
+    model reads this table through `proof/Overlay.lean` (`lake exe syntax`,
+    `lake exe runs`) and keeps no map or ledger logic of its own, so the
+    overlay is defined only here.
     """
     entries, _ = read_ledger(root)
-    cases, _ = load_manifest(root / MANIFEST)
-    sources = runner.case_source_names(root / CASES)
-    lines = []
-    for case in cases:
-        case_id = case.get("id")
-        entry = entries[case_id][1] if case_id in entries else None
-        if entry is not None and "removed" in entry:
-            continue
-        rules, ambiguous = mapped_rules(case.get("rules") or [], routes)
-        source = CASES / case_id if f"{case_id}/" in sources else CASES / f"{case_id}.wf"
-        if entry is None:
-            expect = case.get("expect")
-            owed = bool(ambiguous) or bool(runner.expectation_errors(case_id, expect, rules, known,
-                                                                     sources, root / CASES))
-            read = routes
+    ready, _ = read_ledger(root, READY)
+    verdicts = {case_id: line for case_id, (_, line) in [*entries.items(), *ready.items()]}
+    suite = read_suite(root)
+
+    def row(case_id, sources, directory, line, rules, ambiguous):
+        source = directory / case_id if f"{case_id}/" in sources else directory / f"{case_id}.wf"
+        if line is None:
+            case = suite.manifest[case_id]
+            expect, read, owed = case.get("expect"), draft.routes, is_owed(case, suite, draft)[0]
         else:
-            expect, rules, owed, read = entry.get("target", case.get("expect")), entry.get("rules", rules), False, {}
-        lines.append({"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
-                      "destinations": {rule: routes[rule] for rule in ambiguous},
-                      "rejections": rejections(expect, read)})
-    next_cases = root / NEXT_CASES
-    next_sources = runner.case_source_names(next_cases) if next_cases.is_dir() else set()
-    for case_id, (_, entry) in entries.items():
-        if entry.get("class") != "new-case" or "target" not in entry:
+            expect, rules, read, owed = line["target"], line.get("rules", rules), {}, False
+        return {"id": case_id, "source": str(source), "expect": expect, "rules": rules, "owed": owed,
+                "destinations": {rule: draft.routes[rule].to for rule in ambiguous},
+                "rejections": rejections(expect, read)}
+
+    lines = []
+    for case_id, case in suite.manifest.items():
+        line = verdicts.get(case_id)
+        if line is not None and "removed" in line:
             continue
-        source = NEXT_CASES / case_id if f"{case_id}/" in next_sources else NEXT_CASES / f"{case_id}.wf"
-        lines.append({"id": case_id, "source": str(source), "expect": entry["target"],
-                      "rules": entry.get("rules", []), "owed": False, "destinations": {},
-                      "rejections": rejections(entry["target"], {})})
+        rules, ambiguous = mapped_rules(case.get("rules") or [], draft.routes)
+        lines.append(row(case_id, suite.sources, CASES, line, rules, ambiguous))
+    for case_id, line in verdicts.items():
+        if line["class"] == "new-case" and "target" in line:
+            lines.append(row(case_id, suite.next_sources, NEXT_CASES, line, [], []))
     return lines
 
 
@@ -1248,8 +1379,8 @@ FIXTURE_VALUES = [
     (PROPERTY_HEADER[7], "none"), (PROPERTY_HEADER[7], "offset"), (PROPERTY_HEADER[7], "injective"),
     ("Measures", "none"), ("Measures", "len exact"), ("Release does work", "no"),
     ("Release does work", "parts"), ("Changes by itself", "no"), ("Changes by itself", "yes"),
-    ("Changes by itself", "by host table"),
-    (PROPERTY_HEADER[11], "none"), (PROPERTY_HEADER[11], "host handle"),
+    ("Changes by itself", "by host table"), ("Settles once", "no"), ("Settles once", "by host table"),
+    (PROPERTY_HEADER[12], "none"), (PROPERTY_HEADER[12], "host handle"),
     ("Layout ceiling", "(N, N)"), ("Reference origin", "none"),
 ]
 # A meaning may name a type, as the value `elements owned` does here.
@@ -1257,13 +1388,13 @@ MEANINGS = {("Parts", "elements owned"): "Each index step selects an element, as
 VALUE_LINES = [table_line([column, f"`{value}`", MEANINGS.get((column, value), "its meaning")])
                for column, value in FIXTURE_VALUES]
 THING_N = ["`Thing<T, N>`", "elements owned", "by parts", "by parts", "by parts", "any", "inline",
-           "offset; injective", "len exact", "parts", "no", "none", "(8, 8)", "none"]
+           "offset; injective", "len exact", "parts", "no", "no", "none", "(8, 8)", "none"]
 THING = ["`Thing<T>`", "elements owned", "by parts", "by parts", "no", "cell content", "inline",
-         "offset; injective", "len exact", "parts", "no", "none", "(16, 8)", "none"]
+         "offset; injective", "len exact", "parts", "no", "no", "none", "(16, 8)", "none"]
 CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by parts", "by parts",
-         "any", "inline", "none", "none", "no", "by host table", "none", "(32, 16)", "none"]
+         "any", "inline", "none", "none", "no", "by host table", "by host table", "none", "(32, 16)", "none"]
 TICK = ["`std::clock::Tick`", "none", "by parts", "by parts", "by parts", "any",
-          "inline", "none", "none", "no", "by host table", "host handle", "(32, 16)", "none"]
+          "inline", "none", "none", "no", "by host table", "by host table", "host handle", "(32, 16)", "none"]
 WORD = ["`word`"] + CLASS[1:]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(
@@ -1368,7 +1499,7 @@ FIXTURE_APPENDIX = "\n".join(
     "[OLD-5] Kept in the appendix, with its module's graph row:\n\n```\npkg::clock: [];\n```\n\n"
     "`std::clock`, the record `clock/module.wfm`:\n\n```\n" + FIXTURE_RECORD + "```\n\n"
     "A call of `tick_now` reads the clock.\n\n"
-    f"{CHANGES_TABLE}\n|---|---|\n| `Tick` | yes |\n| `Stamp` | no |\n\nRejection: none.\n",
+    f"{HOST_CELLS_TABLE}\n|---|---|---|\n| `Tick` | yes | no |\n| `Stamp` | no | yes |\n\nRejection: none.\n",
 )
 FIXTURE_MAPS = {
     "02.tsv": [("OLD-1", "all", "keep", "OLD-1"), ("OLD-2", "all", "merge", "NEW-1"),
@@ -1396,7 +1527,8 @@ FIXTURE_LEDGER = {
          "obligations": [{"old": KEY, "new": KEY | {"role": "NEW-1"}, "why": "w"},
                          {"old": PERMISSION_KEY, "new": PERMISSION_KEY, "why": "w"}]},
         {"id": "retired", "target": {"kind": "accept"}, "rules": ["NEW-2"], "class": "derivation-stronger", "why": "w"},
-        {"id": "split", "target": {"kind": "accept"}, "rules": ["OLD-7"], "class": "renumbered", "why": "w"},
+        {"id": "split", "target": {"kind": "accept"}, "rules": ["OLD-7"], "class": "renumbered", "why": "w",
+         "obligations": [{"old": None, "new": KEY, "why": "w"}]},
     ],
     "t2.jsonl": [
         {"id": "fresh", "target": {"kind": "accept"}, "rules": ["OLD-6"], "class": "new-case", "why": "w"},
@@ -1406,12 +1538,25 @@ FIXTURE_LEDGER = {
 }
 
 
+# The split case has an entry and a ready line, whose target is the overlay's;
+# the case `waiting` has only a ready line.
+FIXTURE_READY = {
+    "t1.jsonl": [
+        {"id": "split", "target": {"kind": "reject", "rule": "NEW-2"}, "rules": ["OLD-7", "NEW-2"],
+         "class": "tightened", "why": "w", "waits": "a judgment"},
+        {"id": "waiting", "target": {"kind": "accept"}, "rules": ["OLD-6"], "class": "new-case", "why": "w",
+         "waits": "a grammar"},
+    ],
+}
+
+
 def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None, ledger=None,
-                  active=FIXTURE_ACTIVE):
+                  ready=None, manifest=None, active=FIXTURE_ACTIVE):
     (root / "spec/next/rules").mkdir(parents=True)
     (root / CASES).mkdir(parents=True)
     (root / NEXT_CASES).mkdir(parents=True)
     (root / LEDGER).mkdir(parents=True)
+    (root / READY).mkdir(parents=True)
     core_path, appendix_path = runner.ACTIVE_SPEC
     (root / core_path).write_text(active)
     (root / appendix_path).write_text("")
@@ -1425,14 +1570,17 @@ def write_fixture(root, core=FIXTURE_CORE, appendix=FIXTURE_APPENDIX, maps=None,
         rows = ["\t".join(MAP_HEADER)] + ["\t".join(row + ("S1", "")) if len(row) == 4 else "\t".join(row)
                                           for row in maps.get(name, [])]
         (root / RULES / name).write_text("\n".join(rows) + "\n")
-    (root / MANIFEST).write_text("".join(json.dumps(case) + "\n" for case in FIXTURE_MANIFEST))
-    for case in FIXTURE_MANIFEST:
+    manifest = FIXTURE_MANIFEST if manifest is None else manifest
+    (root / MANIFEST).write_text("".join(json.dumps(case) + "\n" for case in manifest))
+    for case in manifest:
         (root / CASES / f"{case['id']}.wf").write_text("fn main() {}\n")
-    (root / NEXT_CASES / "fresh.wf").write_text("fn main() {}\n")
-    ledger = FIXTURE_LEDGER if ledger is None else ledger
-    for name, entries in ledger.items():
-        (root / LEDGER / name).write_text(
-            "".join(entry if isinstance(entry, str) else json.dumps(entry) + "\n" for entry in entries))
+    for name in ("fresh", "waiting"):
+        (root / NEXT_CASES / f"{name}.wf").write_text("fn main() {}\n")
+    for part, files in ((LEDGER, FIXTURE_LEDGER if ledger is None else ledger),
+                        (READY, FIXTURE_READY if ready is None else ready)):
+        for name, entries in files.items():
+            (root / part / name).write_text(
+                "".join(entry if isinstance(entry, str) else json.dumps(entry) + "\n" for entry in entries))
 
 
 def with_map(name, rows):
@@ -1454,10 +1602,16 @@ def with_ledger(name, entries):
     return ledger
 
 
-def with_entry(case_id, change=None, drop=()):
-    """The fixture ledger with one entry changed: `change` adds fields, `drop` removes them."""
+def with_ready(entry):
+    """The fixture's ready lines and one more."""
+    return FIXTURE_READY | {"t2.jsonl": [entry]}
+
+
+def with_entry(case_id, change=None, drop=(), files=FIXTURE_LEDGER):
+    """The fixture ledger, or its ready lines when `files` is they, with one
+    entry changed: `change` adds fields, `drop` removes them."""
     ledger = {}
-    for name, entries in FIXTURE_LEDGER.items():
+    for name, entries in files.items():
         ledger[name] = [({k: v for k, v in entry.items() if k not in drop} | (change or {}))
                         if entry["id"] == case_id else entry for entry in entries]
     return ledger
@@ -1476,6 +1630,24 @@ def appendix_with(old, new):
 ENTRY = {"id": "kept", "target": {"kind": "accept"}, "class": "renumbered", "why": "w"}
 SPLIT_1 = ("OLD-7", "1-2", "keep", "OLD-7")
 SPLIT_2 = ("OLD-7", "3-4", "merge", "NEW-1")
+
+
+def with_partly_retired(disposition, new):
+    """OLD-7's first part with one destination and its second part retired."""
+    maps = with_02(SPLIT_2, None)
+    maps["02.tsv"] = [("OLD-7", "1-2", disposition, new) if row == SPLIT_1 else row for row in maps["02.tsv"]]
+    return maps | {"retired.tsv": FIXTURE_MAPS["retired.tsv"] + [("OLD-7", "3-4", "retire", "-")]}
+
+
+# The split case's ledger without its `rules`, for a map that settles OLD-7 or
+# does not, and a ledger and ready line of the merged case, whose entry rejects
+# by NEW-1 and has no obligation pair.
+SPLIT_WITHOUT_RULES = with_entry("split", drop=("rules",))
+MERGED_WITHOUT_PAIR = {"ledger": with_entry("merged", drop=("obligations",)), "ready": with_ready(
+    {"id": "merged", "target": {"kind": "accept"}, "class": "derivation-stronger", "why": "w", "waits": "w"})}
+SEMANTIC_NEW_1 = core_with("Its body.\n", "Its body.\nThis rule is judged in the semantic stage.\n")
+SILENT_DIAGNOSTIC = {"kind": "reject", "diagnostics": [
+    {"rule": "OLD-1", "source_ordinal": 0, "byte_start": 0, "byte_end": 1}]}
 FAULTS = [
     # (a) headings
     ("a missing chapter", {"core": core_with("## 5. Modules, packages and programs\n", "")},
@@ -1555,15 +1727,19 @@ FAULTS = [
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("a host declaration named in a table that is not a naming table", {"core": core_with("Its body.\n", "Its body.\n\n| Kind |\n| --- |\n| `tick_now` |\n\n")},
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
-    ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no |\n", "")},
+    ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "")},
      "opaque struct Stamp of std::clock has no row in its table"),
-    ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `tick_now` | no |\n")},
+    ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `tick_now` | no | no |\n")},
      "row `tick_now` names no opaque struct of std::clock's record"),
-    ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `Stamp` | yes |\n")},
+    ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `Stamp` | yes | no |\n")},
      "opaque struct Stamp of std::clock has a second row"),
-    ("a cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no |", "| `Stamp` | sometimes |")},
-     "malformed row '| `Stamp` | sometimes |'"),
-    ("a module without its table", {"appendix": appendix_with(f"{CHANGES_TABLE}\n", "")},
+    ("a cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | sometimes | yes |")},
+     "malformed row '| `Stamp` | sometimes | yes |'"),
+    ("a settles-once cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | no | twice |")},
+     "malformed row '| `Stamp` | no | twice |'"),
+    ("a host struct's row without its settles-once cell", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | no |")},
+     "malformed row '| `Stamp` | no |'"),
+    ("a module without its table", {"appendix": appendix_with(f"{HOST_CELLS_TABLE}\n", "")},
      "std::clock has 0 tables"),
     # (g) the construct table against the grammar, and the names a rule may not write
     ("a statement form with no row", {"core": core_with("stmt      := let_stmt | set_stmt | expr_stmt\n",
@@ -1628,7 +1804,44 @@ FAULTS = [
         {"rule": "NEW-2", "source_ordinal": 0, "byte_start": 0, "byte_end": 1}]}})},
      "diagnostics[0]: reject rule must appear in case rules"),
     ("an entry for an ambiguous case without rules", {"ledger": with_entry("split", drop=("rules",))},
-     "split cites OLD-7, which has several destinations; the entry must give rules"),
+     "split cites OLD-7, which the map alone does not settle; the entry must give rules"),
+    ("an entry citing an id that retires in part and merges in part, without rules",
+     {"maps": with_partly_retired("merge", "NEW-1"), "ledger": SPLIT_WITHOUT_RULES},
+     "split cites OLD-7, which the map alone does not settle; the entry must give rules"),
+    ("a target by a rule that rejects nothing", {"ledger": with_entry("merged", {"target": {"kind": "reject", "rule": "OLD-1"}})},
+     "merged: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a diagnostics target by a rule that rejects nothing", {"ledger": with_entry("merged", {"target": SILENT_DIAGNOSTIC})},
+     "merged: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a ready line's target by a rule that rejects nothing", {"ready": with_entry(
+        "waiting", {"target": {"kind": "reject", "rule": "OLD-1"}, "rules": ["OLD-1"]}, files=FIXTURE_READY)},
+     "waiting: the target rejects by OLD-1, whose Rejection line is none"),
+    ("a case without a line whose mapped rule rejects nothing", {"manifest": [
+        case | {"expect": {"kind": "reject", "rule": "OLD-1"}} if case["id"] == "kept" else case
+        for case in FIXTURE_MANIFEST]},
+     "case kept needs a ledger entry or a ready line: its mapped verdict does not stand"),
+    # (f) the ready lines
+    ("a case that needs a line and has neither", {"ledger": FIXTURE_LEDGER | {"t1.jsonl": FIXTURE_LEDGER["t1.jsonl"][:2]},
+                                                  "ready": {"t1.jsonl": FIXTURE_READY["t1.jsonl"][1:]}},
+     "case split needs a ledger entry or a ready line: it cites an id the map alone does not settle"),
+    ("a new case's source that no line names", {"ready": {"t1.jsonl": FIXTURE_READY["t1.jsonl"][:1]}},
+     "cases/waiting: no ledger entry and no ready line names this case"),
+    ("a ready line without waits", {"ready": with_entry("waiting", drop=("waits",), files=FIXTURE_READY)},
+     "fields must be id, target or removed, class, why, waits and optional replaced_by, rules and obligations"),
+    ("a ready line with empty waits", {"ready": with_entry("waiting", {"waits": " "}, files=FIXTURE_READY)},
+     "id and why and waits must be nonempty strings"),
+    ("a ledger entry with waits", {"ledger": with_entry("fresh", {"waits": "w"})},
+     "fields must be id, target or removed, class, why and optional replaced_by, rules and obligations"),
+    ("a case with two ready lines", {"ready": with_ready(FIXTURE_READY["t1.jsonl"][1])},
+     "case waiting already has a ready line"),
+    ("an entry replaced by a case only a ready line has", {"ledger": with_entry("replaced", {"replaced_by": ["waiting"]})},
+     "replacement waiting has no new-case entry"),
+    ("an entry and a ready line with one target", {"ready": with_entry("split", {"target": {"kind": "accept"}}, files=FIXTURE_READY)},
+     "case split's ledger entry has the ready line's target; delete the ready line"),
+    ("an accepting entry beside a ready line without a pair", {"ledger": with_entry("split", drop=("obligations",))},
+     "case split also has a ledger entry, which must pair the obligation"),
+    ("an entry rejecting in the semantic stage beside a ready line without a pair",
+     MERGED_WITHOUT_PAIR | {"core": SEMANTIC_NEW_1},
+     "case merged also has a ledger entry, which must pair the obligation"),
     ("an obligation pair with both ends null", {"ledger": with_entry("merged", {"obligations": [{"old": None, "new": None, "why": "w"}]})},
      "obligations[0]: old and new are both null"),
     ("an obligation pair with a field too many", {"ledger": with_entry("merged", {"obligations": [{"old": KEY, "new": None, "why": "w", "x": 1}]})},
@@ -1658,13 +1871,15 @@ FAULTS = [
     ("no table of values in TYPE-12", {"core": core_with(table_line(VALUES_HEADER), table_line(["Column", "Value", "Gloss"]))},
      "[TYPE-12] holds no table of values"),
     ("a short row", {"core": core_with(table_line(THING), table_line(THING[:-1]))},
-     "the row has 13 cells; the header has 14"),
+     "the row has 14 cells; the header has 15"),
     ("a cell value the table of values lacks", {"core": core_with(table_line(THING), table_line(THING[:6] + ["stacked"] + THING[7:]))},
      "'stacked' is no value the table of values gives column 'Storage'"),
     ("a cell value the table of values gives another column", {"core": core_with(table_line(THING), table_line(THING[:3] + ["any"] + THING[4:]))},
      "'any' is no value the table of values gives column 'Drop'"),
     ("an appendix B cell value the table of values lacks", {"appendix": appendix_with(table_line(TICK), table_line(TICK[:10] + ["sometimes"] + TICK[11:]))},
      "'sometimes' is no value the table of values gives column 'Changes by itself'"),
+    ("a settles-once value the table of values lacks", {"core": core_with(table_line(THING), table_line(THING[:11] + ["twice"] + THING[12:]))},
+     "'twice' is no value the table of values gives column 'Settles once'"),
     ("a column with no value", {"core": core_with(VALUE_LINES[-1] + "\n", "")},
      "the table of values gives column 'Reference origin' no value"),
     ("a value for no column", {"core": core_with(VALUE_LINES[0], VALUE_LINES[0] + "\n" + table_line(["Colour", "`red`", "red"]))},
@@ -1700,7 +1915,7 @@ def self_test():
         if errors:
             failures.append("the good fixture fails: " + "; ".join(errors))
         elif ("cover 8 rule blocks (7 rules, 1 sub-ids)" not in summary or "6 ledger entries" not in summary
-              or "0 manifest cases still" not in summary):
+              or "2 ready lines; 0 manifest cases owe" not in summary):
             failures.append(f"the good fixture's summary is wrong: {summary}")
         for number, (fault, arguments, message) in enumerate(FAULTS):
             root = Path(scratch) / f"fault-{number}"
@@ -1708,6 +1923,17 @@ def self_test():
             errors, _ = check(root)
             if not any(message in error for error in errors):
                 failures.append(f"{fault}: expected a failure naming '{message}', got {errors}")
+        # A host record whose effect row differs from the library's in the
+        # order of its entries alone, which the draft's EFF-1 reorders.
+        root = Path(scratch) / "entry-order"
+        write_fixture(root)
+        for path, row in ((LIBRARY / "clock/module.wfm", "writes(tick.b), writes(tick.a);"),
+                          (APPENDIX, "writes(tick.a), writes(tick.b);")):
+            text = (root / path).read_text()
+            (root / path).write_text(text.replace("writes(tick);", row))
+        errors, _ = check(root)
+        if errors:
+            failures.append(f"a host record with its effect entries reordered: got {errors}")
         # A map file with the header of the map before parts.
         root = Path(scratch) / "old-header"
         write_fixture(root)
@@ -1715,13 +1941,37 @@ def self_test():
         errors, _ = check(root)
         if not any("B.tsv:1: header must be: old part disposition new item note" in e for e in errors):
             failures.append(f"a header without the part column: got {errors}")
-        # Without the ledger the merged, retired and split cases are owed, split
-        # because OLD-7 has two destinations; the sub-id case maps by its own row.
+        # Fixtures that pass: a rejection judged before any obligation exists
+        # beside a ready line without a pair; an id that retires in part and
+        # keeps itself, which the map settles; a ready line that a case only a
+        # ready line has replaces.
+        for number, (name, arguments) in enumerate((
+                ("a rejection with no obligation beside a ready line", MERGED_WITHOUT_PAIR),
+                ("an id that retires in part and keeps itself",
+                 {"maps": with_partly_retired("keep", "OLD-7"), "ledger": SPLIT_WITHOUT_RULES}),
+                ("a ready line replaced by a waiting case", {"ready": with_ready(
+                    {"id": "kept", "removed": True, "replaced_by": ["waiting"], "class": "tightened", "why": "w",
+                     "waits": "w"})}))):
+            root = Path(scratch) / f"passes-{number}"
+            write_fixture(root, **arguments)
+            errors, _ = check(root)
+            if errors:
+                failures.append(f"{name}: expected no failure, got {errors}")
+        # Without lines the merged, retired and split cases need one, split
+        # because OLD-7 has two destinations, and no line names the new cases;
+        # the sub-id case maps by its own row.
         root = Path(scratch) / "owed"
-        write_fixture(root, ledger={})
+        write_fixture(root, ledger={}, ready={})
+        errors, _ = check(root)
+        unmet = [re.search(r"case (\w+) needs|/(\w+): no ledger entry", error) for error in errors]
+        if [found and (found[1] or found[2]) for found in unmet] != ["fresh", "waiting", "merged", "retired", "split"]:
+            failures.append(f"the cases without a line are wrong: {errors}")
+        # A case whose verdict only a ready line gives is counted as owing.
+        root = Path(scratch) / "waits"
+        write_fixture(root, ledger=FIXTURE_LEDGER | {"t1.jsonl": FIXTURE_LEDGER["t1.jsonl"][:2]})
         errors, summary = check(root)
-        if errors or "3 manifest cases still owe a ledger entry, 1 of them" not in (summary or ""):
-            failures.append(f"the owed count is wrong: {errors} {summary}")
+        if errors or "1 manifest cases owe a ledger entry and wait in a ready line, 1 of them" not in (summary or ""):
+            failures.append(f"the count of cases that wait is wrong: {errors} {summary}")
         routes = destinations([(None, None, old, None, d, new) for rows in FIXTURE_MAPS.values()
                                for old, _, d, new in rows])
         if mapped_rules(["OLD-7", "OLD-1"], routes) != (["OLD-1"], ["OLD-7"]):
@@ -1736,21 +1986,22 @@ def self_test():
             failures.append(f"a diagnostics expectation's rejections are wrong: {mapped}")
         # The overlay without the ledger: the split case is owed and names
         # both destinations, and a mapped case is neither.
-        _, _, known, routes = checked(root)
-        lines = {line["id"]: line for line in overlay(root, known, routes)}
+        root = Path(scratch) / "owed"
+        _, _, draft = checked(root)
+        lines = {line["id"]: line for line in overlay(root, draft)}
         split = lines.get("split", {})
-        if (not split.get("owed") or split.get("destinations") != {"OLD-7": routes["OLD-7"]}
-                or len(routes["OLD-7"]) != 2 or split.get("source") != f"{CASES}/split.wf"):
+        if (not split.get("owed") or split.get("destinations") != {"OLD-7": ["OLD-7", "NEW-1"]}
+                or split.get("source") != f"{CASES}/split.wf"):
             failures.append(f"the overlay of an owed split case is wrong: {split}")
         if lines.get("kept", {}).get("owed") or lines.get("kept", {}).get("destinations"):
             failures.append(f"the overlay of a mapped case is wrong: {lines.get('kept')}")
         # The overlay of the good fixture: an entry's target and rules
-        # replace the case's own, a removed case has no line, and the new
-        # case has one.
+        # replace the case's own, a ready line's replace the entry's, a removed
+        # case has no line, and each new case has one.
         root = Path(scratch) / "overlay"
         write_fixture(root)
-        _, _, known, routes = checked(root)
-        rows = {row["id"]: row for row in overlay(root, known, routes)}
+        _, _, draft = checked(root)
+        rows = {row["id"]: row for row in overlay(root, draft)}
         cases, fresh = str(CASES), str(NEXT_CASES)
         accept, owes, none, mapped_none = {"kind": "accept"}, False, [], {}
         expected = {
@@ -1762,12 +2013,16 @@ def self_test():
                        "rejections": [{"rules": ["NEW-1"], "source_ordinal": None, "byte_start": None}]},
             "retired": {"id": "retired", "source": f"{cases}/retired.wf", "expect": accept, "rules": ["NEW-2"],
                         "owed": owes, "destinations": mapped_none, "rejections": none},
-            "split": {"id": "split", "source": f"{cases}/split.wf", "expect": accept, "rules": ["OLD-7"],
-                      "owed": owes, "destinations": {"OLD-7": routes["OLD-7"]}, "rejections": none},
+            "split": {"id": "split", "source": f"{cases}/split.wf",
+                      "expect": {"kind": "reject", "rule": "NEW-2"}, "rules": ["OLD-7", "NEW-2"],
+                      "owed": owes, "destinations": {"OLD-7": ["OLD-7", "NEW-1"]},
+                      "rejections": [{"rules": ["NEW-2"], "source_ordinal": None, "byte_start": None}]},
             "subid": {"id": "subid", "source": f"{cases}/subid.wf", "expect": accept, "rules": ["NEW-1"],
                       "owed": owes, "destinations": mapped_none, "rejections": none},
             "fresh": {"id": "fresh", "source": f"{fresh}/fresh.wf", "expect": accept, "rules": ["OLD-6"],
                       "owed": owes, "destinations": mapped_none, "rejections": none},
+            "waiting": {"id": "waiting", "source": f"{fresh}/waiting.wf", "expect": accept, "rules": ["OLD-6"],
+                        "owed": owes, "destinations": mapped_none, "rejections": none},
         }
         if rows != expected:
             failures.append(f"the overlay is wrong: {rows} against {expected}")
@@ -1784,13 +2039,13 @@ def main():
         self_test()
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--overlay":
-        errors, _, known, routes = checked(ROOT)
+        errors, _, draft = checked(ROOT)
         for error in errors:
             print(f"spec-next: {error}", file=sys.stderr)
         if errors:
             raise SystemExit(1)
         Path(sys.argv[2]).write_text("".join(json.dumps(line, sort_keys=True) + "\n"
-                                             for line in overlay(ROOT, known, routes)))
+                                             for line in overlay(ROOT, draft)))
         return
     if sys.argv[1:]:
         raise SystemExit("usage: check-spec-next.py [--self-test | --overlay FILE]")

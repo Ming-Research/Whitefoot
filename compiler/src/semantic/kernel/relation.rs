@@ -25,9 +25,13 @@ mod equality;
 mod form;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the recording serves the corpus test, and the checker records only while a test records")
+    expect(
+        dead_code,
+        reason = "the recording serves the corpus test, and the checker records only while a test records"
+    )
 )]
 pub(crate) mod recording;
+mod shared;
 #[cfg(test)]
 mod tests;
 
@@ -36,14 +40,17 @@ use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
-use super::super::model::{BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType};
+use super::super::model::{
+    BindingId, CheckedMeasure, CheckedType, DerivedConstId, FloatType, IntegerType,
+};
 use super::number::Num;
 
-pub(crate) use equality::{NoParts, Part, Parts, equality_parts};
+pub(crate) use equality::{NoParts, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
-    WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
+    Unanswered, Untyped, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
+pub(crate) use shared::Shared;
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,14 +65,14 @@ pub(crate) enum Meaning {
     /// The expression a `define` writes.
     Define(String),
     /// An integer named const or a const generic: its literal, where the
-    /// instance fixes it.
+    /// instance fixes it, or the name of the const generic it is given.
     Constant(Option<String>),
 }
 
 /// `forall` over bounded variables, each `lower <= v < upper`, of every
 /// conclusion where the guards hold. Each conclusion is its own claim, held
 /// where its own reads and those of the ranges and guards are defined.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RangeClause<K: Ord> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
     /// Lower and upper endpoint reads, before cancellation, in the
@@ -100,7 +107,7 @@ impl<K: Clone + Ord> RangeClause<K> {
 }
 
 /// Position in the formed clause, including each part of a value equality.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RangePart {
     Guard(usize),
     Conclusion(usize),
@@ -108,14 +115,14 @@ pub(crate) enum RangePart {
 
 /// The complete reads select instances. Each selection along the way
 /// owes its own condition before the clause is judged [REL-4].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Endpoint<K> {
     pub(crate) scope: usize,
     pub(crate) reads: Vec<K>,
     pub(crate) checks: Vec<ReadCheck<K>>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ReadCheck<K> {
     /// The read up to and including this subscript or payload.
     pub(crate) selection: K,
@@ -123,7 +130,7 @@ pub(crate) struct ReadCheck<K> {
     pub(crate) spelling: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum ReadCondition {
     Nonnegative,
     BelowLength,
@@ -138,6 +145,9 @@ pub(crate) enum Relation<K> {
     Not(Box<Relation<K>>),
     And(Vec<Relation<K>>),
     Or(Vec<Relation<K>>),
+    /// Exactly one of the two holds. Each side stands here once, however
+    /// deeply exclusive ors nest.
+    Xor(Box<[Relation<K>; 2]>),
 }
 
 /// The two kinds of atom [REL-1].
@@ -167,8 +177,10 @@ pub(crate) struct SelectedRow {
     pub(crate) types: Vec<CheckedType>,
 }
 
-/// One pure, total row applied to its operands, each an affine integer sum
-/// or a non-integer value as the one term of its read.
+/// One row applied to its operands: a pure, total one a relation writes, or
+/// an exact sum, product or conversion below one. Each operand is the value
+/// the program computes as written: one term, or a constant or a sum of const
+/// generics.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Application {
     pub(crate) row: SelectedRow,
@@ -260,7 +272,7 @@ impl<K: Ord + Clone> Linear<K> {
 }
 
 /// An affine sum while a side is formed.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) struct Sum<K: Ord> {
     terms: BTreeMap<K, Num>,
     constant: Num,
@@ -347,13 +359,21 @@ pub(crate) struct WrittenComparison<K: Ord> {
 /// `sum op 0` as [DER-1] writes a comparison: its sides moved and its terms
 /// merged, before any division by a common divisor, which only the theory
 /// step does.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct Bound<K: Ord> {
     pub(crate) sum: Sum<K>,
     pub(crate) op: CompareOp,
 }
 
 impl<K: Ord + Clone> Bound<K> {
+    /// Whether two bounds are one comparison: equal, or two equalities or
+    /// two disequalities whose expressions are each the negation of the
+    /// other, as `a == b` and `b == a` are written [PRF-1].
+    pub(crate) fn is_one_with(&self, other: &Self) -> bool {
+        self.op == other.op
+            && (self.sum == other.sum || self.op != CompareOp::Le && self.sum.scaled(&Num::from(-1_i128)) == other.sum)
+    }
+
     fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Bound<L> {
         Bound {
             sum: self.sum.map_keys(map),
@@ -506,6 +526,7 @@ impl<K: Ord + Clone> Relation<K> {
             Self::Not(inner) => Relation::Not(Box::new(inner.map_keys(map))),
             Self::And(parts) => Relation::And(parts.iter().map(|part| part.map_keys(map)).collect()),
             Self::Or(parts) => Relation::Or(parts.iter().map(|part| part.map_keys(map)).collect()),
+            Self::Xor(sides) => Relation::xor(sides[0].map_keys(map), sides[1].map_keys(map)),
             Self::Atom(Atom::Compare(atom)) => {
                 let mut sum = Sum::constant(atom.constant.clone());
                 for (key, coefficient) in &atom.terms {
@@ -519,6 +540,13 @@ impl<K: Ord + Clone> Relation<K> {
                 positive: atom.positive,
             })),
         }
+    }
+}
+
+impl<K> Relation<K> {
+    /// Exactly one of `left` and `right` holds.
+    pub(crate) fn xor(left: Self, right: Self) -> Self {
+        Self::Xor(Box::new([left, right]))
     }
 }
 
@@ -565,7 +593,7 @@ pub(crate) enum Root {
     Const(DeclarationId),
     /// The result of a pure, total row over its operands; read at the point
     /// and defined wherever its operands are.
-    Apply(Box<Application>),
+    Apply(Shared<Application>),
     /// A float literal, by its bits.
     Float { ty: FloatType, bits: u64 },
 }
@@ -580,7 +608,7 @@ pub(crate) enum Step {
     /// A payload field of the variant whose number is `variant`.
     Payload { variant: u32, field: u32 },
     /// One element, at an affine offset.
-    Index(Linear<Read>),
+    Index(Shared<Linear<Read>>),
     /// A paged window's pages, whose elements are its pages.
     Pages,
     Measure(CheckedMeasure),
@@ -657,6 +685,13 @@ pub(crate) enum FormationFailure {
     /// by an element or a measure, which TYPE-7 rejects at the complete
     /// place.
     Preceded { node: NodePath, rule: &'static str },
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7]: at the operation, or at the operand whose type is not
+    /// the row's, with the type the row takes there and the operand's.
+    Untyped {
+        node: NodePath,
+        operand: Option<(CheckedType, CheckedType)>,
+    },
     /// A compiler limit, never a source verdict.
     Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
@@ -707,6 +742,14 @@ pub enum Refusal {
     /// A truth value where a relation is written, as a clause or as a truth
     /// row's operand: only a variant atom reads one [REL-2].
     BareTruth,
+    /// A relation where a value is written, as a side of `==` or `!=`: a
+    /// comparison, a truth row, a variant atom and a domain query are
+    /// relations and no values [REL-1, REL-2].
+    RelationAsValue,
+    /// A relation, or one end of a range, guard or conclusion of a range
+    /// clause, of more than 4096 expression nodes once its definitions are
+    /// substituted [REL-2].
+    TooManyNodes,
     /// A step the selected value does not have: a field or payload its
     /// type does not declare, a subscript of a value with no elements, a
     /// range step, a step after a measure, or a step on a range binder, a
@@ -740,12 +783,14 @@ pub enum Refusal {
 impl Refusal {
     /// Every reason, in declaration order.
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 16] = [
         Self::Product,
         Self::NotAValue,
         Self::NotAnInteger,
         Self::NotARelation,
         Self::BareTruth,
+        Self::RelationAsValue,
+        Self::TooManyNodes,
         Self::NoSuchStep,
         Self::UnboundRoot,
         Self::PendingSpawnResult,
@@ -766,6 +811,8 @@ impl Refusal {
             | Self::NotAnInteger
             | Self::NotARelation
             | Self::BareTruth
+            | Self::RelationAsValue
+            | Self::TooManyNodes
             | Self::NoSuchStep
             | Self::UnboundRoot | Self::PendingSpawnResult => 1,
             Self::NoTwoVersions | Self::NotAVariant | Self::NotAnEqualityType => 2,
@@ -793,6 +840,8 @@ impl Refusal {
             | Self::PendingSpawnResult
             | Self::NotARelation
             | Self::BareTruth
+            | Self::RelationAsValue
+            | Self::TooManyNodes
             | Self::NoTwoVersions
             | Self::NotAVariant
             | Self::NotAnEqualityType

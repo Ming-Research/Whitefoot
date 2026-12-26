@@ -1,0 +1,26 @@
+fn stop(x: u64) -> r: u64 pure contract {
+  ensures r > x;
+  ensures r <= 7_u64;
+} {
+  if x < 7_u64 {
+    return 7_u64;
+  }
+  loop {
+    continue;
+  }
+}
+
+fn probe(x: u64, w: u64) -> r: unit pure {
+  let before = x *wrap w;
+  let y = x;
+  if x >= 7_u64 {
+    set y = stop(x: x);
+  }
+  let after = y *wrap w;
+  invariant same: before == after;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

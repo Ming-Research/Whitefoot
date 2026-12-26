@@ -1,0 +1,17 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2, OP-11: An exchange replaces its second place.";
+  let w = move start;
+  let r = &w.n;
+  let z = move fresh;
+  swap(first: &z, second: &w);
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

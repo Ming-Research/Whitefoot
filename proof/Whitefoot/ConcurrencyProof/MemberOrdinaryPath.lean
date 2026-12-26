@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.MemberOrdinaryData
 
 /-! # Context boundaries on a path
@@ -61,16 +62,20 @@ structure FrameOK (m : Machine P) (s : StrandId) (f : Frame P) : Prop where
 
 /-- A waiting host call keeps the places its row selected: the outcome's
 destination and those the host writes through the arguments. A produced
-outcome is a value [HOST-3]. -/
+outcome is a value [HOST-3]. A join that reduces cells awaits members, which
+stay on the strand's side of each context boundary. -/
 structure StrandOK (m : Machine P) (st : Strand P) : Prop where
   frames : ∀ f ∈ st.frames, FrameOK m st.id f
   copies : Copies m st.id st.reach
   host : ∀ k p ws next produced, st.mode = .host k p ws next produced →
     Local m st.id p ∧ (∀ w ∈ ws, Local m st.id w) ∧ ∀ val, produced = some val → val.targets = none
   joining : ∀ ids cells next, st.mode = .joining ids cells next →
-    (∀ y ∈ ids, ∃ i, y = st.origin ++ [i]) ∧ (∀ cl ∈ cells, Local m st.id cl.cell)
+    (∀ y ∈ ids, ∃ i, y = st.origin ++ [i]) ∧ (∀ cl ∈ cells, Local m st.id cl.cell) ∧
+      (cells ≠ [] → ∀ y ∈ ids, Same m st.id y)
   resultTo : ∀ x i, st.id = x ++ [i] → ∀ p, st.resultTo = some p → Local m x p
   result : ∀ val, st.result = some val → val.targets = none
+  atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
+    st.frames ≠ [] ∧ seen.length ≤ h.words.length
 
 theorem StrandOK.sameOrigin (ok : StrandOK m st) : Same m st.id st.origin := by
   unfold Strand.origin
@@ -105,7 +110,6 @@ structure State (m u : Machine P) : Prop where
   parent : ∀ st ∈ u.strands, st.completed = false → st.member = true →
     ∃ par ∈ u.strands, Parent m st par
   within : ∀ st ∈ u.strands, st.member = false → st.within = []
-  live : ∀ st ∈ u.strands, ∀ o, o ∈ st.holding ∨ st.mode.begun o = true → Live u o
   exclusive : ∀ a ∈ u.strands, ∀ b ∈ u.strands, ∀ o, o ∈ a.holding → o ∈ b.holding → a.id = b.id
 
 theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
@@ -121,13 +125,13 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
     · simp [Machine.start]
     · simp [Compatible, Machine.start]
     · simp [Machine.start, Machine.obj?]
-  refine ⟨idx, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨idx, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h mem
     obtain ⟨_, v, _, _, rfl⟩ := Machine.start_root_mem mem
     exact .owned _ _ _
   · intro a ha
     cases List.mem_singleton.mp ha
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro f hf
       cases List.mem_singleton.mp hf
       exact ⟨rfl, prefixSelf _, .refl, by simp, by simp⟩
@@ -136,7 +140,6 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
   · simp [Machine.start]
   · simp [Machine.start]
   · simp [Machine.start]
-  · simp [Machine.start, Mode.begun]
   · simp [Machine.start]
 
 /-- The same induction finds the context and the actual holder behind
@@ -181,19 +184,7 @@ theorem State.support (h : State m u) (a : Strand P) (mem : a ∈ u.strands)
         obtain ⟨d, hd, rel, has⟩ := heldBy o inherited
         exact ⟨d, hd, par.same.trans rel, has⟩
 
-theorem State.positive (h : State m u) (counted : HandlesCountedIn u)
-    (mem : st ∈ u.strands) (held : o ∈ st.holding ∨ st.mode.begun o = true) : ¬ Zero u o := by
-  obtain ⟨ob, found, live⟩ := h.live st mem o held
-  rintro ⟨b, look, empty⟩
-  cases Option.some.inj (found.symm.trans look)
-  have n := counted o _ found live
-  have present : st ∈ u.strands.filter (fun a => a.holding.contains o || a.mode.begun o) :=
-    List.mem_filter.mpr ⟨mem, by simpa using held⟩
-  have positive := List.length_pos_of_mem present
-  unfold handlesHeld at n
-  omega
-
-theorem State.point (h : State m u) (ctx : ∀ x, IsContext u x → IsContext m x) :
+theorem State.point (h : State m u) (alive : HeldLive.All u) (ctx : ∀ x, IsContext u x → IsContext m x) :
     AtPoint m u := by
   refine ⟨?_, ?_, ?_, ?_, ctx, ?_, ?_⟩
   · intro a ha f hf
@@ -206,7 +197,7 @@ theorem State.point (h : State m u) (ctx : ∀ x, IsContext u x → IsContext m 
   · exact fun a ha _ loc => (h.strands _ ha).copies.redirect loc
   · intro a ha active o held
     obtain ⟨r, hr, _, own⟩ := (h.support a ha active).2 o held
-    exact h.live r hr o (.inl own)
+    exact alive r hr o (.inl own)
   · intro a ha active o held
     obtain ⟨r, hr, _, own⟩ := (h.support a ha active).2 o held
     exact ⟨r, hr, own⟩
@@ -242,9 +233,9 @@ theorem State.changed (h : State m u) (ctx : ∀ x, IsContext u x → IsContext 
     have id := prefixEq pre rev.length_le
     exact inactive ⟨r, by rw [← id]; exact h.index.lookup r hr, alive⟩
 
-theorem State.write (h : State m u) (counted : HandlesCountedIn u)
+theorem State.write (h : State m u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     {a : Strand P} (ha : a ∈ u.strands) (active : a.completed = false)
-    {p : Place} (issued : Issued m u a p)
+    {p : Place} (issued : Issuable m u a p)
     (mem : st ∈ u.strands) (live : st.completed = false) (ord : OrdinaryRoot p.root)
     (loc : Local m st.id p) (held : ∀ o, p.root = .state o → o ∈ st.reach.holding) :
     Same m st.id a.id := by
@@ -268,10 +259,14 @@ theorem State.write (h : State m u) (counted : HandlesCountedIn u)
         have eq := h.exclusive r hr d hd obj owns owns'
         rw [eq] at sr
         exact sr.trans ad.symm
-      · exact (h.positive counted hr (.inl owns) zero).elim
+      · obtain ⟨_, found, handle⟩ :=
+          HeldLive.heldCounted counted (alive r hr _ (.inl owns)) hr (.inl owns)
+        obtain ⟨_, look, empty⟩ := zero
+        cases Option.some.inj (found.symm.trans look)
+        exact (handle empty).elim
     · rw [root] at eq
       cases k <;> cases eq
-      obtain ⟨_, look, _⟩ := h.live r hr _ (.inl owns)
+      obtain ⟨_, look, _⟩ := alive r hr _ (.inl owns)
       simp [absent] at look
 
 /-- Only these facts of an individual successful transition are used by
@@ -281,7 +276,7 @@ structure Move (m u v : Machine P) (s : StrandId) : Prop where
   members : ∀ x ∈ u.members, x ∈ v.members
   contexts : ∀ x, IsContext u x → IsContext v x
   trace : ∃ a, u.strand? s = some a ∧ a.completed = false ∧
-    Emits (u.originOf s) (Issued m u a) u.trace v.trace
+    Emits s (u.originOf s) (Allowed m u a) u.trace v.trace
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) → Changes u (u.originOf s) act
 
 structure Keeps (u v : Machine P) : Prop where
@@ -299,14 +294,14 @@ theorem Move.keeps (h : Move m u v s) : Keeps u v := by
   obtain ⟨_, _, _, log⟩ := h.trace
   exact ⟨h.members, h.contexts, log.keeps⟩
 
-theorem Move.during (h : Move m u v s) (prior : State m u) (counted : HandlesCountedIn u)
+theorem Move.during (h : Move m u v s) (prior : State m u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     (rest : Keeps v m) : During m u v s := by
   obtain ⟨a, look, active, log⟩ := h.trace
   refine ⟨?_, ?_, ?_⟩
   · intro e he
     have mem := rest.events e (List.mem_of_mem_drop he)
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-    exact ⟨(log.events he).1, i, by simpa only [Array.getElem?_toList] using hi⟩
+    exact ⟨(log.events he).2.1, i, by simpa only [Array.getElem?_toList] using hi⟩
   · intro act changed
     have change := h.acts act changed
     refine ⟨change.above, ?_⟩
@@ -317,10 +312,10 @@ theorem Move.during (h : Move m u v s) (prior : State m u) (counted : HandlesCou
     rw [← idOf look]
     exact context.trans origin.symm
   · intro e he d kind write b hb unfinished ord loc held
-    have ok := (log.events he).2
+    have ok := (log.events he).2.2
     rw [kind] at ok
     rw [← idOf look]
-    exact prior.write counted (List.mem_of_find?_eq_some look) active (ok write)
+    exact prior.write alive counted (List.mem_of_find?_eq_some look) active (Issued.issuable (ok.2 write))
       hb unfinished ord loc held
 
 /-- A step of a strand, or the host's production of a waiting strand's
@@ -330,7 +325,9 @@ def Advances (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (r u v : Machine P) src, Reaches c env (Machine.start c) u → stepAt c env u src = some v →
     Reaches c env v m → State r u → Compatible r v → Move r u v src.concerns
 
-private theorem along (adv : Advances c env m) (r : Machine P)
+/-- The invariants hold along a path, compared against any machine `r` whose
+contexts no member on the path is. -/
+theorem along (adv : Advances c env m) (r : Machine P)
     (compat : ∀ t, PassesThrough c env m t → Compatible r t)
     (pre : Reaches c env (Machine.start c) u) (path : Reaches c env u v)
     (post : Reaches c env v m) (start : State r u) : State r v ∧ Keeps u v := by
@@ -343,30 +340,72 @@ private theorem along (adv : Advances c env m) (r : Machine P)
     obtain ⟨last, keep⟩ := ih reach post one.state
     exact ⟨last, one.keeps.trans keep⟩
 
-theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) :
-    OnPath c env m := by
+/-- Along a path each machine keeps the members, the contexts and the events
+it had. -/
+theorem keepsAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) (post : Reaches c env v m) : Keeps u v := by
   have empty : ∀ t, PassesThrough c env m t → Compatible ({} : Machine P) t := by
     rintro t _ x k _ ⟨a, lookup, _⟩
     cases lookup
-  have index (u : Machine P) (p : Reaches c env (Machine.start c) u) (q : Reaches c env u m) :=
-    (along adv {} empty (.refl _) p q (.initial _ _)).1
-  have keep (a b : Machine P) (p : Reaches c env (Machine.start c) a)
-      (q : Reaches c env a b) (r : Reaches c env b m) : Keeps a b :=
-    (along adv {} empty p q r (index a p (appendPath q r))).2
-  have compat : ∀ t, PassesThrough c env m t → Compatible m t := by
-    rintro t ⟨pre, post⟩ x k listed
-    exact (index m facts.reached (.refl _)).index.apart x k
-      ((keep t m pre post (.refl _)).members _ listed)
-  have prior (u : Machine P) (p : Reaches c env (Machine.start c) u) (q : Reaches c env u m) :=
-    (along adv m compat (.refl _) p q (.initial _ _)).1
-  refine ⟨?_, ?_, fun a b p q r => (keep a b p q r).members⟩
+  have start := (along adv {} empty (.refl _) pre (appendPath path post) (.initial _ _)).1
+  exact (along adv {} empty pre path post start).2
+
+/-- A member registered on the path is no context of its endpoint. -/
+theorem compatibleAlong (adv : Advances c env m) (t : Machine P) (path : PassesThrough c env m t) :
+    Compatible m t := by
+  have empty : ∀ t, PassesThrough c env m t → Compatible ({} : Machine P) t := by
+    rintro t _ x k _ ⟨a, lookup, _⟩
+    cases lookup
+  obtain ⟨pre, post⟩ := path
+  intro x k listed
+  exact (along adv {} empty (.refl _) (appendPath pre post) (.refl _) (.initial _ _)).1.index.apart x k
+    ((keepsAlong adv pre post (.refl _)).members _ listed)
+
+/-- The invariants at every machine of the path, against its endpoint. -/
+theorem stateAlong (adv : Advances c env m) (path : PassesThrough c env m u) : State m u :=
+  (along adv m (compatibleAlong adv) (.refl _) path.1 path.2 (.initial _ _)).1
+
+/-- Each access of the trace of `u` is at a place on the side of its strand of
+each context boundary. -/
+def Logged (m u : Machine P) : Prop :=
+  ∀ e ∈ u.trace.toList, ∀ a, e.kind = .access a → Local m e.strand a.place
+
+theorem loggedAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start c) u)
+    (path : Reaches c env u v) (post : Reaches c env v m) (start : Logged m u) : Logged m v := by
+  induction path with
+  | refl => exact start
+  | step a b d src step tail ih =>
+    have suffix := appendPath tail post
+    have state := stateAlong adv ⟨pre, .step _ _ _ _ step suffix⟩
+    obtain ⟨t, look, _, more, eq, events⟩ := (adv m a b src pre step suffix state
+      (compatibleAlong adv b ⟨pre.tail step, suffix⟩)).trace
+    refine ih (pre.tail step) post ?_
+    intro e he x kind
+    rw [eq] at he
+    rcases List.mem_append.mp he with old | new
+    · exact start e old x kind
+    · obtain ⟨strand, _, ok⟩ := events e new
+      rw [kind] at ok
+      rw [strand, ← idOf look]
+      exact ok.1
+
+/-- Every access an execution made on the way to the endpoint. -/
+theorem logged (adv : Advances c env m) (reach : Reaches c env (Machine.start c) m) :
+    Logged m m :=
+  loggedAlong adv (.refl _) reach (.refl _) (by simp [Logged, Machine.start])
+
+theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) :
+    OnPath c env m := by
+  refine ⟨?_, ?_, fun a b p q r => (keepsAlong adv p q r).members⟩
   · rintro a ⟨pre, post⟩
-    exact (prior a pre post).point (keep a m pre post (.refl _)).contexts
+    exact (stateAlong adv ⟨pre, post⟩).point
+      (HeldLive.All.passed facts.faithful.counted ⟨pre, post⟩)
+      (keepsAlong adv pre post (.refl _)).contexts
   · intro a b src pre step post
-    have suffix := Reaches.step _ _ _ _ step post
-    have state := prior a pre suffix
-    have one := adv m a b src pre step post state (compat b ⟨pre.tail step, post⟩)
-    exact one.during state (facts.faithful.counted a ⟨pre, suffix⟩)
-      (keep b m (pre.tail step) post (.refl _))
+    have here : PassesThrough c env m a := ⟨pre, .step _ _ _ _ step post⟩
+    have state := stateAlong adv here
+    have one := adv m a b src pre step post state (compatibleAlong adv b ⟨pre.tail step, post⟩)
+    exact one.during state (HeldLive.All.passed facts.faithful.counted here)
+      (facts.faithful.counted a here) (keepsAlong adv (pre.tail step) post (.refl _))
 
 end Kernel.Ordinary

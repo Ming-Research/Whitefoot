@@ -41,30 +41,6 @@ namespace ConsumeKeeps
 /-- A root `d` of `s` holds no reference. -/
 def NoRef (d : Root) (s : Store) : Prop := ∀ v, s.root? d = some v → v.targets = none
 
-theorem NoRef.cases {d : Root} {s : Store} (h : NoRef d s) :
-    s.root? d = none ∨ ∃ o, s.root? d = some (.owned o) := by
-  cases hv : s.root? d with
-  | none => exact Or.inl rfl
-  | some v =>
-    right
-    cases v with
-    | owned o => exact ⟨o, rfl⟩
-    | ref p _ =>
-      have := h _ hv
-      simp [Held.targets] at this
-    | range b es _ =>
-      have := h _ hv
-      simp [Held.targets] at this
-
-/-- A root's entry that holds no reference selects nothing. -/
-def Plain : Option Held → Prop
-  | none => True
-  | some (.owned _) => True
-  | _ => False
-
-theorem NoRef.plain {d : Root} {s : Store} (h : NoRef d s) : Plain (s.root? d) := by
-  rcases h.cases with e | ⟨o, e⟩ <;> rw [e] <;> trivial
-
 /-- The store `s'` is `s` with the root `d` consumed or a part of it consumed:
 every other root holds what it held, the activations are the same, every entry
 of `s'` is one of `s` or the entry of `d`, and what `s'` holds at `d` is no
@@ -136,6 +112,10 @@ namespace Released
 
 variable {d : Root} {s s' : Store}
 
+/-- A release leaves every root but `d` as it was, so the stores agree on them. -/
+theorem sameOn (h : Released d s s') : StrandLocal.SameOn (fun r => r ≠ d) s s' :=
+  ⟨fun r hr => h.root r hr, fun a n _ => by rw [h.acts]⟩
+
 theorem get? (h : Released d s s') {q : Place} (hq : q.root ≠ d) : s'.get? q = s.get? q := by
   simp only [Store.get?, h.root _ hq]
 
@@ -155,62 +135,17 @@ theorem placeExists (h : Released d s s') {q : Place} (hq : q.root ≠ d) :
     h.get? (q := ⟨q.root, q.path.dropLast⟩) hq
   simp only [h.rootExists, hh, hg]
 
-/-- Either a root holds the same in both stores, or it holds no reference in
-either. -/
-theorem same_or_plain (h : Released d s s') (hnr : NoRef d s) (q : Root) :
-    s'.root? q = s.root? q ∨ (Plain (s'.root? q) ∧ Plain (s.root? q)) := by
-  by_cases hq : q = d
-  · subst hq
-    exact Or.inr ⟨h.noRef.plain, hnr.plain⟩
-  · exact Or.inl (h.root q hq)
+/-- Each binding of an activation is another root than `d`, or `d`, which holds
+no reference in either store. -/
+theorem bindRead (h : Released d s s') (hnr : NoRef d s) (act : ActId) :
+    StrandLocal.BindRead (fun r => r ≠ d) s s' act := by
+  intro n
+  by_cases e : Root.binding act n = d
+  · subst e
+    exact Or.inr ⟨hnr, h.noRef⟩
+  · exact Or.inl e
 
 end Released
-
-theorem mem_of_root? {s : Store} {r : Root} {v : Held} (h : s.root? r = some v) : (r, v) ∈ s.roots := by
-  unfold Store.root? at h
-  cases hf : s.roots.find? (·.1 == r) with
-  | none => simp [hf] at h
-  | some x =>
-    simp only [hf, Option.map_some, Option.some.injEq] at h
-    have hm := List.mem_of_find?_eq_some hf
-    have hx := List.find?_some hf
-    have e : x.1 = r := beq_iff_eq.mp hx
-    subst h
-    rw [← e]
-    exact hm
-
-theorem root?_isSome_of_mem {s : Store} {r : Root} {v : Held} (h : (r, v) ∈ s.roots) :
-    (s.root? r).isSome = true := by
-  unfold Store.root?
-  cases hf : s.roots.find? (·.1 == r) with
-  | none =>
-    have := List.find?_eq_none.mp hf (r, v) h
-    simp at this
-  | some x => simp
-
-/-- The roots of an activation that hold a value. -/
-theorem mem_activationRoots (s : Store) (act : ActId) (r : Root) :
-    r ∈ s.activationRoots act ↔ ∃ n, r = .binding act n ∧ (s.root? r).isSome = true := by
-  unfold Store.activationRoots
-  rw [List.mem_filterMap]
-  constructor
-  · rintro ⟨⟨r', v⟩, hm, hr⟩
-    cases r' with
-    | binding a n =>
-      by_cases ha : a = act
-      · subst ha
-        simp at hr
-        subst hr
-        exact ⟨n, rfl, root?_isSome_of_mem hm⟩
-      · simp [ha] at hr
-    | state o => simp at hr
-    | constant c => simp at hr
-    | frozen o => simp at hr
-    | word o => simp at hr
-  · rintro ⟨n, rfl, hs⟩
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hs
-    refine ⟨(.binding act n, v), mem_of_root? hv, ?_⟩
-    simp
 
 theorem rangeHeldOk_of_targets_none {x : Root × Held} (ht : x.2.targets = none) : rangeHeldOk x = true := by
   obtain ⟨q, v⟩ := x
@@ -242,20 +177,11 @@ theorem heldWellFormed_release {d : Root} {s s' : Store} (h : Released d s s') {
     · exact hw.2 x hm
     · exact rangeHeldOk_of_targets_none ht
 
-/-! ## What a selection and a reference avoid -/
+/-! ## What a held value and a reference avoid -/
 
 /-- A held value selects nothing under `d`, and depends on no key set under
 `d`. -/
-def HeldAvoids (d : Root) : Held → Prop
-  | .owned _ => True
-  | .ref p ks => p.root ≠ d ∧ ∀ q ∈ ks, q.root ≠ d
-  | .range b es ks => (b.root ≠ d ∧ ∀ q ∈ es, q.root ≠ d) ∧ ∀ q ∈ ks, q.root ≠ d
-
-/-- A selection holds nothing under `d`. -/
-def SelAvoids (d : Root) : Option Sel → Prop
-  | some (.one q) => q.root ≠ d
-  | some (.elems _ es) => ∀ q ∈ es, q.root ≠ d
-  | none => True
+abbrev HeldAvoids (d : Root) : Held → Prop := StrandLocal.HeldIn (· ≠ d)
 
 /-- The places a reference selects, its base and the key sets it depends on
 lie outside `d`. -/
@@ -263,21 +189,8 @@ def RootsAvoid (d : Root) (ts : List Place) (base : RefSupport) : Prop :=
   (∀ q ∈ ts, q.root ≠ d) ∧ ∀ q ∈ base.places, q.root ≠ d
 
 /-- Whatever binding `x` of activation `act` holds in `s` selects nothing under `d`. -/
-def NamedAvoids (d : Root) (s : Store) (act : ActId) (x : String) : Prop :=
-  ∀ held, s.root? (.binding act x) = some held → HeldAvoids d held
-
-theorem selAvoids_sel? {d : Root} {held : Held} (h : HeldAvoids d held) : SelAvoids d held.sel? := by
-  cases held with
-  | owned v => exact trivial
-  | ref p => exact h.1
-  | range b es => exact h.1.2
-
-theorem heldAvoids_selectors {d : Root} {held : Held} (h : HeldAvoids d held) :
-    ∀ q ∈ held.selectors, q.root ≠ d := by
-  cases held with
-  | owned v => intro q hq; simp [Held.selectors] at hq
-  | ref p ks => exact h.2
-  | range b es ks => exact h.2
+abbrev NamedAvoids (d : Root) (s : Store) (act : ActId) (x : String) : Prop :=
+  StrandLocal.NamedIn (· ≠ d) s act x
 
 theorem heldAvoids_roots {d : Root} {held : Held} {ts : List Place} (h : HeldAvoids d held)
     (ht : held.targets = some ts) : RootsAvoid d ts held.support := by
@@ -305,114 +218,16 @@ theorem heldAvoids_roots {d : Root} {held : Held} {ts : List Place} (h : HeldAvo
 section Fits
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-theorem holdsFitExcept_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty} {q : Place}
-    {holes : List Place} (hq : q.root ≠ d) :
-    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes := by
-  unfold holdsFitExcept
-  rw [h.get? hq]
-
-theorem selFitsExcept_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty} {holes : List Place}
-    {o : Option Sel} (ho : SelAvoids d o) :
-    selFitsExcept tc s' holes t o = selFitsExcept tc s holes t o := by
-  cases o with
-  | none => rfl
-  | some sel =>
-    cases sel with
-    | one q =>
-      unfold selFitsExcept
-      exact holdsFitExcept_release h ho
-    | elems b es =>
-      unfold selFitsExcept
-      cases tc.rangeElem? t with
-      | none => rfl
-      | some e =>
-        apply own_all_congr
-        intro q hq
-        exact holdsFitExcept_release h (ho q hq)
-
-theorem selectorRootsLive_release (h : Released d s s') {held : Held}
-    (hk : ∀ q ∈ held.selectors, q.root ≠ d) : selectorRootsLive s' held = selectorRootsLive s held := by
-  unfold selectorRootsLive
-  apply StrandLocal.all_congr_of_mem (fun _ => Iff.rfl)
-  intro q hq
-  rw [h.get? (hk q hq)]
-
-theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
+/-- The selection a parameter's reference binding gives, read through the
+held value's selection. -/
+theorem rootSel_refParam_bind (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
   simp only [rootSel]
   cases hr : st.root? (.binding act (entryName x)) with
   | none => rfl
   | some v => cases v <;> rfl
 
-theorem Plain.sel? {o : Option Held} (h : Plain o) : o.bind Held.sel? = none := by
-  cases o with
-  | none => rfl
-  | some v => cases v <;> simp_all [Plain, Held.sel?]
-
-theorem rootSel_state_plain {st : Store} {act : ActId} {x : String}
-    (h : Plain (st.root? (.binding act x))) : rootSel st act (.state x) = none := by
-  simp only [rootSel]
-  cases hr : st.root? (.binding act x) with
-  | none => rfl
-  | some v =>
-    rw [hr] at h
-    cases v with
-    | owned o => rfl
-    | ref p => exact (h : False).elim
-    | range b es => exact (h : False).elim
-
-theorem rootSel_same (h : Released d s s') (hnr : NoRef d s) (act : ActId) (x : SRoot) :
-    rootSel s' act x = rootSel s act x := by
-  cases x with
-  | binding y => rfl
-  | constant c => rfl
-  | refParam y =>
-    rw [rootSel_refParam, rootSel_refParam]
-    rcases h.same_or_plain hnr (.binding act (entryName y)) with e | ⟨p1, p2⟩
-    · rw [e]
-    · rw [p1.sel?, p2.sel?]
-  | state y =>
-    rcases h.same_or_plain hnr (.binding act y) with e | ⟨p1, p2⟩
-    · simp only [rootSel, e]
-    · rw [rootSel_state_plain p1, rootSel_state_plain p2]
-
-theorem selIn_rootSel_refParam {act : ActId} {x : String} (hn : NamedAvoids d s act (entryName x)) :
-    SelAvoids d (rootSel s act (.refParam x)) := by
-  rw [rootSel_refParam]
-  cases hr : s.root? (.binding act (entryName x)) with
-  | none => exact trivial
-  | some held => exact selAvoids_sel? (hn held hr)
-
-theorem liveFit_release (h : Released d s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
-    {holes : List Place} {a : AState Ty} (hlive : ∀ x ∈ a.live, Root.binding act x ≠ d) :
-    liveFit tc s' b act holes a = liveFit tc s b act holes a := by
-  unfold liveFit
-  apply own_all_congr
-  intro x hx
-  cases hd : b.decl? x with
-  | none => rfl
-  | some dd =>
-    obtain ⟨t, m⟩ := dd
-    cases m with
-    | own => exact holdsFitExcept_release h (hlive x hx)
-    | ref => rfl
-
-theorem entryTargetsFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {b : Body Ty} {act : ActId} {holes : List Place}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x)) :
-    entryTargetsFit tc s' b act holes = entryTargetsFit tc s b act holes := by
-  unfold entryTargetsFit
-  apply own_all_congr
-  rintro ⟨x, t, m⟩ hm
-  cases m with
-  | own => rfl
-  | ref =>
-    by_cases hin : b.inRow x = true
-    · have hsel := selIn_rootSel_refParam (hent x t hm hin)
-      simp only [hin, rootSel_same h hnr, selFitsExcept_release h hsel]
-    · have hf : b.inRow x = false := by simpa using hin
-      simp [hf]
-
+omit [DecidableEq Ty] in
 theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {b : Body Ty} {act : ActId} {holes : List Place}
     (htmp : ∀ i, Root.binding act (tempName "arg" i) ≠ d)
@@ -421,13 +236,13 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
   unfold temporariesFit at hf ⊢
   simp only [List.all_eq_true] at hf ⊢
   intro q hq
-  obtain ⟨n, rfl, hsome⟩ := (mem_activationRoots s' act q).mp hq
+  obtain ⟨n, rfl, hsome⟩ := (StrandLocal.SameOn.mem_activationRoots s' act q).mp hq
   by_cases hqr : Root.binding act n = d
   · -- the root that was consumed in part: an owned value that is no argument temporary
     subst hqr
     have hsome_s : (s.root? (.binding act n)).isSome = true := h.present hsome
     have hqs : Root.binding act n ∈ s.activationRoots act :=
-      (mem_activationRoots s act _).mpr ⟨n, rfl, hsome_s⟩
+      (StrandLocal.SameOn.mem_activationRoots s act _).mpr ⟨n, rfl, hsome_s⟩
     have hfq := hf _ hqs
     by_cases harg : isArgName n = true
     · exfalso
@@ -442,7 +257,7 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
     · have hf' : isArgName n = false := by simpa using harg
       simp [hf']
   · have hqs : Root.binding act n ∈ s.activationRoots act :=
-      (mem_activationRoots s act _).mpr ⟨n, rfl, by rw [← h.root _ hqr]; exact hsome⟩
+      (StrandLocal.SameOn.mem_activationRoots s act _).mpr ⟨n, rfl, by rw [← h.root _ hqr]; exact hsome⟩
     have hfq := hf _ hqs
     rw [h.root _ hqr]
     cases hrt : s.root? (.binding act n) with
@@ -464,7 +279,7 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
             cases m with
             | own =>
               simp only [hp] at hfq ⊢
-              simpa [holdsFitExcept_release h (q := Place.binding act n) hqr] using hfq
+              simpa [StrandLocal.holdsFitExcept_congr h.sameOn (q := Place.binding act n) hqr] using hfq
             | ref => simpa [hp] using hfq
         | ref q' _ =>
           cases hp : b.params[i]? with
@@ -478,8 +293,8 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               rw [e] at hh
               have hq := hh _ hrt
               simp only [hp] at hfq ⊢
-              simpa [selFitsExcept_release h (selAvoids_sel? hq),
-                selectorRootsLive_release h (heldAvoids_selectors hq)] using hfq
+              simpa [StrandLocal.selFitsExcept_congr h.sameOn (StrandLocal.selIn_sel? hq),
+                StrandLocal.selectorRootsLive_congr h.sameOn (StrandLocal.heldIn_selectors hq)] using hfq
         | range b' es _ =>
           cases hp : b.params[i]? with
           | none => simpa [hp] using hfq
@@ -492,9 +307,10 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               rw [e] at hh
               have hq := hh _ hrt
               simp only [hp] at hfq ⊢
-              simpa [selFitsExcept_release h (selAvoids_sel? hq),
-                selectorRootsLive_release h (heldAvoids_selectors hq)] using hfq
+              simpa [StrandLocal.selFitsExcept_congr h.sameOn (StrandLocal.selIn_sel? hq),
+                StrandLocal.selectorRootsLive_congr h.sameOn (StrandLocal.heldIn_selectors hq)] using hfq
 
+omit [DecidableEq Ty] in
 theorem fitsIn_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty} {b : Body Ty}
     {act : ActId} {holes : List Place} {a : AState Ty}
     (hlive : ∀ x ∈ a.live, Root.binding act x ≠ d)
@@ -506,9 +322,9 @@ theorem fitsIn_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells T
   simp only [Bool.and_eq_true] at hf ⊢
   obtain ⟨⟨h1, h2⟩, h3⟩ := hf
   refine ⟨⟨?_, ?_⟩, temporariesFit_release h hnr htmp htemp h3⟩
-  · rw [liveFit_release h hlive]
+  · rw [StrandLocal.liveFit_congr h.sameOn hlive]
     exact h1
-  · rw [entryTargetsFit_release h hnr hent]
+  · rw [StrandLocal.entryTargetsFit_congr h.sameOn (h.bindRead hnr act) hent]
     exact h2
 
 end Fits
@@ -528,33 +344,13 @@ variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
 theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es ks : List Place}
     (h : s.root? q = some (.range b es ks)) : ∀ e ∈ es, e.root = b.root := by
-  have hm := mem_of_root? h
+  have hm := StrandLocal.mem_of_root? h
   have hrw' : s.roots.all rangeHeldOk = true := hrw
   have hok : rangeHeldOk (q, .range b es ks) = true := List.all_eq_true.mp hrw' _ hm
   obtain ⟨hslots, _⟩ := ov_range_ok hok
   intro e he
   obtain ⟨k, rfl⟩ := hslots e he
   rfl
-
-theorem wordAt_same (h : Released d s s') {q : Place} (hz : q.root ≠ d) (i : Nat) :
-    wordAt s' q i = wordAt s q i := by
-  unfold wordAt
-  rw [h.get? (q := q.below [i]) hz]
-
-theorem descriptor_same (h : Released d s s') {q : Place} (hz : q.root ≠ d) :
-    descriptor s' q = descriptor s q := by
-  unfold descriptor
-  simp only [wordAt_same h hz]
-
-theorem selStep_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} (sel : Sel) (a : StepR Ty)
-    (hz : selRoot sel ≠ d) : selStep tc val s' sel a = selStep tc val s sel a := by
-  cases sel with
-  | elems b es => cases a <;> rfl
-  | one q =>
-    have hz' : q.root ≠ d := hz
-    have hg := h.get? hz'
-    have hd := descriptor_same h hz'
-    cases a <;> simp only [selStep, hg, hd]
 
 theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} (sel : Sel) (a : StepR Ty) (hwf : SelWF sel) {sel' : Sel}
@@ -651,7 +447,7 @@ theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {
     subst hi
     trivial
   | refParam y =>
-    rw [rootSel_refParam] at hi
+    rw [rootSel_refParam_bind] at hi
     cases hr : s.root? (.binding act (entryName y)) with
     | none => simp [hr] at hi
     | some held =>
@@ -754,7 +550,7 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
         obtain rfl : i1 = j1 := Option.some.inj hj1
         have hz0 : selRoot i0 ≠ d := fun e => hz1 (hs1.2 e)
         have hsame : selStep tc val s' i0 a = some i1 := by
-          rw [selStep_same h i0 a hz0]
+          rw [StrandLocal.selStep_same h.sameOn i0 a hz0]
           exact hst
         refine ⟨⟨i0, rfl, hz0⟩, ?_⟩
         intro n
@@ -773,166 +569,25 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
 theorem concretize_wf (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} {act : ActId} (p : RPlace Ty) {fin : Sel}
     (hc : concretize tc val s act p = some fin) : SelWF fin :=
-  (selWalk_sink hnr hrw p.steps (rootSel s act p.root) (fun i0 hi0 => rootSel_wf hrw act p.root hi0)
+  (selWalk_sink hnr hrw p.steps (rootSel s act p.root) (fun _i0 hi0 => rootSel_wf hrw act p.root hi0)
     fin hc).1
-
-/-- A walk that ends outside `d` stood outside it at each prefix, and the
-prefixes select the same in both stores. -/
-def WalkSame (d : Root) (s s' : Store) (tc : TypeCells Ty) (val : Valuation) (act : ActId)
-    (p : RPlace Ty) : Prop :=
-  ∀ n, ∃ mid, concretize tc val s act (p.take n) = some mid ∧ selRoot mid ≠ d ∧
-    concretize tc val s' act (p.take n) = some mid
 
 theorem concretize_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
     {tc : TypeCells Ty} {val : Valuation} {act : ActId} (p : RPlace Ty) {fin : Sel}
     (hc : concretize tc val s act p = some fin) (hz : selRoot fin ≠ d) :
-    WalkSame d s s' tc val act p := by
+    StrandLocal.WalkSame (· ≠ d) s s' tc val act p := by
   intro n
   obtain ⟨mid, h1, h2, h3⟩ :=
     (selWalk_good hnr hrw h p.steps (rootSel s act p.root) (fun i0 hi0 => rootSel_wf hrw act p.root hi0)
       fin hc hz).2 n
   refine ⟨mid, h1, h2, ?_⟩
   change selWalk tc val s' (p.steps.take n) (rootSel s' act p.root) = some mid
-  rw [rootSel_same h hnr]
+  rw [StrandLocal.rootSel_same h.sameOn (h.bindRead hnr act)]
   exact h3
-
-omit [DecidableEq Ty] in
-theorem lenOf_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId} {p : RPlace Ty}
-    (hw : ∃ mid, concretize tc val s act p = some mid ∧ selRoot mid ≠ d ∧
-      concretize tc val s' act p = some mid) :
-    lenOf tc val s' act p = lenOf tc val s act p := by
-  obtain ⟨mid, h1, hz, h2⟩ := hw
-  unfold lenOf
-  rw [h1, h2]
-  cases mid with
-  | one q => exact wordAt_same h hz Layout.len
-  | elems b es => rfl
-
-omit [DecidableEq Ty] in
-theorem pageBound_same (h : Released d s s') {tc : TypeCells Ty} {sel : Sel} (hz : selRoot sel ≠ d)
-    (t : Ty) (k : Nat) : Sel.pageBound tc s' t k sel = Sel.pageBound tc s t k sel := by
-  cases sel with
-  | one q => simp only [Sel.pageBound, wordAt_same h (show q.root ≠ d from hz)]
-  | elems b es => rfl
-
-omit [DecidableEq Ty] in
-theorem lenShaped_same (h : Released d s s') {tc : TypeCells Ty} {sel : Sel} (hz : selRoot sel ≠ d)
-    (t : Ty) : Sel.lenShaped tc s' t sel = Sel.lenShaped tc s t sel := by
-  cases sel with
-  | one q => simp only [Sel.lenShaped, descriptor_same h (show q.root ≠ d from hz)]
-  | elems b es => rfl
-
-omit [DecidableEq Ty] in
-theorem stepShaped_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {sel : Sel}
-    (hz : selRoot sel ≠ d) (a : StepR Ty) :
-    Sel.stepShaped tc val s' sel a = Sel.stepShaped tc val s sel a := by
-  cases sel with
-  | elems b es => cases a <;> rfl
-  | one q =>
-    have hz' : q.root ≠ d := hz
-    cases a <;> simp only [Sel.stepShaped, lenShaped_same h hz, descriptor_same h hz', h.get? hz']
-
-omit [DecidableEq Ty] in
-theorem boundedIn_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    {p : RPlace Ty} (hw : WalkSame d s s' tc val act p) :
-    boundedIn (fun q => q.holds tc val s' act) p = boundedIn (fun q => q.holds tc val s act) p := by
-  unfold boundedIn
-  apply own_all_congr
-  intro n _
-  try dsimp only
-  have hlen : lenOf tc val s' act (p.take n) = lenOf tc val s act (p.take n) := lenOf_same h (hw n)
-  cases hs : p.steps[n]? with
-  | none => rfl
-  | some st =>
-    cases st with
-    | deref => rfl
-    | field _ => rfl
-    | payload _ _ => rfl
-    | index t i => simp only [Query.holds, hlen]
-    | segment t i => simp only [Query.holds, hlen]
-    | range t lo hi => simp only [Query.holds, hlen]
-    | segAll _ => rfl
-    | page t i =>
-      obtain ⟨mid, h1, hz, h2⟩ := hw n
-      simp only [Query.holds, h1, h2, Option.any, pageBound_same h hz]
-    | part _ _ => rfl
-    | measure _ => rfl
-    | key _ => rfl
-    | keys _ => rfl
-
-omit [DecidableEq Ty] in
-theorem shapedAlong_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    {p : RPlace Ty} (hw : WalkSame d s s' tc val act p) :
-    shapedAlong tc val s' act p = shapedAlong tc val s act p := by
-  unfold shapedAlong
-  apply own_all_congr
-  intro n _
-  try dsimp only
-  cases hs : p.steps[n]? with
-  | none => rfl
-  | some st =>
-    obtain ⟨mid, h1, hz, h2⟩ := hw n
-    simp only [h1, h2, Option.all, stepShaped_same h hz]
-
-omit [DecidableEq Ty] in
-theorem boundedAt_same (h : Released d s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
-    {l : Loc Ty} (hw : WalkSame d s s' tc val act l.known) :
-    l.boundedAt tc val s' act = l.boundedAt tc val s act := by
-  unfold Loc.boundedAt
-  rw [boundedIn_same h hw, shapedAlong_same h hw]
-
-theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
-  cases p with
-  | mk r ss => simp [RPlace.take]
-
-theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
-
-theorem covers_false {p q : Place} (h : q.root ≠ p.root) : p.covers q = false := by
-  cases hc : p.covers q with
-  | false => rfl
-  | true => exact absurd (covers_root hc) h
-
-theorem sel_avoid_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : t.root ≠ d)
-    (hc : fin.places.any (·.covers t) = true) : selRoot fin ≠ d := by
-  obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
-  have hr : t.root = e.root := covers_root hce
-  cases fin with
-  | one q =>
-    have he' : e ∈ [q] := he
-    have : e = q := List.mem_singleton.mp he'
-    subst this
-    show e.root ≠ d
-    rw [← hr]
-    exact hz
-  | elems b es =>
-    have hb : e.root = b.root := ho e he
-    show b.root ≠ d
-    rw [← hb, ← hr]
-    exact hz
-
-theorem matchesCapture_avoid {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
-    (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, q.root ≠ d)
-    (hb : ∀ q, base = some q → q.root ≠ d) : selRoot walk ≠ d := by
-  cases walk with
-  | one q =>
-    simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
-    exact hts q (by rw [hm.1]; exact List.mem_singleton_self q)
-  | elems b es =>
-    simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
-    exact hb b hm.2
 
 theorem base_avoid {support : RefSupport} (h : ∀ q ∈ support.places, q.root ≠ d) :
     ∀ q, support.base = some q → q.root ≠ d := fun q hq =>
   h q (List.mem_append_left _ (by simp [hq]))
-
-theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
-    ts ≠ [] ∨ held.base ≠ none := by
-  cases held with
-  | owned v => cases ht
-  | ref p =>
-    cases ht
-    exact Or.inl (by simp)
-  | range b es => exact Or.inr (by simp [Held.base])
 
 theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place} {base : Option Place}
@@ -946,15 +601,15 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
     | none => simp [hc] at hl
     | some walk =>
       rw [hc] at hl
-      exact ⟨walk, hc, matchesCapture_avoid hl hts hb⟩
-  | cover a t suf =>
+      exact ⟨walk, hc, StrandLocal.matchesCapture_z (Z := (· ≠ d)) hl hts hb⟩
+  | cover a t suf crossed =>
     unfold locSelects at hl
     simp only [Bool.and_eq_true, List.all_eq_true] at hl
     obtain ⟨hall, hbase⟩ := hl
     cases hc : concretize tc val s act a with
     | none =>
       exfalso
-      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = false := by
         intro q
         simp [concretizesB, hc]
       cases hbq : base with
@@ -971,7 +626,7 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
         · exact hne hbq
     | some fin =>
       have hok := concretize_wf hnr hrw a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.places.any (·.covers q) := by
         intro q
         simp [concretizesB, hc]
       refine ⟨fin, hc, ?_⟩
@@ -981,7 +636,7 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
         have hzb : b.root ≠ d := hb b hbq
         rcases Bool.or_eq_true_iff.mp hbase with h1 | h2
         · rw [hcov] at h1
-          exact sel_avoid_of_covers hok hzb h1
+          exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok hzb h1
         · simp only [hc] at h2
           cases fin with
           | one q => cases h2
@@ -994,7 +649,7 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
         · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil ts hne
           have h1 := hall q hq
           rw [hcov] at h1
-          exact sel_avoid_of_covers hok (hts q hq) h1
+          exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok (hts q hq) h1
         · exact absurd hbq hne
 
 theorem locHolds_release (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
@@ -1008,20 +663,21 @@ theorem locHolds_release (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h 
   have hw := concretize_good hnr hrw h l.known hc hz
   have hcc : concretize tc val s' act l.known = concretize tc val s act l.known := by
     obtain ⟨mid, h1, _, h2⟩ := hw l.known.steps.length
-    rw [rplace_take_length] at h1 h2
+    rw [StrandLocal.rplace_take_length] at h1 h2
     rw [h1, h2]
   have hsel : locSelects tc val s' act l ts base = locSelects tc val s act l ts base := by
     cases l with
     | path p =>
       have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
       simp only [locSelects, hcp]
-    | cover a t suf =>
+    | cover a t suf crossed =>
       have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
+          concretizesB tc val s act (.cover a t suf crossed) := by
         funext q
         simp only [concretizesB, hca]
       simp only [locSelects, hfun, hca]
-  rw [hsel, boundedAt_same h hw]
+  rw [hsel, StrandLocal.boundedAt_same h.sameOn hw]
   exact Bool.and_eq_true_iff.mpr ⟨hls, hbd⟩
 
 end Walks
@@ -1030,155 +686,6 @@ end Walks
 
 section Frame
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
-
-omit [DecidableEq Ty] in
-theorem typeUnder_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty} {a q : Place}
-    (ha : a.root ≠ d) : typeUnder tc s' t a q = typeUnder tc s t a q := by
-  unfold typeUnder
-  rw [h.get? ha]
-
-theorem typedAt_root (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
-    {q : Place} {rr : Root} (hz : rr ≠ d) :
-    (match rt rr with
-     | some t => typeUnder tc s' t ⟨rr, []⟩ q == some want
-     | none => false) =
-    (match rt rr with
-     | some t => typeUnder tc s t ⟨rr, []⟩ q == some want
-     | none => false) := by
-  cases hrt : rt rr with
-  | none => rfl
-  | some t => simp only [typeUnder_release h (a := ⟨rr, []⟩) hz]
-
-theorem typedAt_release (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
-    {q : Place} (hq : q.root ≠ d) : typedAt tc s' rt want q = typedAt tc s rt want q := by
-  unfold typedAt
-  rcases hr : q.root with ⟨a, n⟩ | o | c | o | o
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rfl
-  · rw [hr] at hq
-    exact typedAt_root h hq
-  · rw [hr] at hq
-    exact typedAt_root h hq
-
-theorem bindingTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {act : ActId} {t : Ty} {x : String} (hn : NamedAvoids d s act x) :
-    bindingTyped tc s' rt act t x = bindingTyped tc s rt act t x := by
-  unfold bindingTyped
-  rcases h.same_or_plain hnr (.binding act x) with e | ⟨p1, p2⟩
-  · rw [e]
-    cases hr : s.root? (.binding act x) with
-    | none => rfl
-    | some held =>
-      have hh := hn held hr
-      cases held with
-      | owned v => rfl
-      | ref q => exact typedAt_release h hh.1
-      | range b es =>
-        cases tc.elem t with
-        | none => rfl
-        | some e =>
-          apply own_all_congr
-          intro q hq
-          exact typedAt_release h (hh.1.2 q hq)
-  · generalize s'.root? (.binding act x) = o1 at p1 ⊢
-    generalize s.root? (.binding act x) = o2 at p2 ⊢
-    rcases o1 with _ | ⟨_ | _ | _⟩ <;> rcases o2 with _ | ⟨_ | _ | _⟩ <;>
-      first | rfl | (exfalso; exact p1) | (exfalso; exact p2)
-
-theorem entriesTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedAvoids d s act (tempName "arg" i)) :
-    entriesTyped tc s' rt b act = entriesTyped tc s rt b act := by
-  unfold entriesTyped
-  apply own_all_congr
-  intro k _
-  cases hp : b.params[k]? with
-  | none => rfl
-  | some p =>
-    obtain ⟨x, t, m⟩ := p
-    cases m with
-    | own => rfl
-    | ref =>
-      have hmem : (x, t, BindMode.ref) ∈ b.params := List.mem_of_getElem? hp
-      have htk := bindingTyped_release (tc := tc) (rt := rt) (t := t) h hnr (htemp k x t hp)
-      cases hin : b.inRow x with
-      | false => simp [hin, htk]
-      | true => simp [hin, htk, bindingTyped_release (tc := tc) (rt := rt) (t := t) h hnr (hent x t hmem hin)]
-
-theorem holderTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {g : Holder Ty} (hn : NamedAvoids d s act g.name) :
-    holderTyped tc s' rt b act g = holderTyped tc s rt b act g := by
-  unfold holderTyped
-  cases hd : b.decl? g.name with
-  | none => rfl
-  | some dd =>
-    obtain ⟨t, m⟩ := dd
-    cases m with
-    | own => rfl
-    | ref => exact bindingTyped_release h hnr hn
-
-theorem refsTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
-    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {a : AState Ty}
-    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedAvoids d s act (entryName x))
-    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedAvoids d s act (tempName "arg" i))
-    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedAvoids d s act g.name) :
-    refsTyped tc s' rt b act a = refsTyped tc s rt b act a := by
-  unfold refsTyped
-  rw [entriesTyped_release h hnr hent htemp]
-  congr 1
-  apply own_all_congr
-  intro g hg
-  cases hv : g.invalid with
-  | some _ => simp [hv]
-  | none => simp [hv, holderTyped_release h hnr (hholder g hg hv)]
-
-theorem heldFits_release (h : Released d s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
-    {x : String} {held : Held} (hh : HeldAvoids d held) :
-    heldFits tc s' holes b x held = heldFits tc s holes b x held := by
-  unfold heldFits
-  cases hd : b.decl? x with
-  | none => rfl
-  | some dd =>
-    obtain ⟨t, m⟩ := dd
-    cases m with
-    | own => rfl
-    | ref =>
-      show (selFitsExcept tc s' holes t held.sel? && selectorRootsLive s' held) =
-        (selFitsExcept tc s holes t held.sel? && selectorRootsLive s held)
-      rw [selFitsExcept_release h (selAvoids_sel? hh), selectorRootsLive_release h (heldAvoids_selectors hh)]
-
-theorem mem_roots_name {b : Body Ty} {x n : String}
-    (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
-    (∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i := by
-  rcases List.mem_cons.mp hn with e | e
-  · exact Or.inl ⟨x, e⟩
-  · right
-    cases hf : b.params.findIdx? (·.1 == x) with
-    | none => simp [hf] at e
-    | some i =>
-      simp [hf] at e
-      exact ⟨i, e⟩
-
-theorem rowsApartHeld_release (h : Released d s s') {b : Body Ty} {act : ActId}
-    (hn : ∀ n, ((∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) → Root.binding act n ≠ d) :
-    rowsApartHeld s' b act = rowsApartHeld s b act := by
-  simp only [rowsApartHeld]
-  apply own_all_congr
-  intro e _
-  congr 1
-  apply own_all_congr
-  intro e' _
-  congr 1
-  apply own_all_congr
-  rintro ⟨n1, n2⟩ hp
-  have hp' := List.of_mem_zip hp
-  have h1 := h.root _ (hn n1 (mem_roots_name hp'.1))
-  have h2 := h.root _ (hn n2 (mem_roots_name hp'.2))
-  simp only [h1, h2]
 
 theorem or_last {a b c e e' : Bool} (h : (a || b || c || e) = true) (he : e = true → e' = true) :
     (a || b || c || e') = true := by
@@ -1193,6 +700,7 @@ theorem any_root_transfer {releasing releasing' : List Place} {d : Root}
   · exact absurd (e.symm.trans h1) hne
   · exact List.any_eq_true.mpr ⟨q', hq', beq_iff_eq.mpr (h2.trans e)⟩
 
+omit [DecidableEq Ty] in
 theorem ownersLive_release (h : Released d s s') {b : Body Ty} {act : ActId}
     {holes releasing releasing' : List Place} {a : AState Ty}
     (hholes : ∀ q ∈ holes, q.root ≠ d)
@@ -1203,7 +711,7 @@ theorem ownersLive_release (h : Released d s s') {b : Body Ty} {act : ActId}
   simp only [Bool.and_eq_true, List.all_eq_true] at hf ⊢
   obtain ⟨hr1, hr2⟩ := hf
   refine ⟨fun q hq => ?_, fun q hq => ?_⟩
-  · obtain ⟨n, rfl, hsome⟩ := (mem_activationRoots s' act q).mp hq
+  · obtain ⟨n, rfl, hsome⟩ := (StrandLocal.SameOn.mem_activationRoots s' act q).mp hq
     by_cases hqr : Root.binding act n = d
     · subst hqr
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hsome
@@ -1216,7 +724,7 @@ theorem ownersLive_release (h : Released d s s') {b : Body Ty} {act : ActId}
         rw [← h.root _ hqr]
         exact hsome
       have hq' : Root.binding act n ∈ s.activationRoots act :=
-        (mem_activationRoots s act _).mpr ⟨n, rfl, hsome_s⟩
+        (StrandLocal.SameOn.mem_activationRoots s act _).mpr ⟨n, rfl, hsome_s⟩
       have hfq := hr1 _ hq'
       rw [h.root _ hqr]
       cases hv : s.root? (.binding act n) with
@@ -1285,11 +793,11 @@ theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : His
     simp only [invEvOf, hk, hu] at hev
     cases hev
     refine ⟨List.any_eq_false.mpr (fun q hq => ?_), ?_, rfl⟩
-    · have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
+    · have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hts q hq)
       simp [invalidates, machineRel, this]
     · show base.places.any (rangePathEnds (.consume a.place)) = false
       refine List.any_eq_false.mpr (fun q hq => ?_)
-      have := covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q hq)
+      have := StrandLocal.covers_false (p := a.place) (q := q) (by rw [hr]; exact hb q hq)
       simp [rangePathEnds, invalidates, rangePathRel, this]
   | _ => exact absurd he (by simp [ConsumeKind])
 
@@ -1406,14 +914,14 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
   refine ⟨⟨⟨?_, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩⟩, ?_⟩
   · exact fitsIn_release h hnr hlive hent htmp htemp hA
   · exact ownersLive_release h hholes hrel hpart hB
-  · rw [rowsApartHeld_release h hn]
+  · rw [StrandLocal.rowsApartHeld_congr h.sameOn hn]
     exact hC
-  · rw [refsTyped_release h hnr hent htemp hhold]
+  · rw [StrandLocal.refsTyped_congr h.sameOn (h.bindRead hnr act) hent htemp hhold]
     exact hD
   · exact heldWellFormed_release h hE
   · intro g hg
     cases hv : g.invalid with
-    | some x => exact Or.inl (by simp [hv])
+    | some x => exact Or.inl (by simp)
     | none =>
       rcases hF g hg with hinv | hm
       · simp [hv] at hinv
@@ -1440,12 +948,12 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
             refine ⟨⟨⟨?_, fun q hq => ?_⟩, ?_⟩, ?_⟩
             · obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hl
               exact List.any_eq_true.mpr
-                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 (base_avoid hra.2) (held_ne ht) hl0'⟩
+                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 (base_avoid hra.2) (StrandLocal.held_ne ht) hl0'⟩
             · exact (h.placeExists (hra.1 q hq)).trans (hp q hq)
             · obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
               have hra0 := hrec g hg hv held ts hr ht i ts0 base0 hlb
               exact refValid_extend hra0.1 hra0.2 evs hevs trace i hlb hrv
-            · rw [heldFits_release h hh]
+            · rw [StrandLocal.heldFits_congr h.sameOn hh]
               exact hfit
 
 end FrameLemma
@@ -1515,7 +1023,7 @@ theorem Extends.emit (K : EvKind → Prop) (m : Machine P) (s : StrandId) {ks : 
   trace hr := by
     refine ⟨ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event), ?_, ?_⟩
     · unfold Machine.emit
-      rw [if_pos hr]
+      rw [ite_eq_left hr]
     · intro e he
       obtain ⟨k, hk', rfl⟩ := List.mem_map.mp he
       exact hk k hk'
@@ -1652,38 +1160,6 @@ end Machine
 section Agrees
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-theorem plain_ne {o : Option Held} (h : Plain o) (q : Place) : (o == some (.ref q)) = false := by
-  cases o with
-  | none => rfl
-  | some v =>
-    cases v with
-    | owned x => simp
-    | ref x => exact (h : False).elim
-    | range b es => exact (h : False).elim
-
-/-- A release leaves the declared types of a stack's roots as they were: the
-type of an object's state is read from the binding that holds a reference to
-it, and a root that holds no reference is never that binding. -/
-theorem stackRootTy_release {d : Root} {s s' : Store} (h : Released d s s') (hnr : NoRef d s)
-    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) :
-    stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by
-  have hfind : ∀ (a : ActId) (o : ObjId) (l : List String),
-      List.find? (fun x => s'.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l =
-        List.find? (fun x => s.root? (.binding a x) == some (.ref ⟨.state o, []⟩)) l := by
-    intro a o l
-    congr 1
-    funext x
-    rcases h.same_or_plain hnr (.binding a x) with e | ⟨h1, h2⟩
-    · rw [e]
-    · rw [plain_ne h1, plain_ne h2]
-  funext r
-  cases r with
-  | binding a x => rfl
-  | state o => simp only [stackRootTy, hfind]
-  | constant c => rfl
-  | frozen o => rfl
-  | word o => rfl
-
 /-- What the frame `f` of the machine `m` must not read of the consumed root
 `d` (the hypotheses of `frameAgrees_release`, but those about what is owed):
 its entry and temporary bindings are not `d`; and at the node it is at, no
@@ -1701,6 +1177,7 @@ def FrameUnread (R : Realized C P Ty) (m : Machine P) (d : Root) (f : Frame P) :
       held.targets = some ts → ∀ i ts0 base0,
         lastBind m.trace (.binding f.act g.name) = some (i, ts0, base0) → RootsAvoid d ts0 base0)
 
+omit [Code C P] in
 /-- A frame that agrees with the analysis before a release that consumes a
 root `d` it does not read agrees after, under the valuation of the machine
 before (`frameAgrees_release`). -/
@@ -1719,7 +1196,7 @@ theorem frameAgreesAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root
   obtain ⟨hlive, hent, htemp, hhold, hrec⟩ := hu fn j b a hn hb ha
   refine ⟨fn, j, b, a, hn, hb, ha, ?_⟩
   have hrt : (R.valuedAt m).rootTy frames m'.store = (R.valuedAt m).rootTy frames m.store :=
-    stackRootTy_release h hnr _ _ _
+    StrandLocal.stackRootTy_congr h.sameOn frames (fun g _ => h.bindRead hnr g.act)
   rw [hrt]
   exact frameAgrees_release h hnr hlive hentN htmp hent htemp hhold hholes hrel hpart hrec hev hag
 
@@ -1747,6 +1224,7 @@ theorem noPreparedRefs_release (h : Released d s s') {act : ActId} (hn : noPrepa
     | frozen o => rfl
     | word o => rfl
 
+omit [DecidableEq Ty] in
 theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} {q : Place}
     (hp : protectHeld (waitingRefs s a act) q = true) :
     protectHeld (waitingRefs s' a act) q = true := by
@@ -1769,39 +1247,6 @@ theorem protectHeld_release (h : Released d s s') {a : AState Ty} {act : ActId} 
     refine List.mem_filterMap.mpr ⟨hh, hhm, ?_⟩
     simp [hx'.1, ← h.root _ hr, hx'.2]
 
-theorem flatMap_congr_mem {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :
-    l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    simp only [List.flatMap_cons]
-    rw [h a List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-
-theorem writeEntryPlaces_release (h : Released d s s') {b : Body Ty} {act : ActId}
-    (hge : ∀ y, Root.binding act (entryName y) ≠ d) (hgt : ∀ i, Root.binding act (tempName "arg" i) ≠ d) :
-    writeEntryPlaces s' b act = writeEntryPlaces s b act := by
-  unfold writeEntryPlaces
-  congr 1
-  funext e
-  split
-  · apply flatMap_congr_mem
-    intro x hx
-    have hx' : (∃ y, x = entryName y) ∨ ∃ i, x = tempName "arg" i := by
-      rcases List.mem_cons.mp hx with rfl | hx
-      · exact Or.inl ⟨_, rfl⟩
-      · cases hfi : b.params.findIdx? (·.1 == e.path.param) with
-        | none => simp [hfi] at hx
-        | some i =>
-          simp only [hfi, Option.map_some, Option.toList_some, List.mem_singleton] at hx
-          exact Or.inr ⟨i, hx⟩
-    have hne : Root.binding act x ≠ d := by
-      rcases hx' with ⟨y, rfl⟩ | ⟨i, rfl⟩
-      · exact hge y
-      · exact hgt i
-    show heldRowPlaces e.path (s'.root? (.binding act x)) = heldRowPlaces e.path (s.root? (.binding act x))
-    rw [h.root _ hne]
-  · rfl
-
 theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r : Nat} {actg : ActId} {fa : Nat} {acta : ActId}
     {dests : List Place}
@@ -1822,8 +1267,18 @@ theorem waitsHeld_release (h : Released d s s') {tc : TypeCells Ty} {prog : OwnP
       cases hin : ((analyzeBody tc (pr fn) bg).pass.ins[r]?).bind id with
       | none => simp [hin] at hrest
       | some a =>
+        have wg := fun b : Body Ty => StrandLocal.writeEntryPlaces_congr (b := b) (act := actg) h.sameOn
+          (fun n hn => by
+            rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
+            · exact hge y
+            · exact hgt i)
+        have wa := fun b : Body Ty => StrandLocal.writeEntryPlaces_congr (b := b) (act := acta) h.sameOn
+          (fun n hn => by
+            rcases hn with ⟨y, rfl⟩ | ⟨i, rfl⟩
+            · exact hae y
+            · exact hat i)
         simp only [hin, Bool.and_eq_true] at hrest ⊢
-        simp only [writeEntryPlaces_release h hge hgt, writeEntryPlaces_release h hae hat]
+        simp only [wg, wa]
         obtain ⟨all, parts⟩ := hrest
         refine ⟨List.all_eq_true.mpr fun q hq => ?_, List.all_eq_true.mpr fun q hq => ?_⟩
         · have hq' := List.all_eq_true.mp all q hq
@@ -1837,6 +1292,7 @@ end Waiting
 section Stacks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [Code C P] in
 theorem waitsHeldAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) {g above : Frame P}
     (hg : ∀ y, Root.binding g.act (entryName y) ≠ d) (hg' : ∀ i, Root.binding g.act (tempName "arg" i) ≠ d)
@@ -1846,6 +1302,7 @@ theorem waitsHeldAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
   exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg hg' ha ha' h3⟩
 
+omit [Code C P] in
 /-- A waiting frame keeps its pending results' positions and its holders
 clear of the places owed after a release of a root it holds no binding at
 and no saved result lies under. -/
@@ -1862,10 +1319,11 @@ theorem pendingHeld_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
   · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests q hq
     refine ⟨fa, ja, b', t, p1, p2, p3, ?_⟩
     have hrt : (R.valuedAt m).rootTy (g :: rest) m'.store = (R.valuedAt m).rootTy (g :: rest) m.store :=
-      stackRootTy_release h hnr _ _ _
+      StrandLocal.stackRootTy_congr h.sameOn _ (fun g' _ => h.bindRead hnr g'.act)
     rw [hrt, (CallFill.position_root (h.root _ (hdest q hq))).2]
     exact pos
 
+omit [Code C P] in
 /-- The frames that wait still agree after a release of a root they do not
 read: the places the frames above them may write are not under it, and no
 waiting activation has a binding at it. -/
@@ -1900,6 +1358,7 @@ theorem suspendedAgree_release {R : Realized C P Ty} {m m' : Machine P} {d : Roo
     · exact ih (holes ++ above.dests) g (fun x hx => hmem x (List.mem_cons_of_mem _ hx))
         (fun x hx => hoff x (List.mem_cons_of_mem _ hx)) hholes' hg hrest
 
+omit [Code C P] in
 /-- A strand's frames still agree after a release of a root they do not read:
 the running frame, but at the places the strand still owes. -/
 theorem stackAgrees_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
@@ -1957,6 +1416,7 @@ theorem strand?_replace {m m1 : Machine P} {s : StrandId} {X : Strand P} {e : Li
     simp only [ha, Option.map_some, Option.some.injEq] at h
     exact ⟨a, rfl, h.symm⟩
 
+omit [Code C P] in
 /-- Every strand's frames agree after a step that consumes a root `d` that no
 frame reads, and replaces the acting strand's pending releases by the ones it
 still owes. -/
@@ -1976,18 +1436,18 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
   have hnem : m.ended = none := by rw [← hend]; exact hne
   obtain ⟨a, hma, hst''⟩ := hstr t st' hst'
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · rw [ite_eq_left hts] at hst''
     subst hst''
     have hag := hall' hnem s st hst
     rw [hXf]
     refine stackAgrees_release h hnr hev (hu.unread s st hst) (hu.dests s st hst) hrel hpart ?_ hag
     have := hu.off s st hst
-    rwa [if_pos rfl] at this
-  · rw [if_neg hts] at hst''
+    rwa [ite_eq_left rfl] at this
+  · rw [ite_eq_right hts] at hst''
     subst hst''
     have hag := hall' hnem t st' hma
     have hoff := hu.off t st' hma
-    rw [if_neg hts] at hoff
+    rw [ite_eq_right hts] at hoff
     refine stackAgrees_release h hnr hev (hu.unread t st' hma) (hu.dests t st' hma)
       (fun q hq => Or.inr ⟨q, hq, rfl⟩) ?_ (fun g hg n => hoff g (List.mem_of_mem_drop hg) n) hag
     intro f callers hfr n hn _
@@ -2129,6 +1589,7 @@ theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     rw [hplaces]
     exact hq
 
+omit [DecidableEq Ty] in
 theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} (hsub : ∀ q ∈ releasing, q ∈ releasing')
     (hf : ownersLive s b act holes releasing a = true) : ownersLive s b act holes releasing' a = true := by
@@ -2140,7 +1601,7 @@ theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing
   cases q with
   | binding a' x =>
     cases hv : s.root? (.binding a' x) with
-    | none => simp [hv]
+    | none => simp
     | some hld =>
       simp only [hv] at hfq
       dsimp only at hfq ⊢
@@ -2152,16 +1613,16 @@ theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing
   | frozen _ => simp
   | word _ => simp
 
-/-- A frame keeps agreeing when the store is as it was, the trace gains events
-that end no reference, and more is owed. -/
-theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+/-- A frame reads the trace for the validity of its references alone: it keeps
+agreeing when the store is as it was, each of them stays valid, and more is
+owed. -/
+theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : Option (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
-    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     frameAgrees tc val s trace' rt b act holes releasing' a waiting = true := by
-  obtain ⟨evs, rfl, hevs⟩ := hev
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, hX⟩, hF⟩ := hag
@@ -2177,10 +1638,27 @@ theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {tra
       | some ts =>
         simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
         obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
-        refine ⟨⟨⟨hl, hp⟩, ?_⟩, hfit⟩
-        obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
-        exact refValid_extend_inert evs hevs trace i ts0 base0 hlb hrv
+        exact ⟨⟨⟨hl, hp⟩, valid _ hrv⟩, hfit⟩
 
+theorem valid_inert {trace trace' : History}
+    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind) (r : Root)
+    (hrv : refValid trace r = true) : refValid trace' r = true := by
+  obtain ⟨evs, rfl, hevs⟩ := hev
+  obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
+  exact refValid_extend_inert evs hevs trace i ts0 base0 hlb hrv
+
+/-- A frame keeps agreeing when the store is as it was, the trace gains events
+that end no reference, and more is owed. -/
+theorem frameAgrees_inert {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
+    {a : AState Ty} {waiting : Option (String × Place)}
+    (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true :=
+  frameAgrees_valid hsub (valid_inert hev) hag
+
+omit [Code C P] in
 theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} {f : Frame P} {holes releasing releasing' : List Place}
@@ -2193,20 +1671,24 @@ theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.st
   rw [hrt, hs]
   exact frameAgrees_inert hsub hev hag
 
-theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
-    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
-    {frames : List (Frame P)} :
+omit [Code C P] in
+/-- The frames that wait keep agreeing when the store is as it was and every
+valid reference stays valid. -/
+theorem suspendedAgree_valid {R : Realized C P Ty} {m x y : Machine P} (hs : y.store = x.store)
+    (valid : ∀ r, refValid x.trace r = true → refValid y.trace r = true) {frames : List (Frame P)} :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
-      (R.valuedAt m).SuspendedAgree m frames holes above callers →
-      (R.valuedAt m).SuspendedAgree m' frames holes above callers := by
+      (R.valuedAt m).SuspendedAgree x frames holes above callers →
+      (R.valuedAt m).SuspendedAgree y frames holes above callers := by
   intro callers
   induction callers with
   | nil => intro _ _ _; simp [Realized.SuspendedAgree]
   | cons g rest ih =>
     intro holes above hsa
     simp only [Realized.SuspendedAgree] at hsa ⊢
-    obtain ⟨hf, hw, hp, hrest⟩ := hsa
-    refine ⟨frameAgreesAt_inert hs hev (fun q hq => hq) hf, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hw, hp, hrest⟩ := hsa
+    refine ⟨⟨fn, j, b, a, hn, hb, ha, ?_⟩, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    · rw [hs]
+      exact frameAgrees_valid (fun _ hq => hq) valid hf
     · unfold Realized.WaitsHeldAt at hw ⊢
       rw [hs]
       exact hw
@@ -2214,6 +1696,15 @@ theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.s
       rw [hs]
       exact hp
 
+omit [Code C P] in
+theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
+    (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
+    {frames : List (Frame P)} (callers : List (Frame P)) (holes : List Place) (above : Frame P)
+    (hsa : (R.valuedAt m).SuspendedAgree m frames holes above callers) :
+    (R.valuedAt m).SuspendedAgree m' frames holes above callers :=
+  suspendedAgree_valid hs (valid_inert hev) callers holes above hsa
+
+omit [Code C P] in
 theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} {releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')
@@ -2249,7 +1740,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   have hnem : m.ended = none := by rw [← hend']; exact hne
   obtain ⟨a, hma, hst''⟩ := strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · rw [ite_eq_left hts] at hst''
     subst hst''
     refine stackAgrees_inert hstore hev ?_ (hall' hnem s st hst)
     intro q hq
@@ -2257,7 +1748,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
     show q ∈ pendingPlaces (pend ++ tail)
     rw [hpend, pendingPlaces_append]
     exact List.mem_append.mpr (Or.inr hq)
-  · rw [if_neg hts] at hst''
+  · rw [ite_eq_right hts] at hst''
     subst hst''
     exact stackAgrees_inert hstore hev (fun q hq => hq) (hall' hnem t st' hma)
 
@@ -2287,6 +1778,7 @@ def ParamAvoid (d : Root) (s : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) →
     (b.inRow x = true → NamedAvoids d s act (entryName x)) ∧ NamedAvoids d s act (tempName "arg" i)
 
+omit [DecidableEq Ty] in
 theorem paramAvoid_of_parameterRoots {d : Root} {s : Store} {act : ActId} {b : Body Ty}
     (hpar : ExitFacts.parameterRoots s act b)
     (hP : ∀ r, (ExitFacts.accessible act r ∧ ∀ y, r ≠ Root.binding act y) → r ≠ d) :
@@ -2298,6 +1790,7 @@ theorem paramAvoid_of_parameterRoots {d : Root} {s : Store} {act : ActId} {b : B
   · exact heldAvoids_of_rootsOf hP (fun ts hts =>
       hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ (List.mem_singleton_self _)) held ts hheld hts)
 
+omit [DecidableEq Ty] in
 theorem paramAvoid_of_states {d : Root} {s : Store} {act : ActId} {b : Body Ty} {a : AState Ty}
     {objects : List ObjId} (hf : ExitFacts.frameStatesHeld s objects act b a)
     (hQ : ∀ r, ExitFacts.stateHeld objects r → r ≠ d) : ParamAvoid d s act b := by
@@ -2307,12 +1800,14 @@ theorem paramAvoid_of_states {d : Root} {s : Store} {act : ActId} {b : Body Ty} 
   exact ⟨fun hr held hheld => heldAvoids_of_rootsOf hQ (fun ts hts => hin hr held ts hheld hts),
     fun held hheld => heldAvoids_of_rootsOf hQ (fun ts hts => htmp held ts hheld hts)⟩
 
+omit [DecidableEq Ty] in
 theorem holdersHeld_of_states {s : Store} {act : ActId} {b : Body Ty} {a : AState Ty}
     {objects : List ObjId} (hf : ExitFacts.frameStatesHeld s objects act b a) :
     ∀ h ∈ a.holders, h.invalid = none → ExitFacts.selectionHeld s objects act h.name := by
   obtain ⟨hh, _⟩ := hf
   exact hh
 
+omit [Code C P] in
 /-- A frame reads nothing of `d`, from the facts of its entry copies, its
 holders and its live bindings, and the records of its holders. -/
 theorem frameUnread_of_origins {R : Realized C P Ty} {m : Machine P} {d : Root} {g : Frame P}
@@ -2342,6 +1837,7 @@ theorem frameUnread_of_origins {R : Realized C P Ty} {m : Machine P} {d : Root} 
     obtain ⟨-, rfl, rfl⟩ := hlb
     exact heldAvoids_roots (hhold fn j b a hn hb ha h hh hv held hheld) hts
 
+omit [Code C P] in
 /-- A frame that cannot reach `d` and has no binding at it reads nothing of
 it, by the origins of its references (`ExitStackOrigins`). -/
 theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : Root} {g : Frame P}
@@ -2350,15 +1846,16 @@ theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : R
       ExitFacts.parameterRoots m.store g.act b ∧
         ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act)) :
     FrameUnread R m d g :=
-  frameUnread_of_origins (fun y => hoff _) (fun i => hoff _)
+  frameUnread_of_origins (fun _y => hoff _) (fun _i => hoff _)
     (fun _ _ _ _ _ _ _ x _ => hoff x)
     (fun fn j b a hn hb ha => paramAvoid_of_parameterRoots (horig fn j b a hn hb ha).1
-      (fun r hr h => hacc (h ▸ hr.1)))
+      (fun _r hr h => hacc (h ▸ hr.1)))
     (fun fn j b a hn hb ha h hh hv held hheld =>
-      heldAvoids_of_rootsOf (Q := ExitFacts.accessible g.act) (fun r hr h' => hacc (h' ▸ hr))
+      heldAvoids_of_rootsOf (Q := ExitFacts.accessible g.act) (fun _r hr h' => hacc (h' ▸ hr))
         (fun ts hts => (((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts).2))
     (fun fn j b a hn hb ha => (horig fn j b a hn hb ha).2)
 
+omit [Code C P] in
 /-- The running frame reads nothing of the binding a release of one of its
 own bindings consumes (`ExitFacts.bindingRelease`). -/
 theorem frameUnread_running_binding {R : Realized C P Ty} {m : Machine P} {f : Frame P} {x : String}
@@ -2372,10 +1869,10 @@ theorem frameUnread_running_binding {R : Realized C P Ty} {m : Machine P} {f : F
     FrameUnread R m (.binding f.act x) f :=
   frameUnread_of_origins (fun y h => hne1 y (Root.binding.inj h).2.symm)
     (fun i h => hne2 i (Root.binding.inj h).2.symm)
-    (fun fn j b a hn hb ha y hy h =>
+    (fun fn j b a hn hb ha _y hy h =>
       (hat fn j b a hn hb ha).1 ((Root.binding.inj h).2 ▸ hy))
     (fun fn j b a hn hb ha => paramAvoid_of_parameterRoots (horig fn j b a hn hb ha).1
-      (fun r hr h => hr.2 x h))
+      (fun _r hr h => hr.2 x h))
     (fun fn j b a hn hb ha h hh hv held hheld =>
       heldAvoids_of_rootsOf (Q := (· ≠ Root.binding f.act x)) (fun _ h => h)
         (fun ts hts => ((hat fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts))
@@ -2414,7 +1911,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
     intro t st' hst' g hg
     rw [hx]
     by_cases hts : t = s
-    · rw [if_pos hts, hsame t st' hst' hts, hfr] at hg
+    · rw [ite_eq_left hts, hsame t st' hst' hts, hfr] at hg
       have hg' : g ∈ callers := hg
       obtain ⟨he1, hlt⟩ := hcallers g hg'
       refine ⟨?_, ?_⟩
@@ -2425,7 +1922,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
         have := (Root.binding.inj h).1
         rw [this] at hlt
         exact Nat.lt_irrefl _ hlt
-    · rw [if_neg hts] at hg
+    · rw [ite_eq_right hts] at hg
       have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
       have hid' : st'.id = t := strand?_id hst'
       have hgid := ExitHistory.frame_ids hreach hend hmem' g hg
@@ -2440,9 +1937,9 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
     intro t st' g hg
     by_cases hts : t = s
-    · rw [if_pos hts] at hg
+    · rw [ite_eq_left hts] at hg
       exact List.mem_of_mem_drop hg
-    · rw [if_neg hts] at hg
+    · rw [ite_eq_right hts] at hg
       exact hg
   have unreadApart : ∀ t st', m.strand? t = some st' →
       ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames), FrameUnread R m p.root g := by
@@ -2459,8 +1956,8 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       · rw [hgf, hx]
         exact frameUnread_running_binding hne1 hne2 hat
           ((hO C P Ty R m s st hreach hend hst).2.2 f (by rw [hfr]; exact List.mem_cons_self))
-      · exact unreadApart t st' hst' g (by rw [if_pos hts, e, hfr]; exact hgc)
-    · exact unreadApart t st' hst' g (by rw [if_neg hts]; exact hg)
+      · exact unreadApart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)
+    · exact unreadApart t st' hst' g (by rw [ite_eq_right hts]; exact hg)
   · intro t st' hst' g hg q hq hqd
     have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
     obtain ⟨hacc, hnb⟩ := StackOrder.destsBelow hreach hmem' g hg q hq
@@ -2470,8 +1967,8 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       rcases List.mem_cons.mp hg with hgf | hgc
       · rw [hgf] at hnb
         exact hnb x (hqd.trans hx)
-      · exact (apart t st' hst' g (by rw [if_pos hts, e, hfr]; exact hgc)).1 (hqd ▸ hacc)
-    · have hg' : g ∈ (if t = s then st'.frames.drop 1 else st'.frames) := by rw [if_neg hts]; exact hg
+      · exact (apart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)).1 (hqd ▸ hacc)
+    · have hg' : g ∈ (if t = s then st'.frames.drop 1 else st'.frames) := by rw [ite_eq_right hts]; exact hg
       exact (apart t st' hst' g hg').1 (hqd ▸ hacc)
 
 /-- No frame reads a root no activation reaches and no binding is: the
@@ -2483,10 +1980,10 @@ theorem rootUnheld_inaccessible {R : Realized C P Ty} {m : Machine P} {s : Stran
   unread t st' hst' g hg :=
     frameUnread_of_inaccessible (hacc _) (fun n => hnb _ n)
       ((hO C P Ty R m t st' hreach hend hst').2.2 g hg)
-  dests t st' hst' g hg q hq hqd :=
+  dests _t _st' hst' g hg q hq hqd :=
     hacc g.act
       (hqd ▸ (StackOrder.destsBelow hreach (List.mem_of_find?_eq_some hst') g hg q hq).1)
-  off t st' hst' g _ n := hnb g.act n
+  off _t _st' _hst' g _ n := hnb g.act n
 
 /-- No frame reads the state of an object no strand holds: the references a
 frame holds select only states its strand holds (`StateRootsHeld`). -/
@@ -2575,7 +2072,7 @@ theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (
       (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
     obtain ⟨b, hb, hdead⟩ := hended
     obtain ⟨ob, hob, hlive⟩ :=
-      statementObjectsLive_of_realizes hreach.1 m hreach.2.2.1 st' (List.mem_of_find?_eq_some hst') o (Or.inl hh)
+      hreach.statementsLive st' (List.mem_of_find?_eq_some hst') o (Or.inl hh)
     rw [hb] at hob
     have := Option.some.inj hob
     subst this

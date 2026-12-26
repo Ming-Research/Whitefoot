@@ -4,7 +4,8 @@ Can a structural limit keep the combinations needed by container clients,
 Firn and Halo while allowing a checker to refuse excessive expansion cheaply?
 The comparison is for #1095. It makes no change to acceptance. #1094 chose
 [a limit that grows with the written code](LIMIT.md), judged in each module's
-own check, and proved its bound for one module's input.
+own check, and proved its bound for one module's input. The draft states it as
+FN-12, which the compiler judges under the draft's rules.
 
 The [measured comparison](../../experiments/generic-expansion/COMPARISON.md)
 reports where the limits first fail, the effect of unrelated clients

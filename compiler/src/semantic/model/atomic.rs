@@ -32,6 +32,42 @@ pub(crate) struct CheckedTarget {
     /// affine type invariants is unproved at every edge that leaves the
     /// block. Always `None` under the active rules.
     pub(crate) rebound: Option<NodePath>,
+    /// [SHARE-3] under the draft's rules, what the statement does with the
+    /// parts of the state its locks cover apart. Always `None` under the
+    /// active rules.
+    pub(crate) parts: Option<Box<CheckedStateParts>>,
+}
+
+/// What an atomic statement does with the maps its state holds at paths of
+/// struct fields and with the rest of the state [SHARE-3].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedStateParts {
+    /// The spelling of each such map's field path, in declaration order, for
+    /// the lock ledger; empty for a state that is a map.
+    pub(crate) maps: Vec<String>,
+    /// Every place the guard and block may write, in no order.
+    pub(crate) writes: Vec<CheckedStateWrite>,
+    /// The byte-range references declared before the statement that name the
+    /// same bytes throughout it: no path of the guard or block, one that
+    /// leaves the statement included, rebinds the reference or may write,
+    /// move or release what it names.
+    pub(crate) keys: Vec<BindingId>,
+    /// Whether the statement's checking uses an invariant, which may name a
+    /// part its code never reaches: one of the state's type, or one of a loop
+    /// or stated alone in the block.
+    pub(crate) invariants: bool,
+}
+
+/// One place a statement may write, below its state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedStateWrite {
+    /// The struct fields it starts with.
+    pub(crate) fields: Vec<u32>,
+    /// Whether nothing follows them.
+    pub(crate) whole: bool,
+    /// Whether it lies below an enum's payload, so that it changes no
+    /// variant of a map's entry.
+    pub(crate) inside_payload: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

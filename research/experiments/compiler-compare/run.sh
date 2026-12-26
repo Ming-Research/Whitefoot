@@ -1,27 +1,26 @@
 #!/usr/bin/env bash
 # The stages of the compiler-compare workflow the measurement `compiler-compare`
 # of wf-agents.toml replaced (README.md beside this file), in one place so that
-# a temporary workflow on a work branch can run the same commands.
+# a person can run the same commands by hand.
 #
 #   run.sh STAGE
 #
 # Stages: groups, tools, selftest, arms, wallclock, hashmap, interp, summary;
-# the workflow decides which groups run. The inputs are
-# environment variables; OUT, CANDIDATE and RUNNER_KIND (github or 14900k)
-# are required, the others default as the workflow's inputs do:
+# the caller decides which groups run. The inputs are
+# environment variables; OUT and CANDIDATE are required, the others default as
+# the workflow's inputs did:
 #   GROUP_LIST      the groups stage checks the workflow's groups input: names
 #                   of hash_map, interpreters, perf and wallclock, separated by
 #                   commas
 #   BASE            base commit or branch; empty means the merge base with main
-#   CPU             the CPU every timed process is pinned to; empty means 2 on
-#                   the 14900K and 1 on GitHub
+#   CPU             the CPU every timed process is pinned to; empty means 1
 #   SIZES           map sizes of the hash-map cells (default 1000,10000,1000000)
 #   MIN_ROUNDS, MAX_ROUNDS   hash-map rounds (default 10 and 40)
 #   FLOOR           hash-map noise floor, as compare.py reduce --floor
 #   HALO            commit of Halo-wf whose interpreter is built
 #   INTERP_MIN_ROUNDS, INTERP_MAX_ROUNDS   interpreter rounds (default 10, 30)
 #   INTERP_FLOOR    interpreter noise floor, as interp.py reduce --floor
-#   PERF            1 to also run perf stat (14900K only; default 1)
+#   PERF            1 to also run perf stat, on a host that has it (default 0)
 #   PERF_ROUNDS     perf stat rounds (default 5)
 #   INTERP_RESIDUAL_LIMIT   seconds; an interpreter workload whose median
 #                   wall time minus user+sys CPU time is above it is invalid
@@ -38,11 +37,8 @@ arms=$OUT/arms
 wfc_base=$arms/base/compiler/target/gate/whitefootc
 wfc_candidate=$arms/candidate/compiler/target/gate/whitefootc
 cpu=${CPU:-}
-if [ -z "$cpu" ]; then
-    if [ "${RUNNER_KIND:-}" = 14900k ]; then cpu=2; else cpu=1; fi
-fi
-perf=${PERF:-1}
-if [ "${RUNNER_KIND:-}" != 14900k ]; then perf=0; fi
+if [ -z "$cpu" ]; then cpu=1; fi
+perf=${PERF:-0}
 
 # Pinned inputs of the interpreters group. The Halo commit is the input
 # HALO; Silverfir-nano carries the CoreMark module, checked by its git blob.
@@ -105,15 +101,6 @@ tools)
     /usr/bin/clang --version
     nproc
     lscpu
-    if [ "${RUNNER_KIND:-}" = 14900k ]; then
-        echo "load: $(cat /proc/loadavg)"
-        # sed reads all of ps's output: a reader that stops early would give ps
-        # SIGPIPE, and pipefail would fail the stage.
-        ps -eo pid,pcpu,args --sort=-pcpu | sed -n 1,8p
-    fi
-    if [ "${PERF:-1}" = 1 ] && [ "${RUNNER_KIND:-}" != 14900k ]; then
-        echo "perf stat is skipped: it runs on the 14900K only"
-    fi
     if [ "$perf" = 1 ]; then
         perf --version
         echo "kernel.perf_event_paranoid=$(cat /proc/sys/kernel/perf_event_paranoid)"
@@ -217,7 +204,7 @@ summary)
         for group in wallclock hashmap interp; do
             file=summary.txt
             if [ "$group" = wallclock ]; then file=wallclock.txt; fi
-            echo "## compiler-compare: $group (${RUNNER_KIND:-?})"
+            echo "## compiler-compare: $group"
             echo
             echo '```text'
             cat "$OUT/$group/$file" 2>/dev/null || echo "no summary was written (the group did not run or failed)"

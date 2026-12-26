@@ -295,7 +295,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           all_goals rfl
 
 private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : EncodingFaithful enc)
-    (lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
+    (_lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (typed : DeclarationReports sc) (checks : ApplicationChecks sc)
     (source : SourceFormat sc.p) (args : ArgumentsPass sc.pr sc.l3 sc.p) {x : FieldView} (hx : x ∈ sc.d.fields)

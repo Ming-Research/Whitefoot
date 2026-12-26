@@ -131,7 +131,8 @@ def atWrite (z : Int) : List String :=
      .declare "a" "a" "data" "v", .lit "i" (u64V 1) (Whitefoot.Ty.int .u64),
      .lit "new" (u64V 8) (Whitefoot.Ty.int .u64), .write "a" [.index "i"] (.value "new") "v1",
      .read "x" "a" [.index "i"]]
-  let st := st.addFact "written" [] (.rel (.cmp .eq (.name "x") (.lit 64 false z))) .branch
+  -- The read is one value with the one written there, by whose name the state holds it.
+  let st := st.addFact "written" [] (.rel (.cmp .eq (.name (st.canon "x")) (.lit 64 false z))) .branch
   let a := { arrival with store := afterWrite.machine.store, entry := (Machine.start OwnFixture.contentWrite.low).store }
   (checkCovers sourceStateSetting st a witness (fun _ => "")).problems
 
@@ -145,7 +146,7 @@ def atWrite (z : Int) : List String :=
   let old := OwnFixture.full [RelProbe.pairV 1 2 3, RelProbe.pairV 4 5 6]
   let fresh := OwnFixture.full [RelProbe.pairV 7 8 9, RelProbe.pairV 10 11 12]
   let expected := OwnFixture.full [RelProbe.pairV 1 8 3, RelProbe.pairV 4 11 6]
-  (overlayAt StateProbe.stSetting none false old fresh (RelProbe.T.arr .pair) [.index "i", .field "hi"]).same expected
+  (headerOverlay StateProbe.stSetting false old fresh (RelProbe.T.arr .pair) [{ path := [.index "i", .field "hi"] }]).same expected
 
 -- The same referent type enters the loop as a plain reference or a
 -- captured range. In the latter case the capture reverses the two slots.
@@ -217,12 +218,13 @@ def selectionReads (ring : Bool) : Option (List Path) := do
 
 -- A caller with no subscript cell cannot choose a slot for this ring.
 -- The two slots hold distinct values so a direct read is observable.
-def missingCell : Params where
+def missingCell : RowParams where
   operation := Fixture.operation
   callee := Fixture.callee
   release := fun _ _ _ => []
   step := fun _ _ => none
   outcome := Fixture.outcome
+  copyResult := Fixture.copyResult
 
 #eval show IO Unit from do
   let src := "fn pick(a: Ring<u64, 2>) -> result: u64 pure {\n  let x = a[0_u64];\n  return x;\n}\n"

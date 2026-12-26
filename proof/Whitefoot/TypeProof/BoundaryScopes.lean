@@ -510,7 +510,7 @@ theorem find_agree {α β : Type} {R : α → β → Prop} {p₁ q₁ : α → B
       cases qa : q₁ a with
       | true =>
         have qb : q₂ b = true := hq.symm.trans qa
-        exact .inr ⟨a, b, r, by simp [List.filter_cons, pa, qa], by simp [List.filter_cons, pb, qb]⟩
+        exact .inr ⟨a, b, r, by simp [pa, qa], by simp [pb, qb]⟩
       | false =>
         have qb : q₂ b = false := hq.symm.trans qa
         simpa [List.filter_cons, pa, pb, qa, qb] using ih
@@ -649,8 +649,8 @@ theorem forwarded_length (sc : NameScope) (gi : Nat) (g : Generic) : (forwardedA
       obtain ⟨k, n⟩ := x
       rw [List.filterMap_cons, List.map_cons, List.filter_cons]
       cases c : n.startsWith s!"#{gi}." with
-      | true => simp only [c, ↓reduceIte, List.length_cons, ih]
-      | false => simp only [c, Bool.false_eq_true, ↓reduceIte, ih]
+      | true => simp only [↓reduceIte, List.length_cons, ih]
+      | false => simp only [Bool.false_eq_true, ↓reduceIte, ih]
   unfold forwardedArgs
   rw [List.length_append, List.length_map]
   refine congrArg (g.binders.length + ·) ((pairs (Modules.indexed (fnBinders sc))).trans ?_)

@@ -79,13 +79,14 @@ the eight, snapshot and `held`) do not occur here.
 
 ## 4. The lines the draft front end does not reach
 
-Sixteen lines are in `T4-READY-LINES.jsonl`, the same form as a ledger entry, each one a case whose target the ledger
-test does not hold today. They were placed by running them: one file held the eighteen lines the item first wrote and the
+The ready lines are in `tests/conformance/next/ready/t4.jsonl`, each one a case whose target the ledger
+test does not hold today. The table gives the item's own; the lines a later work added say in `waits` what they wait for.
+They were placed by running them: one file held the eighteen lines the item first wrote and the
 release-cell case, and the ledger test printed the verdict the draft front end reached for each (run 47944561169);
 three held (`const2-neg-enum-const-with-a-window-payload`, `type9-neg-map-box-content`, `type9-neg-map-field`) and the
 release-cell case held once its source was respelled. `type9-neg-map-box-content` and `type9-neg-map-field` moved to
 `t4.jsonl`. The window-payload case held only because the draft refuses every enum const, so it went back to the ready
-lines (a test review point); the other fifteen lines stand here. Each
+lines (a test review point). Each
 line moves into `t4.jsonl` when the block named beside it merges and the ledger test holds it; the block that moves it
 runs the ledger test first, and a line that still misses is a defect of the block or of the line, never a reason to
 change a verdict.
@@ -96,39 +97,31 @@ change a verdict.
 | `const2-pos-enum-const-with-payload` | run 7 | reject CONST-2 at the type | C11 |
 | `const2-pos-prelude-enum-consts` | run 9 | reject CONST-2 at `Bool` | C11 |
 | `const2-neg-enum-const-with-a-window-payload` | reject CONST-2 | reject CONST-2 at the type, whatever the payload: the draft refuses every enum const | C11 (the payload's Placement cell is then the only refusal) |
-| `inv1-neg-expired-operation-proof-name` | reject PRF-2 | reject INV-1 at the name in `use 3 times cvt;`; INV-1's destinations do not include PRF-2 | C8 redundancy and certificate steps (the PRF-2 lookup), with T3's `inv1-neg-loop-range-invariant-name-after-loop` |
-| `share-pos-map-handle-in-an-entry` | run 18 | reject OP-1: the draft's prelude has no `shared_map_new` | C10 concurrency; the source is respelled with `map_new` and `shared_new` as PR 523's code does |
-| `shared-read-run-map-selections` | run 0 | reject OP-1, as above | C10 |
-| `type11-neg-enum-payload-struct-field` | accept | reject FN-8 | C7 invariants: INV-2 lifts a part's invariants through a payload, with C5 |
-| `type11-neg-generic-struct` | accept | reject TYPE-11 | C5 relation language (REL-5 refuses an opaque declaring type only) |
-| `type11-neg-not-a-comparison` | accept | reject TYPE-11 | C5 (REL-1's `defined` atom) |
-| `type11-neg-two-datums-on-a-side` | accept | reject TYPE-11 | C5 (REL-2's affine expression) |
-| `type11-neg-range-writer-exit` | reject REL-6 | reject RANGE-3; RANGE-3's only destination is DER-1 | C7 invariants (REL-6 at the exit of a range type invariant), with C3 |
-| `type7-neg-atomic-entries-implicit-header-measure` | reject TYPE-7 | reject OP-1 (`shared_map_new`) | C10 |
-| `type9-neg-map-entry-value` | accept | reject OP-1 (`shared_map_new`) | C10 |
-| `type9-neg-map-type-argument-in-a-result` | reject EFF-2 | reject OP-1 (`shared_map_new`) | C10 |
+| `inv1-neg-expired-operation-proof-name` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | reject INV-1 at the name in `use 3 times cvt;` | the PRF-2 lookup, which lets the replacement enter the ledger |
 | `win3-neg-arm-rest-covers-linear-payload` | reject PROV-7 | reject WIN-3 at the arm; WIN-3's destinations are WIN-3, WIN-4, STOR-3 and PROV-6 | C11 (the arm reads the drop cell of the covered part) and C12 diagnostics (the citation PROV-7 and its payload) |
 
-The five `shared_map_new` lines keep their case ids, and their sources are respelled when C10 moves them: PR 523
-modified 103 case sources in place (`ONE-OBJECT.md`), and C10 brings its respelled sources of the cases that call
-`shared_map_new`; a line whose source C10 does not respell moves with its own respelling. Two more of item 487's list for this family
-(`share-neg-map-key-computed-in-block`, `type7-neg-atomic-entries-implicit-index`) cite no id with several destinations and keep their manifest verdict
-in the redesigned language (inferred); they have no line, and judge OP-1 today for the same missing prelude function. A third,
-`type9-pos-map-type-argument-behind-a-handle`, is a removed entry of `t4.jsonl`, replaced by its form with `map_new`,
-`type9-pos-map-type-argument-behind-a-handle-one-object`.
+The sources of this family that call `shared_map_new`, which the draft's prelude does not have, are removed entries, each
+replaced by its one-object form with `map_new` and `shared_new`:
+
+| Case | Its entry | Replaced by |
+| --- | --- | --- |
+| `share-neg-map-key-computed-in-block` | `t7.jsonl` | `share-neg-map-key-computed-in-block-one-object`, reject TYPE-5 |
+| `share-pos-map-handle-in-an-entry` | `t7.jsonl` | `share-pos-map-handle-in-an-entry-one-object`, run 18 |
+| `shared-read-run-map-selections` | `t7.jsonl` | `shared-read-run-map-selections-one-object`, run 0 |
+| `type7-neg-atomic-entries-implicit-header-measure` | `t4.jsonl` | `type7-neg-atomic-entries-implicit-header-measure-one-object`, reject TYPE-7 |
+| `type7-neg-atomic-entries-implicit-index` | `t4.jsonl` | `type7-neg-atomic-entries-implicit-index-one-object`, reject TYPE-7 |
+| `type9-neg-map-entry-value` | `t4.jsonl` | `type9-pos-map-entry-value-one-object`, accept |
+| `type9-neg-map-type-argument-in-a-result` | `t4.jsonl` | `type9-pos-map-type-argument-in-a-result-one-object`, accept |
+| `type9-pos-map-type-argument-behind-a-handle` | `t4.jsonl` | `type9-pos-map-type-argument-behind-a-handle-one-object` |
 
 `const2-neg-enum-const-with-a-window-payload` initialises its const with the payload-free variant `Held::Empty()`, so
 the payload field `Slots<u64, 2>` is the only thing that can refuse it once the enum row admits a const. Today the draft
 refuses every enum const, whatever its payload, so the case would hold for the wrong reason; its line waits for C11 with
 the three accepted enum cases.
 
-`inv1-neg-expired-operation-proof-name` is the one case where this record and `T3-TARGETS.md` (section 9) disagree.
-T3 reads the case as writing a retired step spelling, so that T4 removes it with
-`inv1-neg-loop-range-invariant-name-after-loop` as its replacement. The draft front end parses the case and rejects
-it at INV-1 at the name `cvt` of its `use 3 times cvt;` step, so the case still asks its question (an expired header name
-cannot be cited) and stays, retargeted to PRF-2, which owns that lookup [PRF-2]; the new case of T3 asks the same
-question of a range invariant. If C8 finds `use 3 times cvt;` no longer parses, the line becomes a removed entry with
-that replacement, class `tightened`.
+`inv1-neg-expired-operation-proof-name` writes `use 3 times cvt;`, a decimal multiplicity of a bare name, which the
+draft's `proof_use` does not derive [GRAM-4]. Its question, that a name whose loop has ended cannot be cited, is asked by
+`inv1-neg-loop-range-invariant-name-after-loop`, which replaces it, as `T3-TARGETS.md` (section 9) says.
 
 ## 5. #259 item 8: the partial consume has one owner
 
@@ -193,21 +186,21 @@ others were read by a helper from the quoted lines and are not re-read.
 | Storage, Release does work | every row | STOR-1 (A864), STOR-8 (A904), PROV-6's list of non-empty types (A840), STOR-3 (A909 to A929) | same. The active list (A840) names `KeySet` and `ConcurrentHashMap<V>`, the two types that the conclusion's example says v0.151's list missed, and the table has a row for each |
 | Changes by itself | every row | PRE-2 (A2803 to A2810): the self-changing handles are `Clock`, `WallClock`, `MemoryMeter`, `HandleFactory` | same |
 | Shared access | `Shared`, `SharedRead`, `Frozen`, host handles | SHARE-1 (A2441) | same |
-| Shared access | `DecisionCell` `one-word cell` | SHARE-2 (A2487): every call in the guard has a decision-cell-free boundary | **relaxed ‡**: D2109 says "The guard and the block may read one-word cells". The ledger entries of T8 for `decision-cell-neg-guard-*` keep reject SHARE-2 and the ledger test holds them, so the draft's text and the draft front end disagree. Not this family's cases; reported as an observation |
+| Shared access | `DecisionCell` `one-word cell` | SHARE-2 (A2487): every call in the guard has a decision-cell-free boundary | **relaxed ‡**: D2109 says "The guard and the block may read one-word cells". The ledger entries of T8 for `decision-cell-neg-guard-*` keep reject SHARE-2 and the ledger test holds them, so the draft's text and the draft front end disagree. Not this family's cases; reported as an observation. Settled by #1800: the draft's SHARE-2 refuses a call in a guard whose declared boundary reaches a one-word cell, as the active rule does, and those entries stand |
 | Subscript, offset and measure kinds | every row | OP-4 (A1118 to A1124), WIN-1 (A875) | same |
 | Subscript | `injective` rows | OWN-7 (A776): two places that agree at a position overlap however their later steps read | **relaxed ‡**: D1211 and D1216 make `rows^[a][k]` and `rows^[b][l]` disjoint when `k < l` is proved. T6 recorded the case (`own7-pos-inner-pair-below-unrelated-outer-indices`, new-case accept) |
 | Subscript | `Entries<V>` `entry offset`, `ConcurrentHashMap<V>` `key` | OWN-7 (A770): two index steps whose offsets are proved distinct are disjoint | **tightened ‡ (a likely defect of the table)**: neither cell holds `injective`, and D1211 lets two index steps be disjoint only "on bases whose subscript is injective", so `e[i]` and `e[j]` of one key set would overlap, though distinct offsets name distinct keys. `share-pos-entries-run-call-separation` (SHARE first rule, T7's; manifest accept) would be rejected by the letter of the draft; it has no entry. Reported as an observation. Settled by #1766: the cell of `entry offset` is injective, `key` is not |
 | Measures | every row but the Ring's `head` | MSR-1 (A3773 to A3801) | same |
-| Measures | `Ring<T, N>`, `Ring<T>` `head bounded` | MSR-2 (A3839): `Z <= P.head` and `P.head <= P.cap` are standing facts | **tightened ‡ (undecided)**: the draft names no standing `head <= cap` (its STATE-1 gives a length at most the capacity); the draft appendix keeps `ensures window^.head <= window^.cap` on the prelude operations (lines 211 and 218), so a fact reaches a program through a call. A function that reads the `head` of a `Ring` parameter and needs `head <= cap` loses it. No manifest case pins it. Reported as an observation |
+| Measures | `Ring<T, N>`, `Ring<T>` `head bounded` | MSR-2 (A3839): `Z <= P.head` and `P.head <= P.cap` are standing facts | **tightened ‡ (undecided)**: the draft names no standing `head <= cap` (its STATE-1 gives a length at most the capacity); the draft appendix keeps `ensures window^.head <= window^.cap` on the prelude operations (lines 211 and 218), so a fact reaches a program through a call. A function that reads the `head` of a `Ring` parameter and needs `head <= cap` loses it. No manifest case pins it. Reported as an observation. Settled by #1800: the cell `head bounded` states that the head is at most the capacity of the same value, a fact of each read [STATE-2], and `type12-pos-ring-head-at-most-capacity` accepts such a function |
 | Layout ceiling | every row but the map | OP-9 (A1235 to A1241) | same |
 | Layout ceiling | `ConcurrentHashMap<V>` `(8, 8)` | A1235: every other fieldless opaque struct is (32, 16) | tightened for target qualification only: a map header larger than a word fails it. No source program shows it (the active text refused a map outside a shared state); the one-object record states the change |
 | Reference origin | every row | REF-4 (A753 to A762) | same |
 
 Cells and rules the audit could not settle, read from the draft's silence rather than a verdict: a run selector
 (`s[i]`, `p.pages[k]`) has no row, and `&s.all` over a `Segments` is admitted by the draft's REF-4 while the Segments
-row's Reference origin is `none`; the cell meanings of `entry offset` and `key` still cite SHARE-2 for key-set targets
-that the draft SHARE-2 no longer has. These are chapter 6's and chapter 12's to settle, and no case of this family is
-affected.
+row's Reference origin is `none`; the cell meanings of `entry offset` and `key` still cited SHARE-2 for key-set targets
+that the draft SHARE-2 no longer has. These were left for chapter 6 and chapter 12 to settle, and no case of this family
+is affected. #1800 settled the second: the two cells cite OP-4, TYPE-12 and PRE-1.
 
 ## 8. The examples of conclusion section 5, and who judges them
 
@@ -215,9 +208,9 @@ affected.
 | --- | --- | --- | --- |
 | chapter 6: `Paged` is one row, and whether a release does work is one cell of it (v0.151's list lacked `KeySet` and `ConcurrentHashMap`, and a reference dangled after a tail call) | STOR-3 (T4) and FN-10 (T3) | the accept side `stor3-pos-release-cell-parts` (section 6). After a tail call a reference must not dangle over a part whose release does work; the FN-10 cases hold a key set, a box and a shared handle, and none holds a `ConcurrentHashMap` or a `Paged` | T3: add the two FN-10 pairs; this family writes no FN-10 case |
 | chapter 6: the owned parts are defined once (the three walks that listed different members: map entries, shared and frozen contents) | OWN-15 (T6), SHARE-1 and SHARE-3 (T7) | none here; the draft's OWN-15 defines owned parts and the Parts cell says which steps they are | T6 and T7, whose cases read it |
-| chapter 7: `free_empty` takes "a window whose length is proved zero", not the bare `Slots<T>` and `Ring<T>` that TYPE-9 refuses | OP-14 (T5) | `op14-neg-free-empty-nonempty-window`, `op14-pos-paged-linear-empty`; D1153 still lists bare `Slots<T>` and `Ring<T>` forms that no source can write | T5, and the table row is reported as an observation for chapter 8 |
+| chapter 7: `free_empty` takes "a window whose length is proved zero", not the bare `Slots<T>` and `Ring<T>` that TYPE-9 refuses | OP-14 (T5) | `op14-neg-free-empty-nonempty-window`, `op14-pos-paged-linear-empty`; D1153 still lists bare `Slots<T>` and `Ring<T>` forms that no source can write | T5, and the table row is reported as an observation for chapter 8. Settled by #1800: the row no longer lists them |
 | chapter 7: one rule owns the refusal of a consume that leaves a linear part | PROV-7 (T4) | section 5 | done here |
-| chapter 6: a type argument's placement is judged at each place (the cell `by argument`) | TYPE-9 (T4) | `type9-pos-map-type-argument-behind-a-handle` (removed, replaced by its `-one-object` form), `type9-neg-map-type-argument-in-a-result` (ready line) | C10 moves the second |
+| chapter 6: a type argument's placement is judged at each place (the cell `by argument`) | TYPE-9 (T4) | `type9-pos-map-type-argument-behind-a-handle` (removed, replaced by its `-one-object` form), `type9-neg-map-type-argument-in-a-result` (removed, likewise) | done here |
 | chapter 12: `PAR-2` index accumulation conditions on the property "slot map injective" | PAR-2 (T7) | no case of this family | T7 |
 | chapter 8: `swap` is one row of the construct table | OP-11 (T5) | `type9-pos-runtime-box-swap`, `type9-pos-generic-runtime-box-swap` and the `type9-neg-*-content-swap` cases keep their verdicts as renumbered entries | T5 judges the exchange |
 | chapter 6: enum const as an arm label | GRAM-12 (T8) | no case here; `give1-pos-integer-value-match-run` stays T8's | T8 |
@@ -374,6 +367,7 @@ cell of its row.
   `map-placement-cell`; if the answer keeps a map in a shared state's state, the first two return to reject TYPE-9, the
   last two lines are deleted, and chapter 6's table changes.
 - The three observations of section 7 (`DecisionCell` in a guard, the `injective` omission of `entry offset` and
-  `key`, the missing `head <= cap` fact) are chapter 6's and chapter 12's, and are reported with the return.
+  `key`, the missing `head <= cap` fact) were chapter 6's and chapter 12's and are settled, the second by #1766 and the
+  other two by #1800; section 7 says how.
 - The exit statuses of `stor3-pos-release-cell-parts`, `const2-pos-enum-const-with-payload` and
   `const2-pos-prelude-enum-consts` are inferred from the source; the native run happens at the switch.

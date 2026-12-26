@@ -125,7 +125,7 @@ theorem Step.word (h : Step k tc rt s p t) {q : Place} {i : Nat} {l : Path} {T :
     {j : Nat} (word : j ≠ Layout.slots) : p.covers (q.below [j]) ≠ true := by
   intro cover
   have notQ := not_covers (h.protect _ kept) (ov_covers_below q (i :: l)) below_lt
-  rcases EntryOccupancy.cover_one cover with above | place
+  rcases cover_one cover with above | place
   · rw [notQ] at above; cases above
   rcases h.form with whole | ⟨ty, typed⟩ | ⟨q', T', len, _, away⟩
   · rw [place] at whole
@@ -247,7 +247,7 @@ private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : 
     · exact .inr (.inl whole)
     · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q, T, rfl, len, storage, ?_⟩))
-      rintro a (known | ⟨_, r, id, ss, start, n, loc, mapped, step, atStep⟩)
+      rintro a (known | ⟨_, r, id, ss, _, start, n, loc, mapped, step, atStep⟩)
       · exact no_known_storage away hd targets base old.1 a known
       · obtain ⟨above, aboveBase⟩ := RowEdit.suffix_encloses old.1.2.1 suffix old.2 loc mapped step atStep
         exact no_storage away old.1.2.1 targets base above aboveBase
@@ -274,6 +274,22 @@ theorem Chain.value (h : Chain k tc rt s t) (away : k.apart z) : t.get? z = s.ge
     rcases st.edit with rfl | ⟨w, put⟩
     · exact ih
     · exact (FrameStep.get?_put_apart put (st.clear z away)).trans ih
+
+/-- A kept place no listed place is above keeps a value that has no parts. -/
+theorem Chain.leaf (h : Chain k tc rt s t) (kept : k.kept z) (free : ∀ a ∈ k.under, a.covers z = false)
+    {v : Owned} (value : s.get? z = some (.owned v))
+    (plain : ∀ b, SameHead (some (.owned v)) b → b = some (.owned v)) : t.get? z = some (.owned v) := by
+  induction h with
+  | refl => exact value
+  | @step _ _ p _ st ih =>
+    have off : p.covers z ≠ true := fun cover => by
+      obtain ⟨a, mem, top, _⟩ := st.under z kept (ov_covers_iff.mp cover).1.symm
+      have no := free a mem
+      rw [ov_covers_trans top cover] at no
+      cases no
+    have head := st.edit.head off
+    rw [ih] at head
+    exact plain _ head
 
 theorem Chain.existsAt (h : Chain k tc rt s t) (kept : k.kept z) (old : s.placeExists z = true) :
     t.placeExists z = true := by
@@ -303,6 +319,13 @@ theorem Chain.typed (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Op
   | refl => exact old
   | step _ st ih => exact st.edit.typed (st.protect z kept) ih
 
+/-- So does a kept descriptor word. -/
+theorem Chain.word (h : Chain k tc rt s t) (kept : k.kept z) {rt' : Root → Option Ty} {ty : Ty}
+    (old : wordTyped tc s rt' ty z = true) : wordTyped tc t rt' ty z = true := by
+  induction h with
+  | refl => exact old
+  | step _ st ih => exact st.edit.word (st.protect z kept) ih
+
 theorem Chain.address (h : Chain k tc rt s t) (kept : k.kept z) :
     RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by
   induction h with
@@ -321,6 +344,11 @@ theorem Chain.storage (h : Chain k tc rt s t) {q : Place} {i : Nat} {l : Path} (
   | refl => rfl
   | step _ st ih => exact (st.storage kept).trans ih
 
+theorem Chain.last (h : Chain k tc rt s t) (kept : k.kept z) : lastPart t z = lastPart s z := by
+  induction h with
+  | refl => rfl
+  | step _ st ih => exact (st.edit.last (st.protect z kept)).trans ih
+
 theorem Chain.filled (h : Chain k tc rt s t) (kept : k.kept z) :
     slotFilled tc t rt z = slotFilled tc s rt z := by
   induction h with
@@ -335,7 +363,7 @@ theorem Chain.fit (h : Chain k tc rt s t) (kept : k.kept z) {ty : Ty} (typed : t
   induction h with
   | refl => exact old
   | step before st ih =>
-    refine st.edit.fit st.fixed (fun root => ?_) (before.typed kept typed) ih
+    refine st.edit.fit st.fixed (fun root => ?_) (placeTyped_of_typed (before.typed kept typed)) ih
     obtain ⟨a, mem, cover, typedA⟩ := st.under z kept root
     exact ⟨a, sub a mem, cover, typedA⟩
 

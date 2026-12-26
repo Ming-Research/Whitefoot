@@ -285,6 +285,7 @@ theorem updateEntryApart_of_selections
 
 /-! ## The writes of one activation across a step -/
 
+omit [DecidableEq Ty] in
 /-- The bindings the entry writes read are those a transfer moves between:
 the names a call binds are distinct, so a row's parameter has one position. -/
 theorem slot_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty} (of : CallScope.Part tc b part)
@@ -334,6 +335,7 @@ theorem slot_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty} (
     · exact .inl h
     · exact .inr ⟨i, t, hi, h⟩
 
+omit [DecidableEq Ty] in
 /-- An entry write is what a `writes` entry selects from one of the two
 bindings of its parameter. -/
 theorem writeEntry_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
@@ -361,6 +363,7 @@ theorem writeEntry_iff {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body
     simp only [hw, beq_self_eq_true, ↓reduceIte]
     exact List.mem_flatMap.mpr ⟨x, (slot_iff of rows hb names he).mp slot, (places e x).mpr found⟩
 
+omit [DecidableEq Ty] in
 theorem narrow_of_within {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
     (of : CallScope.Part tc b part) (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
     (names : b.boundNames.Nodup) {s : Store} {act : ActId} {old : List Place}
@@ -369,6 +372,7 @@ theorem narrow_of_within {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Bo
   obtain ⟨e, he, hw, x, slot, v, root, mem⟩ := (writeEntry_iff of rows hb names).mp hq
   exact h e he hw x slot v root q mem
 
+omit [DecidableEq Ty] in
 theorem within_writes {tc : TypeCells Ty} {prog : OwnProgram Ty} {b part : Body Ty}
     (of : CallScope.Part tc b part) (rows : rowsOnRefParams prog = true) (hb : b ∈ prog)
     (names : b.boundNames.Nodup) {s : Store} {act : ActId} :

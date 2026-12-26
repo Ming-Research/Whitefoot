@@ -181,7 +181,7 @@ jobs:
       publish: ${{ steps.resolve.outputs.publish }}
       bundle: ${{ steps.resolve.outputs.bundle }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -326,7 +326,7 @@ jobs:
             platform: macos-arm64
             machine: arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
 
@@ -334,7 +334,7 @@ jobs:
       # revision owns the acquisition recipe and the host toolchain script, for
       # every release, including one of a source commit from before either
       # existed; the script takes the source commit's major from LLVM below.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: .bundle-recipe
@@ -402,7 +402,8 @@ jobs:
               stream.write(f'asset={platform["asset"]}\n')
           PY
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: llvm-cache
         if: needs.resolve.outputs.bundle == 'true'
         with:
           path: ${{ runner.temp }}/llvm-archives/${{ steps.llvm.outputs.asset }}
@@ -443,6 +444,12 @@ jobs:
             "${roots[0]}" "$BUNDLE_DIR" "$ASSET" "$PUBLISHED_SHA256" "$BUNDLE_WORK/licenses"
           rm -rf "$BUNDLE_WORK/extracted"
 
+      - uses: ./.bundle-recipe/.github/actions/cache-save
+        if: needs.resolve.outputs.bundle == 'true' && steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/llvm-archives/${{ steps.llvm.outputs.asset }}
+          key: official-llvm-${{ steps.llvm.outputs.asset }}
+
       - name: Stage the bundled compiler and language files
         if: needs.resolve.outputs.bundle == 'true'
         run: |
@@ -479,7 +486,7 @@ jobs:
           python3 .bundle-recipe/.github/toolchain/write-checksums.py "$BUNDLE_DIR"
           tar -C "$BUNDLE_DIR" -czf "whitefootc-${{ matrix.platform }}-bundled.tar.gz" .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whitefootc-${{ matrix.platform }}
           path: ${{ needs.resolve.outputs.bundle == 'true' && format('whitefootc-{0}-bundled.tar.gz', matrix.platform) || format('whitefootc-{0}.tar.gz', matrix.platform) }}
@@ -496,11 +503,11 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: .bundle-recipe
@@ -521,7 +528,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "asset=$(jq -r .windows.asset "$pins")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v6
+        id: mingw-cache
         with:
           path: ${{ runner.temp }}/llvm-mingw-archives/${{ steps.mingw.outputs.asset }}
           key: llvm-mingw-${{ steps.mingw.outputs.asset }}
@@ -532,6 +540,12 @@ jobs:
           root=$(bash .bundle-recipe/.github/toolchain/fetch-llvm-mingw.sh \
             .bundle-recipe/.github/toolchain/llvm-assets.json "$ARCHIVE_DIR" "$BUNDLE_WORK/extracted" | tail -n 1)
           echo "LLVM_MINGW_ROOT=$root" >> "$GITHUB_ENV"
+
+      - uses: ./.bundle-recipe/.github/actions/cache-save
+        if: steps.mingw-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/llvm-mingw-archives/${{ steps.mingw.outputs.asset }}
+          key: llvm-mingw-${{ steps.mingw.outputs.asset }}
 
       # The programs whitefootc emits are MinGW programs whatever built it, so
       # the host compiler is the image's MSVC-hosted Rust. It carries its own C
@@ -596,7 +610,7 @@ jobs:
           7z a -tzip -mx=9 -bd "$(cygpath -w "$archive")" * > /dev/null
           ls -l "$archive"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: whitefootc-windows-x86_64
           path: whitefootc-windows-x86_64-bundled.zip
@@ -612,17 +626,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: needs.resolve.outputs.bundle == 'true'
         with:
           ref: ${{ github.workflow_sha }}
           path: .bundle-recipe
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: whitefootc-*
           merge-multiple: true
@@ -691,7 +705,7 @@ jobs:
 
       - name: Keep the exact bundled candidate
         if: needs.resolve.outputs.bundle == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-bundled-candidate
           path: release
@@ -700,7 +714,7 @@ jobs:
 
       - name: Stage the lightweight release for publication
         if: needs.resolve.outputs.bundle != 'true' && needs.resolve.outputs.publish == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-assembled
           path: release
@@ -709,7 +723,7 @@ jobs:
 
       - name: Keep the dry run's files
         if: needs.resolve.outputs.publish != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-dry-run
           path: release
@@ -755,7 +769,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.resolve.outputs.bundle == 'true' && 'release-bundled-candidate' || 'release-assembled' }}
           path: release

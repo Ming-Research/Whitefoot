@@ -37,17 +37,17 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Version,
-    WrittenComparison, WrittenText, form_atoms, form_with_text, written_comparison,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Untyped,
+    Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
     CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
-    ConstOperation, FloatType, IntegerType, MeasureCell, WindowShape,
+    ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
-use super::generics::GenericParameter;
+use super::generics::{GenericParameter, GenericSubstitution};
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
@@ -57,6 +57,8 @@ use super::{
 /// One relation formed by the new formation, waiting for the active
 /// formation's outcome.
 pub(super) struct Shadow {
+    /// Whether the new formation formed it.
+    formed: bool,
     /// What a test's recording keeps, where a test records.
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
@@ -72,14 +74,21 @@ struct DraftStop {
     /// The rules the draft defines before REL-5 that reject some form of the
     /// refusal's reason [`Refusal::earlier_rules`].
     earlier: &'static [&'static str],
+    /// Whether the refusal is one of an operation's operand types, which the
+    /// active formation judges the same way wherever it reaches them.
+    typing: bool,
 }
 
 impl DraftStop {
     /// Whether `active` rejects the refused node, or a node containing it,
     /// under a rule the rule map gives to one of the earlier rules. Then that
     /// rule and REL-5 are established at one node, and [DIAG-4] cites the
-    /// one the draft defines first.
+    /// one the draft defines first. An operand's type stands only where the
+    /// active formation stopped before it.
     fn yields_to<T>(&self, active: &Result<T, CheckStop>) -> bool {
+        if self.typing {
+            return !matches!(active, Err(CheckStop::Unsupported(_)));
+        }
         let Err(CheckStop::Issue(issue)) = active else {
             return false;
         };
@@ -106,6 +115,11 @@ struct Recorded {
 }
 
 impl Shadow {
+    /// Whether the new formation formed the relation.
+    pub(super) fn formed(&self) -> bool {
+        self.formed
+    }
+
     /// Records this relation with the active formation's outcome `old`, and
     /// gives the outcome of the rules the unit is judged under: the draft's
     /// rejection where it has one and `active` is no rejection it yields to,
@@ -182,6 +196,36 @@ pub(super) struct RelationSite<'site> {
     pub(super) iterations: Option<[DeclarationId; 2]>,
 }
 
+impl RelationSite<'_> {
+    /// The struct whose invariant the site forms, the type its binder is a
+    /// value of [REL-3]; `None` for a relation of a function.
+    fn declaring(&self) -> Option<NominalId> {
+        match (self.site, self.binder) {
+            (
+                Site::TypeInvariant,
+                Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })),
+            ) => Some(nominal),
+            _ => None,
+        }
+    }
+}
+
+/// The template of the struct or enum `nominal` is an instance of, by its
+/// index, and the instance's arguments; `None` for a nominal the compiler
+/// owns.
+fn nominal_instance<'t>(types: &'t TypeContext<'_>, nominal: NominalId) -> Option<&'t (usize, GenericSubstitution)> {
+    types.source_nominal_instances.get(nominal.0 as usize)?.as_ref()
+}
+
+/// The arguments of the instance `site` forms its relation at: the
+/// function's, or those of the struct whose invariant it is.
+fn substitution<'t>(types: &'t TypeContext<'_>, site: &RelationSite<'t>) -> Option<&'t GenericSubstitution> {
+    match site.function {
+        Some(function) => Some(&function.substitution),
+        None => nominal_instance(types, site.declaring()?).map(|(_, substitution)| substitution),
+    }
+}
+
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node`, where a test records or
     /// the unit is judged under the draft's rules.
@@ -209,6 +253,7 @@ impl Checker<'_, '_> {
         let mut text = WrittenText::default();
         let new = formed_at(&site, &mut text);
         self.keep_contract(&site, node, selector, &new, &text);
+        let formed = new.is_ok();
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -226,7 +271,7 @@ impl Checker<'_, '_> {
         } else {
             None
         };
-        Some(Shadow { record, draft })
+        Some(Shadow { formed, record, draft })
     }
 
     /// Whether the unit's contract table is filled for the new checker's
@@ -234,6 +279,44 @@ impl Checker<'_, '_> {
     /// relation formation.
     pub(super) fn keeps_contracts(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
+    }
+
+    /// The active formation's `outcome` of one clause of `function`, whose
+    /// contract is kept under `node`. Under the draft's rules a clause it
+    /// stops at as unimplemented, and which the new formation formed, joins
+    /// `moved` and gives `None`; a rejection by an active rule never does.
+    /// Without `moved` every stop stands.
+    pub(super) fn unless_moved<T>(
+        &self,
+        moved: Option<&mut Vec<MovedClause>>,
+        function: crate::semantic::model::FunctionId,
+        place: RelationPlace,
+        node: &crate::NodePath,
+        outcome: Result<T, CheckStop>,
+    ) -> Result<Option<T>, CheckStop> {
+        let (stop, moved) = match (outcome, moved) {
+            (Err(CheckStop::Unsupported(stop)), Some(moved))
+                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
+            {
+                (stop, moved)
+            }
+            (outcome, _) => return outcome.map(Some),
+        };
+        let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(contract) = contracts.move_clause(function, place, node) else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        let Ok(Formed::Plain(relation)) = &contract.formed else {
+            return Err(CheckStop::Unsupported(stop));
+        };
+        moved.push(MovedClause {
+            place,
+            node: node.clone(),
+            relation: relation.clone(),
+            subscripts: contract.subscripts.clone(),
+            stop,
+        });
+        Ok(None)
     }
 
     /// Keeps the certificate written after a local invariant of `function`
@@ -256,13 +339,34 @@ impl Checker<'_, '_> {
             .add_invariant_name(name);
     }
 
+    /// How many of the invariants the type `nominal` declares are inactive at
+    /// this instance [REL-3].
+    pub(super) fn inactive_invariants(&self, nominal: NominalId) -> usize {
+        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        contracts.invariants(nominal).iter().filter(|contract| contract.inactive).count()
+    }
+
+    /// Whether the unit's contract table holds each of the `count` invariants
+    /// the type `nominal` declares, inactive ones included.
+    pub(super) fn holds_invariants(&self, nominal: NominalId, count: usize) -> bool {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .invariants(nominal)
+            .len()
+            == count
+    }
+
     /// Keeps a contract's or an invariant's relation `new`, formed at
     /// `node`, in the unit's contract table, keyed by `selector` where it is
     /// given: a function's under its id, a type invariant's under the type
     /// its binder is a value of [REL-3]. A range clause that a concrete
     /// instance of a generic function leaves inactive is owed nowhere and
     /// holds nowhere, so the table keeps its node alone, for a certificate's
-    /// step that names it [PRF-1].
+    /// step that names it [PRF-1]. A type invariant that a concrete instance of
+    /// its generic struct leaves inactive is kept and marked so, for the
+    /// ordinals of the struct's others.
     fn keep_contract(
         &self,
         site: &RelationSite<'_>,
@@ -275,11 +379,13 @@ impl Checker<'_, '_> {
         let Ok(path) = tree.path(node) else {
             return;
         };
-        if matches!(new, Err(FormationFailure::Refused { .. })) && self.is_range(node) && !self.at_symbolic_instance(site) {
-            if let Some(function) = site.function {
-                let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-                contracts.add_inactive(function.id, path.clone());
-            }
+        let inactive = matches!(new, Err(FormationFailure::Refused { .. })) && !self.at_symbolic_instance(site);
+        if inactive
+            && self.is_range(node)
+            && let Some(function) = site.function
+        {
+            let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            contracts.add_inactive(function.id, path.clone());
             return;
         }
         let contract = |result_list: bool| Contract {
@@ -289,6 +395,8 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             range: self.is_range(node),
+            inactive: inactive && site.site == Site::TypeInvariant,
+            moved: false,
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
             type_bound: text.type_bound.clone(),
             reads: text.reads.clone(),
@@ -302,9 +410,7 @@ impl Checker<'_, '_> {
             Site::HeaderInvariant => ClauseKind::HeaderInvariant,
             Site::LocalInvariant => ClauseKind::LocalInvariant,
             Site::TypeInvariant => {
-                if let Some((_, Selected::Value(CheckedType::Nominal(nominal)) | Selected::Holder { ty: CheckedType::Nominal(nominal), .. })) =
-                    site.binder
-                {
+                if let Some(nominal) = site.declaring() {
                     contracts.add_invariant(nominal, contract(false));
                 }
                 return;
@@ -361,41 +467,35 @@ impl Checker<'_, '_> {
                 .is_ok_and(|range| range.is_some())
     }
 
-    /// Whether the site judges its function at the symbolic instance: no
-    /// type parameter of the function has an argument other than a type
-    /// parameter, as at a nongeneric function or a generic template's own
-    /// instance. A generic function's relation is formed at its symbolic
-    /// instance, a value of a type parameter taken as an integer, and again at
+    /// Whether the site judges its function, or a type invariant's struct, at
+    /// the symbolic instance: no type parameter of it has an argument other
+    /// than a type parameter, as at a nongeneric declaration or a generic
+    /// template's own instance. A generic declaration's relation is formed at
+    /// its symbolic instance, a value of a type parameter taken as an integer, and again at
     /// each concrete instance, where a form its use does not admit makes that
     /// instance inactive, owed nowhere and holding nowhere [REL-3]: a refusal
     /// there is no rejection.
     pub(super) fn at_symbolic_instance(&self, site: &RelationSite<'_>) -> bool {
-        site.function.is_none_or(|function| {
-            let Some(template) = self
-                .types
+        let types = &*self.types;
+        let parameters = match (site.function, site.declaring()) {
+            (Some(function), _) => types
                 .templates_by_declaration
                 .get(&function.declaration)
-                .and_then(|index| self.types.function_templates.get(*index))
-            else {
-                return true;
-            };
-            template
-                .generic_parameters
-                .iter()
-                .all(|parameter| match parameter {
-                    GenericParameter::Type { declaration, .. } => function
-                        .substitution
-                        .type_argument(*declaration)
-                        .is_none_or(|ty| {
-                            matches!(
-                                ty,
-                                CheckedType::Generic(_)
-                                    | CheckedType::GenericInt(_)
-                                    | CheckedType::GenericFloat(_)
-                            )
-                        }),
-                    GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
-                })
+                .and_then(|index| types.function_templates.get(*index))
+                .map(|template| &template.generic_parameters),
+            (None, Some(nominal)) => nominal_instance(types, nominal)
+                .and_then(|(template, _)| types.nominal_templates.get(*template))
+                .map(|template| &template.generic_parameters),
+            (None, None) => None,
+        };
+        let (Some(parameters), Some(substitution)) = (parameters, substitution(types, site)) else {
+            return true;
+        };
+        parameters.iter().all(|parameter| match parameter {
+            GenericParameter::Type { declaration, .. } => substitution.type_argument(*declaration).is_none_or(|ty| {
+                matches!(ty, CheckedType::Generic(_) | CheckedType::GenericInt(_) | CheckedType::GenericFloat(_))
+            }),
+            GenericParameter::Const { .. } | GenericParameter::Function { .. } => true,
         })
     }
 
@@ -409,6 +509,14 @@ impl Checker<'_, '_> {
         new: &Result<Formed<Read>, FormationFailure>,
     ) -> Option<DraftStop> {
         let (node, reason, pending) = match new {
+            Err(FormationFailure::Untyped { node, operand }) => {
+                return Some(DraftStop {
+                    stop: self.untyped(node, *operand),
+                    node: node.clone(),
+                    earlier: &[],
+                    typing: true,
+                });
+            }
             Err(FormationFailure::Refused { node, reason }) => (node, *reason, None),
             Err(FormationFailure::Pending(read)) => {
                 let SemanticLocation::SourceNode(node, _) = &read.read;
@@ -422,6 +530,7 @@ impl Checker<'_, '_> {
                 stop: CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree),
                 node: node.clone(),
                 earlier: &[],
+                typing: false,
             });
         };
         let place = match site {
@@ -449,7 +558,30 @@ impl Checker<'_, '_> {
             stop,
             node: node.clone(),
             earlier: reason.earlier_rules(),
+            typing: false,
         })
+    }
+
+    /// The rejection of the operation or the operand at `node`, whose type
+    /// meets no row, as the active formation words it: `operand` is the type
+    /// the row takes there and the type found.
+    pub(super) fn untyped(&self, node: &crate::NodePath, operand: Option<(CheckedType, CheckedType)>) -> CheckStop {
+        let invalid = CheckStop::Compiler(super::super::SemanticCompilerFailure::InvalidCanonicalTree);
+        let Some(at) = self.types.declarations.tree.node_with_path(node) else {
+            return invalid;
+        };
+        let Some((expected, found)) = operand else {
+            return self.types.declarations.issue_value(SemanticRule::Op1, at, SemanticIssueKind::invalid_operation());
+        };
+        let named = |ty| self.types.checked_value_name(CheckedMode::Own, ty);
+        match (named(expected), named(found)) {
+            (Ok(expected), Ok(found)) => {
+                self.types
+                    .declarations
+                    .issue_value(SemanticRule::Type5, at, SemanticIssueKind::type_mismatch(expected, found))
+            }
+            (Err(stop), _) | (_, Err(stop)) => stop,
+        }
     }
 }
 
@@ -517,6 +649,19 @@ impl Checker<'_, '_> {
         node: NodeId,
     ) -> Result<WrittenComparison<Read>, FormationFailure> {
         written_comparison(
+            node,
+            &Environment {
+                types: &*self.types,
+                site: &site,
+            },
+        )
+    }
+
+    /// Why the new formation gives the expression at `node` no value in
+    /// `site`'s environment, as a clause that names its definition reads it;
+    /// `None` where it gives one.
+    pub(super) fn value_failure_in(&self, site: RelationSite<'_>, node: NodeId) -> Option<FormationFailure> {
+        value_failure(
             node,
             &Environment {
                 types: &*self.types,
@@ -654,9 +799,8 @@ impl Environment<'_, '_> {
         }
         let (declaration, _) = self.used(ty, &[LexicalUseRole::Type, LexicalUseRole::TypeArgument])?;
         Some(
-            self.site
-                .function
-                .and_then(|function| function.substitution.type_argument(declaration))
+            substitution(self.types, self.site)
+                .and_then(|substitution| substitution.type_argument(declaration))
                 .unwrap_or(CheckedType::Generic(declaration)),
         )
     }
@@ -784,6 +928,62 @@ fn selected_row(row: &GoalOperation) -> Option<SelectedRow> {
         _ => return None,
     };
     Some(SelectedRow { family, types })
+}
+
+/// Whether `operands` are those of `row`, and the types it was selected at
+/// ones it takes [OP-7], as the active checker judges a call or an infix
+/// operation.
+fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unanswered> {
+    let (count, admitted) = match row {
+        GoalOperation::Integer {
+            operation,
+            operand_type,
+        } => (operation.operand_count(), operation.accepts_operand_type(*operand_type)),
+        GoalOperation::Float {
+            operation,
+            operand_type,
+        } => (
+            operation.operand_count(),
+            matches!(operand_type, CheckedType::Float(_) | CheckedType::GenericFloat(_)),
+        ),
+        GoalOperation::NumericConversion {
+            mode,
+            source,
+            destination,
+        } => (1, mode.takes(*source, *destination)),
+        GoalOperation::Reinterpret {
+            source,
+            destination,
+        } => (1, source.reinterprets_to(*destination)),
+        _ => return Ok(()),
+    };
+    if operands.len() > count {
+        return Err(Unanswered::Untyped(Untyped::Extra(count)));
+    }
+    if operands.len() < count || !admitted {
+        return Err(Unanswered::Untyped(Untyped::Row));
+    }
+    for (position, found) in operands.iter().copied().enumerate() {
+        let expected = match row {
+            GoalOperation::Integer {
+                operation,
+                operand_type,
+            } => operation.argument_type(*operand_type, position),
+            GoalOperation::Float { operand_type, .. } => Some(*operand_type),
+            GoalOperation::NumericConversion { source, .. } | GoalOperation::Reinterpret { source, .. } => Some(source.ty()),
+            _ => None,
+        };
+        if let Some(expected) = expected
+            && expected != found
+        {
+            return Err(Unanswered::Untyped(Untyped::Operand {
+                position,
+                expected,
+                found,
+            }));
+        }
+    }
+    Ok(())
 }
 
 impl Environment<'_, '_> {
@@ -922,10 +1122,11 @@ impl Environment<'_, '_> {
         operands: &[CheckedType],
     ) -> Result<GoalOperation, Unanswered> {
         let first = operands.first().copied();
+        let untyped = Unanswered::Untyped(Untyped::Row);
         if let Some(operation) = named_integer_operation(spelling) {
             return Ok(GoalOperation::Integer {
                 operation,
-                operand_type: first.ok_or(Unanswered::Refused(Refusal::NotAValue))?,
+                operand_type: first.ok_or(untyped)?,
             });
         }
         if let Some(operation) = named_float_operation(spelling) {
@@ -933,7 +1134,7 @@ impl Environment<'_, '_> {
                 operation,
                 operand_type: first
                     .or_else(|| type_args.first().copied())
-                    .ok_or(Unanswered::Refused(Refusal::NotAValue))?,
+                    .ok_or(untyped)?,
             });
         }
         let pair = || match type_args {
@@ -1069,10 +1270,8 @@ impl Env for Environment<'_, '_> {
                     .map_err(|_| Unanswered::Malformed)?;
                 // A const generic this instance does not bind stands for
                 // itself, as at its function's symbolic instance.
-                let argument = self
-                    .site
-                    .function
-                    .and_then(|function| function.substitution.const_argument(declaration))
+                let argument = substitution(self.types, self.site)
+                    .and_then(|substitution| substitution.const_argument(declaration))
                     .unwrap_or(CheckedConst::Parameter(declaration));
                 Ok(Name::Integer {
                     value: self.const_value(argument, ty)?,
@@ -1124,6 +1323,10 @@ impl Env for Environment<'_, '_> {
         }
     }
 
+    fn const_generic_name(&self, declaration: DeclarationId) -> Option<String> {
+        self.types.declarations.declaration_spelling(declaration).ok()
+    }
+
     fn const_field(&self, declaration: DeclarationId, fields: &[u32]) -> Option<Num> {
         let constant = self.types.constants.get(&declaration).copied()?;
         let mut held = &self.types.constant(constant).ok()?.value;
@@ -1151,10 +1354,8 @@ impl Env for Environment<'_, '_> {
                 .ok_or(Unanswered::Malformed)?;
             let one = bytes.first() == Some(&b'1');
             let (single, double) = if one { (1.0_f32, 1.0_f64) } else { (0.0_f32, 0.0_f64) };
-            return match self
-                .site
-                .function
-                .and_then(|function| function.substitution.type_argument(declaration))
+            return match substitution(self.types, self.site)
+                .and_then(|substitution| substitution.type_argument(declaration))
                 .unwrap_or(CheckedType::Generic(declaration))
             {
                 CheckedType::Float(FloatType::F32) => {
@@ -1282,10 +1483,9 @@ impl Env for Environment<'_, '_> {
     }
 
     fn argument(&self, ty: CheckedType) -> bool {
-        self.site.function.is_some_and(|function| {
-            !function.substitution.is_symbolic()
-                && function
-                    .substitution
+        substitution(self.types, self.site).is_some_and(|substitution| {
+            !substitution.is_symbolic()
+                && substitution
                     .entries()
                     .iter()
                     .any(|(_, argument)| matches!(argument, super::generics::GenericArgument::Type(given) if *given == ty))
@@ -1317,11 +1517,15 @@ impl Env for Environment<'_, '_> {
     }
 
     // The switch to the draft's rules (#480) makes this always false: it
-    // drops the method, writes `is True` in the fixtures that state a bare
+    // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // refusal's repair (`repairs::relation_not_formed`).
+    // repairs of the three refusals (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
+    }
+
+    fn limits_nodes(&self) -> bool {
+        self.types.declarations.rule_set() == crate::RuleSet::Draft
     }
 
     /// V's number, where the operand's type has variants and V is one of
@@ -1411,7 +1615,15 @@ impl Env for Environment<'_, '_> {
                 .collect::<Result<Vec<_>, _>>()?,
             None => Vec::new(),
         };
-        self.row_form(&self.named_row(spelling, &type_args, operands)?)
+        let row = self.named_row(spelling, &type_args, operands)?;
+        // Only a conversion's types, and those of a row with no operand, are
+        // written [TYPE-5].
+        let inferred = matches!(row, GoalOperation::Integer { .. } | GoalOperation::Float { .. });
+        if inferred && !type_args.is_empty() && !operands.is_empty() {
+            return Err(Unanswered::Untyped(Untyped::Row));
+        }
+        typed_row(&row, operands)?;
+        self.row_form(&row)
     }
 
     fn infix(&self, operator: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered> {
@@ -1421,9 +1633,11 @@ impl Env for Environment<'_, '_> {
             .infix_operation(operator)
             .map_err(|_| Unanswered::Malformed)?;
         let operand_type = operands.first().copied().ok_or(Unanswered::Malformed)?;
-        self.row_form(&GoalOperation::Integer {
+        let row = GoalOperation::Integer {
             operation,
             operand_type,
-        })
+        };
+        typed_row(&row, operands)?;
+        self.row_form(&row)
     }
 }

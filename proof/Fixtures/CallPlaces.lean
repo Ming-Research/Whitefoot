@@ -270,12 +270,12 @@ theorem fill_subst :
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
     {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b es ks)) :
-    (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
+    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
   have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
     have h' : st.root? (.binding act (entryName "buf")) = some (.range b es ks) := h
     simp only [rootSel, h']
-  have e : (overlapAt []).places val st act ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
+  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
         selStep callCells val st sel (.range .u64 (symIx "lo") (symIx "hi"))).map Sel.places).getD [] :=
     rfl
@@ -297,7 +297,7 @@ theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Pl
   rw [fnL_fill] at hg
   cases hg
   rw [fill_subst, hostWritePlaces_one]
-  show _ = (overlapAt []).places (loopVal m fr) m.store fr.act ⟨.refParam "buf", [.range "lo" "hi"]⟩
+  show _ = (overlapAt []).places (loopVal m fr) m.store fr.act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩
   rw [places_range _ _ _ _ _ hgb, loopVal_lo, loopVal_hi, natAt_of hgl, natAt_of hgh]
 
 /-- What node 1's row ends in at any step of an execution under `envL`. -/
@@ -406,11 +406,11 @@ theorem fnU_g : progU.fn? "g" = some gU := by
 /-- The places of `p^.count` are the `count` field of `p`'s referent. -/
 theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
     {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) :
-    (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
+    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
   have hr : rootSel st act (.refParam "p") = some (.one q) := by
     have h' : st.root? (.binding act (entryName "p")) = some (.ref q ks) := h
     simp only [rootSel, h']
-  have e : (overlapAt []).places val st act ⟨.refParam "p", [.field "count"]⟩ =
+  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ =
       (((rootSel st act (.refParam "p")).bind fun sel =>
         selStep callCells val st sel (.field (nameIx "count"))).map Sel.places).getD [] :=
     rfl
@@ -437,7 +437,7 @@ theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
   show ResultsTo (realU.placesAt m fr "upd" 0) fr.act [countOfP] [q.below [nameIx "count"]] ∧
     RefArgsRealized progU (realU.placesAt m fr "upd" 0) gSite ([] : List (String × Held))
   refine ⟨resultsTo_one ?_, refArgs_nil rfl⟩
-  show _ ∈ (overlapAt []).places (fun _ => 0) m.store fr.act ⟨.refParam "p", [.field "count"]⟩
+  show _ ∈ (overlapAt []).places (fun _ => 0) m.store fr.act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩
   rw [places_field _ _ _ _ hg]
   exact List.mem_singleton_self _
 
@@ -458,7 +458,7 @@ theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
     have hg' : progU.fn? "upd" = some g := hg
     rw [fnU_upd] at hg'
     cases hg'
-    have e3 : (some (refP "p") : Option (Param FTy)) = some p := hp
+    have e3 : (some (refP "p") : Option (BoundaryParam FTy)) = some p := hp
     cases e3
     exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
   | succ k =>

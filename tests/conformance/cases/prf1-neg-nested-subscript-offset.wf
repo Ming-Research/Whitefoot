@@ -1,0 +1,26 @@
+fn fitted(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64, p: u64, k: u64, j: u64, n: u64, most: u64) -> at: u64 reads(a), reads(b) contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+  requires n <= 1000_u64;
+  requires k <= 1000_u64;
+  requires p < k;
+  requires j < n;
+} {
+  let row = b^[i].len;
+  let span = n * k;
+  let base = n * p;
+  let at = base + j;
+  if a^[row].len <= most {
+    invariant fits: base + j + a^[row].len < span + most {
+      use n times (p < k);
+      use (j < n);
+      use (a^[b^[i].len].len <= most);
+    }
+    return at;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

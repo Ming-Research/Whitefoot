@@ -5,9 +5,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::effect_set::{EffectGraph, EffectNodes, EffectSet, EffectStep, GrowingPaths};
 use super::{CheckStop, Checker, EffectRow, FunctionId, FunctionSignature, LocalBinding};
 use crate::semantic::model::{CheckedEffectStep, CheckedStatePath};
-use crate::semantic::places::{CapturedValue, Listing, Places, WindowPart};
+use crate::semantic::places::{CapturedValue, Places, WindowPart};
 use crate::{DeclarationId, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
 /// Private inputs to the same checker, never enabled for accepted programs.
@@ -39,31 +40,33 @@ impl RepairMode {
 
 #[derive(Clone)]
 pub(super) struct RepairBody {
-    pub(super) direct: EffectRow,
+    pub(super) direct: EffectSet,
     pub(super) calls: Vec<EffectCall>,
 }
 
 /// A call's formal-rooted actuals and offset names, captured only during
 /// a rejection replay, even when its current callee row is empty.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) struct EffectCall {
     function: FunctionId,
     parameters: Vec<EffectArgument>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 struct EffectArgument {
     declaration: DeclarationId,
-    bases: Vec<EffectBase>,
+    /// The paths of the actual. A dynamic selection or descendant cover ends
+    /// some of them; no suffix appended below those is statically nameable
+    /// [EFF-2].
+    bases: Vec<GrowingPaths>,
     offset: Option<DeclarationId>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct EffectBase {
-    path: CheckedStatePath,
-    /// A dynamic selection or descendant cover has already truncated the
-    /// path; no suffix appended below it is statically nameable [EFF-2].
-    complete: bool,
+/// The rows proposed for the functions of a recursive component.
+struct Proposal {
+    rows: HashMap<DeclarationId, EffectRow>,
+    /// A row stands for more paths than a suggestion names one by one.
+    folded: bool,
 }
 
 impl Checker<'_, '_> {
@@ -164,12 +167,7 @@ impl Checker<'_, '_> {
                     .iter()
                     .any(|p| p.declaration == paths.root())
                 {
-                    let named = self.types.effect_graph.named(&paths, Listing::Rejection);
-                    bases.extend(
-                        named
-                            .into_iter()
-                            .map(|(path, complete)| EffectBase { path, complete }),
-                    );
+                    bases.push(paths);
                 }
             }
             parameters.push(EffectArgument {
@@ -199,11 +197,14 @@ impl Checker<'_, '_> {
                 continue;
             }
             let exhibited = self.repair_exhibition(*id, &bodies, &HashMap::new())?;
-            if self.repaired_row_matches(&signature.declared_effects, &exhibited) {
+            let graph = &self.types.effect_graph;
+            if graph.matches(&signature.declared_effects, &exhibited) {
                 continue;
             }
             let component = recursive_component(*id, &bodies, &self.types.signatures);
-            let mut suggested = Checker::suggested_effect_row(&exhibited);
+            let mut suggested = graph
+                .suggestion(&exhibited, Some(&signature.declared_effects))
+                .row;
             let mut comparison = exhibited.clone();
             let mut companions = Vec::new();
             let mut validated = true;
@@ -212,7 +213,7 @@ impl Checker<'_, '_> {
                 validated = component.iter().all(|id| {
                     self.repair_exhibition(*id, &bodies, &rows)
                         .is_ok_and(|body| {
-                            self.repaired_row_matches(
+                            graph.matches(
                                 &rows[&self.types.signatures[id.0 as usize].declaration],
                                 &body,
                             )
@@ -225,6 +226,7 @@ impl Checker<'_, '_> {
                 if validated {
                     validated = super::check_semantics_attempt(
                         self.types.declarations.resolved,
+                        self.types.verdict_scope,
                         true,
                         None,
                         RepairMode::Validate(rows.clone()),
@@ -287,18 +289,12 @@ impl Checker<'_, '_> {
         Ok(())
     }
 
-    /// [EFF-2]'s judgment of `row` against the listed effects of a body.
-    fn repaired_row_matches(&self, row: &EffectRow, exhibited: &EffectRow) -> bool {
-        let graph = &self.types.effect_graph;
-        graph.matches(row, &graph.of_row(exhibited))
-    }
-
     fn repair_exhibition(
         &self,
         id: FunctionId,
         bodies: &HashMap<FunctionId, RepairBody>,
         rows: &HashMap<DeclarationId, EffectRow>,
-    ) -> Result<EffectRow, CheckStop> {
+    ) -> Result<EffectSet, CheckStop> {
         let body = bodies
             .get(&id)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
@@ -310,12 +306,11 @@ impl Checker<'_, '_> {
                 .unwrap_or(&signature.declared_effects);
             for (write, paths) in [(false, &row.reads), (true, &row.writes)] {
                 for path in paths {
-                    for projected in call.project(path)? {
-                        if write {
-                            exhibited.add_write(projected);
-                        } else {
-                            exhibited.add_read(projected);
-                        }
+                    let projected = call.project(path, &self.types.effect_graph)?;
+                    if write {
+                        exhibited.writes.extend(projected);
+                    } else {
+                        exhibited.reads.extend(projected);
                     }
                 }
             }
@@ -323,11 +318,34 @@ impl Checker<'_, '_> {
         Ok(exhibited)
     }
 
+    /// The rows that close the calls of `component`. Where a suggestion does
+    /// not name every path one by one, each access and argument of several
+    /// paths is read as their longest common beginning throughout, so that
+    /// the rows still close.
     fn recursive_repair_rows(
         &self,
         component: &[FunctionId],
         bodies: &HashMap<FunctionId, RepairBody>,
     ) -> Result<HashMap<DeclarationId, EffectRow>, CheckStop> {
+        let proposal = self.closed_rows(component, bodies)?;
+        if !proposal.folded {
+            return Ok(proposal.rows);
+        }
+        let folded = component
+            .iter()
+            .map(|id| (*id, bodies[id].folded(&self.types.effect_graph)))
+            .collect::<HashMap<_, _>>();
+        Ok(self.closed_rows(component, &folded)?.rows)
+    }
+
+    /// The least rows that close the calls of `component`, found as far as
+    /// each names its paths one by one.
+    fn closed_rows(
+        &self,
+        component: &[FunctionId],
+        bodies: &HashMap<FunctionId, RepairBody>,
+    ) -> Result<Proposal, CheckStop> {
+        let graph = &self.types.effect_graph;
         // Parameter edges run from a callee formal to the caller formal that
         // supplies it. A growing edge participates in recursion exactly when
         // its caller root can reach its callee root again. Function SCCs alone
@@ -347,7 +365,7 @@ impl Checker<'_, '_> {
                             edges
                                 .entry(argument.declaration)
                                 .or_default()
-                                .push(base.path.root);
+                                .push(base.root());
                         }
                     }
                 }
@@ -382,21 +400,29 @@ impl Checker<'_, '_> {
                 (*id, seed)
             })
             .collect::<HashMap<_, _>>();
+        // Every path a round exhibits stays: a row is suggested for all of
+        // them.
+        let mut exhibited = HashMap::new();
         let mut proposed = HashMap::new();
         for id in component {
+            let seed = self.repair_exhibition(*id, &seeds, &HashMap::new())?;
+            let suggestion = graph.suggestion(&seed, None);
+            exhibited.insert(*id, seed);
             proposed.insert(
                 self.types.signatures[id.0 as usize].declaration,
-                Checker::suggested_effect_row(&self.repair_exhibition(
-                    *id,
-                    &seeds,
-                    &HashMap::new(),
-                )?),
+                suggestion.row,
             );
+            if suggestion.folded {
+                return Ok(Proposal {
+                    rows: proposed,
+                    folded: true,
+                });
+            }
         }
         loop {
-            let mut next = proposed.clone();
+            let mut next = HashMap::new();
             for id in component {
-                let mut exhibited = self.repair_exhibition(*id, bodies, &proposed)?;
+                let mut found = self.repair_exhibition(*id, bodies, &proposed)?;
                 for call in &bodies[id].calls {
                     let declaration = self.types.signatures[call.function.0 as usize].declaration;
                     let Some(callee_row) = proposed.get(&declaration) else {
@@ -404,11 +430,12 @@ impl Checker<'_, '_> {
                     };
                     for argument in &call.parameters {
                         for base in &argument.bases {
-                            if base.path.steps.is_empty()
-                                || !cyclic.contains(&(argument.declaration, base.path.root))
-                            {
+                            if !cyclic.contains(&(argument.declaration, base.root())) {
                                 continue;
                             }
+                            let Some(below) = graph.below_root(base) else {
+                                continue;
+                            };
                             // The complete resolved argument p.s covers p.s.q
                             // at every depth, including all nameable payload
                             // steps in s. Keep independent base entries; do not
@@ -420,37 +447,70 @@ impl Checker<'_, '_> {
                                 .iter()
                                 .any(|p| p.root == argument.declaration)
                             {
-                                exhibited.add_write(base.path.clone());
+                                found.writes.insert(below);
                             }
                             if callee_row
                                 .reads
                                 .iter()
                                 .any(|p| p.root == argument.declaration)
                             {
-                                exhibited.add_read(base.path.clone());
+                                found.reads.insert(below);
                             }
                         }
                     }
                 }
-                let declaration = self.types.signatures[id.0 as usize].declaration;
-                let prior = next
-                    .remove(&declaration)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                let all = exhibited
+                    .remove(id)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?
+                    .union(found);
+                let suggestion = graph.suggestion(&all, None);
+                exhibited.insert(*id, all);
                 next.insert(
-                    declaration,
-                    Checker::suggested_effect_row(&prior.union(exhibited)),
+                    self.types.signatures[id.0 as usize].declaration,
+                    suggestion.row,
                 );
+                if suggestion.folded {
+                    return Ok(Proposal {
+                        rows: next,
+                        folded: true,
+                    });
+                }
             }
             if proposed == next {
-                return Ok(proposed);
+                return Ok(Proposal {
+                    rows: proposed,
+                    folded: false,
+                });
             }
             proposed = next;
         }
     }
 }
 
+impl RepairBody {
+    /// The body with each access and argument of several paths read as their
+    /// longest common beginning.
+    fn folded(&self, graph: &EffectGraph) -> Self {
+        let mut calls = self.calls.clone();
+        for argument in calls.iter_mut().flat_map(|call| &mut call.parameters) {
+            for base in &mut argument.bases {
+                *base = graph.folded_paths(base);
+            }
+        }
+        Self {
+            direct: graph.folded(&self.direct),
+            calls,
+        }
+    }
+}
+
 impl EffectCall {
-    fn project(&self, path: &CheckedStatePath) -> Result<Vec<CheckedStatePath>, CheckStop> {
+    /// The callee's `path` below each actual its root names.
+    fn project(
+        &self,
+        path: &CheckedStatePath,
+        graph: &EffectGraph,
+    ) -> Result<EffectNodes, CheckStop> {
         let argument = self
             .parameters
             .iter()
@@ -462,39 +522,33 @@ impl EffectCall {
                 .find(|p| p.declaration == id)
                 .and_then(|p| p.offset)
         };
-        let mut paths = Vec::new();
-        for base in &argument.bases {
-            let mut projected = base.path.clone();
-            if base.complete {
-                for step in &path.steps {
-                    let mapped = match *step {
-                        CheckedEffectStep::Index(id) => match offset(id) {
-                            Some(id) => CheckedEffectStep::Index(id),
-                            None => break,
-                        },
-                        CheckedEffectStep::Page(id) => match offset(id) {
-                            Some(id) => CheckedEffectStep::Page(id),
-                            None => {
-                                projected
-                                    .steps
-                                    .push(CheckedEffectStep::Part(WindowPart::Filled));
-                                break;
-                            }
-                        },
-                        CheckedEffectStep::Range { start, end } => {
-                            match (offset(start), offset(end)) {
-                                (Some(start), Some(end)) => CheckedEffectStep::Range { start, end },
-                                _ => break,
-                            }
-                        }
-                        step => step,
-                    };
-                    projected.steps.push(mapped);
-                }
-            }
-            paths.push(projected);
-        }
-        Ok(paths)
+        let mapped = path.steps.iter().map(|step| match *step {
+            CheckedEffectStep::Index(id) => offset(id).map_or(EffectStep::Unnamed(None), |id| {
+                EffectStep::Named(CheckedEffectStep::Index(id))
+            }),
+            CheckedEffectStep::Page(id) => offset(id).map_or(
+                EffectStep::Unnamed(Some(CheckedEffectStep::Part(WindowPart::Filled))),
+                |id| EffectStep::Named(CheckedEffectStep::Page(id)),
+            ),
+            CheckedEffectStep::Range { start, end } => offset(start)
+                .zip(offset(end))
+                .map_or(EffectStep::Unnamed(None), |(start, end)| {
+                    EffectStep::Named(CheckedEffectStep::Range { start, end })
+                }),
+            step => EffectStep::Named(step),
+        });
+        // Nothing follows a step no row names: no path is open below it.
+        let mapped = mapped.collect::<Vec<_>>();
+        Ok(argument
+            .bases
+            .iter()
+            .filter_map(|base| {
+                let below = mapped.iter().fold(base.clone(), |above, step| {
+                    graph.below(above, *step, false, false)
+                });
+                graph.node(&below)
+            })
+            .collect())
     }
 }
 

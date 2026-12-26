@@ -118,15 +118,26 @@ impl ProgramChild {
     pub(crate) fn spawn_signalling_first_output(
         command: &mut Command,
     ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
+        Self::spawn_signalling_output(command, 1)
+    }
+
+    /// Spawns as [`Self::spawn`] and reports through the returned receiver
+    /// once the program has written `bytes` bytes to its standard output, so a
+    /// program can mark a later point of its progress by its output.
+    pub(crate) fn spawn_signalling_output(
+        command: &mut Command,
+        bytes: usize,
+    ) -> std::io::Result<(Self, std::sync::mpsc::Receiver<()>)> {
         let (sender, receiver) = std::sync::mpsc::channel();
-        let child = Self::spawn_reporting_output(command, PROGRAM_DEADLINE, Some(sender))?;
+        let child =
+            Self::spawn_reporting_output(command, PROGRAM_DEADLINE, Some((bytes, sender)))?;
         Ok((child, receiver))
     }
 
     fn spawn_reporting_output(
         command: &mut Command,
         limit: Duration,
-        first_output: Option<std::sync::mpsc::Sender<()>>,
+        output_reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
     ) -> std::io::Result<Self> {
         #[cfg(unix)]
         {
@@ -141,17 +152,17 @@ impl ProgramChild {
         let mut child = start_when_not_busy(command)?;
         fn drain(
             reader: impl Read + Send + 'static,
-            first: Option<std::sync::mpsc::Sender<()>>,
+            reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
             seen: Option<Arc<Seen>>,
         ) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
-            std::thread::spawn(move || collect_output(reader, first, seen))
+            std::thread::spawn(move || collect_output(reader, reached, seen))
         }
         let seen = Arc::new(Seen::default());
         Ok(Self {
             output: child
                 .stdout
                 .take()
-                .map(|stdout| drain(stdout, first_output, Some(Arc::clone(&seen)))),
+                .map(|stdout| drain(stdout, output_reached, Some(Arc::clone(&seen)))),
             seen,
             errors: child
                 .stderr
@@ -376,10 +387,11 @@ pub(crate) fn retry_interrupted<T>(
 }
 
 /// Reads one output channel to its end and keeps every byte. Each chunk goes to
-/// `seen` and `first` as it arrives, and an error ends the channel.
+/// `seen` as it arrives, `reached` is signalled once its count of bytes has
+/// arrived, and an error ends the channel.
 fn collect_output(
     mut reader: impl Read,
-    mut first: Option<std::sync::mpsc::Sender<()>>,
+    mut reached: Option<(usize, std::sync::mpsc::Sender<()>)>,
     seen: Option<Arc<Seen>>,
 ) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -404,7 +416,9 @@ fn collect_output(
         if let Some(seen) = &seen {
             seen.push(&chunk[..read]);
         }
-        if let Some(sender) = first.take() {
+        if reached.as_ref().is_some_and(|(count, _)| bytes.len() >= *count)
+            && let Some((_, sender)) = reached.take()
+        {
             let _ = sender.send(());
         }
     }

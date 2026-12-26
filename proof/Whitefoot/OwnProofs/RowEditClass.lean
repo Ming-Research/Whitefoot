@@ -29,6 +29,7 @@ theorem prefix_concat' {l₁ l₂ : List Nat} {a : Nat} (h : l₁ <+: l₂ ++ [a
          rw [← List.append_assoc] at ht
          exact ⟨u, (List.append_inj' ht rfl).1⟩)
 
+omit [DecidableEq Ty] in
 /-- A place at a descriptor word of a storage is no typed address, so a place that covers the
 word is above the storage or the word. -/
 theorem word_covered {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a Q : Place} {t : Ty}
@@ -62,6 +63,7 @@ theorem len_ne_slots : Layout.len ≠ Layout.slots := by decide
 theorem head_ne_slots : Layout.head ≠ Layout.slots := by decide
 theorem cap_ne_slots : Layout.cap ≠ Layout.slots := by decide
 
+omit [DecidableEq Ty] in
 /-- The words a cover's storages count, all but the slots. -/
 theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z : Place}
     (hz : z ∈ (if (RowEdit.storageAt tc s rt Q).isSome then
@@ -78,13 +80,15 @@ theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z
   · rw [ite_eq_right hs] at hz
     simp at hz
 
-/-- An access that passes the tests of a selected place keeps the slots of its storages counted
-filled: it writes no descriptor word of the storages a cover selects a slot of, nor of a range's
-base. -/
-theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a : Access}
+omit [DecidableEq Ty] in
+/-- An access that covers a descriptor word of a storage with a selected slot, or of a range's
+base, only where it covers the storage (`above`) keeps the slots counted filled where it passes the
+tests of the selection. -/
+theorem slot_words_above {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a : Access}
     {w : RowSelection Ty}
-    (typed : (∃ ta, RowEdit.addressTy tc s rt a.place = some ta) ∨ a.place.path = [] ∨
-      rt a.place.root = none)
+    (above : ∀ (Q : Place) (t : Ty) (i : Nat), i ≠ Layout.slots → RowEdit.storageAt tc s rt Q = some t →
+      ((∃ j, Q.below [Layout.slots, j] ∈ w.targets) ∨ Q ∈ w.held.base) →
+      a.place.covers (Q.below [i]) = true → a.place.covers Q = true)
     (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
     slotWordsKept tc s rt a w = true := by
@@ -97,7 +101,7 @@ theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     unfold slotWords at hz
     cases hl : w.loc with
     | path p => simp [hl] at hz
-    | cover anchor id suf =>
+    | cover anchor id suf _ =>
       simp only [hl, List.mem_append, List.mem_flatMap] at hz
       rcases hz with ⟨q, hq, hz⟩ | ⟨b, hb, hz⟩
       · rcases hrev : q.path.reverse with _ | ⟨j, _ | ⟨k, rest⟩⟩
@@ -107,11 +111,16 @@ theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
           by_cases hk : (k == Layout.slots) = true
           · simp only [hk, ite_true] at hz
             obtain ⟨⟨t, st⟩, i, hi, rfl⟩ := mem_words hz
-            have covers := word_covered hi st typed hcov
-            -- the storage place is a proper prefix of the selected slot
             have qpath : q.path = rest.reverse ++ [k, j] := by
               have := congrArg List.reverse hrev
               simpa using this
+            have slot : Place.below ⟨q.root, rest.reverse⟩ [Layout.slots, j] = q := by
+              have ks : k = Layout.slots := by simpa using hk
+              obtain ⟨r, path⟩ := q
+              simp only at qpath
+              simp only [Place.below, qpath, ks]
+            have covers := above _ t i hi st (.inl ⟨j, by rw [slot]; exact hq⟩) hcov
+            -- the storage place is a proper prefix of the selected slot
             obtain ⟨hr, hp⟩ := ov_covers_iff.mp covers
             have hp' : a.place.path <+: rest.reverse := hp
             have bad := proper_of_prefix (a := a.place) (q := q) hr.symm
@@ -127,10 +136,22 @@ theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
             exact absurd bad (by decide)
           · simp [hk] at hz
       · obtain ⟨⟨t, st⟩, i, hi, rfl⟩ := mem_words hz
-        have covers := word_covered hi st typed hcov
+        have covers := above _ t i hi st (.inr (by simpa using hb)) hcov
         rw [base b (by simpa using hb)] at covers
         exact absurd covers (by decide)
 
+omit [DecidableEq Ty] in
+/-- An access that passes the tests of a selected place keeps the slots of its storages counted
+filled: it writes no descriptor word of the storages a cover selects a slot of, nor of a range's
+base. -/
+theorem slot_words_kept {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a : Access}
+    {w : RowSelection Ty}
+    (typed : (∃ ta, RowEdit.addressTy tc s rt a.place = some ta) ∨ a.place.path = [] ∨
+      rt a.place.root = none)
+    (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
+    (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
+    slotWordsKept tc s rt a w = true :=
+  slot_words_above (fun _ _ _ hi st _ hc => word_covered hi st typed hc) targets base
 
 
 /-- A place that covers no place also is no proper prefix of it. -/
@@ -170,16 +191,10 @@ theorem typed_address {c : Ctx Ty} {now : Store} {rt : Root → Option Ty} {a : 
 
 /-- A holder's binding is a reference variable. -/
 theorem qualified_ref {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
-    {name : String} {held : Held} (h : held.qualified tc s rt b name = true) :
-    ∃ t, b.decl? name = some (t, .ref) := by
-  unfold Held.qualified at h
-  cases hd : b.decl? name with
-  | none => simp [hd] at h
-  | some pr =>
-    obtain ⟨t, m⟩ := pr
-    cases m with
-    | ref => exact ⟨t, rfl⟩
-    | own => cases hs : held.sel? <;> simp [hd, hs] at h
+    {g : Holder Ty} {held : Held} (h : held.qualified tc s rt b g = true) :
+    ∃ t, b.decl? g.name = some (t, .ref) := by
+  obtain ⟨t, _, decl, _⟩ := qualified_iff.mp h
+  exact ⟨t, decl⟩
 
 /-- The root of a place with an owner is the owner's binding. -/
 theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p = some y) :
@@ -196,6 +211,7 @@ theorem ownRoot_root {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p 
   | constant x => simp [hr] at h
   | state x => simp [hr] at h
 
+omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no key set: it holds nothing below
 itself, and a key set's type is not primitive [PRE-1]. -/
 theorem primitive_no_keySet {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty}
@@ -238,7 +254,7 @@ theorem whole_place {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : A
     p = Place.binding act y0 := by
   obtain ⟨walk, hwalk, conc⟩ := (RowComparison.selected hx).exactPath
   have hone : walk = Sel.one (Place.binding act y0) := by
-    simp [bindingLoc, wholeOf, concretize, rootSel] at hwalk
+    simp [concretize, rootSel] at hwalk
     first | exact hwalk.symm | exact hwalk
   subst hone
   have hplaces : xs.places = [Place.binding act y0] := by

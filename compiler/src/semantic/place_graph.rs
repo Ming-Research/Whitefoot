@@ -11,6 +11,12 @@
 //! of the other does, one position after another from the root [OWN-7], and
 //! meets each pair of nodes once. What two steps at one position give is the
 //! reader's to say ([`Judge`]), so the graph holds no rule of its own.
+//! [`PlaceGraph::shared`] gives what the paths of one node have in common,
+//! where what makes two steps alike is the reader's to say too.
+//!
+//! [`ends`] is that walk for a reader that keeps more than how two paths
+//! stand, and poses a question of its own at a position ([`Inquiry`]). It
+//! gives one pair of paths for a state the reader asks about.
 //!
 //! [`Pairing`] is the same walk for a reader that keeps more than one answer
 //! of a pair of paths ([`Fold`]): it finds every state some pair of paths ends
@@ -45,6 +51,17 @@ enum Node<R, S> {
     },
     /// The places of each of several nodes, none of them a join.
     Join(Vec<PlaceId>),
+}
+
+/// What the paths of a node below one root have in common: the longest prefix
+/// at each of whose positions their steps are of one kind.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Shared<R, S> {
+    pub(crate) root: R,
+    /// The distinct steps the paths take at each position of the prefix.
+    pub(crate) steps: Vec<Vec<S>>,
+    /// Whether the prefix is each of the paths whole.
+    pub(crate) whole: bool,
 }
 
 /// One path of a node with its place in the order of the node's paths: the
@@ -185,6 +202,105 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         found
     }
 
+    /// The steps down from the root of `node`'s paths, which start at one:
+    /// at each point where none of them ends, the one that `follow` takes of
+    /// the steps they take there, until one ends or `follow` takes none.
+    pub(crate) fn descend(
+        &self,
+        node: PlaceId,
+        follow: &dyn Fn(&[S]) -> Option<S>,
+    ) -> Vec<S> {
+        let mut below: HashMap<PlaceId, Vec<(S, PlaceId)>> = HashMap::new();
+        let mut reached = Vec::new();
+        for one in self.along(node) {
+            match &self.nodes[one.index()] {
+                Node::Root(_) => reached.push(one),
+                Node::Step { parent, step } => {
+                    for above in self.arms(*parent) {
+                        below.entry(above).or_default().push((*step, one));
+                    }
+                }
+                Node::Join(_) => {}
+            }
+        }
+        let ends = self.arms(node).into_iter().collect::<HashSet<_>>();
+        let mut path = Vec::new();
+        while !reached.iter().any(|one| ends.contains(one)) {
+            let next = reached
+                .iter()
+                .flat_map(|one| below.get(one).into_iter().flatten())
+                .copied()
+                .collect::<Vec<_>>();
+            let mut kept = HashSet::new();
+            let steps = next
+                .iter()
+                .map(|(step, _)| *step)
+                .filter(|step| kept.insert(*step))
+                .collect::<Vec<_>>();
+            let Some(step) = follow(&steps) else {
+                break;
+            };
+            path.push(step);
+            let mut kept = HashSet::new();
+            reached = next
+                .into_iter()
+                .filter(|(one, below)| *one == step && kept.insert(*below))
+                .map(|(_, below)| below)
+                .collect();
+        }
+        path
+    }
+
+    /// The distinct paths of the node; `None` where they are more than
+    /// `most`, found without listing them.
+    pub(crate) fn distinct(&self, node: PlaceId, most: usize) -> Option<HashSet<(R, Vec<S>)>> {
+        type Paths<R, S> = Option<Rc<HashSet<(R, Vec<S>)>>>;
+        type Known<R, S> = HashMap<PlaceId, Paths<R, S>>;
+        // A step keeps its parent's paths apart, so a node above that has
+        // more than `most` has them below too.
+        fn found<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
+            graph: &PlaceGraph<R, S>,
+            node: PlaceId,
+            most: usize,
+            known: &mut Known<R, S>,
+        ) -> Paths<R, S> {
+            if let Some(done) = known.get(&node) {
+                return done.clone();
+            }
+            let paths = match &graph.nodes[node.index()] {
+                Node::Root(root) => Some(HashSet::from([(*root, Vec::new())])),
+                Node::Step { parent, step } => found(graph, *parent, most, known).map(|above| {
+                    above
+                        .iter()
+                        .map(|(root, path)| {
+                            let mut path = path.clone();
+                            path.push(*step);
+                            (*root, path)
+                        })
+                        .collect()
+                }),
+                Node::Join(arms) => {
+                    let mut all = Some(HashSet::new());
+                    for arm in arms {
+                        let more = found(graph, *arm, most, known);
+                        all = all.zip(more).and_then(|(mut all, more)| {
+                            all.extend(more.iter().cloned());
+                            (all.len() <= most).then_some(all)
+                        });
+                        if all.is_none() {
+                            break;
+                        }
+                    }
+                    all
+                }
+            };
+            let paths = paths.filter(|paths| paths.len() <= most).map(Rc::new);
+            known.insert(node, paths.clone());
+            paths
+        }
+        found(self, node, most, &mut HashMap::new()).map(|paths| (*paths).clone())
+    }
+
     /// The roots of the node's paths, each once.
     pub(crate) fn roots(&self, node: PlaceId) -> Vec<R> {
         self.along(node)
@@ -194,6 +310,69 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                 Node::Step { .. } | Node::Join(_) => None,
             })
             .collect()
+    }
+
+    /// What the paths of `node` below each of their roots have in common,
+    /// `kind` giving a step's kind, or `None` for a step no prefix includes.
+    ///
+    /// One walk from each root passes the nodes at each position once, so no
+    /// path is listed.
+    pub(crate) fn shared<K: Eq>(&self, node: PlaceId, kind: impl Fn(S) -> Option<K>) -> Vec<Shared<R, S>> {
+        let along = self.along(node);
+        let ends = self.arms(node).into_iter().collect::<HashSet<_>>();
+        let mut below: HashMap<PlaceId, Vec<(PlaceId, S)>> = HashMap::new();
+        for one in &along {
+            if let Some((parent, step)) = self.last(*one) {
+                for above in self.arms(parent) {
+                    below.entry(above).or_default().push((*one, step));
+                }
+            }
+        }
+        let from = |start: PlaceId, root: R| {
+            let mut at = vec![start];
+            let mut steps = Vec::new();
+            loop {
+                #[cfg(test)]
+                counted::pass(at.len());
+                let mut next = Vec::new();
+                let mut met = HashSet::new();
+                let mut taken = Vec::new();
+                let mut given = HashSet::new();
+                for (one, step) in at.iter().filter_map(|one| below.get(one)).flatten() {
+                    if met.insert(*one) {
+                        next.push(*one);
+                    }
+                    if given.insert(*step) {
+                        taken.push(*step);
+                    }
+                }
+                let ended = at.iter().any(|one| ends.contains(one));
+                let mut kinds = taken.iter().map(|step| kind(*step));
+                let first = kinds.next().flatten();
+                if ended || first.is_none() || kinds.any(|other| other != first) {
+                    return Shared {
+                        root,
+                        steps,
+                        whole: next.is_empty(),
+                    };
+                }
+                steps.push(taken);
+                at = next;
+            }
+        };
+        along
+            .iter()
+            .filter_map(|one| match &self.nodes[one.index()] {
+                Node::Root(root) => Some(from(*one, *root)),
+                Node::Step { .. } | Node::Join(_) => None,
+            })
+            .collect()
+    }
+
+    /// How many nodes the graph has.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
     }
 
     /// The steps along `node`'s paths, each node's once.
@@ -310,15 +489,48 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
     /// walk of its steps that depends only on the node it is at, the whole
     /// set gives, and the first path to give it is one of these.
     pub(crate) fn covering(&self, node: PlaceId) -> Vec<OrderedSteps<R, S>> {
+        self.covering_within(node, &|_| true)
+    }
+
+    /// [`Self::covering`] of the node's paths below `root` alone: they pass
+    /// every step those paths pass, the steps shared with paths below other
+    /// roots included.
+    pub(crate) fn covering_below(&self, node: PlaceId, root: R) -> Vec<OrderedSteps<R, S>> {
+        let mut reached = Vec::new();
+        let mut below: HashMap<PlaceId, Vec<PlaceId>> = HashMap::new();
+        for one in self.along(node) {
+            match &self.nodes[one.index()] {
+                Node::Root(at) if *at == root => reached.push(one),
+                Node::Step { parent, .. } => {
+                    for above in self.arms(*parent) {
+                        below.entry(above).or_default().push(one);
+                    }
+                }
+                Node::Root(_) | Node::Join(_) => {}
+            }
+        }
+        let mut within = HashSet::new();
+        while let Some(one) = reached.pop() {
+            if within.insert(one) {
+                reached.extend(below.get(&one).into_iter().flatten());
+            }
+        }
+        self.covering_within(node, &|one| within.contains(&one))
+    }
+
+    /// [`Self::covering`] of the paths that pass only nodes `within` holds
+    /// of; each such node but a root has one above it.
+    fn covering_within(&self, node: PlaceId, within: &dyn Fn(PlaceId) -> bool) -> Vec<OrderedSteps<R, S>> {
         /// The paths with their steps from the root and their order from it.
         fn below<R: Copy + Eq + Hash, S: Copy + Eq + Hash>(
             graph: &PlaceGraph<R, S>,
             nodes: &[PlaceId],
             first: bool,
+            within: &dyn Fn(PlaceId) -> bool,
             seen: &mut HashSet<PlaceId>,
         ) -> Vec<OrderedSteps<R, S>> {
             let mut found = Vec::new();
-            for (at, node) in (0..).zip(nodes) {
+            for (at, node) in (0..).zip(nodes).filter(|(_, node)| within(**node)) {
                 let again = !seen.insert(*node);
                 let mut paths = match &graph.nodes[node.index()] {
                     Node::Root(root) => vec![OrderedSteps {
@@ -327,7 +539,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
                         order: Vec::new(),
                     }],
                     Node::Step { parent, step } => {
-                        let mut paths = below(graph, &graph.arms(*parent), again, seen);
+                        let mut paths = below(graph, &graph.arms(*parent), again, within, seen);
                         for path in &mut paths {
                             path.steps.push(*step);
                         }
@@ -346,7 +558,7 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
             }
             found
         }
-        let mut paths = below(self, &self.arms(node), false, &mut HashSet::new());
+        let mut paths = below(self, &self.arms(node), false, within, &mut HashSet::new());
         for path in &mut paths {
             path.order.reverse();
         }
@@ -525,6 +737,34 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         (least as usize..=most as usize).contains(&steps)
     }
 
+    /// The pairs of nodes one step above `left` and `right`, each with which
+    /// path is past the other's end there.
+    fn before(&self, left: PlaceId, right: PlaceId, past: Past) -> Vec<(PlaceId, PlaceId, Past)> {
+        let arms = |node: PlaceId| {
+            self.last(node)
+                .map(|(parent, _)| self.arms(parent))
+                .unwrap_or_default()
+        };
+        match past {
+            Past::Neither => {
+                let rights = arms(right);
+                arms(left)
+                    .into_iter()
+                    .flat_map(|one| rights.iter().map(move |other| (one, *other, past)))
+                    .filter(|(one, other, _)| self.aligned(*one, *other))
+                    .collect()
+            }
+            Past::Left => arms(left)
+                .into_iter()
+                .flat_map(|one| [(one, right, Past::Neither), (one, right, past)])
+                .collect(),
+            Past::Right => arms(right)
+                .into_iter()
+                .flat_map(|other| [(left, other, Past::Neither), (left, other, past)])
+                .collect(),
+        }
+    }
+
     /// Whether a path of one node may be as long as a path of the other.
     fn aligned(&self, left: PlaceId, right: PlaceId) -> bool {
         let ((least, most), (low, high)) =
@@ -595,6 +835,16 @@ pub(crate) trait Judge {
     /// How `left`, a step of a left path, stands to `right`, the right path's
     /// at the same position.
     fn position(&mut self, left: Self::Step, right: Self::Step) -> Result<Position, Self::Failure>;
+
+    /// [`Self::position`] of the last steps of the nodes `left` and `right`,
+    /// for a judge that reads more of a step than itself.
+    fn at(
+        &mut self,
+        left: (PlaceId, Self::Step),
+        right: (PlaceId, Self::Step),
+    ) -> Result<Position, Self::Failure> {
+        self.position(left.1, right.1)
+    }
 }
 
 /// How the places of `left` stand to those of `right`: over every pair of
@@ -688,7 +938,7 @@ impl<J: Judge> Walk<'_, J> {
         if !above.overlap {
             return Ok((above, true));
         }
-        Ok(match self.judge.position(one.1, other.1)? {
+        Ok(match self.judge.at((left, one.1), (right, other.1))? {
             Position::Apart => (Stands::default(), true),
             Position::Meet { surely, on, over } => (
                 Stands {
@@ -719,6 +969,173 @@ pub(crate) trait Fold {
 
     /// The state below a step of the right path past the left path's end.
     fn right_on(&self, above: Self::State, step: Self::Step) -> Option<Self::State>;
+}
+
+/// What a reader that may ask a proof at a position keeps of two paths, step
+/// by step from their roots: a [`Fold`] that names each step by its node, may
+/// change the graph and may fail.
+pub(crate) trait Inquiry {
+    type Root: Copy + Eq + Hash;
+    type Step: Copy + Eq + Hash;
+    type State: Copy + Eq + Hash;
+    type Failure;
+
+    fn graph(&self) -> &PlaceGraph<Self::Root, Self::Step>;
+
+    /// The state at two roots; `None` where nothing below them matters.
+    fn roots(&mut self, left: Self::Root, right: Self::Root) -> Option<Self::State>;
+
+    /// The state below the last steps of `left` and `right`, at one position.
+    fn both(
+        &mut self,
+        above: Self::State,
+        left: PlaceId,
+        right: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+
+    /// The state below the last step of `left`, past the right path's end.
+    fn left_on(
+        &mut self,
+        above: Self::State,
+        left: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+
+    /// The state below the last step of `right`, past the left path's end.
+    fn right_on(
+        &mut self,
+        above: Self::State,
+        right: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+}
+
+/// The states the pairs of paths of two nodes end in, each once and in the
+/// order the walk met them, each with one pair of paths that ends in it.
+pub(crate) struct Ends<T> {
+    finals: Vec<Point<T>>,
+    /// Each state of each pair of nodes met, with where it was one step above.
+    met: HashMap<(PlaceId, PlaceId, Past), Stepped<T>>,
+}
+
+type Stepped<T> = Rc<[(T, Option<Point<T>>)]>;
+
+/// One position of a pair of paths, from their roots on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Passed<T> {
+    /// The nodes the two paths reach; one that has ended keeps its last.
+    pub(crate) nodes: (PlaceId, PlaceId),
+    /// The one path whose step it is, where the other has ended.
+    pub(crate) only: Option<Side>,
+    /// The state below it.
+    pub(crate) state: T,
+}
+
+impl<T: Copy + Eq> Ends<T> {
+    pub(crate) fn states(&self) -> impl Iterator<Item = T> {
+        self.finals.iter().map(|end| end.state)
+    }
+
+    /// One pair of paths that ends in `state`, the first the walk met.
+    pub(crate) fn pair(&self, state: T) -> Vec<Passed<T>> {
+        let mut passed = Vec::new();
+        let mut at = self.finals.iter().find(|end| end.state == state).copied();
+        while let Some(Point { left, right, past, state }) = at {
+            passed.push(Passed {
+                nodes: (left, right),
+                only: match past {
+                    Past::Neither => None,
+                    Past::Left => Some(Side::Left),
+                    Past::Right => Some(Side::Right),
+                },
+                state,
+            });
+            at = self
+                .met
+                .get(&(left, right, past))
+                .and_then(|met| met.iter().find(|(met, _)| *met == state))
+                .and_then(|(_, above)| *above);
+        }
+        passed.reverse();
+        passed
+    }
+}
+
+/// Every state some pair of paths of `left` and `right` ends in.
+pub(crate) fn ends<I: Inquiry>(
+    inquiry: &mut I,
+    left: PlaceId,
+    right: PlaceId,
+) -> Result<Ends<I::State>, I::Failure> {
+    fn states<I: Inquiry>(
+        inquiry: &mut I,
+        met: &mut HashMap<(PlaceId, PlaceId, Past), Stepped<I::State>>,
+        at @ (left, right, past): (PlaceId, PlaceId, Past),
+    ) -> Result<Stepped<I::State>, I::Failure> {
+        if let Some(met) = met.get(&at) {
+            return Ok(Rc::clone(met));
+        }
+        let mut found = Vec::new();
+        let graph = inquiry.graph();
+        let roots = match (&graph.nodes[left.index()], &graph.nodes[right.index()]) {
+            (Node::Root(one), Node::Root(other)) if past == Past::Neither => Some((*one, *other)),
+            _ => None,
+        };
+        if let Some((one, other)) = roots {
+            found.extend(inquiry.roots(one, other).map(|state| (state, None)));
+        } else {
+            let mut above = Vec::new();
+            let mut kept = HashSet::new();
+            for before @ (left, right, past) in graph.before(left, right, past) {
+                let states = states(inquiry, met, before)?;
+                above.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point { left, right, past, state: *state }),
+                );
+            }
+            let mut kept = HashSet::new();
+            for point in above {
+                let below = match past {
+                    Past::Neither => inquiry.both(point.state, left, right)?,
+                    Past::Left => inquiry.left_on(point.state, left)?,
+                    Past::Right => inquiry.right_on(point.state, right)?,
+                };
+                found.extend(
+                    below
+                        .filter(|state| kept.insert(*state))
+                        .map(|state| (state, Some(point))),
+                );
+            }
+        }
+        let found = Stepped::from(found);
+        met.insert(at, Rc::clone(&found));
+        Ok(found)
+    }
+
+    let (lefts, rights) = (inquiry.graph().arms(left), inquiry.graph().arms(right));
+    let mut met = HashMap::new();
+    let (mut finals, mut kept) = (Vec::new(), HashSet::new());
+    for left in &lefts {
+        for right in &rights {
+            for past in [Past::Neither, Past::Left, Past::Right] {
+                let states = states(inquiry, &mut met, (*left, *right, past))?;
+                finals.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point {
+                            left: *left,
+                            right: *right,
+                            past,
+                            state: *state,
+                        }),
+                );
+            }
+        }
+    }
+    #[cfg(test)]
+    counted::add(met.len(), 0);
+    Ok(Ends { finals, met })
 }
 
 /// Which of the two paths a pair of nodes has walked past the other's end.
@@ -791,32 +1208,8 @@ impl<'g, F: Fold> Pairing<'g, F> {
         self.graph.last(node)
     }
 
-    /// The pairs of nodes one step above, each with which path is past the
-    /// other's end there.
     fn above(&self, left: PlaceId, right: PlaceId, past: Past) -> Vec<(PlaceId, PlaceId, Past)> {
-        let arms = |node: PlaceId| {
-            self.step(node)
-                .map(|(parent, _)| self.graph.arms(parent))
-                .unwrap_or_default()
-        };
-        match past {
-            Past::Neither => {
-                let rights = arms(right);
-                arms(left)
-                    .into_iter()
-                    .flat_map(|one| rights.iter().map(move |other| (one, *other, past)))
-                    .filter(|(one, other, _)| self.graph.aligned(*one, *other))
-                    .collect()
-            }
-            Past::Left => arms(left)
-                .into_iter()
-                .flat_map(|one| [(one, right, Past::Neither), (one, right, past)])
-                .collect(),
-            Past::Right => arms(right)
-                .into_iter()
-                .flat_map(|other| [(left, other, Past::Neither), (left, other, past)])
-                .collect(),
-        }
+        self.graph.before(left, right, past)
     }
 
     /// The state one step below `state` at the two nodes.
@@ -1062,6 +1455,17 @@ pub(crate) mod counted {
 
     thread_local! {
         static WORK: Cell<Work> = const { Cell::new(Work { pairs: 0, problems: 0 }) };
+        static PASSED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Counts `nodes` more nodes passed to find what paths share.
+    pub(crate) fn pass(nodes: usize) {
+        PASSED.with(|passed| passed.set(passed.get() + nodes));
+    }
+
+    /// The nodes passed since they were last taken.
+    pub(crate) fn passed() -> usize {
+        PASSED.with(Cell::take)
     }
 
     pub(crate) fn add(pairs: usize, problems: usize) {

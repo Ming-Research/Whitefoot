@@ -76,6 +76,53 @@ def SPath.subscripts (p : SPath) : List String :=
     | .index i => some i
     | _ => none
 
+/-- Whether two steps are identical whatever the state [OWN-7]: they select
+one field, one payload field of a variant, or an element by one value or by
+two equal literals. `lit` gives the integer of a subscript that is a
+literal. -/
+def SStep.same (lit : String → Option Int) (s t : SStep) : Bool :=
+  s == t ||
+    match s, t with
+    | .index i, .index j =>
+      match lit i, lit j with
+      | some a, some b => a == b
+      | _, _ => false
+    | _, _ => false
+
+/-- Two steps no read and write along which meet, whatever the state: two
+fields, two payload fields, of one variant or of two, only one of which a
+value holds [STATE-3], or two different literal subscripts [OWN-7]. -/
+def SStep.apart (lit : String → Option Int) : SStep → SStep → Bool
+  | .field f, .field g => f != g
+  | .payload v f, .payload w g => v != w || f != g
+  | .index i, .index j =>
+    match lit i, lit j with
+    | some a, some b => a != b
+    | _, _ => false
+  | _, _ => false
+
+/-- Whether two steps leave the comparison of the steps below them open:
+they are one, or both are subscripts, which select one storage or two that
+are apart [OWN-7]. -/
+def SStep.passes (lit : String → Option Int) (s t : SStep) : Bool :=
+  s.same lit t ||
+    match s, t with
+    | .index _, .index _ => true
+    | _, _ => false
+
+/-- Whether the steps of two paths below one root separate them with no fact
+of a state [OWN-7, STATE-3]. -/
+def SPath.apart (lit : String → Option Int) : SPath → SPath → Bool
+  | s :: p, t :: q => s.apart lit t || (s.passes lit t && SPath.apart lit p q)
+  | _, _ => false
+
+/-- The rest of the path `p` below the path `q`, where the steps alone put
+`p` at or below it [OWN-7, STATE-3]. -/
+def SPath.below (lit : String → Option Int) : SPath → SPath → Option SPath
+  | p, [] => some p
+  | s :: p, t :: q => if s.same lit t then SPath.below lit p q else none
+  | [], _ :: _ => none
+
 /-- The read at a particular occurrence. The term includes the whole suffix
 and each subscript. A selection consumes its own base, so a second use of
 the name contributes a separate read. -/
@@ -88,8 +135,14 @@ structure ReadUse where
 /-- The two REF-4 kinds have the same ordered selection semantics. -/
 abbrev RangeMode := RangeKind
 
-/-- An interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. -/
+/-- What a reference's path selects at its end: the place itself, a run of
+elements, or the place `below` what the reference value `parent` refers to:
+a run, and `below` starts with the offset of one of its elements [REF-4], or
+one place a header saved. An
+interval uses the values of its two endpoints at formation. A
+subrange also records the earlier selection it slices. A loop's header knows
+a run, or a place at or below a known one, only as the reference its holder
+has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
   | plain
   | formal (mode : RangeMode)
@@ -97,29 +150,68 @@ inductive Capture where
   | page (index : String)
   | segment (index : String)
   | all
+  | saved (mode : Option RangeMode)
+  | element (parent : String) (below : SPath)
   deriving DecidableEq, Repr
 
 def Capture.positions : Capture → List String
   | .interval _ l h _ => [l, h]
   | .page i | .segment i => [i]
+  | .element _ below => below.subscripts
   | _ => []
 
 def Capture.parent? : Capture → Option String
   | .interval _ _ _ parent => parent
+  | .element parent _ => some parent
   | _ => none
 
 def Capture.operands (c : Capture) : List String := c.positions ++ c.parent?.toList
 
+/-- The kind of the run a capture selects, and none where it selects one
+place. -/
 def Capture.mode? : Capture → Option RangeMode
-  | .plain => none
+  | .plain | .element .. => none
   | .interval mode .. | .formal mode => some mode
   | .page _ | .segment _ | .all => some .contiguous
+  | .saved mode => mode
+
+/-- Whether the place the target's path names leads to `b`: it is the array
+of a run formed there, and covers whatever a saved reference has, as it does
+the array of a run a part or an element is taken of, which may be a saved
+one. -/
+def Capture.leadsTo (known b : Place) : Capture → Bool
+  | .saved _ | .element .. | .interval _ _ _ (some _) => known.covers b
+  | _ => known == b
 
 def Capture.canonical (f : String → String) : Capture → Capture
   | .interval mode lo hi parent => .interval mode (f lo) (f hi) (parent.map f)
   | .page i => .page (f i)
   | .segment i => .segment (f i)
+  | .element parent below => .element (f parent) (below.canonical f)
   | c => c
+
+/-- Whether a capture selects a run of elements, and not one place. -/
+def Capture.isRun (c : Capture) : Bool := c.mode?.isSome
+
+/-- Whether a capture is the reference a holder has in an iteration, which the
+target's path gives only a prefix of. -/
+def Capture.isSaved : Capture → Bool
+  | .saved _ => true
+  | _ => false
+
+/-- The reference value the place of a path with this capture lies below, `ref`
+being the one that has the path: the run an element is taken of, or the
+reference to one place a part extends. -/
+def Capture.source (ref : String) : Capture → String
+  | .element parent _ => parent
+  | _ => ref
+
+/-- The path from what `Capture.source` refers to, with an element's offset
+first where that is a run, to the place a reference names; none for a run
+itself. -/
+def Capture.below : Capture → SPath
+  | .element _ below => below
+  | _ => []
 
 /-- A row projection retains the terminal operation as well as the
 ordinary steps that lead to it. The arguments of a selector name
@@ -155,29 +247,43 @@ def RowRegion.positions (r : RowRegion) : List String :=
 /-- A place a step may change, below a root: the places at or below a path,
 or the one word that stores a measure of the window at the path [WIN-1]. The
 capacity, the length and a ring's start are such words, and a step may change
-one and keep the others and the elements [STATE-3]. -/
+one and keep the others and the elements [STATE-3]. The path starts at the
+root, or, with `above`, at any value at or below that place: the place is then
+known only as a known prefix, an unknown tail and the path [REF-1, STATE-5]. -/
 structure ChangedPlace where
   path : SPath
   word : Option String := none
+  above : Option SPath := none
   deriving DecidableEq, Repr
 
 /-- Whether the place is the whole of its root. -/
-def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone
+def ChangedPlace.whole (c : ChangedPlace) : Bool := c.path.isEmpty && c.word.isNone && c.above.isNone
 
 theorem ChangedPlace.eq_of_whole {c : ChangedPlace} (h : c.whole = true) : c = { path := [] } := by
-  obtain ⟨p, w⟩ := c
-  cases p <;> cases w <;> simp_all [ChangedPlace.whole]
+  obtain ⟨p, w, a⟩ := c
+  cases p <;> cases w <;> cases a <;> simp_all [ChangedPlace.whole]
+
+/-- The place `c`, described from a value, below every value at or below `R`.
+All of each such value is all of the place `R`. -/
+def ChangedPlace.belowAny (R : SPath) (c : ChangedPlace) : ChangedPlace :=
+  if c.whole then { path := R } else { c with above := some R }
+
+/-- The path from the root that the place gives: its own, or the known prefix. -/
+def ChangedPlace.known (c : ChangedPlace) : SPath := c.above.getD c.path
 
 /-- The changed place a row's entry names below the place `base` its reference
-names, where one place covers it. An entry of every filled slot names each
-slot, whose offset `"*"` stands for. An interval, a page and a selected slot
-give none. -/
+names. An entry that selects elements changes every element: a subscript
+stands for any offset [STATE-5], so one place, with the offset `"*"`, covers the
+slots of an interval, of a segment and of every row selector, a vacant slot's
+too, and those of a page, whose step overlaps every element index and range at
+its origin [OWN-7]. A measure's word overlaps no slot [WIN-2], so it is no part
+of that place. An entry that goes on below a measure names no place, for a
+measure has no parts. -/
 def RowRegion.changed (base : SPath) (r : RowRegion) : Option ChangedPlace :=
   match r.selection with
   | .whole => some { path := base ++ r.path ++ r.suffix }
   | .measure m => if r.suffix.isEmpty then some { path := base ++ r.path, word := some m } else none
-  | .all => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
-  | _ => none
+  | _ => some { path := base ++ r.path ++ (SStep.index "*" :: r.suffix) }
 
 /-- The activation retains the original reads, including their scopes.
 Only the comparison of footprints widens a variable position. -/
@@ -199,33 +305,62 @@ def FormalReads.rows (d : FormalReads) := d.reads ++ d.writes
 the target delivered by a live binding has a capture at this name. -/
 abbrev TargetChoice := String
 
-/-- Range selectors after the ordinary storage path. A cover retains
-its anchor and any finite suffix used to reach a further selection. -/
+/-- The selection of a run, as a step below the place the run lies in. -/
 inductive RangeStep where
-  | range | page | segment | segAll | cover
+  | range | page | segment | segAll
   deriving DecidableEq, Repr
+
+/-- One step of a location's shape: a step of a storage path, whose subscript
+is `"*"`, or the selection of a run. -/
+inductive ShapeStep where
+  | place (s : SStep)
+  | run (s : RangeStep)
+  deriving DecidableEq, Repr
+
+/-- What a loop's header says of where its holder may refer below one root
+[REF-1]: one static shape, or every place at or below a known prefix
+(`cover`). `suffix` is the steps after a cover's unknown tail: a reference
+formed below a holder keeps them, and a header's description of a holder has
+none [REF-1]. `mode` is the kind of run the holder refers to, where it refers
+to one. -/
+structure HeaderLoc where
+  root : String
+  steps : List ShapeStep
+  cover : Bool := false
+  suffix : List ShapeStep := []
+  mode : Option RangeMode := none
+  deriving DecidableEq, Repr
+
+/-- The storage path at the start of a shape: the place itself where the shape
+selects no run, and otherwise the place the first run lies in. -/
+def HeaderLoc.path (l : HeaderLoc) : SPath :=
+  l.steps.takeWhile (fun s => match s with | .place _ => true | .run _ => false) |>.filterMap fun
+    | .place s => some s
+    | .run _ => none
+
+/-- Whether the path alone gives the place. -/
+def HeaderLoc.plain (l : HeaderLoc) : Bool :=
+  !l.cover && l.mode.isNone && l.steps.all fun
+    | .place _ => true
+    | .run _ => false
 
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
 root of the state, the version that root had where the reference was formed,
-whose content the path's steps select their parts in, and the path. -/
+whose content the path's steps select their parts in, and the path. The path
+is the place of a run where the target is one (`capture`), and of a saved
+reference a known prefix of its place. -/
 structure RefTarget where
   cond : Cond
   root : String
   ver : String
   path : SPath
   capture : Capture := .plain
-  /-- For a plain reference below a projected formal, the capture
-  mapping the logical first step to a physical place. -/
+  /-- For a reference to one place below a projected formal, the capture
+  mapping the formal's logical slots to physical places. -/
   projection : Option String := none
   choice : Option TargetChoice := none
-  /-- A header replaces a subrange's parent with an opaque capture.
-  Keep the resolved selector steps leading to it for later headers. -/
-  parentSteps : Option (List RangeStep) := none
-  /-- On a header's source description, L4's cover at this range
-  also admits further slices below it [REF-1]. -/
-  coversSlices : Bool := false
   deriving DecidableEq, Repr
 
 def RefTarget.operands (t : RefTarget) : List String :=
@@ -259,18 +394,6 @@ def RefSelection.origin (s : RefSelection) (took : String → Option Nat) : Opti
 def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
   s.joins.any (·.2.choice == j)
 
-/-- A read of the current version at one possible target of a reference.
-`target.ver` is the version its path captured when it was formed. -/
-structure RefRead where
-  target : RefTarget
-  version : String
-  path : SPath
-  origin : String := ""
-  deriving DecidableEq
-
-def RefRead.operands (r : RefRead) : List String :=
-  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
-
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
 the projection can name a larger capture than the reference itself. -/
@@ -280,11 +403,72 @@ structure RangeSource where
   projection : Option String
   deriving DecidableEq, Repr
 
+def RangeSource.operands (s : RangeSource) : List String := s.ref :: s.projection.toList
+
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. An element
+of a run is found by its offset among the elements a reference to the run
+captured (`source`), and `path` then begins at that offset. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  origin : String := ""
+  source : Option RangeSource := none
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice ++ r.source.toList.flatMap RangeSource.operands)
+
+/-- One path of a reference passed to a call of an operation table row: the
+target, the range its root's version is read in, and the version the root had
+before the call. -/
+structure TableTarget where
+  target : RefTarget
+  src : RangeSource
+  before : String
+  deriving DecidableEq
+
+/-- An operand of a call of an operation table row: a value, or a reference
+by its paths, which stands for the window it names. -/
+inductive TableOperand where
+  | value (x : String)
+  | ref (targets : List TableTarget)
+  deriving DecidableEq
+
+/-- A call of an operation table row through its record [OP-17]: the row and
+the operands, in the order of the record's parameters. The operands are
+values and versions of the state before the call. -/
+structure TableCall where
+  op : String
+  operands : List TableOperand
+  deriving DecidableEq
+
+/-- The names a target's window is read through. -/
+def TableTarget.reads (t : TableTarget) : List String :=
+  t.before :: t.src.ref :: (t.src.projection.toList ++ choiceReads t.target.choice)
+
+/-- The targets of a call's reference operands. -/
+def TableCall.targets (c : TableCall) : List TableTarget :=
+  c.operands.flatMap fun
+    | .ref ts => ts
+    | .value _ => []
+
+/-- The values a call takes by value. -/
+def TableCall.values (c : TableCall) : List String :=
+  c.operands.flatMap fun
+    | .value x => [x]
+    | .ref _ => []
+
+/-- The names a call's operands are read through. -/
+def TableCall.reads (c : TableCall) : List String :=
+  c.values ++ c.targets.flatMap TableTarget.reads
+
 /-- A symbolic value. Its operands and the versions it reads are named: each
 is a node of the state. -/
 inductive SVal where
   /-- A value of its own, which only the facts of its source bound: a call's
-  result [CALL-6], a counted loop's binder at its header [STATE-5]. -/
+  result that no operation table row gives (`handed`) [CALL-6], a counted loop's binder at its header [STATE-5]. -/
   | own
   /-- A literal value. -/
   | lit (v : Owned)
@@ -314,6 +498,10 @@ inductive SVal where
   /-- A mapped read requires the same active target as a write. The
   conditions include every join between the header and the read. -/
   | guarded (targets : List RefTarget) (source : Option String)
+  /-- The result of a call of an operation table row: what the row's Result
+  value cell gives at the operands [STATE-3, OP-17], and a value of its own
+  where the cell gives none. -/
+  | handed (call : TableCall)
   deriving DecidableEq
 
 /-- What a write leaves at and below the place it writes [STATE-3]: a written
@@ -346,6 +534,12 @@ inductive Ver where
   the places takes the part there of the version's one input, the root's
   content after the call. -/
   | region (old before : String) (src : RangeSource) (row : RowRegion)
+  /-- What a call of an operation table row leaves in a window it is passed:
+  the version `old` with the window that the call's `k`-th reference operand
+  names, where `target` is its path, holding what the row's cells give there
+  after the call [STATE-3, OP-17]. Where they give nothing the version is
+  `old`, whose written places hold a value of their own. -/
+  | stored (old : String) (call : TableCall) (k : Nat) (target : TableTarget)
   /-- The new version under a condition, and the old one under the others
   [STATE-3]. -/
   | cond (c : Cond) (choice : Option TargetChoice) (chosen other : String)
@@ -365,6 +559,11 @@ inductive LayoutQuery where
   | slot (index : Int)
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
+
+/-- The query of a subscript at an offset, or of a measure. -/
+def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
+  | none => .slot z
+  | some m => .measure m
 
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
@@ -395,6 +594,10 @@ structure StateSetting extends RelSetting where
   /-- A row's result facts at its operands, relations over the operands and
   the result [OP-17] (L5). -/
   rowFacts : String → List Term → Term → List Rel
+  /-- Whether the two operands of a row may stand in either order for its
+  results to be one value [STATE-3]: the exact multiplication row's may, and
+  no other's. -/
+  commutes : String → Bool := fun _ => false
   /-- A row's Result value at machine operand values, where its Domain
   admits them [OP-17] (L5). -/
   apply : String → List Owned → Option Owned
@@ -422,12 +625,24 @@ structure StateSetting extends RelSetting where
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/
   layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
+  /-- Whether finding the slot of a subscript (`none`) or the value of a
+  measure (its name) may read the word that stores a measure, in any value of
+  a type [TYPE-12] (L3). A change of a word it does not read keeps what it
+  finds. A setting that says nothing says that every word may be read. -/
+  lookupReads : Ty → Option String → String → Bool := fun _ _ _ => true
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
-  /-- The operation table row a function is the record of, where it is one
-  [OP-17] (L5). -/
+  /-- The operation table row a function is the record of, where it is one, or
+  the construction it is, with its type arguments, where that gives what its
+  result holds [OP-17, OP-13] (L5). -/
   rowOp : String → Option String := fun _ => none
+  /-- What an operation table row gives at its operands, a reference operand
+  being the window it names: each such window's content after the row, in
+  operand order, and the row's result; none where the cells give none
+  [OP-17] (L5). A construction gives no window, and its result as
+  `Prelude.constructionResult` has it [OP-13]. -/
+  rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
@@ -442,6 +657,98 @@ structure StateSetting extends RelSetting where
   contradictory with a set of relations, where one exists [DER-1] (L9).
   `TheorySup` states that it is that least integer. -/
   theorySup : List Rel → Term → Option Int
+  /-- The steps to the parts one step below a value of a type, each with the
+  type it leads to, in STATE-4's order: a struct's fields or the fields of an
+  enum's variants, as declared, then a `Box`'s content [TYPE-12] (L3). Every
+  field and payload field of the type is among them (`StateLaws.steps_fields`,
+  `StateLaws.steps_payloads`): a header finds by them the parts a write below
+  an unknown tail may change [STATE-5]. -/
+  partSteps : Ty → List (SStep × Ty)
+  /-- The most such steps below one another in a value of a type of the
+  program, with at most one of them into a payload (L3). -/
+  partDepth : Nat
+  /-- How many of the integers and measures of a joined value's type a join
+  bounds [STATE-4]. A fixture lowers it. -/
+  partCeiling : Nat := 512
+
+-- spec STATE-3 615ddf22e2e33a95
+/-- Whether the results of row `r` at two lists of operands are one value:
+the operands are one in order, or in the other order where the row's two
+operands may stand in either [STATE-3]. `same` says which two operands are
+one. -/
+def StateSetting.sameOperands (σ : StateSetting) (same : String → String → Bool) (r : String)
+    (xs ys : List String) : Bool :=
+  (xs.length == ys.length && (xs.zip ys).all fun (x, y) => same x y) ||
+    (σ.commutes r && match xs, ys with
+      | [a, b], [c, d] => same a d && same b c
+      | _, _ => false)
+
+/-- The measures a type has, in the order of its Measures cell [TYPE-12]. -/
+def StateSetting.partMeasures (σ : StateSetting) (ty : σ.Ty) : List String :=
+  ["len", "cap", "head", "pages.len", "bytes"].filter (σ.hasMeasure ty)
+
+/-- Whether a step enters a payload. -/
+def SStep.isPayload : SStep → Bool
+  | .payload _ _ => true
+  | _ => false
+
+/-- The steps below a value of a type, none into a payload where one is
+entered above. -/
+def StateSetting.partsBelow (σ : StateSetting) (entered : Bool) (ty : σ.Ty) : List (SStep × σ.Ty) :=
+  (σ.partSteps ty).filter fun s => !(entered && s.1.isPayload)
+
+/-- How many integers and measures a type has along at most `depth` steps, an
+integer type itself. -/
+def StateSetting.partCount (σ : StateSetting) : Nat → Bool → σ.Ty → Nat
+  | 0, _, ty => if σ.isInteger ty then 1 else (σ.partMeasures ty).length
+  | depth + 1, entered, ty =>
+    if σ.isInteger ty then 1
+    else (σ.partsBelow entered ty).foldl (fun k s => k + σ.partCount depth (entered || s.1.isPayload) s.2)
+      (σ.partMeasures ty).length
+
+/-- How many integers and measures a joined value's type has before the first
+at or below a path, and a measure there, in STATE-4's order; none for a path
+no part has. -/
+def StateSetting.partPlace (σ : StateSetting) : Bool → σ.Ty → SPath → Option String → Option Nat
+  | _, _, [], none => some 0
+  | entered, ty, [], some m =>
+    ((σ.partMeasures ty).findIdx? (· == m)).map fun k =>
+      (σ.partsBelow entered ty).foldl
+        (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) k
+  | entered, ty, s :: rest, m =>
+    let below := σ.partsBelow entered ty
+    (below.findIdx? (·.1 == s)).bind fun k => (below[k]?).bind fun at_ =>
+      (σ.partPlace (entered || s.isPayload) at_.2 rest m).map fun place =>
+        (below.take k).foldl (fun k s => k + σ.partCount σ.partDepth (entered || s.1.isPayload) s.2) place
+
+-- spec STATE-4 98713d0603ac465f
+/-- Whether a join bounds what a path, and a measure there, reads of a joined
+value of a type: each measure below a subscript, and of the integers and
+measures the type has along the paths of parts, in their order, the first
+`partCeiling`. For a path to a value that is no integer, the first of those
+below it. -/
+def StateSetting.boundsPart (σ : StateSetting) (ty : σ.Ty) (p : SPath) (m : Option String) : Bool :=
+  p.any (fun s => match s with | .index _ => true | _ => false) ||
+    (σ.partPlace false ty p m).any fun place => decide (place < σ.partCeiling)
+
+/-- The name `fixedLen` reads a type's `len` under, which no source name
+spells. -/
+def lenProbe : String := "%len"
+
+/-- The `len` every value of a type has, where the type's Measures cell
+states that `len` equals one literal [TYPE-12]. The cell's facts hold of
+every value of the type (`StateLaws.measures`), and this one names no value,
+so the length it fixes does not depend on the value; no value is passed to
+read it. -/
+def fixedLen (σ : StateSetting) (ty : σ.Ty) (base : Term) : Option Term :=
+  (σ.measureFacts ty "len" base (.name lenProbe)).findSome? fun
+    | .cmp .eq (.name y) (.lit bits signed z) => if y == lenProbe then some (.lit bits signed z) else none
+    | _ => none
+
+/-- The `len` of a base of a type [WIN-1]: the literal its type fixes
+(`fixedLen`), and otherwise the base's measure. -/
+def lenTerm (σ : StateSetting) (ty : σ.Ty) (base : Term) : Term :=
+  (fixedLen σ ty base).getD (.measure base "len")
 
 -- spec STATE-3 0aa549764f4f36aa
 /-- The places a call of an operation table row changes, of those its effect
@@ -456,7 +763,8 @@ A row not listed changes what it writes. `insert_at`, `remove_at` and
 below the index as before. A header's subscripts stand for any offset
 [STATE-5], so the elements below the index are among the places a header
 takes as changed either way, and a larger list only leaves more to a value of
-its own. -/
+its own. Only a header reads this list: the state after one call takes what
+the row gives each place from `rowStored`. -/
 def changedPlaces (op : String) (writes : List (String × RowRegion)) : List (String × RowRegion) :=
   match op with
   | "grow" | "grow_paged" =>

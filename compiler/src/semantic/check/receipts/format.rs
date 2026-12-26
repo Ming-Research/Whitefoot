@@ -44,6 +44,9 @@ pub(in crate::semantic::check) struct ReceiptEvidence {
     pub(in crate::semantic::check) members: BTreeMap<ReceiptNodePath, ReceiptReliance>,
     /// [PAR-1] each planned separation's, in plan order.
     pub(in crate::semantic::check) separation_reliance: Vec<Option<ReceiptReliance>>,
+    /// [PAR-1] each planned separation's in the blocks around its pair's, in
+    /// plan order.
+    pub(in crate::semantic::check) separation_enclosing: Vec<Vec<ReceiptReliance>>,
     /// [PAR-2] each counted loop's body obligation that rests on another
     /// iteration.
     pub(in crate::semantic::check) iterations: BTreeMap<ReceiptNodePath, ReceiptIteration>,
@@ -122,7 +125,7 @@ impl ReceiptCapture {
 }
 
 impl ProofReceipt {
-    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 6\n";
+    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 7\n";
 
     /// Every node path the receipt names.
     fn paths(&self) -> impl Iterator<Item = &ReceiptNodePath> {
@@ -132,6 +135,7 @@ impl ProofReceipt {
             separations: _,
             members,
             separation_reliance,
+            separation_enclosing,
             iterations,
             separation_iterations,
         } = &self.evidence;
@@ -150,6 +154,12 @@ impl ProofReceipt {
             .chain(members.values().flat_map(ReceiptReliance::paths))
             .chain(
                 separation_reliance
+                    .iter()
+                    .flatten()
+                    .flat_map(ReceiptReliance::paths),
+            )
+            .chain(
+                separation_enclosing
                     .iter()
                     .flatten()
                     .flat_map(ReceiptReliance::paths),
@@ -177,6 +187,7 @@ impl ProofReceipt {
                     separations,
                     members,
                     separation_reliance,
+                    separation_enclosing,
                     iterations,
                     separation_iterations,
                 },
@@ -268,6 +279,13 @@ impl ProofReceipt {
                     output.bytes.push(1);
                     output.reliance(reliance)?;
                 }
+            }
+        }
+        output.count(separation_enclosing.len())?;
+        for around in separation_enclosing {
+            output.count(around.len())?;
+            for reliance in around {
+                output.reliance(reliance)?;
             }
         }
         output.iterations(iterations)?;
@@ -368,6 +386,14 @@ impl ProofReceipt {
                 None
             });
         }
+        let mut separation_enclosing = Vec::new();
+        for _ in 0..input.u32()? {
+            let mut around = Vec::new();
+            for _ in 0..input.u32()? {
+                around.push(input.reliance()?);
+            }
+            separation_enclosing.push(around);
+        }
         let iterations = input.iterations()?;
         let mut separation_iterations = Vec::new();
         for _ in 0..input.u32()? {
@@ -385,6 +411,7 @@ impl ProofReceipt {
                 separations,
                 members,
                 separation_reliance,
+                separation_enclosing,
                 iterations,
                 separation_iterations,
             },
@@ -693,6 +720,14 @@ mod tests {
                         fact: None,
                     }),
                 ],
+                separation_enclosing: vec![
+                    vec![ReceiptReliance {
+                        statement: path("operation item", &[1]),
+                        obligation: path("partition item", &[2]),
+                        fact: Some(path("operation item", &[1, 3])),
+                    }],
+                    Vec::new(),
+                ],
                 iterations: BTreeMap::from([(
                     path("loop item", &[3]),
                     ReceiptIteration {
@@ -733,7 +768,7 @@ mod tests {
                 "{spelling} is written once"
             );
         }
-        assert!(ProofReceipt::decode(b"proof-receipt 5\n\0\0\0\0\0").is_none());
+        assert!(ProofReceipt::decode(b"proof-receipt 6\n\0\0\0\0\0").is_none());
         for end in 0..bytes.len() {
             assert!(ProofReceipt::decode(&bytes[..end]).is_none());
         }
