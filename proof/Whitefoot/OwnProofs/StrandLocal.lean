@@ -1064,7 +1064,7 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           have plain : r.isFrozen = false := by
             obtain ⟨_, _, e⟩ := hf.refs _ _ _ hr rfl
             rw [e]; rfl
-          simp only [plain, Bool.false_eq_true, if_false]
+          simp only [plain, Bool.false_eq_true, ite_false]
           exact ⟨⟨hf.closed r _ hz hr, trivial⟩, fun hn => absurd hz hn⟩
         | range b es ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
@@ -1076,7 +1076,7 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           have plain : r.isFrozen = false := by
             obtain ⟨_, _, e⟩ := hf.refs _ _ _ hr rfl
             rw [e]; rfl
-          simp only [plain, Bool.false_eq_true, if_false]
+          simp only [plain, Bool.false_eq_true, ite_false]
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>

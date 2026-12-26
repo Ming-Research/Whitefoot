@@ -1721,8 +1721,10 @@ def RowSelected (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEv
     (w : RowSelection Ty) : Prop :=
   selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
     (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
-  w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true ∧
-  w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true
+  w.held.qualified d.R.tc s
+    (RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s) w.held.selectors) d.b h = true ∧
+  w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s
+    (RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s) w.held.selectors) d.f.act = true
 
 namespace RowSelected
 
@@ -1737,8 +1739,10 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
     (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
-    (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
-    (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
+    (qualified : w.held.qualified d.R.tc s
+      (RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s) w.held.selectors) d.b h = true)
+    (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s
+      (RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s) w.held.selectors) d.f.act = true) :
     RowSelected d h s es w :=
   ⟨selectedIn_iff.mpr ⟨root, places, member, selection, existsAt, valid, typed, fits⟩, qualified, known⟩
 
@@ -2097,11 +2101,13 @@ def RowSelection.Known (tc : TypeCells Ty) (val : Valuation) (act : ActId)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
   now.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧
   w.loc ∈ h.targets ∧ locHolds tc val now act w.loc w.targets w.held.base = true ∧
-  w.held.qualified tc now rt b h = true ∧ w.loc.knownTyped tc val now rt act = true
+  w.held.qualified tc now (RowEdit.reachTy tc now rt w.held.selectors) b h = true ∧
+  w.loc.knownTyped tc val now (RowEdit.reachTy tc now rt w.held.selectors) act = true
 
 def RowSelection.Witness (tc : TypeCells Ty) (val : Valuation) (act : ActId) (G : TargetMap)
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
-  w.Known tc val act now rt b h ∧ w.loc.typedBelow tc val now rt G w.held = true
+  w.Known tc val act now rt b h ∧
+  w.loc.typedBelow tc val now (RowEdit.reachTy tc now rt w.held.selectors) G w.held = true
 
 /-- A selection that lies outside every frozen object's value [SHARE-1]. The
 edits of a row are of such places, so what a row keeps of a reference is said

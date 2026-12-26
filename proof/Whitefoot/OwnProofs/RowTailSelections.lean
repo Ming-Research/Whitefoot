@@ -59,11 +59,6 @@ theorem under_places {R : Root} {x : Sel} (h : under R x) {q : Place} (hq : q �
     exact h
   | elems b es => exact h.2 q hq
 
-theorem get_congr {s u : Store} {p : Place} (h : s.root? p.root = u.root? p.root) :
-    s.get? p = u.get? p := by
-  unfold Store.get?
-  rw [h]
-
 theorem slots_root {sub : Subscript} {q : Place} {h c : Nat} {offs : List Nat} :
     ∀ e ∈ slotPlaces sub q h c offs, e.root = q.root := by
   intro e he
@@ -493,41 +488,6 @@ theorem own_start {c : Ctx Ty} {p : RPlace Ty} {y : String} (h : ownRoot c p = s
   refine ⟨?_, ?_⟩
   · simp only [writtenSteps, hh]
   · simp only [startSel, hh, root, rootSel]
-
-omit [DecidableEq Ty] in
-theorem route_congr {tc : TypeCells Ty} {s u : Store} {R : Root} (h : s.root? R = u.root? R) :
-    ∀ (l : Path) (q : Place) (t : Ty), q.root = R → RowEdit.route tc s q t l = RowEdit.route tc u q t l
-  | [], _, _, _ => rfl
-  | i :: rest, q, t, hq => by
-    have hg : s.get? q = u.get? q := get_congr (by rw [hq]; exact h)
-    have r1 : ∀ a, RowEdit.route tc s (q.below [i]) a rest = RowEdit.route tc u (q.below [i]) a rest :=
-      fun a => route_congr h rest (q.below [i]) a hq
-    rw [RowEdit.route, RowEdit.route]
-    cases rest with
-    | nil => simp only [hg, r1]
-    | cons j tail =>
-      have r2 : ∀ e, RowEdit.route tc s (q.below [i, j]) e tail =
-          RowEdit.route tc u (q.below [i, j]) e tail :=
-        fun e => route_congr h tail (q.below [i, j]) e hq
-      simp only [hg, r1, r2]
-termination_by l => l.length
-
-omit [DecidableEq Ty] in
-theorem addressTy_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) (ht : rt q.root = rt' q.root) :
-    RowEdit.addressTy tc s rt q = RowEdit.addressTy tc u rt' q := by
-  unfold RowEdit.addressTy
-  rw [ht]
-  congr 1
-  funext t
-  exact route_congr h q.path ⟨q.root, []⟩ t rfl
-
-omit [DecidableEq Ty] in
-theorem storageAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) (ht : rt q.root = rt' q.root) :
-    RowEdit.storageAt tc s rt q = RowEdit.storageAt tc u rt' q := by
-  unfold RowEdit.storageAt
-  rw [addressTy_congr h ht]
 
 /-- A selection's type reads the store only at its anchor's root. -/
 theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {t : Ty} {x : Sel}

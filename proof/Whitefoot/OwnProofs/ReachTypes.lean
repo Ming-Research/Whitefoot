@@ -5,19 +5,13 @@ import Whitefoot.OwnProofs.RowEdit
 
 `RowEdit.reachTy` gives a frozen value the type a handle of it names. At every
 other root it is the typing it extends (`reachTy_of`), so what a checked walk
-reads outside the frozen values is what it read before (`fresh_closed`).
+reads outside the frozen values is what it read before (`freshFold_closed`).
 -/
 
 namespace Kernel.RowEdit
 
 section
 variable {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt rt' : Root → Option Ty}
-
-/-- A root that is no frozen value keeps its declared type. -/
-theorem reachTy_of {hs : List Place} {r : Root} (nf : r.isFrozen = false) : reachTy tc s rt hs r = rt r := by
-  cases r with
-  | frozen o => cases nf
-  | _ => rfl
 
 /-! ## A checked walk reads the type of the root it is under -/
 
@@ -47,11 +41,11 @@ theorem selectionTyped_root {want : Ty} {z : Sel} (h : rt' z.storage.root = rt z
     selectionTyped tc s rt' want z = selectionTyped tc s rt want z := by
   cases z with
   | one q =>
-    unfold selectionTyped
-    rw [address_root (q := q) h]
+    have at_ : addressTy tc s rt' q = addressTy tc s rt q := address_root h
+    simp only [selectionTyped, at_]
   | elems b es =>
-    unfold selectionTyped
-    rw [storage_root (q := b.toPlace) h]
+    have ty : storageAt tc s rt' b.toPlace = storageAt tc s rt b.toPlace := storage_root h
+    simp only [selectionTyped, ty]
 
 theorem selectionPlaced_root {want : Ty} {z : Sel} (h : rt' z.storage.root = rt z.storage.root) :
     selectionPlaced tc s rt' want z = selectionPlaced tc s rt want z := by

@@ -688,7 +688,7 @@ private theorem reference_start {x : String} {trace : History} {rootTy : Root �
       replace fit := (Bool.and_eq_true_iff.mp fit).1
       intro sel hc
       refine ⟨t, by simp [Body.placeTy, decl, stepsTy, stepTy], ?_⟩
-      have read : st.get? (Place.binding act x) = some held := hg
+      have read : st.get? ⟨Root.binding act x, []⟩ = some held := hg
       have matchSel : held.sel? = some sel := by
         cases held <;> simp [Held.targets] at targets <;>
           simpa [concretize, rootSel, selStep, read, Held.sel?, Place.binding, Root.isFrozen] using hc

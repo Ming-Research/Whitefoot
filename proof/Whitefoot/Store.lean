@@ -236,6 +236,9 @@ structure Store where
 
 namespace Store
 
+/-- The frozen objects' values, each with its root. -/
+def frozenRoots (s : Store) : List (Root × Held) := s.roots.filter (·.1.isFrozen)
+
 /-- What a root holds. -/
 def root? (s : Store) (r : Root) : Option Held :=
   (s.roots.find? (·.1 == r)).map (·.2)

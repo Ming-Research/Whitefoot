@@ -1095,7 +1095,9 @@ private theorem RowAccess.no_untyped_place_write {d : RowRun C P Ty} (w : RowAcc
   · rename_i i last
     have deep := fresh_measure_deep last run w.access.place mem
     simp [eq, Place.binding] at deep
-  · simp [RowEdit.addressTy, eq, Place.binding, root] at typed
+  · have none_ : d.typesAfter w.before w.prior p (.binding d.f.act x) = none :=
+      (RowEdit.reachTy_of rfl).trans root
+    simp [RowEdit.addressTy, eq, Place.binding, none_] at typed
 
 end WrittenPlaces
 
@@ -1516,19 +1518,28 @@ private theorem RowRun.source_count_at_cut (d : RowRun C P Ty) {pre : List (Ev T
   simp only [List.length_map] at records names sizes
   exact records.symm.trans (sizes.trans names)
 
+variable {α : Type}
+
 omit [DecidableEq Ty] in
-private def recordedEntry (act : ActId) : RowEvent → Option (String × Option Sel)
-  | .refBind (.binding a x) ts base => if a == act then some (x, recordSel ts base.base) else none
+/-- What a record of a reference of activation `act` says of it, by `f`. -/
+private def recordedEntry (f : List Place → RefSupport → α) (act : ActId) : RowEvent → Option (String × α)
+  | .refBind (.binding a x) ts base => if a == act then some (x, f ts base) else none
   | _ => none
 
+/-- The selection a record gives. -/
+private def recordedSel (ts : List Place) (base : RefSupport) : Option Sel := recordSel ts base.base
+
+/-- What a record says the reference depends on. -/
+private def recordedSelectors (_ : List Place) (base : RefSupport) : List Place := base.selectors
+
 private theorem boundSoFar_entries (act : ActId) (es : List RowEvent) :
-    boundSoFar act es = (es.filterMap (recordedEntry act)).reverse := by
+    boundSoFar act es = (es.filterMap (recordedEntry recordedSel act)).reverse := by
   induction es with
   | nil => rfl
   | cons ev es ih =>
     change boundSoFar act ([ev] ++ es) = _
     rw [boundSoFar_append, ih]
-    have entry : boundSoFar act [ev] = (recordedEntry act ev).toList := by
+    have entry : boundSoFar act [ev] = (recordedEntry recordedSel act ev).toList := by
       cases ev with
       | access => rfl
       | refBind r ts base =>
@@ -1536,15 +1547,69 @@ private theorem boundSoFar_entries (act : ActId) (es : List RowEvent) :
         simp only [boundSoFar, List.foldl_cons, List.foldl_nil, recordedEntry]
         split <;> rfl
     rw [entry]
-    cases hr : recordedEntry act ev <;> simp [hr]
+    cases hr : recordedEntry recordedSel act ev <;> simp [hr]
 
-private def capturedEntry (b : RefCapture Ty) : String × Option Sel :=
-  (b.name, b.formed.map fun (_, sel, _) => sel)
+private theorem boundSelectors_entries (act : ActId) (r : String) (es : List RowEvent) :
+    boundSelectors act es r = ((es.filterMap (recordedEntry recordedSelectors act)).reverse).lookup r := by
+  induction es with
+  | nil => rfl
+  | cons ev es ih =>
+    unfold boundSelectors at ih ⊢
+    rw [List.reverse_cons, List.findSome?_append, ih]
+    cases ev with
+    | access => simp [recordedEntry]
+    | refBind q ts base =>
+      cases q with
+      | binding a x =>
+        by_cases ha : a = act
+        · subst a
+          simp only [recordedEntry, beq_self_eq_true, ite_true, List.filterMap_cons, List.reverse_cons]
+          cases h : ((es.filterMap (recordedEntry recordedSelectors act)).reverse).lookup r with
+          | some v => rw [cert_lookup_append_some h]; rfl
+          | none =>
+            rw [cert_lookup_append_none h]
+            by_cases hx : x = r
+            · subst x
+              simp [recordedSelectors]
+            · simp [List.lookup, hx, Ne.symm hx]
+        · simp [recordedEntry, ha]
+      | _ => simp [recordedEntry]
 
-private theorem RowRun.source_entries (d : RowRun C P Ty) :
-    (d.events.filter (sourceRecord d.otherBinding)).map (recordedEntry d.f.act) =
+private def capturedEntry (g : RefCapture Ty → α) (b : RefCapture Ty) : String × α := (b.name, g b)
+
+/-- The selection a capture resolved. -/
+private def capturedSel (b : RefCapture Ty) : Option Sel := b.formed.map fun (_, sel, _) => sel
+
+omit [DecidableEq Ty] in
+private theorem selectors_entries (r : String) :
+    ∀ l : List (RefCapture Ty),
+      (l.find? (·.name == r)).map (·.selectors) = (l.map (capturedEntry RefCapture.selectors)).lookup r
+  | [] => rfl
+  | b :: l => by
+    by_cases eq : b.name = r
+    · simp [capturedEntry, List.lookup, eq]
+    · have rest := selectors_entries r l
+      simp only [capturedEntry] at rest
+      simp [capturedEntry, List.lookup, eq, Ne.symm eq, rest]
+
+/-- What `f` reads of a record is what `g` reads of the capture it matches. -/
+private def Agrees (d : RowRun C P Ty) (f : List Place → RefSupport → α) (g : RefCapture Ty → α) : Prop :=
+  ∀ (b : RefCapture Ty) (ts : List Place) (base : RefSupport),
+    b.matchesRecord d.R.tc (d.R.val d.m d.f) d.m.store d.f.act ts base = true → f ts base = g b
+
+private theorem agrees_sel (d : RowRun C P Ty) : Agrees d recordedSel capturedSel := by
+  intro b ts base matched
+  obtain ⟨s, sel, reads, hf, hs⟩ := capture_of_match matched
+  simp [recordedSel, capturedSel, hf, hs]
+
+private theorem agrees_selectors (d : RowRun C P Ty) : Agrees d recordedSelectors RefCapture.selectors :=
+  fun _ _ _ matched => selectors_of_match matched
+
+private theorem RowRun.source_entries (d : RowRun C P Ty) {f : List Place → RefSupport → α}
+    {g : RefCapture Ty → α} (agree : Agrees d f g) :
+    (d.events.filter (sourceRecord d.otherBinding)).map (recordedEntry f d.f.act) =
       (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs).map
-        (fun b => some (capturedEntry b)) := by
+        (fun b => some (capturedEntry g b)) := by
   apply List.ext_getElem?
   intro i
   simp only [List.getElem?_map]
@@ -1558,13 +1623,13 @@ private theorem RowRun.source_entries (d : RowRun C P Ty) :
     simp [hnone]
   | some b =>
     obtain ⟨ts, base, hr, matched⟩ := d.source_of_match.2 i b hb
-    obtain ⟨s, sel, reads, hf, hs⟩ := capture_of_match matched
-    simp [hr, capturedEntry, hf, hs, recordedEntry]
+    simp [hr, capturedEntry, recordedEntry, agree b ts base matched]
 
 private theorem RowRun.prefix_source_entries (d : RowRun C P Ty) {pre : List (Ev Ty)}
-    {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior) :
-    (prior.filter (sourceRecord d.otherBinding)).filterMap (recordedEntry d.f.act) =
-      (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre).map capturedEntry := by
+    {s : Store} {prior : List RowEvent} (boundary : d.boundary pre s prior)
+    {f : List Place → RefSupport → α} {g : RefCapture Ty → α} (agree : Agrees d f g) :
+    (prior.filter (sourceRecord d.otherBinding)).filterMap (recordedEntry f d.f.act) =
+      (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre).map (capturedEntry g) := by
   have count := d.source_count_at_cut boundary
   obtain ⟨⟨tail, he⟩, _, row, path, rest⟩ := boundary
   obtain ⟨more, hm⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
@@ -1577,39 +1642,38 @@ private theorem RowRun.prefix_source_entries (d : RowRun C P Ty) {pre : List (Ev
     simpa [nodeCaptures, capturesThrough, List.foldl_append, init, RowRun.captures] using hc.symm
   have nc := congrArg List.length (nodeCaptures_names d.context val d.f.act d.snapshot d.input pre)
   simp only [List.length_map] at nc
-  have eq := d.source_entries
+  have eq := d.source_entries agree
   rw [capture, hm, List.filter_append, List.map_append, List.map_append] at eq
   have head := congrArg (fun xs => xs.take (pre.flatMap Ev.boundRefs).length) eq
   have lengths : (pre.flatMap Ev.boundRefs).length =
-      ((prior.filter (sourceRecord d.otherBinding)).map (recordedEntry d.f.act)).length := by
+      ((prior.filter (sourceRecord d.otherBinding)).map (recordedEntry f d.f.act)).length := by
     simp [count]
   have lengths' : (pre.flatMap Ev.boundRefs).length =
-      ((nodeCaptures d.context val d.f.act d.snapshot d.input pre).map (fun b => some (capturedEntry b))).length := by
+      ((nodeCaptures d.context val d.f.act d.snapshot d.input pre).map (fun b => some (capturedEntry g b))).length := by
     simp [nc]
   rw [List.take_append_of_le_length (Nat.le_of_eq lengths),
     List.take_append_of_le_length (Nat.le_of_eq lengths')] at head
-  have left : ((prior.filter (sourceRecord d.otherBinding)).map (recordedEntry d.f.act)).take
+  have left : ((prior.filter (sourceRecord d.otherBinding)).map (recordedEntry f d.f.act)).take
         (pre.flatMap Ev.boundRefs).length =
-      (prior.filter (sourceRecord d.otherBinding)).map (recordedEntry d.f.act) := by
+      (prior.filter (sourceRecord d.otherBinding)).map (recordedEntry f d.f.act) := by
     rw [lengths, List.take_length]
   have right : ((nodeCaptures d.context val d.f.act d.snapshot d.input pre).map
-        (fun b => some (capturedEntry b))).take (pre.flatMap Ev.boundRefs).length =
-      (nodeCaptures d.context val d.f.act d.snapshot d.input pre).map (fun b => some (capturedEntry b)) := by
+        (fun b => some (capturedEntry g b))).take (pre.flatMap Ev.boundRefs).length =
+      (nodeCaptures d.context val d.f.act d.snapshot d.input pre).map (fun b => some (capturedEntry g b)) := by
     rw [lengths', List.take_length]
   rw [left, right] at head
   have out := congrArg (List.filterMap id) head
   simpa [List.filterMap_map, Function.comp_def] using out
 
-private theorem lookup_filtered_entries (act : ActId) (x : String)
+private theorem lookup_filtered_entries (f : List Place → RefSupport → α) (act : ActId) (x : String)
     (other : Root → List Place → RefSupport → Bool)
     (keep : ∀ ts base, other (.binding act x) ts base = false) (prior : List RowEvent) :
-    (boundSoFar act prior).lookup x =
-      ((prior.filter (sourceRecord other)).filterMap (recordedEntry act)).reverse.lookup x := by
-  rw [boundSoFar_entries]
+    ((prior.filterMap (recordedEntry f act)).reverse).lookup x =
+      ((prior.filter (sourceRecord other)).filterMap (recordedEntry f act)).reverse.lookup x := by
   induction prior with
   | nil => rfl
   | cons ev prior ih =>
-    have appendEntries (es : List (String × Option Sel)) (o : Option (String × Option Sel))
+    have appendEntries (es : List (String × α)) (o : Option (String × α))
         (h : ∀ y, o = some y → x ≠ y.1) :
         List.lookup x (es ++ o.toList) = List.lookup x es := by
       induction es with
@@ -1625,7 +1689,7 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
         obtain ⟨name, sel⟩ := y
         by_cases eq : x = name <;> simp [List.lookup, eq, ih]
     cases kept : sourceRecord other ev
-    · have skip : ∀ y, recordedEntry act ev = some y → x ≠ y.1 := by
+    · have skip : ∀ y, recordedEntry f act ev = some y → x ≠ y.1 := by
         intro y eq same
         cases ev with
         | access => simp [recordedEntry] at eq
@@ -1640,18 +1704,18 @@ private theorem lookup_filtered_entries (act : ActId) (x : String)
             simp [sourceRecord, keep] at kept
           · contradiction
       simp only [List.filter_cons, kept, Bool.false_eq_true, ite_false]
-      cases entry : recordedEntry act ev with
+      cases entry : recordedEntry f act ev with
       | none => simpa [entry] using ih
       | some y =>
         simp only [List.filterMap_cons, entry, List.reverse_cons]
-        exact (appendEntries (prior.filterMap (recordedEntry act)).reverse (some y)
+        exact (appendEntries (prior.filterMap (recordedEntry f act)).reverse (some y)
           (by intro z hz; exact skip z (entry.trans hz))).trans ih
     · simp only [List.filter_cons, kept, ite_true]
-      cases entry : recordedEntry act ev with
+      cases entry : recordedEntry f act ev with
       | none => simpa [entry] using ih
       | some y =>
         simp only [List.filterMap_cons, entry, List.reverse_cons]
-        cases h : ((prior.filterMap (recordedEntry act)).reverse).lookup x with
+        cases h : ((prior.filterMap (recordedEntry f act)).reverse).lookup x with
         | none => rw [cert_lookup_append_none h, cert_lookup_append_none (ih.symm.trans h)]
         | some sel => rw [cert_lookup_append_some h, cert_lookup_append_some (ih.symm.trans h)]
 
@@ -1661,15 +1725,31 @@ private theorem RowRun.lookup_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} 
     (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x := by
   have keep (ts : List Place) (base : RefSupport) : d.otherBinding (.binding d.f.act x) ts base = false := by
     simp [RowRun.otherBinding, d.source_not_transfer hx, notAtomic]
-  rw [lookup_filtered_entries _ _ _ keep, d.prefix_source_entries h]
+  rw [boundSoFar_entries, lookup_filtered_entries _ _ _ _ keep, d.prefix_source_entries h (agrees_sel d)]
   simp only [List.map_reverse, List.reverse_reverse, nodeCaptures, RowRun.captures, CaptureState.refs]
   rfl
+
+private theorem RowRun.selectors_captured (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (h : d.boundary pre s prior) {x : String}
+    (notAtomic : ∀ r ts base, atomicBindMatches d.f.act d.node.evs r ts base = false) (hx : machineName x = false) :
+    boundSelectors d.f.act prior x = (d.captures pre).selectors x := by
+  have keep (ts : List Place) (base : RefSupport) : d.otherBinding (.binding d.f.act x) ts base = false := by
+    simp [RowRun.otherBinding, d.source_not_transfer hx, notAtomic]
+  rw [boundSelectors_entries, lookup_filtered_entries _ _ _ _ keep, d.prefix_source_entries h (agrees_selectors d),
+    CaptureState.selectors, selectors_entries]
+  simp only [List.map_reverse, List.reverse_reverse, nodeCaptures, RowRun.captures]
 
 theorem RowRun.written_lookup (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
     (boundSoFar d.f.act prior).lookup x = (d.captures pre).refs.lookup x :=
   d.lookup_captured h (d.source_not_atomic hs) hx
+
+theorem RowRun.written_selectors (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store}
+    {prior : List RowEvent} (h : d.boundary pre s prior) {x source : String}
+    (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (hx : machineName x = false) :
+    boundSelectors d.f.act prior x = (d.captures pre).selectors x :=
+  d.selectors_captured h (d.source_not_atomic hs) hx
 
 end CutLookup
 
@@ -1871,6 +1951,35 @@ private theorem resolve_lookup_congr {step : Sel → StepR Ty → Option Sel} {b
       simp only [resolvePlaceWith, same x rfl]
   | _ => rfl
 
+/-- The types of roots a place is judged at read the bindings made before only
+at the variable it starts from. -/
+theorem RowRun.types_agree (d : RowRun C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+    (boundary : d.boundary pre s prior) {source : String} (hs : source ∈ d.node.evs.flatMap Ev.boundRefs)
+    {p : RPlace Ty} (user : ∀ x, p.root = .binding x → machineName x = false) :
+    d.typesAfter s prior p = d.typesIn s (d.captures pre) p := by
+  have paths : ∀ st, pathSelectors st d.f.act (boundSelectors d.f.act prior) p =
+      pathSelectors st d.f.act (d.captures pre).selectors p := by
+    intro st
+    unfold pathSelectors
+    split
+    · rename_i r _ root _
+      rw [d.written_selectors boundary hs (user r root)]
+    · rfl
+    · rfl
+  have crossed : ∀ st, crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) st s d.f.act
+        (boundSoFar d.f.act prior) p =
+      crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) st s d.f.act (d.captures pre).refs p := by
+    intro st
+    unfold crossedHandle
+    cases beforeContent p.steps with
+    | none => rfl
+    | some ss =>
+      simp only [Option.bind_some]
+      rw [resolve_lookup_congr (p := ⟨p.root, ss⟩) (ys := (d.captures pre).refs)
+        fun x root => d.written_lookup boundary hs (user x root)]
+  unfold RowRun.typesAfter RowRun.typesIn RowEdit.writtenTy
+  simp only [paths, crossed]
+
 /-- A location of a take's operand holds the window it takes from, where a
 write may reach it. -/
 theorem RowRun.take_window (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
@@ -1976,7 +2085,7 @@ private theorem RowRun.formation_checked (d : RowRun C P Ty) {pre post : List (E
       match d.snapshot (d.captures pre).accesses, e.formedPlace d.context x, d.b.decl? x with
       | some now, some q, some (t, .ref) =>
         let typed := sourceTyped d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
-          (d.captures pre).refs
+          (d.captures pre).refs (d.captures pre).selectors
         typed q t &&
           match e with
           | .formEntries _ _ keys _ =>
@@ -2009,9 +2118,9 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     (he : d.node.evs = pre ++ .formEntries y m keys i :: post) (boundary : d.boundary pre s prior)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs keys = some sel) :
     ∃ t, d.b.placeTy d.R.tc keys = some t ∧ d.R.tc.keySet t = true ∧
-      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) keys) d.f.act
         (d.captures pre).refs keys = some sel ∧
-      RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true := by
+      RowEdit.selectionTyped d.R.tc s (d.typesIn s (d.captures pre) keys) t sel = true := by
   have event : .formEntries y m keys i ∈ d.node.evs := by simp [he]
   have hb : y ∈ (Ev.formEntries y m keys i).boundRefs := by simp [Ev.boundRefs]
   have hs : y ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨_, event, hb⟩
@@ -2024,7 +2133,7 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
           d.b.decl? x with
       | some now, some q, some (t, .ref) =>
         let typed := sourceTyped d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now) d.f.act
-          (d.captures pre).refs
+          (d.captures pre).refs (d.captures pre).selectors
         typed q t && (d.b.placeTy d.R.tc keys).any fun tk => d.R.tc.keySet tk && typed keys tk
       | _, _, _ => false) = true := d.event_source_checks he
   have checked := List.all_eq_true.mp all y hb

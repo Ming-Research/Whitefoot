@@ -95,17 +95,25 @@ theorem empty_at {v w : Owned} {path : Path}
       exact ih (empty_entry (empty_keyed.mp empty) found) get
     | _ => cases get
 
+/-- What a recorded selector names holds release work: a key set its own
+storage, a handle its object. -/
+theorem backed_work {x : Option Held} (live : selectorBacked x = true) :
+    ∃ v, x = some (.owned v) ∧ v.releaseWork = true := by
+  unfold selectorBacked at live
+  split at live
+  · rename_i ps
+    refine ⟨_, rfl, ?_⟩
+    cases h : (Owned.agg true 0 ps).releaseWork with
+    | true => rfl
+    | false => cases (empty_agg.mp h).1
+  · exact ⟨_, rfl, by simp [Owned.releaseWork, Owned.handles]⟩
+  · cases live
+
 /-- Each selector contributes release work to its owner, including inside
 a map entry or the payload of a variant. -/
 theorem selector_owner {s : Store} {q : Place} (live : selectorBacked (s.get? q) = true) :
     (s.root? q.root).any Held.releaseWork = true := by
-  unfold selectorBacked at live
-  split at live <;> try contradiction
-  rename_i ps get
-  have work : (Owned.agg true 0 ps).releaseWork = true := by
-    cases h : (Owned.agg true 0 ps).releaseWork with
-    | true => rfl
-    | false => cases (empty_agg.mp h).1
+  obtain ⟨_, get, work⟩ := backed_work live
   unfold Store.get? at get
   cases path : q.path with
   | nil =>

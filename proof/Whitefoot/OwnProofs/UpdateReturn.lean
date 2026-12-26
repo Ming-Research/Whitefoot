@@ -88,15 +88,7 @@ theorem slots_untyped {o : Place} {T A : Ty} (storage : RowEdit.storageAt tc s r
 storage. -/
 theorem selector_work {y : Place} (live : selectorBacked (s.get? y) = true) (cover : q.covers y = true) :
     ∃ w, s.get? q = some w ∧ w.releaseWork = true := by
-  obtain ⟨ps, get⟩ : ∃ ps, s.get? y = some (.owned (.agg true 0 ps)) := by
-    unfold selectorBacked at live
-    split at live
-    · exact ⟨_, by assumption⟩
-    · cases live
-  have work : (Owned.agg true 0 ps).releaseWork = true := by
-    cases h : (Owned.agg true 0 ps).releaseWork with
-    | true => rfl
-    | false => cases (RowOwners.empty_agg.mp h).1
+  obtain ⟨_, get, work⟩ := RowOwners.backed_work live
   have above : ∀ {u w : Owned} {l : Path}, u.at? l = some w → w.releaseWork = true → u.releaseWork = true := by
     intro u w l part full
     cases h : u.releaseWork with
@@ -759,7 +751,7 @@ omit k in
 written. -/
 theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
     (wf : heldWellFormed d.m.store g.act = true) {x : String} (row : b.inRow x = true) {w : Held}
-    (root : d.m.store.root? (.binding g.act (entryName x)) = some w) {z : Place} (hz : z ∈ w.targets.getD []) :
+    (root : d.m.store.root? (.binding g.act (entryName x)) = some w) {z : Place} (hz : z ∈ w.targets.getD [])
     (nf : q.root.isFrozen = false) : Protected q z := by
   rcases src with ⟨e, he, writes, t, ht, cover⟩ | ⟨x', root', _⟩ | ⟨o, root', opened⟩
   · by_cases same : q.root = z.root

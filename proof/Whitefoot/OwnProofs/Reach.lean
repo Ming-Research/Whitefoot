@@ -166,7 +166,7 @@ theorem entered_iff : p.enters st q = true ↔ EnteredFrom st p q := by
     rw [show (leadsTo st (st.roots.length + 1) p o = true) = _ from propext Leads.iff_found]
     exact ⟨fun ⟨xs, h⟩ => ⟨xs, o, rfl, h⟩, fun ⟨xs, _, eq, h⟩ => by cases eq; exact ⟨xs, h⟩⟩
   | _ =>
-    refine ⟨fun h => by cases h, fun h => ?_⟩
+    refine ⟨fun h => (by cases h), fun h => ?_⟩
     obtain ⟨_, _, eq, _⟩ := h
     cases eq
 

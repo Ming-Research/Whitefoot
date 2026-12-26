@@ -96,6 +96,13 @@ theorem execRow_induction (r : StrandReach) (start : Row P) (initial final : Sto
     rw [← run.1, ← run.2.1]
     exact q
 
+/-- No row changes a frozen value. -/
+theorem execRow_frozen {r : StrandReach} {start : Row P} {initial final : Store} {events : List RowEvent}
+    {ctl : Control P} (ok : execRow r start initial [] = .ok final events ctl) :
+    final.frozenRoots = initial.frozenRoots :=
+  execRow_induction r start initial final events ctl ok (fun s _ => s.frozenRoots = initial.frozenRoots) rfl
+    fun _ move _ same => (RowEdit.advance_frozen move).trans same
+
 /-- A binding adds a trace record without consuming a static access. -/
 theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :

@@ -680,6 +680,7 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       obtain ⟨u, hu, m⟩ := List.any_eq_true.mp m
       obtain ⟨z, hz, m⟩ := ht.1 (stable_mayWord b) ⟨u, hu, m⟩
       exact List.any_eq_true.mpr ⟨z, hz, m⟩
+    let ty := RowEdit.reachTy tc store rootTy held.selectors
     refine Bool.and_eq_true_iff.mpr ⟨qualified_moved hn mark qualified, List.any_eq_true.mpr ?_⟩
     by_cases hm : x.name ∈ rb
     · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
@@ -689,11 +690,11 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
         exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨l, hl, rfl⟩)
       let v := headerVal k y.name l.known val
       have kept : (locHolds tc v store act (l.atHeader k y.name) ts held.base &&
-          (l.atHeader k y.name).knownTyped tc v store rootTy act) = true := by
+          (l.atHeader k y.name).knownTyped tc v store ty act) = true := by
         unfold v
         rw [locHolds_atHeader, known_header]
         exact hh
-      obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store rootTy act ts held.base (t := (k, x.name)))
+      obtain ⟨u, hu, _, sel⟩ := ht.1 (stable_known tc v store ty act ts held.base (t := (k, x.name)))
         ⟨l.atHeader k y.name, conv, resolved_atHeader hd, kept⟩
       have located := layouts x hx hv hm ⟨v, by
         simp only [holderLocated, he, hts]
@@ -709,10 +710,10 @@ theorem Transfer.shares {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val va
       rw [same] at ht
       let Q := fun u : Loc Ty =>
         (Resolved u ∧ (locHolds tc val store act u ts held.base &&
-          u.knownTyped tc val store rootTy act) = true) ∧ ReadsAway k tc val store rootTy G held u
+          u.knownTyped tc val store ty act) = true) ∧ ReadsAway k tc val store ty G held u
       have keep : StableAt (k, x.name) Q := by
         intro u p _ hu root pre hm
-        exact ⟨stable_known tc val store rootTy act ts held.base (t := (k, x.name)) hu.1 root pre hm,
+        exact ⟨stable_known tc val store ty act ts held.base (t := (k, x.name)) hu.1 root pre hm,
           fun hne => (hne rfl).elim⟩
       obtain ⟨u, hu, ⟨_, hh'⟩, hb'⟩ := ht.1 keep
         ⟨l, hl, ⟨hd, hh⟩, readsAway hb⟩

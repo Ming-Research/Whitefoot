@@ -2316,35 +2316,6 @@ def argSelectorsMatch (tc : TypeCells Ty) (val : Valuation) (entry now : Store)
       argLocHolds tc val (formationStore entry now act d.selector.known.root) act d.selector [q] none ||
       selectorCrossed tc val entry now act q d.selector
 
-/-- A self-tail temporary stays under a resolved parameter path [REF-1,
-FN-10]. `eventSelectionsMatch` checks the exact selection at each
-preparation. A transfer copies a value read from its input store. -/
-def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
-    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (support : RefSupport) : Bool :=
-  match r with
-  | .binding a x =>
-    let tail : Bool :=
-      match tailCallArgs c st0 evs with
-      | some (sa, args) =>
-        (List.range args.length).any fun i =>
-          x == tempName "arg" i &&
-            (match args[i]? with
-             | some (.ref p) => support.selectors == formedSelectors c.tc c.body val store act p &&
-                 argSelectorsMatch c.tc val st store act sa p support.selectors &&
-                 (resolve sa p).any fun l =>
-                   argLocHolds c.tc val (formationStore st store act l.known.root) act l ts support.base
-             | _ => false)
-      | none => false
-    let copied : Bool :=
-      ((evs.getLast?.map Ev.isTransfer).getD false) &&
-        accs.any fun acc =>
-          acc.kind != .write &&
-            (match st.get? acc.place with
-             | some h => h.targets == some ts && h.support == support
-             | none => false)
-    a == act && (tail || copied)
-  | _ => false
-
 /-- The selection a reference holds: its place, or its base and elements. -/
 def Held.sel? : Held → Option Sel
   | .ref q _ => some (.one q)
@@ -2393,6 +2364,35 @@ then the handle it crosses. -/
 def formedSelectors (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (s : Store) (act : ActId) (p : RPlace Ty) :
     List Place :=
   pathSelectors s act (fun _ => none) p ++ crossedHandle tc b val s s act [] p
+
+/-- A self-tail temporary stays under a resolved parameter path [REF-1,
+FN-10]. `eventSelectionsMatch` checks the exact selection at each
+preparation. A transfer copies a value read from its input store. -/
+def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
+    (evs : List (Ev Ty)) (accs : List Access) (r : Root) (ts : List Place) (support : RefSupport) : Bool :=
+  match r with
+  | .binding a x =>
+    let tail : Bool :=
+      match tailCallArgs c st0 evs with
+      | some (sa, args) =>
+        (List.range args.length).any fun i =>
+          x == tempName "arg" i &&
+            (match args[i]? with
+             | some (.ref p) => support.selectors == formedSelectors c.tc c.body val store act p &&
+                 argSelectorsMatch c.tc val st store act sa p support.selectors &&
+                 (resolve sa p).any fun l =>
+                   argLocHolds c.tc val (formationStore st store act l.known.root) act l ts support.base
+             | _ => false)
+      | none => false
+    let copied : Bool :=
+      ((evs.getLast?.map Ev.isTransfer).getD false) &&
+        accs.any fun acc =>
+          acc.kind != .write &&
+            (match st.get? acc.place with
+             | some h => h.targets == some ts && h.support == support
+             | none => false)
+    a == act && (tail || copied)
+  | _ => false
 
 /-- The key sets and handles the reference variables of activation `act` depend
 on after the records `prior` of a row, each as its last record gives them. -/
@@ -2489,6 +2489,13 @@ last position to be occupied. -/
 def addressTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option Ty :=
   (rt q.root).bind fun t => route tc s ⟨q.root, []⟩ t q.path
 
+/-- The object of the handle of a frozen object at place `q`, with the type its
+type names for the value. -/
+def handleHead (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option (ObjId × Ty) :=
+  match s.get? q, (addressTy tc s rt q).bind tc.object with
+  | some (.owned (.handle x)), some (.frozen, u) => some (x, u)
+  | _, _ => none
+
 /-- The types of roots `rt` gives, and those of the frozen values reached from
 the handles at the places `hs` [SHARE-1]. A frozen value has no declared root:
 its type is the one the type of a handle of it names, for the objects of `hs`
@@ -2497,10 +2504,7 @@ handle of an object names the type it was created at, so the first found is the
 type, and a chain that meets no object twice is within the bound, the number of
 frozen values, which no access of a row changes. -/
 def reachTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (hs : List Place) : Root → Option Ty
-  | .frozen o => contentTy tc s ((s.roots.filter (·.1.isFrozen)).length + 1) (hs.filterMap fun q =>
-      match s.get? q, (addressTy tc s rt q).bind tc.object with
-      | some (.owned (.handle x)), some (.frozen, u) => some (x, u)
-      | _, _ => none) o
+  | .frozen o => contentTy tc s (s.frozenRoots.length + 1) (hs.filterMap (handleHead tc s rt)) o
   | r => rt r
 
 /-- The types of roots a written place is judged at (`reachTy`): the declared
@@ -4147,7 +4151,8 @@ def CapturesCarried (tc : TypeCells Ty) (rebound : List String) (a : AState Ty) 
 
 /-- For a rebound variable the offsets must select its actual places
 through compatible storage bases whenever some assignment of the
-offsets does so. This condition reads only the known path in one
+offsets does so, a frozen value typed through the handles the reference
+records (`RowEdit.reachTy`). This condition reads only the known path in one
 store, independently of any target identity or map. -/
 def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
     (act : ActId) (g : Holder Ty) : Bool :=
@@ -4155,7 +4160,7 @@ def holderLocated (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root �
   | some held =>
     match held.targets with
     | some ts => g.targets.any fun l =>
-      locHolds tc val s act l ts held.base && l.knownTyped tc val s rt act
+      locHolds tc val s act l ts held.base && l.knownTyped tc val s (RowEdit.reachTy tc s rt held.selectors) act
     | none => false
   | none => false
 
