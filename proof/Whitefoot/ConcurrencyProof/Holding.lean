@@ -463,6 +463,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.keep (OwnStep.joinResults_strands _ ok)
       (resultsLog ok fun p admitted => .held hsx (.of_admitted admitted))
   commit := fun h => h.keep rfl Log.refl
+  note := fun h => h.keep rfl Log.refl
 
 theorem writesHost (s : StrandId) : HostWalk s (Writes (P := P) s) where
   mark := by

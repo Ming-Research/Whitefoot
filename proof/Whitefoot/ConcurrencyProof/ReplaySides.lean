@@ -478,9 +478,9 @@ theorem controlEvents {ctl : Control P} (calm : ctl.waits = false)
     simp only [applyControl] at step
     split at step
     · cases step
-      exact ((h.counts _ _).launch still).set _
+      exact (((h.counts _ _).launch still).same (u := Machine.noteLaunch _ _ _ _) rfl).set _
     · cases step
-      refine Adds.set (Adds.emit ?_ ?_) _
+      refine Adds.set (Adds.same (u := Machine.noteLaunch _ _ _ _) (Adds.emit ?_ ?_) rfl) _
       · refine Adds.same h ?_
         exact (inOrderTrace _ _ _ _ _).trans rfl
       · intro k hk
