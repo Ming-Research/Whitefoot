@@ -165,6 +165,7 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
+import Fixtures.CancellationTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes

@@ -167,6 +167,12 @@ def rows : List TRow := [
   { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
+  { name := "CancelState", fields := ["bool"] },
+  { name := "Shared<CancelState>", handle := true, releaseAction := true, state := some "CancelState" },
+  { name := "SharedRead<CancelState>", handle := true, releaseAction := true, state := some "CancelState",
+    readOnly := true },
+  { name := "CancelSource", fields := ["Shared<CancelState>"] },
+  { name := "CancelWatch", fields := ["SharedRead<CancelState>"] },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
