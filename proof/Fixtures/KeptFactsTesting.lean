@@ -183,33 +183,65 @@ def afterLoop (c : ChangedPlace) : St :=
 #guard !derived (afterLoop { path := [.index "*", .field "hi"] }) (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
 #guard (afterLoop { path := [] }).WellFormed && !derived (afterLoop { path := [] }) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 
-/-- A window of numbers whose length or start changes between the two, by the
-window's kind. Finding an element of a ring reads the start. -/
-def inWindow (k : HeaderFactsTesting.Windows.Kind) (between : List ChangedPlace) :
-    State (HeaderFactsTesting.Windows.setting k (HeaderFactsTesting.Windows.readsOf k)) :=
-  let σ := HeaderFactsTesting.Windows.setting k (HeaderFactsTesting.Windows.readsOf k)
-  let st := (stateAtEntry σ
-    { fn := "f", params := [("w", T.arr u64, false), ("i", u64, false), ("j", u64, false)], ctx := {}
-      contract := { params := ["w", "i", "j"], result := "result", ensures := [],
-                    requires := [.rel (lt (n "i") (len (n "w"))), .rel (lt (n "j") (len (n "w"))),
-                      .rel (.cmp .ne (n "i") (n "j")), .rel (eq (at_ "w" "j") (lit 5)), .rel (eq (len (n "w")) (lit 2))] } }).applyAll
-    [.read "vi" "i" [], .form "re" "w" [.index "vi"] (.ref u64) none]
-  let st := if between.isEmpty then st
-    else header σ (fun _ _ => false) st { name := "L", writes := between.map fun c => ("w", c) }
-  callContinuation σ st
+/-! A window of numbers that a step changes between the two, by the window's
+kind. Finding an element of a ring reads the start and the capacity, so after a
+change of either the reference leads to an element of another subscript, and the
+call may change the one at `j`. -/
+
+abbrev win (k : HeaderFactsTesting.Windows.Kind) : StateSetting :=
+  HeaderFactsTesting.Windows.setting k (HeaderFactsTesting.Windows.readsOf k)
+def inside (x i : String) : Rel := lt (n i) (len (n x))
+def element : Stated := .rel (eq (at_ "w" "j") (lit 5))
+def own : Stated := .rel (eq (at_ "w" "i") (lit 5))
+def length : Stated := .rel (eq (len (n "w")) (lit 2))
+/-- `let r = &w[i];`, then `step`, then `setSecond(q: r);` where `calls`. -/
+def inWindow (k : HeaderFactsTesting.Windows.Kind) (step : State (win k) → State (win k)) (calls := true) : State (win k) :=
+  let st := step ((stateAtEntry (win k)
+    { fn := "f", ctx := {}
+      params := [("w", T.arr u64, false), ("v", T.arr u64, false), ("i", u64, false), ("j", u64, false), ("m", u64, false)]
+      contract := { params := ["w", "v", "i", "j", "m"], result := "result", ensures := [],
+                    requires := [.rel (inside "w" "i"), .rel (inside "w" "j"), .rel (inside "v" "i"), .rel (inside "v" "j"),
+                      .rel (.cmp .ne (n "i") (n "j")), element, own, length,
+                      .rel (eq (at_ "v" "j") (lit 5)), .rel (eq (at_ "v" "i") (lit 5))] } }).applyAll
+    [.read "vi" "i" [], .form "re" "w" [.index "vi"] (.ref u64) none, .read "vm" "m" [], .lit "ten" (u 10) u64,
+     .row "small" "<" ["vm", "ten"] T.bool, .read "vv" "v" []])
+  if !calls then st else callContinuation (win k) st
     { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
       contract := { params := ["q"], result := "result", requires := [], ensures := [] },
       result := "got", resultTy := u64, site := "call" }
-def element : Stated := .rel (eq (at_ "w" "j") (lit 5))
-def length : Stated := .rel (eq (len (n "w")) (lit 2))
-#guard [HeaderFactsTesting.Windows.Kind.plain, .ring, .paged].all fun k => derived (inWindow k []) element
-#guard (inWindow .ring [{ path := [], word := some "head" }]).WellFormed &&
-  !derived (inWindow .ring [{ path := [], word := some "head" }]) element
--- The capacity of a plain window is read by no lookup, but the reference is not
--- followed past a change of any measure of the container (#2074).
-#guard limit (inWindow .plain [{ path := [], word := some "cap" }]) element
-#guard limit (inWindow .plain [{ path := [], word := some "cap" }]) length
-#guard !derived (inWindow .plain [{ path := [], word := some "len" }]) length
+#guard [HeaderFactsTesting.Windows.Kind.plain, .ring, .paged].all fun k =>
+  derived (inWindow k id) element && !derived (inWindow k id) own
+
+/-- The header of a loop that changes the place `c` of `w`, and whose
+invariants say, where `known`, that both elements are there and 5. -/
+def loop (k : HeaderFactsTesting.Windows.Kind) (c : ChangedPlace) (known : Bool) (st : State (win k)) : State (win k) :=
+  header (win k) (fun _ _ => known) st
+    { name := "L", writes := [("w", c)],
+      invariants := if known then [.rel "i" (inside "w" "i"), .rel "j" (inside "w" "j"),
+        .rel "element" (eq (at_ "w" "j") (lit 5)), .rel "own" (eq (at_ "w" "i") (lit 5))] else [] }
+def word (m : String) : ChangedPlace := { path := [], word := some m }
+#guard derived (inWindow .ring (loop .ring { path := [.index "*"] } true)) element
+#guard derived (inWindow .ring (loop .ring (word "head") true) false) element
+#guard !derived (inWindow .ring (loop .ring (word "head") true)) element
+-- A plain window's lookup reads no capacity, and reads the length only to refuse
+-- a subscript, but the reference is not followed past a change of any measure of
+-- the container (#2074).
+#guard limit (inWindow .plain (loop .plain (word "cap") false)) element
+#guard limit (inWindow .plain (loop .plain (word "cap") false)) length
+#guard limit (inWindow .plain (loop .plain (word "len") true)) element
+#guard !derived (inWindow .plain (loop .plain (word "len") true)) own
+#guard !derived (inWindow .plain (loop .plain (word "len") false)) length
+
+/-- `set w = v;`, which gives a ring another start. -/
+def replace : List (Act (win .ring)) := [.write "w" [] (.value "vv") "w1"]
+def swapped (st : State (win .ring)) : State (win .ring) := st.applyAll replace
+#guard derived (inWindow .ring swapped false) element
+#guard !derived (inWindow .ring swapped) element
+/-- `if m < 10 { set w = v; }`. -/
+def swappedOnce (st : State (win .ring)) : State (win .ring) :=
+  join (win .ring) "J" st [st.applyAll (.branch "small" true "then" :: replace), st.applyAll [.branch "small" false "else"]]
+#guard derived (inWindow .ring swappedOnce false) element
+#guard !derived (inWindow .ring swappedOnce) element
 
 end Element
 
