@@ -1,0 +1,19 @@
+fn call(m: &ConcurrentHashMap<u8>, sets: &Paged<KeySet>, spare: KeySet) -> result: u64 reads(m), writes(sets) contract {
+  requires 0_u64 < sets^.pages.len;
+  requires sets^.len < sets^.cap;
+} {
+  let page = &sets^.pages[0_u64];
+  if 0_u64 < page^.len {
+    let entries = &m^[page^[0_u64]];
+    if 0_u64 < sets^.len {
+      let gone = take_back(window: sets);
+    }
+    place_back(window: sets, value: move spare);
+    return entries^.len;
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -50,7 +50,7 @@ variable [Code C P] {R : Realized C P Ty} {m : Machine P}
 frame's activation, which no atomic statement binds. -/
 theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ x ∉ b.atomicBinders := by

@@ -161,7 +161,7 @@ theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr 
     exact Nat.lt_of_le_of_lt le lt
 
 private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : String}
-    (reach : R.Reached m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ho : (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o))
     (edge : k ∈ node.succ ∨ node.back = some k)
     (ha : R.stateAt fn k = some a) (hx : Eligible b o x) :
@@ -219,7 +219,7 @@ private theorem drop_queued (i : Nat) (rs : Releases) :
 cannot run because releases are due. -/
 private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
       ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
@@ -300,7 +300,7 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
 cannot run because releases are due. -/
 theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) :=
   (scope_both reach run res callers).1

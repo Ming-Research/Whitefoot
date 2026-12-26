@@ -7,7 +7,9 @@ import Whitefoot.SourceRowsProof
 `ExpressionsTake` says what a walk's end is of its acts, for the end the walk
 has. This file proves that a walk has one: an expression, a place, a guard or
 a list of them, evaluated from a store, gives one value to whatever the row
-does next, or stops for one reason. The reads and consumptions are those of
+does next, or stops for one reason. A walk that gives a value also makes its
+accesses one by one (`Passes`), so the row comes to stand after it as it stood
+before it (`RowPrefix`). The reads and consumptions are those of
 `OperandRelation`, so the proof relates a walk with any rest of the row to the
 same walk with a rest that ends at once in a control naming the value.
 -/
@@ -18,15 +20,34 @@ namespace FormsProof
 
 variable {P : Type} {r : StrandReach} {α β : Type}
 
+/-- What a row passes from a cut, the row passes that came to the cut. -/
+theorem prefix_after {start row next : Row P} {initial s t : Store} {acc events : List RowEvent}
+    (first : RowPrefix r start initial row s acc) (second : RowPrefix r row s next t events) :
+    RowPrefix r start initial next t (acc ++ events) := by
+  induction second with
+  | entry => rw [List.append_nil]; exact first
+  | step _ move ih => rw [← List.append_assoc]; exact .step ih move
+
+theorem prefix_one {row next : Row P} {s t : Store} {x : Access} {added : List RowEvent}
+    (move : RowAdvance r row s x added next t) : RowPrefix r row s next t added := by
+  have one := RowPrefix.step (.entry (r := r) (start := row) (initial := s)) move
+  rwa [List.nil_append] at one
+
+/-- Execution of the part `W` of a row from the store `s` comes to stand before
+what the row does with the value it gives. -/
+def Passes (r : StrandReach) (s : Store) (W : (α → Row P) → Row P) : WalkEnd α → Prop
+  | .gives s' events x => ∀ k, RowPrefix r (W k) s (k x) s' events
+  | .stops _ => True
+
 /-- From every store the part `W` of a row gives one value or stops for one
 reason, whatever the row does after it. -/
-def Ends (r : StrandReach) (W : (α → Row P) → Row P) : Prop := ∀ s, ∃ fin, Walks r s W fin
+def Ends (r : StrandReach) (W : (α → Row P) → Row P) : Prop := ∀ s, ∃ fin, Walks r s W fin ∧ Passes r s W fin
 
 theorem Ends.gives (x : α) : Ends (P := P) r fun k => k x := fun s =>
-  ⟨.gives s [] x, fun k acc => by rw [List.append_nil]⟩
+  ⟨.gives s [] x, fun k acc => by rw [List.append_nil], fun _ => .entry⟩
 
 theorem Ends.outside (why : String) : Ends (P := P) r fun _ : α → Row P => .outside why := fun _ =>
-  ⟨.stops why, fun _ _ => rfl⟩
+  ⟨.stops why, fun _ _ => rfl, trivial⟩
 
 /-- A walk after a walk: the second begins from the value and in the store the
 first gives. -/
@@ -53,27 +74,33 @@ theorem Walks.andThen {W : (α → Row P) → Row P} {V : α → (β → Row P) 
 theorem Ends.andThen {W : (α → Row P) → Row P} {V : α → (β → Row P) → Row P} (first : Ends r W)
     (second : ∀ x, Ends r (V x)) : Ends r fun k => W fun x => V x k := by
   intro s
-  obtain ⟨fin, one⟩ := first s
+  obtain ⟨fin, one, pass⟩ := first s
   cases fin with
   | gives s' events x =>
-    obtain ⟨fin, two⟩ := second x s'
-    exact ⟨_, Walks.andThen one two⟩
-  | stops why => exact ⟨.stops why, fun k acc => one _ acc⟩
+    obtain ⟨fin, two, pass'⟩ := second x s'
+    refine ⟨_, Walks.andThen one two, ?_⟩
+    cases fin with
+    | gives s'' more y =>
+      have pass : ∀ k, RowPrefix r (W k) s (k x) s' events := pass
+      have pass' : ∀ k, RowPrefix r (V x k) s' (k y) s'' more := pass'
+      exact fun k => prefix_after (pass _) (pass' k)
+    | stops why => exact True.intro
+  | stops why => exact ⟨.stops why, fun k acc => one _ acc, trivial⟩
 
 theorem Ends.read (p : Place) : Ends (P := P) r fun k => .read p k := by
   intro s
   cases hd : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined s r.holding with
   | false =>
     exact ⟨.stops "a read of a place that does not exist, holds no value or does not admit it", fun k acc => by
-      simp [execRow, hd]⟩
+      simp [execRow, hd], trivial⟩
   | true =>
     cases hg : s.get? (p.redirectBy r.redirect) with
     | none =>
       exact ⟨.stops "a read of a place that does not exist, holds no value or does not admit it", fun k acc => by
-        simp [execRow, hd, hg]⟩
+        simp [execRow, hd, hg], trivial⟩
     | some h =>
       exact ⟨.gives s [.access { kind := .read, place := p.redirectBy r.redirect } none] h, fun k acc => by
-        simp [execRow, hd, hg]⟩
+        simp [execRow, hd, hg], fun _ => prefix_one (.read rfl hd hg)⟩
 
 theorem Ends.consume (p : Place) (mark : Bool) : Ends (P := P) r fun k => .consume p k mark := by
   intro s
@@ -81,31 +108,33 @@ theorem Ends.consume (p : Place) (mark : Bool) : Ends (P := P) r fun k => .consu
       r.writeHolding with
   | false =>
     exact ⟨.stops "a consumption of a place that does not exist, holds no value or does not admit it",
-      fun k acc => by simp [execRow, hd]⟩
+      fun k acc => by simp [execRow, hd], trivial⟩
   | true =>
     cases hg : s.get? (p.redirectBy r.redirect) with
     | none =>
       exact ⟨.stops "a consumption of a place that does not exist, holds no value or does not admit it",
-        fun k acc => by simp [execRow, hd, hg]⟩
+        fun k acc => by simp [execRow, hd, hg], trivial⟩
     | some h =>
       cases hp : s.put (p.redirectBy r.redirect) none with
       | none =>
         exact ⟨.stops "a consumption of a place that does not exist, holds no value or does not admit it",
-          fun k acc => by simp [execRow, hd, hg, hp]⟩
+          fun k acc => by simp [execRow, hd, hg, hp], trivial⟩
       | some s' =>
         exact ⟨.gives s' [.access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
-          (if mark then some h else none)] h, fun k acc => by simp [execRow, hd, hg, hp]⟩
+          (if mark then some h else none)] h, fun k acc => by simp [execRow, hd, hg, hp],
+          fun _ => prefix_one (.consume rfl hd hg hp)⟩
 
 theorem Ends.write (p : Place) (v : Held) : Ends (P := P) r fun k : Unit → Row P => .write p v (k ()) := by
   intro s
   cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined s r.writeHolding with
-  | false => exact ⟨.stops whyWriteUndefined, fun k acc => by simp [execRow, hd]⟩
+  | false => exact ⟨.stops whyWriteUndefined, fun k acc => by simp [execRow, hd], trivial⟩
   | true =>
     cases hp : s.put (p.redirectBy r.redirect) (some v) with
-    | none => exact ⟨.stops whyWriteUndefined, fun k acc => by simp [execRow, hd, hp]⟩
+    | none => exact ⟨.stops whyWriteUndefined, fun k acc => by simp [execRow, hd, hp], trivial⟩
     | some s' =>
       exact ⟨.gives s' (RowEvent.ofWrite { kind := .write, place := p.redirectBy r.redirect }
-        (p.redirectBy r.redirect) v) (), fun k acc => by simp [execRow, hd, hp]⟩
+        (p.redirectBy r.redirect) v) (), fun k acc => by simp [execRow, hd, hp],
+        fun _ => prefix_one (.write rfl hd hp)⟩
 
 /-! ## One value whatever follows -/
 
@@ -115,24 +144,25 @@ def UpTo (r : StrandReach) (k : α → Row P) (mark : α → Control P) (x y : R
   ∀ s acc pre,
     (∃ why, execRow r x s acc = .stuck why ∧ execRow r y s pre = .stuck why) ∨
     ∃ s' events a, execRow r x s acc = execRow r (k a) s' (acc ++ events) ∧
-      execRow r y s pre = .ok s' (pre ++ events) (mark a)
+      execRow r y s pre = .ok s' (pre ++ events) (mark a) ∧ RowPrefix r x s (k a) s' events
 
 variable {k : α → Row P} {mark : α → Control P}
 
 theorem UpTo.here (a : α) : UpTo r k mark (k a) (.finish (mark a)) := fun s acc pre =>
-  .inr ⟨s, [], a, by rw [List.append_nil], by simp [execRow]⟩
+  .inr ⟨s, [], a, by rw [List.append_nil], by simp [execRow], .entry⟩
 
 theorem UpTo.andThen {W : (β → Row P) → Row P} (ends : Ends r W) {f g : β → Row P}
     (rest : ∀ b, UpTo r k mark (f b) (g b)) : UpTo r k mark (W f) (W g) := by
   intro s acc pre
-  obtain ⟨fin, walk⟩ := ends s
+  obtain ⟨fin, walk, pass⟩ := ends s
   cases fin with
   | stops why => exact .inl ⟨why, walk f acc, walk g pre⟩
   | gives s1 events b =>
     have walk : ∀ k acc, execRow r (W k) s acc = execRow r (k b) s1 (acc ++ events) := walk
-    rcases rest b s1 (acc ++ events) (pre ++ events) with ⟨why, one, two⟩ | ⟨s2, more, a, one, two⟩
+    have pass : ∀ k, RowPrefix r (W k) s (k b) s1 events := pass
+    rcases rest b s1 (acc ++ events) (pre ++ events) with ⟨why, one, two⟩ | ⟨s2, more, a, one, two, on⟩
     · exact .inl ⟨why, (walk f acc).trans one, (walk g pre).trans two⟩
-    · refine .inr ⟨s2, events ++ more, a, ?_, ?_⟩
+    · refine .inr ⟨s2, events ++ more, a, ?_, ?_, prefix_after (pass f) on⟩
       · rw [walk, one, List.append_assoc]
       · rw [walk, two, List.append_assoc]
 
@@ -150,23 +180,26 @@ control names, which no rest changes. -/
 theorem ends_of_upTo {W : (α → Row P) → Row P} (names : ∀ a b, mark a = mark b → a = b)
     (same : ∀ k, UpTo r k mark (W k) (W fun a => .finish (mark a))) : Ends r W := by
   intro s
-  rcases same (fun _ => .outside "") s [] [] with ⟨why, _, two⟩ | ⟨s1, events, a, _, two⟩
-  · refine ⟨.stops why, fun k acc => ?_⟩
-    rcases same k s acc [] with ⟨why', one, two'⟩ | ⟨_, _, _, _, two'⟩
+  rcases same (fun _ => .outside "") s [] [] with ⟨why, _, two⟩ | ⟨s1, events, a, _, two, _⟩
+  · refine ⟨.stops why, fun k acc => ?_, trivial⟩
+    rcases same k s acc [] with ⟨why', one, two'⟩ | ⟨_, _, _, _, two', _⟩
     · rw [two] at two'
       cases two'
       exact one
     · rw [two] at two'
       cases two'
-  · refine ⟨.gives s1 events a, fun k acc => ?_⟩
-    rcases same k s acc [] with ⟨why', _, two'⟩ | ⟨s2, more, b, one, two'⟩
-    · rw [two] at two'
-      cases two'
-    · rw [two] at two'
-      simp only [RowResult.ok.injEq, List.nil_append] at two'
-      obtain ⟨rfl, rfl, m⟩ := two'
-      cases names _ _ m
-      exact one
+  · have here : ∀ k acc, execRow r (W k) s acc = execRow r (k a) s1 (acc ++ events) ∧
+        RowPrefix r (W k) s (k a) s1 events := by
+      intro k acc
+      rcases same k s acc [] with ⟨why', _, two'⟩ | ⟨s2, more, b, one, two', on⟩
+      · rw [two] at two'
+        cases two'
+      · rw [two] at two'
+        simp only [RowResult.ok.injEq, List.nil_append] at two'
+        obtain ⟨rfl, rfl, m⟩ := two'
+        cases names _ _ m
+        exact ⟨one, on⟩
+    exact ⟨.gives s1 events a, fun k acc => (here k acc).1, fun k => (here k []).2⟩
 
 /-- The control that names a held value. -/
 def heldMark (h : Held) : Control P := .endExecution "" [] h

@@ -15,6 +15,10 @@ has isolated.
 name ending in `-neg` must be refused; the others say in the text what each rule
 set answers.
 
+[`CHECKER-GAPS.md`](CHECKER-GAPS.md) holds the later work on fourteen gaps of the
+new checker in joins, slices, loops, permission and definitions, with what
+closing them changed over the corpus and these programs.
+
 ## What is left
 
 Everything only the active checker proves or permits, or the new one does not answer, over
@@ -167,9 +171,10 @@ judged by its row alone, so two calls with one row, each accumulating the field
 the other reads, would be permitted wrongly (by reading, not run).
 
 Filling rows of a fixed width (`07-rows`) is permitted by the active checker
-only. The draft's way, a multiplied step in `apart`, is refused by RANGE-4 in
-the front end under both rule sets (`07-rows-apart`). No downstream loop needs it
-once the above are fixed.
+only without a certificate. The draft's way is a multiplied step in `apart`
+(`07-rows-apart`): the draft's rules accept it and the new checker proves the
+rows apart with it, while the active rules refuse it by RANGE-4. No downstream
+loop needs it once the above are fixed.
 
 The 415 loops named in #1704's background are of Snowghost's Paged port, whose
 source is not in the pinned revision. They match the port's own ledger,

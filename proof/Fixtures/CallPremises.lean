@@ -222,7 +222,8 @@ def takes {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation
       let s ← a.store.put p (contentIn (evalAll σ v st) (st.canon y))
       let a' : ArrivalAt σ := { a with store := s }
       guard (attributedWrite st a t.root p true && placeApart st a t.root p &&
-        storeTyped σ (st.perform (.through ref place (.value y) ver)) a')
+        storeTyped σ (st.perform (.through ref place (.value y) ver)) a' &&
+        historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon y)) (.write p))
       return (a', v)
     | _ => none
   | _ => none
@@ -237,9 +238,9 @@ def taken {σ : StateSetting} (x : State σ × ArrivalAt σ × SValuation) (act 
   guard (WriteGaps.coveredBy next y.1 y.2)
   return (next, y)
 
-/-- The window the exchange of the elements at `i` and `j` leaves of the
-elements 7, 8 and 9, where each of its acts is taken. -/
-def exchanged (i j : Int) (writes : Bool := true) : Option Held := do
+/-- `swaps` at its first point, with the elements 7, 8 and 9 and the indices
+`i` and `j`. -/
+def exchanging (i j : Int) (writes : Bool := true) : State (elements writes) × ArrivalAt (elements writes) × SValuation :=
   let w := slots [7, 8, 9] 4
   let s := storeOf [("xs", .owned w), ("p", .ref (pl "xs")), ("i", .owned (u i)), ("j", .owned (u j))]
   let a : ArrivalAt (elements writes) :=
@@ -249,7 +250,12 @@ def exchanged (i j : Int) (writes : Bool := true) : Option Held := do
     { base := fun x => if x == entryVerName "p^" then some w else if x == entryVerName "i" then some (u i)
         else if x == entryVerName "j" then some (u j) else none
       own := fun _ => none, took := a.took, place := a.place }
-  let st := atEntry writes
+  (atEntry writes, a, v)
+
+/-- The window the exchange of the elements at `i` and `j` leaves of the
+elements 7, 8 and 9, where each of its acts is taken. -/
+def exchanged (i j : Int) (writes : Bool := true) : Option Held := do
+  let (st, a, v) := exchanging i j writes
   guard (st.WellFormed && WriteGaps.coveredBy st a v)
   guard ((exchange writes).countP (fun | .through .. => true | _ => false) == 2)
   let (_, a', _) ← (exchange writes).foldlM taken (st, a, v)

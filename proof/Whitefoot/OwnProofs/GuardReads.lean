@@ -144,8 +144,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have saved := (Hold.hold_inv reach).wr st mem o h seen next f callers hm hf x begins
   obtain ⟨t, decl, stateTy⟩ := StepShares.binder_type reach mem hf point body binder saved
   have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
-    have fit := (states m reach.2.2.1 live st mem).1
+    have fit := reach.known.contents.guardFit live st mem
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
     unfold guardStateFit at fit
