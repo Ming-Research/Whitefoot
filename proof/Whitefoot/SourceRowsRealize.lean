@@ -571,10 +571,12 @@ theorem targetUpdateRow_supplied {u : TargetUpdate} {entry : SourcePt} (kind : u
       (targetUpdateRow mk prm src act scope fuel u (some next)) :=
   takenEnds fun _ _ => atomsEnds fun _ => enterTarget_supplied kind enters plain one
 
-/-- A starting call of a supplied function starts a context at the callee; a
-whole statement's start carries the release its result types derive. -/
+/-- A starting call of a supplied function starts a context at the callee: one
+with a destination is of a callee with one result, and a whole statement's
+start carries the release its result types derive. -/
 theorem startTargetRow_supplied {entry : SourcePt} {dest : Option Place} (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (starts : site.starts = true)
+    (one : dest.isSome = true → callee.boundary.results.length = 1)
     (release : t.release = resultListWalk (r.states site.callee 0).tc callee.boundary.results) :
     RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why)
       (startTargetRow mk prm src act scope fuel t as dest (some next)) := by
@@ -584,7 +586,7 @@ theorem startTargetRow_supplied {entry : SourcePt} {dest : Option Place} (kind :
   split
   · exact .outside _ (by unfold L6Stuck; decide)
   · simp only [kind]
-    exact .finish _ ⟨mk entry [], args, enters, Or.inr ⟨starts, dest, next, _, rfl, by rw [release]⟩⟩
+    exact .finish _ ⟨mk entry [], args, enters, Or.inr ⟨starts, dest, next, _, rfl, one, by rw [release]⟩⟩
 
 /-- A host call ends in a call of the host function its callee is, or in the
 end of the execution by one. -/
@@ -675,10 +677,11 @@ theorem startTargetRow_realizes {entry : SourcePt} {dest : Option Place}
     (inside : i ≠ b.normalExit) (before : i ≠ b.returnSink) (node : b.node i = .call site n)
     (known : prog.fn? site.callee = some callee) (host : callee.host = false) (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (starts : site.starts = true)
+    (one : dest.isSome = true → callee.boundary.results.length = 1)
     (release : t.release = resultListWalk (r.states site.callee 0).tc callee.boundary.results) :
     NodeRealized c prog r f b pt act i :=
   nodeRealized_sourceCall inside before node known host
-    (by rw [row]; exact startTargetRow_supplied kind enters starts release)
+    (by rw [row]; exact startTargetRow_supplied kind enters starts one release)
 
 /-- The host call's row meets the call case of `NodeRealized`. -/
 theorem targetRow_realizes_host {fn : HostFn} {writes : List String} {ends : Bool}

@@ -219,13 +219,6 @@ structure SourceFormed (prm : RowParams) (src : Source) : Prop where
   supplied : ∀ (caller : String) (offset : Nat) (t : CallTarget) (entry : SourcePt),
     prm.target caller offset = some t → t.kind = .supplied entry → entry.fn = suppliedFn ∧ entry.caller = none
 
-/-- Every way a guard's test can end is a verdict or a text that `out` admits,
-whatever values its reads give. -/
-inductive TestEnds (out : String → Prop) : Test → Prop where
-  | read (p : Place) (k : Held → Test) : (∀ h, TestEnds out (k h)) → TestEnds out (.read p k)
-  | outside (why : String) : out why → TestEnds out (.outside why)
-  | result (b : Bool) : TestEnds out (.result b)
-
 /-- What `FormedRowsEnd` says of the row at one point: whatever its reads
 give, it is stuck for no reason of its form, nor is the guard of an atomic
 statement it begins. -/
