@@ -6,8 +6,9 @@ Each accepted program holds a loop whose iterations add to a binding in a called
 function, or keep its old value or their result in a temporary first. The loop
 is a site with the cells listed, and the program ends as its source does, in
 order and taken. Each refused one differs in what [PAR-4] rests on, and its loop
-is no site, though every obligation of its iteration is proved. The entries
-marked #2150 and #2157 are limits of the model: the draft permits them.
+is no site, though the obligations of its members are proved, but for a borrowed
+field, which the states do not read. The entries marked #2150 and #2157 are
+limits of the model: the draft permits them.
 
 The controls run refused programs with the binding made a cell by hand: one ends
 otherwise than in order, and in the others a member stops where it reads its
@@ -36,11 +37,11 @@ def throughParameter : Source :=
   mainWith (["fn total(p: &u64) -> result: unit writes(p) {"] ++ times 4 ["    set p^ = p^ +wrap i;"] ++
     ["  return unit;", "}"]) ["  let s = 10_u64;", "  total(p: &s);"]
 
-/-- Four iterations whose header states that `s` is at least one, which the
-subtractions of `body` need in order. -/
-def positive (body : List String) : Source :=
-  mainOf (["  let s = 10_u64;", "  for (", "    i in 0_u64..4_u64,", "    invariant positive: s >= 1_u64", "  ) {"] ++
-    body ++ ["  }"])
+/-- Two conditionals side by side, each with the statements `body`, whose
+subtractions from `s` its value at the launch, ten, allows. -/
+def twoSides (body : List String) : Source :=
+  let side := ["  if c == 0_u64 {"] ++ body ++ ["  }"]
+  mainOf (["  let s = 10_u64;", "  let c = 0_u64;"] ++ side ++ side)
 
 /-- A program whose loop at `first` of `main` is a site that lists `cells`, each a
 binding of the body with the number of its statement and its row. -/
@@ -108,6 +109,9 @@ structure Refused where
   fn : String := "main"
   first : SPos := [1]
   run : Bool := false
+  /-- Whether the states of the members prove their obligations, so that they are
+  not what refuses the program. -/
+  proved : Bool := true
 
 /-- An array of four elements after `s`, and a loop at the third statement. -/
 def withArray (n : Nat) (body : List String) : Source := mainOf ("  let s = 10_u64;" :: array "a" n :: times 4 body)
@@ -120,7 +124,7 @@ def readAfter : Source :=
 def copyBesideMark : Source := calling [] ["    let t = s;", "    if i == 2_u64 {", "      set s = 7_u64;", "    }"]
 
 /-- A difference that nothing reads, of the value itself. -/
-def unreadDifference : Source := positive ["    let d = s - 1_u64;", "    set s = imax(s, i);"]
+def unreadDifference : Source := twoSides ["    let d = s - 1_u64;", "    set s = imax(s, 3_u64);"]
 
 def refused : List Refused := [
   { name := "a callee that compares the referent",
@@ -146,7 +150,8 @@ def refused : List Refused := [
     source := mainWith adder (array "h" 4 :: times 4 ["    add(p: &h[1_u64], v: i);"]) },
   { name := "a call that adds to one field (#2150)",
     source := mainWith (["struct Pair {", "  left: u64;", "  right: u64;", "}"] ++ adder)
-      ("  let h = Pair(left: 1_u64, right: 2_u64);" :: times 4 ["    add(p: &h.left, v: i);"]) },
+      ("  let h = Pair(left: 1_u64, right: 2_u64);" :: times 4 ["    add(p: &h.left, v: i);"]),
+    proved := false },
   { name := "a temporary read after the write", source := readAfter, first := [2] },
   { name := "in a condition",
     source := calling [] ["    let t = s;", "    if t < 100_u64 {", "      set s = t +wrap 1_u64;", "    }"] },
@@ -171,9 +176,10 @@ def refused : List Refused := [
   { name := "the same in two statements",
     source := mainOf ["  let c = 0_u64;", "  let s = 10_u64;", "  if c == 0_u64 {", "    let t = s;", "  }",
       "  if c == 0_u64 {", "    set s = 7_u64;", "  }"], first := [2], run := true },
-  { name := "a difference that nothing reads", source := unreadDifference },
+  { name := "a difference that nothing reads", source := unreadDifference, first := [2], run := true },
   { name := "the same of a temporary",
-    source := positive ["    let t = s;", "    let d = t - 1_u64;", "    set s = imax(s, i);"] }]
+    source := twoSides ["    let t = s;", "    let d = t - 1_u64;", "    set s = imax(s, 3_u64);"],
+    first := [2], run := true }]
 
 /-! ## The sites -/
 
@@ -188,16 +194,15 @@ def Accepted.problem (a : Accepted) : Option String :=
     let got := (s.cells DerivedSites.params a.source).map fun c => (c.root, c.how.key)
     if got == a.cells.map (fun (x, i, key) => cell x i key) then none else some s!"{a.name}: {reprStr got}"
 
-/-- Whether the obligations of a refused program's members are proved, so that
-they are not what refuses it. -/
-def Refused.proved (r : Refused) : Bool :=
+/-- Whether the obligations of a refused program's members are proved. -/
+def Refused.provesAll (r : Refused) : Bool :=
   let ms : List SoloMember :=
     if r.run then ({ fn := r.fn, first := r.first, count := 2 } : SourceSite).solo else [.iteration r.first]
   (r.source.fn? r.fn).any fun f => ms.all fun m => (memberOf DerivedSites.params r.source f [] m).any (·.2)
 
 def Refused.problem (r : Refused) : Option String :=
   if (siteAt r.source r.fn r.first r.run).isSome then some s!"{r.name}: a site"
-  else if !r.proved then some s!"{r.name}: an obligation is not proved"
+  else if r.provesAll != r.proved then some s!"{r.name}: the obligations are proved: {r.provesAll}"
   else none
 
 /-- A program with an accumulation by a call in a certified loop: the
@@ -220,9 +225,10 @@ instance : Code Forced SourcePt where
     | .finish (.overlap ms _ next) => .finish (.overlap ms c.cells next)
     | r => r
 
-/-- The loop at `first` of a source with `s`, its first binding, made a cell. -/
-def forced (src : Source) (first : SPos) (how : CellBy) : Forced :=
-  { code := ⟨codeOf src, [{ fn := "main", first, form := .loop }]⟩,
+/-- The loop at `first` of a source, or the two statements there, with `s`, its
+first binding, made a cell. -/
+def forced (src : Source) (first : SPos) (how : CellBy) (run : Bool := false) : Forced :=
+  { code := ⟨codeOf src, [{ fn := "main", first, form := if run then .run else .loop, count := if run then 2 else 0 }]⟩,
     cells := how.family?.toList.map fun family => { cell := Place.binding ([], 0) (binderName "s" [0]), family } }
 
 def byRow (row : String) : CellBy :=
@@ -246,8 +252,8 @@ def elementsAre (env : Env) (vs : List Int) : Bool :=
 
 /-- Whether a program with `s` made a cell ends in order and, taken, has a member
 that stops at the statement at `at_`. -/
-def stopsAt (src : Source) (how : CellBy) (at_ : SPos) : Bool :=
-  let c := forced src [1] how
+def stopsAt (src : Source) (first : SPos) (how : CellBy) (at_ : SPos) (run : Bool := false) : Bool :=
+  let c := forced src first how run
   ((ends c {} []).all fun e => e.any (·.2.ended.isSome)) &&
     (ends c taking []).all fun e => e.any fun (_, m) => m.ended.isNone &&
       m.strands.any fun st => st.member && st.frames.any (·.point.pos == at_)
@@ -255,8 +261,9 @@ def stopsAt (src : Source) (how : CellBy) (at_ : SPos) : Bool :=
 def controls : List (String × Bool) := [
   ("in order the elements are the sums before each iteration", elementsAre {} [10, 11, 12, 13]),
   ("taken they are the copies' first values", elementsAre taking [0, 0, 0, 0]),
-  ("a member that copies an unmarked cell stops", stopsAt copyBesideMark (.mark (.int 64 false 7)) [1, 0, 0]),
-  ("a member that subtracts from the identity stops", stopsAt unreadDifference (byRow "imax") [1, 0, 0])]
+  ("a member that copies an unmarked cell stops", stopsAt copyBesideMark [1] (.mark (.int 64 false 7)) [1, 0, 0]),
+  ("a member that subtracts from the identity stops", 
+    stopsAt unreadDifference [2] (byRow "imax") [2, 0, 0] (run := true))]
 
 def problems : List String :=
   accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
