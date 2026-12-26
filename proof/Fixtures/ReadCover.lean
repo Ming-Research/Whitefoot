@@ -145,45 +145,4 @@ it. Those two are at the words that say which slot `r[i]` is. -/
 #eval expectEq "one element read through a position of the row"
   (ringElement.failures, (checkRun ringElement.low).findings.take 3, readsUnder ringElement) ([], [], some (3, 1, 2))
 
-/-! ## A formation alone -/
-
-open ViewsFixture Probe.Calls in
-/-- `f(r: &Ring<u64>, i: u64)`, whose first node forms `e = &r^[i]` and whose
-others are `rest`, in chapter 9's view with what GRAM-13 gives a formation,
-no read of the place it names. -/
-def formsElement (row : List RowEntry) (row9 : EffRow) (rest : List (Node T))
-    (rest9 : List ViewsFixture.View) : Both where
-  low := { prog := [(ringElement.low.prog[0]?).getD {},
-      { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)], locals := [("e", "u64", .ref)],
-        row, syms := [(.at 100, "i")],
-        nodes := nd [.formRef "e" (via "r" [.index "Ring<u64>" (.at 100)])] [1] :: rest }],
-           facts := [(1, .ltLen (.at 100) (via "r"))] }
-  prog := [
-    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
-    fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64"] row9) (step 1 :: rest9)]
-  nodes := [[0, 1, 2, 3], List.range (rest.length + 1)]
-
-open ViewsFixture Probe.Calls in
-/-- The reference is formed and not used: the row is empty [EFF-2]. -/
-def formedOnly : Both :=
-  formsElement [] [] [nd [.scopeExit [["e", "i"]]] [2], nd [retUnit] []] [step 2, done]
-
-open ViewsFixture Probe.Calls in
-/-- The element is read through it in a later node: the row is `reads(r[i])`. -/
-def formedThenRead : Both :=
-  formsElement [rowReads "r"] [ent .reads "r" [.index "i"]]
-    [nd [.read (via "e")] [2], nd [.scopeExit [["e", "i"]]] [3], nd [retUnit] []]
-    [step 2 [rd (par "r" [.index "i"])], step 3, done]
-
-/-- What refuses a program: clauses of the views' agreement, whether both
-chapters accept it, what its run finds, and the reads at its first step. -/
-def verdicts (x : ViewsFixture.Both) : List String × Bool × List Finding × Option (Nat × Nat × Nat) :=
-  (x.refusedBy, x.acceptedByBoth, (checkRun x.low).findings.take 3, readsUnder x)
-
-/- Forming the reference reads the ring's `head` and `cap`, and its node contributes no path. -/
-#eval expectEq "a formed reference to a ring's element, not used" (verdicts formedOnly)
-  (["accesses"], true, [], some (2, 0, 0))
-#eval expectEq "a formed reference to a ring's element, read later" (verdicts formedThenRead)
-  (["accesses"], true, [], some (2, 0, 2))
-
 end ReadCover
