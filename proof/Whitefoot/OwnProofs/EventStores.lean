@@ -1007,7 +1007,9 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
     rw [(Root.binding.inj eq).2, plain] at ref
     cases ref
   refine ⟨refs, types₃.trans (types₂.trans types₁), bound, fun x cap no => ?_, fun {W t h} off at_ get way => ?_⟩
-  · refine (same₃ _ fun y hy eq => no ((Root.binding.inj eq).2 ▸ hy)).trans ((same₂ _ fun root => ?_).trans (same₁ _))
+  · refine (same₃ _ fun y hy eq => no (by
+      rw [(Root.binding.inj eq).2]
+      exact hy)).trans ((same₂ _ fun root => ?_).trans (same₁ _))
     obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
     exact captured x cap l hl ((RowKept.root_known l).trans (known_binding (entry_outside En)
       (rootCovers (RowOwners.plain_of_under (under l hl)) conc) root))
