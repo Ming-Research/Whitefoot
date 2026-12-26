@@ -382,8 +382,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨ready, parts, named, t, ty, _⟩ := pop_ready I.judged
   have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
-  have whole := eq
-  rw [pop_shape (c := d.context) ty] at whole
+  have whole := (pop_shape (c := d.context) (a := d.after pre) (x := y) ty d.widths _).symm.trans eq
   rcases resolve_split ready parts named (l₀ := []) rfl (by simp) whole (R.handles I owned eq count T) with
     done | ⟨l, before, rest⟩
   · exact done
