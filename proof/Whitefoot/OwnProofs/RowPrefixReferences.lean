@@ -628,6 +628,13 @@ theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : L
         cases eq
         exact ⟨[], fn, writes, dest, es, rfl, rfl⟩
 
+/-- A location below a reference parameter is rooted at it. -/
+private theorem param_rooted {T : Type} {l : Loc T} (fromEntry : l.fromRefParam = true) :
+    ∃ binder, l.known.root = .refParam binder := by
+  cases l with
+  | path path | cover path _ _ _ => cases path with
+    | mk root steps => cases root <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
+
 /-- A resolved argument or selector below a parameter stays below
 the selection the caller supplied, including an empty range's base. -/
 private theorem location_outside {T : Type} [DecidableEq T] {l : Loc T}
@@ -642,11 +649,7 @@ private theorem location_outside {T : Type} [DecidableEq T] {l : Loc T}
     subst k
     simp [RPlace.hasDeref] at checks
     exact checks.1.1.1 hk
-  have param : ∃ binder, l.known.root = .refParam binder := by
-    cases l with
-    | path path | cover path _ _ _ => cases path with
-      | mk root steps => cases root <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
-  obtain ⟨binder, root⟩ := param
+  obtain ⟨binder, root⟩ := param_rooted fromEntry
   have enclosed := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp checks.2).1
   rw [ov_conc_fold] at enclosed
   have outer := Joins.enclose_prefix _ _ nd enclosed
@@ -699,9 +702,10 @@ theorem tail_record (d : RowRun C P Ty) (outside : passedRefsOutside d.m.store d
     ∃ i name t, r = .binding d.f.act (tempName "arg" i) ∧ d.b.params[i]? = some (name, t, .ref) ∧
       ts.all (outsideAct d.f.act) = true ∧ support.base.all (fun b => outsideAct d.f.act b.toPlace) = true ∧
       support.selectors.all (outsideAct d.f.act) = true ∧
-      (∃ l : Loc Ty, argLocHolds d.context.tc (d.R.val d.m d.f)
+      (∃ l : Loc Ty, (∃ binder, l.known.root = .refParam binder) ∧ argLocHolds d.context.tc (d.R.val d.m d.f)
         (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l ts support.base = true) ∧
-      ∃ sa p, argSelectorsMatch d.context.tc (d.R.val d.m d.f) d.m.store d.store d.f.act sa p
+      ∃ sa p, (∀ dep ∈ dependenciesOf sa p, ∃ binder, dep.selector.known.root = .refParam binder) ∧
+        argSelectorsMatch d.context.tc (d.R.val d.m d.f) d.m.store d.store d.f.act sa p
         support.selectors = true := by
   have notTransfer : ((d.node.evs.getLast?.map Ev.isTransfer).getD false) = false := by
     cases last : d.node.evs.getLast? with
@@ -741,7 +745,9 @@ theorem tail_record (d : RowRun C P Ty) (outside : passedRefsOutside d.m.store d
         obtain ⟨targets, baseOutside⟩ :=
           location_outside outside (List.all_eq_true.mp locations l member) checks
         exact ⟨i, name, t, rfl, param, targets, baseOutside,
-          selectors_outside outside dependencies matchSets, ⟨l, held⟩, _, _, matchSets⟩
+          selectors_outside outside dependencies matchSets,
+          ⟨l, param_rooted (List.all_eq_true.mp locations l member), held⟩, _, _,
+          fun dep mem => param_rooted (List.all_eq_true.mp dependencies dep mem), matchSets⟩
 
 theorem tailSelectorsOutside : TailSelectorsOutside := by
   intro C P Ty _ _ d r ts support record

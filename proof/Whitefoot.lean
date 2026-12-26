@@ -772,6 +772,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.UnmadeObjects
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.RowEntriesApart
@@ -1309,6 +1310,7 @@ import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Owned
+import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
