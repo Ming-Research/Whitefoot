@@ -8,10 +8,10 @@ after it has tested the ends. EFF-5 asks a call for `k < i`, and for nothing of
 `i <= j` or of `j` against the length. Both reference parameters are given one
 window of three elements, and `k` is 0.
 
-`Past` passes 1 and 5. Chapter 9's path does not stand, so `ArgumentsApart`
+The second call passes 1 and 5. Chapter 9's path does not stand, so `ArgumentsApart`
 says nothing of the range, and the states observe the elements 1 and 2: the
 hypothesis `chosen` of `comparedApart_of_apart` is false and the comparison
-holds. `Reversed` passes 2 and 1. The range names no element.
+holds. The last calls pass 2 and 1, and the range names no element.
 -/
 
 namespace EntryRanges
@@ -87,11 +87,46 @@ def judged (i j k : Nat) : Bool :=
 
 /-! ## The ends in the other order
 
-Chapter 9 accepts the call and its judgment holds in the store. The states have
-no positions for the range, so they compare nothing and refuse. -/
+No offset is at or past the first end and below the second, so the states
+observe the range's own part and no element. Nothing of `b` is compared with an
+element, and any `k` is accepted. -/
 
 #guard judged 2 1 0
-#guard (comparisonParts setting sig (store filled) (params 2 1 0)).isNone
-#guard !entered 2 1 0
+#guard entered 2 1 0
+#guard entered 2 1 2
+/-- The parts of the row's range the states observe. -/
+def rangeParts (i j k : Int) : List ObservedPart :=
+  observePath setting (fun x => if x == "i" then some i else if x == "j" then some j else some k)
+    (({ path := [], selection := .interval "i" "j" } : RowRegion).region fun _ => none) [] window
+    (match filled with | .owned w => some w | _ => none) false
+
+#guard (rangeParts 1 3 0).any (!·.support)
+#guard (rangeParts 2 1 0).length == 1
+#guard (rangeParts 2 1 0).all fun part => part.support && part.typed
+
+/-! ## An end that is no offset
+
+The model keeps one comparison closed, the one of an end below zero, which no
+value of an index type has. -/
+
+#guard (comparisonParts setting sig (store filled) (params (-1) 1 0)).isNone
+#guard (comparisonParts setting sig (store filled) (params 1 (-1) 0)).isNone
+
+/-! ## Forming the range
+
+A row's range may name no element where the callee has not formed it. The
+formation itself asks that the ends are in order and within the length. -/
+
+/-- Whether a callee forms `a[i..j]` with these ends. -/
+def forms (i j : Int) : Bool :=
+  (selectionAt { answers.tc with rangeKind := fun _ => some .contiguous } (store filled) (pl "w") .u64
+    (fun x => if x == "i" then some (o i) else if x == "j" then some (o j) else none)
+    (.interval .contiguous "i" "j" none)).isSome
+
+#guard forms 1 3
+#guard forms 2 2
+#guard !forms 2 1
+#guard !forms 1 5
+#guard !forms (-1) 1
 
 end EntryRanges
