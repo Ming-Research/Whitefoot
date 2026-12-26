@@ -350,7 +350,7 @@ to the item whose other work it needs.
 
 ## Two answers the items need
 
-**Chapter 7's realization excludes eight controls.** `controlMatches`
+**Chapter 7's realization excludes four controls.** `controlMatches`
 (`proof/Whitefoot/Realizes.lean`) ends in a default case that is false. No
 case names the controls below, and its one case for a creation is
 `.create .shared`. `RealizesProgram` asks every running frame to be at a node
@@ -360,15 +360,14 @@ the rows are.
 
 | Control | What reaches it | Owner |
 | --- | --- | --- |
-| `.host`, `.input`, `.endExecution` | a host call, an input of the host, an end of the execution | #1876 |
-| `.tail` | a self-tail transfer | #1889 |
 | `.overlap` | an overlapped run | #1890 |
 | `.create .frozen` | a call of `frozen_new`, which the construct table's own row makes (`Prelude.objectOp`, `ObjectOp.apply`) | #1899 |
 | `.create .word` | the supplied definition of `decision_cell_new` (`Prelude/Supplied.lean`) | #1899 |
 | `.close` | the supplied definition of `shared_close` (`Prelude/Supplied.lean`) | #1899 |
 
-#1888 covers the first three lines only; #814 and #1225 come after it.
-`realizes` stays unproved of the programs that reach the last three until
+#1888 covers the first line only; #814 and #1225 come after it. Host calls,
+inputs and ends of the execution (#1876) and self-tail transfers (#1889) are
+admitted. `realizes` stays unproved of the programs that reach the last three until
 #1899 is done too.
 
 **Safety needs a written value to fit its place, not to equal its source.**
