@@ -122,8 +122,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
-  `walks`, `starts`, `waits` and `contents`. In `CutEntriesApart`, #814 owes
-  that the compared paths' places
+  `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
+  that a begin names its object at the type it was created with. In
+  `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #1891 that both select and neither covers the other's
   range base. The relation admits no overlapped run (#1890), self-tail transfer
   (#1889) or start of a host function (#1896), and no closing of a shared
@@ -153,11 +154,12 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
-- `transfers`, `named`, `states`, `results` and `owners`: the bodies'
+- `transfers`, `named`, `states`, `results`, `owners` and `literals`: the bodies'
   transfers follow self-tail calls, their places and their guards' name
   bindings the state holds, their statements on a read-only handle write
-  nothing of its state, a result no binding receives owns nothing, and their
-  edges leave no owner to a return or a scope's end. Each is decided on
+  nothing of its state, a result no binding receives owns nothing, their
+  edges leave no owner to a return or a scope's end, and no literal they write
+  holds a handle (`literalsWithoutHandles`). Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
   statements read on these bodies (#762), and `results` needs the releases
@@ -175,15 +177,17 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
   `ExitsWalkTheirType`, `StartsWalkTheirType`, `EdgeInputs`; part L2, #1225).
+- `types`: a row writes and hands on a handle only at a type it found it at
+  (`RowsKeepHandleTypes`; part L2, #1225). No realization says it, since a
+  step's realization judges the shapes of the values it moves, and every
+  handle has one shape.
 - `waits`: the source says which of its functions wait, and its bodies begin
   statements and call such functions only where WAIT-1 and SHARE-2 let them
   (`WaitsFormed`). The source reading owes it (#762), from the declarations
   and the judgments of those rules (`wait1Check`, `atomicInWaitingFunction`).
-- `contents`: the states of the shared objects fit the types they were
-  created with where statements read them and hand them back
-  (`ContentsFit`): the type of the object a begin names (`beginType`, #1952),
-  and the state a guard reads and a row leaves (`guardFit` and `openFit`,
-  #1953). Whichever of the two merges last removes this field.
+- `contents`: the states of the shared objects fit their statements' types
+  where a guard reads them and where a row leaves them (`StatesFit`:
+  `guardFit` and `openFit`, #1953).
 
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
@@ -210,6 +214,8 @@ structure OwnershipPremises : Prop where
   edges : RaceFreeRuns (R.code src) env → EdgeInputs (w.realized src env)
   waits : ∃ waits, WaitsFormed waits (R.bodies src)
   contents : RaceFreeRuns (R.code src) env → StateContentsFit (w.realized src env)
+  types : RaceFreeRuns (R.code src) env → RowsKeepHandleTypes (w.realized src env)
+  literals : literalsWithoutHandles (R.bodies src) = true
 
 /-! ## Chapter 9 -/
 
@@ -336,9 +342,10 @@ structure StatePremises : Prop where
   view says so (#1922).
 - `counted`: the count of handles on the store, which part L4 gives
   (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
-  (#1225), the source says which functions wait (`WaitsFormed`, #762) and the
-  states' contents fit (`StateContentsFit`, #1952 and #1953); #827 proves the
-  liveness of held objects from that count.
+  and their types (#1225), the source says which functions wait (`WaitsFormed`,
+  #762), no literal of the bodies holds a handle (#762) and the states'
+  contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
+  objects from that count.
 - `sites` and `views`: the reader's sites are of call statements, and the view
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet

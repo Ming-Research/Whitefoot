@@ -306,3 +306,4 @@ import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.ObjectControls
+import Fixtures.HandleTypes
