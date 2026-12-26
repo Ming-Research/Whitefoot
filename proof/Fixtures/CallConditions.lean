@@ -221,7 +221,7 @@ def fromEmpty : CallSite := { site with args := [.ref [⟨.refParam "r", []⟩],
   .byValue false none [] "i", .byValue false none [] "j"] }
 
 def emptied : Machine Nat :=
-  { store := storeOf [("w", filled), (entryName "r", .range (pl "w") [] [])] }
+  { store := StateProbe.storeOf [("w", filled), (entryName "r", .range (StateProbe.pl "w") [] [])] }
 
 def whole : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" []]
 

@@ -29,18 +29,6 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
 def noApart (pr : Query Ty → Bool) (q : Query Ty) : Bool := !q.isApart && pr q
 
 omit [DecidableEq Ty] in
-theorem noApart_ne : provedNe (noApart pr) = provedNe pr := rfl
-
-omit [DecidableEq Ty] in
-theorem noApart_ranges : rangesApart (noApart pr) = rangesApart pr := rfl
-
-omit [DecidableEq Ty] in
-theorem noApart_index : indexApart (noApart pr) = indexApart pr := rfl
-
-omit [DecidableEq Ty] in
-theorem noApart_pair : indexPair tc (noApart pr) = indexPair tc pr := rfl
-
-omit [DecidableEq Ty] in
 theorem noApart_partIndex : partIndex (noApart pr) = partIndex pr := by
   funext base w i
   cases w <;> rfl
@@ -52,8 +40,9 @@ theorem noApart_partRange : partRange (noApart pr) = partRange pr := by
 
 theorem noApart_step (base : RPlace Ty) (a b : StepR Ty) :
     stepJudge tc (noApart pr) base a b = stepJudge tc pr base a b := by
-  simp only [stepJudge, noApart_ne, noApart_ranges, noApart_index, noApart_pair, noApart_partIndex,
-    noApart_partRange]
+  cases a <;> cases b <;> first
+    | rfl
+    | simp only [stepJudge, noApart_partIndex, noApart_partRange]
 
 theorem noApart_steps : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool),
     judgeSteps tc (noApart pr) base as bs same = judgeSteps tc pr base as bs same
@@ -110,7 +99,6 @@ def EndsAbove (e : Bool) (as bs : List (StepR Ty)) : Prop :=
 
 omit [DecidableEq Ty] in
 theorem EndsAbove.cons {e : Bool} {a b : StepR Ty} {as bs : List (StepR Ty)}
-    (kind : a.selectsElems = b.selectsElems)
     (same : ∀ ss, suffixDepth e (b :: ss) = suffixDepth e (a :: ss))
     (h : ∀ e, EndsAbove e as bs) : EndsAbove e (a :: as) (b :: bs) := by
   intro m n hm hn
@@ -145,12 +133,12 @@ theorem cut_depth : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Boo
       simp only [judgeSteps, hj] at h ⊢
       have eq := ov_identical hj
       subst eq
-      exact (cut_depth as bs _ same k h).imp id fun r e => .cons rfl (fun _ => rfl) r
+      exact (cut_depth as bs _ same k h).imp id fun r e => .cons (fun _ => rfl) r
     | transparent =>
       simp only [judgeSteps, hj] at h ⊢
       obtain ⟨t, i, j, shape, _, _⟩ := ov_transparent hj
       refine (cut_depth as bs _ false k h).imp id fun r e => ?_
-      rcases shape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .cons rfl (fun _ => by cases e <;> rfl) r
+      rcases shape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .cons (fun _ => by cases e <;> rfl) r
     | separates => exact .inl (by simp only [judgeSteps, hj])
     | overlaps => simp [judgeSteps, hj] at h
 
@@ -168,12 +156,12 @@ theorem cut_depth' : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bo
       simp only [judgeSteps, hj] at h ⊢
       have eq := ov_identical hj
       subst eq
-      exact (cut_depth' as bs _ same k h).imp id fun r e => .cons rfl (fun _ => rfl) r
+      exact (cut_depth' as bs _ same k h).imp id fun r e => .cons (fun _ => rfl) r
     | transparent =>
       simp only [judgeSteps, hj] at h ⊢
       obtain ⟨t, i, j, shape, _, _⟩ := ov_transparent hj
       refine (cut_depth' as bs _ false k h).imp id fun r e => ?_
-      rcases shape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .cons rfl (fun _ => by cases e <;> rfl) r
+      rcases shape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .cons (fun _ => by cases e <;> rfl) r
     | separates => exact .inl (by simp only [judgeSteps, hj])
     | overlaps => simp [judgeSteps, hj] at h
 
@@ -275,6 +263,7 @@ def RowsClear (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation) (no
     concretize tc val now act (p.take k) = some z → Cut tc val now act (p.take k) z → Cut tc val now act q y →
     y.clears z
 
+omit [DecidableEq Ty] in
 theorem Facts.rows (f : Facts tc pr val entry now act) : RowFacts tc pr val entry now act :=
   ⟨f.cells, f.held, fun q _ => f.answers q, f.apart⟩
 
@@ -391,7 +380,8 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
             simpa [RPlace.take] using r
           refine clears_of_beside (swap (f.either cz hy (.inl ?_)))
           unfold judge
-          rw [ite_eq_right (fun e => roots (beq_iff_eq.mp e)), ite_eq_left apart']
+          have roots' : ¬ ((p.take k).root == q.root) = true := fun e => roots (beq_iff_eq.mp e)
+          rw [ite_eq_right roots', ite_eq_left apart']
         · rename_i no
           split at h
           · rename_i says
@@ -413,7 +403,8 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
             simpa [RPlace.take] using r
           refine clears_of_beside (swap (f.either cz hy (.inr ?_)))
           unfold judge
-          rw [ite_eq_right (fun e => roots (beq_iff_eq.mp e).symm), ite_eq_left apart']
+          have roots' : ¬ (q.root == (p.take k).root) = true := fun e => roots (beq_iff_eq.mp e).symm
+          rw [ite_eq_right roots', ite_eq_left apart']
         · rename_i no
           split at h
           · rename_i says
