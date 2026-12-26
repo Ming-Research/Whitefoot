@@ -524,7 +524,7 @@ structure StateSetting extends RelSetting where
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
-  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
+  rangeBinding : History → Root → Option (RunBase × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this

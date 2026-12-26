@@ -71,9 +71,8 @@ theorem written_entry {q : Place} (empty : noPreparedRefs s act = true) (hq : q 
       | some v =>
         have ok := List.all_eq_true.mp empty _ (ov_root?_mem hr)
         rw [hr] at hp
-        obtain ⟨z, hz, _⟩ := heldRowPlaces_target hp
         cases v with
-        | owned o => simp [Held.targets] at hz
+        | owned o => simp at hp
         | ref q => simp [Held.targets, Creation.argument_name] at ok
         | range o es => simp [Held.targets, Creation.argument_name] at ok
   · simp [hw] at hm
@@ -580,12 +579,15 @@ a key set it depends on. -/
 theorem protects {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v) {w : Place}
     (hw : Writes d.R d.m (parts d.R) above w) :
-    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o, v.base = some o → w.covers o = false) ∧
+    (∀ q ∈ v.targets.getD [], machineRel.properPrefix w q = false) ∧ (∀ o ∈ v.base, w.covers o.toPlace = false) ∧
       ∀ y ∈ v.selectors, w.covers y = false := by
   have all := List.all_eq_true.mp (h.waits.structural w hw).2 v
     (List.mem_filterMap.mpr ⟨z, mem, by simp [valid, root]⟩)
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at all
-  refine ⟨all.1.1, fun o base => by simpa [base] using all.1.2, fun y hy => ?_⟩
+  refine ⟨all.1.1, fun o base => ?_, fun y hy => ?_⟩
+  · have away := all.1.2
+    rw [Option.mem_def.mp base] at away
+    exact away
   refine Bool.eq_false_iff.mpr fun hit => ?_
   have some_ := List.any_eq_true.mpr ⟨y, hy, hit⟩
   rw [all.2] at some_
@@ -615,8 +617,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
     have shape : Shaped d q := by
       rcases types q hq with address | word
       · exact .inl address
-      · obtain ⟨c, i, t, eq, _, storage⟩ := wordPos_iff.mp word
-        exact .inr (.inl ⟨c, i, t, eq, storage⟩)
+      · exact .inr (.inr (.inr word))
     refine ⟨h.outside named, .inr ⟨shape, fun p entry _ x cover lt hit => ?_⟩⟩
     rcases h.structural p entry with ⟨o, ho, top⟩ | off
     · have no := (h.protects mem valid root ho).1 q (by rw [targets]; exact hq)
@@ -697,7 +698,7 @@ theorem key_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = no
   rcases keys z mem valid v root y hy with entry | ⟨dep, _, _, val, _, reads⟩
   · exact h.entry_key_kept entry passed foot
   · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
-    refine ⟨out, .inr ⟨.inr (.inr ⟨y, t, rfl, typed, key⟩), fun p entry _ x cover lt hit => ?_⟩⟩
+    refine ⟨out, .inr ⟨.inr (.inr (.inl ⟨y, t, rfl, typed, key⟩)), fun p entry _ x cover lt hit => ?_⟩⟩
     have top := ov_covers_trans hit (above_slots cover lt)
     rcases h.structural p entry with ⟨o, ho, over⟩ | off
     · have no := (h.protects mem valid root ho).2.2 y hy
@@ -848,7 +849,7 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}
     (root : d.m.store.root? (.binding g.act z.name) = some v)
-    (hq : q ∈ v.targets.getD [] ∨ v.base = some q) {o : ObjId}
+    (hq : q ∈ v.targets.getD [] ∨ v.basePlace = some q) {o : ObjId}
     (state : q.root = .state o) : d.node.beginsAtomic = false := by
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).2
@@ -1007,8 +1008,15 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
       rw [same, path]
     rcases types x hx with address | word
     case inr =>
-      obtain ⟨c, i, T, rfl, _, storage⟩ := wordPos_iff.mp word
-      obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
+      obtain ⟨c, ws, T, rfl, path, address⟩ := wordPos_iff.mp word
+      obtain ⟨plain, ⟨i, rfl, _⟩ | ⟨n, e, rfl, el, keyed⟩⟩ := wordPath_shape path
+      rotate_left
+      · have out := outside _ cover (.inl ⟨_, hx, rfl⟩)
+        have kept := keptTargets _ hx
+        rw [below_two] at cover ne lt kept
+        rcases cover_one ((cover_one cover).resolve_right (fun eq => ne eq.symm)) with above | rfl
+        · exact dest_above (respects d) hq out kept cover lt address above (.inl plain)
+        · exact dest_table (respects d) hq out kept cover lt address plain el keyed
       exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
         ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)
     obtain ⟨T, address⟩ := address

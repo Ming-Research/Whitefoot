@@ -150,7 +150,7 @@ theorem locationsApart (cells : LawfulCells tc)
           obtain ⟨ay, oy⟩ := ov_stepsFrom ey (shaped ey)
           have apart := ov_walkFrom cells answers facts.ranges hj start.1 (fun _ => start.2) ox oy
           rw [ax, ay] at apart
-          exact apart.1
+          exact fun p hp q hq => apart.1 p (Sel.places_reach hp) q (Sel.places_reach hq)
       · have sep : separatedBefore tc pr a b = true := by
           by_cases h : separatedBefore tc pr a b = true
           · exact h
