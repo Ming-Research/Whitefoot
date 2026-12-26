@@ -211,7 +211,7 @@ def renewed : Source := beside [addOne, "    let q = r;", "    set y = q^;"] rea
 
 /-- `total` with a reference parameter that a statement rebinds to `s`. -/
 def rebound : Source :=
-  mainWith (["fn total(r: &u64, p: &u64) -> result: unit reads(r, p) {", "  let s = 0_u64;", "  let c = 0_u64;",
+  mainWith (["fn total(r: &u64, p: &u64) -> result: unit reads(r), reads(p) {", "  let s = 0_u64;", "  let c = 0_u64;",
       "  set p = &s;", "  if c == 0_u64 {", addOne, "    let v = p^;", "  }"] ++ readsOnly ++ ["  return unit;", "}"])
     ["  let a = 7_u64;", "  total(r: &a, p: &a);"]
 
