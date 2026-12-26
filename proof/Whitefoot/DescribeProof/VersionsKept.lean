@@ -803,7 +803,9 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+        sts.all (·.hasRootsOf (join σ j fs sts))) = true := joined
+      replace joined := ((Bool.and_eq_true _ _).mp joined).1
       rw [Bool.and_eq_true] at joined
       rw [Option.some.injEq] at made
       subst made
@@ -839,7 +841,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨u, hu, covers, kept, _, own⟩ := from_
     have two := (Grows.acts laws (wf _ _ at_) formedIn.1.1.1).two
     have follows := acted u hu covers
-    have rooted : (st.applyAll acts).knownRooted = true := ((Bool.and_eq_true _ _).mp formedIn.2.2).1
+    have rooted : (st.applyAll acts).knownRooted = true :=
+      ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp formedIn.2.2).1).1
     exact follows_header laws derives two formedIn.1.1.2
       ⟨two, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩ rooted (fun _ h => h) (fun _ _ h _ _ => h) covers
       follows kept own cover fun r d ver formal written inPart mem value =>
@@ -855,7 +858,8 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have enters := (Grows.acts laws (wf _ _ entering) formedIn.1.1.1).two
     have follows := acted u hu covers
     have member := among p acts st next at_
-    obtain ⟨rooted, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
+    obtain ⟨entered, keeps⟩ := (Bool.and_eq_true _ _).mp formedIn.2.2
+    have rooted := ((Bool.and_eq_true _ _).mp entered).1
     obtain ⟨unwritten, nodes⟩ := (Bool.and_eq_true _ _).mp (List.all_eq_true.1 keeps _ member)
     have headed := Iterations.headerParts_of laws formedIn.1.1.2
     refine follows_header laws derives enters formedIn.1.1.2
