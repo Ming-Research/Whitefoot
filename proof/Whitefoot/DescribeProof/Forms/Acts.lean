@@ -176,27 +176,6 @@ theorem taken_arm {st : State σ} (formed : st.WellFormed = true) {s site name :
 
 /-! ## The versions follow the store still -/
 
-/-- The captures of the reference parameters whose referents a state's roots
-are. -/
-def capturesOf (st : State σ) (memo : List (String × Option Held)) : List (String × FormalReads × Held) :=
-  st.roots.filterMap fun x => (st.formal? x.1).bind fun d => (contentIn memo d.capture).map fun h => (x.1, d, h)
-
-/-- What `versionsFollow` asks of one root. -/
-def rootFollows (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (memo : List (String × Option Held))
-    (captures : List (String × FormalReads × Held)) (r ver : String) : Bool :=
-  match st.formal? r with
-  | none => (rootProblems σ st a memo r ver).isEmpty
-  | some d =>
-    match contentIn memo d.capture with
-    | none => false
-    | some h =>
-      let elsewhere := captures.flatMap fun (r', d', h') => if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
-      let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
-      match contentValue memo ver, captureContents a.store h with
-      | some x, some y => ownedAlike free [] x y
-      | none, none => true
-      | _, _ => free []
-
 theorem versionsFollow_eq (st : State σ) (v : SValuation) (a : ArrivalAt σ) :
     versionsFollow σ st v a =
       st.roots.all fun x => rootFollows σ st a (evalAll σ v st) (capturesOf st (evalAll σ v st)) x.1 x.2 := rfl

@@ -432,7 +432,7 @@ def cells : TypeCells T where
   segmented _ := false
   handle _ := false
   primitive _ := false
-  scalar _ _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := u64
 abbrev within (tc : TypeCells T) : StateSetting := { stSetting with rangeCells := some tc }
