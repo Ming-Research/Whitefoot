@@ -198,10 +198,7 @@ theorem member_statement {prm : RowParams} {src : Source} {s : SourceSite} {f : 
             rw [kids] at called
             exact ⟨s0, at_, beq_iff_eq.1 kind, whole, ⟨c, rest, kids, called⟩, by simpa using leads⟩
         · cases h
-          unfold MemberAt.next at read
-          split at read
-          · split at read <;> cases read
-          · cases read
+          simp [MemberAt.next_called] at read
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by

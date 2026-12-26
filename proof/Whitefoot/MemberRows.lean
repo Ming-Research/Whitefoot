@@ -74,6 +74,13 @@ def next (q : SourcePt) : SourcePt :=
     | _ => { q with fn := w.fn, caller := some (.member w) }
   else { fn := w.fn, pos := w.region, phase := memberReturnPhase, caller := some (.member w) }
 
+/-- A point of a member that is no call is a point of no call's. -/
+theorem next_called (q : SourcePt) : (w.next q).callAct? = none := by
+  unfold next
+  split
+  · split <;> rfl
+  · rfl
+
 def test : Test → Test
   | .read p k => .read (w.place own p) fun h => test (k h)
   | .result b => .result b
