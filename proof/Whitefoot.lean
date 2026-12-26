@@ -1321,6 +1321,7 @@ import Whitefoot.DescribeProof.RootTypes.Code
 import Whitefoot.DescribeProof.RootTypes.Walk
 import Whitefoot.DescribeProof.RootTypes.Placed
 import Whitefoot.DescribeProof.RootTypes.Values
+import Whitefoot.DescribeProof.RootTypes.Selected
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!
