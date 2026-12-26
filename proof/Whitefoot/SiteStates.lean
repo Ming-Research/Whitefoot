@@ -106,6 +106,9 @@ def siteRunCells : TypeCells MT where
   segmented _ := false
   handle _ := false
   primitive t := (elementOf? t).isNone
+  scalar
+    | .owned (.int bits signed), v => v.isInt bits signed
+    | _, _ => false
   releaseAction _ := false
   word := .owned (.int 64 false)
 
