@@ -84,9 +84,6 @@ pub(crate) fn relation_reads(
         let Some(measured) = value(state, read)? else {
             continue;
         };
-        if state.bound_beside(measured)?.is_some() {
-            continue;
-        }
         let mut other = Read {
             steps: prefix.to_vec(),
             ..read.clone()
