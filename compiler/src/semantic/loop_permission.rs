@@ -185,9 +185,6 @@ pub(crate) struct LoopPermission {
     /// The judgment does not decide that anything is emitted: lowering reads
     /// this, applies its own emission conditions, and may still decline.
     pub(crate) actualization: Option<LoopActualization>,
-    /// Resolved places written by the body, retained for capture permissions
-    /// in the context executing an actualized chunk.
-    pub(crate) written_places: Vec<ResolvedPlace>,
     /// Indexed roots live through the structured join; lengths are read at entry.
     pub(crate) indexed: Vec<IndexedReduction>,
 }
@@ -224,14 +221,6 @@ impl LoopPermission {
         self.verdict = LoopVerdict::Denied(denial);
         self.split_advice = SplitAdvice::None;
         self.actualization = None;
-    }
-
-    /// Retained writes conservatively overlap this resolved selection using
-    /// the ordinary place relation; lowering adds no separation proof.
-    pub(crate) fn writes_overlap(&self, place: &ResolvedPlace) -> bool {
-        self.written_places
-            .iter()
-            .any(|written| super::places::places_overlap(&UnprovedSeparations, place, written))
     }
 }
 
@@ -3016,7 +3005,6 @@ impl<'check, 'run> Survey<'check, 'run> {
             } else {
                 Vec::new()
             },
-            written_places: self.written_places,
         }
     }
 
