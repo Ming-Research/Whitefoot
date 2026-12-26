@@ -222,6 +222,7 @@ import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.JoinPartBounds
+import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
 import Fixtures.ContractTruthValues
@@ -282,11 +283,13 @@ import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
+import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards

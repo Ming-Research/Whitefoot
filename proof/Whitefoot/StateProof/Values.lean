@@ -1653,7 +1653,26 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       rw [h3]
     · rw [hpr1] at hpr
       rw [hcan] at hread
-      have h1 := holdsRead_content hw' (hsT nx hnx) (holdsRead_sub hsT hread) hx
+      have hver : path.canonical st.canon ≠ [] → (contentValue (evalAll σ v T) ver).isSome = true := by
+        intro hp
+        have h2 := hplace
+        rw [placeUnder_eq, hv] at h2
+        cases hpl : v.place root with
+        | none => rw [hpl] at h2; cases h2
+        | some p0 =>
+          rw [hpl] at h2
+          dsimp only at h2
+          rw [hpr] at h2
+          dsimp only at h2
+          rw [ite_eq_right (by simpa using hp)] at h2
+          unfold contentValue
+          rw [content_cases v hw hw' hsub (Or.inl hverH)]
+          cases hcv : contentIn (evalAll σ v st) ver with
+          | none => rw [hcv] at h2; cases h2
+          | some h => cases h with
+            | owned w => rfl
+            | _ => rw [hcv] at h2; cases h2
+      have h1 := holdsRead_content hl hw' (hsT nx hnx) (holdsRead_sub hsT hread) hver hx
       rw [readContent_sub v hw hw' hsub hverH hsubs'] at h1
       exact version_read hl hw hc hv hty0 (hvrc.trans (hvr1.symm.trans hr)) (fun y hy => canon_of_has hw (hsubs' y hy)) hpr
         hplace h1
@@ -2142,7 +2161,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
     rw [h2, hbase] at h1
     exact h1
   have hx : contentIn (evalAll σ v T) nx.name = some (.owned w) := by
-    rcases hxread with h | ⟨_, m, hm, hmn, hmk⟩
+    rcases hxread.whole_cases rfl with h | ⟨m, hm, hmn, hmk⟩
     · rw [node_content hw' v (hRT nx hnx), evalNode_val h]
       have h1 : nodeContent σ v (evalAll σ v T) T.tyOf nx = some (.owned w) := by
         obtain ⟨nm, kind, t⟩ := nx

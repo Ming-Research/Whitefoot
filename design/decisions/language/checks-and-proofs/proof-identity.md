@@ -1,6 +1,6 @@
 # Proof identity
 
-When two spellings of a place are one term for the checker.
+When two spellings of a place, a value or a comparison are one for the checker.
 
 ### decision exact-reference-path-identity
 A place written through an exact reference variable, one no `set` rebinds and whose path is exact, is identified as a term and a goal datum by the one path that variable names.
@@ -23,3 +23,7 @@ In the draft, an exact multiplication of the same two values in either order is 
 - replaced: counting the two orders as two values in the draft was on main; the owner changed it, because a proof may then name either product, and arms that compute one order each still give the step its product.
 - rejected: an agent proposed that only a scaled step know the two results equal; the owner rejected it, because the step would hold a fact nobody wrote and arms that compute one order each would still prove nothing.
 - rejected: an agent proposed that a scaled step use the product with the multiplicity first; the owner rejected it, because an unrelated multiplication elsewhere could make a proof that names the other product fail.
+
+### decision an-equality-is-one-in-either-order
+In the draft, two equalities, or two disequalities, that differ only in the order of their sides are one comparison, so a certificate that states both repeats a step and is rejected.
+- replaced: counting the two orders as two steps, in the draft, its Lean model and the new checker, was on main; the overseer changed it for the owner, because `a < b` and `b > a` are one step already, and one fact should not be written twice in either spelling.
