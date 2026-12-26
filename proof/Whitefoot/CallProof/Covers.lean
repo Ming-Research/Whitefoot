@@ -1135,9 +1135,8 @@ theorem caller_names {self callee : Boundary T K} {b : BodyView T} {k : Nat} {si
   obtain ⟨e, he, rfl⟩ := named
   unfold Boundary.argument at arg
   obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
-  have shown : ({ arg := i, declared := some e.steps,
-      access := { write := e.cat == .writes,
-                  path := { a with steps := a.steps ++ e.steps.map (substStep callee site.args) } } } : CallEffect) ∈
+  have shown : CallEffect.mk i (some e.steps)
+      ⟨e.cat == .writes, { a with steps := a.steps ++ e.steps.map (substStep callee site.args) }⟩ ∈
       callAccesses callee site.args := by
     unfold callAccesses Boundary.substRow
     refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
