@@ -293,7 +293,7 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {a : ArrivalAt σ} {ref
     have h : (targetAt σ st v a.store t x ty &&
       (x.typedPlaces ty).all fun y => (rootSpots σ st v a t.root).any fun u => ledB σ a.store u.1 u.2 y.1 y.2) = true := h
     rw [Bool.and_eq_true] at h
-    refine ⟨t, one, h.1, fun y at_ => ?_⟩
+    refine ⟨t, rfl, h.1, fun y at_ => ?_⟩
     obtain ⟨u, from_, led⟩ := List.any_eq_true.1 (List.all_eq_true.1 h.2 y at_)
     exact ⟨u, from_, ledB_sound led⟩
   | [], _, h => exact absurd h Bool.false_ne_true
