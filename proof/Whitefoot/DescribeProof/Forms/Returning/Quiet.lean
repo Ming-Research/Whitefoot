@@ -112,8 +112,7 @@ theorem mkEdge_here {σ : StateSetting} {name : String} {caller : Option ActId} 
   unfold mkEdge
   dsimp only
   rw [Option.map_some, stays_here stands]
-  dsimp only [Option.toList_some, List.map_cons, List.map_nil]
-  rw [quiet, List.map_nil, List.append_nil]
+  simp only [Option.toList_some, List.map_cons, List.map_nil, quiet, List.append_nil]
 
 end Scopes
 
@@ -172,7 +171,10 @@ theorem past_takes (row : AtPoint R src m s f st0 strand fn ⟨name, pos, 13, ca
   cases test : testKind? pi.stmt with
   | some t =>
     refine absurd ?_ row.some_
-    rcases testKind_cases test with rfl | rfl <;> simp only [stmtEdges, early13, test, Option.getD_some, ↓reduceIte]
+    rcases testKind_cases test with rfl | rfl <;> simp only [stmtEdges, early13, test, Option.getD_some, ↓reduceIte] <;>
+      first
+        | rfl
+        | simp
   | none =>
     refine jump_takes row (hidden := []) (target := some ((pos, if startsWhole fn.body then 14 else 9), []))
       (fun _ h => by cases h) (past_edges (by rw [test]; exact kind)) ?_ begun
