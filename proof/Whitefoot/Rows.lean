@@ -267,9 +267,16 @@ def SourcePt.callAct? (pt : SourcePt) : Option ActId :=
   | some (.call a) => some a
   | _ => none
 
+/-- The phase at which a call statement that received its results ends their
+bindings (`RowParams.discarded`). An overlap member that is a call receives
+none, and returns at the statement's point of that phase. -/
+def discardPhase : Nat := 3
+
 /-- Whether a point is where an overlap member that is a call returns, its call
-made. -/
-def SourcePt.returnsMember (pt : SourcePt) : Bool := pt.callAct?.isSome && pt.phase == memberReturnPhase
+made: past its statement's call, or, where the statement releases its results,
+at the release. -/
+def SourcePt.returnsMember (pt : SourcePt) : Bool :=
+  pt.callAct?.isSome && (pt.phase == memberReturnPhase || pt.phase == discardPhase)
 
 /-- The points of a member that is a call are the caller's statement, read in
 the caller. Any other member runs the points of its statements in an activation
@@ -277,7 +284,9 @@ of its own; what chapter 11 says of an arrival there, whose names of outer
 bindings are of other activations, is #2117's. -/
 instance : PointReading SourcePt where
   act pt own := pt.callAct?.getD own
-  statement pt := if pt.callAct?.isSome then { pt with phase := 0, caller := none } else { pt with caller := none }
+  statement pt := if pt.callAct?.isSome then
+      { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
+    else { pt with caller := none }
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
@@ -2028,7 +2037,9 @@ atomic block other than at its end completes the atomic statement on the way
 (`throughCompletion`). `first` are the releases the statement itself owes, made
 before the edge's: the value an assignment displaces [WIN-4], or a call
 statement's results, whose bindings `own` leave scope on the edge too [STOR-3].
-One scope exit carries them all. -/
+One scope exit carries them all. The edge of a call statement's release ends
+no scope of the block (`stmtContinuation`), so its scope exit carries the
+results alone. -/
 def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (established : List String) (target : Option Arrival)
     (first : List (Place × (Owned → List ObjId)) := []) (own : List String := []) : Row Q :=
@@ -2065,11 +2076,6 @@ def testTarget (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) (est
     let t := throughCompletion f.body pos phase t
     if (leavingRootsBy info f pos phase t.1.1 t.1.2 established).isEmpty && arrivesApart pos s k t.1.1 then t
     else ((pos, leavePhase k), [])
-
-/-- The phase at which a call statement that received its results ends their
-bindings (`RowParams.discarded`). An overlapped run of calls receives none and
-goes on at phase 1. -/
-def discardPhase : Nat := 3
 
 /-- The binding a statement's value comes through where a call returns it or
 an object operation makes it: in scope at the statement's phase 1. -/
@@ -2573,7 +2579,8 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | some walks =>
         let names := (List.range g.results.length).map fun i => hiddenName s!"result{i}" pt.pos
         if walks.length != names.length then .outside "a call statement's releases of another number of results"
-        else edge mk prm info f act pt.pos pt.phase [] next ((names.map (Place.binding act)).zip walks) names
+        else edge mk prm info f act pt.pos pt.phase [] (next.map (stmtContinuation info f pt.pos))
+          ((names.map (Place.binding act)).zip walks) names
       | none => .outside "a call statement's results with no release"
     | none => .outside "the results of no call"
   | "expr_stmt", 15 =>

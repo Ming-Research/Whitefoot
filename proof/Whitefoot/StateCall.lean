@@ -129,7 +129,7 @@ def callWritten (σ : StateSetting) (st : State σ) (info : CallInfo σ) : State
 order of its parameters, each a value or a reference by its paths in the state
 before the call, with the versions their roots have there [EFF-5]. -/
 def tableCall {σ : StateSetting} (st : State σ) (info : CallInfo σ) (op : String) : TableCall :=
-  { op, operands := info.contract.params.filterMap fun x =>
+  { callee := info.callee, op, operands := info.contract.params.filterMap fun x =>
       match info.refs.lookup x with
       | some r =>
         let r := st.canon r

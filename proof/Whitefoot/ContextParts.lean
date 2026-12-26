@@ -110,14 +110,18 @@ end Parts
 
 /-! ## The reader's sites and their views -/
 
-/-- Each site of a code is of statements of a function of the source: a run
-has two statements or more, the launch makes an entry of each, and the last has
-a normal successor, where the starter goes on; a counted loop is one, with a
-body to enter. -/
+/-- Each site of a code is of statements of a function of the source, none of
+which starts a context: a run has two statements or more, the first at a
+position in a block, the launch makes an entry of each, and the last has a
+normal successor, where the starter goes on; a counted loop is one, with a body
+to enter. A context is joined at the end of the activation that starts it, or
+at a read [WAIT-3], and a member's own activation would owe the join. -/
 def SitesFormed (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
+    (∀ m ∈ s.solo, ∀ p t, m.region <+: p → stmtAt f.body p = some t →
+      spawnBinding? t = none ∧ spawnStatement? t = none) ∧
     match s.form with
-    | .run => 2 ≤ s.count ∧
+    | .run => 2 ≤ s.count ∧ s.first ≠ [] ∧
         (∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
           ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e) ∧
         (s.positions.getLast?.bind (followingWith f.body)).isSome = true

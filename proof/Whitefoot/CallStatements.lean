@@ -56,46 +56,44 @@ def CompletesByReturn : Prop :=
     Reaches c env (Machine.start c) m → st ∈ m.strands → fr ∈ st.frames →
     prog.fn? fn = some f → f.body = some b → r.site fr.point ≠ some (fn, b.normalExit)
 
-/-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
-lemma (`RowCoverHyp`), every access the row of a running frame of an
-accepted program's function makes at a place its activation was passed
-(`PassedIn`), one of another activation or of the state of an object its
-caller opened, a callee's reference parameter included, lies under a machine place an entry of the function's declared row reaches in the
-store the access is made in (`Realization.reachedAt`): a write under a place
-of a write entry's path, a read under a place of an entry's path, at the number
-of the map's entries the path selects or at a word that says which place a
-position of the path selects. A return writes its results into the destinations its
-call named, which may be places the caller was passed itself: an update's
-target [OP-12] under a reference parameter of the caller. Such a place lies under a write
-entry of the caller's row where the call names it, since the caller's node
-contributes the target's path, which its body exhibits, and the destination
-is a place of that path (`DestinationsRealized`). The frame a call begins
-keeps the places the call named, whatever a position of the path holds when
-it returns. A host's writes are `HostCallWithinRow`'s.
+/-- EFF-2, EFF-5 and HOST-3: rows compose. What a step of an accepted
+program's function does at the places its activation was passed (`PassedIn`),
+one of another activation or of the state of an object its caller opened,
+lies under the function's declared row:
 
-An entry states a path its body exhibits below it by their written steps, so
-the place it reaches is above the exhibited one only where paths resolve step
-by step (`PathsResolveByStep`), which speaks of the nodes a body's entry
-reaches: hence the premises on where control goes. -/
+- every access of the step's row, under a machine place an entry reaches in the
+  store the access is made in (`Realization.reachedAt`): a write under a write
+  entry's, a read under an entry's, at the number of the map's entries the path
+  selects or at a word that says which place a position of the path selects;
+- every place the step's call writes after its row (`Control.callWrites`), the
+  destination of each result and what a host writes through the arguments,
+  under a place a write entry names at the calling step. An update's target
+  [OP-12] and an argument's referent may be under the caller's own reference
+  parameters.
+
+The two covers of what the body exhibits are premises, each proved of every
+program that meets its own (`rowCover_of_views`, `writtenBackCovered`). They
+speak of each cut of an exhibited path, and an entry that states the path is one
+of these.
+
+The cells an overlap site's join writes are not spoken of [PAR-4] (#1890). The
+reads of a waiting guard are not a step of a running frame:
+`GuardReadsDeclared` speaks of them. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
-    MembersRealized c prog r → SuppliedCodeConfined c prog r → PathsResolveByStep prog r →
-    RowCoverHyp c env prog r → RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
-    prog.fn? fn = some f → f.body = some b →
+    Accepted prog r.states → RowCoverHyp c env prog r → WrittenBackCoveredAt c env prog r m →
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
       rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
-    ∀ (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
-      ctl = .call entry args dests resume →
-      ∀ d ∈ dests, PassedIn (r.states fn i).opened m.store fr.act d →
-        ∃ e ∈ f.boundary.row, e.cat = .writes ∧
-          ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+      ∃ e ∈ f.boundary.row, e.cat = .writes ∧
+        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
 /-- What a function's row and contract say of two places at a node holds at
 machine `m`: at every running frame there, two resolved places `rowApart`

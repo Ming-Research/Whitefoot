@@ -399,7 +399,7 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
   subst listed
   rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
   obtain ⟨view, count, agree⟩ := read f.point s here
-  obtain ⟨_, _, sound⟩ := formed s (List.mem_of_find?_eq_some here)
+  obtain ⟨_, _, _, sound⟩ := formed s (List.mem_of_find?_eq_some here)
   refine ⟨?_, fun i => ?_, fun i cl h => ?_⟩
   · unfold SourceSite.HasView at view
     cases form : s.form with
