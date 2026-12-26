@@ -1454,6 +1454,7 @@ import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
 import Whitefoot.DescribeProof.Expressions.FoundReads
+import Whitefoot.DescribeProof.Expressions.StaysFound
 import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers

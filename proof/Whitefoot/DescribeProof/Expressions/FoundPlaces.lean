@@ -147,24 +147,22 @@ theorem formal_holds (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 /-- A read below a root is taken and names what the store holds at the place,
 where the root's path leads there both in its version and, below a parameter's
 referent, from what the parameter captured. The value a read of a part that no
-contract names has is an input of its own (`batch`). -/
-theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+contract names has is an input of its own, which is what the store holds
+(`input`). -/
+theorem root_read_given (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name root : String} {path : SPath} (formed : (Act.read name root path : Act σ).formedIn st = true)
     (covers : CoversUnder σ st a v) {q : Place} {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q)
     (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty) (fits : σ.typed u ty = true)
     (valid : formalValid st a root = true) (holder : holderValid a root = true)
     (captured : ∀ d, st.formal? root = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
-      formalPlace σ st v a root path = some q) :
-    ∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
-      ActTaken σ st (v.supply batch) a a (.read name root path) ∧
-      contentIn (evalAll σ (v.supply batch) (st.perform (.read name root path)))
+      formalPlace σ st v a root path = some q)
+    (input : (st.formal? root).isSome = true → st.versionRead root path = false → v.own name = some (.owned u)) :
+    ActTaken σ st v a a (.read name root path) ∧
+      contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
       (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
   cases formal : st.formal? root with
-  | none =>
-    have none_ : ∀ n ∈ st.nodes, ([] : List (String × Option Held)).lookup n.name = none := fun _ _ => rfl
-    exact ⟨[], none_, read_taken laws well formed (coversUnder_supply [] none_ covers) formal
-      (by rw [placeUnder_supply none_]; exact place) got⟩
+  | none => exact read_taken laws well formed covers formal place got
   | some d =>
     obtain ⟨captured, leads⟩ := captured d formal
     have next : (st.readPlace name root path).WellFormed = true :=
@@ -205,21 +203,13 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
             obtain ⟨z, written, rfl⟩ := List.mem_map.1 inside
             exact StateProof.has_of_isVal (List.all_eq_true.1 subscripts z written)
           rcases found with ⟨unknown, own, kind⟩ | ⟨known, found⟩
-          · have fresh' : ∀ n ∈ st.nodes,
-                ([(name, some (Held.owned u))] : List (String × Option Held)).lookup n.name = none := by
-              intro n inside
-              have other : (n.name == name) = false := by simpa using not_named new inside
-              rw [List.lookup_cons, other]
-              rfl
-            refine ⟨[(name, some (.owned u))], fresh', ?_⟩
-            have given_ : (v.supply [(name, some (Held.owned u))]).own name = some (.owned u) := by
-              simp [SValuation.supply]
-            have holds := (holds1_of_node next mem kind (v := v.supply [(name, some (.owned u))]) (by
+          · have given_ : v.own name = some (.owned u) := input (by rw [formal]; rfl) unknown
+            have holds := (holds1_of_node next mem kind (v := v) (by
               rw [own_content _ _ _ kind, own]
               exact given_) inRange).content
             obtain ⟨nodes, content, isVal⟩ := reading_done laws next named mem called value holds fits'
             refine ⟨⟨rfl, nodes, valid, holder, ?_, by
-              show (contentIn (evalAll σ (v.supply [(name, some (Held.owned u))]) (st.readPlace name root path))
+              show (contentIn (evalAll σ v (st.readPlace name root path))
                 ((st.readPlace name root path).canon name)).isSome = true
               rw [content]
               rfl⟩, content, isVal⟩
@@ -227,21 +217,11 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
             refine .inr ?_
             unfold independentRead
             dsimp only
-            rw [formalPlace_supply fresh', leads, Option.bind_some, got, given_, valid, type]
+            rw [leads, Option.bind_some, got, given_, valid, type]
             simp only [Bool.true_and, Option.any_some, typedHeld, fits, Bool.and_true, sameHeld, Held.same, decide_true]
             rw [← ofType]
             exact inRange
-          · have none_ : ∀ n ∈ st.nodes, ([] : List (String × Option Held)).lookup n.name = none := fun _ _ => rfl
-            refine ⟨[], none_, ?_⟩
-            have covers' := coversUnder_supply [] none_ covers
-            have captured' : a.capture d = contentIn (evalAll σ (v.supply []) st) d.capture := by
-              rw [evalAll_supply v st [] none_]
-              exact captured
-            have leads' : formalPlace σ st (v.supply []) a root path = some q := by
-              rw [formalPlace_supply none_]
-              exact leads
-            generalize v.supply [] = v at covers' captured' leads' ⊢
-            have fixed : ∀ y ∈ SPath.subscripts (path.canonical st.canon), st.canon y = y :=
+          · have fixed : ∀ y ∈ SPath.subscripts (path.canonical st.canon), st.canon y = y :=
               fun y inside => canon_of_has well (has_ y inside)
             have known' : st.versionRead root (path.canonical st.canon) = true := by
               rw [versionRead_congr (s := st) rfl fun y written i => positionMatches_congr (by
@@ -249,7 +229,7 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
                   rw [subscripts_canonical]
                   exact List.mem_map_of_mem written))]) i]
               exact known
-            have both := formal_holds laws well covers' formal captured' at_ typed known' fixed leads' got
+            have both := formal_holds laws well covers formal captured at_ typed known' fixed leads got
             have holds : contentIn (evalAll σ v (st.readPlace name root path)) m.name = some (.owned u) := by
               rcases found with ⟨plain, reads⟩ | ⟨ref, projected, kind⟩
               · rcases both with ⟨_, content⟩ | ⟨some_, _⟩
@@ -294,6 +274,48 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
                 ((st.readPlace name root path).canon name)).isSome = true
               rw [content]
               rfl⟩, content, isVal⟩
+
+/-- A read below a root is taken with some value for its own input, and with
+whatever value it is taken, its name has what the store holds. -/
+theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name root : String} {path : SPath} (formed : (Act.read name root path : Act σ).formedIn st = true)
+    (covers : CoversUnder σ st a v) {q : Place} {u : Owned} {ty : σ.Ty} (place : placeUnder σ st v root path = some q)
+    (got : a.store.get? q = some (.owned u)) (type : st.versionType root path = some ty) (fits : σ.typed u ty = true)
+    (valid : formalValid st a root = true) (holder : holderValid a root = true)
+    (captured : ∀ d, st.formal? root = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
+      formalPlace σ st v a root path = some q) :
+    (∃ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
+      ActTaken σ st (v.supply batch) a a (.read name root path)) ∧
+    ∀ batch : List (String × Option Held), (∀ n ∈ st.nodes, batch.lookup n.name = none) →
+      ActTaken σ st (v.supply batch) a a (.read name root path) →
+      contentIn (evalAll σ (v.supply batch) (st.perform (.read name root path)))
+        ((st.perform (.read name root path)).canon name) = some (.owned u) ∧
+      (st.perform (.read name root path)).isVal ((st.perform (.read name root path)).canon name) = true := by
+  have given_ := fun (batch : List (String × Option Held)) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) input =>
+    root_read_given (v := v.supply batch) laws well formed (coversUnder_supply batch fresh covers)
+      (by rw [placeUnder_supply fresh]; exact place) got type fits valid holder
+      (by rw [evalAll_supply v st batch fresh, formalPlace_supply fresh]; exact captured) input
+  have new : st.has name = false := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact (fresh_parts formed.1.1).1
+  constructor
+  · have fresh : ∀ n ∈ st.nodes, ([(name, some (Held.owned u))] : List (String × Option Held)).lookup n.name = none := by
+      intro n inside
+      have other : (n.name == name) = false := by simpa using not_named new inside
+      rw [List.lookup_cons, other]
+      rfl
+    exact ⟨_, fresh, (given_ _ fresh fun _ _ => by simp [SValuation.supply]).1⟩
+  · intro batch fresh taken
+    refine (given_ batch fresh fun formal unknown => ?_).2
+    obtain ⟨d, formal⟩ := Option.isSome_iff_exists.1 formal
+    obtain ⟨_, _, _, _, known, _⟩ := taken
+    rw [unknown, Bool.false_or] at known
+    unfold independentRead at known
+    dsimp only at known
+    rw [formalPlace_supply fresh, (captured d formal).2, Option.bind_some, got] at known
+    simp only [Bool.and_eq_true, Option.any_eq_true] at known
+    obtain ⟨_, _, _, _, same⟩ := known
+    exact sameHeld_eq same
 
 /-! ## A read through a reference -/
 

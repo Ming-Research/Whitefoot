@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.ReadRoutes
 import Whitefoot.DescribeProof.Expressions.TargetReads
+import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # A read through a reference that resolves (part L8, #2181)
@@ -8,6 +9,7 @@ import Whitefoot.DescribeProof.Expressions.TargetReads
 `found_through_read` takes a read through a reference at the place its path leads
 to, from what is so of the reference: it selects one target, which resolves in the
 store (`SelectedSource`), and the read finds that target (`TargetKept`).
+`place_read` takes the read of a place a walk has found, by either way.
 -/
 
 namespace Kernel
@@ -98,6 +100,94 @@ theorem found_through_read (laws : StateLaws σ) {st : State σ} (well : st.Well
     rcases List.mem_append.1 listed with listed | listed
     · exact ok.path y listed
     · exact ok.operands y listed
+
+/-! ## A read at a place its acts name -/
+
+/-- What a read of the value `u` at the place `p` takes of the state and the arrival,
+beside that `q` is the place there (`PlaceAt.Is`).
+
+- `root`: below a root the state knows, that `u` has the type of the path, and that the
+  root may be read. Below the referent of a parameter, that what was passed leads to the
+  place too: the version of the referent has the parts the contract names alone.
+- `through`: below a reference alone, that it is valid, selects one target that resolves,
+  and that the read finds it. -/
+structure ReadsAt (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (p : Place) (u : Owned) : Prop where
+  root : ∀ r, q.root = some r → (∀ ty, st.versionType r q.path = some ty → σ.typed u ty = true) ∧
+    formalValid st a r = true ∧ holderValid a r = true ∧
+    ∀ d, st.formal? r = some d → a.capture d = contentIn (evalAll σ v st) d.capture ∧
+      formalPlace σ st v a r q.path = some p
+  through : q.root = none → ∀ ref, q.through = some ref → referenceValid st a v ref = true ∧ ∃ h rty,
+    contentIn (evalAll σ v st) (st.canon ref) = some h ∧ (st.tyOf (st.canon ref)).bind σ.referent = some rty ∧
+      SelectedSource σ st v a.store ref h rty ∧ TargetKept σ st v ref ∧
+      ∀ ty, pathTy σ rty (q.path.canonical st.canon) = some ty → σ.typed u ty = true
+
+theorem throughPlace_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
+    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
+    throughPlace σ st (v.supply batch) s ref t path = throughPlace σ st v s ref t path := by
+  have same := evalAll_supply v st batch fresh
+  have places : (v.supply batch).place = v.place := rfl
+  have holds : ∀ memo, RefTarget.selected (v.supply batch) memo t = RefTarget.selected v memo t := fun _ => rfl
+  unfold throughPlace placeAtPath
+  simp only [rangeAddress, same, places, holds]
+
+/-- The read of a place its acts name is taken, and names what the store has there. -/
+theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
+    (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
+    (got : a.store.get? p = some (.owned u))
+    (each : ∀ v, prior v → CoversUnder σ st a v → q.Is st a v p ∧ ReadsAt st a v q p u) :
+    ∃ last, ActsTaken σ st [act] a a prior last ∧
+      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
+  cases root : q.root with
+  | some r =>
+    simp only [PlaceAt.reading, root, Option.some.injEq] at reading
+    subst reading
+    have all_ := fun v holds covers =>
+      let ⟨is_, reads⟩ := each v holds covers
+      let ⟨fits, valid, holder, captured⟩ := reads.root r root
+      root_read_taken laws well formed covers (is_.1 r root) got
+        (Option.some_get (by
+          have formed := formed
+          simp only [Act.formedIn, Bool.and_eq_true] at formed
+          have capture := formed.1.2
+          unfold State.capturePath at capture
+          rw [Bool.and_eq_true] at capture
+          exact capture.1)).symm
+        (fits _ (Option.some_get _).symm) valid holder captured
+    refine ⟨_, taken_one fun v holds covers => (all_ v holds covers).1, fun w from_ => ?_⟩
+    obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
+    obtain ⟨content, isVal⟩ := (all_ v holds covers).2 batch fresh taken
+    rw [← same _ isVal]
+    exact content
+  | none =>
+    cases through : q.through with
+    | none => simp [PlaceAt.reading, root, through] at reading
+    | some ref =>
+      simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at reading
+      subst reading
+      have all_ := fun v holds covers =>
+        let ⟨is_, reads⟩ := each v holds covers
+        let ⟨valid, _, _, held, refers, selected, kept, fits⟩ := reads.through root ref through
+        found_through_read laws well runs covers formed valid held refers selected kept (is_.2 ref through) got fits
+      refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
+      obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
+      obtain ⟨⟨_, _, _, t, p1, h, one, place, there, content⟩, value, isVal⟩ := all_ v holds covers
+      obtain ⟨_, _, _, t', p2, h', one', place', there', content'⟩ := taken
+      have one' : st.selectedReadTargets ref v (evalAll σ v st) = [t'] := by
+        rw [evalAll_supply v st batch fresh] at one'
+        exact one'
+      rw [one] at one'
+      cases one'
+      rw [throughPlace_supply fresh, place] at place'
+      cases place'
+      rw [there] at there'
+      cases there'
+      have value : contentIn (evalAll σ v (st.readThrough name ref q.path)) ((st.readThrough name ref q.path).canon name) =
+          some (.owned u) := value
+      rw [content] at value
+      cases value
+      rw [← same _ isVal]
+      exact content'
 
 end FormsProof
 
