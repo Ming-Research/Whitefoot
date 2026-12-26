@@ -262,7 +262,7 @@ theorem Tracked.row_dest (d : RowDone C P Ty) {w : Ongoing d.R} (fixed : Fixed w
         exact Nat.lt_irrefl _ lt
       rcases cover_one over with above | rfl
       · exact dest_above (WaitingKept.respects d) writes hq out kept cover lt address above (.inl plain)
-      · exact dest_table (WaitingKept.respects d) writes hq out kept cover lt address plain el keyed
+      · exact dest_table (WaitingKept.respects d) writes hq out kept cover lt address plain el keyed.1
 
 /-- So for the places a host call names that the row of a frame of the call makes:
 the outcome's is one the row saves, and the host writes the others whole, at

@@ -228,7 +228,7 @@ theorem waiting_path : ∀ (later : List (Machine P)) (n : Machine P), Execution
 
 /-- The step after which the frame a ready strand ran waits under another is
 the strand's own. -/
-theorem own_step (reach : Reaches c env (Machine.start c) made) {g : Frame P} (ready : Ready made s g)
+theorem waiting_step (reach : Reaches c env (Machine.start c) made) {g : Frame P} (ready : Ready made s g)
     (step : stepAt c env made src = some n₁) (live : n₁.ended = none) (waits : Waits n₁ s g.act) :
     stepBy c env made s = some n₁ := by
   obtain ⟨_, st, running, _, _, hm, callers, hf⟩ := ready
@@ -293,7 +293,7 @@ theorem call_path {before : List (Machine P)} {g : Frame P} {st : Strand P} (ex 
     cases path with
     | refl => exact live
     | step _ _ _ _ next _ _ => exact running_of_stepAt next
-  refine ⟨n₁, own_step reach ready step live₁ waits₁, ?_⟩
+  refine ⟨n₁, waiting_step reach ready step live₁ waits₁, ?_⟩
   rw [hf, List.length_cons]
   exact path
 

@@ -303,8 +303,8 @@ example : ¬ StartFormed cells readsState.prog[0]? (oneState "u64" (u 5)) := by
   exact absurd fits (by decide +kernel)
 
 theorem unitState_formed : (oneState "u64" .unit).Formed := formed_of_check (by decide +kernel)
--- The same where both types are primitive, so that the shape fits.
-#guard fitsTy cells "u64" .unit
+-- The same where both types are primitive.
+#guard !fitsTy cells "u64" .unit
 example : ¬ StartFormed cells releasesHandle.prog[0]? (oneState "u64" .unit) := by
   intro ⟨_, _, _, objectTy, typed, _⟩
   obtain ⟨v, mem, arg⟩ := typed.args _ rfl "h" "Shared" List.mem_cons_self
@@ -354,8 +354,8 @@ def ringAt (head : Owned) : Owned :=
 def oneRing (head : Owned) : EntryStart := { args := [("r", .owned (ringAt head))] }
 
 #guard exitOf (ran readsRing (oneRing (u 0))) == some 0
--- A head that is no `u64` fits the ring's shape and stops the machine.
-#guard fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
+-- A head that is no `u64` is none of a ring's and stops the machine.
+#guard !fitsTy cells "Ring<u64>" (ringAt (.int 8 false 0))
 #guard (ran readsRing (oneRing (.int 8 false 0))).ended.isNone
 theorem narrowHead_formed : (oneRing (.int 8 false 0)).Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells readsRing.prog[0]? (oneRing (.int 8 false 0)) := by
