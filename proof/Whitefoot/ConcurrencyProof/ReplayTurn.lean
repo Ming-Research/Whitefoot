@@ -81,18 +81,18 @@ theorem noteSite (S : Stage c outer b z v q current u w m n) {s s₂ o o₂ : St
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem noteCount (S : Stage c outer b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
-    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (c c₂ : Counts) (x x₂ : Strand P) :
-    Stage c outer b z v q current u w (((m.emit s ks).setCounts o c).setStrand x)
-      (((n.emit s₂ ks₂).setCounts o₂ c₂).setStrand x₂) :=
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (a a₂ : Counts) (x x₂ : Strand P) :
+    Stage c outer b z v q current u w (((m.emit s ks).setCounts o a).setStrand x)
+      (((n.emit s₂ ks₂).setCounts o₂ a₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem counted (S : Stage c outer b z v q current u w m n) (o o₂ : StrandId) (c c₂ : Counts) :
-    Stage c outer b z v q current u w (m.setCounts o c) (n.setCounts o₂ c₂) :=
+theorem counted (S : Stage c outer b z v q current u w m n) (o o₂ : StrandId) (a a₂ : Counts) :
+    Stage c outer b z v q current u w (m.setCounts o a) (n.setCounts o₂ a₂) :=
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
-theorem countSet (S : Stage c outer b z v q current u w m n) {o o₂ : StrandId} (c c₂ : Counts)
+theorem countSet (S : Stage c outer b z v q current u w m n) {o o₂ : StrandId} (a a₂ : Counts)
     (x x₂ : Strand P) :
-    Stage c outer b z v q current u w ((m.setCounts o c).setStrand x) ((n.setCounts o₂ c₂).setStrand x₂) :=
+    Stage c outer b z v q current u w ((m.setCounts o a).setStrand x) ((n.setCounts o₂ a₂).setStrand x₂) :=
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem recordSet (S : Stage c outer b z v q current u w m n) (x x₂ : Strand P) :

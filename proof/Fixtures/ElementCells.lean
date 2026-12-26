@@ -295,11 +295,20 @@ def reduceAll (m : Machine Pt) (st : Strand Pt) (ids : List StrandId) (cells : L
   reduceParts m st.id st.reach (ids.map (·, 0)) (cells.flatMap fun c => keys.map fun n =>
     { index := 0, sub := [n, 0], cell := below c.cell (e.path n), family := c.family })
 
+/-- Whether two accesses of the matrix itself race. The events of a join that
+order a member's accesses of its copy before the starter's come with the whole
+step, so the copies are left out. -/
+def matrixRaces (n : Machine Pt) : Bool :=
+  races (n.trace.filter fun e =>
+    match e.kind with
+    | .access a => a.place.root == (v ([], 0) "h").root
+    | _ => true)
+
 -- The machine's join writes the elements touched alone, and the two do not
 -- race. Writing every element gives the same values, and races.
 #guard (joinBoth fun m st ids cells => reduceCells m st.id st.reach (ids.map (·, 0)) 0 cells).any fun (m, n) =>
-  (written m n).map (·.path) == [[0, 1], [1, 1]] && !races n.trace
-#guard (joinBoth reduceAll).any fun (m, n) => (written m n).length == 12 && races n.trace
+  (written m n).map (·.path) == [[0, 1], [1, 1]] && !matrixRaces n
+#guard (joinBoth reduceAll).any fun (m, n) => (written m n).length == 12 && matrixRaces n
 
 /-! ## What must differ -/
 
