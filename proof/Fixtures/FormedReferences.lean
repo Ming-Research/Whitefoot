@@ -6,7 +6,8 @@ import Whitefoot.SiteLaunches
 
 In the program below, `r` leads to the run of `a` from 2 up to 6, `q` to the
 part of that run from its 1 up to its 3, and `e` to the element of `b` at `k`.
-Then `k` is assigned, and the iterations of a loop name `q` and `e` alone. At
+Then `k` is assigned, and the iterations of a loop name `q` and `e` but not `r`.
+They read `k`, which keeps the loop out of a run with the assignment. At
 the loop's launch the members' views have for each of the two a location whose
 offsets are what the references keep (`launchOffset`), so it selects the places
 the references hold (`SiteReferencesFormed`): `q^[0]` is `a[3]`, and `e^` the
@@ -20,7 +21,7 @@ open Kernel DerivedSites
 def program : Source :=
   mainOf ([array "a" 6, array "b" 3] ++ partOfRun ++
     ["  let k = 1_u64;", "  let e = &b[k];", "  set k = 2_u64;"] ++
-    times 2 ["    let x = e^;", "    set q^[i] = x;"])
+    times 2 ["    let x = e^;", "    let y = k;", "    set q^[i] = x;"])
 
 def loop : SourceSite := { fn := "main", first := [7], form := .loop }
 
