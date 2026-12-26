@@ -63,7 +63,7 @@ structure RowTurn (new : ActId → Prop) (took : Prop) (x : Strand P) (f : Frame
   owed : ∀ p ∈ X.pending, Owed x f ctl p
   actor : X.pending ≠ [] → X.actor = some f.act
   drops : ∀ pre a post, X.pending = pre ++ .drop a :: post → post = []
-  cells : ∀ ids cells k, X.mode = .joining ids cells k → cells = [] ∨ took
+  cells : ∀ ids cells k, X.mode = .joining ids cells k → cells = [] ∨ took ∧ ∃ members next, ctl = .overlap members cells next
 
 /-- What a step that runs no row makes of the strand's record: the frames keep
 their activations, the places to write are those there were, and so are those to
@@ -282,7 +282,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   have joining : ∀ {X : Strand P} {ids : List StrandId} {cells : List Cell} {k : P} {kids : List StrandId},
       X.frames = { f with children := kids } :: fs → X.mode = .joining ids cells k → X.pending = [] →
       (∀ i ∈ kids, i ∈ f.children) → (∀ i ∈ ids, i ∈ f.children ∨ Kid ctl n i) →
-      cells = [] ∨ took → RowTurn new took st f fs ctl n X := by
+      (cells = [] ∨ took ∧ ∃ members next, ctl = .overlap members cells next) → RowTurn new took st f fs ctl n X := by
     intro X ids cells k kids hf hm hp sub each chose
     refine ⟨?_, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p hp' => ?_, fun no => absurd hp no, fun pre a post e => ?_,
       fun _ _ _ e => ?_⟩
@@ -425,7 +425,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
           mode := .joining (startMembers (m.setCounts f.origin
             { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) st.id f.origin (m.counts f.origin).sites
             cells st.reach 0 members).2 cells k }, rfl, rfl, rfl, joining (kids := f.children) frames rfl owes (fun _ mem => mem)
-          (fun i hi => .inr fun z hz same d to => ?_) (.inr (choose choice)), fun y hy => ?_⟩
+          (fun i hi => .inr fun z hz same d to => ?_) (.inr ⟨choose choice, _, _, rfl⟩), fun y hy => ?_⟩
       · have no := all.2 i hi
         rcases CleanupReached.mem_set hz with rfl | ⟨old, _⟩
         · exact absurd (site (same ▸ mine)) no

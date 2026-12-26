@@ -986,6 +986,7 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.OtherAccesses
+import Whitefoot.CallProof.RowOutside
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
