@@ -43,19 +43,10 @@ section
 variable {P : Type} (tc : TypeCells T) (val : Valuation) (m : Machine P) (f : Frame P) (us : List Use')
 
 /-- The reader of a site whose one member lists `us`, each a resolved place. -/
-def reader : LaunchReading P (RPlace T) T where
-  views := fun _ => .run [{ accesses := us }]
-  cells := fun _ => tc
-  answers := fun _ _ _ _ _ => false
-  loc := fun _ q => some (.path q)
-  value := fun _ _ _ _ v => v = val
-  side := fun _ => id
-  joined := fun v _ => v
-  targets := fun _ _ _ => none
-  store := fun m _ => m.store
-  place := fun _ _ x => x
-  keeps := fun _ _ _ _ h => h
-  under := fun _ _ _ _ h => h
+def reader : LaunchReading P (RPlace T) T :=
+  .ofLaunch (fun _ => .run [{ accesses := us }])
+    (fun _ => { tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }) (fun _ q => some (.path q))
+    (fun _ _ => val) (fun _ _ _ => none)
 
 def selected (l : Loc T) : Option Sel := l.select tc val m.store f.act (fun _ => none)
 
@@ -85,16 +76,12 @@ def covered (words : Bool) (a : Access) : Bool :=
           (u.use.cell?.isNone || !(placesOf tc val m f q).isEmpty))))
 
 /-- Whether no listed write is at or under a word a listed place is found
-through, and no place of a cell overlaps a word it is found through. -/
+through. -/
 def spares : Bool :=
-  (us.all fun u => us.all fun v => v.own || !v.use.writes ||
+  us.all fun u => us.all fun v => v.own || !v.use.writes ||
     match u.place, v.place with
     | some p, some q => (wordsOf tc val m f p).all fun w => (placesOf tc val m f q).all fun y => !w.covers y
-    | _, _ => true) &&
-  us.all fun u => u.use.cell?.isNone ||
-    match u.place with
-    | some p => (placesOf tc val m f p).all fun x => (wordsOf tc val m f p).all fun w => !x.overlaps w
-    | none => true
+    | _, _ => true
 
 variable {tc val m f us}
 
@@ -117,9 +104,9 @@ theorem listed_zero {k : Nat} {q : RPlace T}
 theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).place 0 q x ↔ x ∈ placesOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, v, el, e, st, sel, hs, x, hx, rfl⟩
+  · rintro ⟨_, l, v, el, hv, st, sel, hs, _, hx, rfl⟩
     cases el
-    cases e.symm
+    obtain rfl : v = val := hv
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     unfold placesOf
     split
@@ -137,9 +124,9 @@ theorem place_iff {q : RPlace T} {x : Place} (listed : ∃ u ∈ us, u.place = s
 theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = some q) :
     (launchDenotes (reader tc val us) m f).words 0 q w ↔ w ∈ wordsOf tc val m f q := by
   constructor
-  · rintro ⟨_, l, v, el, e, st, ⟨sel, hs⟩, wl, hwl, sel', hs', w, hx, rfl⟩
+  · rintro ⟨_, l, v, el, hv, st, ⟨sel, hs⟩, wl, hwl, sel', hs', _, hx, rfl⟩
     cases el
-    cases e.symm
+    obtain rfl : v = val := hv
     have held : stands tc val m f (Loc.path q).duringCall = true := Bool.and_eq_true_iff.mpr ⟨st.held, st.target⟩
     have some_ : (selected tc val m f (Loc.path q).duringCall).isSome = true :=
       Option.isSome_iff_exists.mpr ⟨sel, hs⟩
@@ -158,6 +145,17 @@ theorem words_iff {q : RPlace T} {w : Place} (listed : ∃ u ∈ us, u.place = s
       obtain ⟨sel', hs', hx⟩ := mem_getD_reach.mp hw
       exact ⟨listed, _, _, rfl, rfl, ⟨held.1, held.2⟩, ⟨sel, hs⟩, wl, hwl, sel', hs', _, hx, rfl⟩
     · cases h
+
+/-- The launch gives the offsets one value, so each word of a place finds each
+place it stands for. -/
+theorem found_of {k : Nat} {q : RPlace T} {x w : Place} (hx : (launchDenotes (reader tc val us) m f).place k q x)
+    (hw : (launchDenotes (reader tc val us) m f).words k q w) :
+    (launchDenotes (reader tc val us) m f).found k q x w := by
+  obtain ⟨lists, l, v, el, hv, st, sx⟩ := hx
+  obtain ⟨_, l', v', el', hv', _, rw'⟩ := hw
+  cases Option.some.inj (el.symm.trans el')
+  obtain rfl : v = v' := (show v = val from hv).trans (show v' = val from hv').symm
+  exact ⟨lists, l, v, el, hv, st, sx, rw'⟩
 
 /-- `covered true` decides `FootAccess.Covers` by a use of the list, read at
 the launch. -/
@@ -190,7 +188,9 @@ theorem covered_iff {a : Access} :
         · exact .inl (Option.isNone_iff_eq_none.mp c)
         · cases e : placesOf tc val m f q with
           | nil => rw [e] at c; cases c
-          | cons y ys => exact .inr ⟨y, (place_iff listed).mpr (by rw [e]; exact List.mem_cons_self)⟩
+          | cons y ys =>
+            have there := (place_iff listed).mpr (show y ∈ placesOf tc val m f q by rw [e]; exact List.mem_cons_self)
+            exact .inr ⟨y, there, found_of there ((words_iff listed).mpr hw)⟩
     · rintro (h | ⟨q', y, e, hy, cov⟩ | ⟨r, q', w, e, hw, cov, c⟩)
       · cases h
       · cases e
@@ -200,7 +200,7 @@ theorem covered_iff {a : Access} :
         have found : (wordsOf tc val m f q).any (·.covers a.place) = true :=
           List.any_eq_true.mpr ⟨w, (words_iff listed).mp hw, cov⟩
         have cell : (x.use.cell?.isNone || !(placesOf tc val m f q).isEmpty) = true := by
-          rcases c with c | ⟨y, hy⟩
+          rcases c with c | ⟨y, hy, _⟩
           · rw [c]; rfl
           · have hy := (place_iff listed).mp hy
             cases e : placesOf tc val m f q with
@@ -211,25 +211,15 @@ theorem covered_iff {a : Access} :
 
 /-- `spares` gives `WritesSpareWordsAt` at the launch. -/
 theorem spares_sound (h : spares tc val m f us = true) : WritesSpareWordsAt (reader tc val us) m f := by
-  obtain ⟨written, cells⟩ := Bool.and_eq_true_iff.mp h
-  constructor
-  · rintro k k' p q w y hw hy ⟨v, hv, own, vq, wr⟩
-    obtain ⟨rfl, u, hu, up⟩ := listed_zero hw.1
-    obtain ⟨rfl, _⟩ := listed_zero hy.1
-    have hv : v ∈ us := hv
-    have h := List.all_eq_true.mp (List.all_eq_true.mp written u hu) v hv
-    rw [own, wr, up, vq] at h
-    have h := List.all_eq_true.mp (List.all_eq_true.mp h w ((words_iff ⟨u, hu, up⟩).mp hw)) y
-      ((place_iff ⟨v, hv, vq⟩).mp hy)
-    simpa using h
-  · rintro k p x w ⟨u, hu, up, cell⟩ hx hw
-    obtain ⟨rfl, _⟩ := listed_zero hx.1
-    have hu : u ∈ us := hu
-    have h := List.all_eq_true.mp cells u hu
-    rw [up, Option.isNone_eq_false_iff.mpr (Option.isSome_iff_ne_none.mpr cell)] at h
-    have h := List.all_eq_true.mp (List.all_eq_true.mp h x ((place_iff ⟨u, hu, up⟩).mp hx)) w
-      ((words_iff ⟨u, hu, up⟩).mp hw)
-    simpa using h
+  rintro k k' p q w y hw hy ⟨v, hv, own, vq, wr⟩
+  obtain ⟨rfl, u, hu, up⟩ := listed_zero hw.1
+  obtain ⟨rfl, _⟩ := listed_zero hy.1
+  have hv : v ∈ us := hv
+  have h := List.all_eq_true.mp (List.all_eq_true.mp h u hu) v hv
+  rw [own, wr, up, vq] at h
+  have h := List.all_eq_true.mp (List.all_eq_true.mp h w ((words_iff ⟨u, hu, up⟩).mp hw)) y
+    ((place_iff ⟨v, hv, vq⟩).mp hy)
+  simpa using h
 
 end
 

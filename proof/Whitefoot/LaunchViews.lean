@@ -89,7 +89,9 @@ def denotesAt (c : C) (env : Env) (den : Machine P → Frame P → PlaceReading 
   { place := fun k p x =>
       ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, den h.choose.1 h.choose.2 k p x
     words := fun k p w =>
-      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, (den h.choose.1 h.choose.2).words k p w }
+      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, (den h.choose.1 h.choose.2).words k p w
+    found := fun k p x w =>
+      ∃ h : ∃ y : Machine P × Frame P, Launched c env m o n y.1 y.2, (den h.choose.1 h.choose.2).found k p x w }
 
 -- spec PAR-1 900d25299ffe4cf7
 /-- The implementation's choice is permitted at each launch an execution from

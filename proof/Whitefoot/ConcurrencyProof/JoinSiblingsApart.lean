@@ -197,13 +197,13 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     · -- The second reads a word; the first writes.
       cases Option.some.inj (hr'.symm.trans hr)
       have wa : a.writes = true := writing.resolve_right (by simp [rd])
-      have h := word_of_pair positions valid ne.symm hv1 hu1 vn un hr hq (uw wa) ht hx (fun both => by
+      have h := word_of_pair positions valid ne.symm hu1 vn un hr hq (uw wa) ht hx (fun both => by
         rw [accumulatingPair_comm] at both
         obtain ⟨_, _, _, use, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
-        obtain ⟨t, there⟩ := stands.resolve_left use
-        exact ⟨t, there, (chosenA x hx).trans (chosenD t there).symm⟩) back pair
+        obtain ⟨t, there, found⟩ := stands.resolve_left use
+        exact ⟨t, found, (chosenA x hx).trans (chosenD t there).symm⟩) back pair
       have h := ov_apart_of_covers h cd ca
       simpa only [Place.overlaps, Bool.or_comm] using h
   · -- The first reads a word; the second writes.
@@ -212,12 +212,12 @@ theorem viewsApart {b : MemberSite P} {z w : StrandId} {k l : MemberKey} {n n' :
     rcases vc with unknown | ⟨r', t, hr', ht, cd⟩ | ⟨rd, _⟩
     · simp [hr] at unknown
     · cases Option.some.inj (hr'.symm.trans hr)
-      have h := word_of_pair positions valid ne hu1 hv1 un vn hq hr (vw wd) hx ht (fun both => by
+      have h := word_of_pair positions valid ne hv1 un vn hq hr (vw wd) hx ht (fun both => by
         obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
         cases Option.some.inj (e.symm.trans hq)
         cases Option.some.inj (e'.symm.trans hr)
-        obtain ⟨x, there⟩ := stands.resolve_left use
-        exact ⟨x, there, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
+        obtain ⟨x, there, found⟩ := stands.resolve_left use
+        exact ⟨x, found, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
       exact ov_apart_of_covers h ca cd
     · rw [wd] at rd
       cases rd

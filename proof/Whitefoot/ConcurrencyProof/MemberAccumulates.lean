@@ -82,8 +82,8 @@ theorem unmarked_of_op {c : SiteCode} {fn : String} {pos : SPos} {f : SourceFn} 
     cases set'.symm.trans set_
     obtain ⟨r, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
     obtain ⟨t₂, _, wrote⟩ := Option.bind_eq_some_iff.mp wrote
-    obtain ⟨⟨how', operand⟩, wrote, rfl⟩ := Option.map_eq_some_iff.mp wrote
-    obtain ⟨o₂, rfl⟩ := cellWrite_of_none (cellWrite_op write) wrote
+    obtain ⟨⟨how', operand⟩, written, rfl⟩ := Option.map_eq_some_iff.mp wrote
+    obtain ⟨o₂, rfl⟩ := cellWrite_of_none (cellWrite_op write) written
     exact Bool.false_ne_true how
 
 /-! ## The row -/

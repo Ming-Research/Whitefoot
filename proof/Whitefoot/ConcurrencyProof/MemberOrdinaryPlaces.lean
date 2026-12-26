@@ -271,12 +271,12 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
     obtain ⟨_, r, hr⟩ := placesNamed un vn (by rw [hw, Bool.or_true]) shared pair
     obtain ⟨r', t, hr', ht, cd⟩ := vc.resolve_left (by simp [hr])
     cases Option.some.inj (hr'.symm.trans hr)
-    have h := word_of_pair facts.faithful.positions valid ne hu hv un vn ua hr hw hx ht (fun both => by
+    have h := word_of_pair facts.faithful.positions valid ne hv un vn ua hr hw hx ht (fun both => by
       obtain ⟨_, _, use, _, ⟨_, e, chosenA⟩, _, e', chosenD⟩ := shared both
       cases Option.some.inj (e.symm.trans ua)
       cases Option.some.inj (e'.symm.trans hr)
-      obtain ⟨x, there⟩ := stands.resolve_left use
-      exact ⟨x, there, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
+      obtain ⟨x, there, found⟩ := stands.resolve_left use
+      exact ⟨x, found, (chosenD t ht).trans (chosenA x there).symm⟩) pair back
     have h := ov_apart_of_covers h ca cd
     simpa only [Place.overlaps, Bool.or_comm] using h
   by_cases both : accumulatingPair ((V k.origin k.site).acc J) u.use v.use = true

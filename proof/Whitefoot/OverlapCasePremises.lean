@@ -41,7 +41,7 @@ theorem overlapCaseSitesOf_denotes : overlapCaseSitesOf.denotes = siteDenotes :=
   have same : overlapCaseSitesOf.denotes o n = (siteDenotes o n).place := by
     funext k q x
     exact propext (sitePlace_eq_some_iff o n k q x)
-  exact congrArg (fun f => PlaceReading.mk f fun _ _ _ => False) same
+  exact congrArg (fun f => PlaceReading.mk f (fun _ _ _ => False) fun _ _ _ _ => False) same
 
 /-- Every environment chooses at the case's one site as one of the two walks
 does, and every machine an execution under it with every order open reaches,
