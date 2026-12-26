@@ -472,8 +472,8 @@ structure FnCode (σ : StateSetting) where
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
 statement; for a return, two for each expression of its result list
-(`listStage?`); and for a test, one for each of its edges that leaves a scope
-(`leavePhase`). -/
+(`listStage?`); and for a test, one for each of its edges, for those that take
+a row of their own (`leavePhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0

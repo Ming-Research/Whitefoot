@@ -932,8 +932,8 @@ theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
           cl.family.Leaves (T cl.cell) (s.get? p) (b.start.store.get? p) (u.store.get? p)
             (u₀.store.get? p)) := by
   obtain ⟨_, actual, rel⟩ := (facts.sites b occ).2 z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
-  obtain ⟨_, u₀, path, kept⟩ := rel s b.start.store legal actual u run
-  exact ⟨u₀, path, kept⟩
+  obtain ⟨_, u₀, path, strand, trace, origins, objects, kept⟩ := rel s b.start.store legal actual u run
+  exact ⟨u₀, path, strand, trace, origins, objects.1, kept⟩
 
 /-- (g) The events of the child's run from varied copies after its launch
 keep what those of the actual run keep. -/

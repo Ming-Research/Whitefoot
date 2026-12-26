@@ -280,7 +280,7 @@ theorem edge_at (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
     e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧
       Leaves f e.src e := by
   obtain ⟨pt, mem, he⟩ := List.mem_flatMap.1 h
-  have leaves := (symEdges_fine (f := f) (pt := pt) prm sp src).2 e he
+  have leaves := (symEdges_fine (f := f) (pt := pt) prm sp src).2.1 e he
   have same : e.src = pt := leaves.1
   rw [← same] at he leaves
   obtain ⟨pos, _, at'⟩ := List.mem_flatMap.1 mem
@@ -297,8 +297,8 @@ theorem edges_apart (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     exact nodup_map_of fine.1 fun _ _ same => (Prod.mk.inj same).2
   · obtain ⟨e, he, rfl⟩ := List.mem_map.1 ha
     obtain ⟨e', he', same⟩ := List.mem_map.1 hb
-    have one := ((symEdges_fine (f := f) (pt := a) prm sp src).2 e he).1
-    have two := ((symEdges_fine (f := f) (pt := b) prm sp src).2 e' he').1
+    have one := ((symEdges_fine (f := f) (pt := a) prm sp src).2.1 e he).1
+    have two := ((symEdges_fine (f := f) (pt := b) prm sp src).2.1 e' he').1
     have := (Prod.mk.inj same).1
     rw [one, two] at this
     exact this.symm
@@ -1209,7 +1209,7 @@ namespace Kernel
 /-- **#1910.** The symbolic code of an accepted program read truly is
 formed. -/
 theorem acceptedCodeFormed : AcceptedCodeFormed := fun R src accepts reads =>
-  codeFormed_of (DescribeProof.Formed.ordered R src accepts reads) accepts.complete.2.2.2.1
+  codeFormed_of (DescribeProof.Formed.ordered R src accepts reads) accepts.complete.2.2.2
 
 namespace DescribeProof.Formed
 
