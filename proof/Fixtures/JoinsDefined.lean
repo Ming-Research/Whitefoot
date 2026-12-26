@@ -199,10 +199,11 @@ private def stops (what text : String) (sites : List SourceSite) (want : String)
   problem (got == want) s!"{what}: {got}"
 
 -- The derived sites hold no such pair (`sitesOf` asks that one member follow
--- the other at once), so a proof over any listed sites has to ask it too.
+-- the other at once), and the launch refuses a listed site that does.
 #eval expectNone "codes whose joins or guards stop" <|
-  stops "a site across a join, not taken" joinBetween across s!"[{whyReturnUnjoined}]" ++
-  stops "a site across a join, taken" joinBetween across s!"[{whyReturnUnjoined}]" overlapTaken ++
+  stops "a site across a join, not taken" joinBetween across "[a member that the next does not directly follow]" ++
+  stops "a site across a join, taken" joinBetween across "[a member that the next does not directly follow]"
+    overlapTaken ++
   stops "the same program with no site" joinBetween [] "ended" ++
   stops "a guard that moves" movingGuard [] "[a guard that writes, consumes or claims]" ++
   stops "a started operation" startedOperation [] "[a join of a binding that no context this activation started writes]" ++
