@@ -62,6 +62,10 @@ def fallback (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (g
       | some y => g y
       | none => fun _ => 0
     | .ver (.cond c choice chosen other) => if v.holds c && choiceHolds M choice then g chosen else g other
+    | .ver (.header ..) =>
+      match E.headerKept n with
+      | some k => fun q => if k.2.any (·.covers (q.map PathVal.shape)) then 0 else g k.1 q
+      | none => fun _ => 0
     | _ =>
       match E.keptFields n with
       | some k => fun q => if Der.isPrefix (stepsOf E.labels g (k.2.map .field)) q then 0 else g k.1 q
@@ -142,6 +146,19 @@ theorem keptFields_reads {E : Env σ} {n : SNode σ} {k : String × List String}
       exact List.mem_cons_self
     · cases h1
 
+/-- The version a header's keeps the content of is one it reads. -/
+theorem headerKept_reads {E : Env σ} {n : SNode σ} {k : String × List Der.ChangedShape} (h : E.headerKept n = some k) :
+    k.1 ∈ n.reads := by
+  obtain ⟨name, kind, ty⟩ := n
+  unfold Env.headerKept at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+      simp [SNode.reads]
+    · cases h
+  · cases h
+
 theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option Held)} {g g' : String → Mem}
     {n : SNode σ} (h : ∀ y ∈ n.reads, g y = g' y) : fallback E v M g n = fallback E v M g' n := by
   unfold fallback
@@ -174,6 +191,9 @@ theorem fallback_congr {E : Env σ} {v : SValuation} {M : List (String × Option
           rw [h y (List.mem_of_getElem? hi)]
       · next c choice chosen other =>
         rw [h chosen List.mem_cons_self, h other (List.mem_cons_of_mem _ List.mem_cons_self)]
+      · split
+        · next k hk => rw [h k.1 (headerKept_reads hk)]
+        · rfl
       · split
         · next k hk =>
           rw [h k.1 (keptFields_reads hk), stepsOf_congr (g := g) (g' := g') fun x hx => by
