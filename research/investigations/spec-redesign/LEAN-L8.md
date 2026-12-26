@@ -4302,9 +4302,9 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function has no edge, though the rows carry it out. A
-result list that holds a call has none either, and the rows end outside the
-model there.
+function has no edge, though the rows carry it out. Nor has a call in a result
+list, or a call of a supplied or host function that the rows make through its
+instance (`RowParams.target`), though the rows carry these out too.
 
 A return, and a propagation's failure, that ends its activation at once has
 an edge of its own to an end of the symbolic code (`ExitPoint`,
