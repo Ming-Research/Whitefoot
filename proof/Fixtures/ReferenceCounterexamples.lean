@@ -61,8 +61,7 @@ def nothing : SValuation :=
 
 /-! ## A setting whose `refValid` does not read the trace -/
 
-/-- The probes' setting with the `refValid` of the two whole programs'
-settings. -/
+/-- The probes' setting with a `refValid` that is always true. -/
 def unread : StateSetting := { cx with refValid := fun _ _ => true }
 
 instance : DecidableEq unread.Ty := inferInstanceAs (DecidableEq T)
