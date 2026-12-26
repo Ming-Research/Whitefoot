@@ -286,7 +286,7 @@ and the first rule HOLD-1 retires whole.
 Chapter 11 retires a decimal multiplicity, a bare name and a multiplied name as steps: `proof_use` has two productions
 left, `use NAME(values);` and `use [MULT times] (comparison);` (chapter 4, in GRAM-4's fence). A source that writes
 one stops at the step's token [GRAM-4], and the record CHAPTER-11.md lists 34 conformance cases that write one. The
-command that finds them, run over `tests/conformance/cases`, names 36 cases: 22 whose first rule is FN, INV or PRF
+command that finds them, run over `tests/conformance/cases`, named 36 cases then: 22 whose first rule is FN, INV or PRF
 (this item's), the two `gram4-neg-*` cases (T8's, which already reject at GRAM-4) and 12 of other families.
 
 ```sh
