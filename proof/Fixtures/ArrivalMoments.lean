@@ -356,7 +356,7 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
             match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], (true, true, []), [], false, (true, true), [])
+          | none => .ok ([], true, [], false, (true, true), [])
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
