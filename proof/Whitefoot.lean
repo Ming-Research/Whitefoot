@@ -1219,6 +1219,7 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.SafetyPremises
@@ -1244,11 +1245,16 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.ClauseReads.InPlace
+import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.ClauseReads.Uses
+import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Taken

@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.InvariantReads
 import Whitefoot.ContextParts
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -128,6 +129,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads; #1880 owes its premises).
+- `counted`: each range a machine holds has a count that is a `u64`, whether
+  or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
@@ -148,6 +151,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
+- `invariantReads`: the bodies list what the loops' invariants and the local
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -170,12 +176,14 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.code src) env → RangesCounted (P := SourcePt) (R.code src) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
   headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true

@@ -200,7 +200,7 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open; #2001, with `ReferencesSelect` of #2009). It includes that a
+    it (its reads of an entry are proved, `reads_at_entry`). It includes that a
     passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
@@ -505,7 +505,7 @@ Three assumptions that these statements share are stronger since #1205:
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  #2001 owes it with the rest of `ReadUse.available`.
+  #2028 owes it of what the invariants read and #2030 of a return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
