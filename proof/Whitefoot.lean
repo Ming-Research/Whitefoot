@@ -1364,6 +1364,8 @@ import Whitefoot.DescribeProof.RootTypes.Operands
 import Whitefoot.DescribeProof.RootTypes.Referents
 import Whitefoot.DescribeProof.RootTypes.Restored
 import Whitefoot.DescribeProof.RootTypes.Roots
+import Whitefoot.DescribeProof.RootTypes.Arrive
+import Whitefoot.DescribeProof.RootTypes.Wants
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
