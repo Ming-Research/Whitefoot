@@ -9,7 +9,8 @@ out (`declaredCall?`). A statement can take such a call's result apart, test it
 or drop it: a propagation binds a success's payload alone and returns a failure
 in a value of its own [ERR-3], a conditional and a `match` go by the result, an
 assignment can put it below a root, and an expression statement leaves it. No
-root's place holds the result then. Each run is compared with its symbolic code
+root's place holds the result then: the witness computes it from the call's
+operands (`Wit.withApplied`). Each run is compared with its symbolic code
 at every step, as `DeclaredPlaces.lean` does.
 -/
 
@@ -81,10 +82,6 @@ def programs : List (String × String) :=
    ("below a root", program pairDecl ["  let p = make_pair(first: 1_u64);",
      "  set p.left = wrapped(a: 1_u64, b: 2_u64);", "  let y = p.left;"]),
    ("a root", program "" ["  let k = 1_u64;", "  set k = wrapped(a: 1_u64, b: 2_u64);", "  let y = k;"])]
-
-#eval show IO Unit from do
-  for (what, text) in programs do
-    IO.println s!"{what}: {failures text}"
 
 #guard programs.all fun x => (failures x.2).isEmpty
 
