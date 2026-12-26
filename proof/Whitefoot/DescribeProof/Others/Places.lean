@@ -14,10 +14,10 @@ only where the statement is open (`root_open`), so the strand holds its object t
 (`open_held`); a reference parameter's referent is where the parameter pointed as the
 activation began (`given`).
 
-So the strand can read each root (`placed_readable`), no root lies in the state of an
+So the strand can read each root (`PlacedAt.readable`), no root lies in the state of an
 object it does not hold, nor does what a parameter's referent was captured at
-(`roots_apart`), and a root placed at a binding of the activation, or where the store
-holds a reference, is at the binding of its own name (`placed_own`).
+(`PlacedAt.apart`), and a root placed at a binding of the activation, or where the store
+holds a reference, is at the binding of its own name (`PlacedAt.named`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code and the machine's steps.

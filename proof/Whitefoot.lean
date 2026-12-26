@@ -1457,6 +1457,7 @@ import Whitefoot.DescribeProof.Forms.PlainRows
 import Whitefoot.DescribeProof.Forms.RootsApart
 import Whitefoot.DescribeProof.Forms.Formals
 import Whitefoot.DescribeProof.Forms.Closed
+import Whitefoot.DescribeProof.Others.Places
 import Whitefoot.DescribeProof.Forms.PlainGroup
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
