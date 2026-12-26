@@ -111,7 +111,7 @@ theorem leaving_header {fn : SourceFn} {pos : SPos} {s0 : Tree} (stands : stmtAt
   have within : ∀ b ∈ scopeOfPoint fn pos 0, b ∈ scopeOfPoint fn pos 2 := by
     intro b mem
     unfold scopeOfPoint at mem ⊢
-    simp only [stands, kind, binds, List.reverse_nil, List.map_nil, List.nil_append] at mem ⊢
+    simp only [stands, kind, binds, List.reverse_nil, List.map_nil] at mem ⊢
     exact List.mem_append_right _ (by simpa using mem)
   unfold leavingRootsBy pointScopeBy posInfo
   rcases from_ with rfl | rfl
