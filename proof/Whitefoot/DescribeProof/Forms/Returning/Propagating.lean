@@ -561,7 +561,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         (fun q ph z mem => (row.bindings q ph z mem).1)
         (fun z mem => by rw [List.mem_singleton.1 mem]; exact binder_own _ _) within
         (fun r => by rw [placed2, placed]; exact row.places along edge rootless r) along2
-        ⟨by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_⟩
+        ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_⟩
         fun e mem => List.mem_append_left _ mem
       rcases List.mem_cons.1 mem with is | mem
       · exact .inl ⟨⟨pos, .inr (.inl is)⟩, List.mem_singleton.2 is⟩
@@ -623,11 +623,11 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         · exact absurd is (unplaced rootless z act mem)
       · simp only [failing, List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with rfl | rfl | rfl | rfl | rfl
-        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
-        · exact ⟨fun _ is => by cases is, rfl, fun _ is => (Option.some.inj is).symm⟩
-        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => (by cases is), rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => (by cases is), rfl, fun _ is => (Option.some.inj is).symm⟩
+        · exact ⟨fun _ is => (by cases is), rfl, fun _ is => by cases is⟩
         · exact ⟨fun _ is => by cases is; rfl, rfl, fun _ is => by cases is⟩
-        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => (by cases is), rfl, fun _ is => by cases is⟩
     refine returning_does (k := 1) (aside := outcomeName pos ::
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
       h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each

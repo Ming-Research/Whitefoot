@@ -94,7 +94,8 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
               [.access { kind := .consume, place := Place.binding f.readAct x } none] (k h) t :=
             .consume (mark := false) (by rw [same]) hd hg hp
           have same_ : ∀ q, Kernel.refValid (m.emit s
-              ((acc ++ [.access { kind := .consume, place := Place.binding f.readAct x } none]).map RowEvent.toEvKind)).trace q =
+              ((acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none]).map
+                RowEvent.toEvKind)).trace q =
               Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace q := fun q =>
             valid_records_apart _ (fun ev mem' => (by
               rw [List.mem_singleton.1 mem']
