@@ -95,7 +95,7 @@ private theorem writeEntry_held {b : Body Ty} {a : ActId} {q : Place} (hq : q �
     cases get : u.root? (.binding a (entryName e.path.param)) with
     | none =>
       rw [get] at hm
-      simp [heldRowPlaces] at hm
+      simp [heldRowPlaces, rowSels_none] at hm
     | some w =>
       rw [get] at hm
       exact ⟨e, he, hw, w, get, hm⟩

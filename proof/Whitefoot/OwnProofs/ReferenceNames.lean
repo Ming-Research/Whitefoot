@@ -427,9 +427,9 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
     obtain ⟨y, t, par, rfl | rfl⟩ := StartState.reference_names reach.1 hb arg (by rw [ht]; rfl)
     · have nodup := StateRuns.names_nodup reach hb
       unfold Body.boundNames at nodup
-      have look := (SelfTransfer.lookup_param _ b.locals (List.nodup_append.mp nodup).1 par).1
+      have look := (NodeEntry.lookup_param _ b.locals (List.nodup_append.mp nodup).1 par).1
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
-    · exact .inr (.inl ⟨y, rfl⟩)
+    · exact .inr ⟨y, rfl⟩
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays

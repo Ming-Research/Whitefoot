@@ -229,8 +229,9 @@ theorem location_binder {pre post : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs =
   rw [← LiveTargets.root_extend l steps, ← Joins.known_root]
   exact known
 
-/-- What the program's checks of written places say of an event of a node: the row covers each written path of its callee and an update's target,
-and neither lies in the state of a read-only handle. -/
+/-- What the program's checks of written places say of an event of a node: the
+row covers each written path of its callee and an update's target, and neither
+lies in the state of a read-only handle. -/
 theorem written_checks (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {pre post : List (Ev Ty)} {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     (∀ sub ws, e.calledRow d.R.prog = some (sub, ws) → ∀ i w, (i, RowCat.writes, w) ∈ sub →
@@ -601,7 +602,7 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
       exact absurd hq ov_mem_none
     | some z =>
       rw [hz] at hq
-      obtain ⟨us, hu, uses⟩ := RowTail.held_uses hz (row_uses root e.path.steps z hq)
+      obtain ⟨us, hu, uses⟩ := RowOperands.held_uses hz (row_uses root e.path.steps z hq)
       exact absurd (.inl uses) (start_uses_none (Machine.start_arg (record := true) arg) hu o)
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
