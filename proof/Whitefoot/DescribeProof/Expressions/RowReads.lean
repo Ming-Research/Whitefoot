@@ -113,6 +113,29 @@ theorem walks_read {P : Type} (r : StrandReach) (t : Store) (p : Place) :
     exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
       fun k acc => by simp [execRow, defined]⟩
 
+/-- The walk that takes a place gives the value there and leaves none, or the
+place holds none or does not admit it, a fault of chapter 7's. -/
+theorem walks_consume {P : Type} (r : StrandReach) (t : Store) (p : Place) :
+    (∃ held t', t.get? (p.redirectBy r.redirect) = some held ∧ t.put (p.redirectBy r.redirect) none = some t' ∧
+        Walks (Q := P) r t (fun k => .consume p k)
+          (.gives t' [.access { kind := .consume, place := p.redirectBy r.redirect } none] held)) ∨
+      ∃ why, stuckOwner why = some .ownership ∧ Walks (Q := P) r t (fun k => .consume p k) (.stops why) := by
+  cases defined : ({ kind := .consume, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
+  | true =>
+    cases there : t.get? (p.redirectBy r.redirect) with
+    | some held =>
+      cases put : t.put (p.redirectBy r.redirect) none with
+      | some t' => exact .inl ⟨held, t', rfl, rfl, fun k acc => by simp [execRow, defined, there, put]⟩
+      | none =>
+        exact .inr ⟨"a consumption of a place that does not exist, holds no value or does not admit it",
+          by decide +kernel, fun k acc => by simp [execRow, defined, there, put]⟩
+    | none =>
+      exact .inr ⟨"a consumption of a place that does not exist, holds no value or does not admit it",
+        by decide +kernel, fun k acc => by simp [execRow, defined, there]⟩
+  | false =>
+    exact .inr ⟨"a consumption of a place that does not exist, holds no value or does not admit it",
+      by decide +kernel, fun k acc => by simp [execRow, defined]⟩
+
 /-! ## The row beside the arrival -/
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
@@ -164,6 +187,35 @@ theorem RowAt.read (h : DescribePremises w permits src env) (free : RaceFreeRuns
   rw [List.mem_singleton] at mem
   subst mem
   rfl
+
+/-! ## The edge the acts are on -/
+
+/-- After the first acts of an edge the others follow on it. -/
+theorem onEdge_after {prior : List (Machine SourcePt)} {xs ys : List (Act (R.setting src))}
+    {held out : SValuation → Prop} {b : ArrivalAt (R.setting src)}
+    (edge : OnEdge R src m prior s f (xs ++ ys) st a held)
+    (taken : ActsTaken (R.setting src) st xs a b held out) : OnEdge R src m prior s f ys (st.applyAll xs) b out := by
+  obtain ⟨st0, before, after, inputs, mem, state, rfl, stands, first⟩ := edge
+  exact ⟨st0, before ++ xs, after, inputs, by simpa using mem, state, (State.applyAll_append _ _ _).symm, stands,
+    first.append taken⟩
+
+/-- The first acts of an edge are on it. -/
+theorem onEdge_first {prior : List (Machine SourcePt)} {xs ys : List (Act (R.setting src))} {held : SValuation → Prop}
+    (edge : OnEdge R src m prior s f (xs ++ ys) st a held) : OnEdge R src m prior s f xs st a held := by
+  obtain ⟨st0, before, after, inputs, mem, state, same, stands, first⟩ := edge
+  exact ⟨st0, before, ys ++ after, inputs, by simpa using mem, state, same, stands, first⟩
+
+/-- A row and an act that take the same part leave the arrival each reference
+the row has at a root. -/
+theorem _root_.Kernel.KeepsComplete.references {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}
+    (st : State σ) (act : ActId) : KeepsReferences st act u t := by
+  intro r _ held there is
+  have whole : held.complete = true := by
+    cases held with
+    | owned v => cases is
+    | _ => rfl
+  have kept := keeps.kept ⟨.binding act r.1, []⟩ held (by rw [Store.get?_root]; exact there) whole
+  rwa [Store.get?_root] at kept
 
 end DescribeProof
 end Kernel

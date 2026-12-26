@@ -19,7 +19,8 @@ evaluates the place, and the trace does too: after reads alone (`bare_valid`),
 after operands (`operand_valid`, `assign_valid`) and after an update's target
 (`update_valid`). A captured subscript is read from no reference variable
 (`programPlacesNamed`), so a read of its binding finds an owned value
-(`Inside.subscripts_owned`).
+(`Inside.subscripts_owned`). A row that takes a binding finds an owned value
+there too: the same lemmas say it, since a place's own access is of either kind.
 -/
 
 namespace Kernel
@@ -44,9 +45,9 @@ reference, or the binding is valid in the trace. -/
 abbrev HoldsValid (d : RowPart C P Ty) (x : String) (h : Held) : Prop :=
   h.targets = none ∨ refValid (CutRow.logged d d.events) (.binding d.f.act x) = true
 
-/-- The row attempts to read the binding `x`, which holds `h`. -/
+/-- The row attempts to read or to take the binding `x`, which holds `h`. -/
 structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Held) : Prop where
-  kind : acc.kind = .read
+  kind : acc.kind ≠ .write
   at_ : acc.place = Place.binding d.f.act x
   holds : d.store.get? (Place.binding d.f.act x) = some h
 
@@ -70,7 +71,7 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone taken : List String} {K
   (U : Usable I b gone taken K p)
 include U
 
-/-- A place whose own access is a read holds an owned value. -/
+/-- A place whose own access is made holds an owned value. -/
 theorem Usable.reads_owned {kind : AccessKind} {mark : Bool} (R : ReadsBinding d acc x h)
     (inside : (⟨kind, resolve (d.after pre) p, mark, some p, none⟩ : SAccess Ty) ∈ accs d pre e)
     (T : Tries d acc value ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
@@ -159,8 +160,7 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
     Handles I left sa (HoldsValid d x h) where
   writes := by
     rintro ⟨write, _⟩
-    have kind := R.kind.symm.trans ((RowOwners.match_loc T.matched).1.trans write)
-    cases kind
+    exact absurd ((RowOwners.match_loc T.matched).1.trans write) R.kind
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
@@ -220,18 +220,18 @@ theorem assign_shape {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
     ∃ tail : Nat → List (SAccess Ty), (∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
         (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
           (resolveAccesses kw d.context (d.after pre) p ++ tail k)) ∧
-      ∀ k l t r, tail k = l ++ t :: r → t.kind = .read →
+      ∀ k l t r, tail k = l ++ t :: r → t.kind ≠ .write →
         l = [] ∧ t = ⟨.read, resolve (d.after pre) p, false, some p, none⟩ ∧
           targetJudgment d.context (useLeaves d.context (d.after pre) s.leaves).1 p = .displaces := by
   obtain ⟨_, _, _, same⟩ := assign_operands I
   have lone : ∀ (l : List (SAccess Ty)) t r,
-      [(⟨.write, resolve (d.after pre) p, false, some p, none⟩ : SAccess Ty)] = l ++ t :: r → t.kind ≠ .read := by
+      [(⟨.write, resolve (d.after pre) p, false, some p, none⟩ : SAccess Ty)] = l ++ t :: r → t.kind = .write := by
     intro l t r shape
     cases l with
     | nil =>
       simp only [List.nil_append, List.cons.injEq] at shape
       obtain ⟨rfl, _⟩ := shape
-      simp
+      rfl
     | cons y l => simp at shape
   cases judged : targetJudgment d.context (useLeaves d.context (d.after pre) s.leaves).1 p with
   | displaces =>
@@ -245,17 +245,17 @@ theorem assign_shape {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
         exact ⟨rfl, shape.1.symm, rfl⟩
       · simp only [List.cons_append, List.nil_append, List.cons.injEq] at shape
         obtain ⟨_, rfl, _⟩ := shape
-        exact absurd read (by simp)
+        exact absurd rfl read
       · simp only [List.cons_append, List.cons.injEq] at shape
-        exact absurd read (lone l t r shape.2.2)
+        exact absurd (lone l t r shape.2.2) read
   | reinit y =>
     refine ⟨fun _ => [⟨.write, resolve (d.after pre) p, false, some p, none⟩], fun kw k => ?_,
-      fun k l t r shape read => absurd read (lone l t r shape)⟩
+      fun k l t r shape read => absurd (lone l t r shape) read⟩
     rw [← leaves_accesses]
     simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.nil_append]
   | rejected y =>
     refine ⟨fun _ => [⟨.write, resolve (d.after pre) p, false, some p, none⟩], fun kw k => ?_,
-      fun k l t r shape read => absurd read (lone l t r shape)⟩
+      fun k l t r shape read => absurd (lone l t r shape) read⟩
     rw [← leaves_accesses]
     simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.nil_append]
 
@@ -284,7 +284,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       (by rw [← after]; exact assign_keys accepted) parts
       (fun sb hsb => List.mem_append_left _ hsb)).1
   have mem : sa ∈ accs d pre (.assign p s) := by rw [eq]; simp
-  have kind : sa.kind = .read := (RowOwners.match_loc T.matched).1.symm.trans R.kind
+  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
   rcases split_append _ _ rest with ⟨r, inside⟩ | ⟨l', rfl, last⟩
   · have res : sa ∈ resolveAccesses d.widths d.context (d.after pre) p := by rw [inside]; simp
     have reads : ∀ t ∈ l, t.kind = .read := fun t ht => resolveAccesses_read (inside ▸ List.mem_append_left _ ht)
@@ -344,7 +344,7 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨⟨readyp, partsp, namedp, _⟩, ⟨readyq, partsq, namedq, _⟩, _⟩ := exchange_ready I
   have H := R.handles I owned eq count T
-  have kind : sa.kind = .read := (RowOwners.match_loc T.matched).1.symm.trans R.kind
+  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++
       (resolveAccesses d.widths d.context (d.after pre) q ++
       [itsAccess d pre .read p, itsAccess d pre .read q, itsAccess d pre .write p, itsAccess d pre .write q]) =
@@ -368,9 +368,9 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
   · obtain ⟨rfl, here, _⟩ := rest
     exact H.takes q .read false (by simp) (bare_usable I eq count (quiet (by simp)) readyq partsq namedq) here.symm
   · obtain ⟨_, _, rfl, _⟩ := rest
-    exact absurd kind (by simp)
+    exact absurd rfl kind
   · obtain ⟨_, _, _, rfl, _⟩ := rest
-    exact absurd kind (by simp)
+    exact absurd rfl kind
   · simp at rest
 
 /-- A read of an end take finds a valid reference. -/
@@ -380,23 +380,36 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
   obtain ⟨ready, parts, named, t, ty, _⟩ := pop_ready I
-  have kind : sa.kind = .read := (RowOwners.match_loc T.matched).1.symm.trans R.kind
+  have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc T.matched).1.trans write)
   have whole := eq
   rw [pop_shape ty] at whole
   rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count (R.handles I owned eq count T) with
-    done | ⟨l, _, rest⟩
+    done | ⟨l, before, rest⟩
   · exact done
-  exfalso
-  have mem := List.mem_append_right l (List.mem_cons_self (a := sa) (l := right))
-  rw [← rest] at mem
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact word_not_binding R.at_ T.held rfl
-  · exact word_not_binding R.at_ T.held rfl
-  · exact word_not_binding R.at_ T.held rfl
-  · exact absurd kind (by simp)
-  · exact absurd kind (by simp)
-  · exact absurd kind (by simp)
+  have quiet : (∀ s ∈ l, s.kind = .read) → ∀ s ∈ left, s.kind = .read := by
+    intro all s hs
+    rw [before] at hs
+    exact (List.mem_append.mp hs).elim (fun hs => resolveAccesses_read hs) (all s)
+  rcases l with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, l⟩⟩⟩⟩⟩⟩ <;>
+    simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
+  · obtain ⟨rfl, _⟩ := rest
+    exact (word_not_binding R.at_ T.held rfl).elim
+  · obtain ⟨_, rfl, _⟩ := rest
+    exact (word_not_binding R.at_ T.held rfl).elim
+  · obtain ⟨_, _, rfl, _⟩ := rest
+    exact (word_not_binding R.at_ T.held rfl).elim
+  · obtain ⟨rfl, rfl, rfl, rfl, _⟩ := rest
+    -- the element taken is an owned value
+    obtain ⟨_, w, get⟩ := last_itself I (bare_usable I eq count (quiet (by simp)) ready parts named)
+      (I.under (by rw [eq]; simp)) T.matched T.held
+    rw [R.at_, R.holds] at get
+    obtain rfl := Option.some.inj get
+    exact .inl rfl
+  · obtain ⟨_, _, _, _, rfl, _⟩ := rest
+    exact absurd rfl kind
+  · obtain ⟨_, _, _, _, _, rfl, _⟩ := rest
+    exact absurd rfl kind
+  · simp at rest
 
 /-- A read of an event finds a valid reference. -/
 theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, SubscriptsOwned d.context p)
@@ -414,31 +427,36 @@ theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, Subsc
 
 /-! ## A cut of a row -/
 
-/-- Where a row attempts to read a binding that holds a reference, the binding is
-valid in the trace of the records it made so far. -/
+/-- Where a row attempts to read or to take a binding that holds a reference, the
+binding is valid in the trace of the records it made so far. A transfer takes
+its argument temporaries, of which this does not speak (`temporary`). -/
 theorem read_valid (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h) : HoldsValid d x h := by
+    (starts : d.row.attempt d.st.reach = .access acc value) (R : ReadsBinding d acc x h)
+    (temporary : acc.kind = .read ∨ ∀ i, x ≠ tempName "arg" i) : HoldsValid d x h := by
   obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
   cases ordinary : d.node.transfers with
   | true =>
     -- a transfer takes arguments and writes parameters
     exfalso
-    have kind : sa.kind = .read := (RowOwners.match_loc matched).1.symm.trans R.kind
+    have kind : sa.kind ≠ .write := fun write => R.kind ((RowOwners.match_loc matched).1.trans write)
     have mem := List.mem_of_getElem? index
     rw [RowPart.transfer_accesses d ordinary] at mem
     obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
     unfold AttemptsRealized.passAccesses at mem
     rcases List.mem_cons.mp mem with rfl | mem
-    · exact absurd kind (by simp)
+    · rcases temporary with read | ne
+      · exact absurd ((RowOwners.match_loc matched).1.symm.trans read) (by simp)
+      · have eq := (at_binding matched rfl).symm.trans R.at_
+        exact ne i (by simpa [Place.binding] using eq.symm)
     · split at mem <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-      · rcases mem with rfl | rfl <;> exact absurd kind (by simp)
+      · rcases mem with rfl | rfl <;> exact absurd rfl kind
       · rw [mem] at kind
-        exact absurd kind (by simp)
+        exact absurd rfl kind
       · rw [mem] at kind
-        exact absurd kind (by simp)
+        exact absurd rfl kind
   | false =>
     obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
       nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
