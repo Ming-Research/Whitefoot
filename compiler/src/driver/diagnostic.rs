@@ -45,7 +45,7 @@ use crate::{
     SemanticLocation, SemanticUnsupported, SourceIssue, SourceIssueKind, SourceOrigin,
     SourceProofObligation, StaticObligationDisposition, SyntaxCoordinate, SyntaxIssue,
     SyntaxRepair, TerminalIssue, UndischargedCallRequirementDetail,
-    UndischargedPostconditionDetail, UnsupportedSemanticFeature,
+    UndischargedPostconditionDetail, Unformed, UnsupportedSemanticFeature,
 };
 
 /// How a caller asks for compiler stops to be printed.
@@ -1280,8 +1280,10 @@ impl Report for SemanticIssue {
             location: _,
             kind,
             request,
+            unformed,
         } = self;
         let name = kind.report(fields);
+        report_unformed(*unformed, fields);
         fields.field("requested_at", &request.map(|at| Related { at, node: at }));
         name
     }
@@ -1502,6 +1504,19 @@ report_kind_fn!(report_resolution_kind, RESOLUTION_KINDS, ResolutionIssueKind;
     UndeclaredSetTarget { spelling, mechanical_fix };
 );
 
+/// The place and the condition of a relation that is not formed [REL-5], where
+/// the kind does not carry them.
+fn report_unformed(unformed: Option<Unformed>, fields: &mut Fields<'_>) {
+    let Some(Unformed { place, condition }) = unformed else {
+        return;
+    };
+    match place {
+        Some(place) => fields.field("place", &place),
+        None => fields.field("place", "ContractBlock"),
+    }
+    fields.field("condition", &condition);
+}
+
 /// The rule and origin are the envelope's; the kind carries the payload.
 impl Report for ResolutionIssue {
     fn report(&self, fields: &mut Fields<'_>) -> &'static str {
@@ -1509,7 +1524,9 @@ impl Report for ResolutionIssue {
             rule: _,
             origin: _,
             kind,
+            unformed,
         } = self;
+        report_unformed(*unformed, fields);
         if matches!(
             kind,
             ResolutionIssueKind::UnresolvedUse {
