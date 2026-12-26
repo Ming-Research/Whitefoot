@@ -62,6 +62,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env) (free : RaceFreeRuns
     {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
     (inOrder : NoneTaken m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ i j body fn b n o, NodeRow R w src m f i j body fn b n o := by
+  letI := R.bodyTypes src
   have reach := newest_reached ex
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
@@ -98,9 +99,8 @@ theorem nodeRow_of (h : DescribePremises w permits src env) (free : RaceFreeRuns
   have sig := ViewsProof.functionsAll_at cl.signatures hb hf
   have params : body.params = fn.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
-  have eff2 : eff2Check (R.functions src) fn.boundary b = none := by
-    letI := R.bodyTypes src
-    exact (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
+  have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
+    (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
   exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
     h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,

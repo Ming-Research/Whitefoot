@@ -163,15 +163,15 @@ end InRing
 
 /-! ## A path that does not reach its end
 
-The row is `reads(a.Branch.c), writes(b)`, and what `a` refers to is another variant.
-The path stands up to that value alone. A write of `b` is apart from the value where
+The row is `reads(a.Branch.c[j]), writes(b)`, and what `a` refers to is another variant,
+so the path selects nothing there. A write of `b` is apart from the value where
 the two parameters are, and `RowApartOn` is false where they refer to one place:
 what `b` selects covers the value whose variant the path asks. -/
 namespace NoPayload
 
-def reads : List RowRegion := [{ path := [.payload "Branch" "c"] }]
+def reads : List RowRegion := [{ path := [.payload "Branch" "c", .index "j"] }]
 def written : List (String × RowRegion) := [("b", { path := [] })]
-def row : EffRow := [ent .reads "a" [.payload "Some" "value"], ent .writes "b" []]
+def row : EffRow := [ent .reads "a" [.payload "Some" "value", .index "j"], ent .writes "b" []]
 
 /-- The store in which `b` refers to `to`. -/
 def passed (to : String) : Store := store (.owned (jump 4)) (.owned (jump 5)) to 0 0
@@ -197,7 +197,7 @@ namespace WrittenType
 def st : State onRing :=
   ringBody.applyAll [.lit "x" (u 9) u64, .lit "y" (Owned.bool true) T.bool]
 
-def act (x : String) : Act onRing := .through "b" [.index "j"] (.value x) "b1"
+def act (x : String) : Act onRing := .through (entryVerName "b") [.index "j"] (.value x) "b1"
 
 /-- The arrival whose element `b[1]` is `x`. -/
 def after (x : Owned) : ArrivalAt onRing :=
@@ -219,10 +219,10 @@ theorem sameTyped_iff {α : Type} [DecidableEq α] (place value : Option α) :
 
 /-- The types of the place `act` writes and of the value it writes. -/
 def types (x : String) : Bool :=
-  sameTyped (((st.tyOf (st.canon "b")).bind onRing.referent).bind
+  sameTyped (((st.tyOf (st.canon (entryVerName "b"))).bind onRing.referent).bind
     (pathTy onRing · [.index "j"])) (st.tyOf (st.canon x))
 
-#guard (((st.tyOf (st.canon "b")).bind onRing.referent).bind
+#guard (((st.tyOf (st.canon (entryVerName "b"))).bind onRing.referent).bind
   (pathTy onRing · [.index "j"])).isSome
 
 theorem typed : (act "x").WritesTyped st :=

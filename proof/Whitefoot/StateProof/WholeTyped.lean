@@ -419,7 +419,8 @@ theorem row_selecting {eval : Term → Option Int} (r : RowRegion) {ty : σ.Ty} 
     show ((eval (.name lo)).bind fun l => (eval (.name hi)).bind fun h =>
       if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none).isSome = true
     rw [hl, hh]
-    exact (congrArg Option.isSome (ite_eq_left (And.intro (Int.natCast_nonneg l) (Int.natCast_nonneg h)))).trans rfl
+    exact (congrArg Option.isSome
+      (ite_eq_left (e := none) (And.intro (Int.natCast_nonneg l) (Int.natCast_nonneg h)))).trans rfl
   | page i =>
     show Selecting σ _ (path.map (stepOf eval) ++ [.group (.page i)] ++ suffix.map (stepOf eval)) ty
     rw [List.append_assoc]
