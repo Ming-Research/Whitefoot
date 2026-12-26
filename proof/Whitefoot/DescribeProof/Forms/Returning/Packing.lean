@@ -74,8 +74,13 @@ theorem construct_content (laws : StateLaws σ) {st : State σ} (wf : st.WellFor
       (st.perform (.construct name tag fields ty)).tyOf
       ⟨name, .val (.construct tag (fields.map fun (s, x) => (s, st.canon x))), ty⟩ =
         some (.owned (.agg false tag (Parts.ofList (ws.map some)))) := by
-    show (((fields.map fun (s, x) => (s, st.canon x)).map (·.2)).mapM _).map _ = _
-    rw [names, later]
+    have reading : nodeContent σ v (evalAll σ v (st.perform (.construct name tag fields ty)))
+        (st.perform (.construct name tag fields ty)).tyOf
+        ⟨name, .val (.construct tag (fields.map fun (s, x) => (s, st.canon x))), ty⟩ =
+          (((fields.map fun (s, x) => (s, st.canon x)).map (·.2)).mapM
+            (contentValue (evalAll σ v (st.perform (.construct name tag fields ty))))).map
+              fun ws => Held.owned (.agg false tag (Parts.ofList (ws.map some))) := rfl
+    rw [reading, names, later]
     rfl
   have range : inTypeRange σ (.owned (.agg false tag (Parts.ofList (ws.map some)))) ty = true :=
     inTypeRange_of_typed laws typed
