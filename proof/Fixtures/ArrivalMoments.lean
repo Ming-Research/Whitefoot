@@ -32,7 +32,10 @@ end takes away. The references alone do not tell an arrival whose outer binding
 is emptied, or one of an earlier round of a loop, from the step's. Four more
 runs serve this: an outer owner whose release is still owed at an invariant
 statement between two block ends, a call that ends a block before one, a
-conditional's arm with one alone, and a loop gone round.
+conditional's arm with one alone, and a loop gone round. Neither tells an
+arrival that has a binding elsewhere, where the edge binds it and leaves it on
+one way: what tells it is where the binding is placed
+(`Reader.bindingsPlaced`), which a fifth run shows.
 -/
 
 namespace ArrivalMoments
@@ -149,13 +152,20 @@ these do:
 
 `emptied` has, for each ordinary root that holds something at a point no
 machine stands at, whether the arrival with that root's place emptied is told
-from the moment by its references and by its store. -/
+from the moment by its references and by its store.
+
+`placed` is whether each binding is where the machine has it, and `moved` has,
+for each binding that holds something at such a point, whether the arrival that
+has its value at another place still agrees with the moment by its references
+and its store, and whether it does by where its bindings are. -/
 structure Seen where
   tag : String
   held : Bool
   referred : Nat
   released : Bool
   emptied : List (Bool × Bool)
+  placed : Bool
+  moved : List (Bool × Bool)
   moment : Bool
   before : Bool
   row : Bool
@@ -298,7 +308,17 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               let _ ← b.store.get? p
               let b' := { b with store := b.store.emptied [p] }
               return (Reader.validAt st f.act trace ends b', Reader.holdsAt st stood b')
+            let moved : List (Bool × Bool) := if q.tag.isEmpty then [] else st.roots.filterMap fun (r, _) => do
+              if (referentBinding r).isSome then none
+              let p ← b.place r
+              let h ← b.store.get? p
+              let away := Place.binding f.act (r ++ " elsewhere")
+              let store ← b.store.put away (some h)
+              let b' := { b with place := fun x => if x == r then some away else b.place x, store }
+              return (Reader.validAt st f.act trace ends b' && Reader.holdsAt st stood b',
+                Reader.bindingsPlaced st f.act b')
             .ok { tag := q.tag, held := Reader.holdsAt st stood b
+                  placed := Reader.bindingsPlaced st f.act b, moved
                   referred := (st.roots.filter fun (r, _) => (b.place r).any fun p =>
                     refValid b.history p.root && (b.store.get? p).any fun h => !(heldPlaces h).isEmpty).length
                   released := Reader.holdsAt st bare b, emptied,
@@ -415,6 +435,11 @@ inner block ends before the invariant statement and the body after it. -/
 def rounds : String := program "" ["  let n = 0_u64;", "  loop {", "    let o = n;", "    set n = 1_u64;",
   "    if n == 1_u64 {", "      let t = 3_u64;", "    }", "    invariant bounded: o <= 1_u64;", "  }"]
 
+/-- A block whose last binding the invariant statement at its end reads: one
+edge binds `z`, passes the statement and leaves `z`. -/
+def dropped : String := program "" ["  let a = 1_u64;", "  if a == 1_u64 {", "    let z = 5_u64;",
+  "    invariant bounded: z <= 5_u64;", "  }", "  let e = a;"]
+
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
@@ -428,10 +453,11 @@ def calledSteps := stepsOf DeclaredPlaces.params called
 def armedSteps := stepsOf DeclaredPlaces.params armed
 /-- Its first two rounds, and a part of the third. -/
 def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
+def droppedSteps := stepsOf DeclaredPlaces.params dropped
 
-/-- The steps of the ten runs. -/
+/-- The steps of the eleven runs. -/
 def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
-  calledSteps, armedSteps, roundsSteps]
+  calledSteps, armedSteps, roundsSteps, droppedSteps]
 
 /-! ## The trace of the moment
 
@@ -540,5 +566,14 @@ def earlierRound : List Earlier :=
 -- It has the references of the moment and settles into the machine's arrival.
 -- What tells it is where it begins, and what `o` holds.
 #guard earlierRound == [{ references := true, settles := true, held := false, begins := false }]
+
+/-! ## Where the bindings are -/
+
+#guard allSteps.flatMap (failing (·.placed)) == []
+-- One edge binds `z`, passes the invariant statement and leaves `z`.
+#guard (okSteps droppedSteps).any fun s => s.seen.any fun x => x.tag == "edge 0 invariant 0" && x.moved.length ≥ 2
+-- An arrival that has a binding's value at another place agrees with the moment
+-- by its references and its store. Where the binding is placed tells each.
+#guard allSteps.all fun steps => (okSteps steps).all fun s => s.seen.all fun x => x.moved.all (· == (true, false))
 
 end ArrivalMoments

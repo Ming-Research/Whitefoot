@@ -707,14 +707,25 @@ def holdsAt {σ : StateSetting} (st : State σ) (s : Store) (a : ArrivalAt σ) :
     sameHeld (a.store.get? p) (some h) &&
       (!σ.refValid a.history p.root || (heldPlaces h).all fun q => sameHeld (a.store.get? q) (s.get? q))
 
-/-- An arrival of activation `act` at a point agrees with the moment `t`: it
-counts references as valid as the trace does with the ends so far (`validAt`),
-and its store has what the moment's holds at each ordinary root the state there
-has (`holdsAt`). `Settles` compares only the last arrival of a way, whose
-state has lost the roots that left on it. -/
+/-- Whether each root of the state `st` that is a binding is placed at that
+binding of the activation `act`, as `placesAt` places it. An act that binds one
+gives it any place apart from the others (`ActTaken`), so without this nothing
+said that a root an edge both binds and leaves stands where the machine has
+it. A root that a reference of the activation refers to is a place elsewhere
+(`referentBinding`). -/
+def bindingsPlaced {σ : StateSetting} (st : State σ) (act : ActId) (a : ArrivalAt σ) : Bool :=
+  st.roots.all fun r => (referentBinding r.1).isSome || a.place r.1 == some (.binding act r.1)
+
+/-- An arrival of activation `act` at a point agrees with the moment `t`: its
+bindings are the machine's (`bindingsPlaced`), it counts references as valid as
+the trace does with the ends so far (`validAt`), and its store has what the
+moment's holds at each ordinary root the state there has (`holdsAt`). `Settles`
+compares only the last arrival of a way, whose state has lost the roots that
+left on it. -/
 def ValidIn (src : SourceProgram) (act : ActId) (t : MomentView) (ends : List Root) (p : SPt)
     (a : ArrivalAt (R.setting src)) : Prop :=
-  ∀ st, R.stateAt src p = some st → validAt st act t.trace ends a = true ∧ holdsAt st t.store a = true
+  ∀ st, R.stateAt src p = some st →
+    bindingsPlaced st act a = true ∧ validAt st act t.trace ends a = true ∧ holdsAt st t.store a = true
 
 /-- A way whose arrivals agree with the moment `t` and the ends of `ends`
 (`ValidIn`). -/
