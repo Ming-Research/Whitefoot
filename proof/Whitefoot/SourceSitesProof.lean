@@ -25,7 +25,7 @@ namespace Kernel
 /-- The judgment never separates a binding from itself where two members begin
 with their accesses of it, whatever a certificate adds. Two members may write one
 binding each under a condition the other's excludes, further in. -/
-theorem siteSeparate_binding {src : Source} (R : Reading src) (ask : Option (List Stated)) {p q : SitePlace}
+theorem siteSeparate_binding {src : Source} (R : SoloReader src) (ask : Option (List Stated)) {p q : SitePlace}
     {r : String} (dp : p.direct = true) (dq : q.direct = true) (hp : p.place = ⟨.binding r, []⟩)
     (hq : q.place = ⟨.binding r, []⟩) : siteSeparate R ask p q = .unproved := by
   have same : ∀ shared answers, separatedBy shared answers p q = false := by

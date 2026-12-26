@@ -272,7 +272,7 @@ end CertifiedAt
 /-- A member, by what the states of its points depend on: its function, the
 members its site lies in, the path that leads through it to its accesses, and what
 it withholds. -/
-structure MemberKey where
+structure SoloKey where
   fn : String
   outer : List SoloMember
   path : List SoloMember
@@ -283,7 +283,7 @@ structure MemberKey where
 where it is first asked for: the launch, the states of its points, what the
 operation table says of the results each of those has, and, for an iteration, the
 products its body forms (`CertifiedAt.products`). -/
-structure MemberReads (src : Source) where
+structure SoloReads (src : Source) where
   launch : Thunk (Option (State (siteStateSetting src) × Option (String × String)))
   states : Thunk (List (SPt × State (siteStateSetting src)))
   results : List (SPt × Thunk SitePair.Results)
@@ -300,7 +300,7 @@ def resultsAt {src : Source} (states : List (SPt × State (siteStateSetting src)
   | none => []
 
 /-- What is read of a member of the function `f`. -/
-def MemberKey.of (prm : RowParams) (src : Source) (k : MemberKey) (f : SourceFn) : MemberReads src :=
+def SoloKey.of (prm : RowParams) (src : Source) (k : SoloKey) (f : SourceFn) : SoloReads src :=
   let s : SitePair := { f, outer := k.outer, first := k.path, second := k.path, withheld := k.withheld }
   let states : Thunk (List (SPt × State (siteStateSetting src))) := .mk fun _ => s.states prm src false
   { launch := .mk fun _ => s.launch prm src
@@ -314,48 +314,49 @@ def MemberKey.of (prm : RowParams) (src : Source) (k : MemberKey) (f : SourceFn)
       | _ => [] }
 
 /-- What is read of each member, or none of one in no function of the source. -/
-abbrev Reading (src : Source) := MemberKey → Option (MemberReads src)
+abbrev SoloReader (src : Source) := SoloKey → Option (SoloReads src)
 
 /-- The reading of a source. -/
-def memberReads (prm : RowParams) (src : Source) : Reading src := fun k =>
+def memberReads (prm : RowParams) (src : Source) : SoloReader src := fun k =>
   (src.fn? k.fn).map (k.of prm src)
 
 /-- What is read of some members, each formed once. -/
-abbrev ReadTable (src : Source) := List (MemberKey × Option (MemberReads src))
+abbrev ReadTable (src : Source) := List (SoloKey × Option (SoloReads src))
 
 /-- The table of the members `ks`. -/
-def readTable (prm : RowParams) (src : Source) (ks : List MemberKey) : ReadTable src :=
+def readTable (prm : RowParams) (src : Source) (ks : List SoloKey) : ReadTable src :=
   ks.eraseDups.map fun k => (k, memberReads prm src k)
 
 /-- What is read of a member, from the table where it is there. -/
-def ReadTable.look (prm : RowParams) (src : Source) (t : ReadTable src) (k : MemberKey) : Option (MemberReads src) :=
+def ReadTable.look (prm : RowParams) (src : Source) (t : ReadTable src) (k : SoloKey) : Option (SoloReads src) :=
   match t.find? (·.1 == k) with
   | some (_, r) => r
   | none => memberReads prm src k
 
 /-- A table changes nothing of what is read. -/
-theorem ReadTable.look_readTable (prm : RowParams) (src : Source) (ks : List MemberKey) :
+theorem ReadTable.look_readTable (prm : RowParams) (src : Source) (ks : List SoloKey) :
     ReadTable.look prm src (readTable prm src ks) = memberReads prm src := by
   funext k
   unfold ReadTable.look
   split
   · rename_i k' r found
-    have same : k' = k := eq_of_beq (List.find?_some found)
+    have here := List.find?_some found
+    have same : k' = k := eq_of_beq here
     obtain ⟨k'', _, made⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj made
     rw [same]
   · rfl
 
 /-- One of the two members of a pair. -/
-def SitePair.key (s : SitePair) (second : Bool) : MemberKey :=
+def SitePair.key (s : SitePair) (second : Bool) : SoloKey :=
   { fn := s.f.name, outer := s.outer, path := s.path second, withheld := s.withheld }
 
 /-- The member a place is of. -/
-def SitePlace.key (p : SitePlace) : MemberKey :=
+def SitePlace.key (p : SitePlace) : SoloKey :=
   { fn := p.fn, outer := p.path.take p.depth, path := p.path.drop p.depth, withheld := p.withheld }
 
 /-- The results that the state at a point has, as they are read of its member. -/
-def MemberReads.resultsOf {src : Source} (r : MemberReads src) (pt : SPt) : SitePair.Results :=
+def SoloReads.resultsOf {src : Source} (r : SoloReads src) (pt : SPt) : SitePair.Results :=
   ((r.results.lookup pt).map (·.get)).getD []
 
 /-! ## The questions about two places
@@ -443,7 +444,7 @@ def valueNumber {σ : StateSetting} (shared : String → Bool) (here : State σ)
 /-- What the launch gives the member a place is of (`SitePair.shares`), and
 the states of that member's points; none for a place whose offsets are all
 literals, which are read in no state. -/
-def SitePlace.states {src : Source} (R : Reading src) (p : SitePlace) :
+def SitePlace.states {src : Source} (R : SoloReader src) (p : SitePlace) :
     Option ((String → Bool) × List (SPt × State (siteStateSetting src))) := do
   guard (p.offsets.any (· matches .value .. | .captured ..))
   let r ← R p.key
@@ -462,7 +463,7 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
 
 /-- The number of each offset of a place (`valueNumber`), each in the state it is
 evaluated in. -/
-def SitePlace.numbers {src : Source} (R : Reading src) (p : SitePlace) :
+def SitePlace.numbers {src : Source} (R : SoloReader src) (p : SitePlace) :
     StateM Numbering (List (Option Nat)) :=
   let states := p.states R
   p.offsets.mapM fun
@@ -477,7 +478,7 @@ def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
 /-- For each offset of the second of two places, the first offset of the first
 one that is the same value, if one is. It is read only of two places through
 ranges: at any other step OWN-7's judgment separates nothing by it. -/
-def sameOffsets {src : Source} (R : Reading src) (p q : SitePlace) : List (Option Nat) :=
+def sameOffsets {src : Source} (R : SoloReader src) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
     let both : StateM Numbering (List (Option Nat) × List (Option Nat)) := do
       let ps ← p.numbers R
@@ -531,7 +532,7 @@ def answered (src : Source) (p q : SitePlace) (holds : Rel → Bool) : Query Str
 iterations: each member's own where its access is, with each offset named, and,
 under a certificate, what it names (`CertifiedAt.named`). An offset has the value
 its member read where it was evaluated, whatever the binding holds since. -/
-def pairMerged {src : Source} (R : Reading src) (certified : Bool) (p q : SitePlace) :
+def pairMerged {src : Source} (R : SoloReader src) (certified : Bool) (p q : SitePlace) :
     Option (SitePair.Merged (siteStateSetting src)) := do
   let s ← sitePairOf src p q
   let first ← R (s.key false)
@@ -556,7 +557,7 @@ def ordersOf (ask : Option (List Stated)) : List Bool :=
 
 /-- The states of two places, one for each order asked. They are formed once for
 all the questions about the two, and not at all where none is asked. -/
-def pairStates {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace) :
+def pairStates {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) :
     Thunk (List (Option (State (siteStateSetting src)))) :=
   .mk fun _ =>
     let m := pairMerged R ask.isSome p q
@@ -572,7 +573,7 @@ def answersIn (src : Source) (p q : SitePlace) (states : Thunk (List (Option (St
 /-- What the one derivation answers to a question OWN-7's judgment asks of two
 places of two members, the certificate's relations among the premises where one
 is given. -/
-def siteAnswers {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace) :
+def siteAnswers {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) :
     Query String → Bool :=
   answersIn src p q (pairStates R ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
@@ -593,7 +594,7 @@ def neverBoth (src : Source) (p q : SitePlace) (states : Thunk (List (Option (St
 
 /-- `neverBoth` as the one derivation answers it, the certificate's relations
 among the premises where one is given. -/
-def siteNever {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace) : Bool :=
+def siteNever {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) : Bool :=
   neverBoth src p q (pairStates R ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
 /-! ## Separation -/
@@ -631,7 +632,7 @@ def separatedBy (same : List (Option Nat)) (answers : Query String → Bool) (p 
 /-- Whether the one derivation separates two places [OWN-7, PAR-1], or finds
 that no two members make both accesses, with the relations of a certificate where
 one is given [PAR-3]. The states of the two are formed once for both questions. -/
-def siteSeparate {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
+def siteSeparate {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
   let states := pairStates R ask p q
   let holds := fun (st : State (siteStateSetting src)) (r : Rel) => siteDerives src st (.entails (ask.getD []) (.rel r))
   if separatedBy (sameOffsets R p q) (answersIn src p q states holds) p q || neverBoth src p q states holds then
@@ -640,7 +641,7 @@ def siteSeparate {src : Source} (R : Reading src) (ask : Option (List Stated)) (
 
 /-- The same by the basis alone [DER-3], which [PAR-3] asks of a certificate's
 pairs without its relations. -/
-def siteBasis {src : Source} (R : Reading src) (p q : SitePlace) : Bool :=
+def siteBasis {src : Source} (R : SoloReader src) (p q : SitePlace) : Bool :=
   let states := pairStates R (some []) p q
   let holds := fun (st : State (siteStateSetting src)) (r : Rel) => basisDecides st (.rel r)
   separatedBy (sameOffsets R p q) (answersIn src p q states holds) p q || neverBoth src p q states holds
@@ -766,7 +767,7 @@ even where [PAR-4] would let them accumulate it: #2115 reads one. A boundary
 node counts as reaching a one-word cell. A write of a place that is not
 resolved, or whose type is not known, may reach a shared handle [PAR-1]. -/
 def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePlace)) (loops : List CertifiedAt)
-    (R : Reading src := memberReads prm src) : Judges SitePlace where
+    (R : SoloReader src := memberReads prm src) : Judges SitePlace where
   separate := siteSeparate R none
   obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun rels => siteSeparate R (some rels)
@@ -789,7 +790,7 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
   siteJudges prm src ((ms.filter fun x => !x.2).map (·.1)) loops
 
 /-- The members that the accesses of some views are of. -/
-def viewKeys (ms : List (Member SitePlace)) : List MemberKey :=
+def viewKeys (ms : List (Member SitePlace)) : List SoloKey :=
   (ms.flatMap fun m => m.accesses.filterMap fun a => a.place.map (·.key)).eraseDups
 
 /-- `judgesOf`, evaluated with what is read of each member formed once and not for
@@ -832,7 +833,7 @@ def resultsLeft {σ : StateSetting} (results : SitePair.Results) (here : State �
 overlapping is not all the draft has to compare them with: two parameters the
 row does not separate, a state or a value that is not formed, or a row's result
 of which something is left out (`resultsLeft`). -/
-def pairPartial {src : Source} (R : Reading src) (p q : SitePlace) : Bool :=
+def pairPartial {src : Source} (R : SoloReader src) (p q : SitePlace) : Bool :=
   p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed) ||
     [p, q].any fun x => (R x.key).any fun r =>
       (r.states.get.lookup x.point).any fun here =>
@@ -939,7 +940,7 @@ could change the verdict: a step may name a type's invariant (`namesType`), or o
 two accesses that the reading leaves overlapping, without the steps where there
 are any, the pair may accumulate one cell (#2115) or was compared in part
 (`pairPartial`). -/
-def leavesOut (v : CertifiedLoop SitePlace) (R : Reading src := memberReads prm src) : Bool :=
+def leavesOut (v : CertifiedLoop SitePlace) (R : SoloReader src := memberReads prm src) : Bool :=
   let J := siteJudges prm src [] [l] R
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
   let accesses := (l.ctx prm src).accesses.filter (!·.own)
@@ -979,8 +980,8 @@ inductive CertificateVerdict where
 
 /-- The verdict on one certified loop [PAR-3], with a table of what is read of the
 members of its view. -/
-def CertifiedAt.verdictBy {src : Source} (table : List MemberKey → ReadTable src) (l : CertifiedAt)
-    (prm : RowParams) : CertificateVerdict :=
+def CertifiedAt.verdictBy (l : CertifiedAt) (prm : RowParams) (src : Source)
+    (table : List SoloKey → ReadTable src) : CertificateVerdict :=
   let l := l.alone prm src
   match l.view prm src, l.judge prm src with
   | some v, some _ =>
@@ -996,11 +997,11 @@ def CertifiedAt.verdictBy {src : Source} (table : List MemberKey → ReadTable s
 
 /-- The verdict on one certified loop [PAR-3]. -/
 def CertifiedAt.verdict (l : CertifiedAt) (prm : RowParams) (src : Source) : CertificateVerdict :=
-  l.verdictBy (fun _ => []) prm
+  l.verdictBy prm src fun _ => []
 
 /-- `verdict`, evaluated with what is read of the iteration formed once. -/
 def CertifiedAt.verdictTable (l : CertifiedAt) (prm : RowParams) (src : Source) : CertificateVerdict :=
-  l.verdictBy (readTable prm src) prm
+  l.verdictBy prm src (readTable prm src)
 
 @[csimp] theorem CertifiedAt.verdict_eq_table : @CertifiedAt.verdict = @CertifiedAt.verdictTable := by
   funext l prm src

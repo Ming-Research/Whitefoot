@@ -187,7 +187,7 @@ strand `y` at machine `start`. -/
 structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (y : StrandId)
     (start : Machine SourcePt) : Prop where
   launch : ∃ st, m₀.strand? st.id = some st ∧ st.frames.head? = some f ∧ stepBy c env m₀ st.id = some start
-  member : ∃ key : MemberKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
+  member : ∃ key : SoloKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
 
 /-- The place of the binding `r` that a frame of a member names. -/
 def memberBinding (g : Frame SourcePt) (r : String) : Place :=
@@ -348,7 +348,7 @@ theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c 
 
 /-- This reading answers that two places are apart where the row keeps them
 so. -/
-theorem siteAnswers_apart {src : Source} (R : Reading src) (ask : Option (List Stated)) (p q : SitePlace)
+theorem siteAnswers_apart {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace)
     (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
 theorem rowSeparates_plain {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
