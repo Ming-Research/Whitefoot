@@ -397,6 +397,36 @@ theorem assign_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {s : Src Ty} (c
       · exact held
   exact keys_valid ok
 
+/-- The operands of an accepted assignment: none is rejected, their places are
+the event's, and the state after them, in which its target is judged, resolves
+each place as the one before them. -/
+theorem assign_operands {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s)) :
+    (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).2 = [] ∧
+      (∀ x ∈ s.leaves.map Arg.own, ∀ q, FirstEvent.argPlace x = some q → q ∈ (Ev.assign p s).places) ∧
+      (useLeaves d.context (d.after pre) s.leaves).1 =
+        (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 ∧
+      ∀ q, resolve (useLeaves d.context (d.after pre) s.leaves).1 q = resolve (d.after pre) q := by
+  have args := leaves_args (c := d.context) s.leaves (d.after pre) []
+  have clean : (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).2 = [] := by
+    rw [← args]
+    exact (FirstEvent.assigned (d.clean I.split)).1
+  have places : ∀ x ∈ s.leaves.map Arg.own, ∀ q, FirstEvent.argPlace x = some q → q ∈ (Ev.assign p s).places := by
+    intro x hx q hq
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hx
+    cases l with
+    | lit v => cases hq
+    | use r m =>
+      obtain rfl := Option.some.inj hq
+      exact List.mem_cons_of_mem _ (source_place hl)
+  have after : (useLeaves d.context (d.after pre) s.leaves).1 =
+      (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 := congrArg Prod.fst args
+  have O := (operands_all (s.leaves.map .own) (.start I.inv I.good.liveNodup) (by
+    rintro y hy q m rfl z hz
+    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz) clean).1
+  refine ⟨clean, places, after, ?_⟩
+  rw [after]
+  exact O.res
+
 /-- Each access of an assignment goes on. -/
 theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
@@ -410,26 +440,8 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
   have typed := I.typed.1
   simp only [evTyped, Bool.and_eq_true, Bool.not_eq_true'] at typed
   obtain ⟨parts, typed⟩ := typed
-  have args := leaves_args (c := d.context) s.leaves (d.after pre) []
-  have clean' : (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).2 = [] := by
-    rw [← args]
-    exact ok
-  have places' : ∀ x ∈ s.leaves.map Arg.own, ∀ q, FirstEvent.argPlace x = some q → q ∈ (Ev.assign p s).places := by
-    intro x hx q hq
-    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hx
-    cases l with
-    | lit v => cases hq
-    | use r m =>
-      obtain rfl := Option.some.inj hq
-      exact places _ m hl
-  have after : (useLeaves d.context (d.after pre) s.leaves).1 =
-      (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 := congrArg Prod.fst args
-  have O := (operands_all (s.leaves.map .own) (.start I.inv I.good.liveNodup) (by
-    rintro y hy q m rfl z hz
-    rcases (I.typed.2 q (places' _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz) clean').1
-  have same : ∀ q, resolve (useLeaves d.context (d.after pre) s.leaves).1 q = resolve (d.after pre) q := by
-    rw [after]
-    exact O.res
+  obtain ⟨clean', places', after, same⟩ := assign_operands I
+  have H := T.handles I eq count
   cases judged : targetJudgment d.context (useLeaves d.context (d.after pre) s.leaves).1 p with
   | rejected r => exact absurd judged (accepted r)
   | reinit x =>
@@ -445,9 +457,9 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     rcases leaves_split I s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, some (wholeOf x), none⟩])
       (fun kw k => by
         simp only [evAccesses, judged, same, resolve_same same, quiet, List.append_assoc, List.nil_append]
-        rfl) ok places eq count T with go | ⟨l, _, rest⟩
+        rfl) ok places eq H with go | ⟨l, _, rest⟩
     · exact go
-    · refine writes_go I T rest fun s hs => ?_
+    · refine writes_go H rest fun s hs => ?_
       rw [List.mem_singleton.mp hs]
       exact ⟨rfl, x, rfl⟩
   | displaces =>
@@ -459,7 +471,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               ⟨.write, resolve (d.after pre) p, false, some p, none⟩]) := by
       intro kw k
       simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.cons_append, List.nil_append]
-    rcases leaves_split I s.leaves _ made ok places eq count T with go | ⟨l, before, tail⟩
+    rcases leaves_split I s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
         (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++

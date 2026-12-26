@@ -1334,6 +1334,7 @@ import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.HoldersKept
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.DescribeProof.Expressions.UpdateKept
+import Whitefoot.DescribeProof.Expressions.ReadsValid
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

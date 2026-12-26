@@ -446,14 +446,7 @@ theorem argument_split {l₁ : List (SAccess Ty)}
       (∀ s ∈ left', s.kind = .read) ∧ FirstEvent.argPlace x = some q ∧
         (sa ∈ resolveAccesses d.widths d.context (d.after pre) q ∨
           ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) q, false, some q, none⟩) := by
-  obtain ⟨l, x, r, left', right', hx, one, len⟩ := flatMap_at _ args l₁.length sa (by
-    rw [rest, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-    rfl)
-  have before₂ : l₁ = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left' := by
-    have whole := rest
-    rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
-    exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm
-  obtain ⟨reads, q, hq, at_⟩ := operand_access one
+  obtain ⟨l, x, r, left', q, hx, before₂, reads, hq, at_⟩ := attempted_operand rest
   refine ⟨l, x, r, left', q, hx, ?_, reads, hq, at_⟩
   rw [← before₂, List.append_assoc]
   exact before₁
@@ -499,7 +492,7 @@ theorem update_goes (I : Inside d pre post (.update p f args ws))
     rw [← eq]
     exact (List.append_assoc _ [targetAccess d pre p] _).symm
   rcases take_split I (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self) (l₀ := [])
-    (by split <;> simp) rfl (by simp) whole eq count T with go | ⟨l₁, before₁, rest⟩
+    (by split <;> simp) rfl (by simp) whole eq count (T.handles I eq count) with go | ⟨l₁, before₁, rest⟩
   · exact go
   obtain ⟨l, x, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
   by_cases take : targetConsumed d.context p = true

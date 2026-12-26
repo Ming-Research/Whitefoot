@@ -330,7 +330,8 @@ theorem pop_goes (I : Inside d pre post (.pop b x)) (eq : accs d pre (.pop b x) 
   obtain ⟨ready, parts, named, t, ty, typed⟩ := pop_ready I
   have whole := eq
   rw [pop_shape ty] at whole
-  rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, rfl, rest⟩
+  rcases resolve_split I ready parts named (l₀ := []) rfl (by simp) whole eq count (T.handles I eq count) with
+    go | ⟨l, rfl, rest⟩
   · exact go
   have quiet : ∀ {xs : List (SAccess Ty)}, (∀ s ∈ xs, s.kind = .read) →
       ∀ s ∈ resolveAccesses d.widths d.context (d.after pre) b ++ xs, s.kind = .read := by

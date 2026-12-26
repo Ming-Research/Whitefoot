@@ -386,9 +386,10 @@ theorem swap_goes (I : Inside d pre post (.swap p q)) (eq : accs d pre (.swap p 
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++ (resolveAccesses d.widths d.context (d.after pre) q ++
       [itsAccess d pre .read p, itsAccess d pre .read q, itsAccess d pre .write p, itsAccess d pre .write q]) =
       left ++ sa :: right := (List.append_assoc _ _ _).symm.trans eq
-  rcases resolve_split I readyp partsp namedp (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, before, second⟩
+  have H := T.handles I eq count
+  rcases resolve_split I readyp partsp namedp (l₀ := []) rfl (by simp) whole eq count H with go | ⟨l, before, second⟩
   · exact go
-  rcases resolve_split I readyq partsq namedq before (fun s hs => resolveAccesses_read hs) second eq count T with
+  rcases resolve_split I readyq partsq namedq before (fun s hs => resolveAccesses_read hs) second eq count H with
     go | ⟨l', rfl, rest⟩
   · exact go
   clear second

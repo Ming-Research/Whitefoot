@@ -78,14 +78,7 @@ theorem operands_apart (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (at_ : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
-  obtain ⟨l, x, r, left', right'', hx, one, len⟩ := flatMap_at _ xs left.length sa (by
-    rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-    rfl)
-  have before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left' := by
-    have whole := inside
-    rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
-    exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm
-  obtain ⟨reads, p, hp, used⟩ := operand_access one
+  obtain ⟨l, x, r, left', p, hx, before, reads, hp, used⟩ := attempted_operand inside
   obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   have off := U.off_left (fun y hy => (U.operands.dead y hy).1) used mem T
