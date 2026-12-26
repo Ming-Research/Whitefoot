@@ -267,6 +267,7 @@ def sp : SourceStateParams cx :=
   { entry := fun _ => none, declared := fun _ => none, litTy := fun _ => none, exprTy := fun _ _ _ => none
     refOf := fun _ => none, stateOf := fun _ => none, headerInvariants := fun _ _ => []
     localInvariant := fun _ _ => none
+    separation := fun _ _ => none
     rowReading := fun st r args => (readOccurrence ownTy st r args).map (.occurrence (Inventory.of []) [] ·) }
 
 def st : Cx := (stateAtEntry cx (sigOf [])).applyAll [.lit "a" (u 1) u64, .lit "b" (u 2) u64]

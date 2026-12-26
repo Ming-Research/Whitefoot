@@ -224,6 +224,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos,
+    separation := fun f pos => (stmtAt f.body pos).bind fun s => RelRead.separation s.stmt,
     rowReading := fun st r args =>
       if (rowKeyParts r).1 == "array_filled" then some .always
       else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }

@@ -50,6 +50,7 @@ def tracedParams (tree : Tree) : SourceStateParams (tracedOf (typeDeclsOf tree))
     stateOf := sp.stateOf
     headerInvariants := sp.headerInvariants
     localInvariant := sp.localInvariant
+    separation := sp.separation
     rowReading := fun _ _ _ => none }
 
 /-- The history after an act: the events the machine records for the write, the

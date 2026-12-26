@@ -99,6 +99,11 @@ def ProofUse.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Proof
 def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (i : LocalInvariant) : LocalInvariant :=
   { i with rel := i.rel.measures σ tyOf, certificate := i.certificate.map (·.map (ProofUse.measures σ tyOf)) }
 
+/-- The same of a separation certificate. -/
+def SeparationCertificate.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (c : SeparationCertificate) :
+    SeparationCertificate :=
+  { c with steps := c.steps.map (ProofUse.measures σ tyOf) }
+
 /-! ## The operation table's queries -/
 
 /-- A setting's domain queries are the operation table's [REL-1, OP-17], where
@@ -156,6 +161,8 @@ named constants hold at the start of an execution.
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
   statement is a local invariant exactly where it is written as one
   [REL-1, GRAM-13].
+- `separations`: a loop has a separation certificate exactly where its
+  statement writes one [PAR-3].
 - `constants`: a named constant is bound at the start to a value of its type,
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
@@ -212,6 +219,11 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       ∃ (i : LocalInvariant) (tyOf : String → Option σ.Ty), RelRead.localInvariant x.2.stmt = some i ∧
         sp.localInvariant f x.1 = some (i.measures σ.toRelSetting tyOf)
     else sp.localInvariant f x.1 = none
+  separations : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    match x.2.stmt.kids.find? (·.prod == "apart_clause") with
+    | some n => ∃ (c : SeparationCertificate) (tyOf : String → Option σ.Ty), RelRead.apartClause n = some c ∧
+        sp.separation f x.1 = some (c.measures σ.toRelSetting tyOf)
+    | none => sp.separation f x.1 = none
   constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z

@@ -1527,8 +1527,9 @@ def clauseState (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) (r : ClauseRe
 /-- The reads that the relations of a body make of a dead binding or through
 an invalid reference, each judged as any access is (`accessRejection`) in the
 state of its relation, over the settled pass. At a loop's head that state is
-the summary, which covers the arrival on entry and each repetition. The
-relation's instance is derived elsewhere [REL-6]; whether the reference is
+the summary, which covers the arrival on entry and each repetition, so a step
+of a separation certificate is refused where any iteration ends what it reads
+through. The relation's instance is derived elsewhere [REL-6]; whether the reference is
 valid is a judgment of ownership and no fact of the state [REF-2]. -/
 def clauseRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (po : PassOut Ty) :
     List OwnRejection :=
