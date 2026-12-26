@@ -143,6 +143,8 @@ def firstCaseCells : TypeCells String where
   segmented _ := false
   handle t := t == "Shared<u64>" || t == "Shared<u8>"
   primitive t := t == "u64" || t == "u8" || t == "unit"
+  scalar t v :=
+    (t == "u64" && v.isInt 64 false) || (t == "u8" && v.isInt 8 false) || (t == "unit" && v.isUnit)
   releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
   word := "u64"
   object t :=

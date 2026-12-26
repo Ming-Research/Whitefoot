@@ -54,7 +54,7 @@ theorem repeatingNotLawful : ¬ LawfulCells repeating := fun h =>
 /-- Declining to promise injectivity to a judgment does not by itself make a
 type's cells unlawful. -/
 theorem separateLawful : LawfulCells separate := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl, fun _ h => absurd h Bool.false_ne_true, fun _ => rfl⟩
   · intro _ h
     exact absurd h Bool.false_ne_true
   · intro _ _ _ _

@@ -1084,7 +1084,7 @@ proof already read:
   Until #1918 `resultsLandDead` asked for a primitive type, which [OP-12]
   does not.
 
-`fitsF` keeps its definition; its docstring now states the convention.
+`fitsF` kept its definition; its docstring states the convention.
 
 Routes weighed. Each was not taken for the reason given:
 
@@ -2147,7 +2147,9 @@ no place one side selects covers the base of a range the other selects
 (item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
 (proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by `RowApartSound`. That statement's premise
+case is true by `RowApartSound` where no parallel group's permission was taken.
+Where members overlap, that statement speaks of the parameters the row names
+([S5-PREMISES/2095.md](S5-PREMISES/2095.md)). Its premise
 `EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
 accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
 call, still select what was passed. The
@@ -9218,8 +9220,9 @@ alongside the five guards above.
   is accepted. Changing the word type to `Pair` still passed typing,
   though the integer 1 fails `fitsTy` for that type. This is a test of
   the abstract interface, not a source program. `windowShapedExcept`
-  represents the three descriptor words as integers, `fitsF` checks an
-  integer by `tc.primitive`, and `LawfulCells` gives no primitive-word
+  represents the three descriptor words as integers, `fitsF` checked an
+  integer by `tc.primitive` alone then ([LEAN-L4/1879.md](LEAN-L4/1879.md)
+  says what it asks now), and `LawfulCells` gave no primitive-word
   law (#1637 has since added one, `LawfulCells.word_primitive`). Call typing
   requires that fact where a measure is passed by reference.
 
@@ -12277,7 +12280,7 @@ a lemma about rows. It needed new facts, which the invariant carries:
    `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
    step, a release or end of life the strand owes, a join, the guard's read or
    the statement taking effect, and each control of a row: goto, scope exit,
-   creation of a shared object, share, join, begin, end, call, return, start.
+   creation of an object, share, close, join, begin, end, call, return, start.
 
 **Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
 entry node and the running-frame clause, which also gives the start state its
@@ -14966,7 +14969,7 @@ leave of the store, the record, the strands and the counts; that a strand
 without redirections reaches each place itself (`Strand.reached_nil`), so a
 creation's handle lands on its node's binding; at a step from a realized
 machine, its row step (`rowStep_of_stepFrom`); the machine after a `goto` and
-after a shared creation (`goto_machine`, `create_machine`) and the store the
+after a creation (`goto_machine`, `create_machine`) and the store the
 creation leaves (`create_ok_store`); the analysis's state at the running
 frame (`stateAt_running`); that a waiting frame's agreement and what it holds
 do not change when the frame above moves within its function
@@ -16220,7 +16223,9 @@ an attempt is defined.
 - `programPlacesNamed`: a place an event names or its guard reads is rooted at
   a binding or a constant, and the binding a captured subscript is read from is
   live, or is the valid reference a map's key is read through, before the event
-  and after the event's earlier accesses. The analysis
+  and after the event's earlier accesses. An offset's or endpoint's binding is
+  no reference variable: a subscript read through one is a read of its own.
+  The analysis
   judges a place's own root and the reference a key is read through, a guard's
   places included, and not a subscript's binding. Without this the first access
   of a place, or a guard's read, can be of a dead binding (`guardSubscript` in
@@ -16300,11 +16305,11 @@ its site and its text. `stopSites` gives each with its rules, and
 | group | reasons and sites | state |
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
-| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release, a close or an atomic statement's completion; a close of a place that holds no handle, or whose place does not admit the state's write; an end of life with a receiver whose place does not exist or names no part, or whose object's root holds no value | `HandleStopsExcluded`, proved (#1894; the close and its end of life, [#1899](LEAN-L4/1899.md)) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+| unadmitted | the release work of a tail control; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits neither of these controls |
 
 An item that has `controlMatches` admit one of the last group's controls owes
 the exclusion of its reasons: #1889 for the

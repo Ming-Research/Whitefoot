@@ -7,10 +7,10 @@ import Whitefoot.OwnProofs.OwedRelease
 # Part L4, block E (#1634): a pending release of a binding keeps the frames in agreement
 
 `OwedStepAgrees` (`OwnProofs/Interface.lean`) asks that every step a strand
-owes after a scope exit keeps the frame invariant. `PendingHeadOrigin` says
+owes after a scope exit or a close keeps the frame invariant. `PendingHeadOrigin` says
 what the head of a nonempty queue can be: the release of an object's root, the
-release of a binding of the running frame, the release of the result a context
-with no frame left discards, or the retirement of an activation. This file
+release of a binding of the running frame, the end of an object's life, the
+release of the result a context with no frame left discards, or the retirement of an activation. This file
 takes the second case, a release whose place is under a binding root, and
 proves it from the consumed-root lemma of `OwnProofs/ConsumeKeeps.lean`.
 

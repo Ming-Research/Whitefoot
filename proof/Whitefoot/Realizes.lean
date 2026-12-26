@@ -10,7 +10,7 @@ the accesses the node's events make, at the machine's places its static
 locations select, in order, and ends with the control the node's events give:
 the releases `edgeReleases` derives on each edge that leaves scopes, with the
 walk of each released place's type, a call that starts its callee's entry,
-and a creation that carries its state type's walk. The code the construct
+and a creation that carries its content type's walk. The code the construct
 table produces (part L2) is such code; this file defines the relation, not a
 translation into code.
 -/
@@ -517,8 +517,8 @@ def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc 
   nodeReleasesFrom c 0 st evs
 
 /-- Whether an event ends its node's step with a control of its own: a scope
-exit, a return, a call that is not a self-tail transfer, an atomic update, a
-shared object's creation, a transfer, a branch or variant test choosing
+exit, a return, a call that is not a self-tail transfer, an atomic update, an
+object's creation, a transfer, a branch or variant test choosing
 the successor, a starting call, a join, an input, a further handle, a close, or
 an atomic statement's begin or end. -/
 def Ev.endsStep : Ev Ty → Bool
@@ -1001,16 +1001,18 @@ def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
 
 /-- Whether `path` leads from a value of type `t` to one of its descriptor
 words, which a program may read and take a reference to, and never write
-[TYPE-2]: `len`, `cap` or `head` of a storage [MSR-1], a number of a map, which
-is the length of as many of its entries (`Layout.lengths`), or `len` or `bytes`
+[TYPE-2]: `len`, `cap` or `head` of a storage [MSR-1], but of no map, whose row
+gives it no measure [TYPE-12]; a number of a map that is a `u64`, which is the
+length of as many of its entries (`Layout.lengths`); or `len` or `bytes`
 of a key set, whose third word is its allocation and no measure. A key set has
 no elements and shows no fields. -/
 def wordPath (tc : TypeCells Ty) (t : Ty) : Path → Bool
   | [i] => !(tc.primitive t || tc.handle t) &&
-      (((tc.elem t).isSome && decide (i < Layout.slots)) ||
+      ((!tc.keyed t && (tc.elem t).isSome && decide (i < Layout.slots)) ||
         ((tc.elem t).isNone && tc.keySet t && (tc.fields t).isEmpty && (tc.variants t).isEmpty &&
           decide (i < 2)))
-  | [i, _] => !(tc.primitive t || tc.handle t) && (tc.elem t).isSome && tc.keyed t && i == Layout.lengths
+  | [i, n] => !(tc.primitive t || tc.handle t) && (tc.elem t).isSome && tc.keyed t && i == Layout.lengths &&
+      decide (n < 2 ^ 64)
   | _ => false
 
 /-- A measure step at a place of type `t`: one of its descriptor words, and
@@ -1182,7 +1184,7 @@ def Leaf.lit? : Leaf Ty → Option Owned
 element type `e` give a value of `t`'s shape [WIN-1]. The model writes such
 an aggregate where a source program calls a window's constructor, which the
 specification gives no syntax: literal descriptor words `len`, `cap` and
-`head`, at most `cap` filled offsets (`filledEnd`), literal parts after the
+`head` of the word's type (`wordsFit`), at most `cap` filled offsets (`filledEnd`), literal parts after the
 slots of `t`'s kind (`afterSlots`), and slots that are either one literal,
 the whole value then of `t`'s shape (`fitsTy`), or a struct of `cap` fields
 of type `e`, every one of its `cap` slots then holding a value, so the
@@ -1192,7 +1194,8 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
     let after := rest.filterMap Leaf.lit?
     let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
       ((tc.subscript t).slot head.toNat cap.toNat)
-    after.length == rest.length && afterSlots tc t len cap (Parts.ofList (after.map some)) &&
+    after.length == rest.length && wordsFit tc (Parts.ofList ([.int w₁ s₁ len, .int w₂ s₂ cap, .int w₃ s₃ head].map some)) &&
+      afterSlots tc t len cap (Parts.ofList (after.map some)) &&
       decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
       match sl with
       | .lit v =>
@@ -1293,10 +1296,10 @@ is one of a parameter the row reaches [REF-1, EFF-1]; a selection of an owned
 operand naming a variant its type has, and a destructuring a struct, each
 binder of its field's type and each covered index a field whose type gives
 its release (`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
-binding of a handle type whose state type is the type of the value the object
-is created with, and a further handle's binding of the type of the handle it
-shares or, of a writable one, of the read-only handle type of the same state
-(`readOnlyHandleOf`) [EXEC-2, SHARE-1]; a close's handle a whole binding of a
+binding of a handle type whose object's content type is the type of the value
+the object is created with, and a further handle's binding of the type of the
+handle it shares or, of a writable one, of the read-only handle type of an
+object of the same kind and content type (`readOnlyHandleOf`) [EXEC-2, SHARE-1]; a close's handle a whole binding of a
 handle type that is not read-only, and its result another binding, of the
 option of the handle's state type (`closeResult`) [PRE-1]; and an atomic statement's binding declared with the state
 type of the handle it reads, the type of the place its path names, with its
@@ -1603,7 +1606,9 @@ place that owns nothing, which part L2's construct table owes, since
 realization does not judge which values a step overwrites: the binding a
 creation or a further handle writes its handle to, the binding an input's value goes to, the destination of a call
 that is no self-tail call, and the binding a join writes a joined strand's
-result to, is not live before the event or is of a primitive type. An update's target, which its callee's return writes,
+result to, is not live before the event or is of a primitive type; and the
+binding a close's result goes to is not live before the event, whatever its
+type. An update's target, which its callee's return writes,
 asks nothing here: its first argument consumes it unless its type has copy
 (`targetConsumed`), and what a copied target holds is checked where the
 control leaves (`pendingFit`) [OP-12]. -/
@@ -2349,7 +2354,9 @@ that type's content and its walk [EXEC-2, SHARE-1]. A further handle names
 the object the handle it reads names, and writes the handle to its binding
 [EXEC-2]. An atomic statement begins on the object the handle it reads names,
 with its binding holding the reference to that object's whole state, the path
-the binding names [SHARE-2]; and its end completes it [SHARE-3]. A host call
+the binding names [SHARE-2]; and its end completes it [SHARE-3]. A close
+consumes its event's handle binding and names its result's as the receiver of
+the state [EXEC-2, PRE-1]. A host call
 ends a call or an update of a host function of its name that waits or not as
 the call does (`hostCallee`), and writes its outcome to the call's binding or
 to the update's target, as a call's return does [HOST-2, OP-12]; what it
@@ -2364,7 +2371,7 @@ at an update is refused: an update's callee takes the target's value first
 B), a reference. Each control but a scope
 exit and a `goto` names the last event it ends; those two go on only after an
 event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
-return, creation, further handle or atomic begin or end its node ends with,
+return, creation, further handle, close or atomic begin or end its node ends with,
 or the end of a scope. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Valuation) (st0 : AState Ty) (evs : List (Ev Ty)) (store : Store) (act : ActId)
@@ -2740,12 +2747,13 @@ def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place
     (addressTy tc s rt ⟨q.root, q.path.take n⟩).any fun t => wordPath tc t (q.path.drop n)
 
 /-- Whether a place is the length of as many selected entries of a map as the
-number there says: place `n` of the map's table of numbers, holding `n`. -/
+number there says: place `n` of the map's table of numbers, holding `n`, which
+is a `u64`. -/
 def lengthPlace (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
   match q.path.reverse with
   | n :: i :: above =>
     i == Layout.lengths && (storageAt tc s rt ⟨q.root, above.reverse⟩).any tc.keyed &&
-      s.get? q == some (.owned (.int 64 false n))
+      decide (n < 2 ^ 64) && s.get? q == some (.owned (.int 64 false n))
   | _ => false
 
 /-- What a reference to `want` may select: a part of that type, or a
@@ -3838,9 +3846,10 @@ def leftAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Opti
   s.get? a.place
 
 /-- The length a range reference captured: the number of its elements, a
-`u64` [REF-4]. -/
+`u64` [REF-4]. A number that no `u64` holds is no value of the word, so a row
+that reads it is not realized. -/
 def capturedCount : Held → Option Held
-  | .range _ es _ => some (.owned (.int 64 false es.length))
+  | .range _ es _ => if es.length < 2 ^ 64 then some (.owned (.int 64 false es.length)) else none
   | _ => none
 
 /-- What a use gives of the value its last access found: the value, or where
@@ -3861,10 +3870,21 @@ def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → 
     givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
 
 omit [DecidableEq Ty] in
-theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
+    ∃ n : Nat, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
   cases h with
-  | range base es ks => exact ⟨_, (Option.some.inj e).symm⟩
+  | range base es ks =>
+    have e : (if es.length < 2 ^ 64 then some (Held.owned (.int 64 false es.length)) else none) = some v := e
+    split at e
+    · rename_i bound
+      exact ⟨_, bound, (Option.some.inj e).symm⟩
+    · cases e
   | _ => cases e
+
+omit [DecidableEq Ty] in
+theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+  obtain ⟨n, _, eq⟩ := capturedCount_bound e
+  exact ⟨n, eq⟩
 
 omit [DecidableEq Ty] in
 /-- A use makes the access at its place after those that resolve it, and gives
@@ -4373,8 +4393,8 @@ def entryTakesNothing (prog : OwnProgram Ty) : Bool :=
   | none => true
 
 /-- Every creation a step of a running frame makes carries, as a function,
-the derived walk of the state type its node's sharing names [STOR-3]: the
-walk the object's end of life applies to whatever state the object then
+the derived walk of the content type its node's sharing names [STOR-3]: the
+walk the object's end of life applies to whatever value the object then
 holds. A function is no value a step can compare, so this is a premise of its
 own beside `stepRealizes`, which compares the walk at the created value. -/
 def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
@@ -4607,8 +4627,9 @@ No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
 `resultsLandDead`), and none is a key set [PRE-1], so an ordinary store to a
 primitive leaf writes no key set. A descriptor word's type is primitive
-[WIN-1], so the integer a read of a storage's `len` finds is of the read's
-type. A window's slot map is injective and a window is no run of segments
+[WIN-1] and its values are the `u64`s, so the integer a read of a storage's
+`len` finds is of the read's type, and one less than a positive `len` is a
+length. A window's slot map is injective and a window is no run of segments
 [WIN-1], so taking the last element empties exactly the slot that lowering
 `len` gives up. Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
@@ -4625,7 +4646,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
     OrderedExtents (tc.segmentExtent t)) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false ∧ tc.keySet t = false) ∧
   tc.primitive tc.word = true ∧
-  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false)
+  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false) ∧
+  ∀ v, tc.scalar tc.word v = v.isInt 64 false
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -4690,7 +4712,12 @@ omit [DecidableEq Ty] in
 [WIN-1]. -/
 theorem LawfulCells.window_slots {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (ht : tc.window t = true) : (tc.subscript t).injective = true ∧ tc.segmented t = false :=
-  h.2.2.2.2.2.2.2 t ht
+  h.2.2.2.2.2.2.2.1 t ht
+
+omit [DecidableEq Ty] in
+/-- The values of a descriptor word's type are the `u64`s [WIN-1]. -/
+theorem LawfulCells.word_scalar {tc : TypeCells Ty} (h : LawfulCells tc) (v : Owned) :
+    tc.scalar tc.word v = v.isInt 64 false := h.2.2.2.2.2.2.2.2 v
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it
@@ -4922,7 +4949,9 @@ the run's valuation. No fact of the state names an identity a loop head gives
 a value inside a key set (`Sym.keyed`), so an answer about one holds of every
 value it may have (`KeyVals`). Parts L8 and L9 discharge it. Its `apart` case is
 answered by the node's function's effect row and requirements (part L6's
-`rowApart`) and is true by part L6's statement `RowApartSound`. -/
+`rowApart`). Part L6's statement `RowApartSound` gives it where no parallel
+group's permission was taken (`NoneTaken`). Where members overlap, that
+statement speaks only of parameters the row names, and this case asks more. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=

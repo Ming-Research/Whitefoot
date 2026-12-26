@@ -14,8 +14,8 @@ A running strand with no work owed executes the row of its head frame's node and
 its control. This file collects what the invariant needs of the row and the node it
 realizes (`RowFacts`), what the row and the control leave of the roots of open and
 awaited statements' bindings (`RowStep`), and proves the step for each control that
-moves the head frame within its function: a goto, a scope exit, a creation of a shared
-object, a share, a join and the begin of a statement.
+moves the head frame within its function: a goto, a scope exit, a creation of an
+object, a share, a close, an input, a host call, a join and the begin of a statement.
 -/
 
 namespace Kernel

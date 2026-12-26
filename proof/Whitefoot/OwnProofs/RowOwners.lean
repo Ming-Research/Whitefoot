@@ -2066,7 +2066,7 @@ private theorem share_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) (x : String) 
   exact noWrites_flatMap.mpr (fun l _ => noWrites_leaf c B l) z hz
 
 /-- An event whose control writes its result to binding `y` after the row
-[EXEC-2, WAIT-3, OP-12]: a call that is no self-tail call, a shared object's
+[EXEC-2, WAIT-3, OP-12]: a call that is no self-tail call, an object's
 creation, a further handle, a join of one strand, or an input. -/
 def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
