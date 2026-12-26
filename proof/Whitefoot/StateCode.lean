@@ -482,7 +482,7 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
 A run's parent still held as a temporary (`rangeAt`) can instead have its
 capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
-private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
+def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
   let x := st.canon ref
   let held := contentIn memo x
