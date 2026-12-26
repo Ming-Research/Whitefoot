@@ -242,7 +242,7 @@ root holds now. -/
 def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
     Option RefTarget :=
   (st.rootVer t.root).map fun ver =>
-    { t with ver, capture := .interval mode lo hi (some ref), projection := none }
+    { t with ver, capture := .interval mode lo hi (some ref), projection := st.projectionOf t.root }
 
 /-- A reference to the elements from `lo` up to `hi` of the run or the place
 the reference value `ref` refers to, each of whose paths it keeps, with its

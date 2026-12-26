@@ -790,14 +790,16 @@ theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {m
   obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
   have ho := targetsOf_ok w st.nodes.length ref t ht
   refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
-  have hy' : y ∈ (([st.canon lo, st.canon hi] ++ [st.canon ref]) ++ (none : Option String).toList) ++
+  have hy' : y ∈ (([st.canon lo, st.canon hi] ++ [st.canon ref]) ++ (st.projectionOf t.root).toList) ++
     choiceReads t.choice := hy
   rcases List.mem_append.1 hy' with hy' | hy'
-  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
-    rcases hy' with (rfl | rfl) | rfl
-    · exact has_of_isVal hlo
-    · exact has_of_isVal hhi
-    · exact has_of_isVal href
+  · rcases List.mem_append.1 hy' with hy' | hy'
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
+      rcases hy' with (rfl | rfl) | rfl
+      · exact has_of_isVal hlo
+      · exact has_of_isVal hhi
+      · exact has_of_isVal href
+    · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
   · exact ho.operands y (List.mem_append_right _ hy')
 
 theorem refPart_wf {st : State σ} (w : WF st) {name ref : String} {path : SPath} {ty : σ.Ty}
