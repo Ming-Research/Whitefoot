@@ -167,6 +167,8 @@ def hcells : TypeCells T where
   scalar := scalarOf
   releaseAction t := (hrow t).releaseAction
   word := "u64"
+  size t := (hrow t).size
+  noValue _ := false
 
 /-! ## A cursor descended three loops deep
 

@@ -59,6 +59,8 @@ def pcells : TypeCells T where
   scalar := scalarOf
   releaseAction t := (prow t).releaseAction
   word := "u64"
+  size t := (prow t).size
+  noValue _ := false
 
 /-- A rejection, for a failing probe's message. -/
 def showRejection (r : OwnRejection) : String := r.rule ++ " at node " ++ toString r.node ++ ": " ++ r.payload

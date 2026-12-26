@@ -154,6 +154,23 @@ def stateType (inv : Inventory) (t : Ty) : Option Ty :=
   | .handle, .stateReached, .named _ (s :: _) _ _ => some s
   | _, _, _ => none
 
+/-- The const argument that a type's `len` or `cap` equals in every state,
+where its Measures cell gives a constant one: `Array<T, N>`, `Slots<T, N>` and
+`Ring<T, N>` [TYPE-12]. -/
+def constantSize (inv : Inventory) (t : Ty) : Option Nat :=
+  if (rowOf inv t).measures.any fun c => c == .lenConstant || c == .capConstant then
+    match t with
+    | .named _ _ [.lit n] _ => some n
+    | _ => none
+  else none
+
+/-- The types that have no value of their own: the run a reference to elements
+names, and an enum its declaration gives no variant [TYPE-12]. -/
+def rowNoValue (inv : Inventory) (t : Ty) : Bool :=
+  match t with
+  | .run .. => true
+  | _ => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
+
 /-- Whether a type is a read-only handle, a `SharedRead<T>` [SHARE-1]. -/
 def readOnlyHandle : Ty → Bool
   | .named (.prelude "SharedRead") .. => true
@@ -191,6 +208,8 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     scalar := scalarOf
     releaseAction := releaseAction inv []
     word := Ty.u64
+    size := constantSize inv
+    noValue := rowNoValue inv
     subscript := fun t => slotCell (rowOf inv t)
     rangeKind := rowRange inv
     pageSize := fun t => if (rowOf inv t).subscript.contains .page then pageFor inv t else 0

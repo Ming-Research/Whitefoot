@@ -82,6 +82,7 @@ structure TRow where
   entryView : Option String := none
   readOnly : Bool := false
   run : Bool := false
+  size : Option Nat := none
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -219,6 +220,8 @@ def cells : TypeCells T where
   scalar := scalarOf
   releaseAction t := (row t).releaseAction
   word := "u64"
+  size t := (row t).size
+  noValue _ := false
   state t := (row t).state
   keyed t := (row t).keyed
   keySet t := (row t).keySet

@@ -89,6 +89,8 @@ def cells : TypeCells MT where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := word
+  size _ := none
+  noValue _ := false
 
 /-- The measures and the types, `field` giving a type's fields. -/
 def relWith (field : MT → String → Option (Nat × MT)) : RelSetting :=

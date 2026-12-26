@@ -123,11 +123,11 @@ its value [WIN-1, OP-12]. -/
 
 private def slotUpdate : Lowered :=
   updateIn "Shared<Slots<Box<u64>>>" "Slots<Box<u64>>"
-    (storage 2 2 0 [some (strct [u 1]), some (strct [u 2])])
+    (storage 2 2 0 [some (boxed (u 1)), some (boxed (u 2))])
     (via "v" [.index "Slots<Box<u64>>" 0]) (identity "Box<u64>")
 
 private def slotStates : List Owned :=
-  let b := some (strct [u 5])
+  let b := some (boxed (u 5))
   [storage 2 2 0 [none, b], storage 2 2 0 [b, none], storage 2 2 0 [none, none],
    storage 2 2 0 [b, b], storage 2 2 0 [none, some (u 5)]]
 

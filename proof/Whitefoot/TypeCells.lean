@@ -86,6 +86,13 @@ structure TypeCells (Ty : Type) where
   scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
+  /-- The const argument that a type's `len` or `cap` equals in every state,
+  and none for a type whose storage has no constant measure [TYPE-12]. Like
+  `scalar`, it and `noValue` have no default. -/
+  size : Ty → Option Nat
+  /-- Whether a type has no value of its own: the run a reference to elements
+  names, whose elements are the storage's, and an enum without variants. -/
+  noValue : Ty → Bool
   state : Ty → Option Ty := fun _ => none
   canHoldElements : Ty → Bool := fun _ => true
   /-- A map owns its keyed slots. An Entries reference reaches the slots of

@@ -159,6 +159,8 @@ def secondCaseCells : TypeCells String where
     else t == "unit" && v.isUnit
   releaseAction _ := false
   word := "u64"
+  size _ := none
+  noValue _ := false
 
 /-- Source point on entry to each lowered node [GRAM-13]. The test at the
 backedge and the following branch see the same new header values. -/

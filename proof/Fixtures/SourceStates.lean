@@ -114,6 +114,8 @@ def arrayCells : TypeCells Whitefoot.Ty where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .int .u64
+  size _ := none
+  noValue _ := false
 
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/

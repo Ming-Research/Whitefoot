@@ -804,6 +804,7 @@ import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.PreludeFit
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.RowDests
 import Whitefoot.OwnProofs.StatementBindingsTyped

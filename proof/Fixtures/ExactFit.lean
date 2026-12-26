@@ -1,7 +1,8 @@
 import Whitefoot.OpFit
+import Whitefoot.TypeProof.Segments
 
 /-!
-# Fits that differ only in a scalar's width, sign or range
+# Values that differ from one of their type in a scalar, a flag or a word
 
 `looser` is the check of a shape alone: any scalar fits any primitive type and
 any integer is a storage's word. Each value below fits it and does not fit its
@@ -43,5 +44,83 @@ private def short (n : Int) : Owned := .int 8 false n
 
 -- An element is judged by its own type.
 #guard onlyShape (Ty.prelude "Array" [Ty.u64] [.lit 2]) (bytes (u64V 2) (u64V 2) (u64V 0))
+
+/-! ## Nodes, storage words and boundaries
+
+Each refused value has the parts of one of its type, and differs from the
+control beside it in the one thing its comment names. -/
+
+private def own : List (String × Decl) :=
+  [("Pair", { fields := [{ name := "a", ty := Ty.u8 }, { name := "b", ty := Ty.u8 }] }), ("Never", { kind := .enum })]
+private def program : TypeCells Ty := L3.actualCells (Inventory.of own) L3.segmentsLengths
+private def b8 (n : Int) : Owned := .int 8 false n
+private def node (heap : Bool) (tag : Nat) (ps : List (Option Owned)) : Owned := .agg heap tag (Parts.ofList ps)
+private def win (heap : Bool) (tag : Nat) (len cap head : Int) (slots : List (Option Owned)) (rest : List (Option Owned) := []) :
+    Owned :=
+  node heap tag ([some (.int 64 false len), some (.int 64 false cap), some (.int 64 false head), some (node false 0 slots)] ++ rest)
+private def bytes3 : List (Option Owned) := [some (b8 5), some (b8 6), some (b8 7)]
+private def runOf (bs : List Int) : Owned := win false 0 3 3 0 bytes3 [some (node false 0 (bs.map fun n => some (.int 64 false n)))]
+private def segT : Ty := Ty.prelude "Segments" [Ty.u8]
+private def arrT : Ty := Ty.prelude "Array" [Ty.u8] [.lit 3]
+private def slotsT : Ty := Ty.prelude "Slots" [Ty.u8]
+private def ringT : Ty := Ty.prelude "Ring" [Ty.u8]
+private def boxT : Ty := Ty.prelude "Box" [Ty.u8]
+private def pairT : Ty := .named (.program bundleModule "Pair") [] [] []
+private def neverT : Ty := .named (.program bundleModule "Never") [] [] []
+private def optT : Ty := Ty.prelude "Option" [Ty.u8]
+private def two : List (Option Owned) := [some (b8 1), some (b8 2)]
+
+-- Boundaries start at zero, never go back and end at the number of elements,
+-- one more than the segments [OP-13]. The second segment of the control is empty.
+#guard fitsTy program segT (runOf [0, 2, 2, 3])
+#guard fitsTy program segT (win false 0 0 0 0 [] [some (node false 0 [some (.int 64 false 0)])])
+#guard !fitsTy program segT (runOf [0, 3, 1, 3])
+#guard !fitsTy program segT (runOf [1, 2, 2, 3])
+#guard !fitsTy program segT (runOf [0, 1, 2, 2])
+#guard !fitsTy program segT (runOf [0, 2, 3])
+#guard !fitsTy program segT (runOf [0, 1, 2, 2, 3])
+-- The boundaries are a node of the run's own allocation.
+#guard !fitsTy program segT (win false 0 3 3 0 bytes3
+  [some (node true 0 ([0, 2, 2, 3].map fun n => some (.int 64 false n)))])
+-- An array's elements start at slot 0, and it has as many as its type says.
+#guard fitsTy program arrT (win false 0 3 3 0 bytes3)
+#guard !fitsTy program arrT (win false 0 3 3 1 bytes3)
+#guard !fitsTy program arrT (win false 0 2 2 0 two)
+-- An array is a node of what holds it, with no tag.
+#guard !fitsTy program arrT (win true 0 3 3 0 bytes3)
+#guard !fitsTy program arrT (win false 1 3 3 0 bytes3)
+-- `Slots` start at slot 0 too.
+#guard fitsTy program slotsT (win false 0 2 4 0 (two ++ [none, none]))
+#guard !fitsTy program slotsT (win false 0 2 4 1 (two ++ [none, none]))
+-- A ring's head is below its capacity, and 0 in an empty ring of none.
+#guard fitsTy program ringT (win false 0 3 4 2 [some (b8 7), none, some (b8 5), some (b8 6)])
+#guard fitsTy program ringT (win false 0 0 0 0 [])
+#guard !fitsTy program ringT (win false 0 3 4 6 [some (b8 7), none, some (b8 5), some (b8 6)])
+#guard !fitsTy program ringT (win false 0 0 0 1 [])
+-- A `Box` is an allocation, and a struct is none and has no tag.
+#guard fitsTy program boxT (node true 0 [some (b8 1)])
+#guard !fitsTy program boxT (node false 0 [some (b8 1)])
+#guard fitsTy program pairT (node false 0 two)
+#guard !fitsTy program pairT (node true 0 two)
+#guard !fitsTy program pairT (node false 1 two)
+#guard fitsTy program optT (node false 1 [some (b8 1)])
+#guard !fitsTy program optT (node true 1 [some (b8 1)])
+-- An enum without variants has no value, and neither has the run a reference
+-- to elements names.
+#guard !fitsTy program neverT (node false 0 [])
+#guard !fitsTy program (.run false Ty.u8) (win false 0 3 3 0 bytes3)
+
+/-! ## A place that waits for its result
+
+The container of a consumed update target fits but at that place, which holds
+nothing until the result arrives. What the container keeps beside it is judged
+as ever. -/
+
+private def pending : Owned := win false 0 3 4 2 [none, none, some (b8 5), some (b8 6)]
+#guard fitsTyExcept program ringT pending [[Layout.slots, 0]]
+#guard !fitsTy program ringT pending
+#guard !fitsTyExcept program ringT (win false 0 3 4 6 [none, none, some (b8 5), some (b8 6)]) [[Layout.slots, 0]]
+#guard fitsTyExcept program pairT (node false 0 [none, some (b8 2)]) [[0]]
+#guard !fitsTyExcept program pairT (node false 1 [none, some (b8 2)]) [[0]]
 
 end Kernel.ExactFit

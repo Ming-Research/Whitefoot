@@ -329,6 +329,8 @@ def siteCells : TypeCells String where
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
+  size := fun _ => none
+  noValue := fun _ => false
 
 /-- The overlap judgment of two resolved places [OWN-7], the derivation
 answering every question no. -/

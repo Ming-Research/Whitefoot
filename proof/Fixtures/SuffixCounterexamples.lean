@@ -34,6 +34,8 @@ def suffixCells (seg : Bool) (ext : Owned → Nat → Option (Nat × Nat)) (slot
   scalar t v := t == 1 && v.isInt 64 false
   releaseAction _ := false
   word := 1
+  size _ := none
+  noValue _ := false
 
 def act0 : ActId := ([], 0)
 
