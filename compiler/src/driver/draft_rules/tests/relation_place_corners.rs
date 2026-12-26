@@ -4,15 +4,24 @@
 //! Each verdict and place is the draft's text; a repair is carried out as it
 //! is written, for [DIAG-5] offers only a change that works where it stands.
 
-use super::{MAIN, judge, rejected};
+use super::{MAIN, judge};
 use crate::RuleSet;
 
-/// The text of `source`'s rejection under the draft, or why it has none.
+/// The text of `source`'s rejection under the draft, or why it has none, on a
+/// stack as large as the compiler's own workers have.
 fn text(source: &str) -> String {
-    match judge(source, RuleSet::Draft) {
+    let judged = || match judge(source, RuleSet::Draft) {
         Ok(()) => "accepted".to_owned(),
         Err(failure) => format!("{failure}\n"),
-    }
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(crate::WORKER_STACK_BYTES)
+            .spawn_scoped(scope, judged)
+            .expect("the checker's thread starts")
+            .join()
+            .expect("the check ends")
+    })
 }
 
 /// The value of the line `field` of a rejection's text.
@@ -113,6 +122,10 @@ fn body(statements: &str) -> String {
     )
 }
 
+/// A form over the count: what it is, its source and place, what its repair
+/// says, `None` where it has none, and what it does not say.
+type Oversized = (&'static str, String, &'static str, Option<&'static [&'static str]>, &'static [&'static str]);
+
 /// [REL-2, REL-5, DIAG-5] what of a relation is over 4096 nodes, not what
 /// stands beside it, chooses the repair: a conjunct that is over the count by
 /// itself is named in place of the conjunction, at any depth, and the place
@@ -123,7 +136,7 @@ fn the_part_over_the_limit_chooses_the_repair() {
     let near = |name: &str| format!("{} <= 9216_u64", sum(name, 1024));
     let either = format!("bor({}, {})", near("i"), near("j"));
     let both = format!("band({}, {})", near("i"), near("j"));
-    let rows: [(&str, String, &str, Option<&[&str]>, &[&str]); 14] = [
+    let rows: [Oversized; 14] = [
         ("a sum in a definition the active rules do not form", contract(&format!("  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
         ("the same sum in the clause", contract(&format!("  requires iand(i, 3_u64) + {} <= i;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
         ("a value beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
@@ -203,9 +216,9 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
         ("a call of a function", step("same(x: i) <= j"), "PRF-1"),
         ("a missing root", step("missing <= j"), "PRF-1"),
     ] {
-        let (failure, _) = rejected(&source, RuleSet::Draft);
-        if failure.rule_id() != Some(rule) {
-            wrong.push(format!("{name}: {failure}"));
+        let found = text(&source);
+        if !found.contains(&format!("[{rule}]")) {
+            wrong.push(format!("{name}: {found}"));
         }
     }
     let header = body("  for (k in 0_u64..4_u64, invariant low: i <= xs^) {\n  }\n");
