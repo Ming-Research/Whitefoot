@@ -1,5 +1,5 @@
-import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Several
+import Whitefoot.DescribeProof.Forms.Slots
 
 /-!
 # The return of a result list whose expressions had a row each (part L8, #2124)
