@@ -81,6 +81,33 @@ theorem touches_meets (hL : L.Nodup) : ∀ (S : List ZoneStep) (ty : σ.Ty) (w :
     obtain ⟨h1, el, _, h2⟩ := h
     simp only [meetsAll, matches_meets hL h1, touches_meets hL S el w q h2, Bool.and_self]
 
+/-- What a changed place says of a path rests on the path's first steps alone. -/
+theorem meets_take : ∀ (S : List ZoneStep) (d : Nat) (q r : List PathVal), S.length ≤ d → r.take d = q.take d →
+    meetsAll L val S r = meetsAll L val S q
+  | [], _, _, _, _, _ => by simp only [meetsAll]
+  | _ :: _, 0, _, _, h, _ => by simp at h
+  | _ :: _, _ + 1, [], [], _, _ => rfl
+  | _ :: _, _ + 1, [], _ :: _, _, h => by simp at h
+  | _ :: _, _ + 1, _ :: _, [], _, h => by simp at h
+  | st :: S, d + 1, s :: q, s' :: r, hl, h => by
+    simp only [List.take_succ_cons, List.cons.injEq] at h
+    obtain ⟨rfl, h⟩ := h
+    simp only [meetsAll]
+    rw [meets_take S d q r (by simpa using hl) h]
+
+theorem touches_take : ∀ (S : List ZStep) (ty : σ.Ty) (d : Nat) (q r : List PathVal), S.length ≤ d →
+    r.take d = q.take d → Touches σ L ty S none q → Touches σ L ty S none r
+  | [], ty, _, _, r, _, _, _ => touches_here ty r
+  | _ :: _, _, 0, _, _, h, _, _ => by simp at h
+  | _ :: _, _, _ + 1, [], _, _, _, ht => by simp [Touches] at ht
+  | _ :: _, _, _ + 1, _ :: _, [], _, h, _ => by simp at h
+  | st :: S, ty, d + 1, s :: q, s' :: r, hl, h, ht => by
+    simp only [List.take_succ_cons, List.cons.injEq] at h
+    obtain ⟨rfl, h⟩ := h
+    simp only [Touches] at ht ⊢
+    obtain ⟨h1, el, h2, h3⟩ := ht
+    exact ⟨h1, el, h2, touches_take S el d q r (by simpa using hl) h h3⟩
+
 theorem touches_word : ∀ (S : List ZoneStep) (ty : σ.Ty) (w : ZWord) (q : List PathVal),
     Touches σ L ty (S.map (·.sem val)) (some w) q → ∃ s ty', q[S.length]? = some s ∧ zoneTy σ ty S = some ty' ∧
       readsWord σ L ty' w.1 s = true ∧ ∀ x, s = .sub x → w.2 x
@@ -246,6 +273,50 @@ theorem after_nil {idx : String → Option Int} : ∀ (path : SPath) (ty : σ.Ty
       | some k =>
         have h1 := congrArg List.length (slotUnder_split hk)
         simp at h1
+
+theorem fieldSteps_length : ∀ p : SPath, (fieldSteps p).length ≤ p.length
+  | [] => Nat.le_refl _
+  | .field _ :: p => Nat.succ_le_succ (fieldSteps_length p)
+  | .payload _ _ :: _ | .index _ :: _ => Nat.zero_le _
+
+theorem runSteps_length {tail : σ.Ty → List ZoneStep} {m : Nat} (ht : ∀ ty, (tail ty).length ≤ m) :
+    ∀ (path : SPath) (ty : σ.Ty), (runSteps σ tail ty path).length ≤ path.length + m
+  | [], ty => by
+    simp only [runSteps, List.length_nil, Nat.zero_add]
+    exact ht ty
+  | .field f :: path, ty => by
+    simp only [runSteps]
+    split
+    · next e _ =>
+      have := runSteps_length ht path e.2
+      simp only [List.length_cons]
+      omega
+    · exact Nat.zero_le _
+  | .payload _ _ :: _, _ => Nat.zero_le _
+  | .index x :: path, ty => by
+    simp only [runSteps]
+    split
+    · next el _ =>
+      have := runSteps_length ht path el
+      simp only [List.length_cons]
+      omega
+    · exact Nat.zero_le _
+
+/-- A run's place is no deeper than the fields below its elements. -/
+theorem zone_length (u : RunAt) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) :
+    (u.zone σ ty el k more).steps.length ≤ u.path.length + (more.length + 1) := by
+  refine runSteps_length (fun cty => ?_) u.path ty
+  split
+  · next e _ =>
+    have h : (fieldsBelow σ e el more).length ≤ more.length := by
+      unfold fieldsBelow
+      split
+      · rw [List.length_map]
+        exact fieldSteps_length more
+      · exact Nat.zero_le _
+    simp only [List.length_cons]
+    omega
+  · exact Nat.zero_le _
 
 /-- A part at or below one some fields lead to is at the place of the fields. -/
 theorem fields_hit : ∀ (fs : List String) (ty el : σ.Ty) (t x : Path), fieldsAt σ ty fs = some (t, el) → t <+: x →
@@ -669,7 +740,7 @@ theorem after_below {idx : String → Option Int} {n : Nat} {el e : σ.Ty} {r : 
 /-- A value put at a part is what a path that selects the part holds then. -/
 theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h : PartBelow σ ty n p el) {y : Owned} :
     ∀ {o w : Owned}, p ≠ [] → o.setAt p (some y) = some w →
-      ∃ S : List ZStep, Hit σ o w ty S none false p ∧
+      ∃ S : List ZStep, S.length ≤ n ∧ Hit σ o w ty S none false p ∧
         ∀ q, Touches σ L ty S none q → leaf σ L q w ty = leaf σ L (q.drop n) y el := by
   -- one step to a part, and what is put below it
   have step : ∀ {ty e el : σ.Ty} {n : Nat} {t p : Path} {st : ZStep} {o w : Owned}, t ≠ [] →
@@ -677,10 +748,10 @@ theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h 
       (∀ s, StepMatches L st s → ∃ a, partStep L s = some a ∧ a.part σ o ty = some (t, e)) →
       (p = [] → n = 0 ∧ el = e) →
       (∀ {o w : Owned}, p ≠ [] → o.setAt p (some y) = some w →
-        ∃ S : List ZStep, Hit σ o w e S none false p ∧
+        ∃ S : List ZStep, S.length ≤ n ∧ Hit σ o w e S none false p ∧
           ∀ q, Touches σ L e S none q → leaf σ L q w e = leaf σ L (q.drop n) y el) →
       o.setAt (t ++ p) (some y) = some w →
-      ∃ S : List ZStep, Hit σ o w ty S none false (t ++ p) ∧
+      ∃ S : List ZStep, S.length ≤ n + 1 ∧ Hit σ o w ty S none false (t ++ p) ∧
         ∀ q, Touches σ L ty S none q → leaf σ L q w ty = leaf σ L (q.drop (n + 1)) y el := by
     intro ty e el n t p st o w hne hst hty hm hnil ih hw
     have hk := Writes.keeps_of_setAt laws ty hne hw
@@ -704,11 +775,11 @@ theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h 
     rcases Writes.put_child hne hw with ⟨h1, h2⟩ | ⟨c, d, h1, h2, h3, h4⟩
     · subst h1
       obtain ⟨rfl, rfl⟩ := hnil rfl
-      refine ⟨[st], Hit.step hst (fun o' z' _ _ => .here o' z' _ _) fun _ => ⟨rfl, rfl, rfl⟩, fun q ht => ?_⟩
+      refine ⟨[st], Nat.le_refl _, Hit.step hst (fun o' z' _ _ => .here o' z' _ _) fun _ => ⟨rfl, rfl, rfl⟩, fun q ht => ?_⟩
       obtain ⟨s, q', rfl, hs, _⟩ := split ht
       exact sel hs h2
-    · obtain ⟨S, h5, h6⟩ := ih h3 h4
-      refine ⟨st :: S, Hit.step hst (fun o' z' ho hz => ?_) fun h => absurd h h3, fun q ht => ?_⟩
+    · obtain ⟨S, hl, h5, h6⟩ := ih h3 h4
+      refine ⟨st :: S, Nat.succ_le_succ hl, Hit.step hst (fun o' z' ho hz => ?_) fun h => absurd h h3, fun q ht => ?_⟩
       · rw [h1] at ho
         rw [h2] at hz
         cases ho
@@ -729,18 +800,20 @@ theorem below_put (laws : StateLaws σ) {ty el : σ.Ty} {n : Nat} {p : Path} (h 
     obtain ⟨x, rfl, hx⟩ := hs
     exact ⟨.index x, rfl, by simp only [ObservationStep.part, he, hx]; rfl⟩
 
-/-- Along each path the new value holds what the old one did, or what is put,
-from the step the part lies at on. -/
+/-- Along a path, and along each that shares the steps to the part, the new
+value holds what the old one did, or along each what is put, from the step the
+part lies at on. -/
 theorem below_or (laws : StateLaws σ) {ty el : σ.Ty} (hs : SlotsBeside σ ty) {n : Nat} {p : Path}
     (h : PartBelow σ ty n p el) {y o w : Owned} (hp : p ≠ []) (hw : o.setAt p (some y) = some w) (q : List PathVal) :
-    leaf σ L q w ty = leaf σ L q o ty ∨ leaf σ L q w ty = leaf σ L (q.drop n) y el := by
-  obtain ⟨S, h1, h2⟩ := below_put (L := L) laws h hp hw
+    (∀ r : List PathVal, r.take n = q.take n → leaf σ L r w ty = leaf σ L r o ty) ∨
+      ∀ r : List PathVal, r.take n = q.take n → leaf σ L r w ty = leaf σ L (r.drop n) y el := by
+  obtain ⟨S, hl, h1, h2⟩ := below_put (L := L) laws h hp hw
   by_cases ht : Touches σ L ty S none q
-  · exact .inr (h2 q ht)
+  · exact .inr fun r hr => h2 r (touches_take S ty n q r hl hr ht)
   · have hc : Changed (fun x => x = p) o w := .set rfl hp hw (.refl _)
-    refine .inl (leaf_beside laws q o w ty _ _ hc.beside hs (fun x hx => ?_) fun _ h => h.elim)
+    refine .inl fun r hr => leaf_beside laws r o w ty _ _ hc.beside hs (fun x hx => ?_) fun _ h => h.elim
     subst hx
-    exact ⟨S, none, h1, ht⟩
+    exact ⟨S, none, h1, fun h => ht (touches_take S ty n r q hl hr.symm h)⟩
 
 /-- Below an element a step names, a part a row names lies in the element. -/
 theorem projected_index {idx : String → Option Int} {rest : ObservationPath} {ty : σ.Ty} {a : Owned} {n : Int}
