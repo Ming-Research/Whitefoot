@@ -139,6 +139,10 @@ theorem one_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt
 
 end Edges
 
+/-- A binding a construct keeps a value in for the rest of its rows: a hidden
+one, or that of an outcome. -/
+def Kept (pos : SPos) (x : String) : Prop := (∃ y, x = hiddenName y pos) ∨ x = binderName "%outcome" pos
+
 /-! ## The row goes on, or ends the activation -/
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -174,6 +178,7 @@ structure Returns : Prop where
     .ok t events (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none
   params : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
     ∀ x ∈ sig.params.map (·.1), HasRoot st0 x
+  outer : ∀ aside : List String, (∀ x ∈ aside, Kept pos x) → GivenApart R src m prior s f aside
 
 theorem Returns.absent (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     {done : List (Act (R.setting src))} (rootless : DescribeProof.Formed.Rootless done) :
@@ -229,8 +234,15 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) a.store acc := by
   have edge : OnEdge R src f st0 done :=
     returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_) rootless
-  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed edges rootless
-    h.apart (h.absent rootless) h.names (h.stays done edge rootless) h.owned h.params along stood value
+  have twice : ∀ x ∈ (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos) ++
+      takenNames (R.params src) (R.source src) name pi.stmt pos,
+      x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos := fun x mem =>
+    (List.mem_append.1 mem).elim id (List.mem_append_right _)
+  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed edges
+    (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
+    (fun x mem => List.mem_append_left _ mem) h.apart (fun x mem => h.absent rootless x (twice x mem))
+    (h.outer _ fun x mem => .inl (kept_hidden mem)) h.names (h.stays done edge rootless) h.owned along stood.path
+    (.refl _) stood.valid stood.entries value
 
 /-- **A return of one expression that enters no function.** -/
 theorem one_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
