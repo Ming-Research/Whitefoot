@@ -511,8 +511,8 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#1998, #2025), and the steps about a call
-  for theirs (#1994, #1995).
+  acts gives it for a row's writes (#2033, #2025), and the steps about a call
+  for theirs (#2063, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
@@ -2352,9 +2352,9 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #1994, open), and one a row makes in place, of an operation table's
+(#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #2009, #2010, #2025 and #2026) gives only the evaluation of the call's
+its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3102,7 +3102,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `Describes` for a
 program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #1994, open):
+`EntriesAndReturns` (#1993 and #2063, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -4142,7 +4142,17 @@ that run as its parent. `Act.formRange` states the root and the path the
 storage lies at. Where the parent was bound by a delivery, where its
 reference is bound again or where it lies below a subscript, the code does
 not know them, and `Act.slice` takes them from the parent's reference value,
-one target for each of its paths. An arrival lists each run its edge forms with the
+one target for each of its paths. The parent of a slice may also be a
+reference to one place that has a range, such as an array: in
+`let slot = &part^[i];`, `&slot^[lo..hi]` is a run of the element `slot`
+refers to. Where the base lies further below what the reference names, as in
+`&slot^.cells[lo..hi]` and `&part^[i][lo..hi]`, or below a reference a loop
+binds again, a reference of its own to that base is formed first
+(`Act.refPart`, `runActs`), and it is the slice's parent. A separate captured
+form for a run inside a selected element would add a case to each definition
+and proof that reads a capture, and would leave the run below a rebound
+reference without a form. An arrival lists
+each run its edge forms with the
 state that forms it (`Arrive.formed`), and its elements are computed from the
 base and the endpoints there (`Wit.withRuns`), so that the comparison with
 what the machine stored sees a wrong range. The run's length is no value of
@@ -4201,17 +4211,9 @@ pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 run programs over each of these and compare them with their states. They
 also give each comparison a wrong input that it must report: a state without
 the fact of a run's formation, a run formed with a wrong endpoint, an element
-reference without its run, a parameter's referent placed by the current
+reference without its run, a part of an element taken of another element or
+of no array, a parameter's referent placed by the current
 store, and a handle that is not released.
-
-**Open.**
-- A range step below an element, `&slot^[lo..hi]` where `slot` refers to an
-  element of a run, has no edge: a run's parent is a run, and the capture
-  has no form for a run of a part of a selected element.
-- A run of an array reached through a reference whose place the code does not
-  know, `&x^.cells[lo..hi]` where a loop binds `x` again, has no edge:
-  `runSource` needs the array's root and path, and only a slice of a run takes
-  them from a reference value.
 
 ### Calls, references and scope ends
 
@@ -4223,8 +4225,7 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function, and a statement whose expression refers to a part of a run whose
-place is not known, as above, have no edge, though the rows carry both out. A
+function has no edge, though the rows carry it out. A
 result list that holds a call has none either, and the rows end outside the
 model there.
 
