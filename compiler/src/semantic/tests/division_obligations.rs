@@ -161,7 +161,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "n /defined d",
             DerivedDisposition::Unproved,
-            "add `requires n /defined d;` to the `contract` of `ratio`",
+            "add `requires n /defined d;` to the function",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
@@ -197,7 +197,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "n %defined d",
             DerivedDisposition::Unproved,
-            "add `requires n %defined d;` to the `contract` of `residue`",
+            "add `requires n %defined d;` to the function",
         );
     });
 }
@@ -248,7 +248,7 @@ fn a_constant_zero_divisor_is_rejected_everywhere() {
             issue.kind(),
             "x /defined 0_i32",
             DerivedDisposition::Refuted,
-            "make `x /defined 0_i32` false",
+            "so that `x /defined 0_i32` holds there",
         );
     });
 }
@@ -277,7 +277,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "n /defined -1_i32",
             DerivedDisposition::Unproved,
-            "add `requires n /defined -1_i32;` to the `contract` of `negate`",
+            "add `requires n /defined -1_i32;` to the function",
         );
     });
 }
@@ -383,7 +383,7 @@ fn the_default_checker_rejects_a_constant_zero_divisor() {
             issue.kind(),
             "x /defined 0_i32",
             DerivedDisposition::Refuted,
-            "make `x /defined 0_i32` false",
+            "so that `x /defined 0_i32` holds there",
         );
     });
 }
@@ -588,13 +588,10 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("zero remains outside the exact unsigned division domain: {outcome:?}");
         };
         assert_eq!(issue.rule(), SemanticRule::Op17);
-        assert!(matches!(
-            issue.kind(),
-            SemanticIssueKind::UnprovedObligation {
-                disposition: crate::DerivedDisposition::Refuted,
-                ..
-            }
-        ));
+        let SemanticIssueKind::UnprovedObligation { obligation, disposition, .. } = issue.kind() else {
+            panic!("{issue:?}");
+        };
+        assert_eq!((obligation.as_str(), *disposition), ("value /defined 0_u64", DerivedDisposition::Refuted));
     });
 }
 
@@ -693,7 +690,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "100_i32 /defined d",
             DerivedDisposition::Unproved,
-            "add `requires 100_i32 /defined d;` to the `contract` of `ratio`",
+            "add `requires 100_i32 /defined d;` to the function",
         );
     });
 }
@@ -878,7 +875,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::UnprovedObligation {
-                disposition: crate::DerivedDisposition::Unproved,
+                disposition: crate::DerivedDisposition::Refuted,
                 ..
             }
         ));

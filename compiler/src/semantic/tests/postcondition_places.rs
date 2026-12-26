@@ -56,7 +56,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let unbounded = String::from_utf8(bounded.to_vec())
         .expect("fixture is text")
         .replace("  requires i < 4_u64;\n", "");
-    assert_rule_at(unbounded.as_bytes(), SemanticRule::Op4, "[i]");
+    assert_rule_at(unbounded.as_bytes(), SemanticRule::Rel6, "[i]");
     // A body whose requirements contradict still judges each place, under
     // the contradiction, so its records are answered.
     let uninhabited = String::from_utf8(bounded.to_vec())

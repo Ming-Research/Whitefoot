@@ -309,7 +309,7 @@ fn atomic_end_owes_type11() {
 fn atomic_early_return_owes_type11() {
     check(
         &atomic("      set observed^.blocks[0_u64].entry_slot = 9_u64;\n      return unit;\n"),
-        Some("an atomic leaving edge"),
+        Some("a return"),
     );
 }
 

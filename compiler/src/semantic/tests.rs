@@ -384,7 +384,7 @@ fn assert_rule(source: &[u8], rule: SemanticRule, kind: SemanticIssueKind) {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?}/{kind:?}, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         assert_eq!(issue.kind(), &kind);
     });
 }
@@ -519,7 +519,7 @@ fn assert_rule_kind(source: &[u8], rule: SemanticRule, kind: fn(&SemanticIssueKi
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?} with a matching kind, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         assert!(kind(issue.kind()), "unexpected kind {:?}", issue.kind());
     });
 }
@@ -541,7 +541,7 @@ fn assert_rule_at(source: &[u8], rule: SemanticRule, cited: &str) {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected {rule:?} at {cited:?}, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), rule);
+        assert_eq!(issue.rule(), rule, "{issue:?}");
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
@@ -658,7 +658,7 @@ fn semantic_rule_owners_remain_distinct() {
     assert_rule_kind(
         b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 0_u64 != 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n",
         SemanticRule::Rel6,
-        |kind| matches!(kind, SemanticIssueKind::InvalidInvariant { .. }),
+        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LocalInvariant, .. }),
     );
     // [EFF-2] rows are checked both ways: the first declares less than the
     // body exhibits, the second more. Both arms named a provider path in
@@ -884,7 +884,7 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let a = 1_i32;\n  let b = move a;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Own1,
+        SemanticRule::Own16,
         SemanticIssueKind::MoveOfCopy {
             binding: "a".to_owned(),
             ty: "i32".to_owned(),
@@ -966,7 +966,7 @@ fn the_cited_rule_follows_the_callee_class_and_not_the_argument_problem() {
     // keyed on that reader.
     assert_rule_kind(
         b"struct Pair<T: drop> {\n  v: T;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let p = Pair(v: 1_i32);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op7,
+        SemanticRule::Type5,
         |kind| matches!(kind, SemanticIssueKind::TypeMismatch { .. }),
     );
 }

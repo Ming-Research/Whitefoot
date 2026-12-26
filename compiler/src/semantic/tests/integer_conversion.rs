@@ -375,7 +375,7 @@ fn conversion_diagnostics_distinguish_refutation_from_missing_or_stale_evidence(
         ),
         (
             "let allowed = cvt.defined::<u32, u8>(value);\n  set value = 300_u32;\n  if allowed {\n    return cvt::<u32, u8>(value);\n  } else {\n    return 0_u8;\n  }",
-            DerivedDisposition::Unproved,
+            DerivedDisposition::Refuted,
         ),
     ] {
         let source = format!(

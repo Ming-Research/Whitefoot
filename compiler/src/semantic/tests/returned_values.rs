@@ -2,9 +2,6 @@
 //! return's returned value receives the image an ordinary `let` of the same
 //! expression gives its binding [FN-9, ENT-2, ENT-3].
 
-use crate::{SemanticIssueKind, SemanticRule};
-
-use super::assert_rule;
 use super::postconditions::{assert_complete, assert_fn9_refuted, assert_fn9_unproved};
 
 /// [FN-9, ENT-3] a returned computed integer expression proves a clause over
@@ -145,7 +142,7 @@ fn a_returned_computed_integer_proves_nothing_a_let_of_it_would_not() {
 }
 "#,
     );
-    assert_rule(
+    assert_complete(
         br#"fn same(value: u64) -> result: u64 pure contract {
   ensures result == value;
 } {
@@ -158,7 +155,5 @@ fn relay(value: u64) -> result: u64 pure contract {
   return same(value: value);
 }
 "#,
-        SemanticRule::Rel6,
-        SemanticIssueKind::InvalidPostconditionReturn,
     );
 }

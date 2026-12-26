@@ -687,7 +687,8 @@ fn continue_cleanup_retains_target_and_reverse_scope_release_order() {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("continue cleanup source must check: {outcome:?}");
         };
-        let body = checked.data.functions[0].body.as_deref().expect("WF body");
+        let main = checked.data.functions.iter().find(|function| function.name == "main").expect("the case's entry");
+        let body = main.body.as_deref().expect("WF body");
         let CheckedStatement::Let {
             binding: retained, ..
         } = &body[0]

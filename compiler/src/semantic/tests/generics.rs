@@ -593,17 +593,18 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule(
-            source.as_bytes(),
-            SemanticRule::Rel5,
-            SemanticIssueKind::InvalidRequires,
-        );
+        assert_rule_kind(source.as_bytes(), SemanticRule::Rel5, |kind| {
+            matches!(
+                kind,
+                SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::NotAValue, .. }
+            )
+        });
     }
 }
 
 #[test]
-fn conversion_defined_does_not_extend_the_postcondition_relation_fragment() {
-    let source = br#"fn invalid<T: Float>(value: T) -> result: u8 pure contract {
+fn a_postcondition_states_a_conversions_domain() {
+    let source = br#"fn stated<T: Float>(value: T) -> result: u8 pure contract {
   ensures cvt.defined::<T, T>(value);
 } {
   return 0_u8;
@@ -613,11 +614,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Rel6,
-        SemanticIssueKind::InvalidPostconditionRelation,
-    );
+    super::assert_accepts(source);
 }
 
 #[test]
@@ -1144,7 +1141,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Own16, |kind| {
+    assert_rule_kind(source, SemanticRule::Own17, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }

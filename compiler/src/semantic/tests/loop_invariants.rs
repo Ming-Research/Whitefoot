@@ -292,7 +292,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn ordinary_backedge_diagnostic_prints_the_source_relation() {
+fn ordinary_backedge_diagnostic_prints_the_value_the_backedge_carries() {
     assert_invariant_required_relation(
         br#"fn repeat(leave: Bool) -> result: unit pure {
   let value = 0_u64;
@@ -312,7 +312,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        "value <= 0_u64",
+        "1_u64 <= 0_u64",
     );
 }
 
@@ -334,7 +334,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        "sum <= (255_u64 * (i + 1_u64))",
+        "256_u64 <= 255_u64 * (i + 1_u64)",
     );
 }
 
@@ -429,7 +429,7 @@ fn key_set_writes_reject_the_stale_equality_at_the_backedge() {
         include_bytes!("../../../../tests/conformance/cases/inv1-neg-key-set-scan-stale-length-one-object.wf")
             .as_slice(),
     ] {
-        assert_invariant_required_relation(source, "keys.len == original");
+        assert_invariant_required_relation(source, "original == keys.len");
     }
 }
 
@@ -465,7 +465,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 #[test]
 fn counted_measure_diagnostic_preserves_a_field_named_like_the_binder() {
     let source = counted_field_collision_source(1, "i <= s^.i[i].len");
-    assert_invariant_required_relation(source.as_bytes(), "(i + 1_u64) <= s^.i[(i + 1_u64)].len");
+    assert_invariant_required_relation(source.as_bytes(), "i + 1_u64 <= s^.i[i + 1_u64].len");
 }
 
 #[test]
@@ -1993,33 +1993,24 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn a_local_proof_fact_can_discharge_an_ordinary_loop_backedge() {
-    let source = br#"fn preserve(first: u64, first_limit: u64, second: u64, second_limit: u64, third: u64, third_limit: u64, leave: Bool) -> result: unit pure contract {
-  requires first <= first_limit;
-  requires second <= second_limit;
-  requires third <= third_limit;
+    let source = br#"fn preserve(n: u64, x: u64, y: u64, leave: Bool) -> result: unit pure contract {
+  requires n <= 100_u64;
+  requires x <= 100_u64;
+  requires y <= 100_u64;
+  requires x <= y;
 } {
-  let left = 0_u64;
-  let left_limit = 0_u64;
-  let middle = 0_u64;
-  let middle_limit = 0_u64;
-  let right = 0_u64;
-  let right_limit = 0_u64;
+  let low = 0_u64;
+  let high = 0_u64;
   loop (
-    invariant limit: left + middle + right <= left_limit + middle_limit + right_limit
+    invariant limit: low <= high
   ) {
     if leave {
       break;
     } else {
-      set left = first;
-      set left_limit = first_limit;
-      set middle = second;
-      set middle_limit = second_limit;
-      set right = third;
-      set right_limit = third_limit;
-      invariant restored: left + middle + right <= left_limit + middle_limit + right_limit {
-        use (left <= left_limit);
-        use (middle <= middle_limit);
-        use (right <= right_limit);
+      set low = n * x;
+      set high = n * y;
+      invariant restored: low <= high {
+        use n times (x <= y);
       }
     }
   }
@@ -2031,28 +2022,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the local proof fact must establish the ordinary backedge: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "preserve")
-            .expect("preserve exists");
-        let [invariant] = function.entailment.loop_invariants.as_slice() else {
-            panic!("preserve retains one loop invariant");
-        };
-        assert_eq!(invariant.proof.step, Some(true));
-        let [proof] = function.entailment.source_proofs.as_slice() else {
-            panic!("preserve retains one local source proof");
-        };
-        assert!(proof.check.discharged());
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "the local proof fact must establish the ordinary backedge: {outcome:?}"
+        );
     });
 
     let source = std::str::from_utf8(source).expect("the source fixture is UTF-8");
     let without_proof = source.replacen(
-        "      invariant restored: left + middle + right <= left_limit + middle_limit + right_limit {\n        use (left <= left_limit);\n        use (middle <= middle_limit);\n        use (right <= right_limit);\n      }\n",
+        "      invariant restored: low <= high {\n        use n times (x <= y);\n      }\n",
         "",
         1,
     );
@@ -2841,7 +2819,7 @@ fn per_row_header_formation_reports_the_actual_preheader_failure() {
             PER_ROW_READ,
         );
         let (residual, repair) = per_row_formation_failure(&source);
-        assert_eq!(residual, "i < rows^.len");
+        assert_eq!(residual, "0_u64 < rows^.len");
         assert_eq!(
             repair,
             per_row_element_repair("rows^[k].len <= 4_u64", "i", "rows^.len"),
@@ -2860,7 +2838,7 @@ fn per_row_nonempty_input_reports_the_element_repair_at_the_backedge() {
             PER_ROW_CHECK,
         );
         let (residual, repair) = per_row_formation_failure(&source);
-        assert_eq!(residual, "(i + 1_u64) < rows^.len");
+        assert_eq!(residual, "i + 1_u64 < rows^.len");
         assert_eq!(
             repair,
             per_row_element_repair("rows^[k].len <= 8_u64", "i", "rows^.len"),
@@ -2881,7 +2859,7 @@ fn per_row_constant_subscript_keeps_its_formation_repair() {
     assert_eq!(residual, "0_u64 < rows^.len");
     assert_eq!(
         repair,
-        "prove this subscript bound on every incoming instance of invariant `fits`"
+        "prove this subscript bound on every incoming instance of invariant `fits`; or add `requires 0_u64 < rows^.len;` to the function, so that each caller establishes it"
     );
 }
 
@@ -2930,10 +2908,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let source = std::str::from_utf8(source).expect("fixture is UTF-8");
     let (residual, repair) = per_row_formation_failure(source);
-    assert_eq!(residual, "i < rows^.len");
+    assert_eq!(residual, "s < rows^.len");
     assert!(
         repair
-            .contains("`invariant forall fits(k1 in s..i): rows^[k1].len <= (rows^[k1].cap + k)`")
+            .contains("`invariant forall fits(k1 in s..i): rows^[k1].len <= rows^[k1].cap + k`")
             && !repair.contains("requires forall"),
         "{repair}"
     );

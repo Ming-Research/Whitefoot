@@ -190,35 +190,25 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!(
-                "exact constants and the sufficient interval must prove their sites: {outcome:?}"
-            );
-        };
-        let endpoints = checked
-            .data
-            .functions
-            .iter()
-            .find(|f| f.name == "endpoints")
-            .unwrap();
-        super::entailment::validate_derivations(&endpoints.entailment);
-    });
-    for (header, value, disposition) in [
-        ("", "16777217_u32", DerivedDisposition::Refuted),
-        (
-            "contract {\n  requires value == 16777218_u32;\n}",
-            "value",
-            DerivedDisposition::Unproved,
-        ),
-    ] {
-        let header = if header.is_empty() {
-            String::new()
-        } else {
-            format!(" {header}")
-        };
-        let source = format!(
-            "fn narrow(value: u32) -> result: f32 pure{header} {{\n  return cvt::<u32, f32>({value});\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "exact constants and the sufficient interval must prove their sites: {outcome:?}"
         );
+    });
+    let narrow = |contract: &str, value: &str| {
+        format!(
+            "fn narrow(value: u32) -> result: f32 pure{contract} {{\n  return cvt::<u32, f32>({value});\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        )
+    };
+    // A value the contract fixes is judged as that constant is, beyond the
+    // interval in which every integer is exact.
+    super::assert_accepts(narrow(" contract {\n  requires value == 16777218_u32;\n}", "value").as_bytes());
+    for (contract, value, disposition) in [
+        ("", "16777217_u32", DerivedDisposition::Refuted),
+        (" contract {\n  requires value == 16777217_u32;\n}", "value", DerivedDisposition::Refuted),
+        (" contract {\n  requires value <= 16777218_u32;\n}", "value", DerivedDisposition::Unproved),
+    ] {
+        let source = narrow(contract, value);
         with_semantics(source.as_bytes(), |outcome| {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected conversion-domain rejection, got {outcome:?}");

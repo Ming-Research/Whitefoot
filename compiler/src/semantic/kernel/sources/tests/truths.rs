@@ -6,9 +6,8 @@
 //! alike on any implementation of the checker.
 
 use super::super::super::derive::{Outcome, Shortcuts};
-use super::super::Slot;
 use super::super::derivation::One;
-use super::super::obligations::{self, RecordKind};
+use super::super::obligations::DraftKind;
 use super::with_sources_of;
 
 const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag is True;\n} {\n  return unit;\n}\n\n";
@@ -17,15 +16,16 @@ const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requi
 /// `items`, in source order; `None` where it derives neither.
 fn derived(items: &str) -> Vec<Option<bool>> {
     let mut found = Vec::new();
-    with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |kept, _, sources| {
-        for (index, record) in kept.function.obligations.iter().enumerate() {
-            if obligations::kind(&kept.function, record) != RecordKind::CallRequirement {
-                continue;
-            }
-            let Slot::One(answer) = &sources.answers[index] else {
-                panic!("one answer: {:?}\n{items}", sources.answers[index]);
-            };
-            found.push(match &answer.outcome {
+    with_sources_of(&format!("{NEED}{items}"), "probe", &mut One::new(Shortcuts::On), |_, _, sources| {
+        // A clause that names a variant has no record: its goals carry the call.
+        let mut goals = sources
+            .draft_only
+            .iter()
+            .filter(|goal| goal.kind == DraftKind::MovedRequirement)
+            .collect::<Vec<_>>();
+        goals.sort_by_key(|goal| goal.owed.as_ref().expect("the call").site.components().to_vec());
+        for goal in goals {
+            found.push(match &goal.answer.outcome {
                 Outcome::Proved => Some(true),
                 Outcome::Refuted => Some(false),
                 Outcome::Open { .. } => None,
@@ -115,7 +115,7 @@ fn a_domain_query_is_its_atom_wherever_it_is_read() {
 #[test]
 fn a_float_row_in_a_requirement_is_the_bodys_application() {
     truths(
-        "fn cap(v: f64) -> result: unit pure contract {\n  requires fle(v, 1.0_f64);\n} {\n  return unit;\n}\n\nfn capped(bits: u64) -> result: unit pure contract {\n  define v = reinterpret::<u64, f64>(bits);\n  requires fle(v, 1.0_f64);\n} {\n  return unit;\n}\n\nfn probe(x: f64, y: f64, bits: u64) -> result: unit pure {\n  let one = fle(x, 1.0_f64);\n  if one {\n    cap(v: x);\n    cap(v: y);\n  } else {\n    cap(v: x);\n  }\n  let two = fle(x, 2.0_f64);\n  if two {\n    cap(v: x);\n  }\n  let below = flt(y, 1.0_f64);\n  if below {\n    cap(v: y);\n  }\n  let read = reinterpret::<u64, f64>(bits);\n  let low = fle(read, 1.0_f64);\n  if low {\n    capped(bits: bits);\n  }\n  return unit;\n}\n",
+        "fn cap(v: f64) -> result: unit pure contract {\n  requires fle(v, 1.0_f64) is True;\n} {\n  return unit;\n}\n\nfn capped(bits: u64) -> result: unit pure contract {\n  define v = reinterpret::<u64, f64>(bits);\n  requires fle(v, 1.0_f64) is True;\n} {\n  return unit;\n}\n\nfn probe(x: f64, y: f64, bits: u64) -> result: unit pure {\n  let one = fle(x, 1.0_f64);\n  if one {\n    cap(v: x);\n    cap(v: y);\n  } else {\n    cap(v: x);\n  }\n  let two = fle(x, 2.0_f64);\n  if two {\n    cap(v: x);\n  }\n  let below = flt(y, 1.0_f64);\n  if below {\n    cap(v: y);\n  }\n  let read = reinterpret::<u64, f64>(bits);\n  let low = fle(read, 1.0_f64);\n  if low {\n    capped(bits: bits);\n  }\n  return unit;\n}\n",
         &[T, None, F, None, None, T],
     );
 }

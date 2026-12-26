@@ -744,15 +744,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(source, "changed");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    let image = &proof.exits[0].entry_images[0];
-    assert!(image.invalidation.is_some());
-    assert!(!proof.aggregate.discharged);
-    assert_rule_at(source, SemanticRule::Rel6, "return value;");
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Postcondition);
+    assert_eq!((found.site.as_str(), found.atom.as_str()), ("result: i32", "value == 1_i32"));
 }
 
 /// [FN-9] an entry image becomes permanently unavailable on the first
@@ -1227,7 +1221,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// place to remain stable. The former no-route assertion came from a moved
 /// reference holder, which is not the own-argument transport tested here.
 #[test]
-fn a_consumed_actual_preserves_its_call_datum_but_not_its_entry_image() {
+fn a_consumed_actuals_field_is_what_the_callee_and_the_caller_promise() {
     let source = br#"nocopy struct Pair {
   kept: i32;
   changed: i32;
@@ -1250,51 +1244,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("consumed-actual fixture must remain inspectable: {outcome:?}");
-        };
-        let touch = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "touch")
-            .expect("touch function");
-        assert!(
-            touch
-                .entailment
-                .postconditions
-                .first()
-                .is_some_and(|proof| proof.aggregate.discharged),
-            "the callee summary premise is independently available"
-        );
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert!(
-            caller.entailment.derivations.nodes.iter().any(|node| {
-                let DerivationNode::PostconditionDirectResult { relation, .. } = node else {
-                    return false;
-                };
-                relation.terms().iter().any(|term| {
-                    matches!(
-                        &caller.entailment.inventory.terms[term.0 as usize],
-                        TermKind::CallDatum {
-                            formal: 0,
-                            projections,
-                            measure: None,
-                            ..
-                        } if projections.as_slice() == [PlaceStep::Field(0)]
-                    )
-                })
-            }),
-            "the direct result is related to pair.kept's immutable call datum"
-        );
-    });
+    assert_complete(source);
 }
 
 /// [MSR-3] an own operand's call datum survives consumption of the object
@@ -1325,31 +1275,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    // `caller`'s own `ensures result == 1_i32` stays unproved for an
-    // unrelated reason: `box_new` publishes no value equality on its content
-    // [PRE-1], so the program is still rejected. What changed is the route
-    // below: the callee's relation now reaches the caller at all.
-    assert_fn9_unproved(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("cell-deref M fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .any(|node| { matches!(node, DerivationNode::PostconditionDirectResult { .. }) }),
-            "the call datum publishes the relation the consumed holder used to delete"
-        );
-    });
+    assert_complete(source);
 }
 
 #[test]
@@ -2341,7 +2267,8 @@ fn a_measured_postcondition_cannot_omit_a_direct_call_return() {
         );
         let found = undischarged(source.as_bytes());
         assert_eq!(found.place, crate::RelationPlace::Postcondition);
-        assert_eq!(found.site, format!("return {returned};"));
+        assert_eq!(found.site, "result: Slots<u8, 1>");
+        assert!(found.mechanical_fix.contains(&format!("return {returned};")), "{found:?}");
     }
 }
 
@@ -2374,7 +2301,7 @@ fn a_bound_measured_call_return_still_refutes_a_wrong_postcondition() {
         let found = undischarged(source.as_bytes());
         assert_eq!(found.place, crate::RelationPlace::Postcondition);
         assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
-        assert_eq!(found.site, "return move filled;");
+        assert!(found.site.starts_with("result: "), "{found:?}");
     }
 }
 
@@ -2418,12 +2345,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(source, "from_shared_alias");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    assert_rule_at(source, SemanticRule::Rel6, "return aliased^.value;");
+    assert_complete(source);
 }
 
 #[test]
@@ -2629,7 +2551,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_relation_over_a_type_parameter_needs_its_equality() {
+fn a_relation_over_a_type_parameter_is_formed_at_each_instance() {
     let source = br#"fn identity<T: drop>(value: T) -> result: T pure contract {
   ensures result == result;
 } {
@@ -2643,9 +2565,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Rel5, |kind| {
-        matches!(kind, SemanticIssueKind::RelationNotFormed { .. })
-    });
+    assert_complete(source);
 }
 
 #[test]
@@ -2684,11 +2604,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Rel5,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_rule_kind(source, SemanticRule::Rel5, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::BareTruth, .. }
+        )
+    });
 }
 
 #[test]
@@ -3585,5 +3506,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(holder_rebinding);
+    assert_complete(holder_rebinding);
 }

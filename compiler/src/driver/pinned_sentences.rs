@@ -1691,36 +1691,32 @@ fn main() -> status: std::process::ExitStatus pure {
 ];
 
 /// Every sentence in the corpus is rendered by a program that reaches it.
+/// Every probe that fails is reported.
 #[test]
 fn every_diagnostic_sentence_is_pinned_by_a_probe() {
-    for probe in PROBES {
-        let failure = compile(
-            &[SourceInput::new(probe.name, probe.source)],
-            CompilerLimits::default(),
-        )
-        .expect_err(probe.name);
-        assert_eq!(
-            failure.kind(),
-            CompilationFailureKind::Source,
-            "{}: a probe rejects source, and never stops on compiler capability: {failure}",
-            probe.name
-        );
-        assert_eq!(
-            failure.rule_id(),
-            Some(probe.rule),
-            "{}: {failure}",
-            probe.name
-        );
-        // The complete record `whitefootc` prints, kind name included. Every
-        // field is one `\n  label: value` line; the closing newline lets a
-        // probe pin a last field as a complete line too.
-        let rendered = format!("{failure}\n");
-        for sentence in probe.sentences {
-            assert!(
-                rendered.contains(sentence),
-                "{}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}",
-                probe.name,
-            );
-        }
+    let failures = PROBES.iter().filter_map(|probe| checked(probe).err()).collect::<Vec<_>>();
+    assert!(failures.is_empty(), "{} probes fail:\n{}", failures.len(), failures.join("\n\n"));
+}
+
+fn checked(probe: &Probe) -> Result<(), String> {
+    let name = probe.name;
+    let Err(failure) = compile(&[SourceInput::new(name, probe.source)], CompilerLimits::default()) else {
+        return Err(format!("{name}: accepted"));
+    };
+    if failure.kind() != CompilationFailureKind::Source {
+        return Err(format!("{name}: a probe rejects source, and never stops on compiler capability: {failure}"));
+    }
+    if failure.rule_id() != Some(probe.rule) {
+        return Err(format!("{name}: expected {}: {failure}", probe.rule));
+    }
+    // The complete record `whitefootc` prints, kind name included. Every
+    // field is one `\n  label: value` line; the closing newline lets a
+    // probe pin a last field as a complete line too.
+    let rendered = format!("{failure}\n");
+    match probe.sentences.iter().find(|sentence| !rendered.contains(**sentence)) {
+        Some(sentence) => Err(format!(
+            "{name}: the rendered rejection no longer carries this sentence.\nwanted: {sentence}\ngot:    {rendered}"
+        )),
+        None => Ok(()),
     }
 }

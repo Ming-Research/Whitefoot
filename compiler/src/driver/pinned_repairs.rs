@@ -155,7 +155,7 @@ const REPAIRS: &[RepairPair] = &[
     RepairPair {
         name: "const2-neg-whole-nocopy-struct.wf",
         rejected: include_bytes!("../../../tests/conformance/cases/const2-neg-whole-nocopy-struct.wf"),
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "]: BareAffineUse\n",
             "\n  mechanical_fix: read the const through a field, subscript or measure supported by its type, or take a `&` reference\n",
@@ -178,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "]: InvalidEqualityType\n",
             "\n  mechanical_fix: operand type, field `value` has non-equality type `f64`; replace this comparison with an explicit comparison of the intended observable values using operations admitted for their types, or, if the data model permits it, change this part to an equality type [OP-16]\n",
@@ -3126,7 +3126,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "SET-1",
+        rule: "TYPE-5",
         sentences: &[
             "]: UndeclaredSetTarget\n",
             "\n  spelling: total\n  mechanical_fix: no binding `total` is in scope, so this `set` declares nothing: write it as `let total = ...;`, keeping its right-hand side, to declare the binding here, or name a binding that is in scope\n",

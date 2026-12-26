@@ -53,7 +53,7 @@ pub(super) const KIND_COVERAGE: &[RepairPair] = &[
     RepairPair {
         name: "lexical-invalid-utf8.wf",
         rejected: b"fn main() -> status: std::process::ExitStatus pure {\n  let x = \xff;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        rule: "FORM-2",
+        rule: "FORM-8",
         sentences: &[],
         repaired: &[MAIN],
     },
@@ -61,7 +61,7 @@ pub(super) const KIND_COVERAGE: &[RepairPair] = &[
     RepairPair {
         name: "lexical-invalid-source-byte.wf",
         rejected: b"fn main() -> status: std::process::ExitStatus pure {\n  let x = \x01;\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        rule: "FORM-2",
+        rule: "FORM-8",
         sentences: &[],
         repaired: &[MAIN],
     },
@@ -126,7 +126,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn1-neg-statement-after-break-free-loop.wf"
         ),
-        rule: "FN-1",
+        rule: "FN-11",
         sentences: &[],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   loop {
@@ -141,7 +141,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn1-neg-counted-return-fallthrough.wf"
         ),
-        rule: "FN-1",
+        rule: "FN-11",
         sentences: &[],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   for (i in 0_u64..1_u64) {
@@ -157,7 +157,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/gram12-neg-duplicate-const-value.wf"
         ),
-        rule: "GRAM-12",
+        rule: "GRAM-14",
         sentences: &[
             "\n  mechanical_fix: remove the later arm or give it a distinct integer value\n",
         ],
@@ -244,7 +244,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/own1-neg-use-after-move.wf"
         ),
-        rule: "OWN-1",
+        rule: "OWN-17",
         sentences: &[
             "\n  mechanical_fix: introduce a new `let` binding before reuse\n",
         ],
@@ -445,7 +445,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/x-match-gram10-out-of-order-fields.wf"
         ),
-        rule: "GRAM-10",
+        rule: "GRAM-8",
         sentences: &[],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -592,7 +592,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/gram12-neg-else-only.wf"
         ),
-        rule: "GRAM-12",
+        rule: "GRAM-14",
         sentences: &[
             "\n  mechanical_fix: add a literal or named-const value arm\n",
         ],
@@ -661,7 +661,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/x-match-gram10-binder-not-fresh.wf"
         ),
-        rule: "GRAM-10",
+        rule: "TYPE-6",
         sentences: &[],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -687,7 +687,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/op1-neg-eeq-retired.wf"
         ),
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -878,7 +878,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
         ),
-        rule: "PROV-6",
+        rule: "PROV-7",
         sentences: &[
             "\n  mechanical_fix: destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field\n",
         ],
@@ -901,7 +901,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
         ),
-        rule: "PROV-6",
+        rule: "PROV-7",
         sentences: &[
             "\n  mechanical_fix: match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm\n",
         ],
@@ -928,7 +928,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/prov6-neg-linear-value-partially-consumed.wf"
         ),
-        rule: "PROV-6",
+        rule: "PROV-7",
         sentences: &[
             "\n  mechanical_fix: destructure the whole value with let N(f: a, ...) = move v;\n",
         ],
@@ -961,7 +961,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/prov6-neg-linearity-bound-refuses-the-instantiation.wf"
         ),
-        rule: "PROV-6",
+        rule: "FN-2",
         sentences: &[],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1017,7 +1017,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf"
         ),
-        rule: "WIN-3",
+        rule: "WIN-4",
         sentences: &[
             "\n  mechanical_fix: take the linear value out and consume it before writing this place\n",
         ],
@@ -1069,7 +1069,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/stor8-neg-no-heap-names-box.wf"
         ),
-        rule: "STOR-8",
+        rule: "PROG-5",
         sentences: &[
             "\n  mechanical_fix: use a constant-capacity shape, or withdraw the no-heap declaration\n",
         ],
@@ -1094,7 +1094,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/win3-neg-arm-rest-covers-linear-payload.wf"
         ),
-        rule: "WIN-3",
+        rule: "PROV-7",
         sentences: &[
             "\n  mechanical_fix: bind the linear payload in the arm and consume it: V(f: a, ..) => { ... }\n",
         ],
@@ -1893,7 +1893,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/prf1-neg-explicit-factor-one.wf"
         ),
-        rule: "PRF-1",
+        rule: "GRAM-4",
         sentences: &[
             "\n  mechanical_fix: omit `1 *` from this use\n",
         ],
@@ -2110,7 +2110,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-result-beside-module-alias.wf"
         ),
-        rule: "FN-9",
+        rule: "TYPE-6",
         sentences: &[],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -2237,7 +2237,7 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/gram11-neg-misspelled.wf"
         ),
-        rule: "GRAM-11",
+        rule: "GRAM-8",
         sentences: &[],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -2426,7 +2426,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 program no_heap;
 "##,
-        rule: "GRAM-2",
+        rule: "PROG-4",
         sentences: &[],
         repaired: &[br##"program no_heap;
 
@@ -2446,7 +2446,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "##,
-        rule: "GRAM-2",
+        rule: "PROG-4",
         sentences: &[],
         repaired: &[br##"program no_heap;
 
@@ -2557,7 +2557,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "TYPE-6",
         sentences: &[],
         repaired: &[br#"fn kept(limit: u64) -> result: u64 pure contract {
   define bound = limit;

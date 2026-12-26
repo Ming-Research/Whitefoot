@@ -27,7 +27,7 @@ const BUILD: &str = "fn build(leaf: Leaf) -> made: Mid pure {\n  let made = Mid(
 
 /// An atomic statement whose second target's state alone declares
 /// invariants, beside a cancellation state, its block left by a return and at its end.
-const SETTLE: &str = "fn settle(stop: SharedRead<std::time::CancelState>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic s = &stop, c = &capped {\n    set c^.a = 0_u64;\n    if early {\n      return 0_u64;\n    }\n    set c^.b = 1_u64;\n  }\n  return 0_u64;\n}\n";
+const SETTLE: &str = "fn settle(stop: SharedRead<std::time::CancelState>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic s = &stop, c = &capped {\n    set c^.a = 0_u64;\n    let left = bor(early, s^.fired);\n    if left {\n      return 0_u64;\n    }\n    set c^.b = 1_u64;\n  }\n  return 0_u64;\n}\n";
 
 /// A function that breaks a part's invariant, leaves by a propagation and,
 /// once it has mended the part, by a return.

@@ -13,7 +13,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"f64\", \"f32\"]\n",
             "\n  mechanical_fix: `<` orders integers and these operands have different float types `f64` and `f32`; when rounding the right operand to `f64` is intended, bind `cvt.nearest::<f32, f64>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `flt(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -38,7 +38,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"f32\", \"f64\"]\n",
             "\n  mechanical_fix: `>=` orders integers and these operands have different float types `f32` and `f64`; when rounding the right operand to `f32` is intended, bind `cvt.nearest::<f64, f32>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `fge(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -63,7 +63,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operand_types: [\"L\", \"R\"]\n",
             "\n  mechanical_fix: `>` orders integers and these operands have different float types `L` and `R`; when rounding the right operand to `L` is intended, bind `cvt.nearest::<R, L>(right)` to a fresh local with a preceding `let`, using the original right operand for `right`; replace this comparison with `fgt(left, converted)`, using the original left operand for `left` and that fresh binding for `converted`\n",
@@ -85,7 +85,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "]: InvalidOperation\n",
             "\n  operation: cvt.nearest\n",
@@ -118,7 +118,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: cvt.wrap\n",
             "\n  operand_types: [\"f64\", \"u8\"]\n",
@@ -143,7 +143,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: cvt.wrap\n",
             "\n  operand_types: [\"u8\", \"f64\"]\n",
@@ -171,7 +171,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: <\n",
             "\n  operand_types: [\"f64\"]\n",
@@ -196,7 +196,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: <=\n",
             "\n  operand_types: [\"f32\"]\n",
@@ -221,7 +221,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: >\n",
             "\n  operand_types: [\"T\"]\n",
@@ -246,7 +246,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OP-1",
+        rule: "OP-7",
         sentences: &[
             "\n  operation: >=\n",
             "\n  operand_types: [\"f64\"]\n",

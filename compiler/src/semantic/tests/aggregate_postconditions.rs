@@ -684,7 +684,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         none_route,
-        SemanticRule::Rel6,
+        SemanticRule::Rel5,
         SemanticIssueKind::InvalidPostconditionFields {
             required_fields: Vec::new(),
         },
@@ -712,7 +712,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(only_none, SemanticRule::Rel6, |kind| {
+    assert_rule_kind(only_none, SemanticRule::Rel5, |kind| {
         matches!(kind, SemanticIssueKind::NoSelectedNormalExit { .. })
     });
 }

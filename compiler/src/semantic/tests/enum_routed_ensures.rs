@@ -239,7 +239,7 @@ fn caller() -> result: u64 pure {
             "  set span.low = 10_u64;\n  let made = Some<Span>(value: span);",
         );
     let found = undischarged(unordered.as_bytes());
-    assert_eq!(found.site, "take(value: copied)");
+    assert_eq!(found.site, "Some<Span>(value: span)");
     assert_eq!(
         found.clause,
         "invariant ordered(span): span.low <= span.high;"

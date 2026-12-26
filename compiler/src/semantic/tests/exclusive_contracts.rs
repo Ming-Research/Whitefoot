@@ -91,7 +91,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "ensures result == unit;",
             )
             .as_bytes(),
-        SemanticRule::Rel6,
+        SemanticRule::Rel5,
     );
 }
 

@@ -1592,11 +1592,11 @@ fn migrated_group_rejections_keep_their_selected_rules() {
     // D7 assigns interface compatibility to FN-4. The prior implicit
     // type/conformance uniqueness test is now the two-explicit-actuals
     // positive; it cannot remain a negative under the selected design.
-    for source in [
-        include_str!("../../../../tests/conformance/cases/fn4-neg-requires-mismatch.wf"),
-        include_str!("../../../../tests/conformance/cases/fn4-neg-formal-row-coverage.wf"),
+    for (source, rule) in [
+        (include_str!("../../../../tests/conformance/cases/fn4-neg-requires-mismatch.wf"), SemanticRule::Rel6),
+        (include_str!("../../../../tests/conformance/cases/fn4-neg-formal-row-coverage.wf"), SemanticRule::Fn4),
     ] {
-        assert_behavior_rule(source, SemanticRule::Rel6);
+        assert_behavior_rule(source, rule);
     }
 }
 

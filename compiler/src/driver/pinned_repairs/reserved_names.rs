@@ -34,7 +34,7 @@ pub(super) const RESERVED_NAMES: &[RepairPair] = &[
   return std::process::exit_status(code: checked);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
             "\n  mechanical_fix: `checked` is reserved: it is a mode word, the mode suffix of the operation spellings `+checked`, `-checked`, `*checked`, `/checked`, `%checked`, `ineg.checked`, `cvt.checked` and `iabs.checked`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `checked_value`\n",
         ],
@@ -82,7 +82,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: value);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
             "\n  mechanical_fix: `wrap` is reserved: it is a mode word, the mode suffix of the operation spellings `+wrap`, `-wrap`, `*wrap`, `ineg.wrap`, `cvt.wrap`, `ishl.wrap`, `ishr.wrap` and `iabs.wrap`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `wrap_value`\n",
         ],
@@ -136,7 +136,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FORM-3",
+        rule: "TYPE-6",
         sentences: &[
             "\n  mechanical_fix: `sat` is reserved: it is a mode word, the mode suffix of the operation spellings `+sat`, `-sat` and `*sat`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `sat_value`\n",
         ],

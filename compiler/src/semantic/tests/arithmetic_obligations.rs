@@ -41,11 +41,6 @@ fn assert_integer_domain(
     assert!(mechanical_fix.contains(route), "{mechanical_fix}");
 }
 
-/// The repair fragment for a goal over an element read, which a condition
-/// naming the same admitted expression establishes [ENT-3] although the
-/// read is no term [ENT-2].
-const ELEMENT_ROUTES: &str = "is not proved here: when facts that reach the operation imply it";
-
 fn named<'functions>(
     functions: &'functions [CheckedFunction],
     name: &str,
@@ -224,7 +219,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "x +defined 1_u64",
             DerivedDisposition::Unproved,
-            "add `requires x +defined 1_u64;` to the `contract` of `bump`",
+            "add `requires x +defined 1_u64;` to the function",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
@@ -375,7 +370,7 @@ fn a_ground_obligation_discharges_in_range_and_rejects_on_inevitable_overflow() 
             issue.kind(),
             "255_u8 +defined 1_u8",
             DerivedDisposition::Refuted,
-            "make `255_u8 +defined 1_u8` false",
+            "so that `255_u8 +defined 1_u8` holds there",
         );
     });
 }
@@ -439,7 +434,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "values^[0_u64] +defined 1_u8",
             DerivedDisposition::Unproved,
-            ELEMENT_ROUTES,
+            "add `requires values^[0_u64] +defined 1_u8;` to the function",
         );
     });
 }
@@ -492,7 +487,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "x +defined 1_u64",
             DerivedDisposition::Unproved,
-            "add `requires x +defined 1_u64;` to the `contract` of `bump`",
+            "add `requires x +defined 1_u64;` to the function",
         );
     });
     let ground = br#"fn main() -> status: std::process::ExitStatus pure {
@@ -721,7 +716,7 @@ fn main() -> status: std::process::ExitStatus pure {
             issue.kind(),
             "step +defined step",
             DerivedDisposition::Unproved,
-            "add `requires step +defined step;` to the `contract` of `accumulate`",
+            "add `requires step +defined step;` to the function",
         );
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");

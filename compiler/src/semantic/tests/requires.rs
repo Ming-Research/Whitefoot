@@ -313,13 +313,11 @@ fn a_clause_definition_is_an_affine_value_or_a_read() {
 /// and the value it yields is still not a copy type.
 #[test]
 fn requires_holds_a_clause_local_to_a_copy_type() {
-    // A reference is no own value, whatever its referent's type.
-    for clauses in ["define t = n;\n  requires t^ < 8_u64;", "define t = n;\n  requires n^ < 8_u64;"] {
-        let source = format!(
-            "fn f(n: &u64) -> result: unit pure contract {{\n  {clauses}\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
-        );
-        assert_rule(source.as_bytes(), SemanticRule::Rel5, SemanticIssueKind::InvalidRequires);
-    }
+    // A definition's name stands for what it is defined as [REL-1], so one of
+    // a reference reads its referent as the parameter does.
+    super::assert_accepts(
+        b"fn f(n: &u64) -> result: unit pure contract {\n  define t = n;\n  requires t^ < 8_u64;\n} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
+    );
     // The symbolic generic pass must intern the checked-arithmetic Result.
     // Its copy payload and copy error make the structural Result copy too.
     with_semantics(

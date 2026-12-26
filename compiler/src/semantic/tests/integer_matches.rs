@@ -178,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn non_t_generic_identity_in_an_affine_proof_rejects_for_its_open_type() {
+fn a_generic_identity_in_a_relation_is_its_integer() {
     let source = br#"fn check<N: Int>(value: u64) -> result: unit pure {
   invariant zero: value == 0_N;
   return unit;
@@ -188,8 +188,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Rel6, |issue| {
-        matches!(issue, SemanticIssueKind::InvalidInvariant { reason, .. }
-            if *reason == "an affine literal does not have a closed integer type")
-    });
+    // `0_N` is the integer zero whatever type `N` is.
+    let found = super::undischarged(source);
+    assert_eq!(found.atom, "value == 0_u64");
 }

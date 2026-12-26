@@ -36,7 +36,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         name: "counted-header-out-of-scope-auto.wf",
         rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"),
-        rule: "INV-1",
+        rule: "PRF-2",
         sentences: &[
             "]: InvisibleUse\n",
             "\n  mechanical_fix: header invariant `bounded` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `bounded`, replace `bounded` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
@@ -78,7 +78,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "INV-1",
+        rule: "GRAM-4",
         sentences: &[
             "]: InvisibleUse\n",
             "\n  mechanical_fix: header invariant `first` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `first`, replace `first` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",

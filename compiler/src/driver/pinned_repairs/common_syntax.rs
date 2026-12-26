@@ -510,7 +510,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-4",
+        rule: "REL-1",
         sentences: &[
             "\n  mechanical_fix: name this loop-header relation as `invariant name: left <= right`, with a fresh lowercase name before the colon [GRAM-4]\n",
         ],
@@ -726,7 +726,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-9",
+        rule: "REL-1",
         sentences: &[
             "\n  mechanical_fix: if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]\n",
         ],
@@ -762,7 +762,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-5",
+        rule: "REL-1",
         sentences: &[
             "\n  mechanical_fix: a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]\n",
         ],

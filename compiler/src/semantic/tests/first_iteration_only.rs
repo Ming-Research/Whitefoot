@@ -87,7 +87,9 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
                 APART,
                 "    invariant first: k <= 0_u64;\n    let v = data^[0_u64];\n    set out^[0_u64] = v;\n",
             ),
-            SemanticRule::Rel6,
+            // The header's certificate comes before the body's invariant, and
+            // both writes are of one place.
+            SemanticRule::Par3,
         ),
         (
             "a certificate from an operand's interval",
@@ -158,7 +160,7 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         };
         assert_eq!(residual, "k < data^.len");
         assert!(
-            mechanical_fix.contains("guard the access with `if k < data^.len`"),
+            mechanical_fix.contains("guard `data^[k]` with `if k < data^.len {"),
             "{mechanical_fix}"
         );
     });

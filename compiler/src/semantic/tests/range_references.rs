@@ -774,7 +774,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     assert_call_goal(
         body("3_u64").as_bytes(),
         DerivedDisposition::Refuted,
-        "3_u64 < a[2_u64..4_u64].len",
+        "3_u64 < (4_u64 - 2_u64)",
     );
 }
 
@@ -1077,18 +1077,9 @@ fn main() -> status: std::process::ExitStatus pure {{
                 if bound == "<" {
                     assert_accepts(source.as_bytes());
                 } else {
-                    with_semantics(source.as_bytes(), |outcome| {
-                        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                            panic!("selector bound must be rejected: {outcome:?}");
-                        };
-                        assert_eq!(issue.rule(), SemanticRule::Op4);
-                        let SemanticIssueKind::UnprovedObligation { obligation: residual, .. } =
-                            issue.kind()
-                        else {
-                            panic!("expected the selector's bounds obligation: {issue:?}");
-                        };
-                        assert_eq!(residual, &format!("item < {outer_bound}"));
-                    });
+                    // The bound is owed where the relation is.
+                    let found = undischarged(source.as_bytes());
+                    assert_eq!(found.atom, format!("item < {outer_bound}"), "{found:?}");
                 }
             }
         }

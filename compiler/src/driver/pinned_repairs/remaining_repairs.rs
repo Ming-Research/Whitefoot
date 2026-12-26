@@ -465,7 +465,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
   return p;
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Parcel\n",
@@ -487,7 +487,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
   return move p;
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: u8\n",

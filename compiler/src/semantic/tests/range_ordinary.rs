@@ -242,7 +242,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(residual, "at < blocks^.len");
         assert_eq!(
             mechanical_fix,
-            "`at < blocks^.len` is not proved here: when facts that reach the access imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the access with `if at < blocks^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare"
+            "add an invariant that gives `at < blocks^.len` to the enclosing loop, so that each iteration establishes it; or guard `blocks^[at]` with `if at < blocks^.len { ... }`, so that it is reached only where `at < blocks^.len` holds"
         );
     });
 }
@@ -276,19 +276,19 @@ fn invalid_ordinary_certificate_stays_rejected() {
 }
 
 #[test]
-fn nonlinear_exact_result_stays_unproved() {
-    // Even an exactly known range value does not make x * x a range term.
-    // The dead-arm twin also distinguishes non-deferral from the former
-    // opaque mathematical goal: a range-excluded site cannot discharge it.
+fn a_product_of_range_bounded_factors_is_proved_from_the_clause_alone() {
+    // The clause fixes each element, so the product's factors are constants;
+    // without it nothing bounds them. The arm the constructed variant never
+    // takes owes nothing either way.
     for (body, expected_residual) in [
-        ("  let x = xs^[0_u64];\n  let y = x * x;", "x *defined x"),
+        ("  let x = xs^[0_u64];\n  let y = x * x;", Some("x *defined x")),
         (
             "  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      let x = xs^[0_u64];\n      let y = x * x;\n    }\n  }",
-            "x *defined x",
+            None,
         ),
         (
             "  let x = xs^[0_u64];\n  let scale = 2_u64;\n  let y = x * scale;",
-            "x *defined scale",
+            Some("x *defined scale"),
         ),
     ] {
         let source = format!(
@@ -298,23 +298,18 @@ fn nonlinear_exact_result_stays_unproved() {
             "  requires forall two(k in 0_u64..xs^.len): xs^[k] == 2_u64;\n",
             "",
         );
-        let rejection = |source: &str| {
-            with_semantics(source.as_bytes(), |outcome| {
-                let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                    panic!("{outcome:?}");
-                };
+        check(source.split("\n\nfn main()").next().expect("the items"), None);
+        with_semantics(ordinary.as_bytes(), |outcome| match (outcome, expected_residual) {
+            (SemanticOutcome::Complete(_), None) => {}
+            (SemanticOutcome::SourceIssue { issue, .. }, Some(residual)) => {
                 assert_eq!(issue.rule(), SemanticRule::Op17, "{issue:?}");
-                let crate::SemanticIssueKind::UnprovedObligation {
-                    obligation: residual, ..
-                } = issue.kind()
-                else {
+                let crate::SemanticIssueKind::UnprovedObligation { obligation, .. } = issue.kind() else {
                     panic!("{issue:?}");
                 };
-                assert_eq!(residual, expected_residual);
-                issue.kind().clone()
-            })
-        };
-        assert_eq!(rejection(&source), rejection(&ordinary));
+                assert_eq!(obligation, residual);
+            }
+            (outcome, _) => panic!("{outcome:?}"),
+        });
     }
 }
 
@@ -1038,7 +1033,7 @@ fn function_kind_calls_discharge_the_formal_requirement() {
         (
             0,
             "define low = value < 4_u64;\n  define high = value > 4_u64;\n  requires bor(low, high);",
-            Some(SemanticRule::Rel6),
+            None,
         ),
     ] {
         // The actual has no requirement. The selected concrete call must
