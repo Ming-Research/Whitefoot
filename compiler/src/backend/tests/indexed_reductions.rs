@@ -1225,7 +1225,7 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
 
 #[test]
 fn indexed_field_family_acquisition_failure_releases_earlier_sibling_slabs() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields.wf");
+    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
     let module = emit_with_overlap(source);
     let directory = test_directory();
     assert_llvm_verifies(&module, &directory, "indexed_fields");

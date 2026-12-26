@@ -3321,7 +3321,7 @@ fn run_borrows_below_range_elements_keep_the_outer_projection() {
 
 #[test]
 fn indexed_field_families_share_the_root_length_and_keep_distinct_projections() {
-    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields.wf");
+    let source = include_bytes!("../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
     with_ir_mode(source, OverlapLowering::On, |program| {
         for name in ["reduce", "different_maps"] {
             let function = program

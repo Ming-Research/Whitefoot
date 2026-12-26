@@ -99,7 +99,7 @@ fn a_subscript_above_the_length_is_undischarged() {
 #[test]
 fn a_window_part_is_row_vocabulary_and_not_a_place() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win2-pos-part-effect-row.wf"
+        "../../../../tests/conformance/cases/win2-pos-part-effect-row-in-order.wf"
     ));
     let written =
         include_bytes!("../../../../tests/conformance/cases/win2-neg-window-part-write-target.wf");
@@ -197,7 +197,7 @@ fn readonly_provenance_survives_reference_aliases_and_reborrows() {
 #[test]
 fn a_measure_read_is_a_place_of_type_u64() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op15-pos-measure-read-is-a-place.wf"
+        "../../../../tests/conformance/cases/op15-pos-measure-read-is-a-place-in-order.wf"
     ));
     let mistyped =
         include_bytes!("../../../../tests/conformance/cases/op15-neg-measure-type-is-u64.wf");
@@ -222,7 +222,7 @@ fn a_move_out_of_a_window_slot_is_refused() {
 #[test]
 fn assignment_releases_an_affine_old_value_and_refuses_a_linear_one() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win3-pos-overwrite-releases-affine.wf"
+        "../../../../tests/conformance/cases/win3-pos-overwrite-releases-affine-test-undecided.wf"
     ));
     let linear =
         include_bytes!("../../../../tests/conformance/cases/win3-neg-overwrite-linear-place.wf");
@@ -236,7 +236,7 @@ fn assignment_releases_an_affine_old_value_and_refuses_a_linear_one() {
 #[test]
 fn a_destructuring_consume_takes_the_whole_owner() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/win3-pos-destructuring-consume.wf"
+        "../../../../tests/conformance/cases/win3-pos-destructuring-consume-test-undecided.wf"
     ));
 }
 
@@ -245,7 +245,7 @@ fn a_destructuring_consume_takes_the_whole_owner() {
 #[test]
 fn the_back_operations_move_the_boundary() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-place-back-take-back.wf"
+        "../../../../tests/conformance/cases/op10-pos-place-back-take-back-test-undecided.wf"
     ));
 }
 
@@ -254,7 +254,7 @@ fn the_back_operations_move_the_boundary() {
 #[test]
 fn the_shifting_operations_move_runs_and_boundaries() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-insert-remove-append-split.wf"
+        "../../../../tests/conformance/cases/op10-pos-insert-remove-append-split-test-undecided.wf"
     ));
 }
 
@@ -272,7 +272,7 @@ fn the_front_operations_admit_a_ring_alone() {
 #[test]
 fn grow_remakes_a_boxed_window() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op10-pos-boxed-window-grow.wf"
+        "../../../../tests/conformance/cases/op10-pos-boxed-window-grow-test-undecided.wf"
     ));
 }
 
@@ -282,12 +282,12 @@ fn grow_remakes_a_boxed_window() {
 #[test]
 fn clear_empties_every_shape_and_keeps_its_capacity() {
     for source in [
-        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-retains-byte-buffer.wf")
+        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-retains-byte-buffer-test-undecided.wf")
             .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-every-shape.wf")
+        include_bytes!("../../../../tests/conformance/cases/op10-pos-clear-every-shape-test-undecided.wf")
             .as_slice(),
         include_bytes!(
-            "../../../../tests/conformance/cases/op10-pos-clear-keeps-window-reference.wf"
+            "../../../../tests/conformance/cases/op10-pos-clear-keeps-window-reference-test-undecided.wf"
         )
         .as_slice(),
     ] {
@@ -353,10 +353,10 @@ fn place_back_on_a_full_window_is_an_undischarged_requirement() {
 #[test]
 fn the_construction_functions_build_every_shape() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op13-pos-construction-functions.wf"
+        "../../../../tests/conformance/cases/op13-pos-construction-functions-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op13-pos-slots-from-and-into-array.wf"
+        "../../../../tests/conformance/cases/op13-pos-slots-from-and-into-array-test-undecided.wf"
     ));
 }
 
@@ -748,7 +748,7 @@ fn a_box_constructor_call_is_refused() {
 #[test]
 fn box_content_is_read_written_and_unboxed_through_its_field() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/type9-pos-box-content-read-write-unbox.wf"
+        "../../../../tests/conformance/cases/type9-pos-box-content-read-write-unbox-test-undecided.wf"
     ));
 }
 
@@ -835,7 +835,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn allocation_is_total() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/stor8-pos-allocation-is-total.wf"
+        "../../../../tests/conformance/cases/stor8-pos-allocation-is-total-test-undecided.wf"
     ));
 }
 
@@ -844,7 +844,7 @@ fn allocation_is_total() {
 #[test]
 fn swap_exchanges_two_owned_places() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/op11-pos-swap-exchanges-values.wf"
+        "../../../../tests/conformance/cases/op11-pos-swap-exchanges-values-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/op11-pos-swap-same-place-admission.wf"
@@ -1014,7 +1014,7 @@ fn function_kind_swap_actuals_admit_runtime_capacity_owners() {
 #[test]
 fn swap_admits_runtime_capacity_owners_and_map_targets() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf"
+        "../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf"
     ));
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/type9-pos-generic-runtime-box-swap.wf"

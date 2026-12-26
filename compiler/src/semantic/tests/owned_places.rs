@@ -351,7 +351,7 @@ fn moving_an_array_or_window_element_still_reports_a_hole() {
 fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
     for source in [
         include_bytes!(
-            "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-source-live.wf"
+            "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-source-live-test-undecided.wf"
         )
         .as_slice(),
         include_bytes!(
@@ -391,7 +391,7 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
 #[test]
 fn copy_destructuring_preserves_nested_copy_struct_and_array_fields() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-nested-array.wf"
+        "../../../../tests/conformance/cases/prov6-pos-copy-destructuring-nested-array-test-undecided.wf"
     ));
 }
 

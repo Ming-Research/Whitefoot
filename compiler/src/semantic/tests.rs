@@ -1023,7 +1023,7 @@ fn nominal_adjacent_unimplemented_behavior_stays_non_language_failure() {
     // Borrow-mode parameters and `let` borrows of scalars and enums, and the
     // [OWN-13] borrowed match this exercises, are on the normal path now.
     // Also written inline rather than read from
-    // `x-enum-borrow-payload-live.wf` for the same reason: that case's
+    // `x-enum-borrow-payload-live-test-undecided.wf` for the same reason: that case's
     // `x^ + 1_i32` is an undischarged v0.31 class site (residual
     // `x^ <= 2147483646`), so it too stays outside this capability
     // control. The shape kept here is the one under test — a payload enum

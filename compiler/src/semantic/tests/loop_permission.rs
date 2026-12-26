@@ -3556,7 +3556,7 @@ fn indexed_marks_and_record_fields_retain_their_family_contracts() {
         }
     ));
     let table = permission_of(include_bytes!(
-        "../../../../tests/conformance/cases/par2-pos-indexed-fields.wf"
+        "../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf"
     ));
     let maps = only_loop(&table, "different_maps");
     assert_eq!(maps.verdict, LoopVerdict::PermittedEligible);

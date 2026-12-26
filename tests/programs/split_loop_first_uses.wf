@@ -133,11 +133,16 @@ fn guarded_gate(gated: &Shared<Gated>) -> sum: u64 reads(gated) waits {
   return sum;
 }
 
+fn below_the_mark(slot: &Option<u64>) -> result: Bool reads(slot) {
+  let value = worth(slot: slot);
+  return value != 5000_u64;
+}
+
 fn guarded_entry(gated: &Shared<Gated>) -> sum: u64 reads(gated) waits {
   doc "The gate less the entry, 32 times, where the guard reads the entry and only the loop uses the gate.";
   let a = &names[0_u64..1_u64];
   let sum = 0_u64;
-  atomic s = &gated^ when worth(slot: &s^.entries[a]) != 5000_u64 {
+  atomic s = &gated^ when below_the_mark(slot: &s^.entries[a]) {
     for (i in 0_u64..64_u64) {
       let odd = i % 2_u64;
       let v = 0_u64;

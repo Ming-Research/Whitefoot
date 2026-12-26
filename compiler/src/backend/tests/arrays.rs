@@ -75,8 +75,8 @@ fn whole_constant_copies_load_from_static_storage() {
     use crate::{IrInstruction, IrOperation};
 
     for case in [
-        "const2-pos-whole-array-copy-patch",
-        "const2-pos-whole-struct-copy",
+        "const2-pos-whole-array-copy-patch-test-undecided",
+        "const2-pos-whole-struct-copy-test-undecided",
     ] {
         let source = super::system::corpus_source(case);
         with_ir(&source, |program| {
@@ -933,7 +933,7 @@ fn opaque_u64(value: u64) -> result: u64 pure {
 #[test]
 fn const_runs_are_immutable_globals_and_execute_through_index_and_len() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/const2-pos-array-lookup.wf"
+        "../../../../tests/conformance/cases/const2-pos-array-lookup-test-undecided.wf"
     ));
     // KEPT AS WRITTEN for the lowering port: the constant pool's LLVM type and
     // element spelling for a four-byte `Array<u8, 4>` global.

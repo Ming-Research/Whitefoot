@@ -172,7 +172,7 @@ const CASES: [&str; 5] = [
     "share1-pos-frozen-nested-release-heap.wf",
     "decision-cell-run-context-alias.wf",
     "pre2-pos-local-offset-reads-wall-clock.wf",
-    "msr1-pos-declared-ring-measure-borrows.wf",
+    "msr1-pos-declared-ring-measure-borrows-in-order.wf",
 ];
 
 /// The rows whose ceiling a stored value of the active language shows; each

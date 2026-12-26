@@ -1277,7 +1277,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn range_references_cross_helpers_without_transferring_ownership() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/x-buffer-borrowed-columns-run.wf"
+        "../../../../tests/conformance/cases/x-buffer-borrowed-columns-run-test-undecided.wf"
     ));
     let fill = emitted_function(&llvm, "fill");
     let fold = emitted_function(&llvm, "fold");
@@ -1511,7 +1511,7 @@ fn a_referenced_pool_tree_preserves_range_reference_and_result_abi() {
 #[test]
 fn chunk_summary_instances_preserve_window_abi_and_avoid_allocation() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/x-wc-chunk-summary-run.wf"
+        "../../../../tests/conformance/cases/x-wc-chunk-summary-run-in-order.wf"
     ));
     let summaries = llvm
         .lines()

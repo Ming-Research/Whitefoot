@@ -55,7 +55,7 @@ fn assert_call_goal(source: &[u8], disposition: CallRequirementDisposition, goal
 #[test]
 fn a_range_reference_forms_and_reslices() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref4-pos-range-reference-and-reslice.wf"
+        "../../../../tests/conformance/cases/ref4-pos-range-reference-and-reslice-test-deleted.wf"
     ));
 }
 
@@ -1248,7 +1248,7 @@ fn a_borrow_below_a_direct_page_selector_reuses_the_guarded_length() {
     use crate::semantic::places::PlaceStep;
 
     with_semantics(
-        include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places.wf"),
+        include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places-test-deleted.wf"),
         |outcome| {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("the earlier direct guards must discharge the borrowed call: {outcome:?}");

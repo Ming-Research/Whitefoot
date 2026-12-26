@@ -696,7 +696,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_content_write_at_or_below_the_path_keeps_the_reference_valid() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref2-pos-content-write-keeps-validity.wf"
+        "../../../../tests/conformance/cases/ref2-pos-content-write-keeps-validity-test-deleted.wf"
     ));
 }
 
@@ -1506,7 +1506,7 @@ fn malformed_caret_reports_the_complete_place() {
 #[test]
 fn an_index_inside_a_path_is_captured_at_formation() {
     assert_accepts(include_bytes!(
-        "../../../../tests/conformance/cases/ref1-pos-index-captured-at-formation.wf"
+        "../../../../tests/conformance/cases/ref1-pos-index-captured-at-formation-test-deleted.wf"
     ));
 }
 

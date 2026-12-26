@@ -1786,12 +1786,12 @@ fn a_certificate_reads_the_branches_each_iteration_takes() {
         "range4-pos-written-instances",
         "range5-pos-children-fresh-values",
         "range5-pos-level-cascade",
-        "range5-pos-paged-certified-scatter",
+        "range5-pos-paged-certified-scatter-test-undecided",
         "range5-pos-scatter-through-left-inverse",
         "range5-pos-scatter-through-paged-reference",
         "range5-pos-scatter-through-slots-reference",
         "range5-pos-shared-store-across-variants",
-        "range5-pos-slots-window-scatter",
+        "range5-pos-slots-window-scatter-test-undecided",
         "range5-pos-stored-inverse-field",
     ]
     .iter()

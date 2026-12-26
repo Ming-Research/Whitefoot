@@ -295,8 +295,8 @@ fn a_page_length_after_an_append_is_the_runs() {
 #[test]
 fn a_segment_length_after_an_element_write_is_the_runs() {
     let edges = holds_in_the_run(
-        "op4-pos-segment-place-measure-and-element",
-        &case("op4-pos-segment-place-measure-and-element"),
+        "op4-pos-segment-place-measure-and-element-test-undecided",
+        &case("op4-pos-segment-place-measure-and-element-test-undecided"),
     );
     assert!(decides(&edges, "slot < borrowed^.len", false), "{edges:#?}");
 }

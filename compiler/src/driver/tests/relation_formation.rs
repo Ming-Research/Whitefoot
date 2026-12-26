@@ -892,7 +892,7 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 /// row there [REL-1], so the draft's verdict ledger removes the case, whose
 /// `define` writes `*wrap`, and names its replacement.
 const REMOVED_FORMS: [(&str, &str); 1] =
-    [("x-base64-rfc-vectors-run.wf", "required_input_length <= required_covered_input")];
+    [("x-base64-rfc-vectors-exact-product-run.wf", "required_input_length <= required_covered_input")];
 
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the

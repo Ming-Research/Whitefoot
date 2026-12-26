@@ -89,7 +89,7 @@ fn through_a_borrow(maps: Shared<Maps<u64>>, first: u64) -> result: unit pure wa
   return unit;
 }
 
-fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(maps) {
+fn empty(map: &ConcurrentHashMap<u64>) -> result: Bool reads(map) {
   let count = map_count::<u64>(map: map);
   return count == 0_u64;
 }

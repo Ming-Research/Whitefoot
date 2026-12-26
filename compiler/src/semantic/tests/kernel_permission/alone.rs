@@ -752,7 +752,7 @@ fn the_loops_of_the_named_cases_keep_their_permission() {
         "share-pos-map-whole-target-entries-over-set-one-object",
         "type9-pos-segments-fill-and-join",
         "par2-pos-paged-element-subtree",
-        "par2-pos-paged-page-subscript",
+        "par2-pos-paged-page-subscript-test-undecided",
         "par2-pos-paged-run-partitions",
     ] {
         let loops = case_loops(id);

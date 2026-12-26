@@ -2501,12 +2501,12 @@ fn helper_guards_are_rewritten() {
 
 /// A field of an element of one segment of a `Segments` run, read through a
 /// reference and written below a `Box`, each through the segment's range.
-const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row.wf");
+const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row-in-order.wf");
 
 /// Measures and elements of segments below a `Box` and through a
 /// reference: one measure the element's type fixes, which forms no segment.
 const SEGMENT_MEASURES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element.wf");
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element-test-undecided.wf");
 
 /// Entries a key-set target names: one written, and one matched by
 /// reference through the entries' binding.
@@ -2813,8 +2813,8 @@ fn references_to_measure_cells_are_rewritten() {
 /// Elements of one page of a paged run, read, written and borrowed, and
 /// places that go on below a page's element [TYPE-9, OP-4].
 const PAGES: [&[u8]; 2] = [
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places.wf"),
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place-test-undecided.wf"),
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places-test-deleted.wf"),
 ];
 
 #[test]
