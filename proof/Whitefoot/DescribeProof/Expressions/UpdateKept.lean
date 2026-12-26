@@ -97,8 +97,10 @@ theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root
         simp [Ev.endsStep] at goes) I.S.row.finalBoundary now
     obtain ⟨⟨name, t, mode⟩, param, held, get, mem⟩ := entry
     have apart := I.S.row.apart name t mode held q o param get (.inr mem) (root.trans opened)
-    have no := List.all_eq_true.mp apart y binder
-    simp [saved] at no
+    have no : (match d.m.store.root? (.binding d.f.act y) with
+      | some (.ref ⟨.state o', []⟩ _) => o' != o
+      | _ => true) = true := List.all_eq_true.mp apart y binder
+    simp only [saved, bne_self_eq_false, Bool.false_eq_true] at no
 
 /-- A location a place of the event resolves to names no key set's identity. -/
 theorem locs_plain (I : Inside d pre post e) {q : RPlace Ty} (hq : q ∈ e.places) :
@@ -122,8 +124,9 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a (targetAccess d pre p) = true)
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a
       (targetAccess d pre p) = true) {g : Holder Ty} (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none)
-    (apart : ∀ l ∈ resolve (d.after pre) p, (∀ t ∈ g.targets, mayPrefixOrSelf d.context.tc d.context.proves l t = false) ∧
-      ∀ k ∈ g.dependencies, mayPrefixOrSelf d.context.tc d.context.proves l k.selector = false) {h : Held}
+    (apart : ∀ l ∈ resolve (d.after pre) p,
+      (∀ t ∈ g.targets, mayPrefixOrSelf d.context.tc d.context.proves l t = false) ∧
+        ∀ k ∈ g.dependencies, mayPrefixOrSelf d.context.tc d.context.proves l k.selector = false) {h : Held}
     {ts : List Place} (stored : I.s₁.root? (.binding d.f.act g.name) = some h) (targets : h.targets = some ts)
     {z : Place} (hz : z ∈ ts ∨ z ∈ h.support.places) : a.place.covers z = false := by
   have target : targetAccess d pre p = ⟨.consume, resolve (d.after pre) p, true, some p, none⟩ := by
@@ -156,7 +159,10 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path) same namedp.root validp fresh
   obtain ⟨G, shared⟩ := I.S.row.shared
-  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (G := G) shared.1 validp hT (by rw [← types, top]; rfl)
+  have entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
+    d.input = true := shared.1
+  obtain ⟨⟨l, hl, sx⟩, _⟩ := reach.chosen (I := I) entry validp hT
+    (Option.isSome_iff_exists.mpr ⟨t, by rw [← types]; exact top⟩)
   have good : Joins.Good (fun _ => True) (d.after pre) := by
     have h := RowEdit.prefix_good (d := I.S.row.toRowRun) (pre := pre) (List.prefix_refl _)
     rw [I.S.state] at h
