@@ -532,7 +532,7 @@ theorem follows_header (laws : StateLaws σ) (derives : State σ → Obligation 
     (rooted : entering.knownRooted = true) (values : ∀ n ∈ entering.nodes, n ∈ input.nodes)
     (unwritten : ∀ r e, (r, e) ∈ entering.roots → (entering.formal? r).isSome = true → r ∉ h.overlayRoots →
       (r, e) ∈ input.roots)
-    {a : ArrivalAt σ} {out : SValuation → Prop} {v w : SValuation} (cover : CoversUnder σ input a v)
+    {a : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ input a v)
     (follows : versionsFollow σ input v a = true) (keeps : KeepsInputs entering v w)
     (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (after : CoversUnder σ (header σ derives entering h).readMeasures a w)
@@ -690,7 +690,8 @@ theorem enters_inPart (laws : StateLaws σ) (derives : State σ → Obligation �
         cases eq
       | some x =>
         rw [now, Option.map_some] at stored
-        refine .inr (.inr ⟨o, x, _, rfl, rfl, ?_, headerOverlay_mix _ o x ty (patterns h r) o (.left o x)⟩)
+        refine .inr (.inr ⟨o, x, headerOverlay σ (entering.projectionOf r).isSome o x ty (patterns h r), rfl, rfl, ?_,
+          headerOverlay_mix _ o x ty (patterns h r) o (.left o x)⟩)
         unfold contentValue
         rw [header_over made.wf w node' partial_ old typed' stored]
 
