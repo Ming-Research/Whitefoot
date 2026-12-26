@@ -136,6 +136,81 @@ theorem constRead_keeps {st : State σ} {name c : String} {r : String × String}
   · exact setRoot_keeps (by rw [addNode_roots]; exact mem)
   · exact ⟨r, mem, rfl⟩
 
+theorem write_formal? {st : State σ} {root r ver : String} {path : SPath} {wk : WriteKind} :
+    (st.write root path wk ver).formal? r = st.formal? r := by
+  unfold State.write
+  split
+  · split
+    · unfold State.formal? State.setRoot
+      dsimp only
+      rw [Extend.addNode_known, Extend.addNode_names]
+    · rfl
+  · rfl
+
+theorem constRead_formal? {st : State σ} {name c r : String} : (st.constRead name c).formal? r = st.formal? r := by
+  have same : (st.constRead name c).known = (st.constRoot c).known ∧
+      (st.constRead name c).names = (st.constRoot c).names := by
+    unfold State.constRead
+    dsimp only
+    split
+    · rw [addFact_known, addFact_known, addFact_names, addFact_names]
+      exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
+    · exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
+  unfold State.formal?
+  rw [same.1, same.2]
+  unfold State.constRoot
+  dsimp only
+  split
+  · unfold State.setRoot
+    dsimp only
+    rw [Extend.addNode_known, Extend.addNode_names]
+  · rfl
+
+theorem none_of_more {α : Type} {a b d : Bool} {x : Option α} (h : (if a || b then none else x) = none) :
+    (if a || (d || b) then none else x) = none := by
+  cases a <;> cases b <;> cases d <;> first | rfl | exact h
+
+theorem declare_formal? {st : State σ} {y root v ver r : String} (plain : st.formal? r = none) :
+    (st.declare y root v ver).formal? r = none := by
+  unfold State.declare
+  dsimp only
+  split
+  · rename_i ty _
+    have known : (st.addNode ver (.ver (.value (st.canon v))) ty).known = st.known := Extend.addNode_known _ _ _ _
+    show (if (st.addNode ver (.ver (.value (st.canon v))) ty).known.isEmpty ||
+        (((y, root) :: st.names).any fun x => x.2 == r) then none
+      else (st.addNode ver (.ver (.value (st.canon v))) ty).known.lookup r) = none
+    rw [known, List.any_cons]
+    exact none_of_more plain
+  · exact plain
+
+/-- An act of the first row of a statement that moves a part: one of an
+operand's, or the binding that holds the operand. -/
+def holding : Act σ → Bool
+  | .declare .. => true
+  | act => eats act
+
+/-- Such acts make no root a formal. -/
+theorem acts_formal? (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true) (each : ∀ act ∈ acts, holding act = true) {r : String}
+    (plain : st.formal? r = none) : (st.applyAll acts).formal? r = none := by
+  induction acts generalizing st with
+  | nil => exact plain
+  | cons act acts ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have eaten := each act List.mem_cons_self
+    have one : (st.perform act).formal? r = none := by
+      have quiet : Extend.quieting act = true → (st.perform act).formal? r = none := fun quiet =>
+        ((Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf) act formed.1 quiet).1.formal? r).trans plain
+      cases act with
+      | write => exact write_formal?.trans plain
+      | constant => exact constRead_formal?.trans plain
+      | declare => exact declare_formal? plain
+      | through | branch | arm | atomic | binder | leave => exact absurd eaten (by simp [holding, eats])
+      | _ => exact quiet rfl
+    exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
+      (fun x mem => each x (List.mem_cons_of_mem _ mem)) one
+
 /-- An operand's acts keep each root of the state. -/
 theorem acts_roots (laws : StateLaws σ) {acts : List (Act σ)} {st : State σ} (wf : st.WellFormed = true)
     (formed : st.actsFormed acts = true) (eating : Eating acts) {r : String × String} (mem : r ∈ st.roots) :

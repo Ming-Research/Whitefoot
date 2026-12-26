@@ -80,6 +80,17 @@ theorem AtPoint.comes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {o
   have admits := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
   exact acts_comes row.laws more admits.1 formed.2 admits.2 eating
 
+/-- The acts of an operand place no root. -/
+theorem AtPoint.kept (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {out : SValuation → Prop}
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
+    (eating : Eating acts) (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out) (r : String) :
+    b.place r = a.place r := by
+  obtain ⟨after, listed⟩ := edge
+  have formed := row.formed _ after listed
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have admits := acts_covered row.laws along.taken row.wellFormed formed.1 along.admits
+  exact (acts_keep row.laws more admits.1 formed.2 admits.2).2.2 r (unplaced_eating eating r)
+
 /-- An operand evaluated from both stores leaves the row ahead of its acts by
 the same places. -/
 theorem Ahead.walk (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) (recording : m.record = true)
@@ -151,7 +162,7 @@ theorem does_ahead_atom (row : AtRow R src env m prior s f st0 strand fn pt pi r
     (ahead : Ahead R src m s f st0 strand
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a taken s0)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
-      Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 →
+      Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
           some h) →
@@ -186,39 +197,61 @@ theorem does_ahead_atom (row : AtRow R src env m prior s f st0 strand fn pt pi r
     have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
     have goes := rest h b out s1 (acc ++ events) along'
       (ahead.walk row.toAtPoint recording along edge (atom_eats gives) more left.1 to holed eats)
+      (row.toAtPoint.kept along edge (atom_eats gives) more)
       (by simpa only [State.applyAll_append] using says)
     unfold Does
     rw [run]
     exact goes
 
+/-- A place of the statement walked with the fuel `n` takes its acts. It is what
+`ExpressionsTake.places` says of the fuel the statement is read with. A place
+inside an atom is walked with less. -/
+def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src))
+    (written : Tree → Tree) (n : Nat) : Prop :=
+  ∀ p, p.prod = "place" → Walked fn f.point.pos written p → ∀ name acts at_,
+    placeActs rd name n p = some (acts, at_) →
+    ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
+    (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
+    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+        (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
+      WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
+        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+
+theorem AtRow.placesAt (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) :
+    PlacesAt R src m prior s f strand fn rd written fuel :=
+  row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads
+
 /-- A place of the statement, found by a row that is ahead of its acts. -/
 theorem does_ahead_place (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
     (recording : m.record = true)
-    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {p : Tree}
+    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {n : Nat}
+    (places : PlacesAt R src m prior s f strand fn rd written n) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {name : String} {q : PlaceAt}
-    (gives : placeActs rd name fuel p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
+    (gives : placeActs rd name n p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
     {k : Place → Row SourcePt}
     (ahead : Ahead R src m s f st0 strand
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a taken s0)
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) acc done a taken s0)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
-      Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 →
+      Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
           q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) s0 acc := by
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc := by
   obtain ⟨fin, walk, _⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
-    f.readAct rd.names fuel p a.store
+    f.readAct rd.names n p a.store
   obtain ⟨value, stop⟩ := walked along edge.before uses
-    (row.expressions.places s f strand row.ready row.at_ fn row.fn_ pi.stmt rd fuel f.point.pos written row.reads p
-      place inside name acts q gives later _ a held acc
+    (places p place inside name acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) ahead.valid (by rw [← List.append_assoc]; exact edge))
       ⟨k, s0, ahead.path, ahead.holed.complete⟩ fin walk)
-  rcases beside_place (R.params src) (R.source src) f.readAct rd.names fuel p ahead.holed (ahead.clear apart) walk acc
+  rcases beside_place (R.params src) (R.source src) f.readAct rd.names n p ahead.holed (ahead.clear apart) walk acc
     with ⟨why, run, owner⟩ | ⟨s1, t', events, h, eq, to, run, holed, eats⟩
   · refine ⟨fun _ _ _ eq => ?_, fun why' eq own => ?_⟩
     · rw [run] at eq
@@ -230,8 +263,9 @@ theorem does_ahead_place (row : AtRow R src env m prior s f st0 strand fn pt pi 
     subst store
     have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
     have goes := rest h b out s1 (acc ++ events) along'
-      (ahead.walk row.toAtPoint recording along edge.before ((walks_eat rd fuel).place name p _ gives) more left.1 to
-        holed eats) (by simpa only [State.applyAll_append] using says)
+      (ahead.walk row.toAtPoint recording along edge.before ((walks_eat rd n).place name p _ gives) more left.1 to
+        holed eats) (row.toAtPoint.kept along edge.before ((walks_eat rd n).place name p _ gives) more)
+      (by simpa only [State.applyAll_append] using says)
     unfold Does
     rw [run]
     exact goes
@@ -420,29 +454,31 @@ theorem Ahead.still {row : Row SourcePt} {more : List (Act (R.setting src))}
 read it. -/
 theorem does_ahead_moved (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
     (recording : m.record = true)
-    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {p : Tree}
+    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) {n : Nat}
+    (places : PlacesAt R src m prior s f strand fn rd written n) {p : Tree}
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place") {name name' root : String} {q : PlaceAt}
-    (gives : placeActs rd name fuel p = some (acts, q)) (atRoot : q.root = some root) (through : q.through = none)
+    (gives : placeActs rd name n p = some (acts, q)) (atRoot : q.root = some root) (through : q.through = none)
     (steps : q.path ≠ []) (along : Along R src m prior s f st0 inputs done a held)
     (edge : OnEdge R src f st0 (done ++ acts ++ [.read name' root q.path]))
     (plain : (st0.applyAll (done ++ acts)).formal? root = none) {k : Held → Row SourcePt}
     (ahead : Ahead R src m s f st0 strand
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q => .consume q k) acc done a taken s0)
-    (rest : ∀ v b out s1 acc taken,
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q k) acc done a taken s0)
+    (rest : ∀ v b out s1 acc h,
       Along R src m prior s f st0 inputs (done ++ acts ++ [.read name' root q.path]) b out →
-      Ahead R src m s f st0 strand (k (.owned v)) acc (done ++ acts ++ [.read name' root q.path]) b taken s1 →
+      Ahead R src m s f st0 strand (k (.owned v)) acc (done ++ acts ++ [.read name' root q.path]) b (h :: taken) s1 →
+      (∃ p, b.place root = some p ∧ p.root = h.root) → (∀ r, b.place r = a.place r) →
       (∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts ++ [.read name' root q.path])) b w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ acts ++ [.read name' root q.path])))
           ((st0.applyAll (done ++ acts ++ [.read name' root q.path])).canon name') = some (.owned v)) →
       Does strand.reach Post (R.SiteReached src) (k (.owned v)) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
-      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q => .consume q k) s0 acc := by
+      (withPlace (R.params src) (R.source src) f.readAct rd.names n p fun q => .consume q k) s0 acc := by
   have listed : (⟨.root root, q.path⟩ : ActPath) ∈ q.paths := by
     unfold PlaceAt.paths
     rw [atRoot, through]
     exact List.mem_cons_self
-  refine does_ahead_place row recording apart inside place gives along edge
-    (fun _ => ⟨_, _, listed, rfl, edge⟩) ahead fun h b out s1 acc along ahead is => ?_
+  refine does_ahead_place row recording apart places inside place gives along edge
+    (fun _ => ⟨_, _, listed, rfl, edge⟩) ahead fun h b out s1 acc along ahead same_ is => ?_
   obtain ⟨after, onEdge⟩ := edge
   have formed := row.formed _ after onEdge
   rw [actsFormed_append, Bool.and_eq_true] at formed
@@ -502,7 +538,7 @@ theorem does_ahead_moved (row : AtRow R src env m prior s f st0 strand fn pt pi 
         have placedAt : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b w →
             placeUnder (R.setting src) (st0.applyAll (done ++ acts)) w root q.path = some h :=
           fun w holds covers => (is w holds covers there used).1 root atRoot
-        obtain ⟨⟨u, rfl⟩, r, mem, at_⟩ := part_owned covers plain steps (placedAt v holds covers) got
+        obtain ⟨⟨u, rfl⟩, r, mem, named, at_⟩ := part_owned covers plain steps (placedAt v holds covers) got
         have taken_ := taken_one (σ := R.setting src) (st := st0.applyAll (done ++ acts))
           (act := .read name' root q.path) (a := b) (b := b) (prior := out) fun w holds covers =>
             ⟨[], fun _ _ => rfl, (read_taken row.laws well one covers plain (placedAt w holds covers) got).1⟩
@@ -511,7 +547,7 @@ theorem does_ahead_moved (row : AtRow R src env m prior s f st0 strand fn pt pi 
         have still := ahead'.still (more := [.read name' root q.path]) (by
           rw [State.applyAll_append]
           exact (Extend.perform_quiet row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)
-        have goes := rest u b _ s2 _ _ (along.step taken_) still fun w from_ _ => by
+        have goes := rest u b _ s2 _ _ (along.step taken_) still (by rw [same, ← named]; exact at_) same_ fun w from_ _ => by
           rw [State.applyAll_append]
           exact read_value row.laws well one plain placedAt got from_
         rw [same] at goes

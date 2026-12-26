@@ -219,7 +219,7 @@ value, in the binding of a root of the state. -/
 theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}
     {path : SPath} {q : Place} {h : Held} (plain : st.formal? root = none) (steps : path ≠ [])
     (place : placeUnder σ st v root path = some q) (got : a.store.get? q = some h) :
-    (∃ u, h = .owned u) ∧ ∃ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ p.root = q.root := by
+    (∃ u, h = .owned u) ∧ ∃ r ∈ st.roots, r.1 = root ∧ ∃ p, a.place r.1 = some p ∧ p.root = q.root := by
   obtain ⟨_, places, _, roots, _⟩ := covers
   have some_ : (path.canonical st.canon).isEmpty = false := by
     cases path with
@@ -258,7 +258,7 @@ theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers :
       split at place
       · cases place
         obtain ⟨W, top, _⟩ := rel_get?_owned (r := p.root) (path := p.path) (agrees.1.trans value)
-        exact ⟨owned_under top got, _, mem, p, here, rfl⟩
+        exact ⟨owned_under top got, _, mem, rfl, p, here, rfl⟩
       · cases place
     · cases place
 

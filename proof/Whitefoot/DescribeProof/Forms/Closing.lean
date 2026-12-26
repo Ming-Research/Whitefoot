@@ -139,8 +139,8 @@ theorem Lagging.release (row : AtRow R src env m prior s f st0 strand fn pt pi r
       · exfalso
         obtain ⟨v, there⟩ := lag.owned x inside
         have none_ : b.store.get? x = none := by
-          have root : b.store.root? x.root = none := by rw [under]; exact gone
-          exact get?_below (p := ⟨x.root, []⟩) root x.path
+          have root : b.store.get? ⟨x.root, []⟩ = none := by rw [under]; exact gone
+          exact get?_below root x.path
         rw [spared x (by rw [there]; rfl) none_] at ended
         cases ended
       · exact .inr ⟨x, List.mem_filter.2 ⟨inside, by simp [under]⟩, ended⟩
@@ -206,22 +206,6 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
         rcases lag.exact r' mem' q at' held got' refers valid with valid | ⟨_, no, _⟩
         · exact valid
         · cases no
-
-theorem write_formal? {st : State (R.setting src)} {root r ver : String} {path : SPath} {wk : WriteKind} :
-    (st.write root path wk ver).formal? r = st.formal? r := by
-  unfold State.write
-  split
-  · split
-    · have nodes : ∀ (T : State (R.setting src)) name k ty, (T.addNode name k ty).known = T.known ∧
-          (T.addNode name k ty).names = T.names := by
-        intro T name k ty
-        unfold State.addNode
-        split <;> exact ⟨rfl, rfl⟩
-      unfold State.formal? State.setRoot
-      dsimp only
-      rw [(nodes _ _ _ _).1, (nodes _ _ _ _).2]
-    · rfl
-  · rfl
 
 /-- The owners end, one after another, and the arrival has caught up with the
 store and the trace. -/
@@ -299,6 +283,8 @@ theorem Lagging.releases (row : AtRow R src env m prior s f st0 strand fn pt pi 
       obtain ⟨b', out', along', valid, holed, placed'⟩ := ih (List.cons_ne_nil _ _) distinct' (along.step more)
         (by rw [← split_]; exact edge) lag' (fun x mem => by
           rw [State.applyAll_append]
+          show ((st0.applyAll done).perform (.write c [] .consumed (ver c))).formal? x = none
+          simp only [State.perform]
           exact write_formal?.trans (plain x (List.mem_cons_of_mem _ mem)))
         (fun x mem => by rw [placed]; exact at_ x (List.mem_cons_of_mem _ mem))
         (fun x mem => by
