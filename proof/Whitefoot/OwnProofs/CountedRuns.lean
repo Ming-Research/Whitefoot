@@ -67,15 +67,15 @@ private theorem begins (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHa
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
   have typed : ∀ {H : List (ObjId × Ty)}, HandleTypes.Trail R m H →
       ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
-    have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) trail
-      passed live
+    have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
+      trail passed live
     HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live calm cap
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail
     obtain ⟨w, walk⟩ := (trail.walked bare.1).1 o u listed
     exact List.any_eq_true.mpr ⟨_, walk, beq_self_eq_true o⟩
-  · obtain ⟨H, trail, listed⟩ := HandleTypes.Trail.of_created created
+  · obtain ⟨H, trail, listed⟩ := HandleTypes.Trail.of_created bare.2.2.1 created
     obtain ⟨u, listed', fits⟩ := typed trail
     rw [trail.once bare.1 o t u listed listed']
     exact fits

@@ -132,7 +132,7 @@ theorem start_framesKept {C : Type} [Code C P] {c : C}
     FramesKept ord (Machine.start c : Machine P).strands := by
   intro y hy
   have own := root y hy
-  simp only [Machine.start, List.mem_singleton] at hy
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
   subst hy
   refine ⟨fun g hg => ?_, fun g hg => ?_⟩
   · obtain rfl := List.mem_singleton.mp hg

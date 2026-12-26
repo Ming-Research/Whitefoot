@@ -733,7 +733,7 @@ theorem step_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) (old :
 theorem reached_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) : Joins R m.strands := by
   refine reach.invariant (fun x => Joins R x.strands) ?_ ?_
   · have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
-    constructor <;> simp [Machine.start, claimed, kids, awaited, lastFn, point]
+    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, point]
   · intro m₁ m₂ src here _ old step
     cases here.2.2.1.steps step with
     | shift sh =>

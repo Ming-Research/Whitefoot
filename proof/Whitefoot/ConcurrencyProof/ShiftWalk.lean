@@ -53,8 +53,7 @@ theorem shifted (w : ControlWalk c env s Rl Q) (h : Rl m m) (sh : R.Shift m s m'
     (gone : ∀ (n : Machine P) (act : ActId), Rl m n → Rl m (n.dropActivation act))
     (turn : ∀ x f rest pt origin, R.Turned m s x f rest pt origin →
       Q m (m.setStrand (SeqRun.shiftedTo x f rest pt origin))) : Q m m' := by
-  obtain ⟨x, f, rest, pt, origin, base, live, found, going, pending, mode, frames, waits, node, shifts, after,
-    vals⟩ := sh
+  obtain ⟨x, f, rest, pt, origin, base, live, found, going, pending, mode, frames, waits, node, shifts, after⟩ := sh
   subst after
   have here : m.originOf s = f.origin := by simp only [Machine.originOf, found, Strand.origin, frames]
   -- The record of a shift that stays in the frame's origin.

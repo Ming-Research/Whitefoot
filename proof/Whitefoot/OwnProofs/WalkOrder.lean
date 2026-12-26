@@ -453,14 +453,16 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     exact h.1
   refine hr.invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, R.CreatedAs m o t ∧ w = releaseWalk R.tc t)
-    (by simp [Machine.start]) ?_
+    (by
+      intro o w hw
+      obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
+      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_
   intro m m' s hrm ih goes o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :
       ∃ t, R.CreatedAs m' o t ∧ w = releaseWalk R.tc t := by
-    obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
-    exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail.tail goes⟩, eq⟩
+    obtain ⟨t, made, eq⟩ := ih o w mem
+    exact ⟨t, made.later goes, eq⟩
   cases hrm.steps goes with
   | shift sh =>
     rw [sh.same.2.1] at hw
@@ -487,7 +489,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
       creates m s st f store evs _ _ _ _ _ hrun hex
     obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
-    exact ⟨t, ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
+    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
       hrun, hex, point, hb, hn, share, key, goes, .refl _⟩, same.trans ht⟩
 
 end WalkOrder

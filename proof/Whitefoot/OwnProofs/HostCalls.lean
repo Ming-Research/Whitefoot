@@ -249,7 +249,7 @@ theorem hostCall_induction {R : SeqRun C P Ty}
   suffices all : ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x from all x hx hh
   refine reach.invariant (fun m => ∀ x ∈ m.strands, x.atHost → x.pending = [] ∧ Q m x) ?_ ?_
   · intro x hx hh
-    simp only [Machine.start, List.mem_singleton] at hx
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     obtain ⟨_, _, _, _, _, h⟩ := hh
     cases h
@@ -554,7 +554,7 @@ structure Passes (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (store : 
 
 /-- The event a host call ends its node with, the host function it calls and
 the values it passes (`Passes`). -/
-theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem host_passes {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} (matched : controlMatches c fn prog nodeOf val st0 evs store act
@@ -618,7 +618,7 @@ function `cb` of its name that waits or not as it does, the values `hs` it
 passes, each owned or one its own argument forms, and the places it lets the host
 write, those `cb`'s row selects of them, each holding a value of its type
 [HOST-2]. -/
-theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem host_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} (matched : controlMatches c fn prog nodeOf val st0 evs store act

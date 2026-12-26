@@ -4,6 +4,7 @@ import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
+import Whitefoot.Start
 import Whitefoot.Step
 import Whitefoot.Strand
 import Whitefoot.Execution
@@ -840,6 +841,7 @@ import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.HandleMoves
 import Whitefoot.OwnProofs.StrandCount
@@ -886,6 +888,8 @@ import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.ShiftsKeep
+import Whitefoot.OwnProofs.StartAgrees
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
@@ -1328,6 +1332,8 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.TargetLayout
+import Whitefoot.StartTyped
+import Whitefoot.OwnTypes
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads

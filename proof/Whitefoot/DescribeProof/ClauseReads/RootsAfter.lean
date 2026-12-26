@@ -73,7 +73,7 @@ theorem exit_alone {c : Ctx Ty} {a : AState Ty} {evs : List (Ev Ty)} (formed : n
   rw [split, List.dropLast_concat]
   exact he
 
-variable {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {val : Valuation}
+variable {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Valuation}
   {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
 
 /-- The bindings a scope exit of a row names are those its node ends. -/
@@ -211,7 +211,7 @@ end View
 
 /-! ## The row the way leaves by -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- An activation left by one row last. -/
 theorem row_same {prior : List (Machine SourcePt)} {s : StrandId} {act : ActId} {n n' : Machine SourcePt}
@@ -239,8 +239,8 @@ at the moment the way from that row agrees with, the bindings of `ends` that the
 state `S` has no more ended: the binding is declared as the read takes it, and
 stands. `S` keeps the roots where the relation is read (`here`). -/
 theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) {s : StrandId}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView}
     {ends : List Root} (moment : R.Moment src m prior s f t ends) {n : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
@@ -254,8 +254,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
       Stands t.store (t.trace.push ⟨[], .scopeEnd (endedIn S f.readAct ends), [], false⟩) b f.readAct x ∧
       ∀ held, t.store.root? (.binding f.readAct x) = some held → held.counted := by
   obtain ⟨i, j, b, node, r, point, body, nodeAt, mem, rfl, declared, listed⟩ := listed
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).run.Reached n ∧ (w.realized src env).run.AgreedRun n := fun n reach =>
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
+      (w.realized src env start received).run.Reached n ∧ (w.realized src env start received).run.AgreedRun n := fun n reach =>
         Others.owned_reached h free reach
   have sub0 : (n :: earlier) <:+ (m :: prior) := row.before.trans (List.suffix_cons _ _)
   have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
@@ -263,8 +263,8 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
   have own : g.act = f.readAct := (Others.read_ready h free reach row.ready).symm.trans row.own
   obtain ⟨live, strand', found, active, pend, runs, callers, frames⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have running : (w.realized src env).run.Running n s strand g := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pend, runs, callers, frames⟩
-  have res : (w.realized src env).result n strand g = .ok store events c := row.row
+  have running : (w.realized src env start received).run.Running n s strand g := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pend, runs, callers, frames⟩
+  have res : (w.realized src env start received).result n strand g = .ok store events c := row.row
   obtain ⟨fn, k, b', node', a, out, at'⟩ := SharesKept.at_of owned running res
   have same : some (i, j) = some (fn, k) := point.symm.trans at'.point
   cases same
@@ -272,7 +272,7 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
   obtain rfl : node = node' := Option.some.inj (nodeAt.symm.trans at'.atNode)
   have at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) i j =
       some (ctxAt (R.cells src) (R.answers src i) b j, a, node) := by
-    have ins := Realized.ins_of_stateAt (R := w.realized src env) at'.body at'.state
+    have ins := Realized.ins_of_stateAt (R := w.realized src env start received) at'.body at'.state
     change (analyzeBody (R.cells src) (R.answers src i) b).pass.ins[j]? = some (some a) at ins
     simp [nodeAt?, body, ins, nodeAt, ctxAt]
   have judged : Usable b (clauseState (ctxAt (R.cells src) (R.answers src i) b j) a node.evs r) x :=
@@ -378,12 +378,12 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     refine ⟨key, fun held there => ?_⟩
     obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
       left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-    have mine : stepBy (R.code src) env n s = some n1 := by
+    have mine : stepBy (R.started src start received) env n s = some n1 := by
       by_cases same : from_ = .strand s
       · subst same
         exact step
-      · have away := not_supplied (R := (w.realized src env).run) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := (w.realized src env).run) owned row.running same away step live1) changed
+      · have away := not_supplied (R := (w.realized src env start received).run) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := (w.realized src env start received).run) owned row.running same away step live1) changed
     obtain ⟨_, _, _, _, _, _, stored, _⟩ := exit_step (ExitHistory.recording owned) row.ready row.running row.row mine
     refine emptied_counted (fun held' there' => ?_) there
     rw [← stored] at there'
@@ -404,12 +404,12 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
         · exact what
     obtain ⟨n1, from_, sub1, step, live1, changed⟩ :=
       left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-    have mine : stepBy (R.code src) env n s = some n1 := by
+    have mine : stepBy (R.started src start received) env n s = some n1 := by
       by_cases same : from_ = .strand s
       · subst same
         exact step
-      · have away := not_supplied (R := (w.realized src env).run) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := (w.realized src env).run) owned row.running same away step live1) changed
+      · have away := not_supplied (R := (w.realized src env start received).run) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := (w.realized src env start received).run) owned row.running same away step live1) changed
     have exy := execution_suffix (m :: prior) y later ex sub
     have reachy := newest_reached exy
     have livey : y.ended = none := runs_before ex ready.1 sub
@@ -435,10 +435,10 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     have stands : Stands y.store y.trace b g.act x := by
       by_cases called : ∃ entry args dests resume, c = .call entry args dests resume
       · obtain ⟨entry, args, dests, resume, rfl⟩ := called
-        exact calls R w permits src env h free n n1 y earlier later s strand g store events entry args dests resume exy
+        exact calls R w permits src env start received h free n n1 y earlier later s strand g store events entry args dests resume exy
           livey between mine row.ready row.running res actsy firsty i j b out x at'.point at'.body at'.left usable
       · obtain ⟨fn2, j2, b2, o2, val, rt, releasing, point2, body2, left2, agree⟩ :=
-          left_first (R := w.realized src env) good exy livey between mine changed row.ready row.running res
+          left_first (R := w.realized src env start received) good exy livey between mine changed row.ready row.running res
             (fun fn' j' b' node' point' body' here' => by
               have same : some (i, j) = some (fn', j') := point.symm.trans point'
               cases same

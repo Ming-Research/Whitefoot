@@ -30,10 +30,13 @@ structure ActOrder where
   home : StrandId → StrandId
   /-- A number that grows up the stack of a strand. -/
   rank : ActId → Nat
+  /-- None is below the first of the root context, which the entry's caller
+  runs where it lends storage. -/
+  first : ∀ a : ActId, rank ([], 0) ≤ rank a
 
 /-- The order of the machine's own runs: each strand runs the activations of
 its own origin, and their numbers grow up its stack. -/
-def ActOrder.machine : ActOrder := ⟨id, (·.2)⟩
+def ActOrder.machine : ActOrder := ⟨id, (·.2), fun _ => Nat.zero_le _⟩
 
 /-- The later activations of one origin have the greater ranks. -/
 structure ActOrder.Lawful (ord : ActOrder) : Prop where
@@ -199,6 +202,10 @@ theorem At.tail {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R
 theorem At.start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.At (Machine.start R.code) :=
   ⟨h.1, .refl _⟩
 
+/-- The root context runs the activations of its own origin. -/
+theorem At.root {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.home [] = [] :=
+  (h.1.2 _ (.refl _)).1.1 _ List.mem_cons_self
+
 theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1.1
 
 theorem At.idles {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Idles := h.1.1.2
@@ -352,8 +359,10 @@ def hostValuesFit (R : SeqRun C P Ty) : Prop :=
     controlValuesFit R.env { tc := R.tc, pr := R.pr fn, body := b, node := j, counted := countedAt b j }
       (R.val m f) R.prog node store m f ctl = true
 
-/-- `Kernel.CreatedAs` of a creation the run made on the way to `m`. -/
+/-- `Kernel.CreatedAs` of a creation the run made on the way to `m`, or of an
+object that exists before the entry starts. -/
 def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
+  StartedAs R.code R.nodeOf o t ∨
   ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
     (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
@@ -363,6 +372,16 @@ def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
     node.evs.getLast? = some (.share x src t) ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ R.Goes before (.strand s) next ∧
     R.Passes next m
+
+omit [DecidableEq Ty] in
+/-- A further step of the run keeps what an object was created as. -/
+theorem CreatedAs.later {R : SeqRun C P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
+    (h : R.CreatedAs m o t) (goes : R.Goes m src m') : R.CreatedAs m' o t := by
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
+    point, body, hnode, share, key, taken, path⟩
+  · exact .inl start
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
+      hnode, share, key, taken, path.tail goes⟩
 
 /-- A step of the run that goes from or to a machine that is none of the
 execution's, and leaves the frames of strand `t`, which is `st`, at their nodes:
@@ -450,7 +469,7 @@ def realizes (R : SeqRun C P Ty) : Prop :=
   callsTyped R.tc R.prog = true ∧ tailArgsFromParams R.tc R.pr R.prog = true ∧
   rowsCover R.tc R.pr R.prog = true ∧ writesFromRows R.prog = true ∧ refArgsApart R.tc R.pr R.prog = true ∧
   namesFormed R.prog = true ∧ R.nodeOf (Code.entry R.code) = some (0, 0) ∧
-  (entryTakesNothing R.prog = true ∧ entryReturnsOne R.prog = true) ∧
+  (EntryRealized R.code R.tc R.prog R.nodeOf ∧ entryReturnsOne R.prog = true) ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), R.Running m s st f →
     ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
       stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
@@ -613,7 +632,7 @@ def ReleasedExactlyOnce : Prop :=
     R.premises m → R.RowsKeepHandles → R.HostValuesHoldNoHandle → R.ExitsWalkTheirType → R.StartsWalkTheirType →
     programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    HandlesEndedOrKept m ∧
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧

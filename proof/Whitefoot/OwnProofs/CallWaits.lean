@@ -1537,7 +1537,7 @@ theorem RowDone.updateNotConstant (d : RowDone C P Ty) (all : d.R.AllAgree d.m) 
     rw [Strand.awaited_run mode] at agree
     rw [frames] at agree stack
     obtain ⟨_, suspended⟩ := agree
-    exact writesNotConstant d.reached callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body z
+    exact writesNotConstant callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body z
       (entryWrite mem writes selected) c ((ov_covers_iff.mp cover).1.symm.trans root)
   | own y own => cases root.symm.trans own
   | statement y _ o state _ => cases root.symm.trans state

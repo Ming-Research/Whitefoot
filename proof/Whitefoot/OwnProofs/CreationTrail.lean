@@ -4,8 +4,9 @@ import Whitefoot.OwnProofs.WalkOrder
 /-!
 # The creations on one path to a machine
 
-`Trail R m H` says that `H` lists the objects created on one path from the
-start of a run to machine `m`, each with the type its creation made it at. An
+`Trail R m H` says that `H` lists the objects a run starts with
+(`startCreations`), each with the type of its state, and those created on one
+path from the start to machine `m`, each with the type its creation made it at. An
 object's identity is its origin and its count there, so paths that part at a
 branch can create one identity at two types, and each path has a list of its
 own. Each creation on a path to `m` (`CreatedAs`) is in the list of a trail to
@@ -48,9 +49,28 @@ theorem creates_one {o o' : ObjId} {t t' : Ty} (h : Creates R m s o t) (h' : Cre
   rw [e6] at last
   exact ⟨key.trans key'.symm, (Ev.share.inj (Option.some.inj (last.symm.trans last'))).2.2⟩
 
-/-- `H` lists the creations on one path from the start to `m`, the last first. -/
+/-- The objects that exist before the entry starts, each with the type of its
+state. -/
+def startCreations (R : SeqRun C P Ty) : List (ObjId × Ty) :=
+  (Code.entryStart (P := P) R.code).objects.zipIdx.filterMap fun x =>
+    (R.nodeOf.object x.2).map fun t => (([], x.2), t)
+
+omit [DecidableEq Ty] in
+theorem mem_startCreations {o : ObjId} {t : Ty} : (o, t) ∈ startCreations R ↔ StartedAs R.code R.nodeOf o t := by
+  unfold startCreations
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨x, i⟩, mem, eq⟩
+    obtain ⟨u, type, eq⟩ := Option.map_eq_some_iff.mp eq
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact ⟨i, x, rfl, List.mk_mem_zipIdx_iff_getElem?.mp mem, type⟩
+  · rintro ⟨i, x, rfl, get, type⟩
+    exact ⟨(x, i), List.mk_mem_zipIdx_iff_getElem?.mpr get, by simp [type]⟩
+
+/-- `H` lists the creations on one path from the start to `m`, the last first,
+after them the objects of the start. -/
 inductive Trail (R : SeqRun C P Ty) : Machine P → List (ObjId × Ty) → Prop
-  | start : R.Sound → Trail R (Machine.start R.code) []
+  | start : R.Sound → Trail R (Machine.start R.code) (startCreations R)
   | made {m m' : Machine P} {H : List (ObjId × Ty)} {s : StrandId} {o : ObjId} {t : Ty} :
       Trail R m H → Creates R m s o t → R.Goes m (.strand s) m' → Trail R m' ((o, t) :: H)
   | kept {m m' : Machine P} {H : List (ObjId × Ty)} {src : StepSource} :
@@ -94,11 +114,14 @@ theorem of_reaches (path : R.At m) : ∃ H, Trail R m H := by
   exact ⟨H, h⟩
 
 omit [DecidableEq Ty] in
-/-- Each creation on a path to a machine is listed by a trail to it. -/
-theorem of_created {o : ObjId} {t : Ty} (h : R.CreatedAs m o t) :
+/-- Each creation on a path to a machine a run reaches is listed by a trail to
+it. -/
+theorem of_created (path : R.At m) {o : ObjId} {t : Ty} (h : R.CreatedAs m o t) :
     ∃ H, Trail R m H ∧ (o, t) ∈ H := by
-  obtain ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_,
-    last, key, step, tail⟩ := h
+  rcases h with started | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result,
+    point, body, at_, last, key, step, tail⟩
+  · obtain ⟨H, trail, sub⟩ := along path.1 path.2 (.start path.1)
+    exact ⟨H, trail, sub _ (mem_startCreations.mpr started)⟩
   obtain ⟨H, trail⟩ := of_reaches run.1.1
   have made : Creates R before s o t :=
     ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩
@@ -108,24 +131,17 @@ theorem of_created {o : ObjId} {t : Ty} (h : R.CreatedAs m o t) :
 omit [DecidableEq Ty] in
 /-- What a trail lists was created on a path to its machine. -/
 theorem created (h : Trail R m H) : ∀ o t, (o, t) ∈ H → R.CreatedAs m o t := by
-  have carry : ∀ {m m' : Machine P} {src : StepSource} {o : ObjId} {t : Ty},
-      R.Goes m src m' → R.CreatedAs m o t →
-      R.CreatedAs m' o t := by
-    rintro m m' src o t step ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
-      point, hb, hn, share, key, stp, tail⟩
-    exact ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
-      point, hb, hn, share, key, stp, tail.tail step⟩
   induction h with
-  | start => exact fun _ _ mem => absurd mem List.not_mem_nil
+  | start => exact fun _ _ mem => .inl (mem_startCreations.mp mem)
   | made _ made step ih =>
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       obtain ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key⟩ := made
-      exact ⟨_, _, _, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key,
+      exact .inr ⟨_, _, _, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, key,
         step, .refl _⟩
-    · exact carry step (ih o t mem)
-  | kept _ _ step ih => exact fun o t mem => carry step (ih o t mem)
+    · exact (ih o t mem).later step
+  | kept _ _ step ih => exact fun o t mem => (ih o t mem).later step
 
 end Trail
 
@@ -168,7 +184,13 @@ theorem Trail.walked (h : Trail R m H) :
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := real
     exact h.1
   induction h with
-  | start => exact ⟨fun _ _ mem => absurd mem List.not_mem_nil, fun _ _ mem => absurd mem List.not_mem_nil⟩
+  | start _ =>
+    refine ⟨fun o t mem => ?_, fun o w mem => ?_⟩
+    · obtain ⟨i, x, rfl, get, _⟩ := mem_startCreations.mp mem
+      exact ⟨x.walk, EntryStart.mem_of_lookup (Machine.start_walk?_of_get get)⟩
+    · obtain ⟨i, x, rfl, get, _⟩ := Machine.start_walk_mem mem
+      obtain ⟨_, t, type, _⟩ := (StartState.realized real).objects i x get
+      exact ⟨t, mem_startCreations.mpr ⟨i, x, rfl, get, type⟩⟩
   | @made m m' H s o t before made goes ih =>
     obtain ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, _, _, _, _, key⟩ := made
     have step := SeqRun.At.ran run goes
@@ -226,7 +248,12 @@ theorem Trail.listed (h : Trail R m H) {o : ObjId} {w : Owned → List ObjId} (w
 /-- A trail lists an object once. -/
 theorem Trail.once (h : Trail R m H) : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t' := by
   induction h with
-  | start => exact fun _ _ _ mem => absurd mem List.not_mem_nil
+  | start =>
+    intro o t t' mem mem'
+    obtain ⟨i, _, rfl, _, type⟩ := mem_startCreations.mp mem
+    obtain ⟨j, _, eq, _, type'⟩ := mem_startCreations.mp mem'
+    obtain rfl := (Prod.mk.inj eq).2
+    exact Option.some.inj (type.symm.trans type')
   | @made m m' H s o t before made step ih =>
     have new : ∀ t', (o, t') ∉ H := fun t' mem => by
       obtain ⟨w, mem⟩ := (before.walked real).1 o t' mem

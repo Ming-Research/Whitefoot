@@ -347,7 +347,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
     (reach : Reaches c env (Machine.start c) m) : (m.strands.map (·.id)).Nodup := by
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
-    ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
+    ⟨inv_start c, by simp [Machine.start, Machine.startAt, List.nodup_cons]⟩
     (fun m m' src _ h step => by
       cases src with
       | strand s =>
@@ -438,6 +438,7 @@ def SeqRun.Shift.last {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Ac
 /-- What a shift that ends a member gives of the member's first activation. -/
 structure SeqRun.Shift.Retires {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Prop where
   member : sh.f.origin ≠ s
+  home : R.order.home sh.f.origin = s
   there : sh.last ∈ m.store.acts
   unheld : ∀ y ∈ m.strands, (∀ g ∈ y.frames, g.act ≠ sh.last) ∧ Pending.drop sh.last ∉ y.pending
   clean : (m.store.activation sh.last).any Held.releaseWork = false
@@ -453,7 +454,7 @@ omit [Code C P] in
 stands. -/
 theorem SeqRun.Shift.same {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     m'.objects = m.objects ∧ m'.walks = m.walks ∧ m'.record = m.record ∧ m'.ended = m.ended := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after⟩ := sh
   subst after
   have emitted : ∀ (n : Machine P) (ks : List EvKind), (n.emit s ks).objects = n.objects ∧
       (n.emit s ks).walks = n.walks ∧ (n.emit s ks).record = n.record ∧ (n.emit s ks).ended = n.ended := by
@@ -470,7 +471,7 @@ omit [Code C P] in
 /-- A shift leaves who ended the execution. -/
 theorem SeqRun.Shift.source {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
     m'.endedByHost = m.endedByHost := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after⟩ := sh
   subst after
   have emitted : ∀ (n : Machine P) (ks : List EvKind), (n.emit s ks).endedByHost = n.endedByHost := by
     intro n ks
@@ -496,7 +497,7 @@ theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m')
     (R.order.home sh.last.1 = s ∧ (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.last) ∧
       sh.Retires ∧ m'.store = m.store.dropActivation sh.last ∧
       m'.trace = ((m.emit s (activationEnd m sh.last)).dropActivation sh.last).trace) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after⟩ := sh
   subst after
   cases shifts with
   | turn _ _ _ _ _ _ => exact .inl ⟨rfl, rfl⟩
@@ -514,7 +515,7 @@ theorem SeqRun.Shift.begun {s : StrandId} {m' : Machine P} (sh : R.Shift m s m')
       · exact t
     exact traced _ _ rfl rfl rfl
   | retires member home there unheld clean above =>
-    refine .inr (.inr ⟨home, above, ⟨member, there, unheld, clean⟩, ?_, rfl⟩)
+    refine .inr (.inr ⟨home, above, ⟨member, home, there, unheld, clean⟩, ?_, rfl⟩)
     exact congrArg (fun t : Store => t.dropActivation _) (Machine.emit_store _ _ _)
 
 omit [Code C P] in

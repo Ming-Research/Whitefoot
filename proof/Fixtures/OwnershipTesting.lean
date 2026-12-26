@@ -297,7 +297,7 @@ cells use the identity slot map or addition modulo capacity, injective on
 offsets below length at most capacity, and give no segment extent. -/
 
 def traceChecks (L : Lowered) (r : Report) : Bool :=
-  entryTakesNothing L.prog && entryReturnsOne L.prog && L.prog.all (·.syms.isEmpty) &&
+  entryHasNoParameter L.prog && entryReturnsOne L.prog && L.prog.all (·.syms.isEmpty) &&
     r.exit == some 0 && r.machine.record && !races r.machine.trace &&
     (r.of "CapturesKept").isEmpty
 
@@ -1248,7 +1248,7 @@ def argumentAtWrite (L : Lowered) (j : Nat) : Option (List Bool × List Bool) :=
   let [_, g, outer] := st.frames | none
   let b ← L.prog[1]?
   let slot := (Place.binding outer.act "w").below [Layout.slots, 0]
-  let types := stackRootTy L.prog (fun p => some p) st.frames
+  let types := stackRootTy L.prog { node := fun p => some p } st.frames
   let inspect := fun (s : Store) =>
     [heldTargets s (.binding g.act (tempName "arg" 2)) == [slot],
      holdsFitExcept cells s "u64" slot [], temporariesFit cells s b g.act [],
@@ -1662,7 +1662,7 @@ def realizesAtPoint (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   guard (premisesHold L && traceChecks L (checkRun L))
   let (st, _) ← rootFrame m
-  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells (ownAt L pt) L.prog { node := some } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
 
 def realizesAt (L : Lowered) (j : Nat) : Option Bool := realizesAtPoint L (0, j)
 
@@ -1671,7 +1671,7 @@ program whose call typing refuses an argument. -/
 def stepRealizesAt (L : Lowered) (pt : Pt) : Option Bool := do
   let (m, f, res@(.ok ..)) ← stepAt L pt | none
   let (st, _) ← rootFrame m
-  return stepRealizes cells (ownAt L pt) L.prog some L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells (ownAt L pt) L.prog { node := some } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) st.frames res
 
 /-- At the join r holds x, though both x and y are possible statically.
 The changed row still reads r, then takes y and passes y's value back to
@@ -1926,8 +1926,10 @@ end DescriptorBeside
 
 The composition needs just the facts of the frame invariant and the premises
 the statement names, of a program that starts strands and shares objects as of
-any other. Every handle ends where no object leads back to itself through the
-states left, and in every sequential program (`OwnProgram.sequential`). -/
+any other. Where the entry's caller lent no storage, every handle ends if no
+object leads back to itself through the states left, and in every sequential
+program (`OwnProgram.sequential`). Where it lent some, a handle left is of an
+object that storage leads to. -/
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
@@ -1935,7 +1937,7 @@ example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeK
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded) :
-    HandlesEndedOrKept m :=
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m :=
   (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
@@ -1944,17 +1946,21 @@ example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeK
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded)
+    (lent : (Code.entryStart (P := P) R.code).caller = [])
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1.allEnded acyclic
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1.allEnded
+    (EntryStart.callerHandles_nil lent _) acyclic
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (hb : ∀ pt, R.idle pt = false)
-    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
+    (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
+    (start : Code.entryStart (P := P) R.code = {}) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) :
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded) :
     AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hb hRun hseq m hm hr hh he hs hg hc
+  allHandlesEnded_of_sequential hWF hRow hEdge R hb hRun hseq (by rw [start]; simp) (by rw [start]) m hm hr hh he hs hg
+    hc hd
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

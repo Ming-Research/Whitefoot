@@ -15,8 +15,8 @@ the next steps need: a state no strand holds is walked exactly
 an activation it is to drop is its own and owns nothing by then (`Queue`), an
 object without a handle left is owed its end of life or its
 state's release while the store still has the state (`Count.due`), every
-activation belongs to a frame or is about to be dropped, or is the first of a
-member that runs in order (`Count.cover`), and
+activation but the entry's caller's belongs to a frame or is about to be
+dropped, or is the first of a member that runs in order (`Count.cover`), and
 the binding a waiting join writes owns nothing (`Count.wait`). A live object no
 strand holds has its state in the store (`Count.live`), and a state owed its
 release is there and owed it once (`Count.released`, `Count.once`). In a run
@@ -498,7 +498,7 @@ structure Count (R : SeqRun C P Ty) (k : ObjId → Nat) (m : Machine P)
     m.store.root? (.state o) = some (.owned v) → Visits (w v) v
   queue : ∀ y ∈ m.strands, Queue (Edged R m) R.order.home m y
   due : ∀ o, m.outstanding o = 0 → (m.store.root? (.state o)).isSome = true → ∃ y ∈ m.strands, Owes y o
-  cover : ∀ a ∈ m.store.acts, Aside R.order.home a ∨
+  cover : ∀ a ∈ m.store.acts, CallerAct R a ∨ Aside R.order.home a ∨
     ∃ y ∈ m.strands, R.order.home a.1 = y.id ∧ Covers m.store y a
   wait : ∀ y ∈ m.strands, ∀ i ∈ awaited y.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
     (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = y.id) ∧ Quiet m.store d
@@ -699,17 +699,21 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       · exact ⟨y, there y (.inl hy) eq, owes⟩
     · exact ⟨st', here, .inl (owing _ mem')⟩
   · intro x hx
+    by_cases outside : CallerAct R x
+    · exact .inl outside
+    refine .inr ?_
     by_cases aside_ : Aside R.order.home x
     · exact .inl aside_
+    have covered := fun hx => ((old.cover x hx).resolve_left outside).resolve_left aside_
     by_cases mine : R.order.home x.1 = st.id
     · refine .inr ⟨st', here, mine.trans id.symm, (cover x hx mine ?_).resolve_left aside_⟩
       rcases mv.acts x hx with hx | hx
-      · obtain ⟨y, hy, eq, c⟩ := (old.cover x hx).resolve_left aside_
+      · obtain ⟨y, hy, eq, c⟩ := covered hx
         rw [own y hy (eq.symm.trans mine)] at c
         exact .inl c
       · exact .inr hx
     · rcases mv.acts x hx with hx | hx
-      · obtain ⟨y, hy, eq, c⟩ := (old.cover x hx).resolve_left aside_
+      · obtain ⟨y, hy, eq, c⟩ := covered hx
         have ne : y.id ≠ st.id := fun h => mine (eq.trans h)
         refine .inr ⟨y, there y (.inl hy) ne, eq, ?_⟩
         rcases c with c | c | ⟨done, clean⟩

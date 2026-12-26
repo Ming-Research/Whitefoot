@@ -149,7 +149,10 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : R.
     exact List.mem_cons_self
   -- the running activation's bindings have the types its function gives them
   have named : ∀ {y T}, TypedRoot R H m.strands (.binding f.act y) T → Named R fn y T := by
-    rintro y T ⟨z, hz, g, hg, act, fn', k, point', named⟩
+    rintro y T (⟨z, hz, g, hg, act, fn', k, point', named⟩ | outer)
+    rotate_left
+    · rw [StackOrder.callerTy_none reach mem inStack y] at outer
+      cases outer
     obtain ⟨_, rfl⟩ := ExitActs.frames_unique reach hz mem hg inStack act
     rw [point] at point'
     cases point'
@@ -239,7 +242,7 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : R.
       rw [place'] at get
       have tys : (paramTys R.prog fn)[i]? = some ty := by simp [paramTys, body, par]
       have there := earlier k (by omega) v before_ (.binding f.act (tempName "arg" i)) ty
-        ⟨st, mem, f, inStack, rfl, fn, j, point, .inr ⟨i, rfl, tys⟩⟩
+        (Or.inl ⟨st, mem, f, inStack, rfl, fn, j, point, .inr ⟨i, rfl, tys⟩⟩)
       exact Good.read (q := Place.binding f.act (tempName "arg" i)) there
         (by simp [Place.binding, RowKept.walk]) get
 

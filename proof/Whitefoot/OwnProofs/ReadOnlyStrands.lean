@@ -342,7 +342,7 @@ a writable handle. -/
 theorem readOnly_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) : AllClosed R m := by
   refine reach.invariant (fun m => AllClosed R m) ?_ ?_
   · intro y hy read
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases read
   · intro m₁ m₂ src here _ old step

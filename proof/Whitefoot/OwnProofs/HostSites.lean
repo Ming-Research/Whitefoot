@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OpenStateRootTyped
@@ -107,6 +108,7 @@ abbrev rowFrames (d : RowDone C P Ty) (callers : List (Frame P)) : Frames P Ty w
   a := d.output
   v := d.R.val d.m
   objects := d.st.holding
+  top := d.st.id = []
 
 variable {d : RowDone C P Ty} {callers : List (Frame P)} {dest q : Place} {writes : List Place}
 
@@ -274,7 +276,11 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   have types' := all_types stack h
   have paths := StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)
   refine { ranges := kept.ranges, nd := nodup d, facts := ?_, names := ?_, shares := ?_, keeps := fun g hg => ?_
-           roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_ }
+           roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_
+           lent := fun x t typed => ?_
+           bottom := fun k last => (ReturnPlaces.callerFit d.reached d.history d.st (strand d)).bottom k (by
+             rw [stack]
+             exact last) }
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · obtain ⟨G, shared⟩ := kept.frame (quiet h)
       rw [stack] at shared
@@ -308,6 +314,8 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
     rw [types']
     exact OpenStates.state_type d.reached (strand d) ((Hold.hold_inv d.reached).sh d.st (strand d))
       (fun _ hk => hk) hg split opened ho
+  · exact (ReturnPlaces.caller_type d.reached (strand d) (gs := d.f :: callers) (fun k hk => by rw [stack]; exact hk)
+      (StackOrder.callerAct_of_typed d.reached typed) d.store x).trans typed
 
 theorem pending (h : HostCall d dest writes) : d.ctl.pendingDest = [dest] := by
   obtain ⟨_, _, _, _, ctl⟩ := h.control
@@ -335,13 +343,20 @@ theorem level_row : Level d.R (rowFrames d callers) (RowControl.rowMachine d) [d
   have store : (RowControl.rowMachine d).store = d.store := Machine.afterRow_store _ _ _ _
   have fits := OpenStates.row_fit d.reached d.history d.history.fits d.running stack d.ran
   rw [pending h, stack] at fits
+  have kept := ReturnPlaces.callerFit d.reached d.history d.st (strand d)
+  rw [Strand.awaited_run d.running.2.2.2.2.1] at kept
   refine { record := (Machine.afterRow_record _ _ _ _).trans (ExitHistory.recording d.reached)
            recorded := fun r w ts root targets => ?_, rests := by rw [store]; exact rests_row stack below h
            top := by rw [store]; exact top_row stack h
-           low := low_row stack below h, fits := by rw [store]; exact fits }
-  rw [store] at root
-  obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts root targets
-  exact ⟨i, last⟩
+           low := low_row stack below h, fits := by rw [store]; exact fits
+           lent := fun top x t typed => ?_ }
+  · rw [store] at root
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts root targets
+    exact ⟨i, last⟩
+  · have fit := ReturnPlaces.row_caller d.reached d.history kept d.running stack d.ran top x t typed
+    rw [pending h, stack] at fit
+    rw [store]
+    exact fit
 
 /-! ## The place a value goes to -/
 
@@ -354,7 +369,7 @@ theorem fixed {live : List String}
   rcases src with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root', _⟩ | ⟨o, root', _⟩
   · have whole := d.reached.stack d.running.2.1 d.running.2.2.1
     rw [stack] at whole
-    exact writesNotConstant d.reached callers [] d.f _ below whole d.fn d.j d.b d.point d.body z
+    exact writesNotConstant callers [] d.f _ below whole d.fn d.j d.b d.point d.body z
       (WriteSource.entry_place he cat hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
   · rw [root] at root'
     cases root'
@@ -615,7 +630,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
       have whole := d.reached.stack d.running.2.1 d.running.2.2.1
       rw [stack] at whole
       rw [KeySetCalls.entries_same d] at hz
-      exact writesNotConstant d.reached callers [] d.f _ all.2 whole d.fn d.j d.b d.point d.body z
+      exact writesNotConstant callers [] d.f _ all.2 whole d.fn d.j d.b d.point d.body z
         (WriteSource.entry_place he cat hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
     · rw [root] at root'
       cases root'
