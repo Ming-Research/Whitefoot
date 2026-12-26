@@ -122,21 +122,22 @@ the compared path does (`PathsResolveByStep`, `CoverPositionsKeptAt`), a window
 part that moved since the call included. So the call's judgment, applied to
 that store, keeps the covers apart (`CoversApart`), with the hypothesis at the
 caller for the answers of the caller's own row. An overlapped run's member has
-its starter's covers [WAIT-2], and the entry's first activation those of
-`EntryReferentsApartAt`. A parameter written beside a named constant is apart
-since no call passes a constant to a parameter its callee writes
-(`ConstArgsUnwritten`, CONST-2), and one beside the state an atomic statement
-of the function opens by `ParametersMissOpenedStatesAt`. -/
+its starter's covers [WAIT-2], and the entry's first activation those the call
+`e` that started it compared [PROG-3] (`EntryCallMade`). A parameter written
+beside a named constant is apart since no call passes a constant to a
+parameter its callee writes (`ConstArgsUnwritten`, CONST-2), and one beside
+the state an atomic statement of the function opens by
+`ParametersMissOpenedStatesAt`. -/
 def RowApartSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat),
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) → RunTo c env ms p →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
-    ArgumentsStillSelectAt c env prog r ms p → EntryReferentsApartAt c prog r (ms p) →
+    EntryCallMade c prog r e → ArgumentsStillSelectAt c env prog r e ms p →
     RowApartHoldsAt c env prog r (ms p)
 
 /-- EFF-5: the arguments of a call of an accepted program do not interfere, at

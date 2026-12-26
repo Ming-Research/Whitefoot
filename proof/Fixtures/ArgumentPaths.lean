@@ -1,5 +1,6 @@
 import Whitefoot.ArgumentStatements
 import Whitefoot.CallProof.Covers
+import Whitefoot.CallProof.Walks
 import Fixtures.ComparedCalls
 
 /-!
@@ -12,7 +13,8 @@ run is decided at each of its machines, for a window that is the caller's own
 and for one the caller reaches through a reference parameter: the premises
 `RowApartSound` and `ArgumentsStillSelect` take of the arguments hold there,
 and so does what they give of the callee's covers (`CoversApart`).
-`PathsResolveByStep` is proved of the reading.
+`PathsResolveByStep` is proved of the reading. The same call as the one that
+starts an execution is `EntryCall.Made`.
 
 Each premise fails where it should: of an activation that has ended, whose
 caller has taken elements back; of a parameter that refers to another window
@@ -287,8 +289,13 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (plain :
     refine ⟨_, ss.map placed, exact_of no.1, ?_, List.length_map _⟩
     rw [(exact_some h).2]
     simp [Loc.extend, RPlace.extend]
-  cut fn i a n l l' h h' := by
-    rw [(exact_some h).2, (exact_some h').2]
+  cut fn i a n l h := by
+    have no : (a.steps.take n ++ a.steps.drop n).any RStep.isBelow = false := by
+      rw [List.take_append_drop]
+      exact (exact_some h).1
+    rw [List.any_append, Bool.or_eq_false_iff] at no
+    refine ⟨_, exact_of (p := { a with steps := a.steps.take n }) no.1, ?_⟩
+    rw [(exact_some h).2]
     exact ⟨rfl, (List.take_prefix n a.steps).map placed⟩
   own fn f b i w c x l _ _ _ _ root h := by
     refine ⟨c.steps.map placed, ?_, fun j _ => ⟨c.steps.map placed, ?_, rfl⟩⟩
@@ -307,6 +314,13 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (plain :
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
         ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
+  called gn g gb k site f b i a e l l' _ _ _ _ _ _ _ _ h h' := by
+    refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
+    rw [List.any_append, (exact_some h').1, Bool.false_or, List.any_map]
+    have no : e.steps.any RStep.isBelow = false := (exact_some h).1
+    rw [← no]
+    refine congrArg (e.steps.any ·) (funext fun s => ?_)
+    cases s <;> rfl
   passed gn g gb k site paths a l hg hb _ hk arg ha h := by
     rw [(exact_some h).2]
     exact plain_arg plain hg hb hk arg ha
@@ -562,5 +576,162 @@ def keptAtReturn (c : Script) (prog : Prog FTy Clause) (point : Pt) : Option (Bo
 #guard !(run (direct)).all (coversApart
   ((program callsDirect).map fun f => if f.name == "f" then
     { f with boundary := bnd [refP "v", refP "w"] [ent .reads "v" [], ent .writes "w" []] } else f) usual)
+
+/-! ## The call that starts an execution
+
+The same call of `f` as the one that starts an execution: its caller holds the
+window, and `f`'s activation begins with `v` at the element and `w` at the
+window. The machine's start has no caller here, so the stores are written
+out: at the start, and after `f` has appended twice. -/
+
+namespace Entry
+
+def caller : ActId := ([], 0)
+def entered : ActId := ([], 1)
+
+def storeOf (n : Nat) : Store where
+  roots := [(.binding caller "a", windowOf n), (.binding entered (entryName "v"), .ref (slot 3)),
+    (.binding entered (entryName "w"), .ref (v caller "a"))]
+  acts := [entered, caller]
+
+/-- The call, whose caller proved `i` below the window's length. -/
+def call : EntryCall FTy where
+  site := callsDirect
+  state := { usual.states "main" 1 with pr := fun q => q == .ltLen (symIx "i") ⟨.binding "a", []⟩ }
+  val := fun _ => 3
+  act := caller
+  passed := chosen
+
+theorem parameters {w : Bool} {cv : CodePath} {x : String} (mem : (w, cv) ∈ comparedCovers twiceFn.boundary)
+    (root : cv.root = .refParam x) : x = "v" ∨ x = "w" := by
+  have all : ∀ c ∈ comparedCovers twiceFn.boundary, c.2.root = .refParam "v" ∨ c.2.root = .refParam "w" := by
+    decide +kernel
+  rcases all _ mem with h | h
+  · exact .inl (SRoot.refParam.inj (root.symm.trans h))
+  · exact .inr (SRoot.refParam.inj (root.symm.trans h))
+
+theorem one_miss {q : Place} {ok : Root → Prop} (h : ok q.root) : (Sel.one q).RootsIn ok :=
+  ⟨fun p hp => by cases List.mem_singleton.mp hp; exact h, fun b hb => by cases hb⟩
+
+/-- Whether a selection is one place. -/
+def isOne : Option Sel → Place → Bool
+  | some (.one p), q => p == q
+  | _, _ => false
+
+theorem one_of {o : Option Sel} {q : Place} (h : isOne o q = true) : o = some (.one q) := by
+  unfold isOne at h
+  split at h
+  · exact congrArg (fun p => some (Sel.one p)) (eq_of_beq h)
+  · cases h
+
+theorem element_passed : rootSel (storeOf 4) entered (.refParam "v") = some (.one (slot 3)) :=
+  one_of (by decide +kernel)
+
+theorem window_passed : rootSel (storeOf 4) entered (.refParam "w") = some (.one (v caller "a")) :=
+  one_of (by decide +kernel)
+
+/-- The two paths still select what was passed after the callee appended
+twice. -/
+theorem selects {n : Nat} (h : n = 4 ∨ n = 6) :
+    call.Selects twiceFn.boundary (storeOf 4) entered (storeOf n) := by
+  rcases h with rfl | rfl <;> refine ⟨by decide +kernel, fun w cv x u mem root hu => ?_⟩ <;>
+    rcases parameters mem root with rfl | rfl
+  · cases hu.symm.trans element_passed
+    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
+      exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+  · cases hu.symm.trans window_passed
+    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
+      exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+  · cases hu.symm.trans element_passed
+    exact ⟨⟨[chosen "v"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (slot 3),
+      exact_of (p := chosen "v") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+  · cases hu.symm.trans window_passed
+    exact ⟨⟨[chosen "w"], by decide +kernel⟩, one_miss (by decide +kernel), _, .one (v caller "a"),
+      exact_of (p := chosen "w") (by decide +kernel), by decide +kernel, by decide +kernel,
+      one_of (by decide +kernel), Sel.IsPrefix.refl _⟩
+
+theorem positions : ∀ e ∈ twiceFn.boundary.row,
+    (e.steps.map placed).map (fun s => s.syms.map fun _ => (3 : Nat)) =
+      ((e.steps.map (substStep twiceFn.boundary callsDirect.args)).map placed).map fun s =>
+        s.syms.map fun _ => (3 : Nat) := by
+  decide +kernel
+
+/-- PROG-3's start of `f` is this call. -/
+theorem made : call.Made twiceFn.boundary (usual.states "f" 0) (fun _ => 3) (storeOf 4) entered where
+  judged := Option.isNone_iff_eq_none.mp (by decide +kernel)
+  answers q yes := by
+    cases eq_of_beq (show (q == .ltLen (symIx "i") ⟨.binding "a", []⟩) = true from yes)
+    decide +kernel
+  chosen y paths given := by
+    by_cases hv : y = "v"
+    · subst hv
+      cases given
+      decide +kernel
+    · by_cases hw : y = "w"
+      · subst hw
+        cases given
+        decide +kernel
+      · have none_ : twiceFn.boundary.argument callsDirect.args y = none := by
+          simp [Boundary.argument, twiceFn, bnd, refP, List.findIdx?_cons, Ne.symm hv, Ne.symm hw]
+        cases none_.symm.trans given
+  selects := selects (.inl rfl)
+  owned y := .inl ⟨"a", by
+    show (chosen y).root = .binding "a"
+    unfold chosen
+    split <;> rfl⟩
+  plain y l h := by
+    rw [(exact_some h).2]
+    show PlainSteps ((chosen y).steps.map placed)
+    unfold chosen
+    split
+    · intro t mem
+      cases List.mem_singleton.mp mem
+      rfl
+    · exact fun t mem => by cases mem
+  cells := rfl
+  rooted a l h := by
+    rw [(exact_some h).2]
+    rfl
+  steps w cv q x ts l' compared _ root res hq := by
+    cases compared with
+    | row e mem =>
+      cases root
+      have eq : ts = e.steps.map placed := steps_of res
+      have no : ((chosen e.root).steps ++ e.steps.map (substStep twiceFn.boundary callsDirect.args)).any
+          RStep.isBelow = false := (exact_some hq).1
+      have at_ : l' = .path ⟨(chosen e.root).root,
+          ((chosen e.root).steps ++ e.steps.map (substStep twiceFn.boundary callsDirect.args)).map placed⟩ :=
+        (exact_some hq).2
+      have nd := no_deref (exact_some res).1
+      rw [List.any_append, Bool.or_eq_false_iff] at no
+      subst eq
+      refine ⟨fun m => ?_, _, (e.steps.map (substStep twiceFn.boundary callsDirect.args)).map placed,
+        exact_of no.1, ?_, CallProof.from_shapes (subst_shapes _ _ _) _, positions e mem⟩
+      · cases (List.contains_iff_mem.mpr m).symm.trans nd
+      · have passed : call.passed e.root = chosen e.root := rfl
+        rw [at_]
+        simp [passed, Loc.extend, RPlace.extend]
+    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+
+/-- So what `f`'s row names is apart once it has appended twice. -/
+example (lawful : LawfulCells callCells) :
+    CoversApart twiceFn.boundary (usual.states "f" 0) (fun _ => 3) ((storeOf 4).recall (storeOf 6) entered) entered :=
+  CallProof.entry_apart made lawful (selects (.inr rfl))
+
+-- A start that passes a range of the window, an empty one included, beside
+-- the window, for a row that writes the window, is no call EFF-5 accepts.
+#guard (eff5Check (call.state.withRow (Boundary.outside : Boundary FTy Clause))
+  (bnd [refP "v", refP "w"] [ent .reads "v" [], ent .writes "w" []])
+  { callee := "f", args := [.ref [loc "a" [.range "i" "i"]], .ref [loc "a"]] }).isSome
+
+-- Nor is one that passes an element beside the window for a row that takes
+-- the window's last element.
+#guard (eff5Check (call.state.withRow (Boundary.outside : Boundary FTy Clause))
+  (bnd [refP "v", refP "w"] [ent .reads "v" [], ent .writes "w" [.part .last]]) callsDirect).isSome
+
+end Entry
 
 end ArgumentPathCases

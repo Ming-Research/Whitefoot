@@ -262,7 +262,10 @@ def keepsStorage (st st' : Store) (w : Place) : Bool :=
 
 /-- `OverlapAt.NamesStorage`, of an exact path. -/
 def namesStorage (o : OverlapAt T) (st : Store) (act : ActId) (a : CodePath) (w : Place) : Bool :=
-  match o.resolve a with
+  let opened := match a.root with
+    | .state s => o.opened.contains s
+    | _ => true
+  opened && match o.resolve a with
   | some (.path q) =>
     let selects := fun (q : RPlace T) => if q.heldAt o.tc values st act then concretize o.tc values st act q else none
     (selects q).any (fun u => u.places.any fun z => z.covers w) ||
@@ -341,8 +344,10 @@ def Case.referencesKept (x : Case) (ms : List (Machine Pt)) (bs : List Beginning
     ((ms.drop q).all fun m' => !(actsOf m').contains act ||
       m'.store.root? (.binding act (entryName y)) == m.store.root? (.binding act (entryName y))) &&
     (rootSel m.store act (.refParam y)).all fun u => rootsIn u fun r => !holding r) &&
-  bs.all fun b => (x.nodeAt b.frame.point).all fun (_, k, _, gb) => (gb.node k).callSite?.all fun site =>
-    site.args.all fun
+  bs.all fun b => (x.nodeAt b.frame.point).all fun (_, k, _, gb) => match (gb.node k).callSite? with
+    | none => names.all fun y => (rootSel b.after.store b.act (.refParam y)).all fun u =>
+        (rootSel b.before.store b.frame.act (.refParam y)).any (sameSel u)
+    | some site => site.args.all fun
       | .ref paths => paths.all fun a => match a.root with
         | .binding y => (ms.drop (b.index - 1)).all fun m => !m.store.holdsReference (.binding b.frame.act y)
         | _ => true
@@ -370,14 +375,31 @@ def Case.pathsPlain (x : Case) : Bool :=
       | .ref paths => paths.all fun a => ((x.states f.name i).resolve a).all fun l => l.allSteps.all fun t => !t.isNamed
       | _ => true
 
-/-- `SiblingsKeepArguments` of one step: it keeps the argument paths of every
-activation in use whose strand lies under another member of an overlapped run
-than the stepping strand does. `lost` and `later` list the activations that
-have lost theirs before and after the step. -/
-def siblingsKeep (t : Taken) (lost later : List ActId) : Bool :=
+/-- `ActivationPathsKept` of an activation begun as `b`, in the store of `m`. -/
+def Case.pathsKept (x : Case) (b : Beginning) (m : Machine Pt) : Bool :=
+  (x.nodeAt b.frame.point).all fun (gn, k, _, gb) => (gb.node k).callSite?.all fun site =>
+    (x.prog.fn? site.callee).all fun f => f.body.isNone || f.boundary.refParams.all fun y =>
+      !(comparedCovers f.boundary).any (fun (_, c) => c.root == .refParam y) ||
+        (rootSel b.after.store b.act (.refParam y)).all fun u =>
+          let o := x.states gn k
+          let act := b.frame.act
+          let st := b.before.store.recall m.store act
+          match f.boundary.argument site.args y with
+          | some (.ref paths) => paths.any fun a =>
+              (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) && (o.resolve a).any fun l =>
+                l.heldAt o.tc values st act (fun _ => none) && l.targetHeld o.tc values st act (fun _ => none) &&
+                  (l.select o.tc values st act (fun _ => none)).any (prefixSel u)
+          | _ => false
+
+/-- `SiblingsKeepArguments` of the `p`-th step: it keeps the argument paths of
+every activation in use after it whose strand lies under another member of an
+overlapped run than the stepping strand does. -/
+def Case.siblingsKeep (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) : Bool :=
   let members := t.after.members.filter (·.2.taken)
   let s := t.src.concerns
-  later.all fun act => lost.contains act || !members.any fun (y, key) => members.any fun (z, key') =>
+  let lost := fun (q : Nat) (m : Machine Pt) =>
+    (bs.filter fun b => decide (b.index ≤ q) && !x.pathsKept b m).map (·.act)
+  ((lost (p + 1) t.after).filter (inUse bs (p + 1) t.after)).all fun act => (lost p t.before).contains act || !members.any fun (y, key) => members.any fun (z, key') =>
     y != z && key.origin == key'.origin && key.site == key'.site && y.isPrefixOf s && z.isPrefixOf act.1
 
 /-- What the control of a step at a call node passes is what the node's
@@ -440,7 +462,7 @@ def Case.passedStand (x : Case) (b : Beginning) : Bool :=
               l.heldAt o.tc values st act (fun _ => none) && l.targetHeld o.tc values st act (fun _ => none) &&
               (l.select o.tc values st act (fun _ => none)).any (prefixSel u)
           | _, _ => false
-      | _ => true
+      | _ => (rootSel b.after.store b.act (.refParam y)).isNone
 
 /-- The premises an execution does not meet, by name. An execution that stops
 before the entry returns shows nothing, so that is listed too. -/
@@ -448,7 +470,6 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
   let ms := machines h
   let bs := beginnings h
   let steps := h.zipIdx
-  let lost := (List.range ms.length).map (x.lostAt true prefixSel h)
   let checks : List (String × Bool) := [
     ("ends", ms.getLast?.any fun m => m.ended.isSome),
     ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
@@ -459,8 +480,7 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
     ("ReferencesKept", x.referencesKept ms bs),
     ("PassedStatesHeldAt", ms.zipIdx.all fun (m, p) => x.statesHeld ms bs p m),
-    ("SiblingsKeepArguments", steps.all fun (t, p) =>
-      siblingsKeep t ((lost[p]?).getD []) ((lost[p + 1]?).getD [])),
+    ("SiblingsKeepArguments", steps.all fun (t, p) => x.siblingsKeep bs t p),
     ("AnswersHoldAt", ms.all x.answersHold),
     ("FramesHoldReferencesAt", ms.all referencesHeld),
     ("PassedPathsStandAt", bs.all x.passedStand)]

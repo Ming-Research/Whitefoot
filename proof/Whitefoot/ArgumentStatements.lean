@@ -49,9 +49,12 @@ def Store.KeepsStorage (tc : TypeCells T) (st st' : Store) (w : Place) : Prop :=
 /-- Path `a`, read at a node with the given values and references in a store,
 names the storage at `w`: within its bounds and shapes it selects `w` or a
 place `w` lies in, or it is the last or the filled part of the window at `w`,
-which every removal from the window's end writes [WIN-2, OP-10]. -/
+which every removal from the window's end writes [WIN-2, OP-10]. The state of
+an object it starts at is one an atomic statement of the function opened
+there. -/
 def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
+  (∀ s, a.root = .state s → o.opened.contains s = true) ∧
   ∃ l u, l.heldAt o.tc val st act targets = true ∧ l.targetHeld o.tc val st act targets = true ∧
     l.select o.tc val st act targets = some u ∧
     ((o.resolve a = some l ∧ ∃ q ∈ u.places, q.covers w = true) ∨
@@ -66,26 +69,33 @@ def Realization.WriteNames [DecidableEq T] (r : Realization T P) (prog : Prog T 
   ∃ fn i f b, AtNode prog r fr.point fn i f b ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧
     (r.states fn i).NamesStorage (r.val m fr) (m.store.recall now fr.act) fr.act (r.targets m fr) x.path w
 
-/-- The storage at `w` is one that the path of a reference argument passed to
-activation `act` steps through at turn `p`: where a call node began the
-activation, some path of the argument's set, read with the caller's values
-and references as they were there, stands in the present store and has a step
-that reads `w` (`StepR.readsStorage`). -/
-def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env)
-    (prog : Prog T K) (ms : Nat → Machine P) (p : Nat) (act : ActId) (w : Place) : Prop :=
-  ∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
-    (site : CallSite) (paths : List CodePath) (a : CodePath) (l l' : Loc T) (step : StepR T) (ts : List (StepR T)),
-    j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point gn k gf gb ∧
-    (gb.node k).callSite? = some site ∧ .ref paths ∈ site.args ∧ a ∈ paths ∧ (r.states gn k).resolve a = some l ∧
-    l.heldAt (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
-      (r.targets (ms j) g) = true ∧
-    l.targetHeld (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
-      (r.targets (ms j) g) = true ∧
+/-- Path `a`, read with the values, the references and the store `before` that
+its frame of activation `act` had, stands in the store `now` and has a step
+that reads the storage at `w` (`StepR.readsStorage`). -/
+def OverlapAt.StepsThrough [DecidableEq T] (o : OverlapAt T) (val : Valuation) (before now : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
+  ∃ (l l' : Loc T) (step : StepR T) (ts : List (StepR T)), o.resolve a = some l ∧
+    l.heldAt o.tc val (before.recall now act) act targets = true ∧
+    l.targetHeld o.tc val (before.recall now act) act targets = true ∧
     ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) ∧ step.readsStorage = true ∧
-    l'.select (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act) g.act
-      (r.targets (ms j) g) = some (.one w)
+    l'.select o.tc val (before.recall now act) act targets = some (.one w)
 
-/-- Owed by the reading of a program (#762), the operations' rows (#1225) and
+/-- The storage at `w` is one that the path of a reference argument passed to
+activation `act` steps through at turn `p` (`OverlapAt.StepsThrough`): some
+path of the argument's set, where a call node began the activation, and where
+the call `e` that starts the execution did, the path the reference was formed
+from. -/
+def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P) (c : C) (env : Env)
+    (prog : Prog T K) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) (act : ActId) (w : Place) : Prop :=
+  (∃ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
+    (site : CallSite) (paths : List CodePath) (a : CodePath),
+    j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) act ∧ AtNode prog r g.point gn k gf gb ∧
+    (gb.node k).callSite? = some site ∧ .ref paths ∈ site.args ∧ a ∈ paths ∧
+    (r.states gn k).StepsThrough (r.val (ms j) g) (ms j).store (ms p).store g.act (r.targets (ms j) g) a w) ∨
+  act = (startFrame (P := P) c).act ∧ ∃ y,
+    e.state.StepsThrough e.val (Machine.start c : Machine P).store (ms p).store e.act (fun _ => none) (e.passed y) w
+
+/-- Owed by the reading of a program (#2081), the operations' rows (#2094) and
 part L4's paths that stand: where the step after turn `p` does not keep a
 storage that an argument's path steps through (`Realization.ArgumentStorage`)
 of an activation still in use after it, the step is one of a strand that owes
@@ -103,8 +113,8 @@ no release, and one of these holds.
 
 A release ends only what no argument in use names [STOR-3, FN-10]. -/
 def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
-    (ms : Nat → Machine P) (p : Nat) : Prop :=
-  ∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog ms p act w →
+    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog e ms p act w →
     (∀ fn i, Store.KeepsStorage (r.states fn i).tc (ms p).store (ms (p + 1)).store w) ∨
     ∃ (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P)),
       stepAt c env (ms p) src = some (ms (p + 1)) ∧ (src = .strand s ∨ src = .host s) ∧
@@ -129,6 +139,8 @@ def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands
 - `referents`: what a parameter refers to lies in no root that ever holds a
   reference, since a reference names a value, and a variable that holds one is
   replaced by the path it names.
+- `members`: a member of an overlapped run has its starter's referents
+  [WAIT-2].
 - `starts`: nor does the binding that the path of a reference argument starts
   at, from the call on. -/
 structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
@@ -137,6 +149,9 @@ structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : R
     (ms q').store.root? (.binding act (entryName x)) = (ms q).store.root? (.binding act (entryName x))
   referents : ∀ q q' act x u, q ≤ p → q' ≤ p → (ms q).hasFrame act →
     rootSel (ms q).store act (.refParam x) = some u → u.RootsIn fun R => (ms q').store.holdsReference R = false
+  members : ∀ j s st g act gn k gf gb x u, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
+    AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none →
+    rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
   starts : ∀ j q s st g act gn k gf gb site paths a x, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j ≤ q →
     q ≤ p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site → .ref paths ∈ site.args →
     a ∈ paths → a.root = .binding x → (ms q).store.holdsReference (.binding g.act x) = false
@@ -161,8 +176,8 @@ def PassedStatesHeldAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms 
 
 /-- Owed by part L12's judgment of an overlapped run [PAR-1, PAR-2], which
 #2095 proves: a step under one taken member of a run, however deep, keeps the
-arguments of each activation in use under another member of it
-(`ActivationKeepsArguments`), at every turn of the execution before turn `p`. The
+paths passed for each activation in use under another member of it
+(`ActivationPathsKept`), at every turn of the execution before turn `p`. The
 members' accesses are disjoint where they may overlap, and no row of either
 says so. -/
 def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
@@ -171,12 +186,13 @@ def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (
     q < p → stepAt c env (ms q) src = some (ms (q + 1)) →
     (y, key) ∈ (ms (q + 1)).members → (z, key') ∈ (ms (q + 1)).members → key.taken = true → key'.taken = true →
     key.origin = key'.origin → key.site = key'.site → y ≠ z → y <+: src.concerns → z <+: act.1 →
-    InUse c env ms (q + 1) act → ActivationKeepsArguments c env prog r ms q act →
-    ActivationKeepsArguments c env prog r ms (q + 1) act
+    InUse c env ms (q + 1) act → ActivationPathsKept c env prog r ms q act →
+    ActivationPathsKept c env prog r ms (q + 1) act
 
 /-- In an execution of code that realizes an accepted program, the paths passed
 for an activation's reference arguments select, while the activation is in use
-at turn `p`, what they selected when it began (`ArgumentsStillSelectAt`):
+at turn `p`, what they selected when it began (`ArgumentsStillSelectAt`), those
+of the call that starts the execution among them:
 nothing the activation or one beside it writes takes the storage they name away
 or moves it. A callee writes only under the paths its row substitutes, which
 the call proved apart from the other arguments; a started activation was passed
@@ -195,18 +211,18 @@ the append slot of `a` to overlap, and a call that passes `&a[3]` and `&a` to a
 callee that appends to the second is one this statement speaks of. -/
 def ArgumentsStillSelect : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat),
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
     (∀ f ∈ prog, f.boundary.NamesNoSummary) → StartArgsAreValues (P := P) c →
-    RunTo c env ms p → RowsStayLocalIn c env (ms p) → ReferencesKept c env prog r ms p →
+    EntryCallMade c prog r e → RunTo c env ms p → RowsStayLocalIn c env (ms p) → ReferencesKept c env prog r ms p →
     SiblingsKeepArguments c env prog r ms p → PassedPathsStandAt c env prog r (ms p) →
-    (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r ms q) →
+    (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r e ms q) →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n ∧
-        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n ∧ EntryReferentsApartAt c prog r n) →
+        FramesHoldReferencesAt n ∧ CoverTargetsHeldAt c env prog r n) →
     (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
-    ArgumentsStillSelectAt c env prog r ms p
+    ArgumentsStillSelectAt c env prog r e ms p
 
 end Kernel

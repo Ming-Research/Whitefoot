@@ -9,8 +9,8 @@ activation began (`Began`). `Setting.apart` is its claim: the covers of the
 activation's function are apart in the store in question (`CoversApart`), with
 the references the activation was passed read as they were. The caller's
 judgment gives it at a call node (`Linked.coversApart`), the starter's covers
-at an overlapped run's member and the trusted base at the entry
-(`covers_transfer`).
+at an overlapped run's member (`covers_transfer`), and the judgment of the
+call that starts the execution at the entry (`entry_apart`).
 -/
 
 namespace Kernel
@@ -62,9 +62,10 @@ section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
   {env : Env} {ms : Nat → Machine P} {p : Nat}
 
-/-- The premises of `RowApartSound` at turn `p` of an execution. -/
-structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
-    Prop where
+/-- The premises of `RowApartSound` at turn `p` of an execution that call `e`
+starts. -/
+structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P)
+    (p : Nat) : Prop where
   run : RunTo c env ms p
   laid : Laid prog c r env
   consts : ConstArgsUnwritten prog
@@ -73,12 +74,12 @@ structure Setting (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   kept : ∀ n, Reaches c env n (ms p) →
     CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
   answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n
-  passed : ArgumentsStillSelectAt c env prog r ms p
-  entry : EntryReferentsApartAt c prog r (ms p)
+  made : EntryCallMade c prog r e
+  passed : ArgumentsStillSelectAt c env prog r e ms p
 
 /-- The covers of an activation in use at turn `p`, at each turn at which its
 frame runs, are apart in the store of turn `p`. -/
-theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {fn : String}
+theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat} {act : ActId} {fn : String}
     (began : Began prog r c env ms q act fn) : q ≤ p → InUse c env ms p act →
     ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (i : Nat) (f : Fn T K) (b : BodyView T),
       RunningFrame c env (ms q) s st fr → fr.act = act → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
@@ -113,9 +114,10 @@ theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {f
     have here : InUse c env ms p fr.act := by
       rw [same]
       exact used
-    have referents := (H.passed _ here n s st fr fn i f b path run rfl at').2.2 same
+    have referents := (H.passed.called _ here n s st fr fn i f b path run rfl at').2.2 same
     rw [same] at referents
-    refine covers_transfer (H.entry fn f b at₀) (H.paths.cells _ _ _ _) ?_ (refs referents)
+    refine covers_transfer (entry_apart (H.made fn f b at₀) (H.cells _ _) (H.passed.entry used fn f b at₀))
+      (H.paths.cells _ _ _ _) ?_ (refs referents)
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached (entry_reachable b) mem root res
     exact ⟨us, res', shapes,
@@ -136,7 +138,7 @@ theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {f
       rw [rootSel_recall] at hu hv
       exact (H.kept _ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
     obtain ⟨held, ch, named, through⟩ :=
-      (H.passed _ used n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀ node
+      (H.passed.called _ used n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀ node
         rfl
     have facts := rowFacts (entry := (ms j).store) (H.cells gn k) held
       (fun q yes => H.answers _ (.strand s₀) _ begins.step on s₀ st₀ g gn k q begins.running at₀.site yes) rows
@@ -179,7 +181,7 @@ theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {f
     have I := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb
       begins.running rfl at₀ reached₀
     refine covers_transfer I (H.paths.cells _ _ _ _) ?_
-      (refs ((H.passed _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
+      (refs ((H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached reached₀ mem root res
     exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
@@ -188,10 +190,10 @@ theorem Setting.apart (H : Setting prog c r env ms p) {q : Nat} {act : ActId} {f
 end
 
 theorem rowApartSound : RowApartSound := by
-  intro T K C P _ _ _ _ prog c r env ms p accepted realized structural members supplied consts paths cells run kept
-    answers passed entry s st fr fn i f running site hf
-  have H : Setting prog c r env ms p :=
-    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, passed, entry⟩
+  intro T K C P _ _ _ _ prog c r env e ms p accepted realized structural members supplied consts paths cells run kept
+    answers made passed s st fr fn i f running site hf
+  have H : Setting prog c r env e ms p :=
+    ⟨run, ⟨accepted, realized, structural, members, supplied⟩, consts, paths, cells, kept, answers, made, passed⟩
   obtain ⟨began, f', b, at_, reached⟩ := H.laid.began paths.selfTail run running site
   obtain rfl := Option.some.inj (hf.symm.trans at_.fn)
   have used : InUse c env ms p fr.act := by

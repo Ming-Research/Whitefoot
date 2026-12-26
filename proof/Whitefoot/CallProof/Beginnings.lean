@@ -51,7 +51,7 @@ it began it, at a call node of a call of `fn`, or at another node of `fn`. -/
 inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) :
     Nat → ActId → String → Prop
   | start {n : Nat} {fn : String} {f : Fn T K} {b : BodyView T} :
-      AtNode prog r (Code.entry c : P) fn b.entry f b → Began prog r c env ms n ([], 0) fn
+      AtNode prog r (Code.entry c : P) fn b.entry f b → Began prog r c env ms n (startFrame (P := P) c).act fn
   | call {j n : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
       Began prog r c env ms j g.act gn → BeginsAt c env (ms j) s st g (ms (j + 1)) act →

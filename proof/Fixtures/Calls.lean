@@ -463,7 +463,7 @@ def outerCall (r e : Bool) : Option (L6Fail FTy) :=
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
   { callee := "helper", args := [par "a", par "b"] }).isSome
--- `RowApartSound`'s base, at the entry node (`EntryReferentsApartAt`): each
+-- `RowApartSound`'s base, at the entry node (`entry_apart`): each
 -- cover covers itself, OWN-7's judgment finding its resolution one place with
 -- itself, so `rowApart` holds of the bare paths of a `writes` entry and of a
 -- read at another parameter.
