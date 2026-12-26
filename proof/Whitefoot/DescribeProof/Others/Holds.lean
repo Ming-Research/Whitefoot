@@ -134,23 +134,33 @@ def objects (md : Mode SourcePt) (hold : List ObjId) : List ObjId :=
   | .atomic o _ _ _ => [o]
   | _ => hold
 
-/-- A strand with the mode and the frames goes on where `Tops` says, holds no object
-while it waits at a statement, and waits for joins, members or its host only where it
-stays in the statement. -/
-structure Keeps (src : Source) (K : ActId → SPos → ObjId → Prop) (hold : List ObjId) (md : Mode SourcePt)
-    (fs : List (Frame SourcePt)) : Prop where
-  tops : Tops src K (objects md hold) (targets md fs)
-  idle : header? md ≠ none → hold = []
-  stay : ∀ g rest n b, fs = g :: rest → next? md = some n → header? md = none → OpenAt src b g.point → OpenAt src b n
+/-- A strand goes on where `Tops` says and holds no object while it waits at a
+statement; it waits for anything else inside a statement only where it stays in it;
+and an activation whose frame is on top in a statement executes a row next, or `J`
+says that it executed its last row in the statement. -/
+structure Keeps (src : Source) (K : ActId → SPos → ObjId → Prop) (J : ActId → String → SPos → Prop) (live : Prop)
+    (y : Strand SourcePt) : Prop where
+  tops : Tops src K (objects y.mode y.holding) (targets y.mode y.frames)
+  idle : header? y.mode ≠ none → y.holding = []
+  stay : ∀ g rest n b, y.frames = g :: rest → next? y.mode = some n → OpenAt src b g.point →
+    OpenAt src b n ∧ header? y.mode = none
+  linked : ∀ g rest b, y.frames = g :: rest → OpenAt src b g.point →
+    (live ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false) ∨ J g.act g.point.fn b
 
-variable {md md' : Mode SourcePt} {f : Frame SourcePt} {fs gs : List (Frame SourcePt)}
+variable {md md' : Mode SourcePt} {f : Frame SourcePt} {fs gs : List (Frame SourcePt)} {J : ActId → String → SPos → Prop}
+  {live : Prop}
 
-theorem Keeps.running (h : Tops src K hold (targets .run fs)) : Keeps src K hold .run fs :=
-  ⟨h, fun h => absurd rfl h, fun _ _ _ _ _ next => (nomatch next)⟩
-
-theorem Keeps.mono (h : Keeps src K hold md fs)
-    (more : ∀ x ∈ targets md fs, ∀ b, OpenAt src b x.2 → ∀ o, K x.1 b o → K' x.1 b o) : Keeps src K' hold md fs :=
-  ⟨h.tops.mono more, h.idle, h.stay⟩
+theorem keeps_running {y : Strand SourcePt} (mode : y.mode = .run) (h : Tops src K y.holding (targets .run y.frames))
+    (linked : ∀ g rest b, y.frames = g :: rest → OpenAt src b g.point →
+      (live ∧ y.pending = [] ∧ y.completed = false) ∨ J g.act g.point.fn b) : Keeps src K J live y := by
+  refine ⟨?_, fun no => ?_, fun g rest n b _ next => ?_, fun g rest b eq o => (linked g rest b eq o).imp_left
+    fun ⟨l, p, c⟩ => ⟨l, mode, p, c⟩⟩
+  · rw [mode]
+    exact h
+  · rw [mode] at no
+    exact absurd rfl no
+  · rw [mode] at next
+    cases next
 
 theorem targets_run (f : Frame SourcePt) (fs : List (Frame SourcePt)) :
     targets .run (f :: fs) = (f.act, f.point) :: targets .run fs := by
@@ -171,6 +181,7 @@ theorem targets_waits {n : SourcePt} (next : next? md = some n) (f : Frame Sourc
 
 /-- Where the controls of a frame's row lead. -/
 structure Turns (src : Source) (p : SourcePt) (ctl : Control SourcePt) : Prop where
+  name : ∀ n ∈ ctl.continuations, n.fn = p.fn
   goes : ∀ n ∈ ctl.continuations, Staged src n ∧ ∀ b, OpenAt src b n → (OpenAt src b p ∧ ∀ q, ctl ≠ .atomicEnd q) ∨
     (p.pos = b ∧ p.phase = 0 ∧ ∃ o hd, ctl = .atomicBegin o hd n)
   ends : ∀ n, ctl = .atomicEnd n → ∃ b, OpenAt src b p
@@ -183,7 +194,7 @@ theorem Leads.turns {fn : SourceFn} {ctl : Control SourcePt} (h : Leads src fn p
   have name : ∀ n ∈ ctl.continuations, src.fn? n.fn = some fn := fun n mem => by
     rw [(h.goes n mem).1]
     exact found
-  refine ⟨fun n mem => ⟨fun f there => ?_, ?_⟩, fun n eq => ?_, fun n eq => ?_, h.begins⟩
+  refine ⟨fun n mem => (h.goes n mem).1, fun n mem => ⟨fun f there => ?_, ?_⟩, fun n eq => ?_, fun n eq => ?_, h.begins⟩
   · obtain rfl := Option.some.inj ((name n mem).symm.trans there)
     exact (h.goes n mem).2.2.1
   · rintro b ⟨f, there, o⟩
@@ -204,164 +215,189 @@ section Step
 variable {env : Env} {m u : Machine SourcePt}
 
 theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : List Access} {eff es : List Effect}
-    (frames : st.frames = f :: fs) (run : st.mode = .run) (old : Keeps src K st.holding .run (f :: fs))
-    (turns : Turns src f.point ctl) (began : ∀ o hd q, ctl = .atomicBegin o hd q → f.point.phase = 0 → K f.act f.point.pos o)
+    (frames : st.frames = f :: fs) (run : st.mode = .run) (owes : st.pending = []) (going : st.completed = false)
+    (alive : live) (tops : Tops src K st.holding ((f.act, f.point) :: targets .run fs))
+    (here : ∀ b, OpenAt src b f.point → J f.act f.point.fn b) (turns : Turns src f.point ctl)
+    (began : ∀ o hd q, ctl = .atomicBegin o hd q → f.point.phase = 0 → K f.act f.point.pos o)
     (ok : applyControl env m st f fs ctl accs eff = .next u es) :
-    ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K t.holding t.mode t.frames := by
-  have tops : Tops src K st.holding ((f.act, f.point) :: targets .run fs) := by
-    have h := old.tops
-    rw [targets_run] at h
-    exact h
-  have one : ∀ {X : Strand SourcePt}, u.strands = Strands.setL m.strands X → Keeps src K X.holding X.mode X.frames →
-      ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K t.holding t.mode t.frames := by
+    ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K J live t := by
+  have one : ∀ {X : Strand SourcePt}, u.strands = Strands.setL m.strands X → Keeps src K J live X →
+      ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K J live t := by
     intro X e h t ht
     rw [e] at ht
     rcases out_set ht with rfl | old
     · exact .inr h
     · exact .inl old
-  have next : ∀ {q}, q ∈ ctl.continuations → (∀ o hd n, ctl ≠ .atomicBegin o hd n) → Tops src K st.holding
-      ((f.act, q) :: targets .run fs) := fun mem ne => tops.goes (turns.goes _ mem).1 fun b o =>
+  have back : ∀ {q}, q ∈ ctl.continuations → (∀ o hd n, ctl ≠ .atomicBegin o hd n) → ∀ b, OpenAt src b q →
+      OpenAt src b f.point := fun mem ne b o =>
     ((turns.goes _ mem).2 b o).elim (·.1) fun ⟨_, _, o', hd, eq⟩ => absurd eq (ne o' hd _)
-  have goes : ∀ {q kids}, q ∈ ctl.continuations → (∀ o hd n, ctl ≠ .atomicBegin o hd n) →
-      Keeps src K st.holding st.mode ({ f with point := q, children := kids } :: fs) := by
-    intro q kids mem ne
-    rw [run]
-    refine .running ?_
-    rw [targets_run]
-    exact next mem ne
-  have enters : ∀ {q r : SourcePt} {kids} {md : Mode SourcePt}, q ∈ ctl.continuations →
-      (∀ o hd n, ctl ≠ .atomicBegin o hd n) → next? md = some q → header? md = none → objects md st.holding = st.holding →
-      (∀ b, OpenAt src b r → OpenAt src b q) →
-      Keeps src K st.holding md ({ f with point := r, children := kids } :: fs) := by
-    intro q r kids md mem ne to free same stays
-    refine ⟨?_, fun h => absurd free h, fun g rest n b eq to' _ o => ?_⟩
-    · rw [same, targets_waits to]
+  have next : ∀ {q}, q ∈ ctl.continuations → (∀ o hd n, ctl ≠ .atomicBegin o hd n) → Tops src K st.holding
+      ((f.act, q) :: targets .run fs) := fun mem ne => tops.goes (turns.goes _ mem).1 (back mem ne)
+  have goes : ∀ {X : Strand SourcePt} {q kids}, q ∈ ctl.continuations → (∀ o hd n, ctl ≠ .atomicBegin o hd n) →
+      X.mode = st.mode → X.holding = st.holding → X.frames = { f with point := q, children := kids } :: fs →
+      Keeps src K J live X := by
+    intro X q kids mem ne hm hh hf
+    refine keeps_running (hm.trans run) ?_ fun g rest b eq o => .inr ?_
+    · rw [hh, hf, targets_run]
+      exact next mem ne
+    · rw [hf] at eq
+      obtain ⟨rfl, _⟩ := List.cons.inj eq
+      show J f.act q.fn b
+      rw [turns.name q mem]
+      exact here b (back mem ne b o)
+  have enters : ∀ {X : Strand SourcePt} {q r : SourcePt} {kids}, q ∈ ctl.continuations →
+      (∀ o hd n, ctl ≠ .atomicBegin o hd n) → next? X.mode = some q → header? X.mode = none →
+      objects X.mode X.holding = st.holding → X.frames = { f with point := r, children := kids } :: fs →
+      r.fn = f.point.fn → (∀ b, OpenAt src b r → OpenAt src b q) → Keeps src K J live X := by
+    intro X q r kids mem ne to free same hf name stays
+    refine ⟨?_, fun h => absurd free h, fun g rest n b eq to' o => ?_, fun g rest b eq o => .inr ?_⟩
+    · rw [same, hf, targets_waits to]
       exact next mem ne
     · obtain rfl := Option.some.inj (to.symm.trans to')
+      rw [hf] at eq
       obtain ⟨rfl, _⟩ := List.cons.inj eq
-      exact stays b o
-  have shutOne : ∀ {e : SourcePt} {k : Frame SourcePt}, e ∈ entries ctl → k.point = e →
-      ∀ x ∈ targets .run [k], Shut src x.2 := by
-    intro e k mem at_ x there
-    obtain rfl := List.mem_singleton.1 there
-    show Shut src k.point
-    rw [at_]
-    exact turns.begins e mem
+      exact ⟨stays b o, free⟩
+    · rw [hf] at eq
+      obtain ⟨rfl, _⟩ := List.cons.inj eq
+      show J f.act r.fn b
+      rw [name]
+      exact here b (back mem ne b (stays b o))
+  have born : ∀ {X : Strand SourcePt} {k : Frame SourcePt}, X.mode = .run → X.frames = [k] → k.point ∈ entries ctl →
+      Keeps src K J live X := by
+    intro X k hm hf mem
+    refine keeps_running hm ?_ fun g rest b eq o => ?_
+    · rw [hf, ← List.append_nil (targets .run [k])]
+      refine Tops.nil.above fun x there => ?_
+      obtain rfl := List.mem_singleton.1 there
+      exact turns.begins _ mem
+    · rw [hf] at eq
+      obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact absurd o ((turns.begins _ mem).away b)
   cases ctl with
-  | goto q => exact one (Strands.goto_strands ok) (goes List.mem_cons_self fun _ _ _ => nofun)
+  | goto q => exact one (Strands.goto_strands ok) (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
   | call entry args dests resume =>
-    refine one (Strands.call_strands ok) ?_
-    show Keeps src K st.holding st.mode _
-    rw [run]
-    refine .running ?_
-    rw [targets_run, targets_run]
-    exact Tops.above (L := [_]) (next List.mem_cons_self fun _ _ _ => nofun) fun x mem => by
-      obtain rfl := List.mem_singleton.1 mem
-      exact turns.begins entry List.mem_cons_self
+    refine one (Strands.call_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
+    · show Tops src K st.holding (targets .run (_ :: _ :: fs))
+      rw [targets_run, targets_run]
+      exact Tops.above (L := [_]) (next List.mem_cons_self fun _ _ _ => nofun) fun x mem => by
+        obtain rfl := List.mem_singleton.1 mem
+        exact turns.begins entry List.mem_cons_self
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact absurd o ((turns.begins entry List.mem_cons_self).away b)
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
     · intro t ht
       rw [same] at ht
       exact .inl ht
-    all_goals
-      refine one e ?_
-      show Keeps src K st.holding st.mode _
-      rw [run]
-      exact .running tops.drop
+    · exact one e (keeps_running run .nil fun _ _ _ eq => nomatch eq)
+    · exact one e (keeps_running run .nil fun _ _ _ eq => nomatch eq)
+    · exact one e (keeps_running run tops.drop fun _ _ _ _ _ => .inl ⟨alive, owes, going⟩)
   | tail entry args rel =>
-    refine one (ReplaySteps.tail_strands ok) ?_
-    show Keeps src K st.holding st.mode _
-    rw [run]
-    refine .running ?_
-    rw [targets_run]
-    exact Tops.above (L := [_]) tops.drop fun x mem => by
-      obtain rfl := List.mem_singleton.1 mem
-      exact turns.begins entry List.mem_cons_self
+    refine one (ReplaySteps.tail_strands ok) (keeps_running run ?_ fun g rest b eq o => ?_)
+    · show Tops src K st.holding (targets .run (_ :: fs))
+      rw [targets_run]
+      exact Tops.above (L := [_]) tops.drop fun x mem => by
+        obtain rfl := List.mem_singleton.1 mem
+        exact turns.begins entry List.mem_cons_self
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact absurd o ((turns.begins entry List.mem_cons_self).away b)
   | start entry args dest q walk =>
     obtain ⟨S, e, _, hf, _, mode, _⟩ := Strands.start_strands ok
     intro t ht
     rw [e] at ht
     rcases out_set ht with rfl | old
-    · exact .inr (goes List.mem_cons_self fun _ _ _ => nofun)
-    · rcases List.mem_append.mp old with old | born
+    · exact .inr (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
+    · rcases List.mem_append.mp old with old | new
       · exact .inl old
-      · obtain rfl := List.mem_singleton.mp born
-        refine .inr ?_
-        rw [mode, hf]
-        refine .running ?_
-        rw [← List.append_nil (targets .run _)]
-        exact Tops.nil.above (shutOne List.mem_cons_self rfl)
+      · obtain rfl := List.mem_singleton.mp new
+        exact .inr (born mode hf List.mem_cons_self)
   | join q =>
-    exact one (Strands.join_strands ok) (enters List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl
+    exact one (Strands.join_strands ok) (enters List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl rfl rfl
       (turns.waits q (.inl rfl)))
   | joinOne dest q =>
     obtain ⟨_, _, _, _, _, e⟩ := Strands.joinOne_strands ok
-    exact one e (enters List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl (turns.waits q (.inr (.inl ⟨dest, rfl⟩))))
+    exact one e (enters List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl rfl rfl
+      (turns.waits q (.inr (.inl ⟨dest, rfl⟩))))
   | overlap members cells q =>
     cases choice : env.overlap f.origin (m.counts f.origin).sites with
     | false =>
-      refine one (ReplaySteps.inOrder_strands choice ok) ?_
-      show Keeps src K st.holding st.mode _
-      rw [run]
-      refine .running ?_
-      rw [targets_append, targets_run]
-      refine Tops.above (next List.mem_cons_self fun _ _ _ => nofun) fun x mem => ?_
-      obtain ⟨k, there, rfl⟩ := run_targets mem
-      exact turns.begins _ (inOrder_points _ _ _ _ _ k there).1
+      have shut : ∀ k ∈ (inOrderMembers (m.setCounts f.origin
+          { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
+          f.origin (m.counts f.origin).sites 0 members).2, Shut src k.point := fun k there =>
+        turns.begins _ (inOrder_points _ _ _ _ _ k there).1
+      refine one (ReplaySteps.inOrder_strands choice ok) (keeps_running run ?_ fun g rest b eq o => ?_)
+      · show Tops src K st.holding (targets .run (_ ++ _ :: fs))
+        rw [targets_append, targets_run]
+        refine Tops.above (next List.mem_cons_self fun _ _ _ => nofun) fun x mem => ?_
+        obtain ⟨k, there, rfl⟩ := run_targets mem
+        exact shut k there
+      · have eq : (inOrderMembers (m.setCounts f.origin
+            { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
+            f.origin (m.counts f.origin).sites 0 members).2 ++ { f with point := q } :: fs = g :: rest := eq
+        generalize (inOrderMembers _ _ _ _ _).2 = ks at eq shut
+        cases ks with
+        | nil =>
+          obtain ⟨rfl, _⟩ := List.cons.inj eq
+          refine .inr ?_
+          show J f.act q.fn b
+          rw [turns.name q List.mem_cons_self]
+          exact here b (back List.mem_cons_self (fun _ _ _ => nofun) b o)
+        | cons k ks =>
+          obtain ⟨rfl, _⟩ := List.cons.inj eq
+          exact absurd o ((shut _ List.mem_cons_self).away b)
     | true =>
       simp only [applyControl, choice, ↓reduceIte] at ok
       cases ok
       intro t ht
       rcases CleanupReached.mem_set ht with rfl | ⟨old, _⟩
-      · refine .inr ?_
-        show Keeps src K st.holding (.joining _ cells q) st.frames
-        rw [frames]
-        exact enters (r := f.point) (kids := f.children) List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl
-          (turns.waits q (.inr (.inr ⟨members, cells, rfl⟩)))
+      · exact .inr (enters (r := f.point) (kids := f.children) List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl
+          frames rfl (turns.waits q (.inr (.inr ⟨members, cells, rfl⟩))))
       · rcases members_born _ _ _ _ _ _ _ _ t old with old | ⟨mode, _, g, hf, _, mem, _⟩
         · exact .inl old
-        · refine .inr ?_
-          rw [mode, hf]
-          refine .running ?_
-          rw [← List.append_nil (targets .run _)]
-          exact Tops.nil.above (shutOne mem rfl)
+        · exact .inr (born mode hf mem)
   | create kind walk value dest q =>
-    exact one (Strands.ctlCreate_strands ok) (goes List.mem_cons_self fun _ _ _ => nofun)
-  | share o dest q => exact one (Strands.ctlShare_strands ok) (goes List.mem_cons_self fun _ _ _ => nofun)
+    exact one (Strands.ctlCreate_strands ok) (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
+  | share o dest q =>
+    exact one (Strands.ctlShare_strands ok) (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
   | close handle dest q =>
     obtain ⟨_, _, _, e⟩ := ReplaySteps.close_strands ok
-    exact one e (goes List.mem_cons_self fun _ _ _ => nofun)
+    exact one e (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
   | scopeExit ends' rel q =>
     obtain ⟨_, e⟩ := Strands.scopeExit_strands ok
-    exact one e (goes List.mem_cons_self fun _ _ _ => nofun)
+    exact one e (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
   | atomicBegin target header q =>
     obtain ⟨none_, e⟩ := Strands.ctlAtomicBegin_strands ok
-    refine one e ?_
-    show Keeps src K st.holding (.atomic target header [] q) st.frames
-    rw [frames]
-    refine ⟨?_, fun _ => none_, fun _ _ _ _ _ _ no => nomatch no⟩
-    show Tops src K [target] _
-    rw [targets_waits rfl]
     have closed := tops
     rw [none_] at closed
+    have shut : ∀ {g rest b}, st.frames = g :: rest → ¬ OpenAt src b g.point := by
+      intro g rest b eq
+      rw [frames] at eq
+      obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact closed.none_ _ List.mem_cons_self b
+    refine one e ⟨?_, fun _ => none_, fun g rest n b eq _ o => absurd o (shut eq), fun g rest b eq o =>
+      absurd o (shut eq)⟩
+    show Tops src K [target] (targets (.atomic target header [] q) st.frames)
+    rw [frames, targets_waits rfl]
     refine closed.begins (turns.goes q List.mem_cons_self).1 fun b o => ?_
     rcases (turns.goes q List.mem_cons_self).2 b o with ⟨o', _⟩ | ⟨rfl, zero, _⟩
     · exact absurd o' (closed.none_ _ List.mem_cons_self b)
     · exact began target header q rfl zero
   | atomicEnd q =>
     obtain ⟨_, e⟩ := Strands.ctlAtomicEnd_strands ok
-    refine one e ?_
-    show Keeps src K [] st.mode _
-    rw [run]
-    refine .running ?_
-    rw [targets_run]
-    refine tops.ends (turns.goes q List.mem_cons_self).1 (turns.ends q rfl) fun b o => ?_
-    rcases (turns.goes q List.mem_cons_self).2 b o with ⟨_, ne⟩ | ⟨_, _, _, _, eq⟩
-    · exact ne q rfl
-    · cases eq
+    have shut : ∀ b, ¬ OpenAt src b q := fun b o => by
+      rcases (turns.goes q List.mem_cons_self).2 b o with ⟨_, ne⟩ | ⟨_, _, _, _, eq⟩
+      · exact ne q rfl
+      · cases eq
+    refine one e (keeps_running run ?_ fun g rest b eq o => ?_)
+    · show Tops src K [] (targets .run (_ :: fs))
+      rw [targets_run]
+      exact tops.ends (turns.goes q List.mem_cons_self).1 (turns.ends q rfl) shut
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact absurd o (shut b)
   | host fn args waits dest writes q =>
     cases waits with
-    | false => exact one (ReplaySteps.hostNow_strands rfl ok) (goes List.mem_cons_self fun _ _ _ => nofun)
+    | false =>
+      exact one (ReplaySteps.hostNow_strands rfl ok) (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
     | true =>
       simp only [applyControl, ↓reduceIte] at ok
       split at ok
@@ -369,10 +405,12 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
       · cases ok
         intro t ht
         rcases CleanupReached.mem_set ht with rfl | ⟨old, _⟩
-        · exact .inr (enters (kids := f.children) List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl fun _ o => o)
+        · exact .inr (enters (r := q) (kids := f.children) List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl rfl
+            (turns.name q List.mem_cons_self) fun _ o => o)
         · rw [Machine.emit_strands, Strands.setCounts_strands] at old
           exact .inl old
-  | input dest q => exact one (ReplaySteps.input_strands ok) (goes List.mem_cons_self fun _ _ _ => nofun)
+  | input dest q =>
+    exact one (ReplaySteps.input_strands ok) (goes List.mem_cons_self (fun _ _ _ => nofun) rfl rfl rfl)
   | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
@@ -385,62 +423,64 @@ theorem control_keeps {st : Strand SourcePt} {ctl : Control SourcePt} {accs : Li
 variable {C : Type} [Code C SourcePt] {c : C} {s : StrandId}
 
 /-- A step of a strand, `turns` saying where its row leads. -/
-theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? s = some x)
-    (old : Keeps src K x.holding x.mode x.frames)
+theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? s = some x) (alive : live)
+    (old : Keeps src K J live x) (linked : ∀ g rest b, x.frames = g :: rest → OpenAt src b g.point →
+      J g.act g.point.fn b)
     (turns : ∀ g, Ready m s g → ∀ ctl, Ends c g ctl → Turns src g.point ctl)
     (began : ∀ g store evs o hd q, Ready m s g →
       execRow x.reach (Code.rowAt c g.point g.act) m.store [] = .ok store evs (.atomicBegin o hd q) →
       g.point.phase = 0 → K g.act g.point.pos o)
-    (ok : stepStrand c env m s = .next u es) : ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K t.holding t.mode t.frames := by
-  obtain ⟨going, ⟨x', here', live⟩, room⟩ := stepStrand_next_shape ok
+    (ok : stepStrand c env m s = .next u es) : ∀ t ∈ u.strands, t ∈ m.strands ∨ Keeps src K J live t := by
+  obtain ⟨going, ⟨x', here', live_⟩, room⟩ := stepStrand_next_shape ok
   obtain rfl := Option.some.inj (here.symm.trans here')
   have running : m.ended = none := by
     cases e : m.ended with
     | none => rfl
     | some _ => rw [e] at going; cases going
   have one : ∀ {v : Machine SourcePt} {X : Strand SourcePt}, v.strands = Strands.setL m.strands X →
-      Keeps src K X.holding X.mode X.frames → ∀ t ∈ v.strands, t ∈ m.strands ∨ Keeps src K t.holding t.mode t.frames := by
+      Keeps src K J live X → ∀ t ∈ v.strands, t ∈ m.strands ∨ Keeps src K J live t := by
     intro v X e h t ht
     rw [e] at ht
     rcases out_set ht with rfl | old
     · exact .inr h
     · exact .inl old
-  have set : ∀ {v : Machine SourcePt} {X : Strand SourcePt}, v.strands = m.strands → Keeps src K X.holding X.mode X.frames →
-      ∀ t ∈ (v.setStrand X).strands, t ∈ m.strands ∨ Keeps src K t.holding t.mode t.frames := fun e h =>
+  have set : ∀ {v : Machine SourcePt} {X : Strand SourcePt}, v.strands = m.strands → Keeps src K J live X →
+      ∀ t ∈ (v.setStrand X).strands, t ∈ m.strands ∨ Keeps src K J live t := fun e h =>
     one (by rw [Strands.setStrand_strands, e]) h
   have leaves : ∀ {st : Strand SourcePt} {p : SourcePt}, st.frames = x.frames → st.mode = .run →
-      st.holding = objects x.mode x.holding → next? x.mode = some p →
-      Keeps src K (st.goto p).holding (st.goto p).mode (st.goto p).frames := by
-    intro st p hf hm hh hp
+      st.holding = objects x.mode x.holding → st.pending = [] → st.completed = false → next? x.mode = some p →
+      Keeps src K J live (st.goto p) := by
+    intro st p hf hm hh hp hc hn
     have tops := old.tops
     unfold Strand.goto
     split
     · rename_i g rest e
-      show Keeps src K st.holding st.mode ({ g with point := p } :: rest)
-      rw [hm, hh]
-      refine .running ?_
-      rw [targets_run]
-      rw [← hf, e, targets_waits hp] at tops
+      refine keeps_running hm ?_ fun _ _ _ _ _ => .inl ⟨alive, hp, hc⟩
+      show Tops src K st.holding (targets .run (_ :: rest))
+      rw [hh, targets_run]
+      rw [← hf, e, targets_waits hn] at tops
       exact tops
     · rename_i e
-      rw [hm, e]
-      exact .running .nil
+      refine keeps_running hm ?_ fun _ _ _ _ _ => .inl ⟨alive, hp, hc⟩
+      rw [e]
+      exact .nil
   by_cases owes : x.pending = []
   · cases mode : x.mode with
     | run =>
       cases frames : x.frames with
       | nil =>
         unfold stepStrand at ok
-        simp only [going, here, room, live, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
+        simp only [going, here, room, live_, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
         unfold rowStep at ok
         simp only [frames] at ok
         cases ok
       | cons f fs =>
         obtain ⟨store, evs, ctl, row, ctl_⟩ := ReplaySteps.rowRaw ok here owes mode frames
-        have ready : Ready m s f := ⟨running, x, here, live, owes, mode, fs, frames⟩
-        rw [mode, frames] at old
-        have all := control_keeps (st := { x with steps := x.steps + 1 }) frames mode old
-          (turns f ready ctl ⟨_, _, _, _, row⟩) (fun o hd q eq zero => by
+        have ready : Ready m s f := ⟨running, x, here, live_, owes, mode, fs, frames⟩
+        have tops := old.tops
+        rw [mode, frames, targets_run] at tops
+        have all := control_keeps (st := { x with steps := x.steps + 1 }) frames mode owes live_ alive tops
+          (fun b => linked f fs b frames) (turns f ready ctl ⟨_, _, _, _, row⟩) (fun o hd q eq zero => by
             rw [eq] at row
             exact began f store evs o hd q ready row zero) ctl_
         intro t ht
@@ -452,37 +492,79 @@ theorem strand_keeps {x : Strand SourcePt} {es : List Effect} (here : m.strand? 
           exact same
         · exact .inr keeps
     | joining ids cells next =>
-      exact one (ReplaySteps.joining_strands going here live room owes mode ok)
-        (leaves rfl rfl (by rw [mode]; rfl) (by rw [mode]; rfl))
+      exact one (ReplaySteps.joining_strands going here live_ room owes mode ok)
+        (leaves rfl rfl (by rw [mode]; rfl) owes live_ (by rw [mode]; rfl))
     | host k dest writes next produced =>
-      exact one (ReplaySteps.resume_strands going here live room owes mode ok)
-        (leaves rfl rfl (by rw [mode]; rfl) (by rw [mode]; rfl))
+      exact one (ReplaySteps.resume_strands going here live_ room owes mode ok)
+        (leaves rfl rfl (by rw [mode]; rfl) owes live_ (by rw [mode]; rfl))
     | atomic o h seen next =>
       have none_ : x.holding = [] := old.idle (by rw [mode]; exact nofun)
       have tops := old.tops
       rw [mode] at tops
+      have shut : ∀ {g rest b}, x.frames = g :: rest → ¬ OpenAt src b g.point := by
+        intro g rest b eq o
+        have no := (old.stay g rest next b eq (by rw [mode]; rfl) o).2
+        rw [mode] at no
+        cases no
       unfold stepStrand at ok
-      simp only [going, here, room, live, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
+      simp only [going, here, room, live_, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
       simp only [atomicStep] at ok
-      have stays : ∀ seen', Keeps src K x.holding (.atomic o h seen' next) x.frames := fun seen' =>
-        ⟨by rw [targets_same (md := .atomic o h seen next) (md' := .atomic o h seen' next) rfl]; exact tops, fun _ => none_,
-          fun _ _ _ _ _ _ no => nomatch no⟩
+      have stays : ∀ {X : Strand SourcePt} seen', X.mode = .atomic o h seen' next → X.holding = x.holding →
+          X.frames = x.frames → Keeps src K J live X := by
+        intro X seen' hm hh hf
+        refine ⟨?_, fun _ => hh.trans none_, fun g rest n b eq _ o => absurd o (shut (hf.symm.trans eq)),
+          fun g rest b eq o => absurd o (shut (hf.symm.trans eq))⟩
+        rw [hm, hf, targets_same (md := .atomic o h seen next) (md' := .atomic o h seen' next) rfl]
+        exact tops
       repeat' split at ok
       all_goals first
         | contradiction
         | (cases ok
-           exact set (Machine.emit_strands _ _ _) (stays _))
+           exact set (Machine.emit_strands _ _ _) (stays _ rfl rfl rfl))
         | (cases ok
-           exact set rfl (stays _))
+           exact set rfl (stays _ rfl rfl rfl))
         | (cases ok
-           exact set (Machine.emit_strands _ _ _) (leaves rfl rfl (by rw [mode]; rfl) (by rw [mode]; rfl)))
+           exact set (Machine.emit_strands _ _ _) (leaves rfl rfl (by rw [mode]; rfl) rfl rfl (by rw [mode]; rfl)))
+        | (cases ok
+           exact set (Machine.emit_strands _ _ _)
+             (leaves rfl rfl (by rw [mode]; rfl) owes live_ (by rw [mode]; rfl)))
   · cases p : x.pending with
     | nil => exact absurd p owes
     | cons job rest =>
-      rw [stepStrand_pending going here live room p] at ok
+      rw [stepStrand_pending going here live_ room p] at ok
+      have same : ∀ {X : Strand SourcePt}, X.mode = x.mode → X.holding = x.holding → X.frames = x.frames →
+          Keeps src K J live X := by
+        intro X hm hh hf
+        refine ⟨by rw [hm, hh, hf]; exact old.tops, by rw [hm, hh]; exact old.idle, by rw [hm, hf]; exact old.stay,
+          fun g rest b eq o => .inr (linked g rest b (hf.symm.trans eq) o)⟩
       rcases ReplaySteps.pending_strands ok with ⟨_, _, _, e⟩ | ⟨_, _, e⟩
-      · exact one e old
-      · exact one e old
+      · exact one e (same rfl rfl rfl)
+      · exact one e (same rfl rfl rfl)
+
+/-- The step that ends an execution keeps the strands. -/
+theorem ending_strands {source : StepSource} (step : stepAt c env m source = some u) (running : m.ended = none)
+    (ended : u.ended ≠ none) : u.strands = m.strands := by
+  rcases endsOnlyByItsSource C SourcePt c env m u source step running ended with
+    rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
+  · exact HeldLive.terminateStrands step
+  · obtain ⟨m₂, e, control, eq⟩ :=
+      ReplaySteps.rowNextOf (show stepBy c env m s = some u from step) look pending mode frames exec
+    rw [eq]
+    show m₂.strands = m.strands
+    refine Eq.trans ?_ (ReplaySteps.rowMachine_strands m st.id store evs)
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
+    · have empty : st.id = [] := (ReplaySteps.foundId look).trans root
+      rw [empty]
+      simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
+      split at control
+      · cases control
+      · cases control
+        rw [Machine.emit_strands]
+    · simp only [applyControl] at control
+      split at control
+      · cases control
+      · cases control
+        rw [Strands.setCounts_strands, Machine.emit_strands]
 
 end Step
 
@@ -540,12 +622,36 @@ theorem first_shut : Shut (R.source src) (R.source src).entryPt := by
     have name : f.name = "main" := beq_iff_eq.1 (List.find?_some (p := fun g : SourceFn => g.name == "main") main)
     exact entry_shut (ps := (entryWith f).2) (by rw [name]; exact main) rfl
 
-/-- A strand of a described execution goes on in a statement in one activation at
-most, and holds the object that activation last began it on. -/
+/-- The activation executed its last row in the machines `ms` in the statement at
+the position. -/
+def LeftOpen (src : Source) (ms : List (Machine SourcePt)) (a : ActId) (name : String) (b : SPos) : Prop :=
+  ∃ n rest g, (n :: rest) <:+ ms ∧ Ready n a.1 g ∧ g.act = a ∧ g.point.fn = name ∧
+    OpenAt src b g.point ∧
+    ∀ n' rest', (n' :: rest') <:+ ms → rest.length < rest'.length → ∀ k, k.act = a → ¬ Ready n' a.1 k
+
+theorem LeftOpen.now {S : Source} {ms : List (Machine SourcePt)} {m : Machine SourcePt} {a : ActId} {b : SPos}
+    {g : Frame SourcePt} (ready : Ready m a.1 g) (act : g.act = a) (o : OpenAt S b g.point) :
+    LeftOpen S (m :: ms) a g.point.fn b := by
+  refine ⟨m, ms, g, List.suffix_refl _, ready, act, rfl, o, fun n' rest' sub longer => ?_⟩
+  have := sub.length_le
+  simp only [List.length_cons] at this
+  omega
+
+theorem LeftOpen.more {S : Source} {ms : List (Machine SourcePt)} {m : Machine SourcePt} {a : ActId} {b : SPos}
+    {name : String} (h : LeftOpen S ms a name b) (none_ : ∀ k, k.act = a → ¬ Ready m a.1 k) :
+    LeftOpen S (m :: ms) a name b := by
+  obtain ⟨n, rest, g, sub, ready, act, named, o, later⟩ := h
+  refine ⟨n, rest, g, sub.trans (List.suffix_cons _ _), ready, act, named, o, fun n' rest' sub' longer => ?_⟩
+  rcases List.suffix_cons_iff.1 sub' with eq | shorter
+  · cases eq
+    exact none_
+  · exact later n' rest' shorter longer
+
+/-- What a strand of a described execution keeps. -/
 theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) : ∀ (prior : List (Machine SourcePt))
     (m : Machine SourcePt), DescribedSoFar (R := R) src env m prior → ∀ y ∈ m.strands,
-      Keeps (R.source src) (LastBegan (R.code src) prior) y.holding y.mode y.frames := by
+      Keeps (R.source src) (LastBegan (R.code src) prior) (LeftOpen (R.source src) prior) (m.ended = none) y := by
   intro prior
   induction prior with
   | nil =>
@@ -553,11 +659,14 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     have start : m = Machine.start (R.code src) := so.execution
     rw [start] at mem
     obtain rfl := List.mem_singleton.1 mem
-    refine .running ?_
-    rw [← List.append_nil (targets .run _)]
-    refine Tops.nil.above fun x mem => ?_
-    obtain rfl := List.mem_singleton.1 mem
-    exact first_shut
+    refine keeps_running rfl ?_ fun g rest b eq o => ?_
+    · show Tops _ _ _ (targets .run [_])
+      rw [← List.append_nil (targets .run [_])]
+      refine Tops.nil.above fun x mem => ?_
+      obtain rfl := List.mem_singleton.1 mem
+      exact first_shut
+    · obtain ⟨rfl, _⟩ := List.cons.inj eq
+      exact absurd o (first_shut.away b)
   | cons m0 before ih =>
     intro m so y mem
     have so0 := soFar_before so (List.suffix_refl _)
@@ -567,16 +676,37 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     have reached := newest_reached earlier
     have reach0 := (owned_reached h free reached).1
     have structs := FrameReach.struct_reaches reached
+    have named : ∀ z ∈ m0.strands, ∀ k ∈ z.frames, m0.strand? k.act.1 = some z := fun z zmem k kmem =>
+      strand_listed (R := w.realized src env) reach0.2.2.1 zmem (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
+    -- An activation of the top frame of a strand in a statement was at its last row in it.
+    have linked : ∀ z ∈ m0.strands, ∀ g rest b, z.frames = g :: rest → OpenAt (R.source src) b g.point →
+        LeftOpen (R.source src) (m0 :: before) g.act g.point.fn b := by
+      intro z zmem g rest b frames o
+      have look := named z zmem g (by rw [frames]; exact List.mem_cons_self)
+      by_cases ready : Ready m0 g.act.1 g
+      · exact .now ready rfl o
+      · have none_ : ∀ k, k.act = g.act → ¬ Ready m0 g.act.1 k := by
+          intro k _ there
+          refine ready ?_
+          obtain ⟨live, z', look', going, owes, mode, rest', frames'⟩ := id there
+          obtain rfl := Option.some.inj (look.symm.trans look')
+          rw [frames] at frames'
+          obtain ⟨rfl, _⟩ := List.cons.inj frames'
+          exact there
+        rcases (ih m0 so0 z zmem).linked g rest b frames o with ⟨live, mode, owes, going⟩ | was
+        · exact absurd ⟨live, z, look, going, owes, mode, rest, frames⟩ ready
+        · exact was.more none_
     -- What was so of a strand is so with the machine it is of.
-    have old : ∀ z ∈ m0.strands,
-        Keeps (R.source src) (LastBegan (R.code src) (m0 :: before)) z.holding z.mode z.frames := by
+    have old : ∀ z ∈ m0.strands, Keeps (R.source src) (LastBegan (R.code src) (m0 :: before))
+        (LeftOpen (R.source src) (m0 :: before)) (m.ended = none) z := by
       intro z zmem
-      refine (ih m0 so0 z zmem).mono fun x there b o _ began => began.more ?_
+      have was := ih m0 so0 z zmem
+      refine ⟨was.tops.mono fun x there b o _ began => began.more ?_, was.idle, was.stay, fun g rest b frames o =>
+        .inr (linked z zmem g rest b frames o)⟩
       obtain ⟨k, kmem, kact⟩ := targets_frame there
-      have zid : z.id = x.1.1 := by
-        rw [← kact]
-        exact (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
-      refine open_away (z := z) ?_ (strand_listed (R := w.realized src env) reach0.2.2.1 zmem zid) there o
+      have look := named z zmem k kmem
+      rw [kact] at look
+      refine open_away (z := z) ?_ look there o
       have once := structs.once z zmem
       unfold FrameReach.owned at once
       have acts : (FrameReach.keys z).map (·.1) = z.frames.map (·.act) := by
@@ -585,6 +715,10 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
         rfl
       rw [acts] at once
       exact (List.nodup_append.1 once).1
+    by_cases live : m.ended = none
+    rotate_left
+    · rw [ending_strands step live0 live] at mem
+      exact old y mem
     cases from_ with
     | terminate =>
       rw [HeldLive.terminateStrands step] at mem
@@ -594,9 +728,10 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       rw [strands] at mem
       rcases HostCalls.mem_setL mem with rfl | ⟨mem, _⟩
       · have was := old z mem0
-        rw [mode] at was
-        refine ⟨?_, fun no => absurd rfl no, was.stay⟩
         have tops := was.tops
+        have stay := was.stay
+        rw [mode] at tops stay
+        refine ⟨?_, fun no => absurd rfl no, stay, fun g rest b frames o => .inr (linked z mem0 g rest b frames o)⟩
         rw [← targets_same (md := .host k dest writes next none)
           (md' := .host k dest writes next (some (env.inputs.hostOutcome z.origin k))) rfl z.frames] at tops
         exact tops
@@ -625,11 +760,159 @@ theorem keeps {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
           exact ready
         · rw [own]
           exact hz
-      rcases strand_keeps (c := R.code src) hz (old z zmem)
+      rcases strand_keeps (c := R.code src) hz live (old z zmem) (linked z zmem)
           (fun g ready ctl ends => ready_turns h covered free so0 described0 ready (start g ready) ctl ends)
           began raw y hy with same | keeps
       · exact old y same
       · exact keeps
+
+/-- A strand's frames are of activations of its own origin. -/
+theorem act_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :
+    ∀ k ∈ y.frames, k.act.1 = y.id := by
+  intro k kmem
+  by_cases live : m.ended = none
+  · exact ExitHistory.frame_ids (owned_reached h free (newest_reached so.execution)).1 live mem k kmem
+  cases prior with
+  | nil =>
+    have start : m = Machine.start (R.code src) := so.execution
+    rw [start] at live
+    exact absurd rfl live
+  | cons m0 before =>
+    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail so.execution
+    have live0 := running_of_stepAt step
+    rw [ending_strands step live0 live] at mem
+    exact ExitHistory.frame_ids (owned_reached h free (newest_reached earlier)).1 live0 mem k kmem
+
+/-- Where a strand's top frame is in the statement at `b`, the strand holds one
+object, and the activation's record places the statement's root at its state. -/
+theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
+    (described : R.Described src env (m :: prior)) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
+    {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) {fn : SourceFn}
+    (found : (R.source src).fn? f.point.fn = some fn) {b : SPos} (o : Open fn.body b f.point.pos f.point.phase)
+    {t : Tree} (stands : stmtAt fn.body b = some t) {x : String} {target : Tree}
+    (targets_ : atomicTargets t.stmt = [(x, target)]) :
+    ∃ obj r, y.holding = [obj] ∧ recordOf R src (m :: prior) s f.readAct = some r ∧
+      r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state obj, []⟩ := by
+  have ymem := List.mem_of_find?_eq_some look
+  have kept := keeps h covered free prior m so y ymem
+  have opens : OpenAt (R.source src) b f.point := ⟨fn, found, o⟩
+  have reached := newest_reached so.execution
+  have kind : t.stmt.prod = "atomic_stmt" := by
+    have at' : AtomicAt fn.body b := by
+      rcases o.2 with around | ⟨_, _, at'⟩
+      · exact around.1
+      · exact at'
+    unfold AtomicAt prodAt at at'
+    rw [stands, Option.map_some] at at'
+    exact Option.some.inj at'
+  -- The object is the one the activation last began the statement on.
+  obtain ⟨obj, began, holds⟩ : ∃ obj, LastBegan (R.code src) prior f.act b obj ∧ y.holding = [obj] := by
+    have tops := kept.tops
+    rw [frames] at tops
+    cases next : next? y.mode with
+    | none =>
+      have mode : y.mode = .run := by
+        cases e : y.mode <;> rw [e] at next <;> first | rfl | cases next
+      rw [mode, targets_run] at tops
+      exact tops.held _ List.mem_cons_self b opens
+    | some q =>
+      obtain ⟨there, free_⟩ := kept.stay f rest q b frames next opens
+      rw [targets_waits next] at tops
+      have same : objects y.mode y.holding = y.holding := by
+        cases e : y.mode <;> rw [e] at free_ <;> first | rfl | cases free_
+      rw [same] at tops
+      exact tops.held _ List.mem_cons_self b there
+  -- A strand whose activation executes a row in the statement next.
+  have ready_ : ∀ {n later g}, (n :: later) <:+ (m :: prior) → Ready n s g → OpenAt (R.source src) b g.point →
+      g.point.fn = f.point.fn → ∃ r o', recordOf R src (n :: later) s g.readAct = some r ∧
+        r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state o', []⟩ ∧ LastBegan (R.code src) later g.act b o' := by
+    rintro n later g sub ready ⟨fn', found', o'⟩ same
+    rw [same, found] at found'
+    obtain rfl := Option.some.inj found'
+    obtain ⟨soN, describedN⟩ : DescribedSoFar (R := R) src env n later ∧ R.Described src env (n :: later) := by
+      rcases List.suffix_cons_iff.1 sub with eq | shorter
+      · cases eq
+        exact ⟨so, described⟩
+      · exact ⟨soFar_before so shorter, so.before _ shorter⟩
+    obtain ⟨strand, fn1, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free soN describedN ready
+    have eq := H.fn_
+    rw [same, found] at eq
+    obtain rfl := Option.some.inj eq
+    refine opened_inside h covered free later.length later n (Nat.le_refl _) soN describedN s g ready fn b t x target
+      H.fn_ stands kind targets_ ?_
+    rcases o'.2 with around | ⟨eq, seven, _⟩
+    · exact .inl (around.inBlock H.stands)
+    · exact .inr ⟨eq.symm, .inl seven⟩
+  have fmem : f ∈ y.frames := by
+    rw [frames]
+    exact List.mem_cons_self
+  by_cases top : Ready m s f
+  · obtain ⟨r, o1, record, place, began1⟩ := ready_ (List.suffix_refl _) top opens rfl
+    obtain rfl := began.one began1
+    exact ⟨obj, r, holds, record, place⟩
+  rcases kept.linked f rest b frames opens with ⟨live, mode, owes, going⟩ |
+    ⟨made, earlier, g, sub, ready, act, name, o', later⟩
+  · exact absurd ⟨live, y, look, going, owes, mode, rest, frames⟩ top
+  have own : f.act.1 = s := (act_own h free so ymem f fmem).trans (ExitOthers.strand_id look)
+  rw [own] at ready
+  simp only [own] at later
+  have sub' := sub.trans (List.suffix_cons m prior)
+  have reachAt : ∀ {n later}, (n :: later) <:+ (m :: prior) →
+      Reaches (R.code src) env (Machine.start (R.code src)) n := fun sub =>
+    newest_reached (execution_suffix _ _ _ so.execution sub)
+  -- The activation executed no row after `made`.
+  have none_ : ∀ n' rest', (n' :: rest') <:+ (m :: prior) → earlier.length < rest'.length → ∀ k, k.act = f.act →
+      ¬ Ready n' s k := by
+    intro n' rest' within longer k same there
+    rcases List.suffix_cons_iff.1 within with eq | shorter
+    · cases eq
+      refine top ?_
+      obtain ⟨live, z, look', going, owes, mode, rest', frames'⟩ := id there
+      obtain rfl := Option.some.inj (look.symm.trans look')
+      rw [frames] at frames'
+      obtain ⟨rfl, _⟩ := List.cons.inj frames'
+      exact there
+    · exact later n' rest' shorter longer k same there
+  obtain ⟨r, o1, record, place, began1⟩ := ready_ sub' ready o' name
+  have readG := read_ready h free (reachAt sub') ready
+  have readF : f.readAct = f.act := read_own h free reached look fmem
+  rw [act] at readG
+  rw [readG] at record
+  rw [act] at began1
+  have began2 : LastBegan (R.code src) prior f.act b o1 := by
+    refine (began1.more ?_).over sub ?_
+    · rintro ⟨k, there, _, pos, phase⟩
+      rw [own] at there
+      obtain rfl := ready_frame ready there
+      obtain ⟨_, _, _, around | ⟨_, seven, _⟩⟩ := o'
+      · exact around.2.2 pos.symm
+      · exact absurd (phase.symm.trans seven) (by decide)
+    · rintro n' rest' within longer ⟨k, there, same, _⟩
+      rw [own] at there
+      exact later n' rest' within (by simp only [List.length_cons] at longer; omega) k same there
+  obtain rfl := began.one began2
+  obtain ⟨r2, now⟩ := record_of_ready (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+    (opens := (R.symbolic src).opens) prior m so.execution made earlier s g sub' ready
+  obtain ⟨made', earlier', f', left, _, was⟩ := left_from (joinOf := (R.symbolic src).joinOf)
+    (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) prior m so.execution s g.readAct r2 now
+  have readF' := read_ready h free (reachAt left.1) left.2.1
+  have act' : f'.act = f.act := by rw [← readF', left.2.2.1, read_ready h free (reachAt sub') ready, act]
+  have len : earlier.length = earlier'.length := by
+    rcases Nat.lt_trichotomy earlier.length earlier'.length with lt | eq | gt
+    · exact absurd left.2.1 (none_ made' earlier' left.1 lt f' act')
+    · exact eq
+    · exact absurd ready (left.2.2.2 made earlier sub' gt g rfl)
+  have same : made :: earlier = made' :: earlier' :=
+    (List.suffix_of_suffix_length_le sub' left.1 (by simp [len])).eq_of_length (by simp [len])
+  cases same
+  rw [read_ready h free (reachAt sub') ready, act] at now was
+  refine ⟨obj, r, holds, ?_, place⟩
+  rw [readF]
+  exact now.trans (was.symm.trans record)
 
 end Execution
 
