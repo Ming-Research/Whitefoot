@@ -1,5 +1,5 @@
 use crate::lowering::{OverlapLowering, lower_checked};
-use crate::{DeclarationRole, SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{DeclarationRole, RelationPlace, RelationRefusal, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
 use super::super::model::{
@@ -7,9 +7,7 @@ use super::super::model::{
     CheckedType, CheckedValue, IntegerType, MeasuredKind, WindowShape,
 };
 use super::judged::judgment;
-use super::{
-    assert_accepts, assert_rule, assert_rule_kind, with_resolved_semantics, with_semantics,
-};
+use super::{assert_accepts, assert_rule_kind, with_resolved_semantics, with_semantics};
 
 #[test]
 fn wrapping_conversion_goal_identity_retains_its_operand_support() {
@@ -186,10 +184,16 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn requires_rejects_user_calls() {
-    assert_rule(
+    assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-user-call.wf"),
         SemanticRule::Rel5,
-        SemanticIssueKind::InvalidRequires,
+        |kind| {
+            matches!(kind, SemanticIssueKind::RelationNotFormed {
+                place: RelationPlace::Requirement,
+                reason: RelationRefusal::NotAValue,
+                ..
+            })
+        },
     );
 }
 
@@ -280,8 +284,8 @@ fn requires_holds_a_clause_local_to_a_copy_type() {
 }
 
 #[test]
-fn ordinary_prelude_calls_in_requires_are_fn8_source_rejections() {
-    assert_rule(
+fn ordinary_prelude_calls_in_requires_are_rejected() {
+    assert_rule_kind(
         br#"fn invalid() -> result: std::process::ExitStatus pure contract {
   define status = std::process::exit_status(code: 0_u8);
   requires 0_u8 == 0_u8;
@@ -293,8 +297,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Fn8,
-        SemanticIssueKind::InvalidRequires,
+        SemanticRule::Rel5,
+        |kind| {
+            matches!(kind, SemanticIssueKind::RelationNotFormed {
+                place: RelationPlace::Requirement,
+                reason: RelationRefusal::NotAValue,
+                ..
+            })
+        },
     );
 }
 
@@ -1188,7 +1198,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let flags = |name| judgment(source, name).requirements.iter().map(|goal| goal.discharged).collect::<Vec<_>>();
-    assert_eq!(flags("main"), [false]);
+    assert_eq!(flags("main"), [true]);
 }
 
 #[test]

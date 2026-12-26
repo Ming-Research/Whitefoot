@@ -7,11 +7,17 @@ const TYPES: &str = "struct FieldLeaf {\n  count: u8;\n  ready: Bool;\n}\n\nstru
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 
+/// The `else` arm holding `statements`, or none where there is none to hold.
+fn otherwise(statements: &str) -> String {
+    if statements.is_empty() { String::new() } else { format!(" else {{\n{statements}  }}") }
+}
+
 #[test]
 fn a_true_struct_equality_gives_each_field_and_a_disequality_none() {
     let source = |condition: &str, origin: &str, equal: &str, unequal: &str| {
+        let otherwise = otherwise(unequal);
         format!(
-            "{TYPES}fn need(x: u8, y: u8, p: Bool, q: Bool) -> result: unit pure contract {{\n  requires x == y;\n  requires p == q;\n}} {{\n  return unit;\n}}\n\nfn probe(a: &FieldRoot, b: &FieldRoot) -> result: unit reads(a), reads(b) {{\n{origin}  if {condition} {{\n{equal}  }} else {{\n{unequal}  }}\n  return unit;\n}}\n\n{MAIN}"
+            "{TYPES}fn need(x: u8, y: u8, p: Bool, q: Bool) -> result: unit pure contract {{\n  requires x == y;\n  requires p == q;\n}} {{\n  return unit;\n}}\n\nfn probe(a: &FieldRoot, b: &FieldRoot) -> result: unit reads(a), reads(b) {{\n{origin}  if {condition} {{\n{equal}  }}{otherwise}\n  return unit;\n}}\n\n{MAIN}"
         )
     };
     let calls = "    need(x: a^.first.count, y: b^.first.count, p: a^.first.ready, q: b^.first.ready);\n    need(x: a^.tail, y: b^.tail, p: a^.first.ready, q: b^.first.ready);\n";
@@ -70,8 +76,9 @@ fn an_enum_or_array_equality_gives_itself_on_its_true_edge_alone() {
     for ty in ["Option<u8>", "Array<u8, 2>"] {
         for operator in ["==", "!="] {
             let source = |equal: &str, unequal: &str| {
+                let otherwise = otherwise(unequal);
                 format!(
-                    "fn need(a: {ty}, b: {ty}) -> result: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn probe(a: {ty}, b: {ty}) -> result: unit pure {{\n  if a {operator} b {{\n{equal}  }} else {{\n{unequal}  }}\n  return unit;\n}}\n\n{MAIN}"
+                    "fn need(a: {ty}, b: {ty}) -> result: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn probe(a: {ty}, b: {ty}) -> result: unit pure {{\n  if a {operator} b {{\n{equal}  }}{otherwise}\n  return unit;\n}}\n\n{MAIN}"
                 )
             };
             let call = "    need(a: a, b: b);\n";

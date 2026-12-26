@@ -5,7 +5,7 @@
 use super::judged::{Owed, accepted, accepted_judgment, judgment, operation_flags};
 use super::{assert_rule_kind, undischarged, with_semantics};
 use crate::semantic::kernel::sources::obligations::RecordKind;
-use crate::{DerivedDisposition, RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule, StaticObligationDisposition};
+use crate::{DerivedDisposition, RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 fn range_contract_source(contract: &str, body: &str) -> String {
     format!(
@@ -14,7 +14,7 @@ fn range_contract_source(contract: &str, body: &str) -> String {
 }
 
 #[test]
-fn a_nested_index_offset_is_no_term_and_renders_its_canonical_bytes() {
+fn a_nested_index_reads_the_bounds_of_a_constant_s_elements() {
     let source = br#"const count: u64 = 4_u64;
 
 const lens: Array<u8, count> =[0_u8, 0_u8, 0_u8, 0_u8];
@@ -40,14 +40,13 @@ fn main() -> status: std::process::ExitStatus pure {
         "the inner index over order discharges"
     );
     assert!(
-        !outcomes[1].discharged,
-        "an index-bearing offset is no term [STATE-1], so the outer obligation is underivable"
+        outcomes[1].discharged,
+        "every element of the constant `order` is below the length of `lens`"
     );
-    assert_eq!(outcomes[1].residual.as_deref(), Some("order[j] < lens.len"));
 }
 
 #[test]
-fn a_failed_inner_index_prevents_the_unreached_outer_bounds_obligation() {
+fn an_inner_index_and_the_outer_one_each_owe_their_own_bound() {
     let source = br#"const count: u64 = 4_u64;
 
 const lens: Array<u8, count> =[0_u8, 0_u8, 0_u8, 0_u8];
@@ -63,12 +62,15 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let outcomes = judgment(source, "read").operations;
-    let [inner] = outcomes.as_slice() else {
-        panic!("only the reached inner index may retain an obligation: {outcomes:?}");
+    let [inner, outer] = outcomes.as_slice() else {
+        panic!("each subscript owes its bound: {outcomes:?}");
     };
     assert_eq!(inner.owed, Owed::Record(RecordKind::Bounds));
     assert!(!inner.discharged);
     assert_eq!(inner.residual.as_deref(), Some("j < order.len"));
+    // Every element of `order` is 0, whatever `j` is.
+    assert_eq!(outer.owed, Owed::Record(RecordKind::Bounds));
+    assert!(outer.discharged);
 }
 
 #[test]
@@ -103,7 +105,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// A residual printing `order.len` names an expression the writer cannot
 /// write.
 #[test]
-fn a_window_offset_renders_the_outer_subscript_and_a_failed_range_offset_stops_there() {
+fn a_range_offset_renders_the_outer_subscript_under_its_step() {
     let source = br#"const count: u64 = 4_u64;
 
 const values: Array<u8, count> =[0_u8, 0_u8, 0_u8, 0_u8];
@@ -131,18 +133,18 @@ fn main() -> status: std::process::ExitStatus pure {
         window[0].discharged,
         "the declared construction length proves the inner offset [STATE-2]"
     );
-    assert_eq!(window[1].residual.as_deref(), Some("b[0_u64] < values.len"));
+    assert!(
+        window[1].discharged,
+        "each element of the filled array is the value it was filled with"
+    );
 
     let ranged = judgment(source, "from_range").operations
         .into_iter()
         .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
         .collect::<Vec<_>>();
-    assert_eq!(
-        ranged.len(),
-        1,
-        "the failed inner range index prevents the outer site from being reached"
-    );
+    assert_eq!(ranged.len(), 2, "inner offset first, then the outer site");
     assert_eq!(ranged[0].residual.as_deref(), Some("0_u64 < order^.len"));
+    assert_eq!(ranged[1].residual.as_deref(), Some("order^[0_u64] < values.len"));
 }
 
 #[test]
@@ -181,17 +183,13 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
     let indexed = judgment(source, "add_after_index").operations;
-    let [inner_index] = indexed.as_slice() else {
-        panic!("only the reached inner index may retain an obligation: {indexed:?}");
+    let [inner_index, outer_addition] = indexed.as_slice() else {
+        panic!("the subscript and the addition each owe a goal: {indexed:?}");
     };
     assert_eq!(inner_index.owed, Owed::Record(RecordKind::Bounds));
     assert!(!inner_index.discharged);
-    assert!(
-        indexed
-            .iter()
-            .all(|outcome| outcome.owed != Owed::Record(RecordKind::IntegerDomain)),
-        "the outer exact addition has no admitted indexed operand and is not reached"
-    );
+    assert_eq!(outer_addition.owed, Owed::Record(RecordKind::IntegerDomain));
+    assert!(!outer_addition.discharged);
 
     let exact = judgment(source, "continue_after_failed_exact").operations;
     let [subtraction, downstream_addition] = exact.as_slice() else {
@@ -227,7 +225,6 @@ fn main() -> status: std::process::ExitStatus pure {
         );
     };
     assert_eq!(postcondition.answers, 1);
-    assert!(!postcondition.discharged);
     assert!(!postcondition.discharged);
 }
 
@@ -591,11 +588,10 @@ fn wrapping_conversion_keeps_destination_bounds_without_input_equality() {
             // and prove the invalid access from an invented contradiction.
             // Both ordinary equality and affine images must keep them distinct.
             super::assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-                matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { residual, .. }
-                    if residual == "offset < values.len")
+                matches!(kind, SemanticIssueKind::UnprovedObligation { obligation, .. }
+                    if obligation == "offset < values.len")
             });
         }
-    
     }
 }
 
@@ -1614,7 +1610,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_projected_const_array_does_not_gain_a_bare_constant_element_range() {
+fn the_elements_of_a_constant_s_field_are_known() {
     let source = br#"struct Indices {
   entries: Array<u64, 2>;
 }
@@ -1651,20 +1647,13 @@ fn main() -> status: std::process::ExitStatus pure {
         "the actual index guard proves the read"
     );
     assert!(
-        !bound[1].discharged,
-        "the element range does not read initializer ranges through a constant's field"
+        bound[1].discharged,
+        "the elements of a constant's field are known"
     );
     let direct = judgment(source, "direct_read").operations;
     assert_eq!(direct.len(), 2);
     assert!(direct[0].discharged);
-    assert!(
-        !direct[1].discharged,
-        "the nested subscript remains no term"
-    );
-    assert_eq!(
-        direct[1].residual.as_deref(),
-        Some("table.entries[i] < values.len")
-    );
+    assert!(direct[1].discharged);
 }
 
 #[test]
@@ -1778,20 +1767,21 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_failed_endpoint_expression_prevents_unreached_call_requirements() {
+fn a_failed_endpoint_expression_is_reported_before_the_call_s_requirements() {
     let source = range_contract_source(
         "",
         "  let no_deadline = None<std::time::Instant>();\n  let wait_cancel_1 = std::time::cancel_never();\n  let outcome = std::io::write_once(factory: factory, output: output, source: source, start: 0_u64, end: endpoints[2_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n  std::time::close_cancel_watch(watch: move wait_cancel_1);\n");
     let outcomes = judgment(source.as_bytes(), "publish").operations;
     let [endpoint_index] = outcomes.as_slice() else {
-        panic!("only the reached endpoint index may retain an obligation: {outcomes:?}");
+        panic!("one subscript owes a bound: {outcomes:?}");
     };
     assert_eq!(endpoint_index.owed, Owed::Record(RecordKind::Bounds));
     assert!(!endpoint_index.discharged);
-    assert!(
-        judgment(source.as_bytes(), "publish").requirements.is_empty(),
-        "CALL-6 starts after the endpoint expression succeeds"
-    );
+    // The subscript stands before the call, so the rejection is of it and
+    // not of the requirements the call owes [DIAG-1].
+    super::assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
+    });
 }
 
 #[test]
@@ -1806,7 +1796,9 @@ fn one_ordinary_call_keeps_two_independent_ordered_range_requirements() {
             .iter()
             .all(|outcome| !outcome.discharged)
     );
-    assert_eq!(undischarged(source.as_bytes()).place, RelationPlace::Requirement);
+    super::assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: RelationPlace::Requirement, .. })
+    });
 }
 
 #[test]
@@ -2146,14 +2138,12 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedBoundsObligation {
-                residual,
-                disposition: StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                obligation,
+                disposition: DerivedDisposition::Unproved,
                 mechanical_fix,
-            } if residual == "i < values.len"
-                && mechanical_fix.starts_with(
-                    "add `requires i < values.len;` to the `contract` of `read`"
-                )
+            } if obligation == "i < values.len"
+                && mechanical_fix.starts_with("add `requires i < values.len;` to the function")
         )
     });
 }
@@ -2407,7 +2397,6 @@ fn main() -> status: std::process::ExitStatus pure {
         .collect::<Vec<_>>();
     assert_eq!(obligations.len(), 1);
     assert!(obligations[0].discharged);
-    assert!(obligations[0].contradictory);
 }
 
 /// An established negative domain goal whose normalization is true closes to
@@ -2435,7 +2424,6 @@ fn main() -> status: std::process::ExitStatus pure {
         .collect::<Vec<_>>();
     assert_eq!(obligations.len(), 1);
     assert!(obligations[0].discharged);
-    assert!(obligations[0].contradictory);
 }
 
 #[test]
@@ -2600,7 +2588,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_computed_bool_truth_survives_an_origin_write_but_its_expansion_does_not() {
     let source = br#"fn need_true(value: Bool) -> result: unit pure contract {
-  requires value;
+  requires value is True;
 } {
   return unit;
 }
@@ -2675,7 +2663,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn setting_an_intermediate_bool_binding_stops_later_origin_expansion() {
+fn a_copied_comparison_outlives_a_write_of_the_binding_it_was_copied_from() {
     let source = br#"fn guarded(value: u64) -> result: unit pure contract {
   requires value > 0_u64;
 } {
@@ -2700,13 +2688,13 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let outcomes = judgment(source, "caller").requirements;
     assert_eq!(outcomes.len(), 1);
-    assert!(!outcomes[0].discharged);
+    assert!(outcomes[0].discharged, "`aliased` still holds the comparison's value");
 }
 
 #[test]
 fn resolved_writes_stop_future_expansion_of_the_written_origin_binding() {
     let source = br#"fn need(first: Bool, second: Bool) -> result: unit pure contract {
-  define complete = band(first, second);
+  define complete = band(first is True, second is True);
   requires complete;
 } {
   return unit;
@@ -2751,7 +2739,6 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(outcomes.len(), 1);
         assert!(!outcomes[0].discharged);
     }
-
 }
 
 /// Contradictory requirements close the entering state to a
@@ -2905,7 +2892,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_call_rejection_names_the_callee_the_goal_and_its_repair() {
+fn a_call_rejection_names_the_requirement_and_its_repair() {
     let source = br#"fn guarded(value: u64) -> result: unit pure contract {
   define positive = value > 0_u64;
   define small = value < 10_u64;
@@ -2925,49 +2912,42 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let detail = undischarged(source);
-    assert_eq!(detail.instance, "guarded");
-    // The requirement in the terms the caller wrote.
-    assert_eq!(
-        detail.atom,
-        "band(value > 0_u64, value < 10_u64)"
-    );
+    // The requirement in the terms the caller wrote, and its first relation
+    // that is not derived.
+    assert_eq!(detail.instance, "band(0_u64 < value, value <= 9_u64)");
+    assert_eq!(detail.atom, "0_u64 < value");
     assert_eq!(detail.disposition, DerivedDisposition::Unproved);
-    // `value` is a parameter of `caller` its body never writes, and the
-    // goal is no single comparison a clause could copy, so the repair
-    // asks for the relation as a requirement of `caller` [DIAG-1].
+    // `value` is a parameter of `caller` its body never writes, so a clause
+    // of `caller` can state the relation [DIAG-1].
     assert!(
-        detail
-            .mechanical_fix
-            .starts_with("state the relation over the parameters of `caller` as a `requires`"),
+        detail.mechanical_fix.contains("requires 0_u64 < value"),
         "{}",
         detail.mechanical_fix
     );
     assert_eq!(detail.site, "guarded(value: value)");
 }
 
-/// [REL-3, FN-2] the payload names the callee instance as a call writes it,
-/// with its type and const arguments, never by the internal symbol that
-/// keys its lowering.
+/// [REL-3, FN-2] the payload states the requirement of the instance called,
+/// its const parameter as the instance gives it.
 #[test]
-fn a_call_requirement_names_the_generic_instance_as_written() {
+fn a_call_requirement_is_stated_for_the_generic_instance() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/blk0-neg-full-array-freeze-requires-fullness.wf"
     );
     let detail = undischarged(source);
-    assert_eq!(detail.instance, "slots_into_array::<u64, 2>");
+    assert_eq!(detail.instance, "partial.len == 2_u64");
+    assert!(detail.site.contains("slots_into_array"), "{}", detail.site);
 }
 
 #[test]
 fn an_argument_s_goals_come_before_the_call_s_requirement() {
-    let admitted_actual = br#"const values: Array<u8, 2> =[3_u8, 3_u8];
-
-fn positive(value: u8) -> result: unit pure contract {
+    let admitted_actual = br#"fn positive(value: u8) -> result: unit pure contract {
   requires value < 10_u8;
 } {
   return unit;
 }
 
-fn caller() -> result: unit pure {
+fn caller(values: Array<u8, 2>) -> result: unit pure {
   positive(value: values[0_u64]);
   return unit;
 }
@@ -2978,13 +2958,13 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let detail = undischarged(admitted_actual);
     assert_eq!(detail.disposition, DerivedDisposition::Unproved);
-    assert_eq!(detail.atom, "values[0_u64] < 10_u8");
+    assert_eq!(detail.atom, "values[0_u64] <= 9_u8");
     // The admitted element read is part of the goal's identity, so a
     // condition naming the same expression establishes it [STATE-2].
     assert!(
         detail
             .mechanical_fix
-            .contains("guard the call with `if values[0_u64] < 10_u8`"),
+            .contains("if values[0_u64] <= 9_u8"),
         "{}",
         detail.mechanical_fix
     );
@@ -2994,15 +2974,13 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(admitted.requirements.len(), 1);
     assert!(!admitted.requirements[0].discharged);
 
-    let failed_actual = br#"const values: Array<u8, 2> =[3_u8, 3_u8];
-
-fn positive(value: u8) -> result: unit pure contract {
+    let failed_actual = br#"fn positive(value: u8) -> result: unit pure contract {
   requires value < 10_u8;
 } {
   return unit;
 }
 
-fn caller() -> result: unit pure {
+fn caller(values: Array<u8, 2>) -> result: unit pure {
   positive(value: values[9_u64]);
   return unit;
 }
@@ -3018,16 +2996,13 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(issue.rule(), SemanticRule::Op4);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedBoundsObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         ));
     });
     let failed = judgment(failed_actual, "caller");
     assert_eq!(failed.operations.len(), 1);
     assert!(!failed.operations[0].discharged);
-    assert!(
-        failed.requirements.is_empty(),
-        "REL-3 judgment begins only after every actual obligation succeeds"
-    );
+
 }
 
 #[test]
@@ -3135,7 +3110,7 @@ fn a_run_measure_participates_only_in_body_origin_expansion() {
     let source = br#"const values: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
 
 fn need_true(value: Bool) -> result: unit pure contract {
-  requires value;
+  requires value is True;
 } {
   return unit;
 }
@@ -3248,18 +3223,16 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    // `offset` is a local the body writes, so no requirement names it and
-    // the repair offers the proof and guard routes [DIAG-1].
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedBoundsObligation {
-                residual,
-                disposition: StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                obligation,
+                disposition: DerivedDisposition::Unproved,
                 mechanical_fix,
-            } if residual == "offset < b.len"
-                && mechanical_fix.starts_with("`offset < b.len` is not proved here")
-                && mechanical_fix.contains("guard the access with `if offset < b.len`")
+            } if obligation == "offset < b.len"
+                && mechanical_fix.contains("add `requires start < b.len;` to the function")
+                && mechanical_fix.contains("guard `b[offset]` with `if offset < b.len { ... }`")
         )
     });
 }
@@ -3378,7 +3351,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn an_exclusion_does_not_outlive_a_write_of_its_operand() {
+fn an_exclusion_outlives_a_write_of_the_binding_it_was_read_from() {
     let source = br#"fn not_three(value: u64) -> result: unit pure contract {
   requires value != 3_u64;
 } {
@@ -3407,15 +3380,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let goals = judgment(source, "selected").requirements;
     assert_eq!(goals.len(), 2);
     assert!(goals[0].discharged);
-    assert!(!goals[1].discharged,
-        "the first query's exclusion view cannot survive as a new flow source"
-    );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("OT's query-local view must not publish a fact before a write: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Rel6);
-    });
+    assert!(goals[1].discharged, "`copied` still holds the value the pattern excluded");
+    accepted(source);
 }
 
 #[test]

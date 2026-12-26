@@ -251,11 +251,7 @@ fn proofs_of_every_kind_of_goal_are_accepted_together() {
   requires right <= right_limit;
   ensures result <= 255_u8;
 } {
-  invariant combined: left + center + right <= left_limit + center_limit + right_limit {
-    use (left <= left_limit);
-    use (center <= center_limit);
-    use (right <= right_limit);
-  }
+  invariant combined: left + center + right <= left_limit + center_limit + right_limit;
   invariant upper_bound: x <= 254_u8;
   let result = x + 1_u8;
   return result;

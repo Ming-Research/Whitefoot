@@ -365,12 +365,14 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
     ] {
         assert_accepts(source);
     }
-    for source in [
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-without-move.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-linear-destructuring-without-move.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-reference-without-move.wf").as_slice(),
+    for (source, rule) in [
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-without-move.wf").as_slice(), SemanticRule::Own16),
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-linear-destructuring-without-move.wf").as_slice(), SemanticRule::Own16),
+        // No own-mode binding holds what a reference reaches, so nothing there
+        // may be consumed, with `move` or without.
+        (include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-reference-without-move.wf").as_slice(), SemanticRule::Own1),
     ] {
-        assert_rule_kind(source, SemanticRule::Own16, |kind| {
+        assert_rule_kind(source, rule, |kind| {
             matches!(kind, SemanticIssueKind::BareAffineUse { .. })
         });
     }

@@ -130,7 +130,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         let source = format!(
             "fn main() -> status: std::process::ExitStatus pure {{\n  let value = {operation}::<i32, i64>(1_i16);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Type5, |kind| {
             matches!(kind, SemanticIssueKind::TypeMismatch { .. })
         });
         let source = format!(

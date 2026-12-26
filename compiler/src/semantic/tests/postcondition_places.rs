@@ -19,13 +19,13 @@ fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
         .collect()
 }
 
-/// [ENT-2, FN-9] a postcondition forms its places at every return that
-/// selects it, so the subscript of `rows^[i]` owes [OP-4] at each of the two
-/// returns, beside the body's own subscript, and a requirement discharges
-/// both. Without one the place is unformed and the clause is refused at that
-/// subscript, where before nothing judged it.
+/// [REL-5] a relation reads its places and evaluates nothing, so the
+/// subscript of `rows^[i]` owes no bound at a return: the body's own
+/// subscript is the one [OP-4] obligation. The clause itself is formed where
+/// the requirements bound `i`, and refused at that subscript where they do
+/// not.
 #[test]
-fn a_postcondition_place_owes_its_subscript_at_every_selected_return() {
+fn a_postcondition_place_is_formed_once_from_the_requirements() {
     let bounded =
         br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 reads(rows) contract {
   requires i < 4_u64;
@@ -41,7 +41,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_eq!(bounds_outcomes(bounded, "width"), vec![true, true, true]);
+    assert_eq!(bounds_outcomes(bounded, "width"), vec![true]);
     let unbounded = String::from_utf8(bounded.to_vec())
         .expect("fixture is text")
         .replace("  requires i < 4_u64;\n", "");

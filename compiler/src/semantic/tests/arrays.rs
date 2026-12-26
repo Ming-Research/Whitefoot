@@ -63,11 +63,11 @@ fn constant_typed_places_remain_immutable_and_proof_checked() {
         matches!(kind, SemanticIssueKind::ImmutableSetTarget)
     });
     for (action, rule) in [
-        ("let taken = move rows;", SemanticRule::Own16),
-        // Structural copy makes this array element a copy place, so [OWN-1]
-        // refuses the unnecessary `move` before [WIN-3] is relevant.
-        ("let taken = move rows[0_u64];", SemanticRule::Own16),
-        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own16),
+        ("let taken = move rows;", SemanticRule::Own1),
+        // No own-mode binding holds a constant, so its `move` is refused as a
+        // consumption [OWN-1] and not as the spelling of a copy [OWN-16].
+        ("let taken = move rows[0_u64];", SemanticRule::Own1),
+        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own1),
         ("let value = rows[1_u64][0_u64];", SemanticRule::Op4),
     ] {
         let source = format!(

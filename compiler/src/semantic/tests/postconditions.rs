@@ -534,7 +534,7 @@ fn an_inhabited_routed_ensure_without_a_selected_exit_is_rejected() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("inhabited empty route must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel5);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::NoSelectedNormalExit { .. }
@@ -1228,7 +1228,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Fn9,
+        SemanticRule::Rel5,
         SemanticIssueKind::NoSelectedNormalExit {
             residual: "no selected normal exit",
             mechanical_fix: "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause",

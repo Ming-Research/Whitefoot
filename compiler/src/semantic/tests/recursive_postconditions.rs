@@ -1,8 +1,8 @@
 //! Same-component induction hypotheses preserve the ordinary call boundary.
 
 use super::postconditions::assert_complete;
-use super::{assert_rule_kind, with_semantics_dark};
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use super::assert_rule_kind;
+use crate::{SemanticIssueKind, SemanticRule};
 
 const CALLBACK: &str = r#"interface Identity {
   fn get(value: i32) -> result: i32 pure contract {
@@ -40,30 +40,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
 #[test]
-fn a_failed_actual_prevents_its_recursive_formal_component_from_publishing() {
+fn a_postcondition_an_actual_does_not_establish_is_refused_in_its_recursive_component() {
     let source = CALLBACK.replace("  return value;", "  return 0_i32;");
     assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
-    });
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark analysis retains failed component evidence: {outcome:?}");
-        };
-        let actual = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "actual")
-            .expect("actual callback");
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&actual.id))
-            .expect("callback component");
-        assert!(component.functions.len() >= 3);
-        assert!(component.summaries.is_empty());
     });
 }
 

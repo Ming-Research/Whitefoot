@@ -167,7 +167,7 @@ fn a_branch_on_a_projected_bool_proves_a_requirement_of_it() {
 }
 
 fn need_ready(value: Bool) -> result: unit pure contract {
-  requires value;
+  requires value is True;
 } {
   return unit;
 }
@@ -275,49 +275,48 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn origin_transport_does_not_cross_a_killed_or_joined_definition() {
     for source in [
-        include_bytes!("../../../../tests/conformance/cases/ent4-neg-origin-write.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/ent4-neg-origin-join.wf").as_slice(),
-        include_bytes!(
+        include_str!("../../../../tests/conformance/cases/ent4-neg-origin-write.wf"),
+        include_str!("../../../../tests/conformance/cases/ent4-neg-origin-join.wf"),
+        include_str!(
             "../../../../tests/conformance/cases/ent4-neg-origin-write-through-reference.wf"
-        )
-        .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/ent4-neg-origin-write-through-call.wf")
-            .as_slice(),
+        ),
+        include_str!("../../../../tests/conformance/cases/ent4-neg-origin-write-through-call.wf")
+            ,
     ] {
-        let summary = judgment(source, "witness");
+        let summary = judgment(source.replace("requires value;", "requires value is True;").as_bytes(), "witness");
         assert!(!summary.requirements.last().unwrap().discharged);
     }
-
 }
 
 #[test]
 fn origin_transport_preserves_negative_signs_and_refutation() {
-    let source = include_str!("../../../../tests/conformance/cases/ent4-neg-origin-refuted.wf");
+    let source = include_str!("../../../../tests/conformance/cases/ent4-neg-origin-refuted.wf")
+        .replace("requires value;", "requires value is True;");
     let refuted = judgment(source.as_bytes(), "witness");
     let call = refuted.requirements.last().unwrap();
     assert!(call.refuted);
 
-    let negated = source.replace("requires value;", "requires bnot(value);");
+    let negated = source.replace("requires value is True;", "requires value is False;");
     accepted(negated.as_bytes());
 }
 
 #[test]
 fn origin_transport_keeps_affine_negative_proofs_inside_introduction() {
-    let source =
-        include_str!("../../../../tests/conformance/cases/ent4-pos-origin-affine-child.wf");
+    let source = include_str!("../../../../tests/conformance/cases/ent4-pos-origin-affine-child.wf")
+        .replace("requires bnot(value);", "requires value is False;");
     accepted(source.as_bytes());
 
     // [GRAM-5, GRAM-9] call actuals are atoms. Contract definitions expand
     // the comparison directly under bnot without a saved Boolean actual.
     let expanded = source
         .replace(
-            "fn need(value: Bool) -> r: unit pure contract {\n  requires bnot(value);",
+            "fn need(value: Bool) -> r: unit pure contract {\n  requires value is False;",
             "fn need(x: u64, y: u64) -> r: unit pure contract {\n  define sum = x + y;\n  define test = sum < 9_u64;\n  requires bnot(test);",
         )
         .replace("need(value: test);", "need(x: x, y: y);");
     accepted(expanded.as_bytes());
 
-    let standalone = source.replace("requires bnot(value);", "requires value;");
+    let standalone = source.replace("requires value is False;", "requires value is True;");
     let unproved = judgment(standalone.as_bytes(), "witness");
     assert!(!unproved.requirements.last().unwrap().discharged,
         "a negative affine child is not an independent negative root route"
@@ -1131,8 +1130,10 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// [STATE-4] a join keeps the bounds that hold on each arm. A disequality is
+/// no bound, so it is lost although every arm that arrives establishes it.
 #[test]
-fn a_many_way_join_keeps_mixed_disequality_and_ignores_a_contradictory_input() {
+fn a_many_way_join_keeps_no_disequality() {
     let source = br#"fn need_distinct(left: u64, right: u64) -> result: unit pure contract {
   requires left != right;
 } {
@@ -1170,7 +1171,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let summary = judgment(source, "caller");
     let outcomes = &summary.requirements;
     assert_eq!(outcomes.len(), 1);
-    assert!(outcomes[0].discharged);
+    assert!(!outcomes[0].discharged);
 }
 
 #[test]
@@ -1782,8 +1783,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 fn a_give_at_the_length_does_not_deliver_a_strict_index_bound() {
     let source = computed_grid_delivery("count");
     assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { residual, .. }
-            if residual == "line_at < lines^.inner.len")
+        matches!(kind, SemanticIssueKind::UnprovedObligation { obligation, .. }
+            if obligation == "line_at < lines^.inner.len")
     });
 }
 
@@ -1856,8 +1857,8 @@ fn main() -> status: std::process::ExitStatus pure {{
             accepted(source.as_bytes());
         } else {
             assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-                matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { residual, .. }
-                    if residual == "line_at < prefix^.len")
+                matches!(kind, SemanticIssueKind::UnprovedObligation { obligation, .. }
+                    if obligation == "line_at < prefix^.len")
             });
         }
     }

@@ -4,6 +4,7 @@
 //! rejection would name.
 
 use super::with_semantics_dark;
+use crate::NodePath;
 use crate::semantic::SemanticOutcome;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::sources::obligations::{OwnKind, RecordKind};
@@ -33,11 +34,12 @@ pub(super) struct Goal {
     pub(super) residual: Option<String>,
     /// How many answers the goal has.
     pub(super) answers: usize,
-    order: usize,
+    /// The construct that owes it, and its place among that construct's goals.
+    order: (NodePath, usize),
 }
 
 impl Goal {
-    fn of(owed: Owed, answers: &[&Answer]) -> Option<Self> {
+    fn of(owed: Owed, site: &NodePath, answers: &[&Answer]) -> Option<Self> {
         let first = answers.first()?;
         let open = answers.iter().find(|answer| answer.outcome != Outcome::Proved);
         Some(Self {
@@ -49,7 +51,7 @@ impl Goal {
                 payload.first_not_derived.clone().unwrap_or_else(|| payload.obligation.clone())
             }),
             answers: answers.len(),
-            order: first.order,
+            order: (site.clone(), first.order),
         })
     }
 
@@ -100,8 +102,8 @@ impl Goal {
     }
 }
 
-/// Every goal of the function `name` of `source`, in the order the checker
-/// judges them.
+/// Every goal of the function `name` of `source`, in the order the source
+/// writes what owes them.
 pub(super) fn goals(source: &[u8], name: &str) -> Vec<Goal> {
     let recording = Recording::judging_asked([name.to_owned()].into());
     with_semantics_dark(source, |outcome| {
@@ -119,19 +121,19 @@ pub(super) fn goals(source: &[u8], name: &str) -> Vec<Goal> {
     let records = judged
         .kinds
         .iter()
+        .zip(&judged.sites)
         .zip(&sources.answers)
-        .filter_map(|(kind, slot)| Goal::of(Owed::Record(*kind), &slot.answers()));
+        .filter_map(|((kind, site), slot)| Goal::of(Owed::Record(*kind), site, &slot.answers()));
     let own = sources.own.records.iter().zip(&sources.own_answers).filter_map(|(record, slot)| match slot {
-        OwnSlot::Judged(drafted) => Goal::of(Owed::Own(record.kind), &[&drafted.answer]),
+        OwnSlot::Judged(drafted) => Goal::of(Owed::Own(record.kind), &record.site, &[&drafted.answer]),
         _ => None,
     });
     let mut goals = records.chain(own).collect::<Vec<_>>();
-    goals.sort_by_key(|goal| goal.order);
+    goals.sort_by(|left, right| left.order.cmp(&right.order));
     goals
 }
 
-/// The goals of one function by what owes them, each list in the order the
-/// checker judges it.
+/// The goals of one function by what owes them, each list in source order.
 #[derive(Debug)]
 pub(super) struct Judgment {
     pub(super) operations: Vec<Goal>,

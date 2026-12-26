@@ -68,6 +68,8 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// The construct each record is judged at.
+    pub(crate) sites: Vec<NodePath>,
     /// The judgments of places that stand behind each record.
     pub(crate) judgments: Vec<Vec<u32>>,
     /// Each local invariant's name and the index of its answer.
@@ -79,6 +81,7 @@ impl JudgedSources {
         let records = || function.obligations.iter();
         Self {
             sources,
+            sites: records().map(|record| record.site.clone()).collect(),
             kinds: records().map(|record| obligations::kind(function, record)).collect(),
             judgments: records()
                 .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
