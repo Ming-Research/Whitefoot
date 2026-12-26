@@ -2678,6 +2678,18 @@ theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := 
     exact ⟨out.1, places_outside (support := z.2.support) out.2 (near.2.outside orig.symm lt)⟩
   case start => exact fun z hz => pushed z hz
 
+/-- What a self-tail transfer passes lies outside the activation it replaces
+[FN-10]. -/
+theorem tail_outside (d : RowWhole C P Ty) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry args rel) :
+    ArgumentsOutside d.f.act args := by
+  have pushed := pushed_at d.reached d.running d.ran
+  rw [ctl] at pushed
+  intro z hz ts ht
+  have roots := (pushed z hz).2 ts ht
+  exact ⟨List.all_eq_true.mpr fun q hq => (roots.1 q hq).outside,
+    List.all_eq_true.mpr fun q hq => (roots.2 q hq).outside⟩
+
 /-- Only bindings hold references in the store a row leaves, and each selects
 places its activation can reach, a range's base and each key set it depends on
 included. This covers every

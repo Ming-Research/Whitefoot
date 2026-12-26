@@ -608,6 +608,17 @@ private theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = s
     subst sel
     exact range_ok siblings distinct
 
+/-- A reference formed with no earlier binding of its node, in a store whose
+ranges are well formed, is a well-formed range or no range. -/
+theorem formed_range {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {val : Valuation} {s : Store} {act : ActId}
+    {h : Held} {sel : Sel} (cells : LawfulCells c.tc) (held : rangesWellFormed s = true)
+    (parts : namesPart p = false) (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none)
+    (formed : resolveFormation c val s act [] p = some sel) (eq : h.sel? = some sel) (r : Root) :
+    rangeHeldOk (r, h) = true := by
+  obtain ⟨siblings, distinct⟩ := formation_shape cells held
+    (fun _ _ found => by simp [List.lookup] at found) (selector_injective cells parts ranges selectors) formed
+  exact shape_of_held eq siblings distinct
+
 private theorem selects_eq {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
   cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
 
