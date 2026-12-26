@@ -536,7 +536,10 @@ def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :
       guard (p.prod == "place")
       let i ← p.kids.findIdx? (startOf · == startOf step)
       guard (0 < i)
-      return (d, ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
+      -- An atomic statement's guard reads the bindings of its targets [SHARE-2].
+      let bound := (atomicTargets s.stmt).filterMap fun (x, _) =>
+        (List.lookup (binderName x (pos ++ [0])) fi.tys).map (x, ·)
+      return (d, ← atomTy (bound ++ fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
 
 /-- How the measure a place's step names is read [TYPE-12, OP-15], from the
 type of the place the step is taken of: an array's length is the constant its
