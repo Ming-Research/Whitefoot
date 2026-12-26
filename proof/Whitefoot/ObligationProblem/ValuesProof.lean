@@ -338,12 +338,12 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
   schemas := by
     intro s hs
     have hnd := hw.2.1 s (List.mem_append_left _ hs)
-    obtain ⟨s, hs, rfl⟩ := List.mem_map.1
+    obtain ⟨s, hm, rfl⟩ := List.mem_map.1
       (show s ∈ ((facts.filterMap fun f => (schemaTr E f).toOption) ++
         held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs) from hs)
     rw [originSchema_atoms] at hnd
     refine (originSchema_holds hJ (fun _ hJ => B.defs_pass hJ) s).2 ?_
-    rcases List.mem_append.1 hs with hs | hs
+    rcases List.mem_append.1 hm with hs | hs
     · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hs
       exact B.schema_holds hJ (hfacts fact hf) (ok_of_toOption ho) hnd
     · obtain ⟨c, hc, ho⟩ := List.mem_filterMap.1 hs
