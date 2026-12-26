@@ -1633,7 +1633,29 @@ impl<'unit> Checker<'_, 'unit> {
         template: &FunctionTemplate,
         caller: &GenericSubstitution,
     ) -> Result<GenericSubstitution, CheckStop> {
-        let leading_regions = match self.types.declarations.tree.argument_list(node)? {
+        let written_list = self.types.declarations.tree.argument_list(node)?;
+        // The draft's [FN-2] condition 4 refuses the written list itself at
+        // the callee, whatever number of arguments it expands to.
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && template.generic_parameters.is_empty()
+            && written_list.is_some()
+        {
+            let callee = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(node, Production::Callee)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            return self.types.declarations.issue_node(
+                SemanticRule::Fn2,
+                callee,
+                SemanticIssueKind::type_mismatch(
+                    crate::semantic::written_count(0, "generic argument"),
+                    "a written generic argument list",
+                ),
+            );
+        }
+        let leading_regions = match written_list {
             Some(targs) => self.types.declarations.user_call_region_prefix(
                 &self
                     .types
@@ -1717,13 +1739,14 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             regions.push(*actual);
         }
+        let argument_rule = self.types.declarations.nominal_argument_rule(node)?;
         Ok(self
             .generic_substitution(
                 check_context,
                 node,
                 parameters,
                 caller,
-                SemanticRule::Type5,
+                argument_rule,
                 written_parameters.len(),
             )?
             .with_regions(regions))
@@ -1803,10 +1826,14 @@ impl<'unit> Checker<'_, 'unit> {
                 ),
             );
         }
+        // The active rules locate a kind or bound mismatch at the argument, the
+        // draft's at the call, type or construction that writes the list.
+        let rules = self.types.declarations.rule_set();
         let mut bindings = Vec::with_capacity(parameters.len());
         let mut binding_sites = Vec::new();
         for (parameter, argument) in parameters.iter().copied().zip(arguments) {
             let source = argument.source();
+            let site = rules.select(source, node);
             let value = match argument {
                 super::behavior::WrittenArgument::Expanded { value, .. } => value,
                 super::behavior::WrittenArgument::Source(source) => match parameter {
@@ -1819,7 +1846,7 @@ impl<'unit> Checker<'_, 'unit> {
                         else {
                             return self.types.declarations.behavior_mismatch(
                                 argument_rule,
-                                source,
+                                site,
                                 "a type argument occupies this parameter position",
                             );
                         };
@@ -1834,7 +1861,7 @@ impl<'unit> Checker<'_, 'unit> {
                         else {
                             return self.types.declarations.behavior_mismatch(
                                 argument_rule,
-                                source,
+                                site,
                                 "a const argument occupies this parameter position",
                             );
                         };
@@ -1844,7 +1871,12 @@ impl<'unit> Checker<'_, 'unit> {
                         GenericArgument::Const(value)
                     }
                     GenericParameter::Function { .. } => GenericArgument::Function(
-                        self.parse_function_argument(check_context, source, caller)?,
+                        self.parse_function_argument(
+                            check_context,
+                            source,
+                            (rules.select(SemanticRule::Fn2, argument_rule), site),
+                            caller,
+                        )?,
                     ),
                 },
             };
@@ -1875,8 +1907,8 @@ impl<'unit> Checker<'_, 'unit> {
                     };
                     if let Some(required) = requirement {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Fn3,
-                            source,
+                            rules.select(SemanticRule::Fn3, SemanticRule::Fn2),
+                            site,
                             SemanticIssueKind::type_mismatch(
                                 required,
                                 self.types.checked_type_name(ty)?,
@@ -1886,7 +1918,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if bound == GenericBound::Eq {
                         self.types.require_equality_type(
                             check_context,
-                            source,
+                            site,
                             ty,
                             SemanticRule::Fn2,
                         )?;
@@ -1898,14 +1930,17 @@ impl<'unit> Checker<'_, 'unit> {
                         {
                             node
                         } else {
-                            source
+                            site
                         };
                         self.types.check_linearity_bound(
                             check_context,
                             &spelling,
                             required,
                             ty,
-                            bound_site,
+                            (
+                                self.types.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
+                                bound_site,
+                            ),
                         )?;
                     }
                 }
@@ -1914,7 +1949,7 @@ impl<'unit> Checker<'_, 'unit> {
                 _ => {
                     return self.types.declarations.behavior_mismatch(
                         argument_rule,
-                        source,
+                        site,
                         "the expanded argument kind matches its formal parameter",
                     );
                 }

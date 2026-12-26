@@ -80,7 +80,6 @@ fn split(items: &str, shared: &[usize], outlives: bool) -> Split {
                 statement: statement.clone(),
                 shared: shared.iter().map(|write| written[*write].clone()).collect(),
                 outlives,
-                written_places: None,
             }],
             ..Permitted::default()
         };
