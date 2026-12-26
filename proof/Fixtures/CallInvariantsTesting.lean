@@ -104,6 +104,7 @@ def byRoots : OverlapAt Ty where
     segmented _ := false
     handle _ := false
     primitive _ := false
+    scalar _ _ := false
     releaseAction _ := false
     word := word }
   pr _ := false

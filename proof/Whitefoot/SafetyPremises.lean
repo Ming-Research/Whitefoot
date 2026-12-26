@@ -223,7 +223,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
 structure OwnershipPremises : Prop where
-  views : ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
+    (R.nodeStates src) w.views
   realizes : RaceFreeRuns (R.code src) env →
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →

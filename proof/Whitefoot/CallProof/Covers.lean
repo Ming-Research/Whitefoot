@@ -565,6 +565,7 @@ def Grounded (o : OverlapAt T) (val : Valuation) (entry now : Store) (act : ActI
     RowsRemoved o.tc ans val now act ∧
       (judgeLoc o.tc ans l l' = .disjoint ∨ judgeLoc o.tc ans l' l = .disjoint)
 
+omit [TypeSys T] in
 theorem Grounded.swap {l l' : Loc T} (h : Grounded o val entry now act l l') : Grounded o val entry now act l' l :=
   let ⟨ans, facts, rows, gone, judged⟩ := h
   ⟨ans, facts, rows, gone, judged.symm⟩
