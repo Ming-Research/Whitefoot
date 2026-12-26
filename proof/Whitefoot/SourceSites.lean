@@ -100,13 +100,14 @@ def sitePermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
 /-- How many statements from index `i` of the block at `b` of `f` the
 longest permitted run holds, or 1 when no run of two can start there. An
 extension needs a direct normal successor to the next member, so a join
-[WAIT-3] stays in the starter between sites. -/
+[WAIT-3] stays in the starter between sites, and one after the new last member,
+which the starter takes at the launch (`siteRow`). -/
 def runLength (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (b : SPos) (i len : Nat) :
     Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
     let next := i + best
     if best + 1 == count &&
-        following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
+        following f.body (b ++ [next - 1]) == some (b ++ [next], 0) && (following f.body (b ++ [next])).isSome &&
         sitePermitted prm src { fn := f.name, first := b ++ [i], count, outer } then count
     else best) 1
 
