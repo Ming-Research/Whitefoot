@@ -617,7 +617,7 @@ then be told apart by it [PAR-1]. -/
 def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (x : SitePlace) : Bool :=
   let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
-  let ids := (compared.filterMap states.lookup).flatMap fun st => st.facts.map (·.id)
+  let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
   (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f => !ids.contains f.id
 
 /-- Whether something the draft judges a certificate by is left out where it
