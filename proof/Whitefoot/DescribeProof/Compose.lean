@@ -111,6 +111,7 @@ theorem kept_way {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known
       (p = first ∨ (R.Between src p ∧ R.Leads src first p)) → R.ArgumentsKept src p before info args →
       R.ArgumentsKept src r to_ info args := by
   induction way with
+  | here p a inputs _ => intro _ _ _ _ kept; exact kept
   | last p q a b before after step valid =>
     intro point traced settles came kept
     subst point
