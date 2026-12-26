@@ -973,6 +973,7 @@ import Whitefoot.CallProof.Forwarding
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
+import Whitefoot.CallProof.CallReach
 import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Covers
