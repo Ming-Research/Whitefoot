@@ -72,6 +72,7 @@ import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
+import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
