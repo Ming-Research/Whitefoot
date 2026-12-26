@@ -1214,7 +1214,7 @@ variant_names! {
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
         UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
-        UnjudgedSeparationCertificate,
+        UnjudgedClause, UnjudgedSeparationCertificate,
     }
 }
 
@@ -1621,6 +1621,12 @@ impl Report for SemanticUnsupported {
             fields.field(
                 "reason",
                 &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedClause {
+            fields.field(
+                "reason",
+                &"not yet supported: the compiler does not yet judge this clause, or the function that relies on it, under these rules",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {

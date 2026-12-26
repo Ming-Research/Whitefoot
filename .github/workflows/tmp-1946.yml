@@ -1,0 +1,55 @@
+name: tmp-1946
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Clippy
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2000
+        run: |
+          perl .github/run-check.pl shortcut-check cargo clippy --manifest-path compiler/Cargo.toml --profile gate --locked --offline --all-targets --message-format short -- -D warnings > "$RUNNER_TEMP/clippy.txt" 2>&1 || { grep -E '(error|warning)' "$RUNNER_TEMP/clippy.txt" | cut -c1-400 | head -150; exit 1; }
+  library:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Forms
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1946::forms -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->|panicked' -A6 "$RUNNER_TEMP/out.txt" | head -80; tail -30 "$RUNNER_TEMP/out.txt"; }
+          grep '^PROBE' "$RUNNER_TEMP/out.txt" | grep -vE ' Active:' | cut -c1-330 > "$RUNNER_TEMP/short.txt" || true
+          cat "$RUNNER_TEMP/short.txt"
+      - name: Library tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- semantic:: driver::draft_rules > "$RUNNER_TEMP/lib.txt" 2>&1 || { grep -n -A200000 '^failures:' "$RUNNER_TEMP/lib.txt" | cut -c1-500 | head -400; tail -80 "$RUNNER_TEMP/lib.txt" | cut -c1-300; exit 1; }
+          tail -3 "$RUNNER_TEMP/lib.txt"
+  ledger:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
+      - name: Ledger and ready lines
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2700
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --nocapture > "$RUNNER_TEMP/walk.txt" 2>&1 || { tail -400 "$RUNNER_TEMP/walk.txt" | cut -c1-400; }
+          grep -n -A200 'ready lines whose target' "$RUNNER_TEMP/walk.txt" > "$RUNNER_TEMP/ready.txt" || true
+          cut -c1-160 "$RUNNER_TEMP/ready.txt"

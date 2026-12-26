@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
 use super::super::kernel::relation::Selected;
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, Shadow, recorded};
+use super::relation_shadow::{Decided, Judged, RelationSite, Shadow, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::goal::{
@@ -151,6 +151,11 @@ impl<'unit> Checker<'_, 'unit> {
                     certificate_recording::record_type_invariant(named);
                 }
                 let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
+                // [REL-1, REL-2] the draft's relations are wider than the
+                // active ones: one that it forms and the active formation
+                // refuses or stops at has no active template, and the new
+                // checker alone judges it, from the unit's contract table.
+                let judged = Judged { check_context, bindings: None, node: invariant };
                 if let Some(range) = range {
                     let formed = self.form_range_type_invariant(
                         check_context,
@@ -159,7 +164,13 @@ impl<'unit> Checker<'_, 'unit> {
                         range,
                         nominal,
                     );
-                    let clause = recorded(shadow, formed)?;
+                    let clause = match self.invariant_outcome(template.declaration, judged, shadow, formed)? {
+                        Some(clause) => clause,
+                        None => {
+                            self.leave_range_fact(range)?;
+                            continue;
+                        }
+                    };
                     self.types
                         .range_type_invariants
                         .entry(nominal)
@@ -174,16 +185,7 @@ impl<'unit> Checker<'_, 'unit> {
                     name,
                     nominal,
                 );
-                // [REL-1, REL-2] the draft's relations are wider than the
-                // active TYPE-11 comparison: one of those it forms and TYPE-11
-                // refuses has no active template, and the new checker alone
-                // judges it.
-                let wider = self.types.declarations.rule_set() == crate::RuleSet::Draft
-                    && shadow.as_ref().is_some_and(Shadow::formed);
-                match recorded(shadow, template_invariant) {
-                    Err(CheckStop::Issue(issue)) if wider && issue.rule == SemanticRule::Type11 => {}
-                    template => formed.push(template?),
-                }
+                formed.extend(self.invariant_outcome(template.declaration, judged, shadow, template_invariant)?);
             }
             if !formed.is_empty()
                 && let Some(record) = self.types.nominals.get_mut(nominal.0 as usize)
@@ -193,6 +195,33 @@ impl<'unit> Checker<'_, 'unit> {
             self.types.type_invariants.insert(nominal, formed);
         }
         Ok(())
+    }
+
+    /// [`Checker::decided`] for an invariant of the struct `declaration`,
+    /// each field it selects judged first where the new checker decides it:
+    /// `None` there.
+    fn invariant_outcome<T>(
+        &mut self,
+        declaration: DeclarationId,
+        judged: Judged<'_>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+    ) -> Result<Option<T>, CheckStop> {
+        let check_context = CheckContext {
+            writing_module: self
+                .types
+                .declarations
+                .resolved
+                .declaration(declaration)
+                .and_then(crate::DeclarationRecord::module),
+            ..*judged.check_context
+        };
+        let judged = Judged { check_context: &check_context, ..judged };
+        match self.decided(judged, shadow, active)? {
+            Decided::Active(value) => Ok(Some(value)),
+            Decided::Moves(_) => Ok(None),
+            Decided::Inactive(stop) => Err(stop),
+        }
     }
 
     /// The name `invariant` declares, whose range clause is `range`.
@@ -299,6 +328,7 @@ impl<'unit> Checker<'_, 'unit> {
                         node: tree.path(invariant)?.clone(),
                     });
                     let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
+                    self.judge_invariant_access(check_context, template.declaration, invariant, shadow.as_ref())?;
                     recorded(shadow, Ok(()))?;
                 }
             }

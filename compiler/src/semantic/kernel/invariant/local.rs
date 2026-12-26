@@ -15,7 +15,7 @@ use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
 use super::super::sources::contracts::{Binder, Contract, clause_measures, owed_reads, relation_bounds};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{Formed, RecordKind};
+use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
@@ -57,6 +57,11 @@ pub(crate) fn record(
             walk.sources.answers[read as usize] = Slot::One(Box::new(answer));
         }
     }
+    // One the active checker has no form of has no record of its reads.
+    for subscript in contract.subscripts.iter().filter(|_| contract.moved) {
+        let formed = relation_bounds(walk, state, &binder, RelationPlace::LocalInvariant, contract, subscript, &[])?;
+        bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedLocalReads, (&entry.site, formed))?;
+    }
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
             Ok(instance) => {
@@ -95,7 +100,6 @@ pub(crate) fn record(
         site: Some(entry.site.clone()),
         clause: Some(contract.spelling.clone()),
         relation: None,
-        drafts: Vec::new(),
         stated: None,
     };
     // [INV-1, PRF-1] a local invariant with a written `use` block is a

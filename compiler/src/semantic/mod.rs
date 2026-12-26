@@ -2022,6 +2022,10 @@ pub enum UnsupportedSemanticFeature {
     /// active checker has no form of: one of a generic struct, or of a relation
     /// wider than TYPE-11's comparison. The new checker judges no constant.
     UnjudgedConstantInvariant,
+    /// Under the draft's rules, a contract clause, a definition or an
+    /// invariant that only the new checker judges, where that checker has no
+    /// form of it yet or does not decide the function that rests on it.
+    UnjudgedClause,
     /// Under the draft's rules, a loop's separation certificate [PAR-3] that
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.

@@ -2106,8 +2106,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // judgment below reaches once an operand fixes W. Every other generic
         // row, prelude or source, keeps its symbolic judgment.
         let unsupplied_window_row = self.types.has_unsupplied_window_type_parameter(signature)?;
-        // A clause the active formation stops at is kept with its stop: the
-        // new checker judges it, or the function reports the stop.
+        // A clause only the new checker judges is kept with its stop: that
+        // checker decides the function, or the function reports the stop.
         let mut moved_clauses = Vec::new();
         let mut stopped_definition = None;
         let (mut requirements, mut requirement_places) = if let Some(node) = self
@@ -2118,7 +2118,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .filter(|_| !unsupplied_window_row)
         {
             let mut requires_bindings = parameter_bindings.clone();
-            let checked = self.check_requires_moving(
+            let checked = self.check_requires(
                 FunctionContext {
                     check_context,
                     function: signature,
@@ -2154,6 +2154,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             },
             &postcondition_selectors,
             &parameter_bindings,
+            &mut moved_clauses,
         )?;
         self.append_range_type_invariant_contracts(signature, &parameters)?;
         postcondition_selectors = self
@@ -2173,15 +2174,9 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &selector,
                 &mut postcondition_bindings,
                 &mut counters,
-            );
-            let Some((relation, places)) = self.unless_moved(
-                Some(&mut moved_clauses),
-                signature.id,
-                super::RelationPlace::Postcondition,
-                &selector.block,
-                formed,
-            )?
-            else {
+                &mut moved_clauses,
+            )?;
+            let Some((relation, places)) = formed else {
                 continue;
             };
             formed_selectors.push(selector);

@@ -29,6 +29,7 @@ use super::super::postcondition::{
 };
 use super::generics::GenericArgument;
 use super::publication;
+use super::super::model::MovedClause;
 use super::requires::{
     ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression, StoppedDefinitions,
 };
@@ -746,10 +747,30 @@ impl<'unit> Checker<'_, 'unit> {
         selector: &CheckedPostconditionSelector,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         counters: &mut ControlCounters<'_>,
-    ) -> Result<(RelationTemplate, Vec<PostconditionFormedPlace>), CheckStop> {
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<Option<(RelationTemplate, Vec<PostconditionFormedPlace>)>, CheckStop> {
         let shadow = self.shadow_postcondition(context, selector, bindings);
         let formed = self.form_postcondition_clause(context, selector, bindings, counters);
-        super::relation_shadow::recorded(shadow, formed)
+        self.postcondition_outcome(context, selector, bindings, (shadow, formed), moved)
+    }
+
+    /// [`Self::clause_outcome`] of the postcondition `selector` selects.
+    pub(super) fn postcondition_outcome<T>(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        selector: &CheckedPostconditionSelector,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        formed: (Option<super::relation_shadow::Shadow>, Result<T, CheckStop>),
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<Option<T>, CheckStop> {
+        let clause = self
+            .types
+            .declarations
+            .tree
+            .node_with_path(&selector.block)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let place = (super::RelationPlace::Postcondition, clause, &selector.block);
+        self.clause_outcome(context, place, bindings, formed, moved)
     }
 
     fn form_postcondition_clause(
@@ -1091,7 +1112,7 @@ impl<'unit> Checker<'_, 'unit> {
                         &mut clause_places,
                     ),
                 };
-                stopped.settle(self.types, definition, formed, true)?;
+                self.settle_definition(context, definition, formed, bindings, &mut stopped)?;
             }
             let expression = self
                 .types

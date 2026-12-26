@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use super::super::SemanticCompilerFailure;
 use super::super::entailment::EntailmentCallee;
+use super::super::kernel::derive::Shortcuts;
 use super::super::kernel::sources::contracts::ContractTable;
+use super::super::kernel::sources::{self, Sources};
 use super::super::kernel::sources::contradiction::{self, Judged};
 use super::super::model::{
     CheckedConstant, CheckedExpression, CheckedFunction, CheckedNominal, CheckedStatement, CheckedType, DerivedConst,
@@ -74,6 +76,25 @@ pub(crate) fn judge_contract(
     };
     validated(&calling, &form)?;
     Ok(contradiction::judge(&calling, &form, inputs).map_or(ContractRun::Unbuilt, ContractRun::Judged))
+}
+
+/// The fact sources of `function`, declared at `declaration`, over that body:
+/// where the table of `inputs` holds a requirement as one without a record,
+/// they judge what it reads at the entry [REL-3, REL-4]. `None` where the call
+/// or its state does not form.
+pub(crate) fn judge_entry(
+    function: &CheckedFunction,
+    declaration: &NodePath,
+    inputs: &AnalysisInputs<'_>,
+) -> Result<Option<Sources>, SemanticCompilerFailure> {
+    let mut calling = calling_itself(function, declaration);
+    calling.requirements.retain(|requirement| requirement.subject.is_some());
+    let Ok(form) = build(&calling, inputs) else {
+        return Ok(None);
+    };
+    validated(&calling, &form)?;
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
+    Ok(judged.ok().map(|(sources, _)| sources))
 }
 
 /// `function` with that body and no obligation.
