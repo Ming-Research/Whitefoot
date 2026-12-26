@@ -192,7 +192,7 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
   rcases plain_phase group with late | eight | ⟨one, kind⟩ | ⟨none_, _⟩
-  · refine leaving_takes row late (fun x mem y there => ?_) begun
+  · refine leaving_takes row late (fun x mem => ?_) begun
     have is : x = hiddenName "result" pos := by
       unfold takenNames at mem
       split at mem
@@ -201,7 +201,8 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
         · cases mem
       · cases mem
     rw [is]
-    exact (unnamed y there).2 pos
+    exact ⟨hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos,
+      fun y there => (unnamed y there).2 pos⟩
   · obtain rfl : phase = 8 := eight
     by_cases kind : pi.stmt.prod = "atomic_stmt"
     · exact atomic_after_takes row kind begun
