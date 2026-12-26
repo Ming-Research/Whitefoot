@@ -345,8 +345,8 @@ theorem valueTy_formed {st : State σ} {name len : String} (hn : VersionName st 
   rw [valueTy_addFact]
   have h := valueTy_added hn sv ty
   unfold valueTy State.tyOf at h ⊢
-  rw [addValue_canon, addValue_canon, canon_of_free hn.free] at *
-  rw [addValue_node?_ne _ _ _ _ hne]
+  rw [addValue_canon, canon_of_free hn.free] at h
+  rw [addValue_canon, addValue_canon, canon_of_free hn.free, addValue_node?_ne _ _ _ _ hne]
   exact h
 
 theorem value_formRange {st : State σ} {name len root : String} {path : SPath} {ty : σ.Ty} {sel : Capture} {e : Term}
