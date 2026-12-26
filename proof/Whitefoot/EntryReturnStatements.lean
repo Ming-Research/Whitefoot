@@ -12,7 +12,9 @@ proved.
 
 - `EntriesDescribed` (#1992): the first arrival of an activation meets what
   its function's entry asks (`EntryArrival`). It takes that the row that enters
-  a function passes it live references to typed places (`RowsPassArguments`).
+  a function passes it live references to typed places (`RowsPassArguments`,
+  #2162), and that the places a callee's effects select from its arguments are
+  apart where one is written (`EntryArgumentsApart`).
 - `ReturnsKeepStore` (#1993): what a call that ran a body did to the store
   (`StoreKept`).
 - `ReturnsGiveGuarantees` (#2063): what its callee guarantees, and the way on
@@ -213,9 +215,8 @@ way of one step (`Reader.StepWay`), agreeing with its moment (`Moment`,
 `Reader.ValidIn`). There the versions follow the store and the hidden slots
 hold what the run names. The program's first activation has it from the trusted
 base; another from the state of its caller, which covers the call or the start
-and derived the requirements there. The arguments are apart where a caller's row writes one of
-them (`comparedApart`), by EFF-5's judgment of the call over the same boundary
-(`CallReading`). -/
+and derived the requirements there. That the arguments are apart where the
+callee's row writes one of them (`comparedApart`) is `EntryArgumentsApart`. -/
 def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
@@ -241,7 +242,7 @@ to `a1`, and `store` is the row's own store.
   writes nothing below it after.
 
 What the row was accepted by, chapter 7's judgment of its call, says this of
-the places the call names. -/
+the places the call names; #2162 proves it of the step. -/
 structure ArgumentsPassed (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (args : List (String × Held)) (a1 : ArrivalAt (R.setting src))
@@ -273,7 +274,27 @@ def RowsPassArguments : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed RowPassesArguments
 
-def EntriesDescribed : Prop := RowsPassArguments → OfEntries EntryDescribed
+/-- Where a caller's row entered a function, the places the function's row and
+contract select from the arguments are apart where one is written
+(`comparedApart`), in the store the activation begins in. The program's first
+activation is left out: it has this from the trusted base.
+
+EFF-5's judgment of the call says it of chapter 9's places
+(`DescribePremises.compared`), over the same boundary (`CallReading`).
+`comparedApart_of_apart` takes it to the places the states compare, where an
+effect chapter 9 compares chooses each of them (`chosen`). That is left here,
+with a range whose end is past the window's length: chapter 9's path does not
+stand there, and the states still select the elements the window has. -/
+def EntryComparedApart (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  prior ≠ [] → ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
+    ∀ g ∈ (R.source src).fns, f.point = entryOf g → ∀ sig, (R.stateParams src).entry g = some sig →
+      comparedApart (R.setting src) sig (R.reading src m prior s f).entry
+        (entryFrame (R.setting src) sig (R.reading src m prior s f)).roots = true
+
+def EntryArgumentsApart : Prop := RowsPassArguments → OfEntries EntryComparedApart
+
+def EntriesDescribed : Prop := RowsPassArguments → EntryArgumentsApart → OfEntries EntryDescribed
 
 /-! ## The store after a call that ran a body (#1993) -/
 
