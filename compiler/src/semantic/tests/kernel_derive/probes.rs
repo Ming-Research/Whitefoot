@@ -820,6 +820,12 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
 
 /// [`grows_at_most_five_fold`] over the lengths given.
 fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3]) {
+    grows_at_most(name, chain, lengths, 50);
+}
+
+/// [`grows_at_most_five_fold`] over the lengths given, with `tenths` tenths
+/// in place of the five.
+fn grows_at_most(name: &str, chain: Generator, lengths: [usize; 3], tenths: usize) {
     let mut report = Vec::new();
     let mut over = Vec::new();
     let mut previous: Option<[usize; 3]> = None;
@@ -846,7 +852,7 @@ fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3
             elapsed.as_secs_f64()
         ));
         if let Some(before) = previous
-            && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
+            && now.iter().zip(before).any(|(now, before)| 10 * *now > tenths * before.max(1))
         {
             over.push(format!("at {k}: {now:?} after {before:?}"));
         }
@@ -1763,4 +1769,38 @@ fn lengths_relations_read(k: usize) -> (String, usize) {
 #[test]
 fn lengths_only_relations_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
     grows_at_most_five_fold_over("lengths-relations-read", lengths_relations_read, PART_LENGTHS);
+}
+
+const PERHAPS: &str = "fn perhaps(n: u64) -> result: Option<Ring<u64, 8>> pure contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {\n  let made = ring_new::<u64, 8>();\n  return Some<Ring<u64, 8>>(value: move made);\n}\n\n";
+
+/// `k` calls whose routed postcondition each reads the head of the ring it
+/// returns, and after each a join that takes that result or the one before:
+/// each such read states its bound where the result holds the ring [STATE-2].
+fn routed_reads(k: usize) -> (String, usize) {
+    let mut probe = Probe::new("", &[]);
+    probe.line(1, "let s0 = perhaps(n: 0_u64);");
+    for i in 1..=k {
+        let last = i - 1;
+        probe.line(1, &format!("let r{i} = perhaps(n: {i}_u64);"));
+        probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
+        probe.line(2, &format!("give move r{i};"));
+        probe.line(1, "} else {");
+        probe.line(2, &format!("give move s{last};"));
+        probe.line(1, "}");
+    }
+    probe.line(1, &format!("let view = &s{k};"));
+    probe.line(1, "match view^ {");
+    probe.line(2, "Some(value: x) => {");
+    probe.goal(3, "x^.head <= 8_u64");
+    probe.line(2, "}");
+    probe.line(2, "None() => {");
+    probe.line(2, "}");
+    probe.line(1, "}");
+    let (text, goals) = probe.finish();
+    (format!("{PERHAPS}{text}"), goals)
+}
+
+#[test]
+fn heads_routed_postconditions_read_grow_the_work_at_most_two_and_a_half_fold_when_they_double() {
+    grows_at_most("routed-reads", routed_reads, PART_LENGTHS, 25);
 }
