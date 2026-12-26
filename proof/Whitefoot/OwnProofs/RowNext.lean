@@ -31,7 +31,7 @@ that the target exists.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {P : Type}

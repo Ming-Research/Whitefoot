@@ -322,6 +322,11 @@ L4's static access list holds one read of a map key's bytes, by which effect row
 - rejected: an agent proposed one read of the whole key in the machine and one entry in the list; the architect rejected it for the owner, because the machine would no longer read the bytes one by one as the specification says, and the proved map parts would be redone.
 - rejected: an agent proposed leaving the list as it was and skipping key reads in the comparison; the architect rejected it for the owner, because a row that omits the key's read would still pass and the effect and ownership proofs waiting for the list would have no ground.
 
+### decision l4-range-lengths-are-counted-from-the-reference
+L4's realization lists no read for a range reference's length and counts it from the reference read; the static list, by which effect rows are judged, keeps the read.
+- rejected: an agent proposed a table of numbers in every storage whose place n holds a length n; the architect rejected it for the owner, because arrays, windows, segments and pages would all change with their proofs, and the machine would make a read the draft does not have.
+- rejected: an agent proposed an operand form of its own for a range's length; the architect rejected it for the owner, because every ownership rule and its proof, later ones included, would need one more case.
+
 ### decision l4-checks-resolution-at-effect-attribution
 Part L4's Lean model checks that the path or cover anchor has no referent step left when attributing an access to an effect row.
 - rejected: an agent proposed checking every written place when forming the program instead; the architect rejected it for the owner, because catching undeclared names there would also require proving that resolution survives rebinding, joins, loops and calls.
@@ -893,6 +898,14 @@ Chapter 7's Lean model describes a host call as the call of a body with no node,
 ### decision a-waiting-host-call-stands-at-its-resume-point
 The Lean machine moves the caller's frame to the point a waiting host call goes on at when the call begins, as it does at an ordinary call.
 - replaced: the frame staying at the call until the outcome arrived was on main; the architect changed it for the owner, because a second form of waiting would give every ownership definition and proof of a waiting caller one more case.
+
+### decision lean-atomic-completion-ends-its-own-strands-references
+In the Lean model `refValid` ends a reference into an atomic statement's state when the statement completes, if a binding of the completing strand holds it.
+- rejected: an agent proposed keeping chapter 7's definition and adding the condition in part L8 alone; the architect rejected it for the owner, because the definition would differ from the specification and every user of validity would need the condition again.
+
+### decision lean-read-of-a-reference-takes-a-valid-holder
+In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
+- rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
 
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.

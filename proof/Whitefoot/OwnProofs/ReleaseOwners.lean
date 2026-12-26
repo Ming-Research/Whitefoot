@@ -16,7 +16,7 @@ allows a root awaiting a release of a part.
 
 namespace Kernel.ReleaseOwners
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {Ty : Type}
 
@@ -703,12 +703,14 @@ private theorem place_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat ×
 the row reaches. -/
 private theorem under_reached {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {write : Bool}
     (hu : underRow tc pr b.row write l = true) (x : String) (h : l.root = .refParam x) : b.inRow x = true := by
-  unfold underRow at hu
-  have hr := (Bool.and_eq_true_iff.mp hu).2
-  rw [h] at hr
-  obtain ⟨e, he, hw⟩ := List.any_eq_true.mp hr
-  exact List.any_eq_true.mpr ⟨e, he,
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
+  have param : ∀ {w : Bool} {p : RPlace Ty} {e : RowEntry}, entryCovers tc pr x w p e = true →
+      (e.path.param == x) = true := by
+    intro w p e hw
+    unfold entryCovers at hw
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1
+  rcases underRow_param hu h with ⟨e, he, hw⟩ | ⟨_, _, _, e, he, hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
 
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
@@ -895,7 +897,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at holds
   obtain ⟨⟨⟨nd, _⟩, plain⟩, _⟩ := holds
   rw [through, Bool.false_or] at plain
-  rcases place_root names entries ht nd (fun z hz => under_reached one z (root.trans hz))
+  rcases place_root names entries ht nd (fun z hz => under_reached (underRow_of_entry one) z (root.trans hz))
       (List.all_eq_true.mp plain x mem) (fun _ _ => rfl) with ok | ⟨z, hz, eq⟩
   · exact ok
   · intro act y hy
@@ -987,7 +989,11 @@ private theorem targets_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] targets_resolve
+omit [DecidableEq Ty] in
+private theorem targets_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (valueRead kw c a p) :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] targets_resolve targets_valueRead
 
 omit [DecidableEq Ty] in
 private theorem targets_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -1209,7 +1215,12 @@ private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) .consume :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] consumes_resolve
+omit [DecidableEq Ty] in
+private theorem consumes_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (valueRead kw c a p) .consume :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] consumes_resolve consumes_valueRead
 
 omit [DecidableEq Ty] in
 private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)

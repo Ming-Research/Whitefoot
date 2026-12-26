@@ -13,7 +13,7 @@ later in the same row.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section Records
 
@@ -815,12 +815,15 @@ private theorem direct_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     directWrites (resolveAccesses kw c a p) = [] :=
   List.filter_eq_nil_iff.mpr fun _ h => by rw [resolveAccesses_read h]; simp
 
+private theorem direct_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : directWrites (valueRead kw c a p) = [] :=
+  List.filter_eq_nil_iff.mpr fun _ h => by rw [valueRead_read h]; simp
+
 private theorem direct_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
     directWrites (leafAccesses kw c a l) = [] := by
   cases l with
   | lit => rfl
   | use p mode =>
-    cases mode <;> simp only [leafAccesses, direct_append, direct_resolve, List.nil_append] <;> rfl
+    cases mode <;> simp only [leafAccesses, direct_append, direct_resolve, direct_valueRead, List.nil_append] <;> rfl
 
 private theorem direct_leaves (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
     directWrites (ls.flatMap (leafAccesses kw c a)) = [] := by
@@ -925,7 +928,7 @@ private theorem event_direct_name (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev
     erw [direct_args c a args, List.append_nil] at h
     simp [directWrites] at h
   | _ =>
-    simp only [evAccesses, direct_append, direct_resolve, direct_leaves,
+    simp only [evAccesses, direct_append, direct_resolve, direct_valueRead, direct_leaves,
       List.nil_append] at h
     simp [directWrites] at h
     all_goals first | contradiction | split at h <;> simp [directWrites] at h

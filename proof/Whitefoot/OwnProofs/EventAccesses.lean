@@ -413,7 +413,7 @@ theorem bound_goes (I : Inside d pre post e) {acc : Access} {value : Option Held
 /-! ## The operands of an event -/
 
 section Operand
-variable {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
+variable {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 
 omit [DecidableEq Ty] in
 /-- An operand's own access comes after the reads of its resolution. -/
@@ -444,8 +444,13 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
     | use p m =>
       cases m with
       | bare =>
-        obtain ⟨reads, at_⟩ := one (kind := .read) (by simp) eq
-        exact ⟨reads, p, rfl, at_⟩
+        have eq : resolveAccesses kw c a p ++ valueRead kw c a p = left ++ sa :: right := eq
+        rcases valueRead_cases kw c a p with none_ | read
+        · rw [none_, List.append_nil] at eq
+          exact ⟨fun s hs => resolveAccesses_read (eq ▸ List.mem_append_left _ hs), p, rfl, .inl (by rw [eq]; simp)⟩
+        · rw [read] at eq
+          obtain ⟨reads, at_⟩ := one (kind := .read) (by simp) eq
+          exact ⟨reads, p, rfl, at_⟩
       | move =>
         obtain ⟨reads, at_⟩ := one (kind := .consume) (by simp) eq
         exact ⟨reads, p, rfl, at_⟩
@@ -516,7 +521,7 @@ theorem args_keys {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dests : List S
 end Operand
 
 /-- What an operand takes, one of its accesses consumes. -/
-theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
+theorem taken_access {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
     (taken : y ∈ l.flatMap (takes c)) : ∃ sa ∈ l.flatMap (RowOperands.argAccesses kw c a), sa.kind = .consume ∧
       Strikes sa y := by
   obtain ⟨z, hz, taken⟩ := List.mem_flatMap.mp taken
@@ -536,7 +541,7 @@ theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Ar
 
 /-- An operand judged after others is as the boundary left it, but for the
 bindings those took. -/
-theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
+theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
@@ -591,7 +596,7 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
     exact I.captured one mem later sits consumes strikes.hit cap
 
 /-- Each access of an event's operands goes on. -/
-theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
+theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])

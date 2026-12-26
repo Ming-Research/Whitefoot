@@ -42,7 +42,7 @@ abbrev targetAccess (d : RowPart C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty) : 
     targetConsumed d.context p, some p, none⟩
 
 /-- The accesses of an update. -/
-theorem update_accesses (kw : KeyWidths) (k : Nat) : evAccesses kw d.context (d.after pre) k (.update p f args ws) =
+theorem update_accesses (kw : ReadWidths) (k : Nat) : evAccesses kw d.context (d.after pre) k (.update p f args ws) =
     (resolveAccesses kw d.context (d.after pre) p ++ [targetAccess d pre p]) ++
       args.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) := rfl
 

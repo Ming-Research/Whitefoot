@@ -49,7 +49,7 @@ def segmentFormed (row : RowEntry) (row9 : EffRow) (seen : List PathAccess) : Vi
       locals := [("run", "Box<Segments<u64>>", .own)],
       nodes := [
         nd [.init "run" (.leaf (lit (boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]))))] [1],
-        nd [.call 1 [.ref (at_ "run" [.field 0]), .own (lit (u 0)), .own (lit (u 1))] [] none false] [2],
+        nd [.call 1 [.ref (at_ "run" [.field 0]), .own (lit (u 0)), .own (lit (u 1))] [] [] false] [2],
         nd [.scopeExit [["run"]]] [3],
         nd [retStatus 0] []] },
       { params := [("s", "Segments<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
@@ -92,7 +92,7 @@ def pageFormed (seen : List PathAccess) : ViewsFixture.Both where
       locals := [("w", "Paged<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 1 4 0 [some (u 3), none, none, none])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("p", "Paged<u64>", .ref), ("i", "u64", .own)], locals := [("a", "Range<u64>", .ref)],
@@ -122,7 +122,7 @@ def entriesCounted (row : List RowEntry) (row9 : EffRow) (seen : List PathAccess
         nd [.init "table" (.leaf (lit (.emptyMap 0))),
           .init "keys" (.leaf (lit (Prelude.KeySet.owned ⟨5, 37, [[], [0, 255]]⟩)))] [1],
         nd [.formEntries "picked" (B "table") (B "keys") 9] [2],
-        nd [.call 1 [.ref (via "picked"), .own (lit (u 0))] [] none false] [3],
+        nd [.call 1 [.ref (via "picked"), .own (lit (u 0))] [] [] false] [3],
         nd [.scopeExit [["table", "keys", "picked"]]] [4],
         nd [retStatus 0] []] },
       { params := [("es", "Entries<u8>", .ref), ("i", "u64", .own)], locals := [("n", "u64", .own)], row,
@@ -179,7 +179,7 @@ def guardedCapacityNamed : ViewsFixture.Both :=
 /-- `f2(r^.cap)`, a copied argument, in a function with the row `reads(r[i])`.
 Chapter 9's call says that it copies the path `told`. -/
 def capacityCopied (told : CodePath) : ViewsFixture.Both :=
-  ringFn [rowReads "r"] readsElement (.call 2 [.own (bare (via "r" [.measure Layout.cap]))] [] none false)
+  ringFn [rowReads "r"] readsElement (.call 2 [.own (bare (via "r" [.measure Layout.cap]))] [] [] false)
     (callTo 2 [copyArg told]) elementRead [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
     [({ params := [("x", "u64", .own)], nodes := [nd [.scopeExit [["x"]]] [1], nd [retUnit] []] },
       fn 2 (bnd [valP "x" "u64"] []) [step 1, done])]
@@ -196,7 +196,7 @@ the row that names only the element is refused by chapter 9 [EFF-2]. -/
 def segmentPassed (seen : List PathAccess) : ViewsFixture.Both :=
   let x := segmentFormed (rowReads "s") [ent .reads "s" [.index "i", .measure "len"]] seen
   let passes : Ev T → Ev T := fun
-    | .formRef _ p => .call 2 [.ref p] [] none false
+    | .formRef _ p => .call 2 [.ref p] [] [] false
     | e => e
   { x with
     low := { x.low with prog := (x.low.prog.map fun b =>
@@ -279,7 +279,7 @@ def readTwice : ViewsFixture.Both where
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [1],
-        nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 1))] [] none false] [2],
+        nd [.call 1 [.ref (B "w"), .own (lit (u 0)), .own (lit (u 1))] [] [] false] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] },
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)], locals := [("p", "Pair", .own)],

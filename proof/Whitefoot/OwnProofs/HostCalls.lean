@@ -401,6 +401,11 @@ theorem mark_kinds (m : Machine P) (n : Nat) :
   mark_map Event.kind (fun _ => rfl) m n
 
 omit [DecidableEq Ty] [Code C P] in
+theorem mark_strand (m : Machine P) (n : Nat) :
+    (m.markHost n).trace.toList.map Event.strand = m.trace.toList.map Event.strand :=
+  mark_map Event.strand (fun _ => rfl) m n
+
+omit [DecidableEq Ty] [Code C P] in
 /-- The last binding of a root is read from the kinds of the events alone. -/
 theorem lastBind_kinds {t t' : History} (h : t'.toList.map Event.kind = t.toList.map Event.kind) (r : Root) :
     lastBind t' r = lastBind t r := by

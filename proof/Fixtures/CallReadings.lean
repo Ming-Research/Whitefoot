@@ -165,8 +165,8 @@ def below (i : Term) : Stated := .rel (.cmp .le (.index (.deref (.name "a")) i) 
 /-- `lower`'s boundary, with the requirements given and `a` passed as `mode`. -/
 def lower (reqs : List RelClause) (mode : PassMode := .ref) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨"a", mode, .array .u64 4⟩, ⟨"g", .ref, gauge⟩, ⟨"i", .owned, .int .u64⟩], results := [.int .u64],
-    row := [{ cat := .reads, root := "a", steps := [] }, { cat := .writes, root := "g", steps := [.field "level"] }], waits := false,
-    requires := reqs, ensures := [], supplied := false }
+    row := [{ cat := .reads, root := "a", steps := [] }, { cat := .writes, root := "g", steps := [.field "level"] }],
+    waits := false, requires := reqs, ensures := [], supplied := false }
 
 /-- What the declaration writes. The type of `g` gives the rest. -/
 def owed : List RelClause := [requirement (below (.name "i"))]

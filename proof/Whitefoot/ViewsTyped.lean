@@ -200,10 +200,11 @@ def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T
   | .selectRef p _ bs => fieldBindersFormed bs && slotRootTyped b p
   | e => evTyped tc bodies fn b e
 
-/-- What `callsTyped` says beyond the callees' signatures, the counts
-of the returns and the types of reference variables: each event is `otherTyped`,
-and each place it names has steps of its bases' types and takes a map's key from a reference to
-bytes [OP-4]. Chapter 6's typing of the source gives it, which #762 reads. -/
+/-- What `callsTyped` says beyond the callees' signatures, the counts of the
+returns and the types of reference variables: each event is `otherTyped`, and
+each place it names has steps of its bases' types and takes a map's key from a
+reference to bytes [OP-4]. Chapter 6's typing of the source gives it, which
+#762 reads. -/
 def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
   (List.range bodies.length).all fun fn =>
     match bodies[fn]? with

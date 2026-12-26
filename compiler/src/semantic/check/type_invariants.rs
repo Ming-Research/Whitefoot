@@ -396,7 +396,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .first_child_with(invariant, Production::ClauseExpr)?
+            .relation(invariant)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         self.types.declarations.validate_clause_condition(
             ClauseKind::Requires,
@@ -965,7 +965,7 @@ impl Checker<'_, '_> {
                         .node_with_path(&invariant.clause)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let expression = tree
-                        .first_child_with(clause, Production::ClauseExpr)?
+                        .relation(clause)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                     tree.source_spelling(expression)?
                 }

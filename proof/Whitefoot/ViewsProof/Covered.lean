@@ -264,14 +264,14 @@ theorem position_under {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he :
 
 omit [TypeSys T] in
 /-- A guard only reads. -/
-theorem guardAccesses_read {kw : KeyWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
+theorem guardAccesses_read {kw : ReadWidths} {c : Ctx T} {st : AState T} {e : Ev T} {a : SAccess T}
     (h : a ∈ e.guardAccesses kw c st) : a.kind = .read := by
   cases e with
   | atomicBegin x p g =>
-    simp only [Ev.guardAccesses, List.mem_flatMap, List.mem_append, List.mem_singleton] at h
-    obtain ⟨q, _, h | rfl⟩ := h
+    simp only [Ev.guardAccesses, List.mem_flatMap, List.mem_append] at h
+    obtain ⟨q, _, h | h⟩ := h
     · exact resolveAccesses_read h
-    · rfl
+    · exact valueRead_read h
   | _ => simp [Ev.guardAccesses] at h
 
 /-- What chapter 9's judgments give of the locations one event reaches. -/

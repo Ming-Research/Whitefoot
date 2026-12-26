@@ -63,12 +63,12 @@ theorem attempt_checked {holding : List ObjId} {s : Store} {check : Test → Lis
 
 variable {Ty : Type} [DecidableEq Ty]
 
-theorem guardAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
+theorem guardAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
     Listed (e.guardAccesses kw c st) (e.guardAccesses oneRead c st) := by
   cases e with
   | atomicBegin x p g =>
     simp only [Ev.guardAccesses]
-    exact Listed.flatMap fun q => Listed.append (resolveAccesses_listed c _ q) (Listed.refl _)
+    exact Listed.flatMap fun q => Listed.append (resolveAccesses_listed c _ q) (valueRead_listed c _ q)
   | _ =>
     simp only [Ev.guardAccesses]
     exact Listed.refl _
@@ -85,7 +85,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -95,6 +96,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rw [hf] at hf'
       cases hf'
       exact wait
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
   rw [hf] at stack
   obtain ⟨⟨k, j, b, a, point, body, state, _⟩, _⟩ := stack

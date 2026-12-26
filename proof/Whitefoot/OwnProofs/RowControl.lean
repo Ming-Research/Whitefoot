@@ -81,11 +81,11 @@ end Step
 
 /-! ## Events that end no reference -/
 
-/-- The end of an atomic statement changes no store and ends no reference by
-its events, and owes at most ends of life. -/
+/-- The end of an atomic statement changes no store, its events are a
+completion's, and it owes at most ends of life. -/
 theorem complete_extends {s : StrandId} {os : List ObjId} {m n : Machine P} {ps : List Pending}
     (h : completeStatement m s os = .ok (n, ps)) :
-    ConsumeKeeps.Extends ConsumeKeeps.InertKind m n ∧ pendingPlaces ps = [] := by
+    ConsumeKeeps.Extends ConsumeKeeps.CompletionKind m n ∧ pendingPlaces ps = [] := by
   induction os generalizing m n ps with
   | nil =>
     simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at h
@@ -102,10 +102,9 @@ theorem complete_extends {s : StrandId} {os : List ObjId} {m n : Machine P} {ps 
         cases h
         obtain ⟨first, life⟩ := ConsumeKeeps.endHandle_extends ended
         obtain ⟨last, none⟩ := ih rest
-        refine ⟨((ConsumeKeeps.Extends.emit _ m s ?_).trans first).trans last, ?_⟩
+        refine ⟨((ConsumeKeeps.Extends.emit _ m s ?_).trans (first.mono fun _ => .inl)).trans last, ?_⟩
         · intro k hk
-          rw [List.mem_singleton.mp hk]
-          exact trivial
+          exact .inr ⟨o, List.mem_singleton.mp hk⟩
         · have quiet : pendingPlaces us = [] := by
             unfold pendingPlaces
             apply List.filterMap_eq_nil_iff.mpr

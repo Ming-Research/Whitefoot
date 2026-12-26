@@ -168,7 +168,7 @@ def types (carries : Bool) : TypeSys Whitefoot.Ty where
 
 def helper (first second : String) : Boundary Whitefoot.Ty RelClause :=
   { params := [⟨first, .ref, zeroes⟩, ⟨second, .ref, .int .u64⟩, ⟨"other", .ref, .int .u64⟩], results := [.int .u64],
-    row := [⟨.writes, "other", []⟩], waits := false, requires := [], ensures := [], supplied := false }
+    row := [{ cat := .writes, root := "other", steps := [] }], waits := false, requires := [], ensures := [], supplied := false }
 
 /-- What `helper`'s boundary does not meet of its source. -/
 def judged (first second : String) (carries : Bool := true) : Option (List String × Bool) :=

@@ -57,7 +57,7 @@ theorem writes_go (I : Inside d pre post e) (T : Tries d acc value sa) {tail l :
   exact bound_goes I T write locs
 
 /-- The operands an event passes, and what it does after them. -/
-theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : KeyWidths → Nat → List (SAccess Ty))
+theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
@@ -74,7 +74,7 @@ theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : KeyWid
 
 /-- The operands of the values an event computes, and what it does after
 them. -/
-theorem leaves_split (I : Inside d pre post e) (ls : List (Leaf Ty)) (rest : KeyWidths → Nat → List (SAccess Ty))
+theorem leaves_split (I : Inside d pre post e) (ls : List (Leaf Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       ls.flatMap (leafAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (useLeaves d.context (d.after pre) ls).2 = []) (places : ∀ p m, .use p m ∈ ls → p ∈ e.places)
@@ -242,7 +242,15 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           | use q m => exact hp⟩)) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · simp at rest
-  | read p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
+  | read p =>
+    have ok : accessRejection d.context (d.after pre) p = none := by simpa [evStep] using clean
+    have here : resolveAccesses d.widths d.context (d.after pre) p ++ valueRead d.widths d.context (d.after pre) p =
+        left ++ sa :: right := whole
+    rcases valueRead_cases d.widths d.context (d.after pre) p with none_ | one
+    · rw [none_] at here
+      exact form (named p (by simp [Ev.places])) (FirstEvent.access ok) (no_part ok) here (by simp)
+    · rw [one] at here
+      exact read (by simp [Ev.places]) ok here (by simp)
   | test p v => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | branch p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | handle x p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)

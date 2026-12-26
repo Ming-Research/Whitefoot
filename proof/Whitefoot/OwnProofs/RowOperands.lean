@@ -17,7 +17,7 @@ it selects the same in each of those stores.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace RowOperands
 
 section Selections
@@ -494,7 +494,7 @@ theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = z.capture h.se
 
 /-- The static accesses of a call's argument: its operand's, or its
 reference's resolution. -/
-def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
   | .own l => leafAccesses kw c st l
   | .ref p => resolveAccesses kw c st p
 
@@ -935,11 +935,10 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
     | use q sp =>
       cases sp with
       | bare =>
-        simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
+        simp only [argAccesses, leafAccesses, List.mem_append] at hin
         rcases hin with hin | hin
         · exact .inl (kind.trans (RowEditEvents.allRead_resolveAccesses _ _ _ _ hin))
-        · rw [hin] at kind
-          exact .inl kind
+        · exact .inl (kind.trans (valueRead_read hin))
       | move =>
         simp only [argAccesses, leafAccesses, List.mem_append, List.mem_singleton] at hin
         rcases hin with hin | hsa

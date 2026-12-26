@@ -143,7 +143,7 @@ end Pointwise
 /-! ## Two families of snapshots that agree up to an index -/
 
 section Snapshots
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
   {b1 b2 : Nat → Option Store} {N : Nat}
 
 theorem argumentSources_agree {rt : Store → Root → Option Ty} {s : CaptureState Ty} :
@@ -261,7 +261,7 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
         cases l with
         | lit x => exact one
         | use p md =>
-          have pos : 0 < (leafAccesses kw c st (.use p md)).length := by cases md <;> simp [leafAccesses]
+          have pos := leaf_pos kw c st p md
           simp only [variantHeld, leafValue, foundAt] at one ⊢
           rw [← h _ (by omega)]
           exact one

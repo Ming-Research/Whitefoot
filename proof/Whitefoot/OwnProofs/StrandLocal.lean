@@ -541,12 +541,13 @@ theorem heldWellFormed_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodu
 /-! ## The trace -/
 
 /-- An event that binds no reference into a root `Z` names and ends no
-reference through one: a write or consumption of a place elsewhere, and roots
-leaving scope elsewhere. -/
+reference through one: a write or consumption of a place elsewhere, roots leaving scope
+elsewhere, and the completion of a statement on another object. -/
 def EvApart (Z : Root → Prop) (e : Event) : Prop :=
   (∀ q ts b, e.kind = .refBind q ts b → ¬ Z q) ∧
   (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
-  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)
+  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x) ∧
+  (∀ o, e.kind = .atomicEnd o → ¬ Z (.state o))
 
 theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
     l.any p = false := by
@@ -626,8 +627,23 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
     · simp at hev
   · rename_i rs hk
     cases hev
-    exact he.2.2 rs hk
+    exact he.2.2.1 rs hk
   · simp at hev
+
+/-- An event apart from the roots `Z` names completes no statement that a
+reference through them was formed under. -/
+theorem calm_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ts : List Place} {base : RefSupport}
+    (r : Root) (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q ∈ base.places, Z q.root) :
+    completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o kind
+    have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+      any_eq_false_of fun q hq => beq_false_of_ne fun same => he.2.2.2 o kind (by
+        rw [← same]
+        exact (List.mem_append.mp hq).elim (hts q) (hbs q))
+    rw [none, Bool.and_false]
+  · rfl
 
 /-- Events that no root `Z` names binds or ends keep a reference through
 roots `Z` names valid, and its last binding where it is. -/
@@ -655,7 +671,7 @@ theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Re
         intro ev hev
         obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hev) hts hbs hr
         refine ⟨h1, h2, ?_⟩
-        cases ev <;> exact h3)
+        cases ev <;> exact h3) (calm_of_apart he r hts hbs)
     have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by
       apply Array.ext'
       simp

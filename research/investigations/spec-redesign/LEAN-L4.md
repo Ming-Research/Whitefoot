@@ -12029,7 +12029,10 @@ claim that a source passes the complete draft checks.
   to a proper prefix [REF-2], so the trace invalidates it. The child
   agrees. Writing just field 0 leaves the same value and both frames
   agree. In both examples the exit list is empty. No pending release
-  has to execute to expose the failure.
+  has to execute to expose the failure. Since #2009 `refValid` ends the
+  parent's reference at the completion itself [SHARE-2], so its frame
+  disagrees from that step on, whichever write follows, here and in
+  `outsideBlock` below.
 
 **Additional executable controls** in the same successful check move
 the start before the parent's statement and the join after it
@@ -12433,8 +12436,9 @@ stands under `d` stays under it (`selStep_sink`), so a walk that ends outside
 free where the value owns allocations, and one handle end for each handle it
 ends; an end of life appends its own event and changes no store (with no
 receiver). The reference check (`refValid`) reads the whole trace, and only
-write, consume and scope-end events end a reference (`invEvOf` with
-`fun _ => none`), so the lemma is about the events together
+write, consume and scope-end events (`invEvOf` with `fun _ => none`) and the
+completion of an atomic statement (`completesState`, #2009) end a reference, so
+the lemma is about the events together
 (`refValid_extend`): free, handle end and end of life leave every reference
 valid, and a consumption leaves valid every reference that selects nothing
 under its root. An end of life with a receiver also writes the receiver and
@@ -16429,12 +16433,13 @@ selection was already listed, by `evAccesses`.
 **Two lists from one function.** The number of a key's bytes is known only
 when the program runs, while an effect row is judged from the source. The
 functions that list accesses therefore take the number of reads of each key
-(`KeyWidths`).
+(`ReadWidths`). The same setting says whether the read of a range reference's
+length is listed ([LEAN-L4/1990.md](LEAN-L4/1990.md)).
 
-| Number of reads | Where | What it is for |
+| Setting | Where | What it is for |
 | --- | --- | --- |
-| `oneRead`: one, also for a key that turns out empty | `rowsCover`, `structuralWritesCovered` | judging a row, which must declare the read of `k` |
-| `keyWidths val`: the bytes of the key whose code the valuation gives the symbol | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
+| `oneRead`: one read of a key, also of one that turns out empty; a range reference's length is listed | `rowsCover`, `structuralWritesCovered` | judging a row, which must declare the read of `k` |
+| `keyWidths val`: as many reads as the key whose code the valuation gives the symbol has bytes; a range reference's length is not listed | the realization of a step, and every position counted in a step's accesses | comparing a step's accesses with the list, one to one |
 
 `nodeAccesses_listed` (`StaticAccesses.lean`) carries a judgment of kinds,
 locations and written places from the first list to the second.

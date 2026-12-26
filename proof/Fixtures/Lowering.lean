@@ -81,6 +81,7 @@ structure TRow where
   keySet : Bool := false
   entryView : Option String := none
   readOnly : Bool := false
+  run : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -110,13 +111,13 @@ def rows : List TRow := [
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "ArrayPair", copy := true, fields := ["Array<u64>", "Array<u64>"] },
   { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
-  { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
-  { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
-  { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
-  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous },
+  { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous, run := true },
+  { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous, run := true },
+  { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous, run := true },
+  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous, run := true },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
-  { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
+  { name := "Run<u64>", elem := some "u64", rangeKind := some .run, run := true },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
@@ -145,7 +146,7 @@ def rows : List TRow := [
   { name := "Deep", fields := ["Outer", "u64"] },
   { name := "OuterPair", fields := ["Outer", "Outer"] },
   { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
-  { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous },
+  { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous, run := true },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
@@ -216,6 +217,7 @@ def cells : TypeCells T where
   keySet t := (row t).keySet
   entryView t := (row t).entryView
   readOnly t := (row t).readOnly
+  run t := (row t).run
 
 /-! ## Values -/
 
@@ -418,10 +420,21 @@ def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
   | .one q => k q
   | .elems _ _ => .outside "a range used as one place"
 
+/-- A place read by value: the length a range reference captured is counted
+from the reference, which alone is read. -/
+def readRow (b : Body T) (act : ActId) (p : RPlace T) (k : Held → Row Pt) : Row Pt :=
+  match p.root, isCapturedLength cells b p with
+  | .binding r, true =>
+    .read (Place.binding act r) fun h =>
+      match h with
+      | .range _ es _ => k (.owned (.int 64 false es.length))
+      | _ => .outside "a captured length of no range"
+  | _, _ => resolveRow b act p fun sel => onePlace sel fun q => .read q k
+
 /-- An operand: its resolution, then a read of a bare place or a consumption. -/
 def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt
   | .lit v, k => k (.owned v)
-  | .use p .bare, k => resolveRow b act p fun sel => onePlace sel fun q => .read q k
+  | .use p .bare, k => readRow b act p k
   | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q => .consume q k
 
 /-- Operands in order. -/
@@ -539,7 +552,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     resolveRow b act p fun left => onePlace left fun x =>
       resolveRow b act q fun right => onePlace right fun y =>
         .read x fun a => .read y fun d => .write x d (.write y a next)
-  | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
+  | .read p => readRow b act p fun _ => next
   | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with

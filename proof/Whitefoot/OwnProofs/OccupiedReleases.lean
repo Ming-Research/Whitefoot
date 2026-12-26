@@ -15,7 +15,7 @@ by the row, supplying the second premise of `releaseFixedPerEdge_of_parts`.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace Occupancy
 
 variable {P Ty : Type}
@@ -865,6 +865,10 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     staticTakes (resolveAccesses kw c a p) = [] :=
   List.filter_eq_nil_iff.mpr fun _ h => by rw [resolveAccesses_read h]; decide
 
+omit [DecidableEq Ty] in
+private theorem valueRead_takes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : staticTakes (valueRead kw c a p) = [] :=
+  List.filter_eq_nil_iff.mpr fun _ h => by rw [valueRead_read h]; decide
+
 private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
   ls.filterMap fun
     | .use p .move => some p
@@ -879,7 +883,7 @@ private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
   cases l with
   | lit => rfl
   | use p sp =>
-    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, List.nil_append] <;> rfl
+    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, valueRead_takes, List.nil_append] <;> rfl
 
 omit [DecidableEq Ty] in
 private theorem leaves_take (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
@@ -941,7 +945,7 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   case pop => exact (np ⟨_, _, rfl⟩).elim
   all_goals
     refine ⟨?_, by exact eq _⟩
-    simp only [evAccesses, Ev.operands, static_append, resolve_reads, leaves_take, leaf_takes,
+    simp only [evAccesses, Ev.operands, static_append, resolve_reads, valueRead_takes, leaves_take, leaf_takes,
       binder, covered, List.append_nil, List.nil_append]
     <;> try rfl
   case init => simp [staticTakes]
@@ -1361,7 +1365,7 @@ value then has to be present even though the result is pending. Follow
 the same whole writes and consumptions as for cleanup. A call has no
 cleanup premise, so locate a pop's slot by the row's own accesses. -/
 
-private def PopSlots (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (es : List (Ev Ty))
+private def PopSlots (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (es : List (Ev Ty))
     (as : List Access) : Prop :=
   ∀ pre p y post, es = pre ++ .pop p y :: post →
     let before := pre.foldl (fun s e => (evStep c s e).1) a

@@ -28,8 +28,8 @@ condition of acceptance.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
 - `formations`: each formation and each selection through a reference is a
   written one chapter 6 types (#762).
-- `events`: the rest of what is asked of an event's places and types, and that
-  each value a return gives has the type its result declares (#762). FN-1's
+- `events`: the rest of what is asked of an event's places and types, with each
+  value a return gives having the type its result declares (#762). FN-1's
   judgment gives the number of values a return gives.
 - `parts`: the types of a written place and of its locations agree (#762).
 - `constants`: no event writes a named constant itself [SET-1] (#762).

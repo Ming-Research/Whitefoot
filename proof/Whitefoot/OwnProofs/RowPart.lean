@@ -181,7 +181,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- The accesses of a run of events are those of its first events, then those
 of the rest in the state the first leave. -/
-theorem nodeAccessesFrom_append (kw : KeyWidths) (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : Nat) (st : AState Ty),
+theorem nodeAccessesFrom_append (kw : ReadWidths) (c : Ctx Ty) : ∀ (xs ys : List (Ev Ty)) (k : Nat) (st : AState Ty),
     nodeAccessesFrom kw c k st (xs ++ ys) = nodeAccessesFrom kw c k st xs ++
       nodeAccessesFrom kw c (k + xs.length) (xs.foldl (fun s e => (evStep c s e).1) st) ys
   | [], _, _, _ => rfl
@@ -191,7 +191,7 @@ theorem nodeAccessesFrom_append (kw : KeyWidths) (c : Ctx Ty) : ∀ (xs ys : Lis
 
 /-- The event an access of a node belongs to, and its place among the event's
 accesses. -/
-theorem nodeAccesses_at (kw : KeyWidths) (c : Ctx Ty) : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
+theorem nodeAccesses_at (kw : ReadWidths) (c : Ctx Ty) : ∀ (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
     (nodeAccessesFrom kw c k st es)[n]? = some sa →
     ∃ pre e post left right, es = pre ++ e :: post ∧
       evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st) (k + pre.length) e = left ++ sa :: right ∧
@@ -350,7 +350,7 @@ def context (d : RowPart C P Ty) : Ctx Ty := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
 
 /-- The number of reads of each key a subscript names, by the frame's values
 (`keyWidths`). -/
-abbrev widths (d : RowPart C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+abbrev widths (d : RowPart C P Ty) : ReadWidths := keyWidths (d.R.val d.m d.f)
 
 /-- The analysis's state after the events `pre` of the node. -/
 def after (d : RowPart C P Ty) (pre : List (Ev Ty)) : AState Ty :=
