@@ -289,7 +289,7 @@ theorem tail_self {prog : Prog FTy Clause} (h : tailsSelf prog = true) {gn : Str
     cases (show x = .tail site facts from hk)
     have own : (!facts.directSelf || site.callee == g.name) = true := all _ (List.mem_of_getElem? at_)
     rw [direct] at own
-    have name : (g.name == gn) = true := List.find?_some hg
+    have name : (g.name == gn) = true := List.find?_some (p := fun f : Fn FTy Clause => f.name == gn) hg
     exact (eq_of_beq (show (site.callee == g.name) = true from own)).trans (eq_of_beq name)
 
 /-- Resolution step by step has the laws, in every program whose
@@ -610,9 +610,12 @@ def afterTransfer (takes : Bool) (point : Pt) : Option (Bool × Bool × Bool × 
 -- The one the transfer began: its caller's references are gone from the store,
 -- and its paths are read with them as they were at the transfer.
 #guard afterTransfer false (1, 2) == some (true, true, false, true)
--- Where the last activation takes the elements away, neither keeps `a[3]`.
+-- Where the last activation takes the elements away, the path `a[i]` that
+-- `main` passed is past the window's length, though the activation it was passed
+-- to has ended: only its use through the transfer shows it. The transfer's path
+-- is the parameter `v`, which has no subscript to be past a length.
 #guard afterTransfer true (0, 1) == some (false, true, false, false)
-#guard afterTransfer true (1, 2) == some (true, true, false, false)
+#guard afterTransfer true (1, 2) == some (true, true, false, true)
 #guard !argumentsKept tailingProgram usual (run (tailing true))
 
 /-! ### The slot the second append writes -/
