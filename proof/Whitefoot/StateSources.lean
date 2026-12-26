@@ -1179,10 +1179,10 @@ def atomicInvariant? (σ : StateSetting) (ty : σ.Ty) (value : String)
   guard (carriedFormed σ { consts := s.names } ty c)
   s.checkedValues σ { name := fun y => if y == binder then some value else none }
 
--- spec STATE-2 940ecf60246802cb
+-- spec STATE-2 333a951f2f75fcfe
 -- spec STATE-3 52421a05c886f5e5
-/-- The entry of an atomic statement's block, the statement's object's state
-being the root `root` of type `ty`: at each arrival the state is a root of
+/-- An atomic statement takes hold of its object, before its guard is evaluated,
+the object's state being the root `root` of type `ty`: at each arrival the state is a root of
 its own, `ver`, a version with no cases whose content the valuation gives,
 like a reference parameter's referent at entry, but known along no path: an
 ordinary root, compared whole with the store at each arrival, and no formal

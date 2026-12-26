@@ -1,0 +1,15 @@
+struct Ring {
+  head: u64;
+  slots: Array<u64, 4>;
+}
+
+fn drain(ring: Shared<Ring>) -> result: unit pure waits {
+  atomic r = &ring when r^.slots[r^.head] > 0_u64 {
+    set r^.head = 0_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
