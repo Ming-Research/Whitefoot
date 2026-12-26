@@ -132,7 +132,7 @@ theorem Edge.under (h : Edge u o x) : o <+: x := by
 touches as a whole, and what its events name. -/
 structure Names (u v : Machine P) (s : StrandId) : Prop where
   acts : ∀ act ∈ u.stepActs v s, Edge u (u.originOf s) act.1
-  trace : ∃ ids, Trace (u.originOf s) ids u v ∧
+  trace : ∃ ids, Trace Any (u.originOf s) ids u v ∧
     ∀ x ∈ ids, (∃ i, x = u.originOf s ++ [i]) ∧ ¬ Active u x
 
 private theorem touched {s : StrandId} (state : Lineage.State c env last u) (get : u.strand? s = some st)
@@ -228,7 +228,7 @@ theorem Names.near {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ ste
       exact ⟨i, eq ▸ below _ _ names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases fine act name names with own | ⟨i, eq⟩
+    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
     · exact ⟨0, own ▸ ⟨[0], rfl⟩⟩
     · exact ⟨i, eq ▸ self _⟩
   · rename_i kind
@@ -254,7 +254,7 @@ theorem Names.own {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈ step
     exact .inl ⟨acc, kind, names⟩
   · rename_i kind
     rw [kind] at fine
-    rcases fine act name names with own | ⟨i, eq⟩
+    rcases fine act name names with own | ⟨⟨i, eq⟩, _⟩
     · exact .inr (own ▸ self _)
     · exact .inr ⟨[i], eq.symm⟩
   · rename_i kind
@@ -285,7 +285,7 @@ theorem Names.children {s : StrandId} (h : Names u v s) {e : Event} (mem : e ∈
   have fine := made.events mem
   rcases kind with kind | kind
   · rw [kind] at fine
-    exact fine
+    exact fine.1
   · rw [kind] at fine
     exact (kids x fine).1
 
