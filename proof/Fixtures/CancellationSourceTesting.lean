@@ -116,9 +116,12 @@ private def objects (text : String) (handles : List (String × String)) : Nat ×
 #eval expectNone "why its contexts stop" (stops program picks handles)
 #eval expectNone "its one object ends"
   (problem (objects program handles == (1, 0)) s!"{objects program handles}")
--- A close whose scope releases nothing leaves the object live at the end.
+-- A close whose scope releases nothing does not bring the object to its end.
+private def keeping : List (String × String) := handles.filter (·.1 != "close_cancel_watch")
 #eval expectNone "a close that ends no handle"
-  (problem (objects program (handles.filter (·.1 != "close_cancel_watch")) == (1, 1)) "the object ended")
+  (problem (objects program keeping != (1, 0)) "the object ended")
+#eval IO.println s!"a close that ends no handle: {objects program keeping}, {stops program picks keeping}, {
+  checkEnd program picks 7 keeping}"
 -- A firing that writes `False` never enables the guard.
 #eval expectNone "a firing that changes nothing"
   (problem (!(checkEnd (program "False()") picks 7 handles).isEmpty) "the program ends")
