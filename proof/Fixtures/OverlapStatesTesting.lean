@@ -14,7 +14,8 @@ and with statements that release them. At every arrival:
 - the version of each root follows the store (`versionsFollow`) [STATE-3,
   STATE-5].
 
-A header that lists another field than the one its loop writes is the control.
+The controls are a header that lists another field than the one its loop writes,
+and a state that keeps a version from before an assignment.
 The last part supplies sites whose members do not follow each other directly
 [PAR-1, WAIT-3].
 -/
@@ -147,9 +148,15 @@ def part (what : String) (extra calls : List String) (first : Nat) : List String
     part "members that write the parts" [] ["store(slot: &p^.pair.left, value: i);", "store(slot: &p^.mark, value: 5_u64);"] 0
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
-/-- The run of a loop that sets `pair.left`, where its header lists
-`pair.right` instead: `drifted` itself has to report a version, whatever
-`Subject.failures` says of the steps, and nothing without the change. -/
+/-- The run of a loop that sets `pair.left`, with two changes made to its
+symbolic code.
+
+- The header lists `pair.right` instead: the edges then lead to no arrival with
+  the header's state, and `Subject.failures` reports the step.
+- The state after the assignment keeps the version its referent had before it.
+  The state covers the arrival still, since a reference parameter's version is
+  compared with the store only where a clause reads it, so every step passes and
+  `drifted` alone reports it. -/
 def partControl : List String :=
   match DeclaredPlaces.treeOf (partText ["set p^.pair.left = i;"] outside) with
   | none => ["the source has no tree"]
@@ -160,10 +167,15 @@ def partControl : List String :=
     let sym := { S.F.sym with table := S.F.sym.table.map fun (q, i) =>
       (q, match i with | .header e acts h => .header e acts (other h) | i => i) }
     let wrong := { S with F := { S.F with sym }, states := Kernel.statesOf sym srcDerives }
-    (if (drifted S).isEmpty then [] else ["the header as it is drifts"]) ++
-      if (drifted wrong).isEmpty then
-        [s!"no version is said to drift under a header that lists the other field; the steps say {wrong.failures}"]
-      else []
+    let after := SPt.of { fn := "turn", pos := [0, 0, 1] }
+    let old := (S.state (SPt.of { fn := "turn", pos := [0, 0, 0] })).bind fun st => (S.state after).map fun now =>
+      now.roots.foldl (init := now) fun now (r, _) =>
+        if (now.formal? r).isNone then now else ((st.rootVer r).map (now.setRoot r)).getD now
+    let stale := { S with states := (old.map (after, ·)).toList ++ S.states }
+    (if (drifted S).isEmpty then [] else ["the code as it is drifts"]) ++
+      (if wrong.failures.isEmpty then ["a header that lists the other field goes unnoticed"] else []) ++
+      (if (drifted stale).isEmpty then ["a version kept from before the assignment goes unnoticed"] else []) ++
+      stale.failures.map ("with the version from before the assignment: " ++ ·)
 
 #eval show IO Unit from do
   unless partControl.isEmpty do throw (IO.userError ("\n".intercalate partControl))

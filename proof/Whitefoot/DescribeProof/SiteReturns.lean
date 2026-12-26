@@ -17,9 +17,70 @@ namespace Kernel
 namespace DescribeProof
 namespace SiteSteps
 
-open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof SitePlaces Others
+open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof SitePlaces Others StrandLocal
 
 variable {R : Reader} {src : SourceProgram} {env : Env}
+
+/-- What a test of an optional value asks: that each value there passes it. -/
+private theorem all_of_some {α : Type} {p : α → Bool} : ∀ {o : Option α}, (∀ x, o = some x → p x = true) → o.all p = true
+  | none, _ => rfl
+  | some x, h => h x rfl
+
+/-- The arrival a machine gives places each binding of a state at the
+activation's own. -/
+theorem reading_placed {σ : StateSetting} (st : State σ) {hist : Array Event → σ.History}
+    {w : Option (ArrivalState SourcePt)} {s : StrandId} {f : Frame SourcePt} {m : Machine SourcePt} :
+    Reader.bindingsPlaced st f.readAct (arrivalRead σ hist referentBinding w s f m) = true := by
+  refine List.all_eq_true.2 fun x _ => ?_
+  show ((referentBinding x.1).isSome || placesAt _ _ f.readAct referentBinding x.1 == _) = true
+  unfold placesAt
+  cases referentBinding x.1 with
+  | some _ => rfl
+  | none => exact beq_self_eq_true _
+
+/-- An arrival has what a later store holds, where that store is kept at the
+bindings above the activation's origin and the arrival places each root at one. -/
+theorem reading_holds {σ : StateSetting} (st : State σ) {o : StrandId} {a : ArrivalAt σ} {t : Store}
+    (kept : SameOn (AboveOrigin o) a.store t) (ok : Lineage.Roots t)
+    (placed : ∀ r p, a.place r = some p → AboveOrigin o p.root) : Reader.holdsAt st t a = true := by
+  refine List.all_eq_true.2 fun x _ => (Bool.or_eq_true _ _).mpr (.inr ?_)
+  refine all_of_some fun p at_ => all_of_some fun h held => ?_
+  have near := placed x.1 p at_
+  refine (Bool.and_eq_true _ _).mpr ⟨?_, (Bool.or_eq_true _ _).mpr (.inr (List.all_eq_true.2 fun q mem => ?_))⟩
+  · have eq : t.get? p = a.store.get? p := kept.get? p.path near
+    show sameHeld (a.store.get? p) (some h) = true
+    rw [← eq, held]
+    exact sameHeld_self _
+  · have above : AboveOrigin o q.root := by
+      have among : q ∈ h.places := by
+        cases h with
+        | ref _ _ => exact ref_places.2 (.inl (List.mem_singleton.1 mem))
+        | range _ _ _ => exact range_places.2 (.inl mem)
+        | owned _ => exact absurd mem List.not_mem_nil
+      have root : t.root? p.root = some h := by
+        obtain ⟨root, path⟩ := p
+        cases path with
+        | nil => exact held
+        | cons e rest =>
+          exfalso
+          unfold Store.get? at held
+          cases found : t.root? root with
+          | none => simp [found] at held
+          | some v =>
+            cases v with
+            | owned v =>
+              simp only [found, Option.map_eq_some_iff] at held
+              obtain ⟨_, _, rfl⟩ := held
+              exact absurd mem List.not_mem_nil
+            | ref _ _ => simp [found] at held
+            | range _ _ _ => simp [found] at held
+      obtain ⟨b, name, eq, inside⟩ := ok.lookup root q among
+      intro c other eq'
+      exact (inside c other eq').trans (near b name eq)
+    have eq : t.get? q = a.store.get? q := kept.get? q.path above
+    show sameHeld (a.store.get? q) (t.get? q) = true
+    rw [eq]
+    exact sameHeld_self _
 
 /-- `SiteStepsTake.returns`: a member's return leads on by its statement's
 edge, which makes no act. -/
@@ -49,11 +110,20 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   rw [own] at traced
   have state := run_stated accepts reads (traced_run traced)
   obtain ⟨st, at_⟩ := state
-  -- The arrivals on the way count the references valid that the machine does.
-  have same : ∀ q (took : String → Option Nat), R.ValidIn src f.readAct m.trace [] q
+  -- The arrivals on the way have the machine's bindings and contents, and count
+  -- the references valid that it does.
+  have same : ∀ q (took : String → Option Nat), R.ValidIn src f.readAct m.view [] q
       { R.reading src made earlier s g with took := took } := by
-    intro q took st _
-    refine List.all_eq_true.2 fun x _ => beq_iff_eq.2 ?_
+    intro q took T _
+    have placed : Reader.bindingsPlaced T f.readAct (R.reading src made earlier s g) = true := by
+      rw [← own]
+      exact reading_placed T
+    have holds : Reader.holdsAt T m.store (R.reading src made earlier s g) = true := by
+      refine reading_holds T stored (stores_local rows ex m List.mem_cons_self) fun _ q found => ?_
+      have near := placed_local (R := R) (src := src) (stores_local rows (execution_tail ex).2) s g found
+      rw [own] at near
+      exact near
+    refine ⟨placed, List.all_eq_true.2 fun x _ => beq_iff_eq.2 ?_, holds⟩
     show (R.setting src).refValid (R.history src made.trace) (.binding f.readAct x.1) =
       refValid (m.trace.push ⟨[], .scopeEnd [], [], false⟩) (.binding f.readAct x.1)
     rw [(validity made.trace _).1, SiteHistory.valid_nothing rfl, valid]
@@ -91,15 +161,16 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
   obtain rfl := (MemberStacks.return_row called member ran).2.2
   have row : CallRow R src (made :: earlier) s f.readAct made earlier g strand store events (.ret []) :=
     { before := left.1, ready := left.2.1, own, last := left.2.2.2, running, row := ran }
-  have moment : R.Moment src m (made :: earlier) s f m.trace [] := by
+  have moment : R.Moment src m (made :: earlier) s f m.view [] := by
     refine .inr ⟨made, earlier, g, strand, store, events, .ret [], row, rfl, m, made :: earlier,
       List.suffix_refl _, Nat.lt_succ_self _, ?_, fun x between _ lo hi => ?_, rfl⟩
     · obtain ⟨_, x, found, _, _, mode, callers, frames⟩ := ready
       exact ⟨x, f, callers, found, mode, frames, rfl⟩
     · simp only [List.length_cons] at hi
       omega
-  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ traced, tookBefore,
-    ⟨m.trace, [], moment, way, fun n later g' args acts info start within => .inl ?_⟩, settles, keeps follows, ?_⟩
+  refine ⟨R.reading src made earlier s g, inputs, _, to_, .later m _ _ _ _ traced,
+    .row made earlier g strand store events (.ret []) inputs row, tookBefore,
+    ⟨m.view, [], moment, way, fun n later g' args acts info start within => .inl ?_⟩, settles, keeps follows, ?_⟩
   · refine started n later g' args acts info ?_ (by rw [own]; exact inReach_within within (List.suffix_cons _ _))
     rw [own]
     obtain ⟨⟨n', sub, changed⟩, there, mine, begun, given⟩ := start

@@ -1029,7 +1029,7 @@ def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Sto
 activation-entry leg, when requested, uses its entry version. The
 target is found from the *input* binding, before allocating reads.
 A read at a position a named constant gives also needs the two stores to
-agree on the constants: `State.positionsKept` takes the constant's value at
+agree on the constants: `State.observes` takes the constant's value at
 entry for its value at the point. No step of an execution changes a constant
 (`reaches_keeps_constants`), so every reachable arrival has that agreement. -/
 def ReadSources (σ : StateSetting) (st : State σ) (v : SValuation)
@@ -1940,7 +1940,9 @@ def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : Stat
 from: each act in the state the acts before it leave, a join's inputs, each
 with the referents' roots (`State.knownRooted`), a loop's header with its
 next-header inputs' states and what they keep of the entering state
-(`HeaderInfo.keptByNexts`), and a call. -/
+(`HeaderInfo.keptByNexts`), and a call. A further iteration reads the endpoints
+a counted loop took as it was entered, and what the invariants read, the
+counter apart, so the names that read them stand for the same roots there. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1953,9 +1955,13 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
+    let reads := h.stated.flatMap Stated.readNames
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
-      ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names) &&
+      ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown reads) &&
+        (nexts.all fun s => s.namedPlacesKnown h.endpoints &&
+          (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
+            s.names.lookup y == (st.applyAll acts).names.lookup y) &&
         h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
@@ -1963,7 +1969,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
         (callContinuation σ (st.applyAll before) info).actsFormed after).getD true
   | .invariant p acts inv _ => ((lookup p).map fun st =>
     st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names &&
-      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).names).getD true
+      (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).readNames).getD true
 
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. -/
