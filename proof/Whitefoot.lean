@@ -1438,6 +1438,8 @@ import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeProof.HeaderCounters
+import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.HoldersKept
@@ -1452,6 +1454,8 @@ import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Expressions.Operands
+import Whitefoot.DescribeProof.Expressions.OwnNames
+import Whitefoot.DescribeProof.Expressions.AtomForms
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

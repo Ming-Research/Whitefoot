@@ -8,8 +8,8 @@ import Whitefoot.StateProof.Selections
 An act of an expression names what a step of the row computes or reads. It is
 taken where the node it makes has a content of its type (`NewNodesTaken`), and
 after it the name stands for that content under every valuation the act admits
-(`named_after`), a value of the type of the name's node. This file gives both for a literal (`lit_named`) and for the
-read of a whole root (`whole_named`): the read of a version names an older value
+(`named_after`), a value of the type of the name's node. This file gives both for
+a literal (`lit_named`) and for the read of a whole root (`whole_named`): the read of a version names an older value
 or a new one, and either holds the version's content, which is what the
 arrival's store holds at the root's place.
 -/
@@ -38,16 +38,16 @@ structure Named (st : State σ) (act : Act σ) (name : String) (a : ArrivalAt σ
 contents one that the run admits gives the nodes, takes it, and its name stands
 for the value after it. -/
 theorem named_after {st : State σ} {act : Act σ} {name : String} {a : ArrivalAt σ} {prior : SValuation → Prop}
-    {h : Held} (named : ∀ v, (∃ u, prior u ∧ KeepsInputs st u v) → CoversUnder σ st a v →
+    {h : Held} (named : ∀ v, (∃ u, prior u ∧ CoversUnder σ st a u ∧ KeepsInputs st u v) → CoversUnder σ st a v →
       Named st act name a v h) :
     ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
       ∀ w, FromAct st act a a prior w →
         contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some h ∧
           TypeHolds (st.perform act) name h := by
   refine ⟨FormsProof.taken_here fun v holds covers =>
-    (named v ⟨v, holds, fun _ _ => rfl⟩ covers).taken, ?_⟩
+    (named v ⟨v, holds, covers, fun _ _ => rfl⟩ covers).taken, ?_⟩
   rintro w ⟨v, batch, holds, covers, fresh, _, _, keeps⟩
-  have one := named (v.supply batch) ⟨v, holds, fun n _ => by rw [evalAll_supply v st batch fresh]⟩
+  have one := named (v.supply batch) ⟨v, holds, covers, fun n _ => by rw [evalAll_supply v st batch fresh]⟩
     (coversUnder_supply batch fresh covers)
   refine ⟨?_, one.typed⟩
   rw [← keeps _ one.value]
