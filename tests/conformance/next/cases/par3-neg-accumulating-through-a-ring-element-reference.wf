@@ -1,0 +1,23 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn count_up(hist: &Ring<u64, 4>, keys: &[u64]) -> result: unit reads(keys), writes(hist) {
+  doc "Two iterations may form a reference to one element of the ring and write it. The writes accumulate, but the read that the formation makes does not, so the certificate fails.";
+  let count = keys^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {
+    }
+  ) {
+    let at = keys^[k];
+    if at < hist^.len {
+      let cell = &hist^[at];
+      set cell^ = cell^ +wrap 1_u64;
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

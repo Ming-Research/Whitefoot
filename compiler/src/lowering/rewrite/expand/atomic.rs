@@ -1801,6 +1801,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 place,
                 in_place: false,
                 mode: CheckedMode::Reference,
+                reads_place: false,
                 writable: Some(false),
                 write_places: CheckedPlaces::default(),
             }),
