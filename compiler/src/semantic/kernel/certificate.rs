@@ -786,7 +786,7 @@ fn named(
             Formed::Plain(relation) => relation_measures(relation),
             Formed::Forall(clause) => clause_measures(clause),
         };
-        measures::relation_reads(state, &reads, None, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
+        measures::relation_reads(state, &reads, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }

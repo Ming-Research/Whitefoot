@@ -578,20 +578,19 @@ impl Binder<'_> {
 
     /// [STATE-2] adds what a measure's cell states at each measure among
     /// `reads`, read under the binder. A read of the payload a route names is
-    /// one only where the result holds it, and states its bound there.
-    pub(crate) fn state_measures(&self, state: &mut State<'_>, reads: Vec<Read>) -> Result<(), StateFailure> {
-        let routed = match self.results() {
-            Some(results) => match results.route {
-                Some((ordinal, route)) => results.result(state, ordinal)?.map(|value| (ordinal, value, route.tag)),
-                None => None,
-            },
-            None => None,
-        };
+    /// one only where the result holds it, and adds nothing.
+    pub(crate) fn state_measures(&self, state: &mut State<'_>, mut reads: Vec<Read>) -> Result<(), StateFailure> {
+        if let Some((routed, _)) = self.results().and_then(|results| results.route) {
+            reads.retain(|read| {
+                let mut below = Vec::new();
+                read_reads(read, &mut below);
+                below.iter().all(|read| read.root != Root::Result(routed))
+            });
+        }
         let mut evaluated = Evaluated::new();
         super::measures::relation_reads(
             state,
             &reads,
-            routed,
             |read| self.read_at(read),
             |state, read| self.resolve_in(state, read, &mut evaluated),
         )
@@ -1539,6 +1538,7 @@ fn measures(mut reads: Vec<Read>) -> Vec<Read> {
             read_reads(read, &mut below);
             below.iter().all(|read| {
                 !matches!(read.root, Root::Bound(_) | Root::Iteration(_))
+                    && !read.steps.iter().any(|step| matches!(step, ReadStep::Payload { .. }))
             })
         }
     });
