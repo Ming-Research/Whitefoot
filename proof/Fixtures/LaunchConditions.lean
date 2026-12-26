@@ -105,20 +105,22 @@ theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Na
 
 /-- `LaunchReading.Stands`, decided. -/
 def standsB (l : Loc Nat) : Bool :=
-  l.heldAt (r.cells f.point) v m₀.store f.act (r.targets m₀ f) &&
-    l.targetHeld (r.cells f.point) v m₀.store f.act (r.targets m₀ f)
+  l.heldAt (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) &&
+    l.targetHeld (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f)
 
 /-- The machine places a location stands for at a launch. -/
 def placesB (l : Loc Nat) : List Place :=
-  ((l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f)).map Sel.reach).getD []
+  ((l.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f)).map Sel.reach).getD []
 
 variable {r m₀ f v}
 
 theorem denotes_of {k : Nat} {q : Q} {l : Loc Nat} {x : Place} (lists : (r.views f.point).Lists k q)
     (loc : r.loc f.point q = some l) (value : r.value m₀ f k q v) (stands : standsB r m₀ f v l.duringCall = true)
-    (selects : (placesB r m₀ f v l.duringCall).contains x = true) : launchDenotes r m₀ f k q x := by
+    (selects : (placesB r m₀ f v l.duringCall).contains x = true) :
+    launchDenotes r m₀ f k q (r.place f.point f.act x) := by
   obtain ⟨held, target⟩ := Bool.and_eq_true_iff.mp stands
-  exact ⟨lists, l, v, loc, value, ⟨held, target⟩, ViewsProof.mem_places (List.contains_iff_mem.mp selects)⟩
+  obtain ⟨sel, selected, mem⟩ := ViewsProof.mem_places (List.contains_iff_mem.mp selects)
+  exact ⟨lists, l, v, loc, value, ⟨held, target⟩, sel, selected, x, mem, rfl⟩
 
 end
 

@@ -24,8 +24,8 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
     (own7 : ∀ m₀ f, LaunchingAt c env m₀ f → SeparatesAt J r f.point) (facts : LaunchFactsHold c env J r)
     (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   intro _ _ _ _ _ _ o n k k' p q x y ne hx hy says
-  obtain ⟨launch, lp, l, v, el, hv, sl, selx, ex, px⟩ := hx
-  obtain ⟨_, lq, l', v', el', hv', sl', sely, ey, qy⟩ := hy
+  obtain ⟨launch, lp, l, v, el, hv, sl, selx, ex, x, px, rfl⟩ := hx
+  obtain ⟨_, lq, l', v', el', hv', sl', sely, ey, y, qy, rfl⟩ := hy
   have L := launch.choose_spec
   have launching : LaunchingAt c env launch.choose.1 launch.choose.2 := by
     obtain ⟨st, members, cells, next, _, site, _⟩ := L.passed
@@ -41,6 +41,7 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
   have compared : r.Compared J launch.choose.1 launch.choose.2 p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
   have F := facts _ _ launching
   obtain ⟨left, right⟩ := F.joins _ _ _ _ _ _ _ compared
+  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
   refine ViewsProof.locationsApart_duringCall (val := r.joined v v')
     (targets := r.targets launch.choose.1 launch.choose.2) F.cells (F.answers _ _ _ _ _ _ _ compared)
     F.references (own7 _ _ launching _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_

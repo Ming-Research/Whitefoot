@@ -62,7 +62,13 @@ variable {P Q T : Type}
   of the member is made at several.
 - `side` and `joined`: the renaming of the first member's symbols (`false`)
   and of the second's, and the one valuation that gives each its own.
-- `targets`: the targets of loop-header summaries. -/
+- `targets`: the targets of loop-header summaries.
+- `store` and `place`: the launching machine's store with its roots named as
+  the launching frame names them, and the machine place a place of that store
+  is. A place names its root's binding and no activation, and a frame that is a
+  member of an outer site launches a site whose places name bindings of the
+  activations that reached the outer one. `keeps`: two places apart in the
+  store read so are apart in the machine. -/
 structure LaunchReading (P Q T : Type) where
   views : P → SiteView Q
   cells : P → TypeCells T
@@ -72,6 +78,9 @@ structure LaunchReading (P Q T : Type) where
   side : Bool → Sym → Sym
   joined : Valuation → Valuation → Valuation
   targets : Machine P → Frame P → Nat × String → Option Sel
+  store : Machine P → Frame P → Store
+  place : P → ActId → Place → Place
+  keeps : ∀ pt act x y, (place pt act x).overlaps (place pt act y) = true → x.overlaps y = true
 
 /-- The reading of views whose members compute no offset, as calls do: every
 symbol has the value the launching machine gives it, whichever member reads
@@ -87,6 +96,9 @@ def LaunchReading.ofLaunch (views : P → SiteView Q) (states : P → OverlapAt 
   side _ := id
   joined v _ := v
   targets := targets
+  store m _ := m.store
+  place _ _ x := x
+  keeps _ _ _ _ h := h
 
 /-- Member `k` of a view accesses place `q`. -/
 def SiteView.Lists (v : SiteView Q) (k : Nat) (q : Q) : Prop :=
@@ -119,17 +131,19 @@ variable (r : LaunchReading P Q T) (m₀ : Machine P) (f : Frame P)
 /-- A location stands in the launch's store under some values of its symbols:
 it meets its bounds and shapes, and a loop-header summary has its target. -/
 structure Stands (v : Valuation) (l : Loc T) : Prop where
-  held : l.heldAt (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = true
-  target : l.targetHeld (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = true
+  held : l.heldAt (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = true
+  target : l.targetHeld (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = true
 
 /-- A location selects machine place `x` in the launch's store, or `x` holds
-the map's numbers beside the entries it selects (`Sel.reach`). -/
+the map's numbers beside the entries it selects (`Sel.reach`), each as the
+machine names it (`place`). -/
 def Selects (v : Valuation) (l : Loc T) (x : Place) : Prop :=
-  ∃ sel, l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.reach
+  ∃ sel, l.select (r.cells f.point) v (r.store m₀ f) f.act (r.targets m₀ f) = some sel ∧
+    ∃ y ∈ sel.reach, x = r.place f.point f.act y
 
 /-- A question of the judgment is true in the launch's store. -/
 def Holds (v : Valuation) (q : Query T) : Prop :=
-  q.holds (r.cells f.point) v m₀.store f.act = true
+  q.holds (r.cells f.point) v (r.store m₀ f) f.act = true
 
 end LaunchReading
 
@@ -218,7 +232,7 @@ structure LaunchFactsHoldAt (J : Judges Q) (r : LaunchReading P Q T) (m₀ : Mac
     ApartAnswered (r.cells f.point) (r.answers f.point ask p q) a b →
     r.Stands m₀ f v l.duringCall → r.Stands m₀ f v' l'.duringCall →
     r.Holds m₀ f (r.joined v v') (.apart (comparedPaths a b).1 (comparedPaths a b).2)
-  references : heldWellFormed m₀.store f.act = true
+  references : heldWellFormed (r.store m₀ f) f.act = true
 
 /-- Two locations of a site that stand at its launch, and are separated by the
 answer that they are apart, are apart as the calls reach them too

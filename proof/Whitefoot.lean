@@ -1250,6 +1250,7 @@ import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.SiteLaunches
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
