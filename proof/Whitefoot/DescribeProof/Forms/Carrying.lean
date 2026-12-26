@@ -146,6 +146,12 @@ theorem leaves_back {S : State σ} {gone : List (Act σ)} {a b : ArrivalAt σ} {
     obtain ⟨root, rfl⟩ := all act List.mem_cons_self
     obtain ⟨v, hv, covers, keeps'⟩ := fromAct_keeps from_
     exact ⟨v, hv, Identities.keeps_trans keeps' (keeps_nodes (S := st.leave root) rfl keeps), .inl covers⟩
+  | known st act acts a a' a'' prior x h out _ _ _ ih =>
+    intro all w hw
+    obtain ⟨u, ⟨from_, _⟩, keeps, _⟩ := ih all.tail w hw
+    obtain ⟨root, rfl⟩ := all act List.mem_cons_self
+    obtain ⟨v, hv, covers, keeps'⟩ := fromAct_keeps from_
+    exact ⟨v, hv, Identities.keeps_trans keeps' (keeps_nodes (S := st.leave root) rfl keeps), .inl covers⟩
 
 /-- The leavings are taken from a state with fewer roots that has each root whose
 binding ends. -/

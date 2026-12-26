@@ -100,9 +100,10 @@ theorem released_takes {s0 : Tree}
     early := fun _ mem => by cases mem
     bound := fun _ h => by simp at h
     leads := .inr ⟨_, rfl⟩
-    hidden := fun x mem => .inl fun y there => by
+    extras := fun _ mem => by cases mem
+    hidden := fun x mem => .inl (by
       rw [List.mem_singleton.1 mem]
-      exact hidden y there
+      exact ⟨hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos, hidden⟩)
     along := begun.along
     places := fun r => by rw [begun.along.begins]
     left := by
