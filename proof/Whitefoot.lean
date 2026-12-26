@@ -250,6 +250,7 @@ import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
 import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
+import Whitefoot.SourceStarts
 import Whitefoot.SourceGuards
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
@@ -1225,6 +1226,9 @@ import Whitefoot.ConcurrencyProof.StatementStops
 import Whitefoot.ConcurrencyProof.OwedJoins
 import Whitefoot.ConcurrencyProof.OwedEdges
 import Whitefoot.ConcurrencyProof.JoinsOwed
+import Whitefoot.ConcurrencyProof.OwedPoints
+import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety

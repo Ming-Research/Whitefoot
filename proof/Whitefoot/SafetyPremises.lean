@@ -2,6 +2,7 @@ import Whitefoot.Safety
 import Whitefoot.ContextParts
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
+import Whitefoot.SourceSitesFollow
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
@@ -318,13 +319,19 @@ structure StatePremises : Prop where
   it gives of each has their members (#762). With them the launches fit their
   views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
   (`firstFramesMakeNoTail`).
+- `follow`: control goes from one member of a site to the next at once, so no
+  join stands between them. `sitesFollow_of_sitesOf` gives it of the sites
+  `sitesOf` derives; #2081 owes it of the reader's.
 - `names`: no name of the source is one the machine keeps for a member's copy
   of a cell, and the reader releases no such place (#762). With it no step
   names a copy (`siteCode_copiesUnnamed`).
-- `joins`, `statements` and `guards`: contexts are joined, statements begin on
-  live objects outside every other, and guards only read (#1923). No execution
-  of a source's code gives any other reason of chapter 12's, where the
-  reader's parameters give none (`RowPremises.texts`, `siteCode_contextStops`).
+
+No premise is of a reason of chapter 12's. In an accepted source contexts are
+joined and joins have results (`siteCode_joinsDefined`); acceptance and the
+ownership premises give that statements begin on live objects outside every
+other, and that guards only read (`statementStops_never`, `guardStops_never`).
+No execution gives another, where the reader's parameters give none
+(`RowPremises.texts`, `siteCode_contextStops`).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -335,11 +342,9 @@ structure ContextPremises : Prop where
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.code src) env
   sites : SitesFormed (R.code src)
+  follow : SitesFollow (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   names : ReaderNames (R.code src).base.params (R.code src).base.source
-  joins : JoinsAreDefined (P := SourcePt) (R.code src) env
-  statements : StatementsAreDefined (P := SourcePt) (R.code src) env
-  guards : GuardsAreDefined (P := SourcePt) (R.code src) env
 
 /-! ## The other reasons a row gives -/
 

@@ -442,17 +442,17 @@ def spawnCall? (e : Tree) : Option (List Tree) :=
   | _ => none
 
 /-- The name a binding statement binds to a starting call's result, `let x =
-spawn f(…);`, and the call node's children. -/
+spawn f(…);`, and the call node's children. It reads the one shape the grammar
+gives such a statement [GRAM-4], so in a tree of another shape a marked call
+stands nowhere it may [WAIT-3]. -/
 def spawnBinding? (s : Tree) : Option (String × List Tree) :=
   let s := s.stmt
   if s.prod != "let_stmt" then none
   else
-    match s.kids.find? (·.prod == "ordinary_let_rhs"), s.kids with
-    | some rhs, _ :: .leaf x :: _ =>
-      match rhs.kids.find? (·.prod == "expr") with
-      | some e => (spawnCall? e).map fun ck => (x.text, ck)
-      | none => none
-    | _, _ => none
+    match s.kids with
+    | [.leaf _, .leaf x, .leaf _, .node "ordinary_let_rhs" [e, .leaf _]] =>
+      if e.prod == "expr" && (formOf s).isNone then (spawnCall? e).map fun ck => (x.text, ck) else none
+    | _ => none
 
 /-- The call node's children of a starting call that stands as a whole
 statement, `spawn f(…);`. -/
@@ -1097,12 +1097,13 @@ def rowExprs (s : Tree) : List Tree :=
       else none).toList
   | _ => []
 
-/-- A statement with other expressions, in the order `rowExprs` gives them. -/
+/-- A statement with other expressions, in the order `rowExprs` gives them. A
+binding statement's children keep their productions. -/
 def withRowExprs (s : Tree) (es : List Tree) : Tree :=
   .node s.prod <| match s.prod with
     | "expr_stmt" => refill (fun _ => true) s.kids (es.flatMap Tree.kids)
     | "let_stmt" => s.kids.map fun k =>
-        if k.prod == "call" then (es.flatMap Tree.kids).headD k
+        if k.prod == "call" then ((es.flatMap Tree.kids).find? (·.prod == "call")).getD k
         else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es)
         else if k.prod == "place" then (((es.flatMap Tree.kids).flatMap Tree.kids).find? (·.prod == "place")).getD k
         else k

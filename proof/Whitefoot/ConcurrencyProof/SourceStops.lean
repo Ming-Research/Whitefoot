@@ -9,9 +9,10 @@ In an execution of a source's code each point a strand goes on at is of the
 source, or a member's entry at its site, no join has a cell to reduce, no
 strand is at a host call, and each begun statement's guard is one the rows
 give (`Strand.Settled`). So each reason a strand is stuck for has an owner,
-and is none of those the code excludes (`siteCode_stops`), and a reason of
-chapter 12 is of a start's join, of an atomic statement's beginning or of its
-guard (`siteCode_contextStops`).
+and is none of those the code excludes (`SourceStops.fine`), and it is one a
+row may give, or one the machine gives at a start's join, at an atomic
+statement's beginning or at its guard (`SourceStops.stopped`).
+`SourceJoins.lean` gives both of the code of an accepted source.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -39,10 +40,6 @@ def Machine.SettledIn (G : P → Prop) (m : Machine P) : Prop := ∀ st ∈ m.st
 structure RowsSettle [Code C P] (c : C) (G : P → Prop) : Prop where
   entry : G (Code.entry c)
   rows : ∀ pt act, G pt → RowEnds (Control.Settled G) RowFine (Code.rowAt c pt act)
-
-theorem siteCode_rowsSettle {c : SiteCode} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) : RowsSettle c c.Placed :=
-  ⟨c.entry_placed, fun _ act placed => SiteCode.rowAt_ends formed texts placed act⟩
 
 namespace SourceStops
 
@@ -723,30 +720,5 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
       decide +kernel
 
 end SourceStops
-
-/-- Each reason a strand of an execution of a source's code is stuck for has
-an owner, and is none of those the code excludes. -/
-theorem siteCode_stops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
-    (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
-  SourceStops.fine (siteCode_rowsSettle formed texts) reach h
-
-/-- A strand of an execution of a source's code stuck for a reason of chapter
-12's is so for one of a start's join, of an atomic statement's beginning or of
-its guard. -/
-theorem siteCode_contextStops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
-    (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
-    why ∈ joinStops ∨ why ∈ statementStops ∨ why ∈ guardStops := by
-  have fine := siteCode_stops formed texts reach h
-  have text := context_text owner
-  simp only [contextTexts, List.mem_append] at text
-  rcases text with ((code | join) | statement) | guard
-  · exact absurd code fine.2
-  · exact .inl join
-  · exact .inr (.inl statement)
-  · exact .inr (.inr guard)
 
 end Kernel

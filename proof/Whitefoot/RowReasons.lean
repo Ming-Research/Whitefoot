@@ -109,12 +109,11 @@ end Stops
 /-- A reason with an owner that is none of those a source's code excludes. -/
 abbrev Fine (why : String) : Prop := stuckOwner why ≠ none ∧ why ∉ codeStops
 
-/-- The reasons of chapter 12 that no row gives itself: the machine gives
+/-- The reasons of chapter 12 that no row gives itself at a point whose
+statement makes the joins its phase says (`JoinsStand`): the machine gives
 them, at the row's control, at a join or at a guard. The third of
 `guardStops` is a guard's row's alone (`rowTest`). -/
-def machineStops : List String :=
-  statementStops ++ guardStops ++
-    [whyReturnUnjoined, whyTailUnjoined, whyNoResult, whyNoContext]
+def machineStops : List String := statementStops ++ guardStops ++ joinStops
 
 /-- A reason a row of a source's code gives itself. -/
 abbrev RowFine (why : String) : Prop := Fine why ∧ why ∉ machineStops
@@ -498,6 +497,14 @@ private theorem entry_caller {g : SourceFn} {e : SourcePt} {ps : List Passed} (h
   rw [h] at none
   exact none
 
+/-- The row of statement `s` at a phase finds what it joins: at a join point
+(phases 5 and 6) the statement binds a starting call, and at the join of a
+return out of an atomic block (phase 14) the function starts a call as a whole
+statement [WAIT-3]. -/
+def JoinsStand (f : SourceFn) (pos : SPos) (phase : Nat) (s : Tree) : Prop :=
+  (phase = 5 ∨ phase = 6 → (spawnBinding? s).isSome = true ∧ (blockAt f.body pos.dropLast).isSome = true) ∧
+    (phase = 14 → startsWhole f.body = true)
+
 section Rows
 
 variable {G : P → Prop} {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
@@ -568,7 +575,8 @@ private theorem ends_edge (good : ∀ q ps, q.caller = none → G (mk q ps)) {in
 
 set_option maxHeartbeats 8000000 in
 private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
-    (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo) :
+    (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo)
+    (joins : JoinsStand f pt.pos pt.phase pi.stmt) :
     RowEnds (Control.Settled G) RowFine (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow]
   refine ends_ite (ends_edge good) ?_
@@ -606,6 +614,17 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | exact .outside _ (selectArm_fine (by assumption))
     | dsimp only
     | split
+  -- A join point stands at its start, and a join of whole statements in a
+  -- function that starts one.
+  all_goals
+    exfalso
+    first
+      | (have starts := joins.2 (by assumption)
+         contradiction)
+      | (obtain ⟨start, block⟩ := joins.1 (by first | exact .inl (by assumption) | exact .inr (by assumption))
+         obtain ⟨⟨x, ck⟩, start⟩ := Option.isSome_iff_exists.1 start
+         obtain ⟨ss, block⟩ := Option.isSome_iff_exists.1 block
+         simp_all)
 
 private theorem holdRow_ends (good : ∀ q ps, q.caller = none → G (mk q ps)) {pt : SourcePt}
     (plain : pt.caller = none) (pi : PosInfo) (m : PartMove) (second : Nat) :
@@ -639,7 +658,10 @@ private theorem listRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
 
 /-- The row at a point of the source without a saved caller. -/
 theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.caller = none → G (mk q ps))
-    (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (act : ActId) :
+    (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none)
+    (joins : ∀ {f pi s}, src.fn? pt.fn = some f → info f pt.pos = some pi →
+      (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) → JoinsStand f pt.pos pt.phase s)
+    (act : ActId) :
     RowEnds (Control.Settled G) RowFine (sourceRowWith mk prm src info pt act) := by
   cases hf : src.fn? pt.fn with
   | none =>
@@ -660,14 +682,18 @@ theorem sourceRowWith_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.cal
       cases moves : partMove? pi.scope pi.stmt with
       | none =>
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
-        exact stmtRow_ends texts good info plain f pi
+        exact stmtRow_ends texts good info plain f pi (joins hf hi (.inl rfl))
       | some m =>
         by_cases start : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left start]
           exact holdRow_ends good plain pi m _
-        · have row := stmtRow_ends (act := act) texts good info
+        · have stand : JoinsStand f pt.pos (if pt.phase = afterPartMove then 0 else pt.phase) m.stmt := by
+            split
+            · exact ⟨fun h => by omega, fun h => by omega⟩
+            · exact joins hf hi (.inr ⟨m, moves, rfl⟩)
+          have row := stmtRow_ends (act := act) texts good info
             (pt := { pt with phase := if pt.phase = afterPartMove then 0 else pt.phase }) plain f
-            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }
+            { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope } stand
           simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right start]
           simpa only [plain] using row
 
@@ -676,7 +702,7 @@ end Rows
 /-! ## The rows of a code with sites -/
 
 /-- What the launch makes an entry of: a call statement of the source. -/
-private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {caller : ActId}
+theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {caller : ActId}
     {p : SPos} {e : SourcePt × List (String × Held)} (h : siteMember prm src s f caller p = .ok e) :
     e.1 = s.entry caller p ∧ ∃ pi call rest called, posInfo f p = some pi ∧ pi.stmt.kids = call :: rest ∧
       pi.stmt.prod = "expr_stmt" ∧ callOf prm src (.node "expr" [call]) = some called := by
@@ -697,7 +723,7 @@ private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite
           exact ⟨rfl, pi, call, rest, called, info, kids, kind, eq⟩
         · cases h
 
-private theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A}, (∀ x ∈ l, ∃ y, f x = .ok y) →
       ∃ ys, l.mapM f = .ok ys ∧ ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], _ => ⟨[], by rw [List.mapM_nil]; rfl, by simp⟩
@@ -720,7 +746,7 @@ member's entry at a site of the code. -/
 def SiteCode.Placed (c : SiteCode) (pt : SourcePt) : Prop :=
   pt.caller = none ∨ ∃ s, c.siteAt pt = some s
 
-private theorem entry_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.sites) {caller : ActId} {p : SPos}
+theorem entry_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.sites) {caller : ActId} {p : SPos}
     (hp : p ∈ s.positions) : c.Placed (s.entry caller p) := by
   right
   have found : (c.siteAt (s.entry caller p)).isSome = true := by
@@ -760,7 +786,10 @@ private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c) {s : 
 reasons with an owner that the code does not exclude, and goes on at such
 points. -/
 theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (placed : c.Placed pt) (act : ActId) :
+    (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (placed : c.Placed pt)
+    (joins : pt.caller = none → pt.phase ≠ memberReturnPhase → ∀ f pi s, c.base.source.fn? pt.fn = some f →
+      posInfo f pt.pos = some pi → (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
+        JoinsStand f pt.pos pt.phase s) (act : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (Code.rowAt c pt act) := by
   show RowEnds (Control.Settled c.Placed) RowFine (c.rowAt pt act)
   cases site : c.siteAt pt with
@@ -771,7 +800,12 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       · rw [site] at found
         cases found
     simp only [SiteCode.rowAt, site]
-    exact sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain act
+    refine sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain ?_ act
+    intro f pi s fn info rows
+    by_cases ten : pt.phase = memberReturnPhase
+    · have ten : pt.phase = 10 := ten
+      exact ⟨fun h => by omega, fun h => by omega⟩
+    · exact joins plain ten f pi s fn info rows
   | some s =>
     have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
     cases called : pt.caller with
