@@ -372,8 +372,6 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       [{ src := f.point, k := 0, dst := { f.point with phase := second }, passed := [], acts }])
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
@@ -403,7 +401,7 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       exact (scopeAt_own (params_own premises.reads h.mem) f.point.pos (y, c) (StateProof.mem_of_lookup _ look)).1
     exact hold_takes (pi := pi) (pt := f.point) (second := second)
       (h.atReads premises expressions writes (base_reads h.stands)) scope fuels
-      recording premises.validity apart places remains (premises.reads.places.remains _ _ _ _ remains) gives ends
+      recording premises.validity apart remains (premises.reads.places.remains _ _ _ _ remains) gives ends
       distinct (HeldRead.atom held) (partMove_covers moves one) own plain edge h.along stood
       (List.mem_singleton.2 rfl) rfl rfl rfl rfl ((partMoveActs_within gives).opens (roots := []) (by simp))
 
@@ -417,8 +415,6 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
@@ -453,7 +449,7 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
     | some acts =>
       refine hold_point h premises expressions writes recording scope fuels holds moves
-        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ apart places held plain placed logged
+        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ apart held plain placed logged
       unfold actReads at gives
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
@@ -554,8 +550,6 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (places : ∀ n, n + 1 = s0.stmt.tokens.length * 4 + 8 → PlacesAt R src m prior s f strand fn
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) id n)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
@@ -603,7 +597,7 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes recording scope fuels holds moves one coded gives ?_ apart places
+      refine hold_point h premises expressions writes recording scope fuels holds moves one coded gives ?_ apart
         held plain placed logged
       rw [stages]
       unfold listEdges

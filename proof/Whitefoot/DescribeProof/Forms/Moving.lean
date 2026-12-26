@@ -239,8 +239,8 @@ theorem does_ahead_atom (row : AtReads R src env m prior s f st0 strand fn stmt 
     exact goes
 
 /-- A place of the statement walked with the fuel `n` takes its acts. It is what
-`ExpressionsTake.places` says of the fuel the statement is read with. A place
-inside an atom is walked with less. -/
+`ExpressionsTake.places` says of one amount of fuel. A place inside an atom is
+walked with less than the statement is read with. -/
 def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (strand : Strand SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src))
     (written : Tree → Tree) (n : Nat) : Prop :=
@@ -255,9 +255,9 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
 
-theorem AtReads.placesAt (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) :
-    PlacesAt R src m prior s f strand fn rd written fuel :=
-  row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written row.reads
+theorem AtReads.placesAt (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
+    (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
+  row.expressions.places s f strand row.ready row.at_ fn row.fn_ stmt rd fuel f.point.pos written row.reads n le
 
 /-- A place of the statement, found by a row that is ahead of its acts. -/
 theorem does_ahead_place (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)

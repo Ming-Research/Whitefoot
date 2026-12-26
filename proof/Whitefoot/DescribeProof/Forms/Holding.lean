@@ -244,8 +244,7 @@ theorem holding_eats {acts : List (Act (R.setting src))} (eating : Eating acts) 
 of the owners `ended`, one at least of each owner a held operand is a part of. -/
 theorem does_holds (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (places : ∀ n, n + 1 = fuel → PlacesAt R src m prior s f strand fn rd written n) {pos : SPos}
-    {nm : String → String} {ended : List String} {next : Row SourcePt}
+    {pos : SPos} {nm : String → String} {ended : List String} {next : Row SourcePt}
     (own : ∀ c ∈ ended, referentBinding c = none) (later : List (Act (R.setting src))) (ops : List (String × Tree))
     {holds : List (List (Act (R.setting src)))} {held : SValuation → Prop} {done : List (Act (R.setting src))}
     {a : ArrivalAt (R.setting src)} {taken : List Place} {acc : List RowEvent} {s0 : Store}
@@ -351,7 +350,8 @@ theorem does_holds (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
         intro k
         simp only [withAtom, Tree.kids]
       rw [walk] at ahead ⊢
-      refine does_ahead_moved row recording apart (places n rfl) walked rfl place atRoot through steps_ along reads
+      refine does_ahead_moved row recording apart (row.placesAt (Nat.le_succ n)) walked rfl place atRoot through steps_
+        along reads
         (row.formal? reads.before (holding_eats ((walks_eat rd n).place _ _ _ place)) (plain root inside_))
         ahead fun u b out s1 acc h along1 ahead1 at1 same1 value1 => ?_
       have under : h.root = .binding f.readAct root := by
@@ -377,7 +377,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     (scope : pi.scope = rd.names) (fuels : pi.fuel = fuel) (recording : m.record = true)
     (reads : ReadsTrace (R.setting src) (R.history src))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
-    (places : ∀ n, n + 1 = fuel → PlacesAt R src m prior s f strand fn rd written n) {move : PartMove} {second : Nat}
+    {move : PartMove} {second : Nat}
     {left : List (Place × (Owned → List ObjId))} {nm : String → String}
     (remains : (R.params src).remaining pt f.readAct move.ended = some left)
     (left_ : left.map (·.1) = move.ended.map (Place.binding f.readAct))
@@ -399,7 +399,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
   dsimp only at ahead ⊢
   rw [scope, fuels] at ahead ⊢
   have stands : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [along.begins]
-  refine does_holds row recording apart places own _ move.held held_ atoms along edge plain stands ahead
+  refine does_holds row recording apart own _ move.held held_ atoms along edge plain stands ahead
     fun b out s1 acc taken along1 plain1 stands1 ahead1 _ from1 moved1 => does_finish ?_
   rw [List.nil_append] at along1 plain1 ahead1
   have ran := prefix_runs ahead1.path
