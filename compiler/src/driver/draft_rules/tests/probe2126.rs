@@ -1,5 +1,4 @@
 //! A throw-away survey of the range clauses the draft admits.
-use super::contract_subscript_corners::laid_out;
 use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::decisions;
@@ -35,7 +34,7 @@ fn survey_2126() {
         ("or", "bor(b.row[k] == 0_u64, b.row[k] == 1_u64)", "  invariant small: b.row[2_u64] <= 1_u64;\n  return 0_u64;\n"),
         ("defined", "b.row[k] +defined 9_u64", "  let one = b.row[2_u64];\n  return one + 9_u64;\n"),
     ] {
-        said(&format!("type {name}"), &format!("struct Bits {{\n  public readonly row: Array<u64, 4>;\n  invariant (b): forall bits(k in 0_u64..4_u64): {atom};\n}}\n\nfn probe(b: Bits) -> r: u64 pure {{\n{body}}}\n").replace("invariant (b)", "invariant(b)"));
+        said(&format!("type {name}"), &format!("struct Bits {{\n  row: Array<u64, 4>;\n  invariant (b): forall bits(k in 0_u64..4_u64): {atom};\n}}\n\nfn probe(b: Bits) -> r: u64 pure {{\n{body}}}\n").replace("invariant (b)", "invariant(b)"));
     }
     // What the disjunctions of one clause cost, as facts and as the goal.
     for how in ["conclusions", "guards", "members", "nested", "clauses"] {
@@ -51,7 +50,6 @@ fn survey_2126() {
             let head = "v: &[u64], w: &[u64]";
             let lens = "  requires v^.len == w^.len;\n";
             let source = format!("fn need({head}) -> r: unit pure contract {{\n{lens}{clause}}} {{\n  return unit;\n}}\n\nfn probe({head}) -> r: unit pure contract {{\n{lens}{clause}}} {{\n  need(v: v, w: w);\n  return unit;\n}}\n{MAIN}");
-            let source = laid_out(&source);
             let counting = Counting::start();
             let start = std::time::Instant::now();
             let verdict = judge(&source, RuleSet::Draft);
