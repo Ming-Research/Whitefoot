@@ -45,6 +45,7 @@ mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
+mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
 mod result_names;
