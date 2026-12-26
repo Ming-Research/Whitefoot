@@ -784,9 +784,8 @@ theorem moved_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     simp only [evAccesses, Ev.operands]
     exact moved_leaves c a _
   | ret s r =>
-    cases s with
-    | none => exact .nil
-    | some s => exact moved_leaves c a s.leaves
+    simp only [evAccesses, Ev.operands]
+    exact moved_leaves c a _
   | select l v bs cov =>
     simp only [evAccesses, Ev.operands]
     refine .append (.append (moved_leaf c a (List.mem_singleton_self l)) (.map fun _ _ => moved_none)) ?_

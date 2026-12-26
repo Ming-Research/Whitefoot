@@ -337,6 +337,7 @@ impl<'unit> Checker<'_, 'unit> {
                         ),
                         kind: SemanticIssueKind::ReturnMismatch,
                         request: None,
+                        unformed: None,
                     }));
                 }
                 let drops =

@@ -489,6 +489,16 @@ fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
         cases.push((name, format!("{kept}{}", words(0, 0)), None));
         cases.push((name, format!("{kept}{}", words(3, 1)), Some(("REL-6", "keep::<u64>(a: 3_u64, b: 1_u64)"))));
     }
+    // The active formation refuses the element read as a form, not as an
+    // operand's type.
+    let read = |clauses: &str| {
+        format!(
+            "fn keep<T: copy>(xs: &Array<T, 4>, a: T) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n\n{}",
+            unit_fn("probe", "xs: &Array<Bool, 4>, a: Bool", "", "  keep::<Bool>(xs: xs, a: a);\n")
+        )
+    };
+    cases.push(("definition of an element's sum", read("  define sum = xs^[0_u64] + a;\n  requires sum <= a;\n"), None));
+    cases.push(("an element's sum", read("  requires xs^[0_u64] + a <= a;\n"), None));
     // The two steps bound `n` by `count` through the element, which the target
     // does not read.
     let bounded = |instance: &str, element: &str, given: &str| {

@@ -210,11 +210,11 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
   have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
     fun g hg _ => hids g hg
-  intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
-  refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
+  intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend, distinct⟩
+  refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
     exact hfree z hz hinv x hx
-  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend d hd
+  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
     refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
     have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
       intro x hx
@@ -235,7 +235,7 @@ theorem pendingHeld_local {C : Type} {R : Realized C P Ty} {m m' : Machine P} {f
         exact hframes g' (hsub g' hg') n
       · rw [hroot]
         exact trivial
-      · have held := hdests above habove d hd
+      · have held := hdests above habove d (List.mem_of_getElem? hd)
         rw [hroot] at held ⊢
         exact held
     rw [hrt, pendingPosition_same hSame hdz]

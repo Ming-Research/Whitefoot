@@ -20,9 +20,10 @@ fn shift_right_digits(digits: &Array<u8, 6>, shift: u32) -> result: u64 writes(d
     let wide = cvt::<u8, u64>(digit);
     let scaled = remainder * 10_u64;
     let total = scaled + wide;
-    invariant total_bound: total <= 10_u64 * mask + 9_u64 {
-      use 10 times remainder_bound;
-    }
+    invariant twice: 2_u64 * remainder <= 2_u64 * mask;
+    invariant four_times: 4_u64 * remainder <= 4_u64 * mask;
+    invariant eight_times: 8_u64 * remainder <= 8_u64 * mask;
+    invariant total_bound: total <= 10_u64 * mask + 9_u64;
     let quotient = ishr(total, shift);
     let kept = iand(total, mask);
     let narrow = cvt::<u64, u8>(quotient);
