@@ -1,0 +1,74 @@
+name: tmp rest 2078
+# Item #2078: the corpus-rest tests that exist at db42f3478 (2026-12-22) and
+# at this head, run alone at each revision and, at this head, also with the
+# later tests, on one runner. Removed once read.
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: toolchain and builds
+        run: |
+          sh .github/host-toolchain.sh start
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          lscpu | grep 'Model name'
+          git worktree add ../old db42f3478
+          cargo fetch --locked --manifest-path ../old/compiler/Cargo.toml
+          for tree in . ../old; do
+            (cd $tree && WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/wf-$(basename $PWD)" make -C compiler test-build-corpus 2>&1 | tail -3)
+          done
+      - name: run and compare
+        run: |
+          cat > "$RUNNER_TEMP/compare.py" <<'PY'
+          import os, re, subprocess, sys, time
+          head = os.getcwd()
+          trees = {'old': os.path.join(head, '..', 'old'), 'new': head}
+          base = ['cargo', '--config', "target.'cfg(unix)'.runner=['env','RUSTC_BOOTSTRAP=1']",
+                  'test', '--profile', 'gate', '--locked', '--offline', '--bins', '--test', '*']
+          left_out = ('the_corpus_reaches_its_declared_verdict', 'a_shared_proof_receipt_cache',
+                      'conformance::adapter::ledger::', 'receipt_coverage::')
+          def cargo(side, args):
+              env = dict(os.environ, WHITEFOOT_SCRATCH_ROOT=os.environ['RUNNER_TEMP'] + '/wf-' + side)
+              return subprocess.run(base + ['--'] + args, cwd=trees[side] + '/compiler', env=env,
+                                    capture_output=True, text=True)
+          names = {}
+          for side in trees:
+              listed = cargo(side, ['--list'])
+              assert listed.returncode == 0, listed.stderr[-4000:]
+              names[side] = {l[:-6] for l in listed.stdout.split('\n') if l.endswith(': test')
+                             and not any(s in l for s in left_out)}
+          common = sorted(names['old'] & names['new'])
+          print('old', len(names['old']), 'new', len(names['new']), 'common', len(common), flush=True)
+          runs = {}
+          def run(label, side, chosen):
+              start = time.time()
+              done = cargo(side, ['-Z', 'unstable-options', '--report-time', '--exact'] + chosen)
+              wall = time.time() - start
+              times = {m[1]: (m[2], float(m[3])) for m in re.finditer(r'^test (\S+) \.\.\. (\w+) <([0-9.]+)s>', done.stdout, re.M)}
+              failed = [n for n, (r, _) in times.items() if r != 'ok']
+              shared = sum(t for n, (_, t) in times.items() if n in common)
+              print(f'RUN {label}: exit {done.returncode} wall {wall:.1f} s, {len(times)} tests, common sum {shared:.1f} s, failed {failed[:5]}', flush=True)
+              if done.returncode: print(done.stdout[-3000:], done.stderr[-3000:])
+              runs.setdefault(label, []).append({n: t for n, (_, t) in times.items()})
+          for round_ in range(3):
+              order = [('old-common', 'old', common), ('new-common', 'new', common), ('new-all', 'new', sorted(names['new']))]
+              for item in (order if round_ % 2 == 0 else order[::-1]):
+                  run(*item)
+          mean = {k: {n: sum(r[n] for r in v if n in r) / len(v) for n in common} for k, v in runs.items()}
+          for k, v in mean.items():
+              print('MEAN', k, round(sum(v.values()), 1))
+          for n in sorted(common, key=lambda n: mean['old-common'][n] - mean['new-common'][n])[:15]:
+              print('DIFF', n, *(round(mean[k][n], 2) for k in ('old-common', 'new-common', 'new-all')))
+          PY
+          python3 -I "$RUNNER_TEMP/compare.py"
