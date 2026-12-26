@@ -1227,6 +1227,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | start f args dest => exact cert_start c a k f args dest clean
   | join => exact cert_reads c a k _ AllRead.nil
   | joinOne x => exact cert_reads c a k _ AllRead.nil
+  | input x t => exact cert_reads c a k _ AllRead.nil
   | handle x h => exact cert_reads c a k _ ((allRead_resolveAccesses c a h).append (AllRead.single rfl))
   | atomicBegin x h g => exact cert_atomicBegin c a k x h g facts
   | atomicEnd x => exact cert_reads c a k _ AllRead.nil

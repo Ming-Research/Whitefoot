@@ -175,7 +175,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
       · exact (((ha.recordWrite (resolve a base)).invalidate _ _ _).write _ _).bind x
   | scopeExit => exact (ha.invalidate _ _ _).exit _
   | start => exact ha.leaves _ _
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x _ _ => exact ha.bindRef (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _ _
   | atomicEnd => exact ha.invalidate _ _ _
 

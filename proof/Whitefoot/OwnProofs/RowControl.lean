@@ -45,11 +45,13 @@ theorem Realized.LeftWith.same {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   exact ⟨fn, j, b, o, val, rt, releasing, by rw [← point]; exact at', body, left, by rw [← act]; exact agree⟩
 
 /-- In `m'` strand `s` runs in the activation of frame `f` and has left the
-frame's node (`LeftWith`), or waits there still. -/
+frame's node (`LeftWith`), or waits there still, for strands it joins or for an
+atomic statement. A strand that waits for the host has gone on to its next
+node (`Realized.LeftAtHost`). -/
 def Realized.LeftOrWaits {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m' : Machine P)
     (s : StrandId) (f : Frame P) : Prop :=
   ∃ X g rest, m'.strand? s = some X ∧ X.frames = g :: rest ∧ g.act = f.act ∧
-    ((X.mode = .run ∧ R.LeftWith m' f) ∨ (X.mode ≠ .run ∧ g.point = f.point))
+    ((X.mode = .run ∧ R.LeftWith m' f) ∨ (X.mode ≠ .run ∧ ¬ X.atHost ∧ g.point = f.point))
 
 namespace RowControl
 
@@ -64,9 +66,9 @@ variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand 
 strand the step starts. -/
 theorem allAgree_of_others (others : OtherStrandsAgree) (h : R.StepFrom m s st m')
     (found : m'.strand? s = some X)
-    (acting : m'.ended = none → R.StackAgrees m' (pendingPlaces X.pending) X.frames)
+    (acting : m'.ended = none → R.StackAgrees m' X.awaited (pendingPlaces X.pending) X.frames)
     (started : m'.ended = none → ∀ t x, m.strand? t = none → m'.strand? t = some x →
-      R.StackAgrees m' (pendingPlaces x.pending) x.frames) : R.AllAgree m' := by
+      R.StackAgrees m' x.awaited (pendingPlaces x.pending) x.frames) : R.AllAgree m' := by
   refine ⟨ExitHistory.recording h.next_reached, fun live t x ht => ?_⟩
   by_cases same : t = s
   · rw [same, found] at ht
@@ -204,12 +206,12 @@ theorem silent_row {r : StrandReach} {row : Row P} {u v : Store} {es : List RowE
 /-- To prove a claim `Q` of a step whose strand runs a row that does not end
 with a jump, it is enough to prove it of the row's `RowDone`, with the
 frames that wait below the running one in agreement. -/
-theorem ofRow {Q : Realized C P Ty → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+theorem ofRowAt {Q : Realized C P Ty → StrandId → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
-      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.f) : Q R f := by
+      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.strand d.f) : Q R s f := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
   obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
@@ -219,6 +221,15 @@ theorem ofRow {Q : Realized C P Ty → Frame P → Prop} {R : Realized C P Ty} {
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
       history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
+
+/-- `ofRowAt`, for what says nothing of the strand. -/
+theorem ofRow {Q : Realized C P Ty → Frame P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
+    (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
+    (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
+      d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Q d.R d.f) : Q R f :=
+  ofRowAt (Q := fun R _ f => Q R f) h hp hm hfr hres plain use
 
 variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {X : Strand P}
 
@@ -261,15 +272,24 @@ theorem edge_cases {node : Node Ty} {k : Nat} (h : (node.succ.contains k || node
 
 /-! ## The stack of the strand that takes the step -/
 
-/-- The running frame goes on along an edge of its node. -/
+omit [Code C P] in
+/-- The stack of a strand that waits for no outcome of the host. -/
+theorem stack_quiet {R : Realized C P Ty} {m : Machine P} {X : Strand P} {releasing : List Place}
+    {frames : List (Frame P)} (quiet : X.awaited = []) (stack : R.StackAgrees m [] releasing frames) :
+    R.StackAgrees m X.awaited releasing frames := by
+  rw [quiet]
+  exact stack
+
+/-- The running frame goes on along an edge of its node, but at the places
+`holes` a later step of its strand writes. -/
 theorem advance (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
-    {n : P} {cs : List StrandId} {releasing : List Place} (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
+    {n : P} {cs : List StrandId} {holes releasing : List Place} (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
     (found : m'.strand? d.strand = some X)
     (now : X.frames = { d.f with point := n, children := cs } :: callers)
     (agree : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
-      [] releasing d.output = true)
-    (waits : (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames [] d.f callers) :
-    d.R.StackAgrees m' releasing X.frames := by
+      holes releasing d.output = true)
+    (waits : (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames holes d.f callers) :
+    d.R.StackAgrees m' holes releasing X.frames := by
   obtain ⟨k, point, takes⟩ := goes
   exact StackNext.along h frames found now d.point d.body d.atNode point (edge_cases takes) d.out agree waits
 
@@ -280,7 +300,7 @@ theorem stay (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f
     (agree : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
       [] [] d.input = true)
     (waits : (d.R.valuedAt d.m).SuspendedAgree m' d.st.frames [] d.f callers) :
-    d.R.StackAgrees m' [] X.frames := by
+    d.R.StackAgrees m' [] [] X.frames := by
   have types : d.R.rootTy ({ d.f with children := cs } :: callers) = d.R.rootTy d.st.frames := by
     rw [frames]
     exact StackNext.rootTy_children
