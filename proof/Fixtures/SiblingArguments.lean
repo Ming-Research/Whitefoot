@@ -10,7 +10,11 @@ all, the judgment permits the two members to overlap, and the removal may take
 the element away while `f` runs. The statements on arguments speak there of
 the parameters the row names (`ParamKept`), and every premise holds. Where
 `f`'s row reads the argument, the judgment refuses the overlap, and an
-execution that takes it all the same loses the path.
+execution that takes it all the same loses the path: of the premises the
+evaluation reads, the permission alone fails there (`Case.brokenBy`). Two
+controls permit it falsely, one by a view that leaves the removal out and one
+by judges that separate the two places on no ground, and each fails the one
+premise that speaks of it.
 -/
 
 namespace SiblingArguments
@@ -36,9 +40,10 @@ def beside (row : EffRow) (needs : List Clause) (written : EffRow) (inner : Plac
       into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 4), into "w" inner, leave, leave],
     [leave]]
   roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", "u64")]]
-  facts := [((1, 1), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
+  facts := [0, 1].map fun k => ((1, k), .ltLen (.at 100) ⟨.refParam "w", []⟩)
   inRun := [(1, 1), (1, 2)]
   ends := [(1, 4)]
+  launches := [((1, 0), [1, 2])]
 
 /-- `requires x^ …`: a contract clause that reads the parameter. -/
 def reads (x : String) : Clause := ⟨[{ param := x, steps := [] }]⟩
@@ -48,35 +53,8 @@ def removal (row : EffRow) (needs : List Clause) : Case :=
 
 /-! ## What PAR-1 says of the two members -/
 
-/-- OWN-7's judgment of two places at the first node of the run in function
-`f1`, with the answers of that function's row. -/
-def judges (x : Case) : Judges CodePath where
-  separate p q :=
-    match (x.prog[1]?).map fun h => (x.states (fnName 1) 1).withRow h.boundary with
-    | none => .unproved
-    | some o => match o.resolve p, o.resolve q with
-      | some l, some r => if judgeLoc o.tc o.pr l r == .disjoint then .proved else .unproved
-      | _, _ => .unproved
-  obligations := fun _ => .proved
-  separateWith := fun _ _ _ => .unproved
-  steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
-  basis := fun _ _ => false
-  identity := fun _ _ => false
-  body := fun _ => []
-  callees := []
-  next := fun _ => []
-  oneWord := fun _ => false
-  nodes := []
-  holdsHandle := fun _ => false
-
-/-- The view of the two members, as PAR-1 lists accesses: what each node
-contributes, a call by its callee's substituted row alone. -/
-def view (x : Case) : SiteView CodePath :=
-  .run ([1, 2].map fun i =>
-    { accesses := (((x.prog[1]?).bind (·.body)).map fun b => (nodeContributes x.prog b i).map fun a =>
-        { use := if a.write then .write else .read, place := some a.path }).getD [] })
-
-def permitted (x : Case) : Bool := (view x).permits (judges x)
+/-- Whether the judgment permits each run of a case. -/
+def permitted (x : Case) : Bool := x.launches.all fun l => (x.reading.views l.1).permits x.judges
 
 /-- Every way an execution of a case fails a premise, once. -/
 def refusedWays (x : Case) : List (List String) := (x.runs.map x.refused).eraseDups.filter (!·.isEmpty)
@@ -90,22 +68,36 @@ def readByContract : Case := removal [] [reads "x"]
 def unread : Case := removal [] []
 def append (row : EffRow) (needs : List Clause) : Case := beside row needs appendRow fun w => appendTo w (goTo (1, 4))
 
+/-- The element the call passes and the one the removal takes. -/
+def lastBeside : CodePath × CodePath := (par "w" [.index "i"], partPath (par "w") .last)
+
 /- An append is permitted beside each, and every premise holds. -/
 #eval expectNone "an append beside an argument"
   ([append [ent .reads "x" []] [], append [] [reads "x"], append [] []].flatMap fun x =>
-    x.failures ++ if permitted x then [] else ["not permitted"])
+    x.failures ++ x.brokenBy.flatten ++ if permitted x then [] else ["not permitted"])
 
 /- An overlap that PAR-1 refuses loses the path where the removal comes while
 `f` runs, and passes one that does not stand where it comes first. -/
-#eval expectEq "a removal beside an argument the row reads" (permitted readByRow, refusedWays readByRow)
-  (false, [["SiblingsKeepArguments"], ["PassedPathsStandAt"]])
+#eval expectEq "a removal beside an argument the row reads"
+  (permitted readByRow, refusedWays readByRow, readByRow.brokenBy)
+  (false, [["PermittedChoice"], ["PermittedChoice", "PassedPathsStandAt"]], [["PermittedChoice"]])
+
+/- A view that leaves out what the removal writes permits the overlap, and so
+do judges that take the element to be apart from the last one. -/
+#eval expectEq "a view that lists less than a member accesses"
+  (permitted { readByRow with unlisted := [2] }, { readByRow with unlisted := [2] }.brokenBy)
+  (true, [["MembersListedAt"]])
+#eval expectEq "judges that separate an element from the last"
+  (permitted { readByRow with believed := [lastBeside] }, { readByRow with believed := [lastBeside] }.brokenBy)
+  (true, [["SeparatesAt"]])
 
 /- Permitted, the removal ends the bound the call was accepted under before the
 call runs, and no premise asks for that bound. -/
 #eval expectEq "a removal beside an argument only a contract reads"
-  (permitted readByContract, readByContract.failures, endsAnswer readByContract) (true, [], true)
-#eval expectEq "a removal beside an argument nothing reads" (permitted unread, unread.failures, endsAnswer unread)
-  (true, [], true)
+  (permitted readByContract, readByContract.failures, readByContract.brokenBy, endsAnswer readByContract)
+  (true, [], [], true)
+#eval expectEq "a removal beside an argument nothing reads"
+  (permitted unread, unread.failures, unread.brokenBy, endsAnswer unread) (true, [], [], true)
 
 /-! ## A second argument the row writes -/
 
@@ -139,9 +131,10 @@ def counts : Case where
       leave, leave], countCode]
   roots := [[(.binding "a", "Slots<u64>"), (.binding "c", "u64")],
     [(.refParam "w", "Slots<u64>"), (.refParam "c", "u64")], [(.refParam "x", "u64"), (.refParam "n", "u64")]]
-  facts := [((1, 1), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
+  facts := [0, 1].map fun k => ((1, k), .ltLen (.at 100) ⟨.refParam "w", []⟩)
   inRun := [(1, 1), (1, 2)]
   ends := [(1, 4)]
+  launches := [((1, 0), [1, 2])]
 
 /-- The same call with nothing beside it: `f(&a[3], &c)` from the entry. -/
 def countsAlone : Case where
@@ -169,7 +162,7 @@ def rowApartHolds (x : Case) (m : Machine Pt) : Bool :=
         | _, _ => false
 
 #eval expectEq "a removal beside a contract-only argument with a written one"
-  (permitted counts, counts.failures, losesPath counts) (true, [], true)
+  (permitted counts, counts.failures, counts.brokenBy, losesPath counts) (true, [], [], true)
 #eval expectEq "that call with no overlap"
   (countsAlone.failures, losesPath countsAlone,
     countsAlone.runs.all fun h => (machines h).all (rowApartHolds countsAlone)) ([], false, true)
@@ -213,12 +206,14 @@ def through : Case where
   facts := [((2, 0), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
   inRun := [(1, 1), (1, 2)]
   ends := [(1, 4)]
+  launches := [((1, 0), [1, 2])]
 
 /- `g`'s row reads the whole of `w`, since its row cannot name `i`, so EFF-2
 accepts `g` and PAR-1 refuses the overlap. -/
 #eval expectEq "a member that passes an element on beside a removal"
   (through.prog.all fun f => f.body.all fun b => (eff2Check through.prog f.boundary b).isNone, permitted through,
-    refusedWays through) (true, false, [["SiblingsKeepArguments"], ["PassedPathsStandAt"]])
+    refusedWays through, through.brokenBy)
+  (true, false, [["PermittedChoice"], ["PermittedChoice", "PassedPathsStandAt"]], [["PermittedChoice"]])
 
 /-! ## A window of the starter's own -/
 
@@ -238,9 +233,10 @@ def ofLocal (written : EffRow) (inner : Place → Row Pt) : Case where
       into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 5), into "w" inner, leave, leave],
     [leave]]
   roots := [[(.binding "a", "Slots<u64>")], [(.binding "b", "Slots<u64>")], [(.refParam "x", "u64")]]
-  facts := [((1, 2), .ltLen (.at 100) ⟨.binding "b", []⟩)]
+  facts := [1, 2].map fun k => ((1, k), .ltLen (.at 100) ⟨.binding "b", []⟩)
   inRun := [(1, 2), (1, 3)]
   ends := [(1, 5)]
+  launches := [((1, 1), [2, 3])]
 
 /-- The premises that every execution of a case fails. -/
 def alwaysRefused (x : Case) : List String :=
@@ -251,6 +247,9 @@ def alwaysRefused (x : Case) : List String :=
 starter's local has no storage, so no execution meets the premises, though the
 append is permitted. -/
 #eval expectEq "an append beside an element of the starter's own window"
-  (alwaysRefused (ofLocal appendRow fun w => appendTo w (goTo (1, 5)))) ["RealizesCalls", "PassedPathsStandAt"]
+  (permitted (ofLocal appendRow fun w => appendTo w (goTo (1, 5))),
+    refusedWays (ofLocal appendRow fun w => appendTo w (goTo (1, 5))),
+    alwaysRefused (ofLocal appendRow fun w => appendTo w (goTo (1, 5))))
+  (true, [["RealizesCalls", "PassedPathsStandAt"]], ["RealizesCalls", "PassedPathsStandAt"])
 
 end SiblingArguments

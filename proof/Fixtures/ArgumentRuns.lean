@@ -1,4 +1,5 @@
 import Whitefoot.ArgumentStatements
+import Whitefoot.LaunchViews
 import Whitefoot.Prelude.Supplied
 import Fixtures.Dedup
 import Fixtures.ViewsAgree
@@ -12,7 +13,9 @@ lists every execution of the code, and at every machine of each execution the
 checks below evaluate the conclusion of `ArgumentsStillSelect` (`Case.lost`)
 and its premises (`Case.refused`). A case whose paths stay has to meet every
 premise. A case whose paths are lost names the premises that refuse it, so a
-premise that said nothing of the case would show.
+premise that said nothing of the case would show. `Case.brokenBy` does the same
+for the statement on the members of a run (`SiblingsKeepArguments`), of which a
+case gives the sites and what each member's view lists.
 
 Two premises hold of every case by construction and are evaluated in one part
 only or not at all: a path resolves step by step from a table of its roots'
@@ -43,6 +46,12 @@ structure Case where
   /-- The points members of an overlapped run execute, and those they end at. -/
   inRun : List Pt := []
   ends : List Pt := []
+  /-- The points that launch a run, each with its members' nodes. -/
+  launches : List (Pt × List Nat) := []
+  /-- The members' nodes whose accesses the view leaves out. -/
+  unlisted : List Nat := []
+  /-- The pairs of paths the judges separate on no ground. -/
+  believed : List (CodePath × CodePath) := []
 
 /-! ## The realization of a case -/
 
@@ -102,6 +111,51 @@ def real (x : Case) : Realization T Pt where
 /-- The node a point is at, with its function and body (`AtNode`). -/
 def nodeAt (x : Case) (pt : Pt) : Option (String × Nat × Fn T Clause × BodyView T) :=
   (x.site pt).bind fun (fn, i) => (x.prog.fn? fn).bind fun f => f.body.map fun b => (fn, i, f, b)
+
+/-! ### The views of its sites -/
+
+/-- The state of a site's judgment: the node's, with the function's row. -/
+def stateAt (x : Case) (pt : Pt) : OverlapAt T :=
+  match x.nodeAt pt with
+  | some (fn, i, f, _) => (x.states fn i).withRow f.boundary
+  | none => x.states "" 0
+
+/-- What a member at node `i` accesses, as PAR-1 lists it: what the node
+contributes, a call by its callee's substituted row alone. -/
+def memberOf (x : Case) (pt : Pt) (i : Nat) : Member (Pt × CodePath) :=
+  { accesses := if x.unlisted.contains i then [] else
+      (((x.prog[pt.1]?).bind (·.body)).map fun b => (nodeContributes x.prog b i).map fun a =>
+        { use := if a.write then .write else .read, place := some (pt, a.path) }).getD [] }
+
+/-- The reading of a case's sites. A place is a path at the point of its
+site. -/
+def reading (x : Case) : LaunchReading Pt (Pt × CodePath) T where
+  views := fun pt => .run (((x.launches.lookup pt).getD []).map (x.memberOf pt))
+  states := x.stateAt
+  loc := fun pt q => (x.stateAt pt).resolve q.2
+  val := fun _ _ => values
+  targets := fun _ _ _ => none
+
+/-- OWN-7's judgment at the point of a site, and the pairs believed on no
+ground. -/
+def judges (x : Case) : Judges (Pt × CodePath) where
+  separate p q :=
+    let o := x.stateAt p.1
+    if x.believed.contains (p.2, q.2) || x.believed.contains (q.2, p.2) then .proved else
+      match o.resolve p.2, o.resolve q.2 with
+      | some l, some r => if judgeLoc o.tc o.pr l r == .disjoint then .proved else .unproved
+      | _, _ => .unproved
+  obligations := fun _ => .proved
+  separateWith := fun _ _ _ => .unproved
+  steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
+  basis := fun _ _ => false
+  identity := fun _ _ => false
+  body := fun _ => []
+  callees := []
+  next := fun _ => []
+  oneWord := fun _ => false
+  nodes := []
+  holdsHandle := fun _ => false
 
 end Case
 
@@ -242,12 +296,14 @@ def Case.lost (x : Case) (lent : Bool := true) (later : Sel → Sel → Bool := 
 
 /-! ## The premises -/
 
-/-- The control the row of a step ends with. -/
+/-- The control the row of a running frame ends with. -/
+def controlOf (c : Rows) (m : Machine Pt) (st : Strand Pt) (fr : Frame Pt) : Option (Control Pt) :=
+  match execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] with
+  | .ok _ _ ctl => some ctl
+  | .stuck _ => none
+
 def Taken.control? (c : Rows) (t : Taken) : Option (Control Pt) :=
-  t.frame?.bind fun (st, fr) =>
-    match execRow st.reach (Code.rowAt c fr.point fr.act) t.before.store [] with
-    | .ok _ _ ctl => some ctl
-    | .stuck _ => none
+  t.frame?.bind fun (st, fr) => controlOf c t.before st fr
 
 /-- `Store.KeepsStorage`, of the first segments of a type the cases name. -/
 def keepsStorage (st st' : Store) (w : Place) : Bool :=
@@ -413,8 +469,9 @@ def Case.siblingsKeep (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) : B
   let s := t.src.concerns
   let lost := fun (q : Nat) (m : Machine Pt) =>
     (bs.filter fun b => decide (b.index ≤ q) && !x.pathsKept b m).map (·.act)
-  ((lost (p + 1) t.after).filter (inUse bs (p + 1) t.after)).all fun act => (lost p t.before).contains act || !members.any fun (y, key) => members.any fun (z, key') =>
-    y != z && key.origin == key'.origin && key.site == key'.site && y.isPrefixOf s && z.isPrefixOf act.1
+  ((lost (p + 1) t.after).filter (inUse bs (p + 1) t.after)).all fun act =>
+    (lost p t.before).contains act || !members.any fun (y, key) => members.any fun (z, key') =>
+      y != z && key.origin == key'.origin && key.site == key'.site && y.isPrefixOf s && z.isPrefixOf act.1
 
 /-- What the control of a step at a call node passes is what the node's
 arguments name (`RefArgsRealized`), and it goes on where the body does. -/
@@ -466,6 +523,79 @@ def Case.judgedTruly (x : Case) (m : Machine Pt) : Bool :=
           | some l, some l' => judgeLoc o.tc o.pr l l' != .disjoint || judgeLoc o.tc given l l' == .disjoint
           | _, _ => true
 
+/-! ### What the reading of its sites gives -/
+
+/-- The running frames of machine `m` that stand at a site, each with the
+number of its members. Every site is taken. -/
+def Case.atSites (x : Case) (m : Machine Pt) : List (Frame Pt × Nat) :=
+  (running m).filterMap fun (st, fr) => match controlOf x.rows m st fr with
+    | some (.overlap members _ _) => some (fr, members.length)
+    | _ => none
+
+/-- `PermittedChoice` at the last machine: the judgment permits the view of
+each point a run was launched from. -/
+def Case.permittedAt (x : Case) (m : Machine Pt) : Bool :=
+  m.launches.all fun l => (x.reading.views l.2).permits x.judges
+
+/-- `RunsViewedAt`. The states are the node's by construction. -/
+def Case.viewed (x : Case) (m : Machine Pt) : Bool :=
+  (x.atSites m).all fun (fr, n) => (x.nodeAt fr.point).isNone || match x.reading.views fr.point with
+    | .run xs => xs.length == n && (List.range 4).all fun cell => (x.judges.accOf .statements xs cell).isNone
+    | _ => false
+
+/-- The locations of two members at a point that the judges separate
+(`LaunchReading.Separated`). -/
+def Case.separated (x : Case) (pt : Pt) : List (Loc T × Loc T) :=
+  let v := x.reading.views pt
+  let ids := List.range ((x.launches.lookup pt).getD []).length
+  let places := fun (k : Nat) => (v.member k).accesses.filterMap (·.place)
+  ids.flatMap fun k => (ids.filter (· != k)).flatMap fun k' => (places k).flatMap fun p =>
+    (places k').filterMap fun q =>
+      if x.judges.separate p q != .proved then none else
+        match x.reading.loc pt p, x.reading.loc pt q with
+        | some l, some l' => some (l, l')
+        | _, _ => none
+
+/-- `SeparatesAt` at each site a frame stands at. -/
+def Case.separates (x : Case) (m : Machine Pt) : Bool :=
+  (x.atSites m).all fun (fr, _) => (x.separated fr.point).all fun (l, l') =>
+    judgeLoc (x.stateAt fr.point).tc (x.stateAt fr.point).pr l l' == .disjoint
+
+/-- `LaunchesJudgedTrulyAt`: the verdicts stand on those of the state's answers
+that are true at the machine, all of them given. -/
+def Case.launchesTruly (x : Case) (m : Machine Pt) : Bool :=
+  (x.atSites m).all fun (fr, _) => (x.separated fr.point).all fun (l, l') =>
+    let o := x.stateAt fr.point
+    judgeLoc o.tc o.pr l l' != .disjoint ||
+      judgeLoc o.tc (fun q => o.pr q && (q.isApart || q.holds cells values m.store fr.act)) l l' == .disjoint
+
+/-- The members of the runs an execution launched (`MemberBegins`), each with
+its key. -/
+def memberBegins (bs : List Beginning) : List (Beginning × MemberKey) :=
+  bs.filterMap fun b => (b.after.members.find? fun y => b.act == (y.1, 0) && y.2.taken).map fun y => (b, y.2)
+
+/-- `MembersListedAt`. Each position has one value throughout, so equal
+locations read alike. -/
+def Case.listed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) : Bool :=
+  (memberBegins bs).all fun (b, key) => (ms.drop b.index).all fun m => (running m).all fun (_, fr) =>
+    fr.act != b.act || (x.nodeAt fr.point).all fun (fn, i, _, body) =>
+      (nodeContributes x.prog body i).all fun a => match a.path.root, (x.states fn i).resolve a.path with
+        | .refParam _, some l => ((x.reading.views b.frame.point).member key.index).accesses.any fun u =>
+            !u.own && (!a.write || u.use.writes) && (u.place.bind (x.reading.loc b.frame.point)) == some l
+        | _, _ => true
+
+/-- `MembersCallAt`. -/
+def Case.membersCall (x : Case) (bs : List Beginning) : Bool :=
+  (memberBegins bs).all fun (b, _) => bs.all fun b' => b'.frame.act != b.act ||
+    (x.nodeAt b'.frame.point).all fun (_, i, _, body) => (body.node i).callSite?.isSome
+
+/-- `MembersOpenNoStateAt`. -/
+def Case.membersOpenNone (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) : Bool :=
+  (memberBegins bs).all fun (b, _) =>
+    let under := begunFrom bs ms.length b.act
+    ms.all fun m => (running m).all fun (_, fr) => !under.contains fr.act ||
+      (x.site fr.point).all fun (fn, i) => (x.states fn i).opened.isEmpty
+
 /-- `AnswersHoldAt`, which no premise asks for: a member that overlaps may end
 an answer another's state still gives. -/
 def Case.answersHold (x : Case) (m : Machine Pt) : Bool :=
@@ -508,7 +638,13 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
     ("ReferencesKept", x.referencesKept ms bs),
     ("PassedStatesHeldAt", ms.zipIdx.all fun (m, p) => x.statesHeld ms bs p m),
-    ("SiblingsKeepArguments", steps.all fun (t, p) => x.siblingsKeep bs t p),
+    ("PermittedChoice", ms.getLast?.all x.permittedAt),
+    ("RunsViewedAt", ms.all x.viewed),
+    ("SeparatesAt", ms.all x.separates),
+    ("LaunchesJudgedTrulyAt", ms.all x.launchesTruly),
+    ("MembersListedAt", x.listed ms bs),
+    ("MembersCallAt", x.membersCall bs),
+    ("MembersOpenNoStateAt", x.membersOpenNone ms bs),
     ("CallsJudgedTrulyAt", ms.all x.judgedTruly),
     ("FramesHoldReferencesAt", ms.all referencesHeld),
     ("PassedPathsStandAt", bs.all x.passedStand)]
@@ -517,6 +653,11 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
 /-- What refuses each execution of a case that loses a path, every way once. -/
 def Case.refusals (x : Case) : List (List String) :=
   ((x.runs.filter (x.lostIn true prefixSel)).map x.refused).eraseDups
+
+/-- What refuses each execution of a case in which a step under one member loses
+a path passed for another (`SiblingsKeepArguments`), every way once. -/
+def Case.brokenBy (x : Case) : List (List String) :=
+  ((x.runs.filter fun h => !h.zipIdx.all fun (t, p) => x.siblingsKeep (beginnings h) t p).map x.refused).eraseDups
 
 /-- What a case whose paths should stay fails of: a lost path, or a premise
 some execution does not meet. -/
@@ -719,27 +860,32 @@ def appendInState : Case := inState "Shelf" slots4 [] appendRow (appending 1)
 
 /-! ### Beside a member of an overlapped run -/
 
-/-- `h(w)` runs two members: one calls `f(&w[3])`, the other a run of its own
-whose only member is `inner`, which contributes `written`. -/
+/-- `h(w)` runs two members: one calls `f(&w[3])`, the other `g(w)`, which
+launches a run of its own whose only member is `inner`, which contributes
+`written`. -/
 def besideMember (written : EffRow) (inner : Place → Row Pt) : Case where
   prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
     { name := fnName 1, boundary := bnd [refP "w" "Slots<u64>"] (ent .reads "w" [] :: written),
-      body := bodyOf [node [1, 4], (callTo 2 [.ref [par "w" [.index "i"]]], [2], []), node [3, 4],
-        node [4] (written.map fun e => wr (par "w" e.steps)), finished] },
+      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [.index "i"]]], [3], []),
+        (callTo 3 [.ref [par "w"]], [3], []), finished] },
     { name := fnName 2, boundary := bnd [refP "x" "u64"] [ent .reads "x" []],
-      body := bodyOf [finished [rd (par "x")]] }]
+      body := bodyOf [finished [rd (par "x")]] },
+    { name := fnName 3, boundary := bnd [refP "w" "Slots<u64>"] written,
+      body := bodyOf [node [1, 2], node [2] (written.map fun e => wr (par "w" e.steps)), finished] }]
   code := [[initial (window 4 8), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
-    [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 4)),
-      into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 5),
-      into "w" fun w => .finish (.overlap [((1, 3), bound [("w", .ref w)])] [] (1, 5)),
-      into "w" inner, leave, leave],
-    [leave]]
-  roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", "u64")]]
-  facts := [((1, 1), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
-  inRun := [(1, 1), (1, 2), (1, 3)]
-  ends := [(1, 5)]
+    [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
+      into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 4),
+      into "w" fun w => call 3 [("w", .ref w)] (1, 4), leave, leave],
+    [leave],
+    [into "w" fun w => .finish (.overlap [((3, 1), bound [("w", .ref w)])] [] (3, 2)), into "w" inner, leave, leave]]
+  roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", "u64")],
+    [(.refParam "w", "Slots<u64>")]]
+  facts := [0, 1].map fun k => ((1, k), .ltLen (.at 100) ⟨.refParam "w", []⟩)
+  inRun := [(1, 1), (1, 2), (3, 1)]
+  ends := [(1, 4), (3, 3)]
+  launches := [((1, 0), [1, 2]), ((3, 0), [1])]
 
-def memberAppends : Case := besideMember appendRow fun w => appendTo w (goTo (1, 5))
+def memberAppends : Case := besideMember appendRow fun w => appendTo w (goTo (3, 3))
 
 /-- The cases whose paths stay, with every premise met. -/
 def kept : List (String × Case) :=
@@ -837,7 +983,7 @@ def endsWithin : Case := inState "Shelf" slots4 [] appendRow [fun _ => .finish (
 
 /-- A member of a nested run takes back the element the other member's callee
 was passed. -/
-def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (1, 5))
+def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (3, 3))
 
 #eval expectEq "a length lowered with no element named" onlyLen.refusals [["StorageChangesNamedAt"]]
 #eval expectEq "a head moved with an append shown" (onlyHead appendRow).refusals [["StorageChangesNamedAt"]]
@@ -864,13 +1010,15 @@ activation that ever ran, the conclusion would be false of this program, which
 meets every premise. -/
 #eval expectEq "a removal after the return" (takenAfter.failures, takenAfter.lost false) ([], true)
 
-/- An interleaving where the member takes the element before the other member
-makes its call is refused by the path that call passes, which no longer
-stands. -/
+/- PAR-1 permits no such overlap. An interleaving where the member takes the
+element before the other member makes its call is refused by the path that call
+passes too, which no longer stands. -/
 #eval expectEq "a removal by a nested member"
-  (memberTakes.refusals.contains ["SiblingsKeepArguments"],
-    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["PassedPathsStandAt"])
+  (memberTakes.refusals.contains ["PermittedChoice"],
+    memberTakes.refusals.filter fun r => r != ["PermittedChoice"] && r != ["PermittedChoice", "PassedPathsStandAt"])
   (true, [])
+#eval expectEq "a removal by a nested member, of the paths of the other" (memberAppends.brokenBy, memberTakes.brokenBy)
+  ([], [["PermittedChoice"]])
 
 /-! ## A removal beside an element [EFF-5] -/
 
