@@ -13,8 +13,11 @@
 //! place of the active outcome, unless the active checker rejects the same
 //! node, or one containing it, by a rule the draft defines before REL-5 that
 //! itself rejects that form: at one node that earlier rule's rejection is
-//! the one [DIAG-4]. A formed relation, or one that stops at a compiler
-//! limit or at an earlier rule, leaves the active outcome as it is. Under the
+//! the one [DIAG-4]. A relation this formation forms and the active one
+//! refuses or stops at is the new checker's alone to judge
+//! ([`super::super::model::MovedClause`]), once what it reads is found
+//! accessible, live and valid; one that stops at a compiler limit, where the
+//! active formation refuses it, stops as unsupported. Under the
 //! active rules with no recording nothing here runs, so no verdict of theirs
 //! changes.
 

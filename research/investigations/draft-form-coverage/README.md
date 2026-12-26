@@ -124,5 +124,65 @@ parameter, and are counted in both rows.
 
 The three rows are everything: no function was left for another reason. The
 second row goes when the switch rewrites the steps (item 480), the third is
-item 1945's, and the first had no item on 2026-12-23.
+item 1945's, and the first item 1955's.
 
+## What item 1946 changed
+
+A clause the draft's formation forms and the active one refuses or stops at is
+now the new checker's alone, in every place a clause stands. Before it is
+judged, what it reads is judged as the active formation judges a read: that a
+field is accessible, a binding not moved and a reference valid. Where the new
+checker does not decide the function, the clause stops as unsupported. The
+constants of a type with invariants are judged by the same walk, and enum
+constants are admitted.
+
+Of the 150 ready lines, 83 reached their targets and are in the ledger. At
+649de914a (run 51886750539) the ledger test judged 4172 entries with a target,
+of which none failed and none stopped as unsupported. No function of the
+standard library stops or is rejected, once three host functions' effect rows
+are in the draft's order [EFF-1]
+(`draft_rules::tests::library::the_standard_library_is_accepted`).
+
+## Forms the draft's formation cannot form
+
+Each stops as unsupported, never as a rejection. Item 1955 removes the three
+limits.
+
+| Limit | Witness | Why | Conformance cases that reach it |
+| --- | --- | --- | --- |
+| `EqualityParts` | `requires forall wrong(k in 0_u64..marks^.len) when rows^[k] == row: marks^[k] == 0_u64;` over `Array<u32, 5000>`, and `ensures forall same(k in 0_u64..result.len): result[k] == value` at `Array<u8, n>` | an equality of values is the list of their parts' equalities. A guard of more parts than a problem holds atoms has no form, and an array whose length is a const the instance does not fix has no list. A conclusion of too many parts does form: it is cut past the ceiling [DER-2] | `range1-pos-aggregate-symbolic-array`, at its symbolic instances, whose verdict is the concrete ones' |
+| `RangePayloadDisequality` | `requires forall unlike(k in 0_u64..a^.len): a^[k] != b^[k];` over `Slots<Option<u32>, 4>` | each conclusion holds where the reads it depends on are defined [REL-4], and the payload reads inside the equality are not among them, while the formation's payload reads carry their own condition | none |
+| `SymbolicFactor` | `requires n * x <= 100_u64;` with a const generic `n`, at the function's symbolic instance | an affine sum has integer coefficients, and `n` is none until an instance fixes it | none |
+
+The comparison of the two formations over every conformance case, the draft's
+own included, lists each relation that stops at a limit: the two relations of
+that one case and no other (run 51883175084, commit 2148876e0).
+
+## What waits for other work
+
+**The deletion of the active checker (item 480).**
+
+- The kinds of goal that have no record in the active checker keep none
+  (decision `draft-only-obligations-come-from-one-table`).
+- The judgment of what a clause reads runs only for a clause the active
+  formation does not form, since that formation judges the reads of its own
+  clauses. With it gone the judgment must run for every clause, a member's
+  requirements included, and the validity of a reference must come from the new
+  checker (decision `loop-reference-places-computed-in-the-state`).
+- 13 functions whose `use` steps are written as a decimal multiple or a bare
+  name, forms the draft's grammar drops.
+- The ready lines that wait for the draft's grammar, names, citations and
+  spans, each saying which in `waits`.
+
+**Item 1955.**
+
+- A call through a function given as a parameter, and a binding [FN-4] where
+  either contract has a form only the draft forms or the formal's has a range
+  clause: both stop as unsupported. Seven ready lines wait for it.
+- The three limits above.
+
+## A read of an enum constant by its name
+
+The draft gives an identifier in a constant's value a type whose parts are
+listed as none [CONST-2], so an enum constant cannot be named inside another
+constant's value, and stays refused there.

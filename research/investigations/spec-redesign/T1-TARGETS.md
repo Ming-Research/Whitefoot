@@ -122,7 +122,6 @@ table names the block whose merge makes the draft compiler reach the line.
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
-| C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
 The file also holds `ent2-pos-array-length-survives-root-replace` and the two `mod7-neg-entry-of-a-define*` cases, and
 the lines of "A bare `Bool` in a contract" below.
