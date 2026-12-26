@@ -626,12 +626,19 @@ def ValidFrom (src : SourceProgram) (act : ActId) (p : SPt) (a a' : ArrivalAt (R
   ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots, (R.setting src).refValid a'.history (.binding act r.1) = true →
     (R.setting src).refValid a.history (.binding act r.1) = true
 
+/-- Strand `s` waits in frame `f` at the guard of an atomic statement, whose row
+began in an earlier machine: its next step tests the guard. -/
+def WaitsAtGuard (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∃ st callers o header seen next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .atomic o header seen next ∧
+    st.frames = f :: callers
+
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by
 transfers and returns (`CallEnded`), each reaching a run (`Run`), and changes by other
 sources (`SymRun.others`) only to the reading of a machine at which the strand
-executes the activation's row next, whose valid references the arrival had
-(`ValidFrom`). A run in general may change to any
+executes the activation's row next, or waits at the guard of the atomic
+statement whose row it executed (`WaitsAtGuard`), whose valid references the
+arrival had (`ValidFrom`). A run in general may change to any
 arrival its state reads alike, one no machine holds among them; this one
 passes what the activation passed, so an earlier passage of a loop's header is
 part of it. -/
@@ -655,7 +662,7 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Traced src s act ms p a inputs → Traced src s act (m :: ms) p a inputs
   | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
       (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
-      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f → f.readAct = act →
+      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
@@ -894,6 +901,11 @@ there.
   entry, at the reading of the newest machine.
 - `row`: after a row that makes no call, at the point of the row and the
   reading of the machine that ran it, the row `Moment` names.
+- `guarded`: after the wait of an atomic statement, at the point of its row, which
+  is the one `Moment` names, and the reading of the machine that tested the guard,
+  the last before the newest. What the statement's edge reads is what holds when
+  the strand comes into the block: while it waited, other strands may have written
+  the object's state and what it refers to.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
   which that call ended gives the arrival after it (`CallEnds`, `CallLeaves`).
@@ -909,6 +921,11 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
       (store : Store) (events : List RowEvent) (c : Control SourcePt) (inputs : SValuation → Prop) :
       CallRow R src prior s f.readAct made earlier g strand store events c →
       Begins src m prior s f (SPt.of g.point) (R.reading src made earlier s g) inputs
+  | guarded (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
+      (n : Machine SourcePt) (later : List (Machine SourcePt)) (inputs : SValuation → Prop) :
+      CallRow R src prior s f.readAct made earlier g strand store events c → prior = n :: later →
+      WaitsAtGuard n s g → Begins src m prior s f (SPt.of g.point) (R.reading src n later s g) inputs
   | returned (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
       (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
       (atEnd : Machine SourcePt) (start : SPt) (a1 a2 b : ArrivalAt (R.setting src))

@@ -261,13 +261,14 @@ end Steps
 variable {R : Reader} {src : SourceProgram} {env : Env}
 
 /-- An activation comes to its next row at a point where the control of its last
-row goes on. -/
+row goes on. `n1` is the machine after the step of that row. -/
 theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} (left : LeftFrom prior s f.readAct made earlier g) :
-    ∃ strand store events ctl, made.strand? s = some strand ∧
+    ∃ n1 strand store events ctl, (n1 :: made :: earlier) <:+ (m :: prior) ∧
+      stepBy (R.code src) env made s = some n1 ∧ n1.ended = none ∧ made.strand? s = some strand ∧
       execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events ctl ∧
       f.point ∈ ctl.continuations := by
   have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
@@ -289,7 +290,7 @@ theorem next_point {w : Witness R} {permits : HostPermits} (h : DescribePremises
       exact absurd (record_kept (R := w.realized src env) owned running same away step live1) changed
   obtain ⟨store, events, ctl, row⟩ :=
     row_ran (newest_reached (execution_suffix (m :: prior) made earlier ex sub0)) step live1 left.2.1 running changed
-  refine ⟨strand, store, events, ctl, running, row, ?_⟩
+  refine ⟨n1, strand, store, events, ctl, sub, mine, live1, running, row, ?_⟩
   obtain ⟨st1, found1, on1⟩ :=
     goes_row (R := w.realized src env) owned running due mode frames row mine changed
   have known : FrameStep.Allocated n1 g.act := by
