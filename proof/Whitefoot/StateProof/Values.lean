@@ -1707,11 +1707,14 @@ theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation
   dsimp only at h1
   split at h1
   · next u hu =>
+    unfold RefTarget.given at h1
     rw [ite_eq_left (hb u (List.mem_of_find?_eq_some hu))] at h1
     split at h1
     · next b es ks ho =>
-      rw [ho]
-      exact h1
+      split at h1
+      · rw [ho]
+        exact h1
+      · cases h1
     · cases h1
   · cases h1
 

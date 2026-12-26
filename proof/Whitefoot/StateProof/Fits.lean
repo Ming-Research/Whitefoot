@@ -364,7 +364,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           have he : Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)) = .elems b' es :=
             Option.some.inj hsel
           cases he
-          have hres : ∃ es' ks l u, contentIn memo ref = some (.range b1 es' ks) ∧
+          have hres : ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
               contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
               u ≤ Int.ofNat es'.length ∧ (es1.drop z1.toNat).take (z2.toNat - z1.toNat) =
                 (es'.drop l.toNat).take (u.toNat - l.toNat) :=
@@ -728,7 +728,7 @@ theorem sliceAt_fits {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name r
 one of them. -/
 theorem versionPath_range {src : RangeSource} {c : String} (hs : src.projection = some c) {base : Option Place}
     {parent : Held} {q : Place} (h : (src.versionPath base (some parent) q).isSome = true) :
-    ∃ b es ks, parent = .range b es ks ∧ es.any (·.covers q) = true := by
+    ∃ b es ks, parent = .range b es ks ∧ (es.any fun x => x.covers q) = true := by
   unfold RangeSource.versionPath at h
   rw [hs] at h
   cases parent with
@@ -745,7 +745,7 @@ theorem versionPath_range {src : RangeSource} {c : String} (hs : src.projection 
 
 theorem relative_range {src : RangeSource} {c : String} (hs : src.projection = some c) {base : Option Place}
     {parent : Held} {q : Place} (h : (src.relative base (some parent) q).isSome = true) :
-    ∃ b es ks, parent = .range b es ks ∧ es.any (·.covers q) = true := by
+    ∃ b es ks, parent = .range b es ks ∧ (es.any fun x => x.covers q) = true := by
   unfold RangeSource.relative at h
   rw [hs] at h
   cases parent with
@@ -766,7 +766,7 @@ target says. -/
 theorem leadsTo_of (hl : StateLaws σ) {memo : List (String × Option Held)} {S : Store} {t : RefTarget} {p q0 q : Place}
     {baseTy : σ.Ty} {parent : Held} (hpar : parentIn memo t.projection p = some parent)
     (hk : KnownAt σ memo S p baseTy parent t.path q0) (hcov : q0.covers q = true)
-    (hin : ∀ c, t.projection = some c → ∃ b es ks, parent = .range b es ks ∧ es.any (·.covers q) = true) :
+    (hin : ∀ c, t.projection = some c → ∃ b es ks, parent = .range b es ks ∧ (es.any fun x => x.covers q) = true) :
     t.leadsTo σ (contentIndex memo) (some p) (t.projection.bind (contentIn memo)) (some baseTy) q = true := by
   have hbelow : selectedPlace σ S (contentIndex memo) baseTy parent t.path = some q0 →
       SourceOf t p (t.projection.bind (contentIn memo)) parent →

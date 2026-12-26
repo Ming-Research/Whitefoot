@@ -1100,6 +1100,54 @@ def RefRead.content (r : RefRead) (σ : StateSetting) (v : SValuation) (memo : L
   | none => readContent σ memo tyOf r.version r.path
   | some src => src.read σ v memo tyOf r.version r.path
 
+/-- Whether two machine values are one: the same value tree, an integer of
+one width and signedness and a float of one format and encoding, so the
+place holds exactly what the state gives it. -/
+def Held.same : Held → Held → Bool
+  | .owned a, .owned b => decide (a = b)
+  | .ref p ks, .ref q js => p == q && ks == js
+  | .range b es ks, .range b' es' js => b == b' && es == es' && ks == js
+  | _, _ => false
+
+/-- Whether two optional machine values are the same. -/
+def sameHeld : Option Held → Option Held → Bool
+  | some a, some b => a.same b
+  | none, none => true
+  | _, _ => false
+
+/-- The content a target gives a reference value named `name`, whose own value
+is `v.own name`. A run's elements, and what a header saved, are its own value,
+where that lies where the target says (`RefTarget.fits`), and there is no
+content where it lies elsewhere: a reference reads the elements it was formed
+of, and nothing else [REF-4]. Every other target gives the place its path
+names. -/
+def RefTarget.given (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (name : String) : Option Held :=
+  if t.capture.isRun then
+    match v.own name with
+    | some (.range b es ks) => if t.fits σ v memo tyOf (.range b es ks) then some (.range b es ks) else none
+    | _ => none
+  else if t.capture.isSaved then
+    match v.own name with
+    | some (.ref p ks) => if t.fits σ v memo tyOf (.ref p ks) then some (.ref p ks) else none
+    | _ => none
+  else if t.capture != .plain then
+    let src : RangeSource := ⟨t.root, t.capture.source name, t.projection⟩
+    let cap := contentIn memo src.ref
+    (src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo)) cap (tyOf src.ref)
+      (contentValue memo t.ver) t.capture.below).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
+  else if let some ref := t.projection then
+    let src : RangeSource := ⟨t.root, ref, some ref⟩
+    let cap := contentIn memo ref
+    (src.address σ (contentIndex memo) (v.place t.root) cap cap (tyOf ref)
+      (contentValue memo t.ver) t.path).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
+  else
+    match v.place t.root, contentValue memo t.ver, tyOf t.ver with
+    | some p, some w, some ty =>
+      (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) =>
+        Held.ref ⟨p.root, p.path ++ q⟩ (((v.own name).map Held.selectors).getD [])
+    | _, _, _ => none
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands, the result
@@ -1107,7 +1155,10 @@ of a table row's call what the row gives, or its own value where it gives none,
 a construction the aggregate of its fields' values,
 a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
-measure's value, a reference the path of the target whose condition holds.
+measure's value, a reference what the target whose condition holds gives
+(`RefTarget.given`), and a loop header's summary its own value where it is what
+its target gives, or where no target is chosen, as when the holder's use has
+ended.
 A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
@@ -1147,7 +1198,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     match contentValue memo x, tyOf x with
     | some w, some ty => (σ.measure ty m w).map fun z => Held.owned (.int 64 false z)
     | _, _ => none
-  | .val (.summary _) => v.own n.name
+  | .val (.summary ts) =>
+    match ts.find? (RefTarget.selected v memo) with
+    | some t => if sameHeld (v.own n.name) (t.given σ v memo tyOf n.name) then v.own n.name else none
+    | none => v.own n.name
   | .val (.guarded ts src) =>
     if activeChoice v memo ts then
       match src with
@@ -1156,31 +1210,7 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     else none
   | .val (.ref ts) =>
     match ts.find? (RefTarget.selected v memo) with
-    | some t =>
-      if t.capture.isRun then
-        match v.own n.name with
-        | some (.range b es ks) => some (.range b es ks)
-        | _ => none
-      else if t.capture.isSaved then
-        match v.own n.name with
-        | some (.ref p ks) => some (.ref p ks)
-        | _ => none
-      else if t.capture != .plain then
-        let src : RangeSource := ⟨t.root, t.capture.source n.name, t.projection⟩
-        let cap := contentIn memo src.ref
-        (src.address σ (contentIndex memo) (v.place t.root) (src.projection.bind (contentIn memo)) cap (tyOf src.ref)
-          (contentValue memo t.ver) t.capture.below).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
-      else if let some ref := t.projection then
-        let src : RangeSource := ⟨t.root, ref, some ref⟩
-        let cap := contentIn memo ref
-        (src.address σ (contentIndex memo) (v.place t.root) cap cap (tyOf ref)
-          (contentValue memo t.ver) t.path).map fun a => Held.ref a.1 ((cap.map Held.selectors).getD [])
-      else
-        match v.place t.root, contentValue memo t.ver, tyOf t.ver with
-        | some p, some w, some ty =>
-          (walkPath σ (contentIndex memo) w ty t.path).map fun (q, _) =>
-            Held.ref ⟨p.root, p.path ++ q⟩ (((v.own n.name).map Held.selectors).getD [])
-        | _, _, _ => none
+    | some t => t.given σ v memo tyOf n.name
     | none => none
   | .val (.handed call) =>
     match call.gives σ v memo tyOf with
@@ -1325,21 +1355,6 @@ def FactsHold (σ : StateSetting) (st : State σ) (v : SValuation) (entry now : 
       Holds σ.toRelSetting (frameOf σ st (evalAll σ v st) entry now history) fact.stated) ∧
     (fact.source = .type → ∀ x ∈ fact.stated.names, st.isVal x = true →
       (contentIn (evalAll σ v st) x).isSome = true)
-
-/-- Whether two machine values are one: the same value tree, an integer of
-one width and signedness and a float of one format and encoding, so the
-place holds exactly what the state gives it. -/
-def Held.same : Held → Held → Bool
-  | .owned a, .owned b => decide (a = b)
-  | .ref p ks, .ref q js => p == q && ks == js
-  | .range b es ks, .range b' es' js => b == b' && es == es' && ks == js
-  | _, _ => false
-
-/-- Whether two optional machine values are the same. -/
-def sameHeld : Option Held → Option Held → Bool
-  | some a, some b => a.same b
-  | none, none => true
-  | _, _ => false
 
 /-! ## Observations of a formal referent
 

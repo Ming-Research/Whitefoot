@@ -459,6 +459,202 @@ theorem tablePuts_congr {v v' : SValuation} {memo memo' : List (String × Option
   unfold TableCall.puts
   rw [tableGives_congr c hm ht hc hp, tablePlace_congr t hmt hct hpt]
 
+theorem afterPath_congr {idx idx' : String → Option Int} : ∀ (path : SPath) (ty : σ.Ty) (q : Path),
+    (∀ x ∈ path.subscripts, idx x = idx' x) → afterPath σ idx ty path q = afterPath σ idx' ty path q
+  | [], _, _, _ => rfl
+  | .field f :: rest, ty, q, h => by
+    have ih := fun el q' => afterPath_congr rest el q' h
+    simp only [afterPath]
+    split
+    · rw [ih]
+    · rfl
+  | .payload vn f :: rest, ty, q, h => by
+    have ih := fun el q' => afterPath_congr rest el q' h
+    simp only [afterPath]
+    split
+    · rw [ih]
+    · rfl
+  | .index x :: rest, ty, q, h => by
+    have ih := fun el q' => afterPath_congr rest el q' fun y hy => h y (List.mem_cons_of_mem _ hy)
+    simp only [afterPath]
+    split
+    · rw [ih, h x List.mem_cons_self]
+    · rfl
+
+/-- What is left of a place below a target's path reads only the integers of
+the path's subscripts. -/
+theorem past_congr {idx idx' : String → Option Int} (t : RefTarget)
+    (h : ∀ x ∈ t.path.subscripts, idx x = idx' x) (base : Option Place) (parent : Option Held) (ty : Option σ.Ty)
+    (p : Place) : t.past σ idx base parent ty p = t.past σ idx' base parent ty p := by
+  have hs : t.start σ idx base parent ty = t.start σ idx' base parent ty := by
+    unfold RefTarget.start
+    split
+    · rfl
+    · split
+      · next hpath _ =>
+        have h' := h
+        rw [hpath] at h'
+        rw [h' _ List.mem_cons_self]
+      · rfl
+  have hsub : ∀ b el path, t.start σ idx' base parent ty = some (b, el, path) →
+      ∀ x ∈ path.subscripts, x ∈ t.path.subscripts := by
+    intro b el path hst x hx
+    unfold RefTarget.start at hst
+    split at hst
+    · split at hst
+      · cases hst
+        exact hx
+      · cases hst
+    · split at hst
+      · next hpath _ =>
+        split at hst
+        · split at hst
+          · obtain ⟨_, _, he⟩ := Option.map_eq_some_iff.1 hst
+            cases he
+            rw [hpath]
+            exact List.mem_cons_of_mem _ hx
+          · cases hst
+        · cases hst
+      · cases hst
+  unfold RefTarget.past
+  rw [hs]
+  split
+  · next b el path hst =>
+    rw [afterPath_congr path el _ fun x hx => h x (hsub b el path hst x hx)]
+  · rfl
+
+/-- Whether a reference's content fits its target reads only the target's root
+place, the contents of the names the target reads and its version's type. -/
+theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (t : RefTarget) (hp : v.place t.root = v'.place t.root)
+    (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
+    (ht : tyOf t.ver = tyOf' t.ver) (h : Held) : t.fits σ v memo tyOf h = t.fits σ v' memo' tyOf' h := by
+  have hi : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIndex memo y = contentIndex memo' y :=
+    fun y hy => by
+      unfold contentIndex contentValue
+      rw [hm y hy]
+  have hpr := parent_congr (memo := memo) (memo' := memo') t.projection fun x hx =>
+    hm x (List.mem_cons_of_mem _ (List.mem_append_right _
+      (List.mem_append_left _ (List.mem_append_right _ hx))))
+  have hpast : t.past σ (contentIndex memo) = t.past σ (contentIndex memo') := by
+    funext base parent ty p
+    exact past_congr t (fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))) base parent ty p
+  have hs : t.slotAt σ (contentIndex memo) = t.slotAt σ (contentIndex memo') := by
+    funext base parent ty p
+    unfold RefTarget.slotAt
+    rw [hpast]
+  have hl : t.leadsTo σ (contentIndex memo) = t.leadsTo σ (contentIndex memo') := by
+    funext base parent ty p
+    unfold RefTarget.leadsTo
+    rw [hpast]
+  have hop : ∀ y ∈ t.capture.operands, y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
+    List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
+  unfold RefTarget.fits
+  dsimp only
+  rw [hp, hpr, ht, hs, hl]
+  cases hcap : t.capture with
+  | interval mode l u parent =>
+    rw [hcap] at hop
+    have h1 := hi l (hop l (by simp [Capture.operands, Capture.positions]))
+    have h2 := hi u (hop u (by simp [Capture.operands, Capture.positions]))
+    cases h with
+    | range b es ks =>
+      cases parent with
+      | none =>
+        dsimp only
+        rw [h1, h2]
+      | some ref =>
+        have h3 := hm ref (hop ref (by simp [Capture.operands, Capture.parent?]))
+        dsimp only
+        rw [h1, h2, h3]
+    | _ => cases parent <;> rfl
+  | _ => cases h <;> rfl
+
+/-- What a target gives a reference reads only the place of the target's root,
+the reference's own value, and the contents and types of the names the target
+reads. -/
+theorem given_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (t : RefTarget) {name : String} (hp : v.place t.root = v'.place t.root)
+    (ho : v.own name = v'.own name)
+    (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
+    (ht : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) :
+    t.given σ v memo tyOf name = t.given σ v' memo' tyOf' name := by
+  have hf := fits_congr (σ := σ) t hp hm (ht t.ver List.mem_cons_self)
+  have hv : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentValue memo y = contentValue memo' y :=
+    fun y hy => by
+      unfold contentValue
+      rw [hm y hy]
+  have hi : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIndex memo y = contentIndex memo' y :=
+    fun y hy => by
+      unfold contentIndex
+      rw [hv y hy]
+  have h3 := hv t.ver List.mem_cons_self
+  have hop : ∀ y ∈ t.operands, y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
+    List.mem_cons_of_mem _ (List.mem_append_right _ hy)
+  have hsub : ∀ y ∈ t.path.subscripts, y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
+    List.mem_cons_of_mem _ (List.mem_append_left _ hy)
+  cases hrun : t.capture.isRun with
+  | true => simp only [RefTarget.given, hrun, ↓reduceIte, ho, hf]
+  | false =>
+  cases hcp : t.capture with
+  | element par below =>
+    have mem : ∀ y ∈ below.subscripts ++ [par], y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
+      hop y (by
+        unfold RefTarget.operands
+        rw [hcp]
+        exact List.mem_append_left _ (List.mem_append_left _ hy))
+    have hc := hm par (mem par (List.mem_append_right _ List.mem_cons_self))
+    have hty := ht par (mem par (List.mem_append_right _ List.mem_cons_self))
+    have hpr := parent_congr (memo := memo) (memo' := memo') t.projection
+      (fun x hx => hm x (hop x (List.mem_append_left _ (List.mem_append_right _ hx))))
+    have ha := fun (src : RangeSource) b parent cap ty w =>
+      address_congr (σ := σ) src b parent cap ty w below
+        (idx := contentIndex memo) (idx' := contentIndex memo')
+        (fun x hx => hi x (mem x (List.mem_append_left _ hx)))
+    have hne : (Capture.element par below != .plain) = true := by simp
+    rw [hcp] at hrun
+    simp only [RefTarget.given, hcp, hrun, hne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, Capture.source,
+      Capture.below, hp, hc, hty, hpr, h3, ha]
+  | plain =>
+    have hpl : (Capture.plain != .plain) = false := rfl
+    rw [hcp] at hrun
+    cases hpj : t.projection with
+    | none =>
+      have h2 := ht t.ver List.mem_cons_self
+      have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path = walkPath σ (contentIndex memo') w ty t.path :=
+        fun w ty => walkPath_congr w ty t.path fun x hx => hi x (hsub x hx)
+      simp only [RefTarget.given, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hpj, hp, ho, h2,
+        h3, hw]
+    | some ref =>
+      have mem := hop ref (List.mem_append_left _ (List.mem_append_right _ (by rw [hpj]; exact List.mem_cons_self)))
+      have hc := hm ref mem
+      have hty := ht ref mem
+      have ha := fun (src : RangeSource) b parent cap ty w =>
+        address_congr (σ := σ) src b parent cap ty w t.path
+          (idx := contentIndex memo) (idx' := contentIndex memo') (fun x hx => hi x (hsub x hx))
+      simp only [RefTarget.given, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hpj, hp, hc, hty,
+        h3, ha]
+  | saved _ =>
+    have hsv : t.capture.isSaved = true := by rw [hcp]; rfl
+    simp only [RefTarget.given, hrun, hsv, Bool.false_eq_true, ↓reduceIte, ho, hf]
+  | _ => rw [hcp] at hrun; cases hrun
+
+/-- The target a reference or a summary selects, and what each target gives,
+read only the contents and the types of the names the targets read. -/
+theorem targets_congr (v : SValuation) {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (ts : List RefTarget) (name : String)
+    (hm : ∀ y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
+    (ht : ∀ y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) :
+    ts.find? (RefTarget.selected v memo) = ts.find? (RefTarget.selected v memo') ∧
+      ∀ t ∈ ts, t.given σ v memo tyOf name = t.given σ v memo' tyOf' name := by
+  refine ⟨?_, fun t h => given_congr t rfl rfl (fun y hy => hm y (List.mem_flatMap.2 ⟨t, h, hy⟩))
+    (fun y hy => ht y (List.mem_flatMap.2 ⟨t, h, hy⟩))⟩
+  apply listFind?_congr ts
+  intro t ht
+  unfold RefTarget.selected
+  rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
+    hm x (List.mem_flatMap.2 ⟨t, ht, by simp [RefTarget.operands, hx]⟩))]
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -476,7 +672,7 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
   cases kind with
   | val sv =>
     cases sv with
-    | own | summary _ => rfl
+    | own => rfl
     | guarded ts src =>
       change ∀ x ∈ (ts.flatMap fun t => choiceReads t.choice) ++ src.toList,
         contentIn memo x = contentIn memo' x at hm
@@ -564,70 +760,19 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have h3 := hv x List.mem_cons_self
       simp only [nodeContent, h2, h3]
     | ref ts =>
-      have hr : (⟨nm, .val (.ref ts), ty⟩ : SNode σ).reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
-        rfl
-      rw [hr] at hm ht hv hi
-      have hs : ts.find? (RefTarget.selected v memo) = ts.find? (RefTarget.selected v memo') := by
-        apply listFind?_congr ts
-        intro t ht
-        unfold RefTarget.selected
-        rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
-          hm x (List.mem_flatMap.2 ⟨t, ht, by simp [RefTarget.operands, hx]⟩))]
+      obtain ⟨hs, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
+      simp only [nodeContent, ← hs]
       cases hf : ts.find? (RefTarget.selected v memo) with
-      | none => simp only [nodeContent, ← hs, hf]
+      | none => rfl
+      | some t => exact hg t (List.mem_of_find?_eq_some hf)
+    | summary ts =>
+      obtain ⟨hs, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
+      simp only [nodeContent, ← hs]
+      cases hf : ts.find? (RefTarget.selected v memo) with
+      | none => rfl
       | some t =>
-        have htm : t ∈ ts := List.mem_of_find?_eq_some hf
-        have hrd : ∀ y ∈ t.ver :: t.path.subscripts, y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands) :=
-          fun y hy => List.mem_flatMap.2 ⟨t, htm, by
-            rcases List.mem_cons.mp hy with he | he
-            · exact List.mem_cons.mpr (.inl he)
-            · exact List.mem_cons_of_mem _ (List.mem_append_left _ he)⟩
-        have h2 := ht t.ver (hrd _ List.mem_cons_self)
-        have h3 := hv t.ver (hrd _ List.mem_cons_self)
-        have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
-            walkPath σ (contentIndex memo') w ty t.path :=
-          fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-        have hop : ∀ y ∈ t.operands, y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
-          fun y hy => List.mem_flatMap.2 ⟨t, htm, List.mem_cons_of_mem _ (List.mem_append_right _ hy)⟩
-        cases hrun : t.capture.isRun with
-        | true => simp only [nodeContent, ← hs, hf, hrun, ↓reduceIte]
-        | false =>
-        cases hcp : t.capture with
-        | element par below =>
-          have mem : ∀ y ∈ below.subscripts ++ [par], y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
-            fun y hy => hop y (by
-              unfold RefTarget.operands
-              rw [hcp]
-              exact List.mem_append_left _ (List.mem_append_left _ hy))
-          have hc := hm par (mem par (List.mem_append_right _ List.mem_cons_self))
-          have hty := ht par (mem par (List.mem_append_right _ List.mem_cons_self))
-          have hpr := parent_congr (memo := memo) (memo' := memo') t.projection
-            (fun x hx => hm x (hop x (List.mem_append_left _ (List.mem_append_right _ hx))))
-          have ha := fun (src : RangeSource) b parent cap ty w =>
-            address_congr (σ := σ) src b parent cap ty w below
-              (idx := contentIndex memo) (idx' := contentIndex memo')
-              (fun x hx => hi x (mem x (List.mem_append_left _ hx)))
-          have hne : (Capture.element par below != .plain) = true := by simp
-          rw [hcp] at hrun
-          simp only [nodeContent, ← hs, hf, hcp, hrun, hne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, Capture.source, Capture.below, hc, hty, hpr, h3, ha]
-        | plain =>
-          have hpl : (Capture.plain != .plain) = false := rfl
-          rw [hcp] at hrun
-          cases hp : t.projection with
-          | none => simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, h2, h3, hw]
-          | some ref =>
-            have mem := hop ref (List.mem_append_left _ (List.mem_append_right _ (by rw [hp]; exact List.mem_cons_self)))
-            have hc := hm ref mem
-            have hty := ht ref mem
-            have ha := fun (src : RangeSource) b parent cap ty w =>
-              address_congr (σ := σ) src b parent cap ty w t.path
-                (idx := contentIndex memo) (idx' := contentIndex memo')
-                (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-            simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, hc, hty, h3, ha]
-        | saved _ =>
-          have hsv : t.capture.isSaved = true := by rw [hcp]; rfl
-          simp only [nodeContent, ← hs, hf, hrun, hsv, Bool.false_eq_true, ↓reduceIte]
-        | _ => rw [hcp] at hrun; cases hrun
+        dsimp only
+        rw [hg t (List.mem_of_find?_eq_some hf)]
     | handed call =>
       have h := tableGives_congr (v := v) (v' := v) call (fun x hx => hm x hx) (fun x hx => ht x hx)
         (fun _ _ => rfl) (fun _ _ => rfl)
@@ -2996,7 +3141,19 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         have h' := List.any_eq_false.1 hn t ht
         have hc : condNamesJoin t.cond j = false := by simpa using h'
         simp only [RefTarget.selected, holds_retook v j k t.cond hc]
-      simp only [nodeContent, hf] <;> rfl
+      have hg : ∀ t : RefTarget, t.given σ (retookV v j k) memo tyOf nm = t.given σ v memo tyOf nm := fun t =>
+        given_congr t rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
+      simp only [nodeContent, hf, hg]
+    | summary ts =>
+      have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
+        apply listFind?_congr ts
+        intro t ht
+        have h' := List.any_eq_false.1 hn t ht
+        have hc : condNamesJoin t.cond j = false := by simpa using h'
+        simp only [RefTarget.selected, holds_retook v j k t.cond hc]
+      have hg : ∀ t : RefTarget, t.given σ (retookV v j k) memo tyOf nm = t.given σ v memo tyOf nm := fun t =>
+        given_congr t rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
+      simp only [nodeContent, hf, hg] <;> rfl
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := retookV v j k) (v' := v) (memo := memo) (memo' := memo) (tyOf := tyOf)
         (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl)
@@ -3080,8 +3237,11 @@ theorem evalNode_supply (v : SValuation) (batch : List (String × Option Held))
     evalNode σ (v.supply batch) memo tyOf n = evalNode σ v memo tyOf n := by
   have hown : (v.supply batch).own n.name = v.own n.name := by simp [SValuation.supply, hn]
   have hbase : (v.supply batch).base n.name = v.base n.name := by simp [SValuation.supply, hn]
+  have hg : ∀ t : RefTarget, t.given σ (v.supply batch) memo tyOf n.name = t.given σ v memo tyOf n.name := fun t =>
+    given_congr t rfl hown (fun _ _ => rfl) (fun _ _ => rfl)
   unfold evalNode nodeContent
-  rw [hown, hbase] <;> rfl
+  rw [hown, hbase]
+  simp only [hg] <;> rfl
 
 theorem foldMemo_supply (v : SValuation) (batch : List (String × Option Held))
     (tyOf : String → Option σ.Ty) :
@@ -3149,8 +3309,11 @@ theorem evalAll_prepareConstants (v : SValuation) (st : State σ) (a : ArrivalAt
       | some m => rfl
     have hb : (v.prepareConstants st a).base n.name = v.base n.name := by
       simp [SValuation.prepareConstants, known]
+    have hg : ∀ t : RefTarget, t.given σ (v.prepareConstants st a) memo st.tyOf n.name =
+        t.given σ v memo st.tyOf n.name := fun t => given_congr t rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
     unfold evalNode nodeContent
-    rw [hb] <;> rfl
+    rw [hb]
+    simp only [hg] <;> rfl
   suffices ∀ ns : List (SNode σ), (∀ n ∈ ns, n ∈ st.nodes) →
       foldMemo σ (v.prepareConstants st a) st.tyOf ns = foldMemo σ v st.tyOf ns from
     this st.nodes (fun _ h => h)
