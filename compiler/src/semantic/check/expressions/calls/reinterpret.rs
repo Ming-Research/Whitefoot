@@ -23,7 +23,7 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some()
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Gram11,
+                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: "reinterpret".to_owned(),
@@ -34,7 +34,7 @@ impl<'unit> Checker<'_, 'unit> {
         let [source, destination] = self.numeric_type_arguments(context, node, false)?;
         if !source.reinterprets_to(destination) {
             return self.types.declarations.issue_node(
-                SemanticRule::Op1,
+                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -43,6 +43,9 @@ impl<'unit> Checker<'_, 'unit> {
         let atom = atoms[0];
         let argument = self.check_atom(context, atom, bindings, loop_depth)?;
         if argument.expression.ty() != source.ty() || argument.mode != CheckedMode::Own {
+            self.types
+                .declarations
+                .reject_reference_operand(atom, &argument, source.ty())?;
             return self.types.declarations.issue_node(
                 SemanticRule::Type5,
                 atom,
