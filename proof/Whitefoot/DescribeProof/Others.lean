@@ -516,7 +516,6 @@ theorem versionsFollow_same (entry : a'.entry = a.entry) (place : a'.place = a.p
   unfold versionsFollow
   dsimp only
   refine all_same fun r hr => ?_
-  unfold rootFollows
   cases formal : st.formal? r.1 with
   | none =>
     have same : rootProblems σ st a' (evalAll σ v st) r.1 r.2 = rootProblems σ st a (evalAll σ v st) r.1 r.2 := by

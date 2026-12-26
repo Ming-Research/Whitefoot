@@ -1,16 +1,20 @@
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Stores
+import Whitefoot.DescribeProof.Forms.Unreferred
 
 /-!
 # A row that goes on by an edge (part L8, #2000)
 
 A row ends by going to a point, with the roots that leave scope on the way
 (`edge`), and the edge ends with the same roots leaving the state (`mkEdge`).
-`Went` says that a row went on by one of the edges of its point: that edge's
-acts up to those are taken, into a store that holds what the row's does and
-with the validity of references the row's records leave. The roots that leave
-can then be taken (`taken_leaves`). Its rule
+A row can leave its strand releases of owners the state still has, which the
+edge makes by acts of its own (`owedConsumes`). `Went` says that a row went on
+by one of the edges of its point (`Going`): that edge's acts up to the roots
+that leave are taken, into a store that holds what the row's does once those
+releases are done, and with the validity of references that the row's records
+and those releases leave (`RowLeaves`). The roots that leave can then be taken
+(`taken_leaves`). Its rule
 `does_edge` ends the derivation of a form, and `does_goOn` that of one that
 tests a value, whose row only chooses the point it goes on at. `AtRow` is what
 a form is read by, and `jump_takes` the form of a row that only goes on.
@@ -33,12 +37,101 @@ theorem taken_leaves {σ : StateSetting} {hist : Array Event → σ.History} (re
 
 theorem normalExit_apart : stuckOwner whyNormalExit ≠ some .operations := by decide +kernel
 
-/-! ## The value an assignment displaces -/
+/-- One release a row leaves of a place that is not redirected. -/
+theorem owed_one {r : StrandReach} (plain : r.redirect = []) (p : Place) (walk : Owned → List ObjId) :
+    owedConsumes r [] [(p, walk)] = [.access { kind := .consume, place := p } none] := by
+  show [RowEvent.access { kind := .consume, place := p.redirectBy r.redirect } none] = _
+  rw [plain]
+  rfl
 
-/-- Two stores hold the same but for the temporary in which an assignment's row
-keeps the value it displaces until it is released [WIN-4], which no act names. -/
-abbrev Beside (act : ActId) (s t : Store) : Prop :=
-  StrandLocal.SameOn (fun r => r ≠ .binding act displacedName) s t
+/-- After the acts that let these roots leave, the state has the others. -/
+theorem leaves_roots {σ : StateSetting} : ∀ (gone : List String) (st : State σ),
+    (st.applyAll (gone.map Act.leave)).roots = st.roots.filter fun x => !gone.contains x.1
+  | [], st => (List.filter_eq_self.2 fun _ _ => rfl).symm
+  | r :: gone, st => by
+    show ((st.leave r).applyAll (gone.map Act.leave)).roots = _
+    rw [leaves_roots gone]
+    show (st.roots.filter (·.1 != r)).filter _ = _
+    rw [List.filter_filter]
+    refine List.filter_congr fun x _ => ?_
+    rw [List.contains_cons, Bool.not_or]
+    exact Bool.and_comm _ _
+
+theorem left_roots {σ : StateSetting} {done : List (Act σ)} {gone : List String} {st : State σ} {y : String × String}
+    (mem : y ∈ (st.applyAll (done ++ gone.map Act.leave)).roots) : y ∈ (st.applyAll done).roots ∧ y.1 ∉ gone := by
+  rw [State.applyAll_append, leaves_roots, List.mem_filter] at mem
+  refine ⟨mem.1, fun there => ?_⟩
+  have off : (!gone.contains y.1) = true := mem.2
+  rw [List.contains_iff_mem.2 there] at off
+  cases off
+
+/-! ## What a row leaves for the end of its edge -/
+
+/-- The roots only an edge's acts have: a construct keeps in them the value it
+tests or takes apart, for which its row has no binding. -/
+def ActsOnly (x : String) : Prop :=
+  ∃ pos, x = binderName "%scrutinee" pos ∨ x = binderName "%outcome" pos ∨ x = binderName "%results" pos
+
+/-- Two stores hold the same but at the bindings `aside` of the activation. -/
+abbrev Beside (act : ActId) (aside : List String) (s t : Store) : Prop :=
+  StrandLocal.SameOn (fun r => ∀ x ∈ aside, r ≠ .binding act x) s t
+
+/-- The records of the consumptions a strand still makes after a row that ends
+with the control `c`, on an edge that leaves the state `st`: those of owners the
+state still has, each made by an act of the edge (`Reader.leftView`). -/
+def leftOwed {P : Type} {σ : StateSetting} (r : StrandReach) (st : State σ) (act : ActId) : Control P → List RowEvent
+  | .scopeExit names rel _ => owedConsumes r (endedIn st act (names.map (Root.binding act))) rel
+  | _ => []
+
+/-- What a row that made the records `acc` and left the store `t` leaves of an
+arrival `a` in the state `st`, once its strand has made the consumptions `owed`.
+
+- `valid`: the arrival counts as valid exactly the references valid after the
+  row's records and those consumptions.
+- `beside`: its store holds what the row's holds with the consumed places
+  emptied, but at the bindings `aside`.
+- `apart`: a binding of `aside` is no root of the state, or one that only acts
+  have and that is among the roots `extra`, which the edge lets leave. -/
+structure RowLeaves {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
+    (t : Store) (st : State σ) (a : ArrivalAt σ) (extra aside : List String) (owed : List RowEvent) : Prop where
+  valid : ValidAs m s act (acc ++ owed) st a
+  beside : Beside act aside a.store (t.emptied ((RowEvent.accesses owed).map (·.place)))
+  apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x
+
+/-- A row whose store is the arrival's and that owes nothing. -/
+theorem RowLeaves.same {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId} {acc : List RowEvent}
+    {st : State σ} {a : ArrivalAt σ} (valid : ValidAs m s act acc st a) (extra : List String) :
+    RowLeaves m s act acc a.store st a extra [] [] :=
+  ⟨by rw [List.append_nil]; exact valid, .refl _, fun _ h => by cases h⟩
+
+/-- Of the releases a row leaves, those of roots that leave scope with the edge
+are not owed. -/
+theorem owed_first {σ : StateSetting} (r : StrandReach) {st : State σ} {act : ActId} {names : List String}
+    {first rel : List (Place × (Owned → List ObjId))}
+    (away : ∀ x ∈ first, ∀ n ∈ names, x.1.root ≠ .binding act n)
+    (left : ∀ x ∈ rel, ∃ n ∈ names, x.1.root = .binding act n ∧ ∀ y ∈ st.roots, y.1 ≠ n) :
+    owedConsumes r (endedIn st act (names.map (Root.binding act))) (first ++ rel) = owedConsumes r [] first := by
+  unfold owedConsumes
+  rw [List.filter_append]
+  have kept : (first.filter fun x => !(endedIn st act (names.map (Root.binding act))).contains x.1.root) =
+      first.filter fun x => !([] : List Root).contains x.1.root := by
+    refine List.filter_congr fun x mem => congrArg (!·) ?_
+    show _ = false
+    refine Bool.eq_false_iff.2 fun there => ?_
+    obtain ⟨n, hn, eq⟩ := List.mem_map.1 (List.mem_filter.1 (List.contains_iff_mem.1 there)).1
+    exact away x mem n hn eq.symm
+  have none_ : (rel.filter fun x => !(endedIn st act (names.map (Root.binding act))).contains x.1.root) = [] := by
+    refine List.filter_eq_nil_iff.2 fun x mem => ?_
+    obtain ⟨n, hn, root, gone⟩ := left x mem
+    have there : (endedIn st act (names.map (Root.binding act))).contains x.1.root = true := by
+      rw [root]
+      exact List.contains_iff_mem.2 (List.mem_filter.2 ⟨List.mem_map_of_mem hn, List.all_eq_true.2 fun y hy =>
+        bne_iff_ne.2 fun e => gone y hy (Root.binding.inj e).2.symm⟩)
+    intro kept
+    have kept : (!(endedIn st act (names.map (Root.binding act))).contains x.1.root) = true := kept
+    rw [there] at kept
+    cases kept
+  rw [kept, none_, List.append_nil]
 
 /-! ## Where a test goes on -/
 
@@ -71,6 +164,22 @@ theorem target_through {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat
   · rw [← eq]
     simp [throughCompletion, stays]
 
+/-- No root leaves scope where a test's row goes on: a way on which one does is
+taken by a row of its own (`leavePhase`). -/
+theorem target_quiet {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat} {target : Option Arrival} {q : Arrival}
+    (quiet : leavingRootsBy posInfo fn pos phase pos (leavePhase i) [] = [])
+    (h : testTarget posInfo fn pos phase [] stmt i target = some q) :
+    leavingRootsBy posInfo fn pos phase q.1.1 q.1.2 [] = [] := by
+  unfold testTarget at h
+  obtain ⟨t, _, eq⟩ := Option.map_eq_some_iff.1 h
+  dsimp only at eq
+  split at eq
+  · rename_i goes
+    rw [← eq]
+    exact List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 goes).1
+  · rw [← eq]
+    exact quiet
+
 /-- The row that has tested a value goes on at the point its edge goes to. -/
 def goOn (P : SourcePt) (q : Option Arrival) : Row SourcePt :=
   match q with
@@ -83,101 +192,188 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
-/-- The control goes on at `q`, releasing what leaves scope before. -/
-def Leads (q : SourcePt) (c : Control SourcePt) : Prop :=
-  c = .goto q ∨ ∃ ends rel, c = .scopeExit ends rel q
+/-- The control goes on at `q`. The bindings `own` and the roots `roots` leave
+scope on the way. -/
+def Leads (own roots : List String) (q : SourcePt) (c : Control SourcePt) : Prop :=
+  (c = .goto q ∧ own ++ roots = []) ∨ ∃ rel, c = .scopeExit (own ++ roots) rel q
+
+variable (R src m prior s f st0 inputs) in
+/-- The row went on by the edge `e`, whose acts are `made` and then the leaving
+of the roots `extra`, which only the acts have (`ActsOnly`), and of `roots`, the
+bindings that leave scope. The acts `made` are taken to the arrival `a`, which
+has every root where the reading before the row has it. It agrees with the
+row once the releases the strand owes of owners the state after the edge still
+has are done (`RowLeaves`, `leftOwed`): the acts `made` have these releases. With
+the roots the row ends the hidden bindings `own` of the statement, which are no
+roots of the state.
+
+A root can leave among `made`: a failed propagation ends the root that holds its
+outcome before it constructs what it returns, and the completion of an atomic
+statement ends the root at the object's state. Only the second is the last of
+them (`last`), and no root after them is at an object's state (`bound`). -/
+structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (events : List RowEvent)
+    (c : Control SourcePt) (made : List (Act (R.setting src))) (own extra roots aside : List String)
+    (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
+  acts : e.acts = made ++ (extra ++ roots).map Act.leave
+  last : ∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }
+  bound : ∀ root ∈ extra ++ roots, referentBinding root = none
+  leads : Leads own roots e.dst c
+  hidden : ∀ x ∈ own, ∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x
+  along : Along R src m prior s f st0 inputs made a out
+  places : ∀ r, a.place r = (R.reading src m prior s f).place r
+  left : RowLeaves m s f.readAct events t (st0.applyAll made) a extra aside
+    (leftOwed r (st0.applyAll e.acts) f.readAct c)
 
 variable (R src m prior s f st0 inputs) in
 /-- The row, which made the records `events`, went on by one of the edges `es`
-that makes no call. The edge's acts up to the roots that leave scope at its end
-are taken, the arrival they leave counts as valid exactly the references valid
-after those records, and its store holds what the row's holds, but for the
-value an assignment displaced. -/
-def Went (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
-  ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
-    ∃ (made : List (Act (R.setting src))) (roots : List String) (a : ArrivalAt (R.setting src))
-      (out : SValuation → Prop), e.acts = made ++ roots.map Act.leave ∧
-      Along R src m prior s f st0 inputs made a out ∧ ValidAs m s f.readAct events (st0.applyAll made) a ∧
-      Beside f.readAct a.store t
+that makes no call and opens no root (`Going`). -/
+def Went (r : StrandReach) (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEvent)
+    (c : Control SourcePt) : Prop :=
+  ∃ e ∈ es, e.call = none ∧ e.exit = none ∧ e.opens = [] ∧ ∃ made own extra roots aside a out,
+    Going R src m prior s f st0 inputs r e t events c made own extra roots aside a out
 
-/-- The store of a row that went on by an edge agrees with what the edge's acts
-leave, wherever the state after them reads, which is never the temporary of a
-displaced value: the part of `Reader.EdgeTaken` that compares the two stores. -/
-theorem Went.untouched (reads : ReadsTrace (R.setting src) (R.history src)) {es : List (SymEdge (R.setting src))}
-    {t : Store} {events : List RowEvent} {c : Control SourcePt}
-    (went : Went R src m prior s f st0 inputs es t events c) :
-    ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
-      ∃ b out, ActsTaken (R.setting src) st0 e.acts (R.reading src m prior s f) b inputs out ∧
-        ∀ v, (∀ q ∈ coverPlaces (R.setting src) (st0.applyAll e.acts) v b, q.root ≠ .binding f.readAct displacedName) →
-          Untouched (R.setting src) (st0.applyAll e.acts) v b { b with store := t } := by
-  obtain ⟨e, mem, call, leads, made, roots, a, mid, acts, along, _, beside⟩ := went
-  obtain ⟨h, out, leaves⟩ := taken_leaves reads roots a (st0.applyAll made) mid
-  let b : ArrivalAt (R.setting src) := { a with history := h }
-  have beside : Beside f.readAct b.store t := beside
-  refine ⟨e, mem, call, leads, b, out, by rw [acts]; exact along.taken.append leaves, fun v apart =>
-    ⟨?_, fun _ _ _ _ => (beside.root _ fun same => by cases same).symm⟩⟩
-  refine List.all_eq_true.2 fun q read => ?_
-  show sameHeld (b.store.get? q) (t.get? q) = true
-  have same : t.get? q = b.store.get? q := beside.get? q.path (apart q read)
-  rw [same]
-  cases b.store.get? q with
-  | none => rfl
-  | some h => cases h <;> simp [sameHeld, Held.same]
+/-- The places a row releases as roots leave scope are of these roots. -/
+def ReleasesLeaving (prm : RowParams) (act : ActId) : Prop :=
+  ∀ pt gone, ∀ e ∈ prm.release pt act gone, ∃ r ∈ gone, e.1 = Place.binding act r
 
+/-- The roots in scope at the point an edge arrives at, those the statement
+there binds left out. -/
+def leavingScope (fn : SourceFn) (pos : SPos) (phase : Nat) : List String :=
+  if phase == 0 then
+    match posInfo fn pos with
+    | some i => i.here.filter fun b => !((bindsAfter i.stmt).map (binderName · pos)).contains b
+    | none => rootsBefore fn pos
+  else pointScopeBy posInfo fn pos phase
+
+/-- The bindings a row established leave scope before the others. -/
+theorem leaving_append (fn : SourceFn) (pos : SPos) (phase : Nat) (pos' : SPos) (phase' : Nat) (xs ys : List String) :
+    leavingRootsBy posInfo fn pos phase pos' phase' (xs ++ ys) =
+      xs.filter (fun b => !(leavingScope fn pos' phase').contains b) ++
+        leavingRootsBy posInfo fn pos phase pos' phase' ys := by
+  unfold leavingRootsBy leavingScope
+  dsimp only
+  by_cases own : (pos' == pos && (phase == 0 && phase' == 1 || phase == 12)) = true
+  · rw [ite_eq_left own, ite_eq_left own, List.filter_append]
+    rfl
+  · rw [ite_eq_right own, ite_eq_right own, List.append_assoc, List.filter_append]
+    rfl
+
+/-- The end of a row: it goes on by one edge of the point, which begins with the
+acts taken and the leaving of the roots `extra`. `first` are the releases the
+statement itself owes, of owners that do not leave scope (`away`), and `left`
+says what the row leaves once they are done. -/
 theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
-    {established : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
+    {hidden established extra aside : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
-    {acc : List RowEvent} (named : pt.fn = fn.name) (along : Along R src m prior s f st0 inputs done a held)
-    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
-    (beside : Beside f.readAct a.store t)
-    (made : ∀ e ∈ mkEdge fn pt established k target done none owns, e ∈ es) :
-    Does r (Went R src m prior s f st0 inputs es) Site
-      (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase established target first) t acc := by
+    {acc : List RowEvent} (named : pt.fn = fn.name) (here : act = f.readAct)
+    (released : ReleasesLeaving prm act) (own : ∀ x ∈ hidden, ∀ y ∈ (st0.applyAll done).roots, y.1 ≠ x)
+    (away : ∀ x ∈ first, ∀ q ph, ∀ n ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph (hidden ++ established),
+      x.1.root ≠ .binding act n)
+    (bound : ∀ q ph, ∀ x ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph established, referentBinding x = none)
+    (bounds : ∀ x ∈ extra, referentBinding x = none)
+    (within : DescribeProof.Formed.Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held)
+    (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside (owedConsumes r [] first))
+    (made : ∀ e ∈ mkEdge fn pt established k target (done ++ extra.map Act.leave) none owns, e ∈ es) :
+    Does r (Went R src m prior s f st0 inputs r es) Site
+      (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (hidden ++ established) target first) t acc := by
+  subst here
   unfold edge
   cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
   | none => exact does_outside fun owner => absurd owner normalExit_apart
   | some q =>
     obtain ⟨⟨pos, phase⟩, passed⟩ := q
-    let e : SymEdge (R.setting src) :=
+    obtain ⟨e, he⟩ : ∃ e : SymEdge (R.setting src), e =
       { src := pt, k, dst := { fn := pt.fn, pos, phase }, passed,
-        acts := done ++ (leavingRootsBy posInfo fn pt.pos pt.phase pos phase established).map Act.leave, owns }
+        acts := done ++ extra.map Act.leave ++
+          (leavingRootsBy posInfo fn pt.pos pt.phase pos phase established).map Act.leave, owns } := ⟨_, rfl⟩
     have mem : e ∈ es := by
       refine made e ?_
       unfold mkEdge
       rw [h]
-      exact List.mem_singleton.2 rfl
-    have went : ∀ c, Leads { fn := fn.name, pos, phase } c → Went R src m prior s f st0 inputs es t acc c := by
-      intro c leads
-      refine ⟨e, mem, rfl, ?_, done, leavingRootsBy posInfo fn pt.pos pt.phase pos phase established, a, held, rfl,
-        along, valid, beside⟩
-      show Leads { fn := pt.fn, pos, phase } c
-      rw [named]
-      exact leads
+      exact List.mem_singleton.2 he
+    obtain ⟨gone, goneEq⟩ : ∃ gone, leavingRootsBy posInfo fn pt.pos pt.phase pos phase established = gone := ⟨_, rfl⟩
+    obtain ⟨mine, ownEq⟩ : ∃ mine, (hidden.filter fun b => !(leavingScope fn pos phase).contains b) = mine := ⟨_, rfl⟩
+    have leaving : leavingRootsBy posInfo fn pt.pos pt.phase pos phase (hidden ++ established) = mine ++ gone := by
+      rw [leaving_append, ownEq, goneEq]
+    have acts : e.acts = done ++ (extra ++ gone).map Act.leave := by
+      rw [he, List.map_append, ← goneEq, List.append_assoc]
+    have absent : ∀ x ∈ mine, ∀ y ∈ (st0.applyAll done).roots, y.1 ≠ x := by
+      intro x mem
+      rw [← ownEq] at mem
+      exact own x (List.mem_filter.1 mem).1
+    have owed : ∀ rel, (∀ x ∈ rel, ∃ n ∈ mine ++ gone, x.1 = Place.binding f.readAct n) →
+        owedConsumes r (endedIn (st0.applyAll e.acts) f.readAct ((mine ++ gone).map (Root.binding f.readAct)))
+          (first ++ rel) = owedConsumes r [] first := by
+      intro rel ofGone
+      refine owed_first r (fun x mem n hn => away x mem pos phase n (by rw [leaving]; exact hn)) fun x mem => ?_
+      obtain ⟨n, hn, eq⟩ := ofGone x mem
+      refine ⟨n, hn, by rw [eq]; rfl, fun y hy => ?_⟩
+      rw [acts] at hy
+      obtain ⟨before, off⟩ := left_roots hy
+      rcases List.mem_append.1 hn with hn | hn
+      · exact absent n hn y before
+      · exact fun same => off (List.mem_append_right _ (same ▸ hn))
+    have went : ∀ c, Leads mine gone { fn := fn.name, pos, phase } c →
+        leftOwed r (st0.applyAll e.acts) f.readAct c = owedConsumes r [] first →
+        Went R src m prior s f st0 inputs r es t acc c := by
+      intro c leads same
+      refine ⟨e, mem, by rw [he], by rw [he], within.opens acts, done, mine, extra, gone, aside, a, held, {
+        acts, along, places
+        last := fun root is => (within.last is).elim
+        bound := fun root mem => ?_
+        leads := ?_
+        hidden := absent
+        left := by rw [same]; exact left }⟩
+      · rcases List.mem_append.1 mem with mem | mem
+        · exact bounds root mem
+        · exact bound pos phase root (by rw [goneEq]; exact mem)
+      · rw [he]
+        show Leads _ _ { fn := pt.fn, pos, phase } c
+        rw [named]
+        exact leads
     dsimp only
+    rw [leaving]
+    simp only [List.nil_append]
     split
-    · exact does_finish (went _ (.inl rfl))
-    · exact does_finish (went _ (.inr ⟨_, _, rfl⟩))
+    · rename_i none_ quiet
+      refine does_finish (went _ (.inl ⟨rfl, none_⟩) ?_)
+      rw [(List.append_eq_nil_iff.1 quiet).1]
+      rfl
+    · refine does_finish (went _ (.inr ⟨_, rfl⟩) ?_)
+      exact owed _ (released _ _)
 
 /-- A test's row goes on by the edge it chose. -/
 theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
     {target : Option Arrival} {owns : List (String × String)} {es : List (SymEdge (R.setting src))}
     {acc : List RowEvent} (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
+    (quiet : leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase i) [] = [])
+    (within : DescribeProof.Formed.Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (along : Along R src m prior s f st0 inputs done a held)
     (made : ∀ e ∈ mkEdge fn P [] k (testTarget posInfo fn P.pos P.phase [] stmt i target) done none owns, e ∈ es) :
-    Does r (Went R src m prior s f st0 inputs es) Site
+    Does r (Went R src m prior s f st0 inputs r es) Site
       (goOn P (testTarget posInfo fn P.pos P.phase [] stmt i target)) a.store acc := by
   cases h : testTarget posInfo fn P.pos P.phase [] stmt i target with
   | none => exact does_outside fun owner => absurd owner normalExit_apart
   | some q =>
     obtain ⟨⟨pos, phase⟩, passed⟩ := q
     have fixed := target_through stays h
+    have empty := target_quiet quiet h
     rw [h] at made
     let e : SymEdge (R.setting src) :=
       { src := P, k, dst := { fn := P.fn, pos, phase }, passed,
         acts := done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave, owns }
-    refine does_finish ⟨e, made e ?_, rfl, .inl rfl, done, leavingRootsBy posInfo fn P.pos P.phase pos phase [], a,
-      held, rfl, along, valid, .refl _⟩
+    have acts : e.acts = done ++ ([] ++ []).map Act.leave := by
+      show done ++ (leavingRootsBy posInfo fn P.pos P.phase pos phase []).map Act.leave = _
+      simp only [empty, List.append_nil]
+    refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [], a, held, {
+      acts, along, places
+      last := fun root is => (within.last is).elim
+      bound := fun _ h => by simp at h
+      leads := .inl ⟨rfl, rfl⟩
+      hidden := fun _ h => by cases h
+      left := .same valid _ }⟩
     unfold mkEdge
     rw [Option.map_some, fixed]
     exact List.mem_singleton.2 rfl
@@ -212,21 +408,22 @@ theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List Strin
 section Forms
 
 variable {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
-  {fuel : Nat}
+  {fuel : Nat} {written : Tree → Tree}
 
-/-- What a form is read by: the strand's row at the point of its frame, and
-the edges of that point. -/
-structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
+/-- What a row is read by that evaluates nothing of its statement's trees: the
+strand's row at the point of its frame, and the edges of that point. -/
+structure AtPoint (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
     (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) : Prop where
-  expressions : ExpressionsTake R src env m prior
-  writes : WritesTake R src env m prior
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
-  reads : (pi.stmt, rd, fuel, f.point.pos, id) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
   plain : strand.reach.redirect = []
   named : pt.fn = fn.name
+  pos : pt.pos = f.point.pos
+  released : ReleasesLeaving (R.params src) f.readAct
+  bindings : ∀ q ph, ∀ x ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph [],
+    referentBinding x = none ∧ x ≠ displacedName
   scope : pi.scope = rd.names
   fuels : pi.fuel = fuel
   next : pi.next = followingWith fn.body pt.pos
@@ -238,6 +435,18 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sour
     EdgeListed R src f st0 e
   some_ : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel ≠ []
 
+/-- What a form is read by: besides, that its walks and its writes take their
+acts, and that the trees of the statement `pi.stmt` are typed as those `written`
+gives, which the source wrote. -/
+structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
+    (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) : Prop
+    extends AtPoint R src m s f st0 strand fn pt pi rd fuel where
+  expressions : ExpressionsTake R src env m prior
+  writes : WritesTake R src env m prior
+  reads : (pi.stmt, rd, fuel, f.point.pos, written) ∈
+    rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
+
 variable (R src m prior s f st0 inputs strand fn pt pi rd fuel) in
 /-- The row of the statement goes on by an edge of its point, or it reached an
 undefined site. It is the row in the activation the statement belongs to
@@ -245,7 +454,7 @@ undefined site. It is the row in the activation the statement belongs to
 the same operands (`SiteCode.member_row`). -/
 abbrev Takes (t : Store) (acc : List RowEvent) : Prop :=
   Does strand.reach
-    (Went R src m prior s f st0 inputs
+    (Went R src m prior s f st0 inputs strand.reach
       (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel))
     (R.SiteReached src)
     (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi) t acc
@@ -258,18 +467,65 @@ structure Begun (acc : List RowEvent) (a : ArrivalAt (R.setting src)) (held : SV
   stood : Stood R src m s f st0 strand
     (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi) acc [] a
 
+/-- Every root an act gave no place is where the reading before the row has
+it. -/
+theorem AtPoint.places (row : AtPoint R src m s f st0 strand fn pt pi rd fuel)
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 done)
+    (rootless : DescribeProof.Formed.Rootless done) (r : String) :
+    a.place r = (R.reading src m prior s f).place r := by
+  obtain ⟨after, mem⟩ := edge
+  have formed := row.formed done after mem
+  exact (acts_keep row.laws along.taken row.wellFormed formed along.admits).2.2 r (unplaced rootless r)
+
+/-- The end of a row whose acts are taken: it goes on by an edge with these
+acts, and leaves the releases `first` of owners that do not leave scope. -/
+theorem AtPoint.goesWith (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {k : Nat} {target : Option Arrival}
+    {owns : List (String × String)} {t : Store} {first : List (Place × (Owned → List ObjId))} {acc : List RowEvent}
+    {aside : List String}
+    (away : ∀ x ∈ first, ∀ q ph, ∀ n ∈ leavingRootsBy posInfo fn pt.pos pt.phase q ph [], x.1.root ≠ .binding f.readAct n)
+    (within : DescribeProof.Formed.Within done) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held)
+    (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a [] aside (owedConsumes strand.reach [] first)) :
+    Does strand.reach (Went R src m prior s f st0 inputs strand.reach (mkEdge fn pt [] k target done none owns))
+      (R.SiteReached src)
+      (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase [] target first) t acc :=
+  does_edge (hidden := []) (established := []) (extra := []) (k := k) (owns := owns) row.named rfl row.released
+    (fun _ h => by cases h) away (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) within places
+    along left fun e mem => by
+      rw [List.map_nil, List.append_nil] at mem
+      exact mem
+
+/-- The same of a row that holds the arrival's store and leaves no release of
+its own. -/
+theorem AtPoint.goes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {k : Nat} {target : Option Arrival}
+    {owns : List (String × String)} {acc : List RowEvent} (within : DescribeProof.Formed.Within done)
+    (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
+    (along : Along R src m prior s f st0 inputs done a held) (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
+    Does strand.reach (Went R src m prior s f st0 inputs strand.reach (mkEdge fn pt [] k target done none owns))
+      (R.SiteReached src)
+      (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase [] target) a.store acc :=
+  row.goesWith (first := []) (fun _ h => by cases h) within places along (.same valid [])
+
 /-- A row that only goes on, by the one edge of its point, which has no acts
-but the roots that leave. -/
-theorem jump_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
+but the roots that leave. The row may end hidden bindings of the statement
+besides, which are no roots of the state. -/
+theorem jump_takes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
+    {hidden : List String} (own : ∀ x ∈ hidden, ∀ y ∈ st0.roots, y.1 ≠ x)
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel =
       mkEdge fn pt [] 0 target [] none [])
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi =
-      edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase [] target)
+      edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase hidden target)
     {acc : List RowEvent} (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   unfold Takes
   rw [edges, steps]
-  exact does_edge row.named begun.along begun.stood.valid (.refl _) fun _ mem => mem
+  have goes := does_edge (r := strand.reach) (Site := R.SiteReached src) (done := []) (hidden := hidden)
+    (established := []) (extra := []) (first := []) (fn := fn) (pt := pt) (k := 0) (target := target) (owns := [])
+    (es := mkEdge fn pt [] 0 target [] none []) row.named rfl row.released own (fun _ h => by cases h)
+    (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) DescribeProof.Formed.within_nil
+    (fun r => by rw [begun.along.begins]) begun.along (.same begun.stood.valid []) fun _ mem => mem
+  rw [List.append_nil] at goes
+  exact goes
 
 end Forms
 

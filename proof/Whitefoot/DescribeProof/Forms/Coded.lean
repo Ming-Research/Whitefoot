@@ -34,6 +34,47 @@ theorem plain_append {xs ys : List (Act σ)} (h : Plain xs) (h' : Plain ys) : Pl
 theorem plain_cons {a : Act σ} {xs : List (Act σ)} (h : lets a = false) (h' : Plain xs) : Plain (a :: xs) :=
   fun b mem => (List.mem_cons.1 mem).elim (fun e => e ▸ h) (h' b)
 
+/-- Whether an act lets a root leave the state or places one at an object's
+state [SHARE-2]. -/
+def crosses : Act σ → Bool
+  | .leave _ | .atomic .. => true
+  | _ => false
+
+/-- No root leaves the state by these acts, and none opens an object's state. -/
+def Within (acts : List (Act σ)) : Prop := ∀ a ∈ acts, crosses a = false
+
+theorem within_nil : Within ([] : List (Act σ)) := fun _ h => by cases h
+
+theorem within_append {xs ys : List (Act σ)} (h : Within xs) (h' : Within ys) : Within (xs ++ ys) := fun a mem =>
+  (List.mem_append.1 mem).elim (h a) (h' a)
+
+theorem within_one {a : Act σ} (h : crosses a = false) : Within [a] := fun b mem => by
+  rw [List.mem_singleton.1 mem]
+  exact h
+
+theorem Within.plain {acts : List (Act σ)} (h : Within acts) : Plain acts := fun a mem => by
+  have := h a mem
+  cases a <;> first | rfl | exact absurd this (by simp [crosses])
+
+/-- Acts that let no root leave end with none that does. -/
+theorem Within.last {acts : List (Act σ)} (h : Within acts) {root : String} (last : acts.getLast? = some (.leave root)) :
+    False := by
+  have := h _ (List.mem_of_getLast? last)
+  cases this
+
+/-- An edge whose acts open no state but for the roots that leave opens
+none. -/
+theorem Within.opens {e : SymEdge σ} {made : List (Act σ)} {roots : List String} (h : Within made)
+    (acts : e.acts = made ++ roots.map Act.leave) : e.opens = [] := by
+  unfold SymEdge.opens
+  rw [acts, List.filterMap_eq_nil_iff]
+  intro a mem
+  rcases List.mem_append.1 mem with mem | mem
+  · have := h a mem
+    cases a <;> first | rfl | exact absurd this (by simp [crosses])
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
+    rfl
+
 /-! ## The first list of an edge's chain -/
 
 /-- The list `acts` is the edge's, or begins with those of the edge's acts that
