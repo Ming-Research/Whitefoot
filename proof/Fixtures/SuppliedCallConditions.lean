@@ -124,6 +124,7 @@ theorem declared_contract {app : Specialization} {蟽 : StateSetting} {ty : MT 鈫
   路 split at h
     路 split at h
       all_goals
+        dsimp only at h
         split at h
         路 cases h
         路 simp only [Option.some.injEq] at h
