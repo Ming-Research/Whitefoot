@@ -225,7 +225,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        exact set (keep hm ((Machine.emit_strands _ _ _).trans rfl)) ⟨hs, hk⟩
+        refine set (keep hm ?_) ⟨hs, hk⟩
+        exact (Machine.emit_strands _ _ _).trans rfl
     · split at h
       · cases h
       · rename_i wrote
@@ -344,17 +345,21 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
   · rename_i st hs
     have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
     split at h
-    · rename_i eq
+    · rename_i k dest writes next eq
       have mode := hst.2
       rw [eq] at mode
       split at h
-      · split at h
+      · dsimp only at h
+        split at h
         · rename_i made
           cases h
           obtain ⟨u, wrote, rfl⟩ := produce_writes made
           have wide : (u.markHost m.trace.size).SettledIn G :=
             keep hm ((writePairs_strands wrote).trans (Machine.emit_strands _ _ _))
-          exact keep (set wide ⟨hst.1, mode⟩) rfl
+          refine keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+            (set wide ?_) rfl
+          exact ⟨hst.1, mode⟩
         · cases h
       · cases h
     · cases h

@@ -305,7 +305,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ((Machine.emit_strands _ _ _).trans rfl)) ⟨hst.frames, fun _ g rest eq first => ?_⟩
+        refine set (keep hm ?_) ⟨hst.frames, fun _ g rest eq first => ?_⟩
+        · exact (Machine.emit_strands _ _ _).trans rfl
         have eq : st.frames = g :: rest := eq
         rw [frames] at eq
         cases eq
@@ -547,15 +548,18 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n)
   · rename_i st hs
     have hst := hm st (List.mem_of_find?_eq_some hs)
     split at h
-    · rename_i eq
+    · rename_i k dest writes next eq
       split at h
-      · split at h
+      · dsimp only at h
+        split at h
         · rename_i made
           cases h
           obtain ⟨u, wrote, rfl⟩ := produce_writes made
-          exact set (keep hm (show (u.markHost m.trace.size).strands = m.strands from
-            (writePairs_strands wrote).trans (Machine.emit_strands _ _ _)))
-            ⟨hst.frames, fun _ => hst.mode fun run => by cases eq.symm.trans run⟩
+          refine keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+            (set (keep hm ?_) ?_) rfl
+          · exact (writePairs_strands wrote).trans (Machine.emit_strands _ _ _)
+          · exact ⟨hst.frames, fun _ => hst.mode fun run => by cases eq.symm.trans run⟩
         · cases h
       · cases h
     · cases h

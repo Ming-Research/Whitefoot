@@ -533,7 +533,6 @@ private theorem plain_startTargetRow (hs : ScopePlain scope) {t : CallTarget} (n
     RowPlain (startTargetRow mk prm src act scope fuel t as dest resume) := by
   unfold startTargetRow
   refine plain_withAtoms hs fun _ values => plain_withPassed names values fun args ha => ?_
-  dsimp only
   repeat' first
     | exact .outside _
     | exact finishStart ha hd
@@ -1119,7 +1118,7 @@ end Rows
 
 /-! ## The rows of a code with sites -/
 
-private theorem mapM_ok_mem {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_mem {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], ys, h => by
     rw [List.mapM_nil] at h

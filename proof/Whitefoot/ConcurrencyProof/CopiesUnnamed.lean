@@ -302,7 +302,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        exact set (emit (counted hm _ _) _ _) ⟨result, True.intro⟩
+        refine set ?_ ⟨result, True.intro⟩
+        exact emit (counted hm _ _) _ _
     · rename_i now
       have now : waits = false := by simpa using now
       subst now
@@ -450,15 +451,19 @@ private theorem produced {s : StrandId}
   · rename_i st hs
     have result := (hm.strands st (List.mem_of_find?_eq_some hs)).1
     split at h
-    · rename_i eq
+    · rename_i k dest writes next eq
       obtain ⟨outcome, values⟩ := supplied (reached := st.reached) (given st _ _ _ _ hs eq)
       split at h
-      · split at h
+      · dsimp only at h
+        split at h
         · rename_i made
           cases h
           obtain ⟨u, wrote, rfl⟩ := produce_writes made
           have wide : u.Plain := quiet (emit hm _ _) (writePairs_strands wrote) (.ofPairs wrote) values
-          exact keep (set (m := u.markHost m.trace.size) (keep wide rfl rfl) ⟨result, outcome⟩) rfl rfl
+          refine keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+            (set (keep wide rfl rfl) ?_) rfl rfl
+          exact ⟨result, outcome⟩
         · cases h
       · cases h
     · cases h

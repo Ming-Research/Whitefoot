@@ -619,7 +619,6 @@ private theorem ends_startTargetRow (good : ∀ q ps, q.caller = none → G (mk 
     RowEnds (Control.Settled G) Fine (startTargetRow mk prm src act scope fuel t as dest resume) := by
   unfold startTargetRow
   refine ends_withAtoms fun hs => ends_withPassed fun args => ?_
-  dsimp only
   split
   · exact .outside _ (by decide +kernel)
   · cases kind : t.kind with
@@ -661,12 +660,21 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     RowEnds (Control.Settled G) Fine (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow]
   refine ends_ite (ends_edge good) ?_
+  -- Each alternative first matches the row's head without unfolding, so that
+  -- one that does not apply fails at once.
   repeat' first
-    | exact .outside _ (by decide +kernel)
-    | exact .finish _ True.intro
-    | exact .finish _ (good _ _ (by first | rfl | exact plain))
-    | exact .finish _ ⟨atomicHeader_settled texts, good _ _ rfl⟩
-    | exact ends_edge good
+    | (with_reducible refine .outside _ ?_
+       first
+         | decide +kernel
+         | exact selectArm_fine (by assumption))
+    | (with_reducible refine .finish _ ?_
+       first
+         | exact True.intro
+         | exact good _ _ (by first | rfl | exact plain)
+         | exact ⟨atomicHeader_settled texts, good _ _ rfl⟩
+         | exact ⟨good _ _ (entry_caller (by assumption)), resume_map (by assumption) fun _ => good _ _ rfl⟩
+         | exact ⟨good _ _ (entryWith_caller _), resume_map (by assumption) fun _ => good _ _ rfl⟩)
+    | with_reducible exact ends_edge good
     | with_reducible exact ends_tailRow good
     | (with_reducible refine ends_targetRow good ?_ ?_
        · first
@@ -681,31 +689,30 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     | (with_reducible refine ends_targetUpdateRow good ?_ ?_
        · exact update_plain texts (by assumption)
        · exact fun _ eq => resume_map eq fun _ => good _ _ rfl)
-    | exact ends_callRow good fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
-    | exact ends_callRow good fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain)
-    | exact ends_updateRow good fun _ eq => resume_map eq fun _ => good _ _ rfl
-    | exact ends_apply (good _ _ (by first | rfl | exact plain))
-    | (refine ends_apply (resume_map (by assumption) ?_); intro; exact good _ _ rfl)
-    | (refine ends_apply (resume_some (by assumption) ?_); exact good _ _ (by first | rfl | exact plain))
-    | (refine .finish _ ⟨good _ _ (entry_caller (by assumption)), resume_map (by assumption) ?_⟩
-       intro
-       exact good _ _ rfl)
-    | (refine .finish _ ⟨good _ _ (entryWith_caller _), resume_map (by assumption) ?_⟩
-       intro
-       exact good _ _ rfl)
-    | (refine ends_propagateCont (fun v why eq => .of_other (texts.outcome v why eq)) ?_ ?_ _ <;> intro)
-    | apply ends_writeAll
-    | apply RowEnds.write
-    | (apply ends_takeHeld; intro)
-    | (apply ends_takeOne; intro)
-    | (apply RowEnds.consume; intro)
-    | (apply RowEnds.read; intro)
-    | (apply ends_withArgs; intro)
-    | (apply ends_withPlace; intro)
-    | (apply ends_withAtom; intro)
-    | (refine ends_withExpr texts ?_; intro)
-    | (refine ends_withExprs texts ?_; intro)
-    | exact .outside _ (selectArm_fine (by assumption))
+    | (with_reducible refine ends_callRow good ?_
+       first
+         | exact fun _ eq => resume_some eq (good _ _ (by first | rfl | exact plain))
+         | exact fun _ eq => resume_map eq fun _ => good _ _ (by first | rfl | exact plain))
+    | (with_reducible refine ends_updateRow good ?_
+       exact fun _ eq => resume_map eq fun _ => good _ _ rfl)
+    | (with_reducible refine ends_apply ?_
+       first
+         | exact good _ _ (by first | rfl | exact plain)
+         | exact resume_map (by assumption) fun _ => good _ _ rfl
+         | exact resume_some (by assumption) (good _ _ (by first | rfl | exact plain)))
+    | (with_reducible refine ends_propagateCont (fun v why eq => .of_other (texts.outcome v why eq)) ?_ ?_ _ <;>
+         intro)
+    | with_reducible refine ends_writeAll ?_
+    | with_reducible refine .write _ _ _ ?_
+    | (with_reducible refine ends_takeHeld ?_; intro)
+    | (with_reducible refine ends_takeOne ?_; intro)
+    | (with_reducible refine .consume _ _ ?_; intro)
+    | (with_reducible refine .read _ _ ?_; intro)
+    | (with_reducible refine ends_withArgs ?_; intro)
+    | (with_reducible refine ends_withPlace ?_; intro)
+    | (with_reducible refine ends_withAtom ?_; intro)
+    | (with_reducible refine ends_withExpr texts ?_; intro)
+    | (with_reducible refine ends_withExprs texts ?_; intro)
     | dsimp only
     | split
 
