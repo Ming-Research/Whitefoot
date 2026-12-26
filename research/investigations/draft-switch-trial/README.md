@@ -26,10 +26,11 @@ cause may have others behind it.
 ## Conformance cases
 
 3,725 cases were walked: 2,880 as the manifest says, 845 otherwise.
+`conformance-differences.tsv` names each of the 845 and the item that resolves it.
 
 | Cases | Standing | Resolved by |
 | --- | --- | --- |
-| 838 | a ledger entry gives the new verdict | the switch, which writes the ledger into the manifest |
+| 838 | a ledger entry gives the new verdict | the switch (#480), which writes the ledger into the manifest |
 | 1 | a ready line, `range2-neg-ordinary-variable-product` | the work its line names |
 | 3 | neither; accepted, though they read through an ended reference in a range conclusion or guard: `ref2-neg-range-conclusion-after-clear`, `ref2-neg-range-guard-after-clear`, `ref2-neg-range-header-reads-a-body-local-after-continue` | #2036 |
 | 3 | neither; still rejected, by another rule: `type7-neg-range-referent-range-move` and `type7-neg-range-referent-range-borrow` (REL-5), `ref2-neg-target-entries-length-after-its-key-set-is-written` (SHARE-2) | #2079, which adds their entries |
@@ -42,20 +43,20 @@ rule map says their verdict stands. No test asked the draft's rules about them.
 
 336 tests fail: 280 library tests, the receipts test, and 55 of the program and
 command-line tests. `failed-tests.tsv` names each with its cause, assigned by a
-script from the failure's text.
+script from the failure's text, and the item that resolves it.
 
 | Tests | Cause | Resolved by |
 | --- | --- | --- |
 | 91 | the program makes its map with `shared_map_new`, which the draft's prelude does not declare | the switch: `map_new` does not exist under the active rules |
 | 63 | the test pins an active rule id or diagnostic text, such as FN-9 where the draft cites REL-6 | the switch |
-| 51 | the program has a condition the draft proves, so redundant (OP-5) | no item; some can be rewritten before the switch |
+| 51 | the program has a condition the draft proves, so redundant (OP-5) | #2103, where a form both rule sets accept exists; the rest at the switch |
 | 38 | the draft's own tests, which also assert the active verdict | the switch, which deletes the active half |
-| 31 | an effect row out of the draft's canonical order (EFF-1) | no item; some can be rewritten before the switch |
+| 31 | an effect row out of the draft's canonical order (EFF-1) | #2103, likewise |
 | 20 | the test compares the two checkers or states the active command line | the switch, which deletes the comparison |
 | 13 | an atomic statement with several changing targets, or an entry target (SHARE-2) | the switch, then #1779 |
 | 9 | a requirement that is a bare Bool, or another form REL-5 refuses | the switch |
 | 2 | a step form the draft drops (PRF-1) | the switch |
-| 18 | read one by one, below | |
+| 18 | read one by one, below | the switch |
 
 The 18: eleven assert an active rule id or an active acceptance and print no
 diagnostic; the four receipt tests expect FN-8 or FN-9 where REL-6 is cited;
@@ -100,17 +101,19 @@ out here.
 target's id and how many destinations the cited id has. They form 34 pairs of
 ids. 64 of them, those that go from FN-8, FN-9, INV-1, RANGE-1, TYPE-11 or
 CALL-4 to a REL rule, come from the active formation judging a clause first,
-which #1946 changes; the other 196 are citations alone.
+which #1946 changes; the other 196 are citations alone, which #2079 changes.
 
 22 ready lines wait for a front end that reads the draft's grammar. Under
-`RuleSet::Draft` the compiler still parses with the active grammar.
+`RuleSet::Draft` the compiler still parses with the active grammar. #2101 changes
+that.
 
 ## What lowering reads from code the switch deletes
 
 `semantic/permission.rs` and `semantic/loop_permission.rs` hold the active
 overlap judgment and also data only lowering reads: `written_places`,
 `actualization`, `indexed` and `storage_pairs`. The new checker's `Permissions`
-(`semantic/kernel/permission.rs`) holds none of them.
+(`semantic/kernel/permission.rs`) holds none of them. #2079 gives
+`written_places` another source; #2102 moves the other three.
 
 ## Limits
 
