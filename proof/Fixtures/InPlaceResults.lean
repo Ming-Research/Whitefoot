@@ -27,7 +27,13 @@ def params : RowParams :=
       | [x] => match rows.lookup x with
         | some row => .operation row
         | none => DeclaredPlaces.params.callee src path
-      | _ => DeclaredPlaces.params.callee src path }
+      | _ => DeclaredPlaces.params.callee src path
+    -- The type of a scrutinee that calls one of `rows` is not one the fixture's reading finds.
+    arm := fun src arm =>
+      match (firstLeaf? arm.kids).map (·.text) with
+      | some "Ok" => some (0, ["value"])
+      | some "Err" => some (1, ["error"])
+      | _ => DeclaredPlaces.params.arm src arm }
 
 /-- The reading of a tree, with a declaration for each row of `rows`: two
 `u64`, a result of the type `ty`, and the postcondition that a word is at least
@@ -55,7 +61,8 @@ def failures (text : String) : List String :=
     (runProblems tree c params).take 3 ++ codeProblems params (readSource tree) c srcDerives
 
 def attempt (n : Nat) (body : List String) : String :=
-  program (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n" ++ String.join (body.map ("  " ++ · ++ "\n")) ++ "}\n\n")
+  program
+    (sumDecl ++ "fn attempt(n: u64) -> made: Sum pure {\n" ++ String.join (body.map ("  " ++ · ++ "\n")) ++ "}\n\n")
     [s!"  let r = attempt(n: {n}_u64);", "  let k = 1_u64;"]
 
 def most : Nat := 18446744073709551615
@@ -66,38 +73,30 @@ def programs : List (String × String) :=
    ("success, with a release", attempt 6 ("let keep = 1_u64;" :: taken)),
    ("failure, with a release", attempt most ("let keep = 1_u64;" :: taken)),
    ("bound", program "" ["  let x = wrapped(a: 1_u64, b: 2_u64);", "  let y = x;"]),
-   ("condition", program "" ["  let k = 1_u64;", "  if below(a: k, b: 2_u64) {", "    let y = k;", "  } else {", "    let z = k;", "  }"]),
-   ("scrutinee", program sumDecl ["  let k = 1_u64;", "  match added(a: k, b: 2_u64) {", "    Ok(value: v) => {", "      let y = v;",
-     "    }", "    Err(..) => {", "      let z = k;", "    }", "  }"]),
+   ("condition", program "" ["  let k = 1_u64;", "  if below(a: k, b: 2_u64) {", "    let y = k;", "  } else {",
+     "    let z = k;", "  }"]),
+   ("scrutinee", program sumDecl ["  let k = 1_u64;", "  match added(a: k, b: 2_u64) {", "    Ok(value: v) => {",
+     "      let y = v;", "    }", "    Err(..) => {", "      let z = k;", "    }", "  }"]),
    ("dropped", program "" ["  wrapped(a: 1_u64, b: 2_u64);", "  let y = 1_u64;"]),
    ("below a root", program pairDecl ["  let p = make_pair(first: 1_u64);", "  set p.left = wrapped(a: 1_u64, b: 2_u64);",
      "  let y = p.left;"]),
    ("a root", program "" ["  let k = 1_u64;", "  set k = wrapped(a: 1_u64, b: 2_u64);", "  let y = k;"])]
 
-/-- Where a program's run stops, and why. -/
-def stops (text : String) : String :=
-  match treeOf text with
-  | none => "no tree"
-  | some tree =>
-    let c : SourceCode := { source := readSource tree, params }
-    match (machines c).getLast? with
-    | none => "no machine"
-    | some m =>
-      let at_ := (m.strand? []).bind fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)
-      let why := match stepStrand c {} m [] with
-        | .stop (.stuck why) => why
-        | _ => "not stuck"
-      s!"{at_.map fun x => x.1} {at_.map fun x => x.2.1} {at_.map fun x => x.2.2}: {why}"
+/-- The programs a check of whose run finds something. Each of them has a point
+after the call where no root holds the call's whole result, which the witness
+then has no content for (`StateEdge.owns`). They are found nothing of once the
+witness computes the result from the call's operands (#1995). -/
+def unheld : List String :=
+  ["success", "success, with a release", "failure, with a release", "condition", "scrutinee", "dropped",
+    "below a root"]
 
-def arms (scrutinee : String) (okFirst : Bool) (used : String) : String :=
-  let ok := ["    Ok(value: v) => {", s!"      set k = {used};", "    }"]
-  let err := ["    Err(..) => {", "      set k = 0_u64;", "    }"]
-  program sumDecl (["  let k = 1_u64;", s!"  match {scrutinee} \{"] ++ (if okFirst then ok ++ err else err ++ ok) ++ ["  }", "  let e = k;"])
+#guard (programs.filter fun x => !(failures x.2).isEmpty).map (·.1) == unheld
 
-#eval show IO Unit from do
-  let texts := (programs.filter (·.1 == "scrutinee")) ++
-    ["k +checked 2_u64", "added(a: k, b: 2_u64)"].flatMap fun s => [true, false].map fun o => (s!"{s} {o}", arms s o "v")
-  throw (IO.userError (" || ".intercalate (texts.map fun (what, text) => s!"{what}: {stops text}; {failures text}")))
+/-- The run of each program ends, so what is found of it is of its code's states. -/
+def ends (text : String) : Bool :=
+  !(failures text).any fun x => (x.splitOn "the run does not end").length > 1
+
+#guard programs.all fun x => ends x.2
 
 /-! ## What the values of a call made in place say of its references -/
 
