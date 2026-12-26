@@ -471,10 +471,10 @@ end
 end RowPart
 
 /-- Whether each read an evaluation of a guard's test makes in store `s` is
-defined there, for a statement that holds `holding`. The evaluation ends at a
-read of a one-word cell, which is no reason of chapter 7's. -/
+defined there, for a statement that holds `holding`, and none is of a one-word
+cell, at which the evaluation would end. -/
 def Test.ReadsDefined (holding : List ObjId) : Test → Store → Prop
-  | .read p k, s => (∃ w, p.root = .word w) ∨
+  | .read p k, s => (∀ w, p.root ≠ .word w) ∧
       ∃ h, ({ kind := .read, place := p } : Access).defined s holding = true ∧ s.get? p = some h ∧
         ReadsDefined holding (k h) s
   | .result _, _ => True
@@ -490,19 +490,13 @@ theorem Test.not_stuck {holding : List ObjId} {check : Test → List Access → 
   induction t with
   | read p k ih =>
     intro s acc all reads why stuck
-    rcases reads with ⟨w, word⟩ | ⟨h, defined, get, rest⟩
-    · simp only [evalTest, word, Except.error.injEq] at stuck
-      subst stuck
-      decide +kernel
-    · cases root : p.root with
-      | word w =>
-        simp only [evalTest, root, Except.error.injEq] at stuck
-        subst stuck
-        decide +kernel
-      | _ =>
-        simp only [evalTest, root, defined, get] at stuck
-        simp only [Test.attemptsAll, root, defined, get, Bool.and_eq_true] at all
-        exact ih h s _ all.2 rest why stuck
+    obtain ⟨cell, h, defined, get, rest⟩ := reads
+    cases root : p.root with
+    | word w => exact absurd root (cell w)
+    | _ =>
+      simp only [evalTest, root, defined, get] at stuck
+      simp only [Test.attemptsAll, root, defined, get, Bool.and_eq_true] at all
+      exact ih h s _ all.2 rest why stuck
   | result b =>
     intro s acc _ _ why stuck
     simp [evalTest] at stuck
@@ -544,7 +538,8 @@ def TransferAccessesDefined : Prop :=
     d.node.transfers = true → 0 < d.made → d.row.StartsDefined d.st.reach d.store
 
 /-- SHARE-2, OWN-17 and REF-2: where an atomic statement's guard is evaluated,
-each of its reads is of a place that exists, holds a value and admits it. -/
+each of its reads is of a place that exists, holds a value and admits it, and
+none is of a one-word cell. -/
 def GuardReadsDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat))

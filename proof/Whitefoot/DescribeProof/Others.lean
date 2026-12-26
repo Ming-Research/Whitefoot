@@ -615,8 +615,8 @@ theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
-  (SourcePt.reading_plain (plainPoints h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
-    (List.mem_of_find?_eq_some found) f frame)).1 f.act
+  (SourcePt.reading_plain (plainPoints (c := R.code src) (sourceJudged h.accepts) h.contexts.sites h.contexts.follow
+    h.rows.texts (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame)).1 f.act
 
 /-- `read_own` of the frame a strand executes a row of next. -/
 theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
