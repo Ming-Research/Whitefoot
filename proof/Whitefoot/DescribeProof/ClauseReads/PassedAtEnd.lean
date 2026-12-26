@@ -27,8 +27,8 @@ open DescribeProof DescribeProof.Formed
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- The signature an accepted program's code enters a function by is formed. -/
-theorem entry_formed (accepts : R.Accepts src) (reads : R.Reads src)
+/-- The signature formed code enters a function by is formed. -/
+theorem entry_formed (reads : R.Reads src)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {f : SourceFn}
     (hf : f ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
     (entry : (R.stateParams src).entry f = some sig) : sig.formed = true := by
@@ -130,7 +130,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     rw [name, ← named]
     exact calls
   obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_name
-  have agree := agreed decl declared (entry_formed h.accepts h.reads code hf entered)
+  have agree := agreed decl declared (entry_formed h.reads code hf entered)
   have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
     rw [ctx] at param
     exact List.mem_map.2 ⟨_, param, rfl⟩
