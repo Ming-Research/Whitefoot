@@ -76,8 +76,6 @@ A written `&Box<Paged<T>>`, `grow_paged` included, releases its owner place, and
 ### decision split-loop-writes-are-read-from-its-instructions
 What a split loop may write is recorded on its own instructions where the analysis phase is built, and a chunk's borrows are narrowed by asking the shared graph of places, which lists no path.
 - replaced: Reading the list of written places the active loop permission kept was on main; the architect changed it for the owner, because the paths double at each joined level, and the switch deletes the module that kept the list.
-- rejected: an agent proposed reading them from the new checker's parallel permission; the architect rejected it for the owner, because that judgment runs only under the draft's rules, so the current compiler could not use it, and it is still slow on large programs.
-- rejected: an agent proposed moving the existing collection to another file as it is; the architect rejected it for the owner, because it would still list each path.
 
 ### decision indexed-reductions-use-private-cells
 A split indexed reduction gives each leaf private identity-filled cells or false-filled mark masks, combined in leaf order after the join, with no synchronization.
