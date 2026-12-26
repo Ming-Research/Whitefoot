@@ -36,7 +36,7 @@ private theorem runLength_taken (prm : RowParams) (src : Source) (f : SourceFn) 
   · exact h
 
 private theorem blockSites_taken (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len : Nat) :
-    ∀ (fuel i : Nat), ∀ s ∈ blockSites prm src f b len fuel i, 2 ≤ s.count ∧ Taken prm src s
+    ∀ (fuel i : Nat), ∀ s ∈ blockSites prm src f b len fuel i, 2 ≤ s.count ∧ s.first ≠ [] ∧ Taken prm src s
   | 0, _, s, h => by simp [blockSites] at h
   | fuel + 1, i, s, h => by
     simp only [blockSites] at h
@@ -45,7 +45,7 @@ private theorem blockSites_taken (prm : RowParams) (src : Source) (f : SourceFn)
     · split at h
       · rename_i two
         rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨two, ?_⟩
+        · refine ⟨two, by simp, ?_⟩
           rcases runLength_taken prm src f b i len with one | ok
           · rw [one] at two
             exact absurd two (by decide)
@@ -53,10 +53,10 @@ private theorem blockSites_taken (prm : RowParams) (src : Source) (f : SourceFn)
         · exact blockSites_taken prm src f b len fuel _ s h
       · exact blockSites_taken prm src f b len fuel _ s h
 
-/-- A derived site holds two statements or more, each leading to the next
-directly, and the judgment permits their run. -/
+/-- A derived site holds two statements or more of a block, each leading to
+the next directly, and the judgment permits their run. -/
 theorem sitesOf_permitted {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
-    2 ≤ s.count ∧ s.direct src = true ∧ runPermitted prm src s = true := by
+    2 ≤ s.count ∧ s.first ≠ [] ∧ s.direct src = true ∧ runPermitted prm src s = true := by
   unfold sitesOf at h
   obtain ⟨f, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨b, _, h⟩ := List.mem_flatMap.mp h
@@ -159,8 +159,8 @@ private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {
 /-- The sites a source's code derives are of call statements. -/
 theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf base) := by
   intro s hs
-  obtain ⟨two, leads, ok⟩ := sitesOf_permitted (show s ∈ sitesOf base.params base.source from hs)
-  refine ⟨two, ?_⟩
+  obtain ⟨two, placed, leads, ok⟩ := sitesOf_permitted (show s ∈ sitesOf base.params base.source from hs)
+  refine ⟨two, placed, ?_⟩
   unfold runPermitted SourceSite.members at ok
   unfold SourceSite.direct at leads
   cases fn : base.source.fn? s.fn with

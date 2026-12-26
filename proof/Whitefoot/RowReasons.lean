@@ -727,7 +727,7 @@ private theorem return_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.site
 private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.sites)
     (act : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s act) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨ms, launch, each⟩ := mapM_ok_each (entries act)
   simp only [siteRow, fn, launch]
   split
@@ -740,7 +740,7 @@ private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : Source
 private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
     (fnEq : s.fn = pt.fn) (hp : pt.pos ∈ s.positions) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (memberCallRow c.base.params c.base.source pt caller) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨e, eq⟩ := entries caller pt.pos hp
   obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, whole, called⟩ := siteMember_call eq
   rw [fnEq] at fn
