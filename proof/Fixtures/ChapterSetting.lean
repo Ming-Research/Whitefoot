@@ -76,11 +76,12 @@ def array : Owned := storage 3 3 0 (full [5, 6, 7])
 #guard slots arrayT array [-1, 0, 2, 3] == [none, some 0, some 2, none]
 #guard measures arrayT array == [some 3, none, none, none, none]
 #guard rows arrayT array .all == some [0, 1, 2]
--- The type gives the length, and a value of another length has none.
+-- The type gives the length, also where a value that is none of its type
+-- stores another.
 #guard fixedLen σ (.owned arrayT) (.name "x") matches some (.lit 64 false 3)
 #guard !typed arrayT (storage 2 2 0 (full [5, 6]))
-#guard σ.measure (.owned arrayT) "len" (storage 7 7 0 (full [5, 6, 7])) == none
-#guard slots arrayT (storage 7 7 0 (full [5, 6, 7])) [0] == [none]
+#guard σ.measure (.owned arrayT) "len" (storage 7 7 0 (full [5, 6, 7])) == some 3
+#guard slots arrayT (storage 7 7 0 (full [5, 6, 7])) [0, 3] == [some 0, none]
 -- An element out of its range, of another width, or missing.
 #guard !typed arrayT (storage 3 3 0 (full [5, 256, 7]))
 #guard !typed arrayT (storage 3 3 0 [some (byte 5), some (.int 16 false 6), some (byte 7)])
@@ -101,7 +102,7 @@ def window : Owned := storage 2 4 0 (full [5, 6] ++ [none, none])
 #guard !typed slotsT (storage 2 3 0 (full [5, 6] ++ [none, none]))
 -- With a constant capacity, another capacity is no value's.
 #guard typed (Ty.prelude "Slots" [Ty.u8] [.lit 4]) window && !typed (Ty.prelude "Slots" [Ty.u8] [.lit 5]) window
-#guard σ.measure (.owned (Ty.prelude "Slots" [Ty.u8] [.lit 1])) "len" window == none
+#guard σ.measure (.owned (Ty.prelude "Slots" [Ty.u8] [.lit 1])) "len" window == some 1
 
 /-! ## A circular window that wraps -/
 
@@ -113,6 +114,8 @@ def ring : Owned := storage 3 4 2 [some (byte 7), none, some (byte 5), some (byt
 #guard measures ringT ring == [some 3, some 4, some 2, none, none]
 #guard [SRowSelection.window "next", .window "last", .all].map (rows ringT ring) == [some [1], some [0], some [2, 3, 0]]
 #guard !typed ringT (storage 3 4 1 [some (byte 7), none, some (byte 5), some (byte 6)])
+-- A head past the capacity, though the elements lie where it would put them.
+#guard !typed ringT (storage 3 4 6 [some (byte 7), none, some (byte 5), some (byte 6)])
 
 /-! ## Segments, some of them empty -/
 

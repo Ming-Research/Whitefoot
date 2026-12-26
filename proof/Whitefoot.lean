@@ -1265,6 +1265,8 @@ import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
+import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.Layout
 
 /-!
 The model of the redesigned specification in `spec/next/`

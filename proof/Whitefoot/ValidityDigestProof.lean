@@ -39,7 +39,7 @@ structure Keeps (d : ValidityDigest) (t : History) : Prop where
     ∃ x ∈ d, x.root = r
 
 theorem keeps_empty : Keeps [] #[] :=
-  ⟨fun _ h => nomatch h, fun r i ts b h => by simp [lastBind] at h⟩
+  ⟨fun _ h => (List.not_mem_nil h).elim, fun r i ts b h => by simp [lastBind] at h⟩
 
 theorem Keeps.bound {d : ValidityDigest} {t : History} (k : Keeps d t) {e : Event} {r : Root} {ts : List Place}
     {b : RefSupport} (kind : e.kind = .refBind r ts b) :
