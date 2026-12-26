@@ -435,7 +435,7 @@ theorem _root_.Kernel.Realized.LeftAtHost.resumed (left : R.LeftAtHost m s f) (f
     exact strands
   have sid : x.id = s := ExitOthers.strand_id found
   refine ⟨{ x with steps := x.steps + 1, mode := .run }, g, callers, own_strand from_ strands sid, frames, act,
-    .inl ⟨rfl, fn, j, b, o, _, _, [], point, prog, state, ?_⟩⟩
+    .inl ⟨rfl, fn, j, b, o, valued R m g v g, R.rootTy (g :: callers) m₁.store, [], point, prog, state, ?_⟩⟩
   rw [← act, eq]
   exact top
 
