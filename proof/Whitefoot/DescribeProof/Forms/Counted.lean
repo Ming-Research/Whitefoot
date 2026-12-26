@@ -89,7 +89,7 @@ theorem put_binding {s t : Store} {act : ActId} {x : String} {h : Held}
 
 /-- An act of a binding writes at the binding, after acts that place it not. -/
 theorem declares_after {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+    {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {held : SValuation → Prop}
     {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r) {x root v ver : String}
     (own : referentBinding root = none) {h : Held}
@@ -146,7 +146,7 @@ theorem header_row {phase : Nat} (row : AtPoint R src m s f st0 strand fn ⟨nam
   rw [Option.map_some, stays_here stands]
   dsimp only
   rw [quiet, none_, List.append_nil, named]
-  cases first <;> rfl
+  cases first <;> simp
 
 /-- An atom on its own is evaluated as the expression it is. -/
 theorem atom_row {P : Type} {prm : RowParams} {source : Source} {act : ActId} {scope : List (String × String)}
@@ -262,7 +262,6 @@ theorem for_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       split
       rotate_left
       · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
-      rename_i z1 z2
       intro stood
       -- The lower endpoint's capture.
       refine does_write_taken row.writes row.ready row.at_ row.plain along2 edge1 (by rw [← hd1]; trivial)
@@ -286,10 +285,8 @@ theorem for_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       rw [← State.applyAll_append] at value1
       -- The binder takes what the lower endpoint's capture holds.
       refine does_read row.plain stood fun h acc5 got stood => ?_
-      have same : h = .owned (.int 64 false z1) := by
-        rw [(put_binding put4).2 _ (captures_apart pos), (put_binding put3).1] at got
-        exact (Option.some.inj got).symm
-      subst same
+      rw [(put_binding put4).2 _ (captures_apart pos), (put_binding put3).1] at got
+      obtain rfl := Option.some.inj got
       refine does_write row.writes row.ready row.at_ row.plain along4 edge3 (by rw [← hd3]; trivial)
         (fun _ => by rw [← hd3]; exact declares_after places4 (binder_own _ _) value1) stood
         fun a5 out5 acc6 along5 stood _ kept5 => ?_
