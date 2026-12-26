@@ -1,4 +1,4 @@
-import Whitefoot.Rows
+import Whitefoot.OperandMoves
 import Whitefoot.Sharing
 
 /-!
@@ -110,7 +110,8 @@ binding; the calls in its
 guard and block whose callee is a function of the source that declares
 `waits`; whether its block holds another atomic statement; the places its
 guard writes, through the exchange or a function with a reference
-parameter; the types its guard reaches and the calls in its guard whose
+parameter, or by a `move`, a consumption being a write [EXEC-3]; the types its
+guard reaches and the calls in its guard whose
 declared boundary reaches a one-word cell, from typing. A statement on a read-only
 handle writes nothing here: the paths a call writes through its reference
 parameters [EFF-5] wait for part L6. -/
@@ -135,12 +136,14 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
               match prm.callee src (callPath c) with
               | .function g => if (src.fn? g).any (·.waits) then some g else none
               | _ => none
-            let guardWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
+            let guardCallWrites := (guard.filter (·.prod == "call")).filterMap fun c =>
               match prm.callee src (callPath c) with
               | .exchange => some "the exchange's places"
               | .function g =>
                 if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
               | _ => none
+            let guardMoves := ((atomicGuard? s).toList.flatMap (movesOf (s.tokens.length * 4 + 8))).map fun a =>
+              s!"the place that {" ".intercalate (a.tokens.map (·.text))} consumes"
             let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
             let named := fun (x : String) => (guard.any fun n =>
                 n.prod == "pbase" && (match n.kids with
@@ -154,7 +157,7 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                    waitingCalls := waiting,
                    nested := ((positionsUnder f.body p).drop 1).any fun q =>
                      (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
-                   guardWrites, guardReaches := ty.guardReaches f.name p,
+                   guardWrites := guardCallWrites ++ guardMoves, guardReaches := ty.guardReaches f.name p,
                    guardCellCalls := guardCellCalls.map ("::".intercalate ·) }
 
 -- spec SHARE-1 8ebec56cdf30b927

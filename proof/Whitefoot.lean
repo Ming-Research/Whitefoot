@@ -247,6 +247,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
+import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces

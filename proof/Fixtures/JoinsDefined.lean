@@ -238,13 +238,13 @@ private def refused (text : String) : List String :=
   | none => ["the text derives no tree"]
   | some src => (sourceRejections prm src firstCaseTyping).map (·.payload)
 
--- Acceptance refuses the started operation [WAIT-3]. SHARE-2's judgment does
--- not yet count a guard's `move` among the paths it writes, though a
--- consumption is a write [EXEC-3]; #1923 adds it.
+-- Acceptance refuses the started operation [WAIT-3] and both guards, whose
+-- `move` is a write [SHARE-2, EXEC-3].
 #eval expectNone "what acceptance says of the codes that stop" <|
+  let consumes := ["the guard writes the place that move t consumes; a guard only reads"]
   problem (refused startedOperation == ["its callee does not wait; call it without starting a strand"])
     s!"a started operation: {refused startedOperation}" ++
-  problem (refused movingGuard == []) s!"a guard that moves: {refused movingGuard}" ++
-  problem (refused consumingGuard == []) s!"a guard that moves into a call: {refused consumingGuard}"
+  problem (refused movingGuard == consumes) s!"a guard that moves: {refused movingGuard}" ++
+  problem (refused consumingGuard == consumes) s!"a guard that moves into a call: {refused consumingGuard}"
 
 end JoinsDefined
