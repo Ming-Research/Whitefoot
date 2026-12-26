@@ -52,8 +52,8 @@ The scan cannot parse rows inside replacement tables, diagnostic strings and
   it writes a covered entry before the entry covering it, which the draft's order
   refuses first.
 - `semantic::tests::ordinary_effects::live_effect_categories_keep_eff1_canonical_order_and_multiplicity`,
-  `driver::pinned_repairs`' `row-writes-before-reads.wf`, the draft's
-  `effect_order` tests and the parser's row tests: the row's order is the subject.
+  `driver::pinned_repairs`' `row-writes-before-reads.wf` and the draft's
+  `effect_order` tests: the row's order is the subject.
 
 ### No form both rule sets accept
 
