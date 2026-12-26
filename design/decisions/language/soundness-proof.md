@@ -23,9 +23,14 @@ The active model, draft model and fixtures share one precompiled Lean library an
 - replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
-The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
+The draft's model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
+
+### decision lean-model-runs-cancellation-from-bodies
+The Lean model links `std::time`'s eight cancellation functions with a program from appendix B's bodies and runs them with the machine steps every shared object has.
+- rejected: an agent proposed machine steps by which the host makes, shares and ends handles; the owner rejected it, because every proof that splits on a step would grow, and making or ending a cancellation handle would become observable.
+- rejected: an agent proposed running them as ordinary functions while the draft calls them host calls; the owner rejected it, because the proofs would speak of something other than the draft's text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
 The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or contract covers both, one by a write; the trusted base keeps the entry's apart.
@@ -904,6 +909,12 @@ The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgm
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
+
+### decision lean-callee-paths-are-judged-in-the-present-store
+The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, through the argument paths, which still select what was passed.
+- rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
+- rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
+- replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
 
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
