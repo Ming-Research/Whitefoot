@@ -242,6 +242,48 @@ def allOfRun (formed : List PathAccess) : Both where
 #eval expectNone "all of a run formed through a parameter" (allOfRun [rd (par "s" [.measure "len"])]).failures
 #eval expectEq "the read of forming all of a run left out" (allOfRun []).refusedBy ["accesses"]
 
+/-- `f(r: &Ring<u64>, i: u64)`, whose body reads `r^.cap`. Its row and what
+chapter 9's view says the body reads name the measure `named`. -/
+def capacity (named : String × Nat) : Both where
+  low := { prog := [ringCaller,
+      { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)], locals := [("x", "u64", .own)],
+        row := [rowReads "r" [.measure named.2]],
+        nodes := [
+          nd [.init "x" (.leaf (bare (via "r" [.measure Layout.cap])))] [1],
+          nd [.scopeExit [["x", "i"]]] [2],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
+    fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64"] [ent .reads "r" [.measure named.1]])
+      [step 1 [rd (par "r" [.measure named.1])], step 2, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2]]
+
+/-- `f(r: &Ring<u64>, i: u64) reads(r.len)`, which passes `r` to a function that
+`reads(q.cap)`. -/
+def capacityPassed : Both :=
+  ringFn [rowReads "r" [.measure Layout.len]] [ent .reads "r" [.measure "len"]] (.call 2 [.ref (via "r")] [] none false)
+    (callTo 2 [.ref [par "r"]]) [] [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
+    [({ params := [("q", "Ring<u64>", .ref)], locals := [("x", "u64", .own)], row := [rowReads "q" [.measure Layout.cap]],
+        nodes := [
+          nd [.init "x" (.leaf (bare (via "q" [.measure Layout.cap])))] [1],
+          nd [.scopeExit [["x"]]] [2],
+          nd [retUnit] []] },
+      fn 2 (bnd [refP "q" "Ring<u64>"] [ent .reads "q" [.measure "cap"]])
+        [step 1 [rd (par "q" [.measure "cap"])], step 2, done])]
+
+/-- The clauses of the views' agreement that refuse a program, whether chapter
+7's row covers its bodies, and the rules of chapter 9 that refuse it. -/
+def rowVerdicts (x : ViewsFixture.Both) : List String × Bool × List String :=
+  (x.refusedBy, rowsCover x.tc x.pr x.low.prog, (verdicts x).2.1)
+
+/- The word `cap` of a ring is its capacity, which `r.len` does not name, though
+the word holds a run's length in segmented storage. A view that says `r.len` is
+read is not one of the program, and a row that says so does not cover it. -/
+#eval expectNone "a ring's capacity read under a row that names it" (capacity ("cap", Layout.cap)).failures
+#eval expectEq "a ring's capacity read, its length named"
+  (rowVerdicts (capacity ("len", Layout.len))) (["accesses"], false, [])
+#eval expectEq "a ring's capacity read by a call, its length named" (rowVerdicts capacityPassed) ([], false, ["EFF-2"])
+
 /-- `f(t: &RingPair, i: u64) reads(t)`: `cur` starts at `t^.0`, and the loop reads
 `cur^[i]` and then moves `cur` to `t^.1`. -/
 def cursor : Both where

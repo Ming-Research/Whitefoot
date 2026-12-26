@@ -45,6 +45,7 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .field n => n.toNat?.map .field
   | .payload v n => v.toNat?.bind fun k => n.toNat?.map (.payload k)
   | .measure "len" => some (.measure Layout.len)
+  | .measure "cap" => some (.measure Layout.cap)
   | .measure _ => none
   | .part w => some (.part t w)
   | .index i => (positionSym i).map (.index t)
