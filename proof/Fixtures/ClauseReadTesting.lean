@@ -339,12 +339,14 @@ def asked : List Asked :=
     mid s!"[2, 0, 1].{leavePhase 1}>[4].0" 0 ++ [(s!"[2, 0, 1].{leavePhase 1}>[4].0", 1, c, false)] ++
     [(s!"[2].{leavePhase 1}>[4].0", 0, "p", true), (s!"[2].{leavePhase 1}>[4].0", 1, c, false)]
 
-/-- What is wrong, but that the reads of `c` listed for `mid` can be left out:
-the one listed for `joined` stands later on the same edges, before the
-statement they reach, and a binding live there was live before. -/
+/-- What is wrong, but for three reads that can be left out, since the body
+lists each of them again later on the same edges and a binding live there was
+live before: the read of `s` for `both`, listed again for `mid` after `t` leaves
+scope, and the two of `c` for `mid`, listed again for `joined` before the
+statement the edges reach. -/
 def needed (target : String) : List String :=
   (differencesOf (text target) "look" ps (body (if target == "t" then t else c)) reads asked).filter fun d =>
-    !["the read 6 can be left out", "the read 10 can be left out"].contains d
+    !["the read 2 can be left out", "the read 6 can be left out", "the read 10 can be left out"].contains d
 
 #eval report "blocks, the reference set to c" (needed "c")
 #eval report "blocks, the reference set to t" (needed "t")
