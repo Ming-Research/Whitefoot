@@ -233,7 +233,7 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     simp only [evTyped] at typed
     split at typed
     · rename_i tx th decl place
-      simp only [Bool.and_eq_true, beq_iff_eq] at typed
+      simp only [Bool.and_eq_true] at typed
       obtain ⟨⟨_, some_⟩, kind⟩ := typed
       obtain ⟨ty, state⟩ := Option.isSome_iff_exists.mp some_
       rw [(named.decl T.reach T.row.rf.body decl).1]
