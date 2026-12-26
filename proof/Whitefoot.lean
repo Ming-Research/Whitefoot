@@ -1270,6 +1270,8 @@ import Whitefoot.DescribeProof.ClauseReads.FormedUses
 import Whitefoot.DescribeProof.ClauseReads.Selected
 import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.ClauseReads.AtState
+import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+import Whitefoot.DescribeProof.ClauseReads.AtHeader
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.DescribeProof.Forms.Walks

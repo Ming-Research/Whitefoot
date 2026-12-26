@@ -1972,9 +1972,11 @@ but the binder's names it in the state on entering the loop. The binder is a
 binding of the loop [STATE-5], whose name is no name in scope before it
 [TYPE-6], so a binding from outside the loop has a root of its own. The
 header gives the binder's root another version than that state may have of it,
-which would change what such a name reads. -/
+which would change what such a name reads. Its type is the lower endpoint's, an
+integer's, so it refers to nothing and no invariant reads through it. -/
 def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (names : List String) : Bool :=
-  h.counted.all fun b => names.all fun y => y == b.name || entering.names.lookup y != some b.root
+  h.counted.all fun b => (names.all fun y => y == b.name || entering.names.lookup y != some b.root) &&
+    (((entering.names.lookup b.lower).bind (entering.versionType · [])).bind σ.referent).isNone
 
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a

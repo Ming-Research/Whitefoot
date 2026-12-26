@@ -24,7 +24,7 @@ open StateProof.HeaderInvariants (point_lookup point_none root_typed readAt_name
 
 variable {σ : StateSetting}
 
-private theorem none_or_some {α : Type} (o : Option α) : o = none ∨ ∃ x, o = some x := by
+theorem none_or_some {α : Type} (o : Option α) : o = none ∨ ∃ x, o = some x := by
   cases o with
   | none => exact Or.inl rfl
   | some x => exact Or.inr ⟨x, rfl⟩
