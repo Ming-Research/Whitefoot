@@ -543,7 +543,7 @@ theorem place_reaches (hl : StateLaws σ) {rd : ActReads σ} {B : String → Opt
         obtain ⟨⟨as, source⟩, hrun, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨⟨bs, path⟩, hsteps, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        refine ⟨fun _ _ _ no => by cases no, fun ref t u eq ht offset hu => ?_⟩
+        refine ⟨fun _ _ _ no => (by cases no), fun ref t u eq ht offset hu => ?_⟩
         cases eq
         obtain ⟨f1, f2⟩ := formed_append formed
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w f1
@@ -669,7 +669,6 @@ theorem target_written (hl : StateLaws σ) {rd : ActReads σ} {B : String → Op
       ReadKey.targetsOf_node w'.wellFormed (node?_mem node).1
     obtain ⟨t0, ts', rfl⟩ := List.exists_cons_of_ne_nil ne
     have all := List.all_eq_true.1 f.1.1.1.2 t0 (by rw [targets]; exact List.mem_cons_self)
-    dsimp only at all
     rw [Bool.and_eq_true] at all
     have starts := all.2
     rw [runs t0 List.mem_cons_self] at starts

@@ -29,10 +29,11 @@ section First
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
   {pt : SourcePt} {s0 : Tree}
 
-/-- At phase 0 a statement of the plain group is read as the source writes it. -/
-theorem first_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
+/-- At phase 0 a statement of the plain group returns no list by stages and takes
+no part out of a binding. -/
+theorem first_unlisted (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
     (group : pointGroup prm sp src pt = .plain) (first : pt.phase = 0) :
-    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+    listStage? prm src pt.fn s0.stmt pt.phase = none ∧ partMove? (scopeAt fn pt.pos) s0.stmt = none := by
   obtain ⟨pi, info, stmt, scope, _, _⟩ := position_info stands
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
@@ -44,13 +45,43 @@ theorem first_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     repeat' split at group
     all_goals cases group
   | none =>
+    refine ⟨rfl, ?_⟩
     simp only [listed] at group
     cases moved : partMove? (scopeAt fn pt.pos) s0.stmt with
-    | none => exact statement_row caller fn_ stands listed moved
+    | none => rfl
     | some m =>
       simp only [moved] at group
       rw [ite_eq_left first] at group
       cases group
+
+/-- At phase 0 a statement of the plain group is read as the source writes it. -/
+theorem first_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
+    (group : pointGroup prm sp src pt = .plain) (first : pt.phase = 0) :
+    ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
+  obtain ⟨listed, moved⟩ := first_unlisted fn_ stands group first
+  exact statement_row caller fn_ stands listed moved
+
+/-- It is neither a return, nor an atomic statement, nor a propagation. -/
+theorem first_plain (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some s0)
+    (group : pointGroup prm sp src pt = .plain) (first : pt.phase = 0) :
+    s0.stmt.prod ≠ "return_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" ∧ propagated? s0.stmt = none := by
+  obtain ⟨pi, read⟩ := first_row caller fn_ stands group first
+  have opening : openingGroup prm sp src pi.stmt = .plain := by
+    rcases plain_phase (read.group.trans group) with late | eight | ⟨one, _⟩ | ⟨_, opening⟩
+    · rw [first] at late
+      exact absurd late (by decide)
+    · rw [first] at eight
+      cases eight
+    · rw [first] at one
+      cases one
+    · exact opening
+  rw [(read.whole first).1] at opening
+  obtain ⟨_, passed, kinds⟩ := plain_opening opening
+  refine ⟨fun is => ?_, fun is => ?_, passed⟩ <;>
+  · rw [is] at kinds
+    rcases kinds with kind | ⟨kind, _⟩
+    · exact absurd kind (by decide)
+    · exact absurd kind (by decide)
 
 end First
 
