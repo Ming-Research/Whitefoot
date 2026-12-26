@@ -178,6 +178,7 @@ import Whitefoot.StateProof.Header.Binder
 import Whitefoot.StateProof.Header.Invariants
 import Whitefoot.StateProof.Header.Iterations
 import Whitefoot.StateProof.Header.Observed
+import Whitefoot.StateProof.Header.SavedPaths
 import Whitefoot.StateProof.Header.Summaries
 import Whitefoot.StateProof.Header.Windows
 import Whitefoot.StateProof.Call
