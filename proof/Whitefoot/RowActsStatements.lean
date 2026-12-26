@@ -477,10 +477,12 @@ root that holds its outcome before it constructs what it returns and consumes
 the owners the return releases. The leaving of a root placed at an object's
 state is among `made` too: it is the completion of an atomic statement, which
 is in the trace `t` and ends the references into the state [SHARE-2], so the
-arrival before it need not agree with `t`. That root is the state's
-(`referentName`), not the statement's binding, which `rootsBefore` has before
-each statement of the block. The binding stands at a place of its own and leaves
-in `gone`, on the edge from the completed statement.
+arrival before it need not agree with `t`. An atomic statement's binding and the
+object's state it names are two roots. The state's (`referentName`) is in no
+statement's `rootsBefore` and leaves on the edge of the statement's completion,
+from phase 7 to 8 or from 12 to 13. The binding is in `rootsBefore` of each
+statement of the block, stands at a place of its own and leaves in `gone`, on
+the edge from phase 8 or, where the block returns, with the activation's others.
 
 A binding of `ends` that the state after all the acts still has, as after the
 row of a return, is one the state at the next point has too. That state can have
@@ -746,15 +748,16 @@ def FormsReachEdges : Prop :=
 releases it owes, its wait and the steps of other sources leave what its edge's
 acts left, wherever the state at the next point reads; and the way to that point
 passes the joins, headers and invariant statements between, its arrivals agreeing
-with the moment (`Moment`). -/
+with the moment (`Moment`). Over a loop's back edge the version of a referent
+that the loop writes in part follows the store by `HeaderPartsFollow`. -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+    OthersAndAtomic → HeaderPartsFollow → FormsReachEdges → EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
-    OthersAndAtomic → EveryDescribed FormsTake
+    OthersAndAtomic → HeaderPartsFollow → EveryDescribed FormsTake
 
 end Kernel
