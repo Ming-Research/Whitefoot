@@ -557,15 +557,16 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       refine Does.weaken ?_ fun _ _ _ went => .inl went
       refine does_edge (pt := ⟨name, pos, phase, none⟩) (k := 0) (owns := []) (hidden := hidden) (established := [])
         (extra := [outcomeName pos]) (first := []) (aside := outcomeName pos :: aside) row.named rfl row.released
-        (fun z mem r there => off z (ofTaken z mem) r there) (fun _ h => by cases h)
+        (fun z mem => ⟨(kept_own (List.mem_append_right (slotNames fn pos) (ofTaken z mem))).reserved,
+          off z (ofTaken z mem)⟩) (fun _ h => by cases h)
         (fun q ph z mem => (row.bindings q ph z mem).1)
-        (fun z mem => by rw [List.mem_singleton.1 mem]; exact binder_own _ _) within
+        (fun z mem => ⟨pos, .inr (.inl (List.mem_singleton.1 mem))⟩) within
         (fun r => by rw [placed2, placed]; exact row.places along edge rootless r) along2
         ⟨show ValidAs m s f.readAct (acc' ++ []) _ _ by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_⟩
         fun e mem => List.mem_append_left _ mem
       rcases List.mem_cons.1 mem with is | mem
       · exact .inl ⟨⟨pos, .inr (.inl is)⟩, List.mem_singleton.2 is⟩
-      · exact .inr (off z (among z mem))
+      · exact .inr ⟨(kept_own (List.mem_append_right (slotNames fn pos) (among z mem))).reserved, off z (among z mem)⟩
   · -- A failure is returned.
     obtain ⟨⟨i, el⟩, field, rfl⟩ := Option.map_eq_some_iff.1 payload
     have failure := failureOf_some (sp := R.stateParams src) (fn := fn) isResult tagged
@@ -628,6 +629,14 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         · exact ⟨fun _ is => (by cases is), rfl, fun _ is => by cases is⟩
         · exact ⟨fun _ is => by cases is; rfl, rfl, fun _ is => by cases is⟩
         · exact ⟨fun _ is => (by cases is), rfl, fun _ is => by cases is⟩
+    have among' : ∀ z ∈ (outcomeName pos :: (slotNames fn pos ++
+        takenNames (R.params src) (R.source src) name pi.stmt pos)) ++
+          takenNames (R.params src) (R.source src) name pi.stmt pos, Kept pos z := fun z mem => by
+      rcases List.mem_append.1 mem with mem | mem
+      · rcases List.mem_cons.1 mem with is | mem
+        · exact .inr (.inr (.inl is))
+        · exact kept_own mem
+      · exact kept_own (List.mem_append_right (slotNames fn pos) mem)
     refine returning_does (k := 1) (aside := outcomeName pos ::
         (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
       h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each
@@ -635,7 +644,9 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       ⟨edge5, fun root mem fn' _ pos' => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
         fun start sig begins same z param => ?_⟩
       (fun z mem => List.mem_cons_of_mem _ (List.mem_append_left _ mem)) h.apart (fun z mem has => ?_)
-      (h.outer _ fun z mem => ?_) h.names
+      (fun z mem => (among' z mem).reserved)
+      (fun z mem => (roots z).2 ⟨fun is => unset (is ▸ h.scope row edge rootless z mem), h.scope row edge rootless z mem⟩)
+      (h.outer _ fun z mem => among' z (List.mem_append_left _ mem)) h.names
       (fun z mem has => h.stays done edge rootless z mem ((roots z).1 has).2) h.owned along2 path ?_ back.1 back.2
       fun z rs isExit same u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
@@ -657,9 +668,6 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
         · exact ne is
         · exact h.absent rootless z mem has
       · exact h.absent rootless z (List.mem_append_right _ mem) has
-    · rcases List.mem_cons.1 mem with is | mem
-      · exact .inr (.inl is)
-      · exact .inl (kept_hidden mem)
     · rw [store]
       exact sameOn_fewer (beside_set beside _ _) fun r off z mem => off z ((List.mem_cons.1 mem).elim
         (fun is => is ▸ List.mem_cons_self) fun mem => List.mem_cons_of_mem _ (List.mem_append_right _ (among z mem)))

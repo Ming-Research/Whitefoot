@@ -142,7 +142,7 @@ structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame S
 
 /-- The row of a site's launch, like any row that evaluates nothing, begins at
 no hidden binding. -/
-private theorem launch_begins {prm : RowParams} {source : Source} {s : SourceSite} {act : ActId} {N : Root → Prop} :
+theorem launch_begins {prm : RowParams} {source : Source} {s : SourceSite} {act : ActId} {N : Root → Prop} :
     Begins N (siteRow prm source s act) := by
   unfold siteRow
   repeat' first

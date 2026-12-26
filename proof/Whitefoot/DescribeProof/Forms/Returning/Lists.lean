@@ -284,7 +284,7 @@ theorem listed_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd f
   have wide : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, x ∈ own ++ names :=
     fun x mem => List.mem_append_left _ (by rw [← isOwn]; exact mem)
   have kept : ∀ x ∈ own ++ names, Kept pos x := fun x mem => (List.mem_append.1 mem).elim
-    (fun mem => .inl (kept_hidden (by rw [isOwn]; exact mem))) fun mem => .inr (.inr (ofList x mem))
+    (fun mem => kept_own (by rw [isOwn]; exact mem)) fun mem => .inr (.inr (.inr (ofList x mem)))
   have absent : ∀ {acts : List (Act (R.setting src))}, Rootless acts →
       ∀ x ∈ own ++ names, ¬ HasRoot (st0.applyAll acts) x := by
     intro acts rootless x mem

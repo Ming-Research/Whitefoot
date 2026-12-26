@@ -290,6 +290,8 @@ activation returns.
 - `made`: what the acts are to the rest of the row.
 - `apart`, `off`: no reference selects a place of the bindings the row keeps
   the values in or took them from, and the state has none of them.
+- `reserved`: these have names no reference is formed of.
+- `scoped`: each binding of the scope is a root of the state.
 - `beside`, `outer`: the row's store `t` differs from the arrival's at bindings
   `aside`, to which no reference given on entry refers.
 - `stays`: the state where the row goes on once it has released what is in
@@ -310,6 +312,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (apart : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
       (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
     (off : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot (st0.applyAll done) x)
+    (reserved : ∀ x ∈ aside ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ OpenName x)
+    (scoped : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x)
     (outer : GivenApart R src m prior s f aside)
     (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none)
     (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
@@ -363,8 +367,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
   have left : ∀ t2 more, Beside f.readAct (slotNames fn pos) t t2 →
       ValidAs m s f.readAct (acc ++ more) (st0.applyAll done) a →
       RowLeaves m s f.readAct (acc ++ more) t2 (st0.applyAll done) a [] aside [] :=
-    fun t2 more beside valid => ⟨by rw [List.append_nil]; exact valid, total beside, fun x mem => .inr fun r there is =>
-      off x (List.mem_append_left _ mem) ⟨r, there, is⟩⟩
+    fun t2 more beside valid => ⟨by rw [List.append_nil]; exact valid, total beside, fun x mem =>
+      .inr ⟨reserved x (List.mem_append_left _ mem), fun r there is => off x (List.mem_append_left _ mem) ⟨r, there, is⟩⟩⟩
   refine Does.weaken (Post := Reached R src m prior s f st0 inputs strand.reach
     (returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k)) ?_
     fun _ _ _ went => went.imp (went_among edges) id
@@ -395,13 +399,15 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside same => ?_
     refine Does.weaken ?_ fun _ _ _ went => .inl went
     refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
-      (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem y there is => ?_)
+      (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
       (fun _ h => by cases h)
       (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) made.early made.unopened places along
       (left t more beside (valid' more same)) fun e mem => by
         rw [List.map_nil, List.append_nil] at mem
         exact mem
-    refine off x (List.mem_append_right _ ?_) ⟨y, there, is⟩
+    suffices inside : x ∈ takenNames (R.params src) (R.source src) name pi.stmt pos from
+      ⟨reserved x (List.mem_append_right _ inside), fun y there is =>
+        off x (List.mem_append_right _ inside) ⟨y, there, is⟩⟩
     rw [← isHidden] at mem
     split at mem
     · exact mem
@@ -427,6 +433,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       DescribeProof.Formed.opens_none made.unopened, done, [], [], [], aside, a, held, {
         acts := (List.append_nil _).symm
         early := made.early
+        extras := fun _ h => by cases h
         bound := fun _ mem => by cases mem
         leads := .inl ⟨.inr rfl, rfl⟩
         hidden := fun _ mem => by cases mem
@@ -512,7 +519,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       split at mem
       · exact mem
       · cases mem
-    rw [isScope] at names stays
+    rw [isScope] at names stays scoped
     obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
         src := ⟨name, pos, phase, none⟩
         k
@@ -538,6 +545,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       row.plain row.formed each rfl isRs ran acts_ (by rw [isE]) first
       made.early along places (valid' more same) (total beside) (fun x mem => off x (List.mem_append_left _ mem))
       (fun x mem => off x (List.mem_append_right _ (within_slots x mem)))
+      (fun x mem => reserved x ((List.mem_append.1 mem).elim (List.mem_append_left _) fun mem =>
+        List.mem_append_right _ (within_slots x mem))) scoped
       (fun x mem => apart.after path x (List.mem_append_right _ (within_slots x mem))) names stays
       (owned _ _ _ _ _ ran)
     exact does_finish (.inl ⟨e, List.mem_singleton.2 rfl, by rw [isE], by rw [isE], shut, _, _, _, _, _, b, out, going⟩)

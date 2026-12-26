@@ -139,10 +139,44 @@ theorem one_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt
 
 end Edges
 
-/-- A binding a construct keeps a value in for the rest of its rows: a hidden
-one, that of an outcome, or that of an expression of a result list. -/
+/-- A binding a construct keeps a value in for the rest of its rows: that of a
+value a return gives, of a call's result, of an outcome, or of an expression of
+a result list. -/
 def Kept (pos : SPos) (x : String) : Prop :=
-  (∃ y, x = hiddenName y pos) ∨ x = binderName "%outcome" pos ∨ ∃ i : Nat, x = s!"#list{i}"
+  (∃ i : Nat, x = hiddenName s!"ret{i}" pos) ∨ x = hiddenName "result" pos ∨ x = binderName "%outcome" pos ∨
+    ∃ i : Nat, x = s!"#list{i}"
+
+theorem list_reserved (i : Nat) : ¬ OpenName s!"#list{i}" := fun h =>
+  h.apart "#list" (List.mem_cons_of_mem _ (by decide +kernel)) (by
+    show "#list".toList <+: ("#list" ++ toString i).toList
+    rw [String.toList_append]
+    exact List.prefix_append _ _)
+
+/-- No reference is formed of such a binding, by its name. -/
+theorem Kept.reserved {pos : SPos} {x : String} (kept : Kept pos x) : ¬ OpenName x := by
+  rcases kept with ⟨i, rfl⟩ | rfl | rfl | ⟨i, rfl⟩
+  · refine hidden_reserved (w := "#ret") (by decide +kernel) ?_ pos
+    have start : "#".toList ++ "ret".toList = "#ret".toList := by decide +kernel
+    show "#ret".toList <+: ("#" ++ ("ret" ++ toString i)).toList
+    rw [String.toList_append, String.toList_append, ← List.append_assoc, start]
+    exact List.prefix_append _ _
+  · exact hidden_reserved (w := "#result") (by decide +kernel) (by decide +kernel) pos
+  · exact acting_reserved (by decide +kernel) pos
+  · exact list_reserved i
+
+/-- What a return keeps its values in, and what it takes one from, are such
+bindings. -/
+theorem kept_own {prm : RowParams} {src : Source} {fn : SourceFn} {name : String} {s : Tree} {pos : SPos} {x : String}
+    (mem : x ∈ slotNames fn pos ++ takenNames prm src name s pos) : Kept pos x := by
+  rcases List.mem_append.1 mem with mem | mem
+  · obtain ⟨i, _, rfl⟩ := List.mem_map.1 mem
+    exact .inl ⟨i, rfl⟩
+  · unfold takenNames at mem
+    split at mem
+    · split at mem
+      · exact .inr (.inl (List.mem_singleton.1 mem))
+      · cases mem
+    · cases mem
 
 /-! ## The row goes on, or ends the activation -/
 
@@ -172,6 +206,7 @@ structure Returns : Prop where
     (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos)
   off : ∀ x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos, ¬ HasRoot st0 x
   names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none
+  scoped : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot st0 x
   stays : ∀ done, OnEdge R src f st0 done → DescribeProof.Formed.Rootless done →
     ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true
@@ -180,6 +215,16 @@ structure Returns : Prop where
   params : ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = f.point.fn →
     ∀ x ∈ sig.params.map (·.1), HasRoot st0 x
   outer : ∀ aside : List String, (∀ x ∈ aside, Kept pos x) → GivenApart R src m prior s f aside
+
+/-- The acts of an evaluation leave the bindings of the scope in the state. -/
+theorem Returns.scope (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    {done : List (Act (R.setting src))} (edge : OnEdge R src f st0 done)
+    (rootless : DescribeProof.Formed.Rootless done) :
+    ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x := by
+  obtain ⟨after, there⟩ := edge
+  exact fun x mem => acts_root row.laws done row.wellFormed (row.formed _ after there) (rootless_stays rootless)
+    (h.scoped x mem)
 
 theorem Returns.absent (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
     {done : List (Act (R.setting src))} (rootless : DescribeProof.Formed.Rootless done) :
@@ -248,6 +293,8 @@ theorem Returns.does_wide (h : Returns R src m prior s f st0 inputs strand fn pi
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
     (fun x mem => wide x (List.mem_append_left _ mem)) h.apart
     (fun x mem => (List.mem_append.1 mem).elim (absent x) fun mem => absent x (wide x (List.mem_append_right _ mem)))
+    (fun x mem => ((List.mem_append.1 mem).elim (kept x) fun mem =>
+      kept x (wide x (List.mem_append_right _ mem))).reserved) (h.scope row edge rootless)
     (h.outer _ kept) h.names (h.stays done edge rootless) h.owned along path beside valid entries value
 
 /-- The same of a row whose store may lack what it took out of the slots of the
@@ -274,7 +321,7 @@ theorem Returns.does_beside (h : Returns R src m prior s f st0 inputs strand fn 
         (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
       (R.SiteReached src)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc :=
-  h.does_wide row low edges rootless along path (fun _ mem => mem) (fun _ mem => .inl (kept_hidden mem))
+  h.does_wide row low edges rootless along path (fun _ mem => mem) (fun _ mem => kept_own mem)
     (h.absent rootless) beside valid entries value
 
 /-- The same of a row that stands with the arrival's store. -/

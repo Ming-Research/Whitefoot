@@ -423,6 +423,7 @@ theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
   refine ⟨e, mem, call, exit, opens, _, [], [], [], [], b', out', {
     acts := by rw [acts_]; simp
     early := fun _ mem => (within.leaves (by simpa using mem)).elim
+    extras := fun _ no => nomatch no
     bound := fun _ no => nomatch no
     leads := .inr ⟨left, by rw [dst]; rfl⟩
     hidden := fun _ no => nomatch no

@@ -177,22 +177,27 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers
 
+variable (R src f st0) in
+/-- What each act on an edge of the point writes has the type of its place
+[TYPE-5]. -/
+def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
+
 variable (R src m f) in
 /-- The temporary in which an assignment's row keeps the value it displaces is
-unused: it holds nothing before the row puts the value there, and no reference
-the trace holds or the row makes selects a place of it, so that keeping the
-value there and releasing it ends none. -/
+no other's: the row assigns no place of it, and no reference the trace holds or
+the row makes selects one, so that keeping the value there and releasing it ends
+none. -/
 structure Spare (strand : Strand SourcePt) : Prop where
-  empty : ∀ (p : Place) (h : Held) (next : Row SourcePt) t acc,
+  target : ∀ (p : Place) (h : Held) (next : Row SourcePt) t acc,
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.read p fun o => .write (Place.binding f.readAct displacedName) o (.write p h next)) t acc →
-    t.root? (.binding f.readAct displacedName) = none
+    p.root ≠ .binding f.readAct displacedName
   trace : Unreferred m.trace (.binding f.readAct displacedName)
   records : ∀ next t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store next t acc →
     RefsApart (.binding f.readAct displacedName) acc
 
 /-- An assignment's write over a value: the row reads the value, keeps it in
-the temporary, which was empty, and writes. The edge has only the write. -/
+the temporary and writes. The edge has only the write. -/
 theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written)
     {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop} (along : Along R src m prior s f st0 inputs done a held)
@@ -234,15 +239,8 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
       · cases eq
       · exact unread why (RowResult.stuck.inj eq)
     | some o =>
-      have apart : (Place.binding f.readAct displacedName).root ≠ p.root := by
-        intro e
-        have none_ : a.store.root? p.root = none := e ▸ spare.empty _ _ _ _ _ stood.path
-        have empty : a.store.get? p = none := by
-          unfold Store.get?
-          rw [none_]
-          cases p.path <;> rfl
-        rw [empty] at hg
-        cases hg
+      have apart : (Place.binding f.readAct displacedName).root ≠ p.root :=
+        Ne.symm (spare.target _ _ _ _ _ stood.path)
       obtain ⟨t1, hp1⟩ : ∃ t1, a.store.put (Place.binding f.readAct displacedName) (some o) = some t1 := ⟨_, rfl⟩
       cases hd1 : ({ kind := .write, place := Place.binding f.readAct displacedName } : Access).defined a.store
           strand.reach.writeHolding with
@@ -321,7 +319,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
                 exact (Store.root?_setRoot_other _ _ ne).trans (beside.root r ne)
               apart := fun x mem => .inr (by
                 rw [List.mem_singleton.1 mem]
-                exact unnamed') }
+                exact ⟨displaced_reserved, unnamed'⟩) }
             refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;>
               simp only [execRow, same, hd, hg, hd1, hp1, hd2, hp2] at eq
             · exact rest.1 t' events c eq
@@ -357,8 +355,8 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
     (spare : Spare R src m f strand)
-    (fits : ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done))
     (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
+    (fits : WritesFit R src f st0)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
