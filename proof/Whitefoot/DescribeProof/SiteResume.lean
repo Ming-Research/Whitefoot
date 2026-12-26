@@ -342,7 +342,7 @@ theorem continued_made {f : SourceFn} {pt : SourcePt} {s0 : Tree} (at_ : stmtAt 
     {owns : List (String × String)} {e : SymEdge σ}
     (he : e ∈ mkEdge f pt [] 0 (some (stmtContinuation posInfo f pt.pos target)) acts call owns) :
     Continued f pt target e ∧ (call = none → e.call = none ∧ e.acts = acts) ∧
-      ∀ c, call = some c → ∃ info, e.call = some { info, after := c.after } := by
+      ∀ c, call = some c → ∃ info, e.call = some { info, after := c.after, applies := c.applies } := by
   unfold mkEdge at he
   obtain ⟨⟨⟨pos, ph⟩, passed⟩, there, he⟩ := List.mem_map.1 he
   have there := Option.mem_toList.1 there

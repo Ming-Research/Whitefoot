@@ -153,9 +153,9 @@ theorem calling_flat {α : Type} {l : List α} {F : α → List (SymEdge σ)} (e
   exact each x ed mem
 
 theorem calling_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {info : CallInfo σ}
-    {after : List (Act σ)} {owns : List (String × String)}
+    {after : List (Act σ)} {applies : Option String} {owns : List (String × String)}
     (given : ∃ dc, Making prm sp src s dc ∧ GivenBy sp dc acts info) :
-    Calling prm sp src s (mkEdge f pt est k q acts (some { info, after }) owns) := by
+    Calling prm sp src s (mkEdge f pt est k q acts (some { info, after, applies }) owns) := by
   intro ed mem
   unfold mkEdge at mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
