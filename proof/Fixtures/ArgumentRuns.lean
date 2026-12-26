@@ -26,7 +26,7 @@ open Probe (Pt v statusOwned)
 open Probe.Calls (Clause ent)
 open Probe.Dedup (Rows)
 open OwnFixture (T cells u storage strct natOf expectEq expectNone)
-open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo tailTo stepIn View)
+open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo tailTo stepIn)
 
 /-- A program, the rows of its code at each point `(function, node)`, and what
 the reading of its paths needs: the type of each function's roots. -/
@@ -319,7 +319,7 @@ def Case.windowsAt (x : Case) (ms : List (Machine Pt)) (p : Nat) (m : Machine Pt
     | some (fn, i, f, b) =>
       let paths := (b.pathsAt i ++ (nodeContributes x.prog b i).map (·.path) ++
         (comparedCovers f.boundary).map (·.2)).eraseDups
-      (paths ++ paths.map fun a => { a with steps := a.steps ++ [.part .last] }).flatMap fun a =>
+      (paths ++ paths.map fun (a : CodePath) => { a with steps := a.steps ++ [.part .last] }).flatMap fun a =>
         match (x.states fn i).resolve a with
         | some l => (List.range l.known.steps.length).filterMap fun k =>
             ((l.known.steps[k]?).bind StepR.windowBase).bind fun t =>
@@ -504,13 +504,13 @@ def leave : ActId → Row Pt := fun _ => .finish (.ret [])
 /-! ## Programs -/
 
 /-- A body of nodes in order, a node with no successor returning. -/
-def bodyOf (nodes : List View) : Option (BodyView T) := some (ViewsFixture.body nodes)
+def bodyOf (nodes : List ViewsFixture.View) : Option (BodyView T) := some (ViewsFixture.body nodes)
 
-def node (next : List Nat) (contributes : List PathAccess := []) : View := (.other, next, contributes)
-def finished (contributes : List PathAccess := []) : View := (.ret [], [], contributes)
+def node (next : List Nat) (contributes : List PathAccess := []) : ViewsFixture.View := (.other, next, contributes)
+def finished (contributes : List PathAccess := []) : ViewsFixture.View := (.ret [], [], contributes)
 
 /-- The entry: it returns a status. -/
-def main (nodes : List View) : Fn T Clause :=
+def main (nodes : List ViewsFixture.View) : Fn T Clause :=
   { name := fnName 0, boundary := bnd [] [] ["Status"],
     body := bodyOf (nodes ++ [(.ret [(.owned, "Status")], [], [])]) }
 
@@ -615,7 +615,7 @@ def suppliedFn (t : T) : Fn T Clause :=
 
 /-- The build's own rows of `place_back`. -/
 def placeBackCode : List (ActId → Row Pt) :=
-  match placeBack?.bind fun fn => Prelude.supplyWindow (P := Pt) (actualCells (Inventory.of []) fun _ => none)
+  match placeBack?.bind fun fn => Prelude.supplyWindow (P := Pt) (L3.actualCells (Inventory.of []) fun _ => none)
       fn [Ty.prelude "Slots" [Ty.u64], Ty.u64] winPlaceBack (2, 0) (2, 1) with
   | some d => [d.first]
   | none => []
@@ -729,7 +729,7 @@ def takenAfter : Case where
 join. -/
 def startedWithReference : Case where
   prog := [main [node [1],
-      (.call { callee := fnName 1, args := [.ref [own "a" [.index "i"]]], starts := true } 0, [2], []),
+      (NodeView.call { callee := fnName 1, args := [.ref [own "a" [.index "i"]]], starts := true } 0, [2], []),
       node [3] (takes (own "a")), node [4]], readsOne]
   code := [[initial (window 4 8),
       fun a => .finish (.start (1, 0) (bound [("x", .ref (slot (v a "a") 3))]) none (0, 2) (some fun _ => [])),
