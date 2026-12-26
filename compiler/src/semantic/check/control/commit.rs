@@ -1056,13 +1056,6 @@ impl BodyChecker {
             target.read_out_allowed = target.atomic_call && target.argument_zero;
         }
     }
-    /// [OP-12] whether the first argument of `call` took the target of the
-    /// update being checked, by one place or through a joined reference.
-    pub(in crate::semantic::check) fn takes_update_target(&self, call: &crate::NodePath) -> bool {
-        self.commit_read_outs
-            .iter()
-            .any(|target| target.read_out && target.call.as_ref() == Some(call))
-    }
     /// [OP-12] the target place of the `set` whose right-hand side is being
     /// checked, when a call whose declared result is `own T` for that
     /// target's own type T stands in that right-hand side.

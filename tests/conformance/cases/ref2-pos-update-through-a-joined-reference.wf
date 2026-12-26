@@ -21,11 +21,13 @@ fn turn(c: Bool) -> result: u8 pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let one = turn(c: True());
+  let yes = True();
+  let one = turn(c: yes);
   if one != 7_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  let two = turn(c: False());
+  let no = False();
+  let two = turn(c: no);
   if two != 7_u8 {
     return std::process::exit_status(code: 2_u8);
   }

@@ -31,7 +31,6 @@ fn slot(before: &str, target: &str, after: &str) -> String {
   let got = {after};
   return unit;
 }}
-
 "
     )
 }
@@ -52,7 +51,6 @@ fn joined(into: &str, after: &str) -> String {
   let got = {after};
   return unit;
 }}
-
 "
     )
 }
@@ -85,7 +83,6 @@ fn probe(a: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.c
   need(n: t, most: c);
   return unit;
 }}
-
 "
     )
 }
@@ -119,7 +116,6 @@ fn probe(a: &Held, b: &Held, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads
   }}
   return unit;
 }}
-
 "
     )
 }
@@ -146,7 +142,6 @@ fn routed(most: &str) -> String {
   }}
   return Some<Slots<u64, 8>>(value: move w);
 }}
-
 "
     )
 }
@@ -160,7 +155,6 @@ const REPORTED: &str = "fn probe(i: u64) -> result: unit pure contract {
   }
   return unit;
 }
-
 ";
 
 #[test]

@@ -627,7 +627,8 @@ impl<'unit> Checker<'_, 'unit> {
         // about the callee's row reaching the updated place, and the target
         // argument's own by-value contribution is exactly the overlap
         // [EFF-5] would otherwise report against that row.
-        self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
+        let atomic_target =
+            self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
         let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
@@ -838,13 +839,10 @@ impl<'unit> Checker<'_, 'unit> {
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.record_held_write(node, &entry.place);
         }
-        let takes_target = self
-            .body
-            .takes_update_target(self.types.declarations.tree.path(node)?);
         self.types.invalidate_call_references(
             node,
             &substituted,
-            takes_target,
+            atomic_target.as_ref(),
             bindings,
         )?;
         self.types
@@ -1034,23 +1032,23 @@ impl<'unit> Checker<'_, 'unit> {
         actual_paths: &[Places],
         entries: &[SubstitutedEntry],
         bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
+    ) -> Result<Option<ResolvedPlace>, CheckStop> {
         let Some(target) = self
             .body
             .atomic_update_target(self.types.declarations.tree.path(node)?)
         else {
-            return Ok(());
+            return Ok(None);
         };
         // "where the first argument of the call is the target place itself":
         // the target enters `f` by value, so its actual names exactly one
         // place and that place is the target.
         let Some(first) = actual_paths.first().and_then(Places::single) else {
-            return Ok(());
+            return Ok(None);
         };
         // Both are resolved before any effect of the call, so equal offset
         // terms denote one value.
         if first.term_identity() != target.clone().term_identity() {
-            return Ok(());
+            return Ok(None);
         }
         let updated = self.types.places.one(&target);
         let reaches = |meeting: Meeting| meeting.may_be_prefix(true);
@@ -1083,7 +1081,7 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             );
         }
-        Ok(())
+        Ok(Some(target))
     }
 
     /// [EFF-5] clause 1: two compared effects on overlapping paths where at
@@ -1663,7 +1661,7 @@ impl<'unit> TypeContext<'unit> {
         &self,
         node: NodeId,
         entries: &[SubstitutedEntry],
-        takes_target: bool,
+        atomic_target: Option<&ResolvedPlace>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         for entry in entries.iter().filter(|entry| entry.access.writes()) {
@@ -1675,7 +1673,9 @@ impl<'unit> TypeContext<'unit> {
                 // while references below `p` still die under [REF-2]'s
                 // proper-prefix write rule. Every other consuming argument
                 // retains the ordinary move invalidation, including equality.
-                if entry.argument == 0 && takes_target {
+                if entry.argument == 0 && atomic_target
+                        .is_some_and(|target| entry.place.single().as_ref() == Some(target))
+                {
                     InvalidationEvent::CallWrite
                 } else {
                     InvalidationEvent::PrefixMoved
