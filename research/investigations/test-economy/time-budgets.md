@@ -4308,12 +4308,24 @@ whose content did not change. The stage is within its cells; nothing changes.
 
 ### `compiler/lint`: more compiler source
 
-On one Xeon 6975P-C (run 51866733135) the stage took 30.2 s at `d94da2aff`
-(12-10), 27.5 and 28.2 s at `6e17281e4` (12-21) and 35.3 and 35.5 s at
-`4361da7d2`, with 489,187, 503,823 and 618,470 lines of Rust in the compiler.
-On macOS (run 51868148449) `d94da2aff` took 62 to 75 s and `4361da7d2` 95 to
-110 s. The growth is attributed to the source, with the same runner and
-toolchain; removing it would mean checking less. Linux stays within its cells.
+[Run 51866733135](https://github.com/Ming-Research/Whitefoot/actions/runs/51866733135)
+built the stage from an empty target directory on one Xeon 6975P-C, two rounds
+in the order below:
+
+| source | lines of Rust in the compiler | round 1, s | round 2, s |
+|---|---:|---:|---:|
+| `d94da2aff` (12-10) | 489,187 | 38.7 | 30.2 |
+| `6e17281e4` (12-21) | 503,823 | 27.5 | 28.2 |
+| `4361da7d2` | 618,470 | 35.3 | 35.5 |
+
+The 38.7 s is above both readings of `4361da7d2` and does not fit the growth.
+It was the first build of the job; that this made it slow is a guess that no
+run has tested. The comparison therefore rests on `6e17281e4` against
+`4361da7d2`, 7 to 8 s apart in both rounds, on the second round of
+`d94da2aff`, and on macOS (run 51868148449), where `d94da2aff` took 62 to 75 s
+and `4361da7d2` 95 to 110 s. The growth is attributed to the source, with the
+same runner and toolchain; removing it would mean checking less. Linux stays
+within its cells.
 
 ### The five macOS budgets
 
