@@ -61,7 +61,8 @@ pub(super) fn judge(
 }
 
 /// The writes that accumulate a cell two iterations of the loop of `region`
-/// may both access, with what its certificate's steps separate; none where the certificate does not hold in the state `judged`.
+/// may both access, with what its certificate's steps separate; none where the
+/// certificate does not hold in the state `judged`.
 /// A call's accesses are no such write, as the certificate separates them all.
 pub(super) fn shared(
     read: Read<'_>,

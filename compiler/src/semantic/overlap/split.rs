@@ -55,8 +55,9 @@ impl<'f> Splits<'f> {
     }
 
     /// How the counted loop over `binder` with the body `body` splits, where
-    /// `shared` names each write of a cell two iterations may both write, and `outlives` says whether the body writes
-    /// storage that is not its iteration's own.
+    /// `shared` names each write of a cell two iterations may both write, and
+    /// `outlives` says whether the body writes storage that is not its
+    /// iteration's own.
     pub(in crate::semantic) fn split(
         &self,
         places: &PlaceMap,

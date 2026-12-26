@@ -191,9 +191,9 @@ pub(super) fn shared(
 }
 
 /// The writes among the accesses `member` of one iteration of `counted` that
-/// accumulate a cell another iteration may access too: those of the pairs that the pair judgment leaves alone as accumulating one
-/// cell, where the two are not disjoint. A write found once is not asked of
-/// again.
+/// accumulate a cell another iteration may access too: those of the pairs that
+/// the pair judgment leaves alone as accumulating one cell, where the two are
+/// not disjoint. A write found once is not asked of again.
 pub(super) fn shared_cells(
     state: &mut State<'_>,
     tree: &Tree<'_>,
