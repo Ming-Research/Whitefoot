@@ -135,8 +135,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   rw [site] at named
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
   -- the read is the next one the statement's guard makes
-  have header := headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node reach.2.2.1.raw
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+  have header := headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node
+    (Realized.run_at.mp reach.2.2.1) live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
   obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
   simp only [guardRealizes] at ok
   obtain ⟨w, index, ok⟩ := any_witness ok

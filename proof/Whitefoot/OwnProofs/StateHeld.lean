@@ -498,6 +498,7 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : SeqRun C P
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
   childrenWait _ k := k
+  move _ _ _ _ k := k
   reheld _ _ below k := fun o named =>
     have ⟨_, x, hx, opened⟩ := k o named
     (closed_opened (below x hx) opened).elim

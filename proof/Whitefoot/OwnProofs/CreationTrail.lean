@@ -170,8 +170,8 @@ theorem Trail.walked (h : Trail R m H) :
   induction h with
   | start => exact ⟨fun _ _ mem => absurd mem List.not_mem_nil, fun _ _ mem => absurd mem List.not_mem_nil⟩
   | @made m m' H s o t before made goes ih =>
-    have step := before.reaches.honest goes
     obtain ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, _, _, _, _, key⟩ := made
+    have step := SeqRun.At.ran run goes
     rcases WalkOrder.step_walks real before.reaches step with ⟨_, other⟩ |
         ⟨st', f', store', es', k', w', v', d', n', run', _, added⟩
     · exact (other _ _ _ _ _ _ _ _ _ run result).elim
@@ -194,8 +194,10 @@ theorem Trail.walked (h : Trail R m H) :
       · rw [(Prod.mk.inj (List.mem_singleton.mp mem)).1]
         exact ⟨t, List.mem_cons_self⟩
   | @kept m m' H src before none_ goes ih =>
-    have step := before.reaches.honest goes
     have same : m'.walks = m.walks := by
+      cases before.reaches.steps goes with
+      | shift sh => exact sh.same.2.1
+      | honest step => ?_
       cases src with
       | strand s =>
         rcases WalkOrder.step_walks real before.reaches step with ⟨same, _⟩ |

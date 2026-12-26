@@ -302,7 +302,7 @@ theorem record_kept {R : SeqRun C P Ty} (reach : R.Reached m) (found : m.strand?
       have ended := terminate_ended step
       rw [live] at ended
       cases ended
-  have gone := ((frameRecords C P R.code R.env m m' from_ reach.2.2.1.raw step).1 s ne changed).1
+  have gone := (reach.2.2.1.records step).1 s ne changed |>.1
   rw [found] at gone
   cases gone
 

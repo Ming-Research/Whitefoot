@@ -1049,9 +1049,10 @@ theorem production_quiet (reach : R.Reached m) (record : m.record = true)
   exact (whole.marked.installed
     { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }).same rfl rfl rfl
 
-/-- The roots a step's events and activations leave alone hold what they held. -/
-theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
-    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m') (quiet : Quiet Z m m') :
+/-- What a step's events and activations leave alone holds what it held, where
+the step changes the store under its footprint alone. -/
+theorem same_of_quiet {Z : Root → Prop}
+    (writes : ∀ q, m'.store.get? q ≠ m.store.get? q → InFootprint m m' q) (quiet : Quiet Z m m') :
     SameOn Z m.store m'.store := by
   refine ⟨fun r hr => ?_, fun b x hz => quiet.acts b x hz⟩
   apply Classical.byContradiction
@@ -1061,7 +1062,7 @@ theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
     unfold stepEvents
     rw [after]
     simp
-  rcases frameWrites C P c env m m' src ⟨r, []⟩ reach step changed with
+  rcases writes ⟨r, []⟩ changed with
     ⟨e, he, a, kind, writes, meets⟩ | ⟨b, x, root, moved⟩
   · rw [events] at he
     have away := (apart e he).1.2.1 a kind (by simpa [Access.writes] using writes)
@@ -1077,7 +1078,36 @@ theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
 omit [DecidableEq Ty] in
 theorem _root_.Kernel.SeqRun.At.same_of_quiet {Z : Root → Prop} {src : StepSource} (h : R.At m)
     (step : stepAt R.code R.env m src = some m') (quiet : Quiet Z m m') : SameOn Z m.store m'.store :=
-  OtherStrands.same_of_quiet h.raw step quiet
+  OtherStrands.same_of_quiet (FrameStep.stepAt_rel h.inv step).store quiet
+
+/-- A shift is quiet at roots that hold no binding of the activation it may
+begin, which is of the shift's strand and above the strand's frames. -/
+theorem shift_quiet_of {Z : Root → Prop} (here : R.At m) (sh : R.Shift m s m')
+    (own : R.order.home sh.next.1 = s → (∀ g ∈ sh.f :: sh.rest, R.order.rank g.act < R.order.rank sh.next) →
+      ∀ x, ¬ Z (.binding sh.next x)) : Quiet Z m m' := by
+  have start : Quiet Z m m := .refl here.inv.record
+  have record : m'.record = m.record := sh.same.2.2.1
+  rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, refs, home, above, _, store, trace⟩
+  · exact start.same record store trace
+  · have own := own home above
+    refine ((start.emit s _ (bind_kind own)).bound sh.next args own fun z hz r => ?_).same ?_ ?_ trace
+    · obtain ⟨y, eq⟩ := refs z hz
+      rw [eq]
+      rfl
+    · exact record.trans (Machine.emit_record m s _).symm
+    · show m'.store = bindArgs (m.emit s _).store sh.next args
+      rw [Machine.emit_store]
+      exact store
+
+/-- A shift is quiet for the strands it does not move. -/
+theorem shift_quiet (here : R.At m) (sh : R.Shift m s m') (ne : t ≠ s) (holding : List ObjId) :
+    Quiet (Readable R.order.home t holding) m m' :=
+  shift_quiet_of here sh fun home _ _ read => ne (read.symm.trans home)
+
+/-- A shift leaves the roots another strand can read as they were. -/
+theorem shift_reads (here : R.At m) (sh : R.Shift m s m') (ne : t ≠ s) (holding : List ObjId) :
+    SameOn (Readable R.order.home t holding) m.store m'.store :=
+  same_of_quiet ((SeqRun.Steps.shift sh).rel here.inv).store (shift_quiet here sh ne holding)
 
 /-- The root of a release a strand owes is none another strand can read: a
 binding of an activation of its own, or the root of an object whose life has

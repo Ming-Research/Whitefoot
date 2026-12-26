@@ -455,13 +455,17 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
       ∃ t, R.CreatedAs m o t ∧ w = releaseWalk R.tc t)
     (by simp [Machine.start]) ?_
   intro m m' s hrm ih goes o w hw
-  have hstep := hrm.honest goes
   have oldRecord (mem : (o, w) ∈ m.walks) :
       ∃ t, R.CreatedAs m' o t ∧ w = releaseWalk R.tc t := by
     obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
       run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
     exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
       run, result, point, hb, hn, share, key, step, tail.tail goes⟩, eq⟩
+  cases hrm.steps goes with
+  | shift sh =>
+    rw [sh.same.2.1] at hw
+    exact oldRecord hw
+  | honest hstep => ?_
   cases s
   case host =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host hstep

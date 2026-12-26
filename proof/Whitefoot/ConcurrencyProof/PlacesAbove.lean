@@ -1277,8 +1277,7 @@ theorem completedBelow (rows : RowsStayLocalIn c env m) (reach : Reaches c env (
       · obtain ⟨f, hf, hy'⟩ := List.mem_flatMap.mp mem
         obtain ⟨i, eq⟩ := (fit.frames f hf).kids y hy'
         refine ⟨f.origin, i, eq, ?_⟩
-        rw [← (all p t hp).homed f hf]
-        exact (all p t hp).owner f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
+        exact (all p t hp).ran f hf
       · have fits := fit.mode
         cases hm : t.mode with
         | joining ids cells next =>

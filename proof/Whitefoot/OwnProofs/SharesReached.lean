@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.RowStepsAgree
+import Whitefoot.OwnProofs.ShiftsKeep
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
 import Whitefoot.OwnProofs.StepSharesCalls
@@ -34,7 +35,7 @@ theorem allAgree_of_agreeing (hRet : ReturnAgrees)
     endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees startShares owedStepShares gotoStepShares scopeExitStepShares
     createStepShares callEntryShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares
     atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
-    hostResumeShares stepsKeepStates R m hp
+    hostResumeShares shiftsAgree shiftsShare stepsKeepStates R m hp
 
 /-- The frame invariant of every realized run, where returns keep it. -/
 theorem framesAgree_of_agreeing (hRet : ReturnAgrees) : FramesAgree := by

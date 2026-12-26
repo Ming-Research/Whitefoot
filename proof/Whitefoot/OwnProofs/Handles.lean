@@ -702,7 +702,24 @@ theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [D
     apply no_free
     simp [Machine.start]
   · intro m m' src hrm hm hstep
-    have hstep := hrm.honest hstep
+    cases hrm.steps hstep with
+    | shift sh =>
+      refine ⟨sh.same.2.2.1.trans hm.1, ?_⟩
+      have out : m'.outstanding = m.outstanding := by
+        funext o
+        simp only [Machine.outstanding, Machine.obj?, sh.same.1]
+      rw [out]
+      rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, _, trace⟩
+      · rw [trace]
+        exact hm.2
+      · have next := emit_quiet hm _ _ (bind_quiet sh.next args)
+        have same : ∀ o, (m.emit _ (bindEvents sh.next args)).outstanding o = m.outstanding o := by
+          intro o
+          unfold Machine.emit
+          split <;> rfl
+        rw [trace]
+        exact ⟨fun o => by rw [← same o]; exact next.2.1 o, next.2.2⟩
+    | honest hstep => ?_
     have shape := reached_strands hreal hrm
     cases src with
     | host s =>

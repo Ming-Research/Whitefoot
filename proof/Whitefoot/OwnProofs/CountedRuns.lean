@@ -106,8 +106,14 @@ private theorem facts (real : R.realizes)
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last
-      exact HeldLive.All.step (ih u before less).statementsLive before.owes
-        (agreed keeps quiet exits starts here).2 (before.honest last)
+      have old := (ih u before less).statementsLive
+      cases before.steps last with
+      | honest step => exact HeldLive.All.step old before.owes (agreed keeps quiet exits starts here).2 step
+      | shift sh =>
+        refine HeldLive.All.unmoved old sh.same.1 fun t ht => ?_
+        rcases sh.mem ht with rfl | ⟨mem, _⟩
+        · exact ⟨sh.st, List.mem_of_find?_eq_some sh.found, fun _ held => held⟩
+        · exact ⟨t, mem, fun _ held => held⟩
 
 end CountedRuns
 

@@ -78,13 +78,57 @@ theorem heldOf_nil {fs : List (Frame P)} {ps : List Pending} (h : dropsOf ps = [
 /-- Each activation is of the origin its frame runs in. -/
 def Homed (fs : List (Frame P)) : Prop := ∀ f ∈ fs, f.act.1 = f.origin
 
+/-- What a step leaves of the origins of a record's frames: they are the
+activations' own where those of the frames before are, and each frame's is one
+a frame before ran in or its own activation's. -/
+structure Tame (xs ys : List (Frame P)) : Prop where
+  homed : Homed xs → Homed ys
+  ran : ∀ g ∈ ys, (∃ g' ∈ xs, g'.origin = g.origin) ∨ g.act.1 = g.origin
+
+theorem Tame.refl (fs : List (Frame P)) : Tame fs fs := ⟨id, fun g hg => .inl ⟨g, hg, rfl⟩⟩
+
+theorem Tame.nil {xs : List (Frame P)} : Tame xs [] := ⟨fun _ _ h => (by cases h), fun _ h => (by cases h)⟩
+
+theorem Tame.tail {g : Frame P} {fs : List (Frame P)} : Tame (g :: fs) fs :=
+  ⟨fun h f hf => h f (List.mem_cons_of_mem _ hf), fun f hf => .inl ⟨f, List.mem_cons_of_mem _ hf, rfl⟩⟩
+
+/-- One frame more, which runs in its activation's own origin. -/
+theorem Tame.new {g : Frame P} {xs ys : List (Frame P)} (own : g.act.1 = g.origin) (h : Tame xs ys) :
+    Tame xs (g :: ys) := by
+  refine ⟨fun hs f hf => ?_, fun f hf => ?_⟩
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact own
+    · exact h.homed hs f hf
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact .inr own
+    · exact h.ran f hf
+
+theorem Tame.append {gs xs ys : List (Frame P)} (own : ∀ g ∈ gs, g.act.1 = g.origin) (h : Tame xs ys) :
+    Tame xs (gs ++ ys) := by
+  induction gs with
+  | nil => exact h
+  | cons g gs ih =>
+    exact .new (own g List.mem_cons_self) (ih fun x hx => own x (List.mem_cons_of_mem _ hx))
+
+/-- The first frame at another point. -/
+theorem Tame.here {g g' : Frame P} {fs : List (Frame P)} (act : g'.act = g.act) (org : g'.origin = g.origin) :
+    Tame (g :: fs) (g' :: fs) := by
+  refine ⟨fun hs f hf => ?_, fun f hf => ?_⟩
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · rw [act, org]
+      exact hs g List.mem_cons_self
+    · exact hs f (List.mem_cons_of_mem _ hf)
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · exact .inl ⟨g, List.mem_cons_self, org.symm⟩
+    · exact .inl ⟨f, List.mem_cons_of_mem _ hf, rfl⟩
+
 /-- What the record `y` of strand `t` keeps at every machine an execution
 reaches. -/
 structure StrandAt (m : Machine P) (t : StrandId) (y : Strand P) : Prop where
   owner : ∀ act ∈ heldOf y.frames y.pending, Owner m t act.1
   live : ∀ act ∈ heldOf y.frames y.pending, act ∈ m.store.acts
   nodup : (heldOf y.frames y.pending).Nodup
-  homed : Homed y.frames
+  ran : ∀ f ∈ y.frames, Owner m t f.origin
   done : y.completed = true → heldOf y.frames y.pending = []
   kids : ∀ i ∈ kidsOf y.frames y.mode, Present m i
 
@@ -132,11 +176,11 @@ structure Moved (a n : Machine P) (s : StrandId) (x y : Strand P) : Prop where
   here : n.strand? s = some y
   live : ∀ act ∈ heldOf y.frames y.pending, act ∈ n.store.acts
   nodup : (heldOf y.frames y.pending).Nodup
-  homed : Homed y.frames
+  homed : Tame x.frames y.frames
   done : y.completed = true → heldOf y.frames y.pending = []
   kids : ∀ i ∈ kidsOf y.frames y.mode, Present n i
   sources : ∀ act ∈ heldOf y.frames y.pending,
-    (∃ act' ∈ heldOf x.frames x.pending, act'.1 = act.1) ∨
+    (∃ act' ∈ heldOf x.frames x.pending, act'.1 = act.1) ∨ act.1 = a.originOf s ∨
     ((∀ t, Present n t → Present a t) ∧
       ∃ j, (a.counts (a.originOf s)).started ≤ j ∧ act.1 = a.originOf s ++ [j])
   present : ∀ t, Present a t → Present n t
@@ -499,9 +543,9 @@ theorem launched_acts (y o : StrandId) (site : Nat) (cells : List Cell) (r : Str
 activations the record holds. -/
 theorem settle (hs : a.strand? s = some x) (ho : a.originOf s = o) (c : Carries o a b) (hid : st.id = s)
     {L : List ActId} (held : heldOf st.frames st.pending = L)
-    (live : ∀ act ∈ L, act ∈ b.store.acts) (nodup : L.Nodup) (homed : Homed st.frames)
+    (live : ∀ act ∈ L, act ∈ b.store.acts) (nodup : L.Nodup) (homed : Tame x.frames st.frames)
     (done : st.completed = true → L = []) (kids : ∀ i ∈ kidsOf st.frames st.mode, Present b i)
-    (sources : ∀ act ∈ L, (∃ act' ∈ heldOf x.frames x.pending, act'.1 = act.1) ∨
+    (sources : ∀ act ∈ L, (∃ act' ∈ heldOf x.frames x.pending, act'.1 = act.1) ∨ act.1 = o ∨
       ((∀ t, Present b t → Present a t) ∧ ∃ j, (a.counts o).started ≤ j ∧ act.1 = o ++ [j]))
     (dropped : ∀ act ∈ a.store.acts, act ∈ b.store.acts ∨ act ∈ heldOf x.frames x.pending ∨
       ∃ i z, act = (i, 0) ∧ a.strand? i = some z ∧ z.completed = true)
@@ -518,8 +562,8 @@ theorem settle (hs : a.strand? s = some x) (ho : a.originOf s = o) (c : Carries 
     homed := homed
     done := done
     kids := fun i hi => (present_set b st).mpr (kids i hi)
-    sources := fun act ha => (sources act ha).imp id fun ⟨same, new⟩ =>
-      ⟨fun t ht => same t ((present_set b st).mp ht), new⟩
+    sources := fun act ha => (sources act ha).imp id (.imp id fun ⟨same, new⟩ =>
+      ⟨fun t ht => same t ((present_set b st).mp ht), new⟩)
     present := fun t ht => (present_set b st).mpr (c.present t ht)
     others := by
       intro t y ne hy
@@ -536,7 +580,7 @@ theorem still (w : StrandAt a s x) (hs : a.strand? s = some x) (k : Calm a n) : 
   here := (strand?_same k.1 s).trans hs
   live := fun act ha => k.keep (w.live act ha)
   nodup := w.nodup
-  homed := w.homed
+  homed := .refl _
   done := w.done
   kids := fun i hi => (k.carries (o := s)).present i (w.kids i hi)
   sources := fun act ha => .inl ⟨act, ha, rfl⟩
@@ -548,7 +592,7 @@ theorem still (w : StrandAt a s x) (hs : a.strand? s = some x) (k : Calm a n) : 
 /-- A step after which the strand's record holds what it held. -/
 theorem same (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.completed = false)
     (k : Calm a b) (hid : st.id = s) (held : heldOf st.frames st.pending = heldOf x.frames x.pending)
-    (homed : Homed st.frames) (done : st.completed = x.completed)
+    (homed : Tame x.frames st.frames) (done : st.completed = x.completed)
     (kids : ∀ i ∈ kidsOf st.frames st.mode, i ∈ kidsOf x.frames x.mode) :
     Moved a (b.setStrand st) s x st := by
   refine settle hs rfl k.carries hid held (fun act ha => k.keep (w.live act ha)) w.nodup homed ?_ ?_
@@ -566,8 +610,7 @@ structure Front (a : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (cal
   held : heldOf x.frames x.pending = f.act :: callers.map Frame.act
   nodup : (f.act :: callers.map Frame.act).Nodup
   live : ∀ act ∈ f.act :: callers.map Frame.act, act ∈ a.store.acts
-  home : f.act.1 = f.origin
-  homes : Homed callers
+  frames : x.frames = f :: callers
   children : ∀ i ∈ f.children, Present a i
   kids : ∀ i ∈ callers.flatMap Frame.children, Present a i
   origin : a.originOf s = f.origin
@@ -580,12 +623,10 @@ theorem front (inv : Inv a) (g : StrandAt a s x) (hs : a.strand? s = some x) (e 
     exact heldOf_nil rfl
   have nodup := g.nodup
   have live := g.live
-  have homed := g.homed
   have kids := g.kids
   rw [held] at nodup live
-  rw [e] at homed kids
-  refine ⟨hs, held, nodup, live, homed f List.mem_cons_self,
-    fun h hh => homed h (List.mem_cons_of_mem _ hh), ?_, ?_, ?_, fun act ha => inv.acts act ha⟩
+  rw [e] at kids
+  refine ⟨hs, held, nodup, live, e, ?_, ?_, ?_, fun act ha => inv.acts act ha⟩
   · intro i hi
     exact kids i (List.mem_append_left _ (List.mem_flatMap.mpr ⟨f, List.mem_cons_self, hi⟩))
   · intro i hi
@@ -632,8 +673,8 @@ theorem Front.here (g : Front a s x f callers) (c : Carries f.origin a b)
     (notDone active) ?_ ?_ (fun _ ha => .inl (acts _ ha))
     (fun act ha => (news act ha).elim (fun h => .old h fun hx => by rw [← g.held]; exact hx)
       fun h => .inr (.inr (.inr h)))
-  · rw [fr]
-    exact homed_cons (by rw [act, org]; exact g.home) g.homes
+  · rw [fr, g.frames]
+    exact .here act org
   · intro i hi
     rw [fr] at hi
     rcases kids_cons hi with hi | hi
@@ -692,8 +733,8 @@ theorem Front.call (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : 
     · rw [acts]
       exact List.mem_cons_self
     · exact keep _ (g.live act ha)
-  · rw [frames]
-    exact homed_cons (by rw [act, org]) (homed_cons (by rw [act', org']; exact g.home) g.homes)
+  · rw [frames, g.frames]
+    exact .new (by rw [act, org]) (.here act' org')
   · intro i hi
     refine (carriesSame (o := s) (strands.trans k.1)).present i ?_
     rw [frames] at hi
@@ -707,7 +748,7 @@ theorem Front.call (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : 
       · exact g.kids i hi
   · intro act ha
     rcases List.mem_cons.mp ha with rfl | ha
-    · exact .inl ⟨f.act, by rw [g.held]; exact List.mem_cons_self, g.home⟩
+    · exact .inr (.inl rfl)
     · exact .inl ⟨act, by rw [g.held]; exact ha, rfl⟩
   case rests =>
     intro act ha
@@ -751,8 +792,8 @@ theorem Front.tail (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : 
     intro u hu v hv eq
     rw [List.mem_singleton.mp hv] at eq
     exact old.1 (eq ▸ hu)
-  · rw [frames]
-    exact homed_cons (by rw [act, org]) g.homes
+  · rw [frames, g.frames]
+    exact .new (by rw [act, org]) .tail
   · intro i hi
     refine (carriesSame (o := s) (strands.trans k.1)).present i ?_
     rw [frames] at hi
@@ -763,7 +804,7 @@ theorem Front.tail (g : Front a s x f callers) (rel : FrameStep.Rel s a m) (k : 
     · exact g.kids i hi
   · intro act ha
     rcases List.mem_cons.mp ha with rfl | ha
-    · exact .inl ⟨f.act, by rw [g.held]; exact List.mem_cons_self, g.home⟩
+    · exact .inr (.inl rfl)
     · exact .inl ⟨act, by rw [g.held]; exact mem act ha, rfl⟩
   case rests =>
     intro act ha
@@ -792,7 +833,7 @@ theorem Front.pop {h : Frame P} {rest : List (Frame P)} (g : Front a s x f (h ::
   have strands : b.strands = a.strands := w.1.trans k.1
   refine settle g.found g.origin (carriesSame strands) hid
     (L := (h :: rest).map Frame.act) (by rw [heldOf_nil dr, frames]) ?_ (List.nodup_cons.mp g.nodup).2
-    (by rw [frames]; exact g.homes) (notDone active) ?_ ?_ ?_ ?_
+    (by rw [frames, g.frames]; exact .tail) (notDone active) ?_ ?_ ?_ ?_
   · intro act ha
     have ne : act ≠ f.act := fun eq => (List.nodup_cons.mp g.nodup).1 (eq ▸ ha)
     exact w.keep (mem_drop.mpr ⟨k.keep (g.live act (List.mem_cons_of_mem _ ha)), ne⟩)
@@ -819,7 +860,7 @@ theorem Front.last (g : Front a s x f []) (k : Calm a m) {y : StrandId} (same : 
   have strands : (m.lastReturn y f.act).strands = a.strands :=
     (Machine.lastReturn_strands m y f.act).trans k.1
   refine settle g.found g.origin (carriesSame strands) hid (L := []) (by rw [heldOf_nil dr, frames]; rfl)
-    (fun _ h => by cases h) List.nodup_nil (by rw [frames]; intro _ h; cases h) (fun _ => rfl) ?_
+    (fun _ h => by cases h) List.nodup_nil (by rw [frames]; exact .nil) (fun _ => rfl) ?_
     (fun _ h => by cases h) ?_ ?_
   · intro i hi
     rw [frames] at hi
@@ -849,7 +890,7 @@ theorem Front.discard (g : Front a s x f []) (k : Calm a b) (hid : st.id = s)
     (frames : st.frames = []) (dr : dropsOf st.pending = [f.act]) (md : joined st.mode = [])
     (active : st.completed = false) : Moved a (b.setStrand st) s x st := by
   refine settle g.found g.origin k.carries hid (L := [f.act]) (by rw [heldOf_eq dr, frames]; rfl) ?_
-    (by simp) (by rw [frames]; intro _ h; cases h) (notDone active) ?_ ?_ (fun _ ha => .inl (k.keep ha))
+    (by simp) (by rw [frames]; exact .nil) (notDone active) ?_ ?_ (fun _ ha => .inl (k.keep ha))
     (fun act ha => .old (by rw [← k.2]; exact ha) fun hx => by rw [g.held] at hx; exact hx)
   · intro act ha
     rw [List.mem_singleton.mp ha]
@@ -967,11 +1008,8 @@ theorem Front.inOrder (g : Front a s x f callers) (k : Calm a m)
     intro al
     have lt : j < (a.counts f.origin).started := al.2 f.origin j (List.prefix_refl _)
     omega
-  · rw [frames]
-    intro h hh
-    rcases List.mem_append.mp hh with hh | hh
-    · exact (each h hh).2.1
-    · exact homed_cons (by rw [act, org]; exact g.home) g.homes h hh
+  · rw [frames, g.frames]
+    exact .append (fun h hh => (each h hh).2.1) (.here act org)
   · intro i hi
     refine (carriesSame (o := s) strands).present i ?_
     rw [frames] at hi
@@ -988,7 +1026,7 @@ theorem Front.inOrder (g : Front a s x f callers) (k : Calm a m)
   · intro act ha
     rcases List.mem_append.mp ha with ha | ha
     · obtain ⟨_, j, l, e⟩ := numbered act ha
-      exact .inr ⟨fun t ht => (carriesSame (o := s) strands.symm).present t ht, j, l, by rw [e]⟩
+      exact .inr (.inr ⟨fun t ht => (carriesSame (o := s) strands.symm).present t ht, j, l, by rw [e]⟩)
     · exact .inl ⟨act, by rw [g.held]; exact ha, rfl⟩
   case rests =>
     intro act ha
@@ -1195,9 +1233,9 @@ theorem owed (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.comple
   have kids : ∀ i ∈ kidsOf st.frames st.mode, i ∈ kidsOf x.frames x.mode := fun i hi => by
     rw [← hfr, ← hm]
     exact hi
-  have homed : Homed st.frames := by
+  have homed : Tame x.frames st.frames := by
     rw [hfr]
-    exact w.homed
+    exact .refl _
   cases p with
   | release q walk =>
     cases hr : Kernel.release walk a st.id q with
@@ -1288,12 +1326,12 @@ theorem goto_completed (st : Strand P) (p : P) : (st.goto p).completed = st.comp
   cases st with
   | mk id frames => cases frames <;> rfl
 
-theorem goto_homed {st : Strand P} (p : P) (h : Homed st.frames) : Homed (st.goto p).frames := by
+theorem goto_homed (st : Strand P) (p : P) : Tame st.frames (st.goto p).frames := by
   cases st with
   | mk id frames =>
     cases frames with
-    | nil => exact h
-    | cons f rest => exact homed_cons (h f List.mem_cons_self) fun g hg => h g (List.mem_cons_of_mem _ hg)
+    | nil => exact .refl _
+    | cons f rest => exact .here rfl rfl
 
 theorem less_kids {fs : List (Frame P)} {md md' : Mode P} (hm : joined md = []) :
     ∀ i ∈ kidsOf fs md, i ∈ kidsOf fs md' := fun _ hi => List.mem_append_left _ (idle hm hi)
@@ -1326,7 +1364,7 @@ theorem joins (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.compl
     cases this
   have strands : (m.dropActivations (ids.map fun i => (i, 0))).strands = a.strands := k.1
   refine settle hs rfl (carriesSame strands) (by rw [StepWalk.goto_id]; exact hid) held ?_ w.nodup
-    (goto_homed pt (by rw [hfr]; exact w.homed)) ?_ ?_ (fun act ha => .inl ⟨act, ha, rfl⟩) ?_
+    (by rw [← hfr]; exact goto_homed st pt) ?_ ?_ (fun act ha => .inl ⟨act, ha, rfl⟩) ?_
     (fun act ha => .old (by rw [← k.2]; exact (mem_dropAll.mp ha).1) id)
   · exact fun act ha => mem_dropAll.mpr ⟨k.keep (w.live act ha), apart act ha⟩
   · rw [goto_completed]
@@ -1347,7 +1385,7 @@ theorem resumes (w : StrandAt a s x) (hs : a.strand? s = some x) (active : x.com
     (hm : joined st.mode = []) (live : st.completed = false) :
     Moved a (b.setStrand (st.goto pt)) s x (st.goto pt) :=
   same w hs active k (by rw [StepWalk.goto_id]; exact hid) (by rw [goto_held, hfr, hp])
-    (goto_homed pt (by rw [hfr]; exact w.homed)) (by rw [goto_completed]; exact live.trans active.symm)
+    (by rw [← hfr]; exact goto_homed st pt) (by rw [goto_completed]; exact live.trans active.symm)
     (by rw [goto_kids, hfr]; exact less_kids hm)
 
 /-- A step of strand `s`. -/
@@ -1407,9 +1445,9 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
       all_goals first
         | (cases ok; done)
         | (cases ok
-           exact ⟨_, same w hs active (.refl _) hid (held .run) w.homed active.symm (less_kids rfl)⟩)
+           exact ⟨_, same w hs active (.refl _) hid (held .run) (.refl _) active.symm (less_kids rfl)⟩)
         | (cases ok
-           exact ⟨_, same w hs active (calm_emit _ _ _) hid (held .run) w.homed active.symm (less_kids rfl)⟩)
+           exact ⟨_, same w hs active (calm_emit _ _ _) hid (held .run) (.refl _) active.symm (less_kids rfl)⟩)
         | (cases ok
            exact ⟨_, resumes w hs active (calm_emit _ _ _) _ hid rfl hp.symm rfl rfl⟩)
 
@@ -1439,7 +1477,7 @@ theorem produced {env : Env} (w : StrandAt a s x) (hs : a.strand? s = some x)
     have c : Calm a (u.markHost a.trace.size) := ⟨wrote.1, wrote.2⟩
     have r := same (b := u.markHost a.trace.size)
       (st := { x with mode := .host k dest writes next (some (env.inputs.hostOutcome x.origin k)) })
-      w hs active c hid rfl w.homed rfl (less_kids rfl)
+      w hs active c hid rfl (.refl _) rfl (less_kids rfl)
     exact ⟨_, r.here, r.live, r.nodup, r.homed, r.done, r.kids, r.sources, r.present,
       fun t y ne hy => (r.others t y ne hy).imp id fun ⟨bg, new⟩ =>
         ⟨⟨bg.frames, bg.pending, bg.mode, bg.completed, bg.live, bg.result, bg.unbound⟩, new⟩, r.dropped, r.rests⟩
@@ -1461,8 +1499,8 @@ theorem StrandAt.origin (inv : Inv a) (w : StrandAt a s x) (hs : a.strand? s = s
     exact ⟨hid ▸ inv.ids x (List.mem_of_find?_eq_some hs), self s, fun _ _ h => h⟩
   | cons f rest =>
     have e : a.originOf s = f.origin := by simp only [Machine.originOf, hs, Strand.origin, hf]
-    rw [e, ← w.homed f (by rw [hf]; exact List.mem_cons_self)]
-    exact w.owner f.act (by rw [hf]; exact List.mem_append_left _ List.mem_cons_self)
+    rw [e]
+    exact w.ran f (by rw [hf]; exact List.mem_cons_self)
 
 /-- A step keeps each strand and each number an origin has used. -/
 theorem Moved.growth (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (hs : m.strand? s = some x) :
@@ -1485,11 +1523,19 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
   by_cases e : t = s
   · subst e
     obtain rfl : y = z := Option.some.inj (mv.here.symm.trans hz)
-    refine ⟨?_, mv.live, mv.nodup, mv.homed, mv.done, mv.kids⟩
+    suffices owner : ∀ act ∈ heldOf y.frames y.pending, Owner n t act.1 by
+      refine ⟨owner, mv.live, mv.nodup, fun f hf => ?_, mv.done, mv.kids⟩
+      rcases mv.homed.ran f hf with ⟨g, hg, same⟩ | own
+      · rw [← same]
+        exact growth.owner (w.ran g hg)
+      · rw [← own]
+        exact owner f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
     intro act ha
-    rcases mv.sources act ha with ⟨act', h', e⟩ | ⟨old, j, le, e⟩
+    rcases mv.sources act ha with ⟨act', h', e⟩ | e | ⟨old, j, le, e⟩
     · rw [← e]
       exact growth.owner (w.owner act' h')
+    · rw [e]
+      exact growth.owner (w.origin rel.old hs)
     · have res := (rel.now.acts act (mv.live act ha)).2
       have base := growth.owner (w.origin rel.old hs)
       rw [e] at res ⊢
@@ -1504,7 +1550,7 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
         omega
   · rcases mv.others t z e hz with old | ⟨bg, _⟩
     · have v := all t z old
-      refine ⟨fun act ha => growth.owner (v.owner act ha), ?_, v.nodup, v.homed, v.done,
+      refine ⟨fun act ha => growth.owner (v.owner act ha), ?_, v.nodup, fun f hf => growth.owner (v.ran f hf), v.done,
         fun i hi => mv.present i (v.kids i hi)⟩
       intro act ha
       rcases mv.dropped act (v.live act ha) with h | h | ⟨i, u, rfl, hu, done⟩
@@ -1529,8 +1575,10 @@ theorem Moved.everyone (mv : Moved m n s x y) (rel : FrameStep.Rel s m n) (all :
         rw [held] at ha
         rw [List.mem_singleton.mp ha]
         exact bg.live
-      · rw [frames]
-        exact homed_cons rfl (fun _ h => by cases h)
+      · intro f hf
+        rw [frames] at hf
+        rw [List.mem_singleton.mp hf]
+        exact ⟨(rel.now.acts _ bg.live).2, self t, fun _ _ h => h⟩
       · intro h
         rw [bg.completed] at h
         cases h
@@ -1577,7 +1625,7 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
           intro t z hz
           have v := all t z hz
           exact ⟨fun act ha => ⟨(v.owner act ha).used, (v.owner act ha).under, (v.owner act ha).longest⟩,
-            v.live, v.nodup, v.homed, v.done, v.kids⟩
+            v.live, v.nodup, fun f hf => ⟨(v.ran f hf).used, (v.ran f hf).under, (v.ran f hf).longest⟩, v.done, v.kids⟩
         · cases step
       · cases step
     · cases step
@@ -1599,7 +1647,9 @@ theorem everyone_start {C : Type} [Code C P] (c : C) : Everyone (Machine.start c
   · intro act ha
     rw [held act ha]
     exact List.mem_cons_self
-  · exact homed_cons rfl (fun _ h => by cases h)
+  · intro f hf
+    rw [List.mem_singleton.mp hf]
+    exact ⟨reservedNil _, self [], fun _ _ h => h⟩
   · intro h
     cases h
   · intro i hi
@@ -1610,6 +1660,40 @@ theorem everyone {C : Type} [Code C P] {c : C} {env : Env}
   (reaches_invariant (c := c) (env := env) (fun m : Machine P => Inv m ∧ Everyone m)
     ⟨inv_start c, everyone_start c⟩
     (fun _ _ _ _ h step => ⟨(stepAt_rel h.1 step).now, everyone_step h.1 h.2 step⟩) reach).2
+
+/-- Every frame of a machine's strands runs in the origin of its activation. -/
+def Homes (m : Machine P) : Prop := ∀ t y, m.strand? t = some y → Homed y.frames
+
+theorem homes {C : Type} [Code C P] {c : C} {env : Env}
+    (reach : Reaches c env (Machine.start c) m) : Homes m := by
+  refine (reaches_invariant (c := c) (env := env) (fun m : Machine P => (Inv m ∧ Everyone m) ∧ Homes m)
+    ⟨⟨inv_start c, everyone_start c⟩, ?_⟩ ?_ reach).2
+  · intro t y hy f hf
+    obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some hy)
+    rw [List.mem_singleton.mp hf]
+  · intro m n src _ h step
+    refine ⟨⟨(stepAt_rel h.1.1 step).now, everyone_step h.1.1 h.1.2 step⟩, ?_⟩
+    rcases moved h.1.1 h.1.2 step with rfl | ⟨x, y, hs, mv⟩
+    · simp only [stepAt] at step
+      split at step
+      · unfold terminateStep at step
+        split at step
+        · split at step
+          · cases step
+            exact h.2
+          · cases step
+        · cases step
+      · cases step
+    · intro t z hz
+      by_cases e : t = src.concerns
+      · subst e
+        obtain rfl : y = z := Option.some.inj (mv.here.symm.trans hz)
+        exact mv.homed.homed (h.2 _ x hs)
+      · rcases mv.others t z e hz with old | ⟨bg, _⟩
+        · exact h.2 t z old
+        · obtain ⟨p, frames⟩ := bg.frames
+          rw [frames]
+          exact homed_cons rfl (fun _ h => by cases h)
 
 /-! ## The strand that holds an activation -/
 
@@ -1728,10 +1812,8 @@ theorem holder {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env 
 /-- At a reached machine a strand owns the origin of each of its frames: its
 id is the longest id of a strand that prefixes the origin. -/
 theorem frameOwner {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m)
-    (hs : m.strand? s = some x) (hf : f ∈ x.frames) : Owner m s f.origin := by
-  have w := everyone reach s x hs
-  rw [← w.homed f hf]
-  exact w.owner f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
+    (hs : m.strand? s = some x) (hf : f ∈ x.frames) : Owner m s f.origin :=
+  (everyone reach s x hs).ran f hf
 
 /-- At a reached machine no two strands have frames that run in one origin. -/
 theorem originsApart {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m)
@@ -1766,13 +1848,119 @@ end StrandOrigins
 /-! ## At a machine of a run -/
 
 section
-variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m n : Machine P} {s : StrandId}
 
-theorem SeqRun.At.everyone (h : R.At m) : StrandOrigins.Everyone m := StrandOrigins.everyone h.raw
+/-- A shift ends no activation. -/
+theorem SeqRun.Shift.acts (sh : R.Shift m s n) : ∀ act ∈ m.store.acts, act ∈ n.store.acts := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, shifts, after, _⟩ := sh
+  subst after
+  intro act ha
+  cases shifts with
+  | turn _ _ _ _ _ _ => exact ha
+  | note _ => exact ha
+  | begins _ _ _ _ _ _ _ _ =>
+    show act ∈ (Machine.emit _ _ _).store.acts
+    rw [FrameStep.emit_store]
+    exact (StrandOrigins.ordered _ _ _ m _).1 act ha
+  | owe _ _ _ _ => exact ha
 
-theorem SeqRun.At.frameLive (h : R.At m) {s : StrandId} {x : Strand P} {f : Frame P} (hs : m.strand? s = some x)
+open FrameStep Lineage StrandOrigins in
+/-- A shift keeps what `StrandAt` says of every strand. -/
+theorem SeqRun.Shift.everyone (sh : R.Shift m s n) (inv : FrameStep.Inv m) (all : Everyone m) : Everyone n := by
+  have rel : FrameStep.Rel s m n := (SeqRun.Steps.shift sh).rel inv
+  have now := sh.now
+  have others := fun t (ne : t ≠ s) => sh.others ne
+  have kept := sh.acts
+  obtain ⟨x, f, rest, pt, origin, owed, base, live, found, going, pending, mode, frames, waits, node, shifts, after,
+    vals⟩ := sh
+  have now : n.strand? s = some (SeqRun.shiftedTo x f rest pt origin owed) := now
+  have there : ∀ t, Present n t ↔ Present m t := fun t => by
+    by_cases e : t = s
+    · subst e
+      exact ⟨fun _ => ⟨x, found⟩, fun _ => ⟨_, now⟩⟩
+    · unfold Present
+      rw [others t e]
+  have growth : Growth m n :=
+    ⟨fun y => (rel.grow y).1, fun y => (rel.grow y).2, fun t => (there t).mpr, fun t _ => (there t).mp⟩
+  have w := all s x found
+  have top : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  have org : Owner m s origin := by
+    cases shifts with
+    | turn _ _ used under longest _ =>
+      refine ⟨used, under, fun t ht pre => ?_⟩
+      obtain ⟨y, hy⟩ := ht
+      have id := foundId hy
+      rw [← id] at pre ⊢
+      exact longest y (List.mem_of_find?_eq_some hy) pre
+    | note _ => exact w.ran f top
+    | begins _ _ _ _ _ _ _ _ => exact w.ran f top
+    | owe _ _ _ _ => exact w.ran f top
+  have drops : owed = [] ∨ (owed = [.drop (origin, 0)] ∧ (origin, 0) ∈ m.store.acts ∧
+      ∀ g ∈ x.frames, g.act ≠ (origin, 0)) := by
+    cases shifts with
+    | turn _ _ _ _ _ _ => exact .inl rfl
+    | note _ => exact .inl rfl
+    | begins _ _ _ _ _ _ _ _ => exact .inl rfl
+    | owe here unheld _ _ => exact .inr ⟨rfl, here, (unheld x (List.mem_of_find?_eq_some found)).1⟩
+  have held : heldOf x.frames x.pending = x.frames.map Frame.act := by
+    rw [pending]
+    exact heldOf_nil rfl
+  have after' : heldOf (SeqRun.shiftedTo x f rest pt origin owed).frames
+      (SeqRun.shiftedTo x f rest pt origin owed).pending = x.frames.map Frame.act ++ dropsOf owed := by
+    rw [frames]
+    rfl
+  have old : ∀ act ∈ x.frames.map Frame.act, act ∈ heldOf x.frames x.pending := fun act ha => by
+    rw [held]
+    exact ha
+  intro t z hz
+  by_cases e : t = s
+  · subst e
+    obtain rfl := Option.some.inj (now.symm.trans hz)
+    refine ⟨fun act ha => ?_, fun act ha => ?_, ?_, fun g hg => ?_, fun done => ?_, fun i hi => ?_⟩
+    · rw [after'] at ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact growth.owner (w.owner act (old act ha))
+      · rcases drops with rfl | ⟨rfl, _⟩
+        · simp [dropsOf] at ha
+        · obtain rfl : act = (origin, 0) := by simpa [dropsOf] using ha
+          exact growth.owner org
+    · rw [after'] at ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact kept act (w.live act (old act ha))
+      · rcases drops with rfl | ⟨rfl, here, _⟩
+        · simp [dropsOf] at ha
+        · obtain rfl : act = (origin, 0) := by simpa [dropsOf] using ha
+          exact kept _ here
+    · rw [after']
+      have nodup := w.nodup
+      rw [held] at nodup
+      rcases drops with rfl | ⟨rfl, _, apart⟩
+      · simpa [dropsOf] using nodup
+      · refine List.nodup_append.mpr ⟨nodup, by simp [dropsOf], fun u hu v hv eq => ?_⟩
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hu
+        exact apart g hg (eq.trans (by simpa [dropsOf] using hv))
+    · rcases List.mem_cons.mp hg with rfl | hg
+      · exact growth.owner org
+      · exact growth.owner (w.ran g (by rw [frames]; exact List.mem_cons_of_mem _ hg))
+    · have done : x.completed = true := done
+      rw [going] at done
+      cases done
+    · refine growth.present i (w.kids i ?_)
+      rw [frames]
+      exact hi
+  · have v := all t z ((others t e).symm.trans hz)
+    exact ⟨fun act ha => growth.owner (v.owner act ha), fun act ha => kept act (v.live act ha), v.nodup,
+      fun g hg => growth.owner (v.ran g hg), v.done, fun i hi => growth.present i (v.kids i hi)⟩
+
+theorem SeqRun.At.everyone (h : R.At m) : StrandOrigins.Everyone m := by
+  refine h.invariant StrandOrigins.Everyone (StrandOrigins.everyone_start R.code) fun u v src here old goes => ?_
+  cases here.steps goes with
+  | honest step => exact StrandOrigins.everyone_step here.inv old step
+  | shift sh => exact sh.everyone here.inv old
+
+theorem SeqRun.At.frameLive (h : R.At m) {x : Strand P} {f : Frame P} (hs : m.strand? s = some x)
     (hf : f ∈ x.frames) : f.act ∈ m.store.acts :=
-  StrandOrigins.frameLive h.raw hs hf
+  (h.everyone s x hs).live f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
 
 end
 

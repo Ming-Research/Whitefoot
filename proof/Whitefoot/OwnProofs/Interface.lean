@@ -3537,6 +3537,16 @@ def AtomicEndStepShares : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.atomicEnd n) → R.AllShare m'
 
+/-- A shift (`SeqRun.Shift`) keeps the frame invariant. -/
+def ShiftsAgree : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
+    R.Reached m → R.AgreedRun m → R.At m' → R.Shift m s m' → R.AllAgree m'
+
+/-- A shift (`SeqRun.Shift`) keeps the second invariant. -/
+def ShiftsShare : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
+    R.Reached m → R.AgreedRun m → R.Shift m s m' → R.AllShare m'
+
 /-! ## The induction -/
 
 /-- Both invariants hold of every machine of a realized run and of every
@@ -3545,7 +3555,8 @@ start: each step is of one kind, and that kind's two
 obligations keep them, each strand step's given both at the step's machine
 (`Realized.StepFrom`), with the run so far. A step of the host is `HostStepsAgree`'s and
 `HostStepsShare`'s, and the resume of a strand that waited on the host
-`HostResumeAgrees`'s and `HostResumeShares`'s. A row step's control is one a
+`HostResumeAgrees`'s and `HostResumeShares`'s, a shift `ShiftsAgree`'s and
+`ShiftsShare`'s. A row step's control is one a
 realized step ends with, or one that starts or joins a strand, shares a
 handle, or begins or completes an atomic statement (`stepRealizes_controls`). -/
 theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
@@ -3561,7 +3572,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
-    (sResume : HostResumeShares) (hStates : StepsKeepStates)
+    (sResume : HostResumeShares) (hShift : ShiftsAgree) (sShift : ShiftsShare) (hStates : StepsKeepStates)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
   have hreal := hp.1
@@ -3580,7 +3591,11 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
       sHost C P Ty R m₁ m₂ .terminate hreached history (by intro _ h; cases h) hstep⟩
   | strand s =>
     have goes := hstep
-    have hstep : stepBy R.code R.env m₁ s = some m₂ := hr.honest hstep
+    have went := hr.steps goes
+    cases went with
+    | shift sh => exact ⟨hShift C P Ty R m₁ m₂ s hreached history hafter.2.2.1 sh, sShift C P Ty R m₁ m₂ s hreached history sh⟩
+    | honest hstep =>
+    have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
     obtain ⟨_, _, hn⟩ := stepBy_next hstep
     obtain ⟨hend, ⟨st, hs, _⟩, _⟩ := stepStrand_next_shape hn
     have hfrom : R.StepFrom m₁ s st m₂ := by
@@ -3668,11 +3683,11 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
     (sJoinStep : JoinStepShares) (sShareStep : ShareStepShares) (sBeginStep : AtomicBeginStepShares)
     (sEndStep : AtomicEndStepShares) (sHost : HostStepsShare)
     (sInput : InputStepShares) (sEnd : EndExecutionStepShares) (sCallHost : HostCallStepShares)
-    (sResume : HostResumeShares) (hStates : StepsKeepStates) : FramesAgree := by
+    (sResume : HostResumeShares) (hShift : ShiftsAgree) (sShift : ShiftsShare) (hStates : StepsKeepStates) : FramesAgree := by
   intro C P Ty _ _ R m hp
   exact (allAgree_of_reached hStart hOwed hGoto hExit hCreate hCall hRet hOther hStartStep hJoinStep
     hShareStep hBeginStep hEndStep hHost hInput hEnd hCallHost hResume sStart sOwed sGoto sExit sCreate sCall sRet sOther sStartStep
     sJoinStep sShareStep sBeginStep sEndStep sHost sInput sEnd sCallHost
-    sResume hStates R m (SeqRun.reached_of_premises hp)).agree
+    sResume hShift sShift hStates R m (SeqRun.reached_of_premises hp)).agree
 
 end Kernel

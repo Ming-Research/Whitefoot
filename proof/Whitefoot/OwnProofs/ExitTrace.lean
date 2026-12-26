@@ -584,8 +584,17 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
     obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
     simp [Held.targets] at ht
   intro x y src hr _ h step
-  have step := hr.2.2.1.honest step
   have path := hr.2.2.1
+  cases path.steps step with
+  | shift sh =>
+    refine ⟨sh.same.2.2.1.trans h.1, ?_⟩
+    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩
+    · rw [store, trace]
+      exact h.2
+    · rw [store, trace]
+      simp only [Machine.emit, h.1, ↓reduceIte]
+      exact h.2.args _ args
+  | honest step => ?_
   cases src with
   | host =>
     obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step

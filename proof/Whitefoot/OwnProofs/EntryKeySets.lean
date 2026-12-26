@@ -1329,12 +1329,26 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have goes := step
-    have step := here.2.2.1.honest step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
       rw [hs] at hz
       rw [ht]
       exact held z hz
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      have kept : ∀ y ∈ m.strands, StackKeys R m'.store y.frames := fun y hy =>
+        (old here y hy).keep
+          (fun g hg x w ts saved _ => by rwa [sh.bindings here.2.2.1 hy hg (entryName x)] at saved)
+          fun _ _ _ _ backed => backed.same (sh.held here.2.2.1 backed.present)
+      intro y hy
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · have own := kept sh.st (List.mem_of_find?_eq_some sh.found)
+        rw [sh.frames] at own
+        refine own.head (f' := { sh.f with point := sh.pt, origin := sh.origin }) rfl ?_
+        rintro q ⟨fn, j, b, point, rest⟩
+        exact ⟨fn, j, b, sh.node.symm.trans point, rest⟩
+      · exact kept y before
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

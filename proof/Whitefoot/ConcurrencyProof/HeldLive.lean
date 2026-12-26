@@ -806,6 +806,18 @@ theorem All.step [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Machi
     · simp [Holds, born.holding, born.mode, Mode.begun] at held
   · exact old t (same ▸ ht) o held
 
+/-- A step that changes no object and leaves a strand holding only what one
+held before keeps it. -/
+theorem All.unmoved {u u' : Machine P} (h : All u) (objects : u'.objects = u.objects)
+    (back : ∀ t ∈ u'.strands, ∃ x ∈ u.strands, ∀ o, Holds t o → Holds x o) : All u' := by
+  intro t ht o held
+  obtain ⟨x, hx, holds⟩ := back t ht
+  obtain ⟨b, found, alive⟩ := h x hx o (holds o held)
+  refine ⟨b, ?_, alive⟩
+  unfold Machine.obj? at found ⊢
+  rw [objects]
+  exact found
+
 /-- Along an execution whose machines count their handles. -/
 theorem All.along [Code C P] {c : C} {env : Env} {u v : Machine P} (path : Reaches c env u v)
     (inv : OtherStep.Inv u)

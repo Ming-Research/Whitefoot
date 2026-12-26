@@ -195,6 +195,7 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := ⟨k.1, fun fn' j' b' pt hb => k.2 fn' j' b' (at_.trans (here.symm.trans pt)) hb⟩
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by

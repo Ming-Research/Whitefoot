@@ -2163,11 +2163,66 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       · simp only [Strand.goto, hfr]
       · simp only [Strand.goto, hfr]
 
+/-- A shift keeps what every machine of a run keeps: the bindings it may add
+refer to those of the running frame, which is below the activation begun. -/
+private theorem shift_inv {m m' : Machine P} {s : StrandId} (real : R.realizes) (here : R.At m) (inv : Inv R.order m)
+    (sh : R.Shift m s m') : Inv R.order m' := by
+  have rel := (SeqRun.Steps.shift sh).rel here.inv
+  have hmem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+  have hid : sh.st.id = s := StepWalk.found_id sh.found
+  have grow : ∀ y, (m.counts y).acts ≤ (m'.counts y).acts := fun y => (rel.grow y).1
+  have stk := inv.2 _ hmem
+  have frames := stk.frames
+  rw [sh.frames] at frames
+  obtain ⟨_, dests, below, rest⟩ := frames
+  have top : sh.f ∈ sh.st.frames := by rw [sh.frames]; exact List.mem_cons_self
+  have owned := ((reached_kept real here).2 _ hmem).1 _ top
+  refine ⟨?_, ?_⟩
+  · rcases sh.begun with ⟨store, _⟩ | ⟨args, _, refs, home, above, _, store, _⟩
+    · rw [store]
+      exact inv.1
+    · rw [store]
+      refine inv.1.bind _ args fun z hz ts ht => ?_
+      obtain ⟨y, eq⟩ := refs z hz
+      have own : R.order.home sh.f.act.1 = s := owned.1.trans hid
+      have lt := above _ List.mem_cons_self
+      have within : Before R.order sh.next (Root.binding sh.f.act y) :=
+        ⟨own.trans home.symm, .inr lt⟩
+      have under : Below R.order sh.next (Root.binding sh.f.act y) :=
+        ⟨within, fun b x e => by obtain ⟨rfl, _⟩ := Root.binding.inj e; exact lt⟩
+      rw [eq] at ht ⊢
+      obtain rfl := Option.some.inj ht
+      refine ⟨⟨fun q hq => ?_, fun b hb => by cases hb⟩, fun q hq => by cases hq, fun _ => ⟨?_, rfl⟩⟩
+      · rw [List.mem_singleton.mp hq]
+        exact within
+      · exact List.all_eq_true.mpr fun q hq => by
+          rw [List.mem_singleton.mp hq]
+          exact Below.outside under
+  · rw [sh.strands, Strands.setStrand_strands]
+    refine stacks_set rfl (fun x hx => (inv.2 x hx).grow here.lawful grow) ⟨?_, ?_, ?_, stk.result⟩
+    · refine ⟨?_, dests, below, rest⟩
+      exact (sh.home (owned.2.trans hid)).trans (owned.1.trans hid).symm
+    · intro g hg
+      rcases List.mem_cons.mp hg with rfl | hg
+      · exact Nat.lt_of_lt_of_le (stk.counted _ top) (grow _)
+      · exact Nat.lt_of_lt_of_le (stk.counted g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)) (grow _)
+    · intro g hg
+      rcases List.mem_cons.mp hg with rfl | hg
+      · show R.order.rank sh.f.act < R.order.rank (sh.origin, (m'.counts sh.origin).acts)
+        rcases sh.above with same | above
+        · rw [same]
+          exact Nat.lt_of_lt_of_le (stk.above _ top) (here.lawful.mono _ (grow _))
+        · exact Nat.lt_of_lt_of_le above (here.lawful.mono _ (grow _))
+      · exact Nat.lt_of_lt_of_le (stk.above g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg))
+          (here.lawful.mono _ (grow _))
+
 private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) : Inv R.order m := by
   refine h.invariant (Inv R.order) (inv_start h.2.2.1.lawful R.code) ?_
   intro m m' src hr _ inv step
-  have step := hr.2.2.1.honest step
   have hrm := hr.2.2.1
+  cases hrm.steps step with
+  | shift sh => exact shift_inv hr.1 hrm inv sh
+  | honest step => ?_
   have rel := FrameStep.stepAt_rel hrm.inv step
   cases src with
   | strand s =>

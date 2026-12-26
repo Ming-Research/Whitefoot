@@ -103,13 +103,79 @@ structure Idles (R : SeqRun C P Ty) : Prop where
     ∃ fn j b, R.nodeOf pt = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length
   entry : R.idle (Code.entry R.code) = false
 
-/-- What the run's machines and steps are to the machine's own: every machine
-it reaches is one an execution reaches, each strand there runs the activations
-of its own origin, and every step the run takes from there is the machine's. -/
+/-- What a step of the run that is no step of the machine does, for the
+running frame `f` of strand `s`, above the frames `rest`: the frame goes on in
+`origin`, the strand owes `owed`, and `base` is the machine but for the
+strand's record. -/
+inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P) (rest : List (Frame P)) :
+    StrandId → List Pending → Machine P → Prop where
+  /-- The frame goes on in another origin that its strand runs. -/
+  | turn (origin : StrandId) (home : R.order.home origin = s)
+      (used : ∀ o i, o ++ [i] <+: origin → i < (m.counts o).started) (under : s <+: origin)
+      (longest : ∀ y ∈ m.strands, y.id <+: origin → y.id <+: s)
+      (above : ∀ g ∈ f :: rest, R.order.rank g.act < R.order.rank (origin, (m.counts origin).acts)) :
+      Shifts R m s f rest origin [] m
+  /-- The origin counts one more overlap site and the machine notes its
+  launch. -/
+  | note (pt : P) :
+      Shifts R m s f rest f.origin []
+        ((m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).noteLaunch
+          f.origin (m.counts f.origin).sites pt)
+  /-- The activation of a member is begun, whose bindings refer to those of the
+  frame's. -/
+  | begins (entry : P) (site i : Nat) (args : List (String × Held)) (names : (args.map (·.1)).Nodup)
+      (refs : ∀ z ∈ args, ∃ y, z.2 = .ref (Place.binding f.act y))
+      (home : R.order.home (f.origin ++ [(m.counts f.origin).started]) = s)
+      (above : ∀ g ∈ f :: rest,
+        R.order.rank g.act < R.order.rank (f.origin ++ [(m.counts f.origin).started], 0)) :
+      Shifts R m s f rest f.origin []
+        ((inOrderMembers m f.origin site i [(entry, args)]).1.emit s
+          (bindEvents (f.origin ++ [(m.counts f.origin).started], 0) args))
+  /-- The activation of a member that has ended is left to be dropped. -/
+  | owe (there : (f.origin, 0) ∈ m.store.acts)
+      (unheld : ∀ y ∈ m.strands, (∀ g ∈ y.frames, g.act ≠ (f.origin, 0)) ∧ Pending.drop (f.origin, 0) ∉ y.pending)
+      (holds : ∀ x v, m.store.root? (.binding (f.origin, 0) x) = some v →
+        ∃ b y, v = .ref (Place.binding b y) ∧ b ≠ (f.origin, 0))
+      (above : ∀ g ∈ f :: rest, R.order.rank g.act < R.order.rank (f.origin, 0)) :
+      Shifts R m s f rest f.origin [.drop (f.origin, 0)] m
+
+/-- A step of the run that is no step of the machine: the running frame of a
+strand, at a point at which the run executes no row, goes on at a point of the
+same node, and what else changes is what `Shifts` says. No valuation of a frame
+changes. -/
+structure Shift (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (m' : Machine P) where
+  st : Strand P
+  f : Frame P
+  rest : List (Frame P)
+  pt : P
+  origin : StrandId
+  owed : List Pending
+  base : Machine P
+  live : m.ended = none
+  found : m.strand? s = some st
+  going : st.completed = false
+  pending : st.pending = []
+  mode : st.mode = .run
+  frames : st.frames = f :: rest
+  waits : R.idle f.point = true
+  node : R.nodeOf pt = R.nodeOf f.point
+  shifts : R.Shifts m s f rest origin owed base
+  after : m' = base.setStrand { st with frames := { f with point := pt, origin } :: rest, pending := owed,
+                                        steps := st.steps + 1 }
+  vals : ∀ (t : StrandId) (y y' : Strand P) (g g' : Frame P), m.strand? t = some y → m'.strand? t = some y' →
+    g ∈ y.frames → g' ∈ y'.frames → g'.act = g.act → R.val m' g' = R.val m g
+
+/-- A step of a run: the machine's, or a shift of a strand. -/
+inductive Steps (R : SeqRun C P Ty) (m : Machine P) : StepSource → Machine P → Prop where
+  | honest {src : StepSource} {m' : Machine P} (step : stepAt R.code R.env m src = some m') : Steps R m src m'
+  | shift {s : StrandId} {m' : Machine P} (shift : R.Shift m s m') : Steps R m (.strand s) m'
+
+/-- What the run's machines and steps are to the machine's own: each strand
+there runs the activations of its own origin, and every step the run takes from
+there is the machine's or a shift. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
   (R.order.Lawful ∧ R.Idles) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
-    Reaches R.code R.env (Machine.start R.code) m ∧ (∀ x ∈ m.strands, R.order.home x.id = x.id) ∧
-      ∀ src m', R.Goes m src m' → stepAt R.code R.env m src = some m'
+    (∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ ∀ src m', R.Goes m src m' → R.Steps m src m'
 
 /-- `m` is a machine of the run. -/
 def At (R : SeqRun C P Ty) (m : Machine P) : Prop := R.Sound ∧ R.Passes (Machine.start R.code) m
@@ -124,10 +190,6 @@ theorem At.tail {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R
 
 theorem At.start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.At (Machine.start R.code) :=
   ⟨h.1, .refl _⟩
-
-/-- An execution reaches a machine of the run. -/
-theorem At.raw {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : Reaches R.code R.env (Machine.start R.code) m :=
-  (h.1.2 m h.2).1
 
 theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1.1
 
@@ -167,12 +229,12 @@ theorem At.busy {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandI
 /-- A strand of a machine of the run runs the activations of its own origin. -/
 theorem At.home {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {x : Strand P} (mem : x ∈ m.strands) :
     R.order.home x.id = x.id :=
-  (h.1.2 m h.2).2.1 x mem
+  (h.1.2 m h.2).1 x mem
 
-/-- A step of the run is the machine's. -/
-theorem At.honest {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
-    stepAt R.code R.env m src = some m' :=
-  (h.1.2 m h.2).2.2 src m' goes
+/-- A step of the run is the machine's or a shift. -/
+theorem At.steps {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
+    R.Steps m src m' :=
+  (h.1.2 m h.2).2 src m' goes
 
 /-- `ReachableWellFormed` of the machines of every run. -/
 def MachinesWellFormed : Prop :=
@@ -199,6 +261,40 @@ theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
 /-- `RunningFrame` at a machine of the run, for a frame that runs a row. -/
 def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
   (R.At m ∧ R.idle f.point = false) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+
+/-- The host's steps of a run are the machine's. -/
+theorem At.host {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} (goes : R.Goes m (.host s) m') :
+    stepAt R.code R.env m (.host s) = some m' := by
+  cases h.steps goes with
+  | honest step => exact step
+
+/-- The end by the host of a run is the machine's. -/
+theorem At.terminate {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) (goes : R.Goes m .terminate m') :
+    stepAt R.code R.env m .terminate = some m' := by
+  cases h.steps goes with
+  | honest step => exact step
+
+/-- A step of a strand is the machine's unless its running frame waits for the
+run to move it on. -/
+theorem At.own {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} {st : Strand P}
+    (goes : R.Goes m (.strand s) m') (found : m.strand? s = some st)
+    (busy : st.pending = [] → st.mode = .run → ∀ f rest, st.frames = f :: rest → R.idle f.point = false) :
+    stepBy R.code R.env m s = some m' := by
+  cases h.steps goes with
+  | honest step => exact step
+  | shift sh =>
+    obtain rfl := Option.some.inj (sh.found.symm.trans found)
+    have off := busy sh.pending sh.mode sh.f sh.rest sh.frames
+    rw [sh.waits] at off
+    cases off
+
+/-- The step of a strand whose frame runs a row is the machine's. -/
+theorem At.ran {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (run : R.Running m s st f) (goes : R.Goes m (.strand s) m') : stepBy R.code R.env m s = some m' := by
+  obtain ⟨⟨here, busy⟩, _, found, _, _, _, frames⟩ := run
+  refine here.own goes found fun _ _ g rest stack => ?_
+  rw [← (List.cons.inj (frames.symm.trans stack)).1]
+  exact busy
 
 variable [DecidableEq Ty]
 

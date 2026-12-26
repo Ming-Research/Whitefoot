@@ -308,7 +308,7 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
   have every := StrandOrigins.everyone on.before s st look
   have owner := every.origin inv look
   have origin : m₀.originOf s = f.origin := by simp [Machine.originOf, look, Strand.origin, frames]
-  have home : f.act.1 = f.origin := every.homed f (by rw [frames]; exact List.mem_cons_self)
+  have home : f.act.1 = f.origin := StrandOrigins.homes on.before s st look f (by rw [frames]; exact List.mem_cons_self)
   rw [origin] at owner
   rcases strandsOrdered C P c env m' t.next k j e e' less hk' hj use (use_of_access kj) with
     first | ⟨x, ne, context, apart⟩ | ⟨key, _, ⟨y, under, mem⟩, _, taken, _⟩

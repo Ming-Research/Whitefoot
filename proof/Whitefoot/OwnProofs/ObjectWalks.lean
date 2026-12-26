@@ -316,7 +316,10 @@ end ObjectWalks
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
-theorem SeqRun.At.keyed (h : R.At m) : ObjectWalks.Keyed m := ObjectWalks.reached h.raw
+theorem SeqRun.At.keyed (h : R.At m) : ObjectWalks.Keyed m := by
+  refine h.invariant ObjectWalks.Keyed rfl fun u v src here old goes => ?_
+  exact StepWalk.goes (ObjectWalks.stepWalk R.code R.env src.concerns) (ObjectWalks.host src.concerns)
+    old rfl rfl (here.steps goes) fun _ _ _ _ _ _ => old
 
 end
 

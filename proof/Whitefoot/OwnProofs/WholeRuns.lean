@@ -61,8 +61,8 @@ theorem run_passesAbove {R : Realized C P Ty} {s : StrandId} {d : Nat} {a b : Ma
 
 theorem run_at {R : Realized C P Ty} {m : Machine P} :
     R.run.At m ↔ Reaches R.code R.env (Machine.start R.code) m :=
-  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl⟩⟩, fun _ path =>
-    ⟨run_passes.mp path, fun _ _ => rfl, fun _ _ goes => goes⟩⟩, run_passes.mpr h⟩⟩
+  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl⟩⟩,
+    fun _ _ => ⟨fun _ _ => rfl, fun _ _ goes => .honest goes⟩⟩, run_passes.mpr h⟩⟩
 
 private theorem at_eq (R : Realized C P Ty) : R.run.At = Reaches R.code R.env (Machine.start R.code) :=
   funext fun _ => propext run_at

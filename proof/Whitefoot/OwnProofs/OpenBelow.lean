@@ -85,6 +85,7 @@ def belowTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Trac
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := fun fn' j' b' pt hb => k fn' j' b' (at_.trans (here.symm.trans pt)) hb
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil

@@ -290,7 +290,7 @@ theorem stepsKeepStates : StepsKeepStates := by
       HostSites.call_fits from_ run stack res)
     (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
       subst eq
-      exact HostSites.production_fits reach history (reach.2.2.1.honest step)
+      exact HostSites.production_fits reach history (reach.2.2.1.host step)
 
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep
@@ -298,7 +298,7 @@ theorem hostStepsAgree : HostStepsAgree := by
   | strand s => exact absurd rfl (hsrc s)
   | host s => exact HostSites.production_agrees reach history hstep
   | terminate =>
-    obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate (reach.2.2.1.honest hstep)
+    obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate (reach.2.2.1.terminate hstep)
     exact ⟨hrec.trans history.agree.1, fun h => by simp [hend] at h⟩
 
 theorem hostStepsShare : HostStepsShare := by
@@ -307,7 +307,7 @@ theorem hostStepsShare : HostStepsShare := by
   | strand s => exact absurd rfl (hsrc s)
   | host s => exact HostSites.production_shares reach history hstep
   | terminate =>
-    obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate (reach.2.2.1.honest hstep)
+    obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate (reach.2.2.1.terminate hstep)
     exact fun h => by simp [hend] at h
 
 end Kernel

@@ -379,10 +379,9 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
   have waited : kids st = ids ++ (g :: rest).flatMap (·.children) := by simp [kids, awaited, mode, frames]
   have below : ∀ i ∈ ids, i ≠ st.id := by
     intro i hi eq
-    obtain ⟨n, child⟩ := joins.child st mem i (by rw [waited]; exact List.mem_append_left _ hi)
+    obtain ⟨w, some_, child⟩ := joins.child st mem i (by rw [waited]; exact List.mem_append_left _ hi)
     rw [eq] at child
-    have long := congrArg List.length child
-    simp at long
+    exact some_ (List.self_eq_append_right.mp child)
   have finished : ∀ i ∈ ids, ∀ y ∈ m.strands, y.id = i → y.completed = true := by
     intro i hi y hy eq
     have at_ : m.strand? i = some y := by

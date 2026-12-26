@@ -34,7 +34,9 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
     have here : R.Reached m := h.earlier start (reaches_of_above (.step _ _ _ src step deep rest))
     have deep : Deep w m'.strands := fun y hy => .inl (deep y hy)
     refine ih ?_ (start.tail step) h
-    have step := start.honest step
+    cases start.steps step with
+    | shift sh => exact shiftStep start live sh deep
+    | honest step =>
     cases src with
     | strand s =>
       have byStep : stepBy R.code R.env m s = some m' := step
@@ -134,7 +136,7 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
     store evs ctl res a ha hw ho
   have reach := SeqRun.reached_of_premises hr.1
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
-    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (run₀.1.1.honest step)
+    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (SeqRun.At.ran run₀ step)
   let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩
   let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
   have started : R.At m₁ := run₀.1.1.tail step

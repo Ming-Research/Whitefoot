@@ -329,7 +329,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     refine ⟨good, ?_, ?_, ?_, ?_⟩
     · intro f hf
       exact ⟨Lineage.chain below (StrandOrigins.frameOwner reach get hf).under,
-        (StrandOrigins.everyone reach s t get).homed f hf⟩
+        StrandOrigins.homes reach s t get f hf⟩
     · intro f fs store evs ctl mode pending frames row
       refine ⟨names u s ⟨reach, v, step, rest⟩ _ _ _ _ _ _ get mode pending frames row, ?_⟩
       cases wait : ctl.waits with

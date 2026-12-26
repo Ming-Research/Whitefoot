@@ -211,6 +211,11 @@ private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.facts whe
   keepWait hk k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
   children _ k := k
   childrenWait _ k := k
+  move {u t _ g rest _ _} p _ at_ here k := by
+    have k : CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest := k
+    show CalledBy R (EntriesRecorded u t) ((R.nodeOf p).map Prod.fst) g.dests rest
+    rw [here, ← at_]
+    exact k
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by

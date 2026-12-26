@@ -1161,6 +1161,25 @@ theorem reaches_of_agreed (run : R.AgreedRun m) : R.At m := by
   | @start here _ _ => exact here
   | step src _ step _ _ _ ih => exact ih.tail step
 
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame at another point of its node is inside the same statement. -/
+theorem openIn_node {f f' : Frame P} (node : R.nodeOf f'.point = R.nodeOf f.point) (b : Body Ty) (x : String)
+    (h : OpenIn R f' b x) : OpenIn R f b x := by
+  obtain ⟨fn, j, point, rest⟩ := h
+  exact ⟨fn, j, node.symm.trans point, rest⟩
+
+/-- A shift keeps the fit of the states strands hold: it writes none, and its
+frame stays at its node. -/
+theorem shift_fits (old : OpenFit R m) {m' : Machine P} {s : StrandId} (sh : R.Shift m s m') : OpenFit R m' := by
+  have same : ∀ o, RootKept.Same (.state o) m.store m'.store := fun o => sh.root fun _ e => by cases e
+  intro y hy
+  rcases sh.mem hy with rfl | ⟨mem, _⟩
+  · obtain ⟨states, header⟩ := old sh.st (List.mem_of_find?_eq_some sh.found)
+    rw [sh.frames] at states header
+    exact ⟨statesFit_same (fun o _ => same o) (statesFit_head (f' := { sh.f with point := sh.pt, origin := sh.origin })
+      rfl (openIn_node sh.node) states), headerFit_head (openIn_node sh.node) header⟩
+  · exact ⟨statesFit_same (fun o _ => same o) (old y mem).1, (old y mem).2⟩
+
 /-- A step keeps the fit of the states strands hold, if the steps of a host
 call do: the call, the host's production of its outcome and the resume. -/
 theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') (run : R.AgreedRun m)
@@ -1171,7 +1190,9 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
       R.result m st f = .ok store evs (.host name args waits d ws n) → OpenFit R m')
     (resume : ∀ s st, R.StepFrom m s st m' → st.pending = [] → st.atHost → OpenFit R m')
     (produce : ∀ s, src = .host s → OpenFit R m') : OpenFit R m' := by
-  have step := reach.2.2.1.honest goes
+  cases reach.2.2.1.steps goes with
+  | shift sh => exact shift_fits run.fits sh
+  | honest step =>
   have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → OpenFit R x → OpenFit R y := by
     intro x y hs ht fit z hz
     rw [hs] at hz

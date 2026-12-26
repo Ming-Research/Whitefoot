@@ -254,8 +254,24 @@ theorem hostCall_induction {R : SeqRun C P Ty}
     obtain ⟨_, _, _, _, _, h⟩ := hh
     cases h
   · intro m m' src hrm inv goes x hx hh
-    have step := hrm.honest goes
     have found' := strand?_of_nodup (hrm.tail goes).strandIds_nodup hx
+    cases hrm.steps goes with
+    | @shift s _ sh =>
+      have hx₂ := hx
+      rw [sh.strands] at hx₂
+      rcases mem_setL hx₂ with rfl | ⟨mem, ne⟩
+      · obtain ⟨_, _, _, _, _, mode⟩ := hh
+        have mode : sh.st.mode = _ := mode
+        rw [sh.mode] at mode
+        cases mode
+      · obtain ⟨idle, q⟩ := inv x mem hh
+        refine ⟨idle, other hrm goes (strand?_of_nodup hrm.strandIds_nodup mem) found' hh ?_ q⟩
+        have id : sh.st.id = s := StepWalk.found_id sh.found
+        rintro t (h | h)
+        · cases h
+          exact fun e => ne (e.trans id.symm)
+        · cases h
+    | honest step => ?_
     cases src with
     | strand s =>
       rcases step_waits hreal hrm step (fun y hy hh => (inv y hy hh).1) hx hh with ⟨mem, ne⟩ |

@@ -885,15 +885,17 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
 
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) :
     Safe m := by
-  refine reaches_invariant Safe ?_ ?_ path
-  · refine ⟨⟨Machine.start_roots_nodup c, by simp [Machine.start]⟩,
-      by simp [Machine.start], by simp [Machine.start], by simp [Machine.start],
-      by simp [ReleaseTrace.bounded, Machine.start], ?_⟩
-    intro i
-    simp [Machine.start, Balance, total, due, ended, Machine.obj?, live, dead, positive]
-  · intro u v src reach h step
-    have inv := inv_reaches reach (inv_start c)
-    exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
+  refine reaches_invariant Safe (started c) ?_ path
+  intro u v src reach h step
+  have inv := inv_reaches reach (inv_start c)
+  exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2
+
+theorem started [Code C P] (c : C) : Safe (Machine.start c : Machine P) := by
+  refine ⟨⟨Machine.start_roots_nodup c, by simp [Machine.start]⟩,
+    by simp [Machine.start], by simp [Machine.start], by simp [Machine.start],
+    by simp [ReleaseTrace.bounded, Machine.start], ?_⟩
+  intro i
+  simp [Machine.start, Balance, total, due, ended, Machine.obj?, live, dead, positive]
 
 theorem reserved_id {id : StrandId} (r : Lineage.Reserved m id) :
     id = [] ∨ ∃ z i, id = z ++ [i] ∧ i < (m.counts z).started := by
@@ -924,11 +926,11 @@ theorem endOfLifeOnce : EndOfLifeOnce := by
   | none => exact Nat.zero_le _
   | some v => simp only [dead]; split <;> decide
 
-theorem reachableWellFormed : ReachableWellFormed := by
-  intro C P _ c env m path
-  have h := reached path
-  have inv := FrameStep.inv_reaches path (FrameStep.inv_start c)
-  refine ⟨strandIds_nodup path, h.1.1, h.originKeys, fun st mem => reserved_id (inv.ids st mem),
+/-- A machine whose records keep the invariants of a reached one is well
+formed. -/
+theorem wellFormed_of {P : Type} {m : Machine P} (h : Safe m) (inv : FrameStep.Inv m)
+    (ids : (m.strands.map (·.id)).Nodup) : m.WellFormed := by
+  refine ⟨ids, h.1.1, h.originKeys, fun st mem => reserved_id (inv.ids st mem),
     h.bound, fun act mem => (inv.acts act mem).1, ?_⟩
   intro st mem o r owed
   apply h.owed
@@ -939,14 +941,24 @@ theorem reachableWellFormed : ReachableWellFormed := by
   have none := List.filter_eq_nil_iff.mp (List.length_eq_zero_iff.mp zero)
   exact none _ owed (by simp)
 
+theorem reachableWellFormed : ReachableWellFormed := by
+  intro C P _ c env m path
+  exact wellFormed_of (reached path) (FrameStep.inv_reaches path (FrameStep.inv_start c)) (strandIds_nodup path)
+
 /-! ## At a machine of a run -/
 
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
-theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := reachableWellFormed C P R.code R.env m h.raw
+theorem SeqRun.At.safe (h : R.At m) : Safe m := by
+  refine h.invariant Safe (started R.code) fun u v src here old goes => ?_
+  refine (StepWalk.goes (walk R.code R.env src.concerns) (host src.concerns)
+    ⟨FrameStep.Rel.refl here.inv, old⟩ rfl rfl (here.steps goes) fun _ _ _ _ _ turn => ?_).2
+  exact ⟨turn.rel here.inv, old.quietSet _ fun _ _ mem => by cases mem⟩
 
-theorem SeqRun.At.activationIds_nodup (h : R.At m) : m.store.acts.Nodup := Kernel.activationIds_nodup h.raw
+theorem SeqRun.At.wellFormed (h : R.At m) : m.WellFormed := wellFormed_of h.safe h.inv h.strandIds_nodup
+
+theorem SeqRun.At.activationIds_nodup (h : R.At m) : m.store.acts.Nodup := h.safe.1.2
 
 end
 

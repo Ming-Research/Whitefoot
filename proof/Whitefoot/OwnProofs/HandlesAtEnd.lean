@@ -262,17 +262,17 @@ theorem HandlesEndedOrKept.allEnded {P : Type} {m : Machine P} (h : HandlesEnded
   omega
 
 /-- Every handle of a sequential program has ended when its entry returns with
-a handle-free status. -/
+a handle-free status, where the run executes a row at every point. -/
 theorem allHandlesEnded_of_sequential
     (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (busy : ∀ pt, R.idle pt = false)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
     (starts : R.StartsWalkTheirType) (graph : programReleasesOwners R.tc R.pr R.prog = true)
     (copies : R.ReturnedCopiesOwnNothing) : AllHandlesEnded m := by
   have hp := SeqRun.reached_of_premises hm
   have frames : R.ReachableFrames := fun m h => (hRun m h).agree
-  exact Terminal.allHandlesEnded hseq hWF hRun rows bare (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
+  exact Terminal.allHandlesEnded busy hseq hWF hRun rows bare (scopeAndReturn R hWF hRow hEdge frames rows exits graph copies) hm
     (ReleaseTrace.of_reaches (R := R) hWF hp.1 hp.2.2.1)
     (countHandles R hRun hWF hRow hEdge frames rows bare exits starts m hp m ⟨hp.2.2.1, .refl m⟩)
 

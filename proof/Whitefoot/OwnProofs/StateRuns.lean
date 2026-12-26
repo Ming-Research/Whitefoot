@@ -457,6 +457,7 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
   keepWait hk k := fun fn j b a pt hb ha => origins_keep (hk _ List.mem_cons_self) (k fn j b a pt hb ha)
   children _ k := k
   childrenWait _ k := k
+  move _ _ at_ here k := fun fn' j' b' a' pt hb ha => k fn' j' b' a' (at_.trans (here.symm.trans pt)) hb ha
   reheld _ c _ k := fun fn j b a pt hb ha => tracked_reheld (c fn j b · pt hb) (k fn j b a pt hb ha)
   closed {N sid y} reach live hs hold g hg := by
     obtain ⟨stack, atomic, _⟩ := H _ _ _ R N sid y reach live hs

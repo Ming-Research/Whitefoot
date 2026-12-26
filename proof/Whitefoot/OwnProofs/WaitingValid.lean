@@ -584,7 +584,22 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) step
     have goes := step
-    have step := here.2.2.1.honest step
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      intro y mem o g x waits
+      rcases sh.mem mem with rfl | ⟨before, ne⟩
+      · obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
+        have mode : sh.st.mode = _ := mode
+        rw [sh.mode] at mode
+        cases mode
+      · obtain ⟨_, last⟩ := bound here before waits
+        obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
+        have own : R.order.home g.act.1 = y.id :=
+          ExitHistory.frame_ids here sh.live before g (by rw [frames]; exact List.mem_cons_self)
+        obtain ⟨new, grows, apart⟩ := (OtherStrands.shift_quiet here.2.2.1 sh ne y.holding).events
+        rw [grows]
+        exact extend new last (old here y before o g x waits) fun e he => keeps_of_quiet (apart e he) own
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

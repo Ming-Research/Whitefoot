@@ -707,12 +707,22 @@ theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m :
   | @step m m' src run step _ _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have goes := step
-    have step := here.2.2.1.honest step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
       rw [ht]
       exact all z hz
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      intro y hy
+      have kept : ∀ {frames : List (Frame P)}, Vacant m.store frames → Vacant m'.store frames := fun h =>
+        vacant_same (fun _ _ _ _ _ _ => sh.root fun _ e => nomatch e) h
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · have own := old here sh.st (List.mem_of_find?_eq_some sh.found)
+        rw [sh.frames] at own
+        exact kept (vacant_head (f := sh.f) (f' := { sh.f with point := sh.pt, origin := sh.origin }) rfl own)
+      · exact kept (old here y before)
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

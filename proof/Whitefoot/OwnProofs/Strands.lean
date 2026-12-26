@@ -1653,6 +1653,32 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
       unfold StrandsShape; rw [h3]
       exact hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl rfl hshape.frames (.inl rfl) hshape.children
 
+/-- A shift keeps the shape of the strands: its frame stays at its node. -/
+theorem shift_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
+    {s : StrandId} (hsh : StrandsShape R.tc R.prog R.nodeOf m) (sh : R.Shift m s m') :
+    StrandsShape R.tc R.prog R.nodeOf m' := by
+  have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+  have id : sh.st.id = s := StepWalk.found_id sh.found
+  have shape := hsh.2.2 _ mem
+  have top : sh.f ∈ sh.st.frames := by rw [sh.frames]; exact List.mem_cons_self
+  have low : ∀ g ∈ sh.rest, g ∈ sh.st.frames := fun g hg => by rw [sh.frames]; exact List.mem_cons_of_mem _ hg
+  unfold StrandsShape
+  rw [sh.strands, setStrand_strands]
+  refine ShapeL.step hsh (by rw [id]; exact sh.found) mem rfl rfl rfl rfl rfl sh.going sh.going rfl ?_ ?_
+    (.inl sh.mode) ?_
+  · rw [sh.frames]
+    exact lastFn_head (congrArg (Option.map Prod.fst) sh.node)
+  · intro g hg
+    rcases List.mem_cons.mp hg with rfl | hg
+    · show (R.nodeOf sh.pt).isSome = true
+      rw [sh.node]
+      exact shape.frames _ top
+    · exact shape.frames g (low g hg)
+  · intro g hg i hi
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact (shape.children sh.f top i hi).repoint _ rfl fun fn k at_ => ⟨k, sh.node.trans at_⟩
+    · exact shape.children g (low g hg) i hi
+
 end Strands
 
 open Strands in
@@ -1665,7 +1691,9 @@ theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R 
     (hr : R.At m) : StrandsShape R.tc R.prog R.nodeOf m := by
   refine hr.invariant _ (start_shape hreal) ?_
   intro m₁ m₂ src hrm hsh hstep
-  have hstep := hrm.honest hstep
+  cases hrm.steps hstep with
+  | shift sh => exact shift_shape hsh sh
+  | honest hstep => ?_
   cases src with
   | strand s =>
     have hs : stepBy R.code R.env m₁ s = some m₂ := hstep

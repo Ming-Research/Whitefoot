@@ -1597,8 +1597,7 @@ theorem hostWalk (s : StrandId) : HostWalk s (Progress (P := P)) where
 theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n) : Progress m n :=
   (stepWalk c env src.concerns).source (hostWalk src.concerns) (entry h) ok
 
-theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
-  refine reaches_invariant Valid ?_ (fun _ _ _ _ h ok => (step h ok).2.1) r
+theorem started (c : C) : Valid (Machine.start c : Machine P) := by
   refine ⟨rfl, ?_, fun _ => Nat.zero_lt_succ _, ?_, ?_⟩
   · intro x v hm
     obtain ⟨name, _, _, rfl, _⟩ := Machine.start_root_mem hm
@@ -1610,6 +1609,9 @@ theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
   · intro o k hk
     have e : o ++ [k] = [] := congrArg Prod.fst (List.mem_singleton.mp hk)
     simp at e
+
+theorem reached (r : Reaches c env (Machine.start c) m) : Valid m :=
+  reaches_invariant Valid (started c) (fun _ _ _ _ h ok => (step h ok).2.1) r
 
 /-- One strand's run keeps the machine invariant. -/
 theorem alone_valid {y : StrandId} {inside : Machine P → Prop} {w v : Machine P}
@@ -1663,7 +1665,10 @@ theorem memberPlaceFrame : MemberPlaceFrame := by
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
-theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := PlaceFrame.reached h.raw
+theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := by
+  refine h.invariant PlaceFrame.Valid (PlaceFrame.started R.code) fun u v src here old goes => ?_
+  exact (StepWalk.goes (PlaceFrame.stepWalk R.code R.env src.concerns) (PlaceFrame.hostWalk src.concerns)
+    (PlaceFrame.entry old) rfl rfl (here.steps goes) fun _ _ _ _ _ _ => (PlaceFrame.entry old).strand _).valid
 
 end
 

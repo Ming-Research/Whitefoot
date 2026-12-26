@@ -2364,11 +2364,13 @@ private def SafePending (ps : List Pending) : Prop :=
     | .endOfLife _ r => r = none
     | .drop _ => False
 
-/-- What a strand owes. Only its last return queues the drop of an
-activation, one of its own, after the release of a result no binding
-receives [WAIT-3]; no frame is left then. -/
+/-- What a strand owes. The drop of an activation is one of its own, which no
+frame of it runs: its last return queues it after the release of a result no
+binding receives [WAIT-3], and so does the end of a member that runs in
+order. -/
 private def Owes (ord : ActOrder) (y : Strand P) : Prop :=
-  ∀ p ∈ y.pending, SafePending [p] ∨ (y.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ ord.home a.1 = y.id)
+  ∀ p ∈ y.pending, SafePending [p] ∨
+    ∃ a : ActId, p = .drop a ∧ ord.home a.1 = y.id ∧ ∀ g ∈ y.frames, g.act ≠ a
 
 /-- What holds of each strand between its steps. -/
 private structure Sound (R : SeqRun C P Ty) (store : Store) (y : Strand P) : Prop where
@@ -2561,7 +2563,7 @@ private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
     (old : ∀ z ∈ m.strands, Sound R m.store z) (own : Strands.FramesOwn R.order m.strands)
     (mine : Sound R m.store st)
-    (hp : SafePending [p] ∨ (st.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ R.order.home a.1 = st.id))
+    (hp : SafePending [p] ∨ ∃ a : ActId, p = .drop a ∧ R.order.home a.1 = st.id ∧ ∀ g ∈ st.frames, g.act ≠ a)
     (h : pendingStep m st p = .next m' eff) : Valid R m' := by
   have queue {ps : List Pending} (clean : SafePending ps) :
       Owes R.order ({st with pending := ps ++ st.pending} : Strand P) := by
@@ -2583,9 +2585,9 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
       rw [release_strands hr] at hz
       exact (old z hz).keep (kept.away _)
   | drop act =>
-    obtain ⟨noFrame, a, eq, fst⟩ := hp.resolve_left fun h => (show False from h _ (.head _))
+    obtain ⟨a, eq, fst, unrun⟩ := hp.resolve_left fun h => (show False from h _ (.head _))
     injection eq with eq
-    rw [← eq] at fst
+    rw [← eq] at fst unrun
     simp only [pendingStep] at h
     split at h
     · cases h
@@ -2600,11 +2602,13 @@ private theorem pending_keeps {p : Pending} {eff : List Effect}
         exact (old z hz).other (fun g hg => (own z hz g hg).1) ne
           ((drop_away m.store act).mono fun b hb eq => hb (by rw [eq]; exact fst))
       · change Stack R _ st.frames
-        rw [noFrame]
-        exact Stack.nil
+        rw [store_eq]
+        refine mine.stack.keep ((drop_away m.store act).mono fun b hb => ?_)
+        obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hb
+        exact unrun g hg
   | endOfLife o r =>
     have he : r = none := by
-      rcases hp with h | ⟨_, _, h, _⟩
+      rcases hp with h | ⟨_, h, _⟩
       · exact h _ (.head _)
       · cases h
     subst r
@@ -2720,7 +2724,7 @@ private theorem return_keeps (own : Strands.FramesOwn R.order m.strands)
          · refine .inl fun q hq => ?_
            rw [List.mem_singleton.mp hq]
            exact True.intro
-         · exact .inr ⟨rfl, f.act, List.mem_singleton.mp hm, hf⟩)
+         · exact .inr ⟨f.act, List.mem_singleton.mp hm, hf, fun _ h => nomatch h⟩)
       | (cases h
          exact hset _ _ (Machine.lastReturn_strands _ _ _) rfl (last_away hf) rfl (owes hp) Stack.nil)
   | cons g rest =>
@@ -3101,6 +3105,62 @@ private theorem atomic_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (min
 
 end
 
+/-- The frames of a stack whose first goes on at its node. -/
+private theorem Stack.move {store : Store} {f g : Frame P} {fs : List (Frame P)} (h : Stack R store (f :: fs))
+    (act : g.act = f.act) (dests : g.dests = f.dests) (node : R.nodeOf g.point = R.nodeOf f.point) :
+    Stack R store (g :: fs) := by
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  · intro k hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · rw [act]
+      exact h.active.live f (.head _)
+    · exact h.active.live k (.tail _ hk)
+  · rw [List.map_cons, act]
+    exact h.active.distinct
+  · intro k hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · rw [dests]
+      exact h.active.dest f (.head _)
+    · exact h.active.dest k (.tail _ hk)
+  · intro k hk
+    rcases List.mem_cons.mp hk with rfl | hk
+    · rw [act, node]
+      exact h.active.entries f (.head _)
+    · exact h.active.entries k (.tail _ hk)
+  · rintro _ _ ⟨⟩
+    exact h.active.below f fs rfl
+  · rintro _ _ ⟨⟩
+    rw [act, node]
+    exact h.ready f fs rfl
+
+/-- A shift keeps what holds of the strands. -/
+private theorem shift_valid {m m' : Machine P} {s : StrandId} (here : R.At m)
+    (own : Strands.FramesOwn R.order m.strands) (old : ∀ y ∈ m.strands, Sound R m.store y) (sh : R.Shift m s m') :
+    ∀ y ∈ m'.strands, Sound R m'.store y := by
+  have kept : ∀ y ∈ m.strands, Sound R m'.store y := fun y hy =>
+    (old y hy).keep ⟨fun a _ live => sh.acts a live, fun a x mem _ there => by
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp mem
+      rwa [sh.bindings here hy hg x] at there⟩
+  intro y hy
+  rcases sh.mem hy with rfl | ⟨before, _⟩
+  · have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+    have mine := kept _ mem
+    have stack := mine.stack
+    rw [sh.frames] at stack
+    refine ⟨fun p hp => ?_, mine.to, stack.move rfl rfl sh.node⟩
+    have hp : p ∈ sh.owed := hp
+    rcases sh.drops with none_ | ⟨act, one, origin, unrun⟩
+    · rw [none_] at hp
+      cases hp
+    · rw [one] at hp
+      refine .inr ⟨act, List.mem_singleton.mp hp, ?_, fun g hg => ?_⟩
+      · rw [origin]
+        exact (own _ mem sh.f (by rw [sh.frames]; exact List.mem_cons_self)).2
+      · rcases List.mem_cons.mp hg with rfl | hg
+        · exact unrun sh.f (by rw [sh.frames]; exact List.mem_cons_self)
+        · exact unrun g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)
+  · exact kept y before
+
 /-! ## Every prefix of the execution -/
 
 omit [DecidableEq Ty] in
@@ -3148,9 +3208,17 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     have at_ : (Mode.run : Mode P) = .host k d ws n v := mode
     cases at_
   intro y y' src reached _ ⟨ih, waits⟩ goes
-  have step := reached.2.2.1.honest goes
   have hy := reached.2.2.1
   obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
+  cases hy.steps goes with
+  | shift sh =>
+    refine ⟨fun _ => shift_valid hy own (ih sh.live) sh, fun w hw k d ws n v mode => ?_⟩
+    rcases sh.mem hw with rfl | ⟨before, _⟩
+    · have mode : sh.st.mode = _ := mode
+      rw [sh.mode] at mode
+      cases mode
+    · exact waits w before _ _ _ _ _ mode
+  | honest step => ?_
   have inv := hy.inv
   cases src
   case host s =>

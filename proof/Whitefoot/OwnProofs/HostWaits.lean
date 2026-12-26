@@ -436,7 +436,7 @@ theorem production_own (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId
     (goes : R.Goes m (.host s) m') (found : m'.strand? s = some X) :
     R.StackAgrees m' X.awaited (pendingPlaces X.pending) X.frames ∧
       ∀ g ∈ X.frames, R.SharesAt m' X.frames g ∧ R.PreparedAt m'.store X.frames g := by
-  have step := reach.2.2.1.honest goes
+  have step := reach.2.2.1.host goes
   obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, before, _, owes, stands, level, store, trace, _, after⟩ :=
     production reach run step
   obtain rfl := Option.some.inj (after.symm.trans found)
@@ -458,7 +458,7 @@ theorem production_others (reach : R.Reached m) (run : R.AgreedRun m) {s t : Str
 
 theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (goes : R.Goes m (.host s) m') : R.AllAgree m' := by
-  have step := reach.2.2.1.honest goes
+  have step := reach.2.2.1.host goes
   refine ⟨(reach.2.2.1.tail goes).inv.record, fun _ t o found => ?_⟩
   by_cases same : t = s
   · subst same
@@ -478,7 +478,7 @@ theorem production_agrees (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
 
 theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (goes : R.Goes m (.host s) m') : R.AllShare m' := by
-  have step := reach.2.2.1.honest goes
+  have step := reach.2.2.1.host goes
   intro _ t o found
   by_cases same : t = s
   · subst same

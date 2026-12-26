@@ -955,5 +955,21 @@ theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
   rw [same] at deep ⊢
   exact live.2.set hs rfl .same deep
 
+theorem shiftStep (here : R.At m) (live : Live w R chosen b m) (sh : R.Shift m sid u) (deep : Deep w u.strands) :
+    Live w R chosen b u := by
+  have strands := sh.strands
+  rw [setStrand_strands] at strands
+  refine ⟨fun e he writes x slot h root => ?_, ?_⟩
+  · obtain ⟨y, hy, above, g, below, shape, _, _, _, eq, _⟩ := live.2.1
+    refine live.1 e he writes x slot h ?_
+    rw [← root, ← eq]
+    exact (sh.bindings here (strandAt_some hy).1 (by rw [shape]; simp) x).symm
+  · unfold Deep at deep
+    rw [strands] at deep ⊢
+    refine live.2.set sh.found (y := SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed) rfl ?_ deep
+    show Move w R.nodeOf sh.st.frames ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest)
+    rw [sh.frames]
+    exact .top rfl fun n j point => ⟨j, sh.node.trans point⟩
+
 end CallScope
 end Kernel

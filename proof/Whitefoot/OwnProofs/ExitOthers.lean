@@ -202,14 +202,14 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
 /-- A waiting frame keeps ready the places the frame above it saved for its
 return, where the store agrees at every root the strand reads and the states
 those places lie in are held. -/
-theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable R.order.home id holding) m.store m'.store)
-    (hids : ∀ g ∈ frames, R.order.home g.act.1 = id)
+theorem pendingHeld_roots {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {Z : Root → Prop} {holding : List ObjId} (hSame : SameOn Z m.store m'.store)
+    (hz : ∀ g ∈ frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
     (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-  have hframes : ∀ g ∈ frames, ∀ n, Readable R.order.home id holding (.binding g.act n) :=
-    fun g hg _ => hids g hg
+  have hframes : ∀ g ∈ frames, ∀ n, Z (.binding g.act n) :=
+    fun g hg _ => hz g hg _ .self trivial
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
@@ -224,7 +224,7 @@ theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
         (fun x hx => .of_all (hframes x (hsub x hx)))
-    have hdz : Readable R.order.home id holding d.root := by
+    have hdz : Z d.root := by
       have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
         have hp2 := hpos
         simp only [pendingPosition, Bool.and_eq_true] at hp2
@@ -234,21 +234,60 @@ theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
       · rw [hroot]
         exact hframes g' (hsub g' hg') n
       · rw [hroot]
-        exact trivial
+        exact hz g hg (.constant c) trivial trivial
       · have held := hdests above habove d hd
         rw [hroot] at held ⊢
-        exact held
+        exact hz g hg (.state o) trivial held
     rw [hrt, pendingPosition_same hSame hdz]
     exact hpos
+
+/-- `pendingHeld_roots` where the store agrees at every root the strand
+reads. -/
+theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
+    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable R.order.home id holding) m.store m'.store)
+    (hids : ∀ g ∈ frames, R.order.home g.act.1 = id)
+    (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
+    ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
+      R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above :=
+  pendingHeld_roots hSame (fun g hg => readable_of_accessible (hids g hg)) hdests
 
 end ExitOthers
 
 open StrandLocal ExitSeparate
 
 /-- The agreement of the frames of a strand `t` carries to a machine whose
-store agrees with `m`'s at every root `t` reads, whose trace adds events apart
-from those roots, and which gives each frame a valuation that carries the one
-it had. No step need lead there: the statement is of a store and a trace. -/
+store agrees with `m`'s at roots `Z` that include every one the frames reach,
+whose trace adds events apart from those roots, and which gives each frame a
+valuation that carries the one it had. No step need lead there: the statement
+is of a store and a trace. -/
+theorem ExitOthers.stackAgrees_roots {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P} {Z : Root → Prop}
+    {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
+    (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
+    (hSame : SameOn Z m.store m'.store) (hwalk : WalkFacts Z m.store)
+    (hz : ∀ g ∈ other.frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld other.holding r → Z r)
+    (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
+    (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
+      (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
+    (hval : ∀ g ∈ other.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
+      R.stateAt fn j = some a →
+      v m' g = v m g ∨ CapturesCarried R.tc (reboundAt b j) a (v m g) (v m' g) m'.store g.act)
+    (old : ({ R with val := v } : SeqRun C P Ty).StackAgrees m holes releasing other.frames) :
+    ({ R with val := v } : SeqRun C P Ty).StackAgrees m' holes releasing other.frames := by
+  have wf0 := reach.2.2.1.wellFormed
+  have hframes : ∀ g ∈ other.frames, ∀ n, Z (.binding g.act n) := fun g hg _ => hz g hg _ .self trivial
+  have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
+  have stateF := states C P Ty R m t other reach hend hother
+  have hP := pendingHeld_roots (R := { R with val := v }) hSame hz
+    fun above habove => (stateF above habove).1
+  refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
+  · intro g hg holed rel ha
+    exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame wf0.2.1 single hwalk
+      hframes hg (hz g hg) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
+  · intro g hg above habove hw
+    exact waitsHeldAt_local (R := { R with val := v }) hSame wf0.2.1 single (hframes g hg) (hframes above habove) hw
+
+/-- `stackAgrees_roots` where the store agrees at every root `t` reads. -/
 theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
@@ -267,21 +306,8 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
   have hids : ∀ g ∈ other.frames, R.order.home g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
-  have wf0 := reach.2.2.1.wellFormed
-  have hwalk : WalkFacts (Readable R.order.home t other.holding) m.store :=
-    walkFacts_readable reach t other.holding hrangeOld
-  have hframes : ∀ g ∈ other.frames, ∀ n, Readable R.order.home t other.holding (.binding g.act n) :=
-    fun g hg _ => hids g hg
-  have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
-  have stateF := states C P Ty R m t other reach hend hother
-  have hP := pendingHeld_local (R := { R with val := v }) hSame hids
-    fun above habove => (stateF above habove).1
-  refine stackAgrees_local (R := { R with val := v }) other.frames ?_ ?_ hP old
-  · intro g hg holed rel ha
-    exact frameAgreesAt_local (R := { R with val := v }) (holding := other.holding) hSame wf0.2.1 single hwalk
-      hframes hg (readable_of_accessible (hids g hg)) hrange (origins g hg) (stateF g hg).2 hnew (hval g hg) ha
-  · intro g hg above habove hw
-    exact waitsHeldAt_local (R := { R with val := v }) hSame wf0.2.1 single (hframes g hg) (hframes above habove) hw
+  exact stackAgrees_roots states reach hend hother single hSame (walkFacts_readable reach t other.holding hrangeOld)
+    (fun g hg => readable_of_accessible (hids g hg)) hrange hnew hval old
 
 /-- A step keeps the agreement of a strand `t` whose frames it leaves as they
 were, where the store agrees before and after at every root `t` reads, the

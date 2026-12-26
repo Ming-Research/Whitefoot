@@ -474,7 +474,7 @@ private theorem own (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.s
           have numbered : ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ i, g.act.1 = f.origin ++ [i] →
               i < (m.counts f.origin).started := by
             intro y hy g hg i eq
-            have home := (StrandOrigins.everyone reach y.id y (strand?_of_nodup (strandIds_nodup reach) hy)).homed g hg
+            have home := StrandOrigins.homes reach y.id y (strand?_of_nodup (strandIds_nodup reach) hy) g hg
             exact (inv_reaches reach (inv_start c)).frames y hy g hg _ _ (by rw [← home, eq]; exact List.prefix_refl _)
           by_cases launches : ∃ members cells next, ctl = .overlap members cells next
           · obtain ⟨entries, cells, next, rfl⟩ := launches

@@ -774,7 +774,6 @@ name. -/
 theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
   refine h.invariant (fun m => BindersTyped R m) typed_start ?_
   intro m₁ m₂ src hr _ inv goes
-  have step := hr.2.2.1.honest goes
   have hrm := hr.2.2.1
   have carry : ∀ o t, R.CreatedAs m₁ o t →
       R.CreatedAs m₂ o t := by
@@ -783,6 +782,19 @@ theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
       point, hb, hn, share, key, stp, tail⟩ := c
     exact ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
       point, hb, hn, share, key, stp, tail.tail goes⟩
+  cases hrm.steps goes with
+  | shift sh =>
+    refine typed_of_back inv (back_of (fun y hy c hc => .inl ?_) fun g b x q hB held => ?_) rfl rfl carry
+    · rcases sh.mem hy with rfl | ⟨before, _⟩
+      · have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
+        rcases List.mem_cons.mp hc with rfl | hc
+        · exact ⟨sh.st, mem, sh.f, by rw [sh.frames]; exact List.mem_cons_self, rfl,
+            fun fn k point => ⟨k, sh.node.symm.trans point⟩⟩
+        · exact Old.self mem (by rw [sh.frames]; exact List.mem_cons_of_mem _ hc)
+      · exact Old.self before hc
+    · obtain ⟨y, hy, hg, _⟩ := hB
+      rwa [sh.bindings hrm hy hg x] at held
+  | honest step => ?_
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step

@@ -346,7 +346,15 @@ theorem readOnly_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Rea
     subst hy
     cases read
   · intro m₁ m₂ src here _ old step
-    have step := here.2.2.1.honest step
+    cases here.2.2.1.steps step with
+    | shift sh =>
+      intro y hy
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · refine closed_head (old sh.st (List.mem_of_find?_eq_some sh.found)) sh.frames rfl rfl ?_
+        rintro ⟨fn, j, b, x, point, rest⟩
+        exact ⟨fn, j, b, x, sh.node.symm.trans point, rest⟩
+      · exact old y before
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step

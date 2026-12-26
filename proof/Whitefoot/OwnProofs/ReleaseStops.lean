@@ -465,7 +465,7 @@ theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
               Bool.and_self] at step
             cases step
         · refine last_return_stops (by rw [id]; exact root) idle there
-            ((reached_named S.reach.1 S.reach.2.2.1 st mem f (by rw [stack]; exact List.mem_cons_self)).1.trans
+            ((congrArg Prod.fst (((reached_kept S.reach.1 S.reach.2.2.1).2 st mem).2 f (by rw [stack]; rfl))).trans
               id.symm) (fun to work => ?_) step
           rcases one with rfl | ⟨v, rfl⟩
           · cases work
@@ -654,7 +654,7 @@ theorem SeqRun.ownershipStepsProgress_of (rows : SeqRun.RowStopsExcluded) : SeqR
     exact SeqRun.releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges
       owners copies (stop _ hg)
   | hosts => exact (SeqRun.hostStopsExcluded C P Ty R m s premises headers states).1 why (stop _ hg)
-  | machine => exact machineStopsExcluded C P R.code R.env m s why path.raw (stop _ hg)
+  | machine => exact Stops.machine_excluded path.wellFormed path.keyed (stop _ hg)
   | unadmitted => exact SeqRun.unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 
 end Kernel

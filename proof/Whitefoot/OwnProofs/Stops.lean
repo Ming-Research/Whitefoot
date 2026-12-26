@@ -212,17 +212,23 @@ end Stops
 
 open Stops
 
-theorem machineStopsExcluded : MachineStopsExcluded := by
-  intro C P _ c env m s why path ⟨step, _, site, hsite, hgroup⟩
+/-- No stop at a machine with well-formed records and a walk of each object
+is for one of the machine's reasons. -/
+theorem Stops.machine_excluded {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {why : String}
+    (formed : m.WellFormed) (keyed : ObjectWalks.Keyed m) : ¬ StopsAt c env m s why .machine := by
+  intro ⟨step, _, site, hsite, hgroup⟩
   obtain ⟨rfl, mem⟩ := machine_site hgroup
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   obtain ⟨o, r, rest, hp⟩ := life_pending hs hsite
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  obtain ⟨v, hv, _, alive⟩ := (reachableWellFormed C P c env m path).2.2.2.2.2.2 st found o r
+  obtain ⟨v, hv, _, alive⟩ := formed.2.2.2.2.2.2 st found o r
     (by rw [hp]; exact List.mem_cons_self)
-  obtain ⟨w, hw⟩ := (ObjectWalks.reached path).walk? hv
+  obtain ⟨w, hw⟩ := keyed.walk? hv
   simp only [stepStrand, live, hs, hc, hx, hp, Bool.false_eq_true, ↓reduceIte] at step
   exact life_reason hv alive hw (life_stuck step) mem
+
+theorem machineStopsExcluded : MachineStopsExcluded :=
+  fun C P _ c env m _ _ path => Stops.machine_excluded (reachableWellFormed C P c env m path) (ObjectWalks.reached path)
 
 namespace Stops
 

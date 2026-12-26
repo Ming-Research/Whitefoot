@@ -60,6 +60,7 @@ def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := goes at_ here k
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := empty _

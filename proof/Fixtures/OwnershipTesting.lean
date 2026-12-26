@@ -1948,13 +1948,13 @@ example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeK
   (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1.allEnded acyclic
 
 example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (hb : ∀ pt, R.idle pt = false)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true) (m : Machine P)
     (hm : R.premises m) (hr : R.RowsKeepHandles)
     (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
     (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) :
     AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq m hm hr hh he hs hg hc
+  allHandlesEnded_of_sequential hWF hRow hEdge R hb hRun hseq m hm hr hh he hs hg hc
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

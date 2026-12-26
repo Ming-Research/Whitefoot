@@ -307,6 +307,15 @@ theorem production_root {m' : Machine P} (reach : R.Reached m) (step : stepAt R.
 
 /-! ## From a host call to the machines at which it waits -/
 
+/-- A shift leaves each root another strand reads. -/
+theorem shift_root {m' : Machine P} {s id : StrandId} {holding : List ObjId} (sh : R.Shift m s m') (ne : id ≠ s)
+    (read : Readable R.order.home id holding r) : RootKept.Same r m.store m'.store := by
+  rcases sh.begun with ⟨store, _⟩ | ⟨_, _, _, home, _⟩
+  · exact .of_eq store
+  · refine sh.root fun x e => ne ?_
+    subst e
+    exact read.symm.trans home
+
 /-- A fact `Q` of the strands that wait for the host holds at every machine of
 an agreed run where it holds after each host call that waits, the steps of the
 other strands keep it, which leave the roots the strand reads, and the host's
@@ -334,7 +343,6 @@ theorem waiting {Q : Machine P → Strand P → Prop}
   | @step m m' src run step agree share fits old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have goes := step
-    have step := here.2.2.1.honest step
     -- the constants are the start's at both machines
     have whole : ∀ {x : Strand P}, (∀ r, Readable R.order.home x.id x.holding r → (∀ c, r ≠ .constant c) →
         RootKept.Same r m.store m'.store) → ∀ r, Readable R.order.home x.id x.holding r →
@@ -349,6 +357,15 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       | frozen o => exact kept _ read fun _ h => nomatch h
       | word o => exact kept _ read fun _ h => nomatch h
     intro x hx waits
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      rcases sh.mem hx with rfl | ⟨before, ne⟩
+      · obtain ⟨_, _, _, _, _, mode⟩ := waits
+        have mode : sh.st.mode = _ := mode
+        rw [sh.mode] at mode
+        cases mode
+      · exact other here run before hx waits (fun _ read => shift_root sh ne read) (old here x before waits)
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

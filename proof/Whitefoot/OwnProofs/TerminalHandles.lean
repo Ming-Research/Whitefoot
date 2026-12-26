@@ -1128,7 +1128,7 @@ private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)
   subst h
   rfl
 
-private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} (busy : ∀ pt, R.idle pt = false)
     (hseq : R.prog.sequential = true) (wf : SeqRun.MachinesWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
     (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ x, R.premises x → R.OwnersReleasedAtRows x) (prem : R.premises m) : Inv m := by
@@ -1148,7 +1148,10 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C 
       | simp [Machine.start, Machine.obj?, st, Unreceived, Below]
   · intro x y src here _ inv goes
     have pathx := here.2.2.1
-    have step := pathx.honest goes
+    have step : stepAt R.code R.env x src = some y := by
+      cases pathx.steps goes with
+      | honest step => exact step
+      | shift sh => exact (Bool.noConfusion ((busy sh.f.point).symm.trans sh.waits)).elim
     cases src
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
@@ -1240,15 +1243,16 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C 
 end Terminal
 
 /-- At a realized entry return of a sequential program, every handle has
-ended if the returned status carries none. The other parts supply the return
-and count facts. -/
+ended if the returned status carries none, where the run executes a row at
+every point. The other parts supply the return and count facts. -/
 theorem Terminal.allHandlesEnded {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (busy : ∀ pt, R.idle pt = false)
     (hseq : R.prog.sequential = true) (wf : SeqRun.MachinesWellFormed) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
     (rows : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (owners : ∀ m, R.premises m → R.OwnersReleasedAtRows m) {m : Machine P} (prem : R.premises m)
     (trace : ReleaseTrace m) (count : HandlesCountedIn m) : AllHandlesEnded m := by
   intro ended status noHost o
-  rcases Terminal.reached hseq wf agreed rows bare owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
+  rcases Terminal.reached busy hseq wf agreed rows bare owners prem with ⟨_, _, _, h⟩ | ⟨_, done⟩
   · simp [h.running] at ended
   · have path := prem.2.2.1
     have unique := (wf _ _ _ R m path).2.1

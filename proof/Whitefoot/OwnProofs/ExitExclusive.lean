@@ -51,55 +51,94 @@ theorem mem_setL {xs : List (Strand P)} {st x : Strand P} (h : x ∈ setL xs st)
     subst hx'
     exact .inr ⟨hy, he⟩
 
+/-- The last of a strand's frames runs the activation the strand began with. -/
+def Rooted (i : StrandId) (fs : List (Frame P)) : Prop := ∀ g, fs.getLast? = some g → g.act = (i, 0)
+
+/-- What a step keeps of the frames of strand `i`: each belongs to it, and the
+last runs the activation it began with. -/
+def Own (ord : ActOrder) (i : StrandId) (fs : List (Frame P)) : Prop := (∀ g ∈ fs, OwnFrame ord i g) ∧ Rooted i fs
+
+/-- `Own` of every strand. -/
+def FramesKept (ord : ActOrder) (xs : List (Strand P)) : Prop := ∀ y ∈ xs, Own ord y.id y.frames
+
+theorem FramesKept.own {xs : List (Strand P)} (h : FramesKept ord xs) : FramesOwn ord xs := fun y hy => (h y hy).1
+
+theorem Own.nil {i : StrandId} : Own ord i ([] : List (Frame P)) :=
+  ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩
+
+theorem Own.tail {i : StrandId} {f : Frame P} {fs : List (Frame P)} (h : Own ord i (f :: fs)) : Own ord i fs := by
+  refine ⟨fun g hg => h.1 g (List.mem_cons_of_mem _ hg), fun g hg => h.2 g ?_⟩
+  cases fs with
+  | nil => cases hg
+  | cons a rest => rw [List.getLast?_cons_cons]; exact hg
+
+/-- A frame begun above another. -/
+theorem Own.push {i : StrandId} {f g : Frame P} {fs : List (Frame P)} (own : OwnFrame ord i f)
+    (h : Own ord i (g :: fs)) : Own ord i (f :: g :: fs) := by
+  refine ⟨fun x hx => ?_, fun x hx => h.2 x (by rwa [List.getLast?_cons_cons] at hx)⟩
+  rcases List.mem_cons.mp hx with rfl | hx
+  · exact own
+  · exact h.1 x hx
+
+/-- The first frame goes on in an origin the strand runs. -/
+theorem Own.head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)} (h : Own ord i (f :: callers))
+    (hact : f'.act = f.act) (horig : ord.home f'.origin = i) : Own ord i (f' :: callers) := by
+  refine ⟨fun g hg => ?_, fun g hg => ?_⟩
+  · rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨by rw [hact]; exact (h.1 f List.mem_cons_self).1, horig⟩
+    · exact h.1 g (List.mem_cons_of_mem _ hg)
+  · cases callers with
+    | nil =>
+      obtain rfl : f' = g := by simpa using hg
+      rw [hact]
+      exact h.2 f rfl
+    | cons a rest =>
+      rw [List.getLast?_cons_cons] at hg
+      exact h.2 g (by rw [List.getLast?_cons_cons]; exact hg)
+
 /-- Replacing a strand by one of its identity whose frames belong to it. -/
-theorem FramesOwn.set {xs : List (Strand P)} {st st' : Strand P} (h : FramesOwn ord xs)
-    (hid : st'.id = st.id) (hfr : ∀ g ∈ st'.frames, OwnFrame ord st.id g) : FramesOwn ord (setL xs st') := by
-  intro y hy g hg
-  rcases mem_setL hy with ⟨hyx, _⟩ | ⟨hy', _⟩
-  · have hg' : g ∈ st'.frames := by rw [← hyx]; exact hg
-    have := hfr g hg'
-    rw [hyx, hid]
-    exact this
-  · exact h y hy' g hg
+theorem FramesKept.set {xs : List (Strand P)} {st st' : Strand P} (h : FramesKept ord xs)
+    (hid : st'.id = st.id) (hfr : Own ord st.id st'.frames) : FramesKept ord (setL xs st') := by
+  intro y hy
+  rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', _⟩
+  · rw [hid]
+    exact hfr
+  · exact h y hy'
 
 /-- Appending a strand whose frames belong to it. -/
-theorem FramesOwn.append {xs : List (Strand P)} {c : Strand P} (h : FramesOwn ord xs)
-    (hfr : ∀ g ∈ c.frames, OwnFrame ord c.id g) : FramesOwn ord (xs ++ [c]) := by
-  intro y hy g hg
+theorem FramesKept.append {xs : List (Strand P)} {c : Strand P} (h : FramesKept ord xs)
+    (hfr : Own ord c.id c.frames) : FramesKept ord (xs ++ [c]) := by
+  intro y hy
   rcases List.mem_append.mp hy with hy | hy
-  · exact h y hy g hg
-  · have hyc := List.mem_singleton.mp hy
-    subst hyc
-    exact hfr g hg
+  · exact h y hy
+  · obtain rfl := List.mem_singleton.mp hy
+    exact hfr
 
-theorem FramesOwn.of_strands {m m' : Machine P} (h : m'.strands = m.strands)
-    (hi : FramesOwn ord m.strands) : FramesOwn ord m'.strands := by
+theorem FramesKept.of_strands {m m' : Machine P} (h : m'.strands = m.strands)
+    (hi : FramesKept ord m.strands) : FramesKept ord m'.strands := by
   rw [h]
   exact hi
 
 /-- The frames of a strand with the head re-pointed or re-counted but not
 re-activated still belong to it. -/
 theorem own_head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)}
-    (h : ∀ g ∈ f :: callers, OwnFrame ord i g) (hact : f'.act = f.act) (horig : f'.origin = f.origin) :
-    ∀ g ∈ f' :: callers, OwnFrame ord i g := by
-  intro g hg
-  rcases List.mem_cons.mp hg with hgf | hg
-  · have hf := h f List.mem_cons_self
-    rw [hgf]
-    exact ⟨by rw [hact]; exact hf.1, by rw [horig]; exact hf.2⟩
-  · exact h g (List.mem_cons_of_mem _ hg)
+    (h : Own ord i (f :: callers)) (hact : f'.act = f.act) (horig : f'.origin = f.origin) :
+    Own ord i (f' :: callers) :=
+  h.head hact (by rw [horig]; exact (h.1 f List.mem_cons_self).2)
 
 /-- The one frame of the start belongs to its one strand. -/
-theorem start_framesOwn {C : Type} [Code C P] {c : C}
+theorem start_framesKept {C : Type} [Code C P] {c : C}
     (root : ∀ x ∈ (Machine.start c : Machine P).strands, ord.home x.id = x.id) :
-    FramesOwn ord (Machine.start c : Machine P).strands := by
-  intro y hy g hg
+    FramesKept ord (Machine.start c : Machine P).strands := by
+  intro y hy
   have own := root y hy
   simp only [Machine.start, List.mem_singleton] at hy
   subst hy
-  simp only [List.mem_singleton] at hg
-  subst hg
-  exact ⟨own, own⟩
+  refine ⟨fun g hg => ?_, fun g hg => ?_⟩
+  · obtain rfl := List.mem_singleton.mp hg
+    exact ⟨own, own⟩
+  · cases hg
+    rfl
 
 /-- A strand another replaces keeps its identity, so it runs its own origin
 where the strands after the replacement do. -/
@@ -161,12 +200,12 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
-theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
+theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRun C P Ty}
     (hreal : R.realizes)
     {m m' : Machine P} {s : StrandId} (hrm : R.At m)
-    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesOwn ord m.strands)
+    (hsh : StrandsShape R.tc R.prog R.nodeOf m) (hinv : FramesKept ord m.strands)
     (homes : ∀ x ∈ m'.strands, ord.home x.id = x.id)
-    (hstep : stepBy R.code R.env m s = some m') : FramesOwn ord m'.strands := by
+    (hstep : stepBy R.code R.env m s = some m') : FramesKept ord m'.strands := by
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
     unfold stepBy at hstep
@@ -175,11 +214,11 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
     · exact (Option.some.inj hstep).symm
     · cases hstep
   subst hm'
-  apply FramesOwn.of_strands (m := m₂) rfl
+  apply FramesKept.of_strands (m := m₂) rfl
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hshape := hsh.2.2 st hmem
-  have hF : ∀ g ∈ st.frames, OwnFrame ord st.id g := hinv st hmem
+  have hF : Own ord st.id st.frames := hinv st hmem
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
@@ -226,8 +265,8 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-          have hFf : ∀ g ∈ f :: callers, OwnFrame ord st.id g := by rw [← hfr]; exact hF
-          have hf := hFf f List.mem_cons_self
+          have hFf : Own ord st.id (f :: callers) := by rw [← hfr]; exact hF
+          have hf := hFf.1 f List.mem_cons_self
           rw [hex] at hrz
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -260,25 +299,18 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
           | call entry args dests resume =>
             have h2 := call_strands hss
             rw [h2, hM1s]
-            refine hinv.set (st := st) rfl ?_
-            intro g hg
-            rcases List.mem_cons.mp hg with hgn | hg
-            · rw [hgn]
-              exact ⟨hf.2, hf.2⟩
-            · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
+            exact hinv.set (st := st) rfl (.push ⟨hf.2, hf.2⟩ (own_head (f' := { f with point := resume }) hFf rfl rfl))
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]
               exact hinv
             · rw [h2, hM1s]
-              exact hinv.set (st := st) rfl (fun g hg => by simp at hg)
+              exact hinv.set (st := st) rfl .nil
             · rw [h2, hM1s]
-              exact hinv.set (st := st) rfl (fun g hg => by simp at hg)
+              exact hinv.set (st := st) rfl .nil
             · subst hcn
               rw [h2, hM1s]
-              refine hinv.set (st := st) rfl ?_
-              intro g' hg'
-              exact hF g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg')
+              exact hinv.set (st := st) rfl hFf.tail
           | create kind w v dest n =>
             cases kind with
             | shared =>
@@ -291,15 +323,17 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
               start_strands hss
             rw [hM1s] at h2
             rw [h2]
-            have hSown : ∀ g ∈ S.frames, OwnFrame ord S.id g := by
-              intro g hg
-              rw [hSfr] at hg
-              simp only [List.mem_singleton] at hg
-              rw [hg]
+            have hSown : Own ord S.id S.frames := by
               have own : ord.home S.id = S.id := by
                 rw [hSid]
                 exact started_home hss homes
-              exact ⟨own, own⟩
+              rw [hSfr]
+              rw [hSid] at own ⊢
+              refine ⟨fun g hg => ?_, fun g hg => ?_⟩
+              · obtain rfl := List.mem_singleton.mp hg
+                exact ⟨own, own⟩
+              · cases hg
+                rfl
             exact (hinv.append hSown).set (st := st) rfl (own_head hFf rfl rfl)
           | join n =>
             have h2 := join_strands hss
@@ -336,11 +370,11 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       rw [h2]
-      have hFg : ∀ g' ∈ g :: rest, OwnFrame ord st.id g' := by rw [← hfr]; exact hF
+      have hFg : Own ord st.id (g :: rest) := by rw [← hfr]; exact hF
       exact hinv.set hid (by rw [hfr']; exact own_head hFg rfl rfl)
     · obtain ⟨st', h2, hid, hcase⟩ := atomic_frames hend hs hcomp hexh hp hmode hfr hss
       rw [h2]
-      have hFg : ∀ g' ∈ g :: rest, OwnFrame ord st.id g' := by rw [← hfr]; exact hF
+      have hFg : Own ord st.id (g :: rest) := by rw [← hfr]; exact hF
       rcases hcase with hf' | hf'
       · exact hinv.set hid (by rw [hf']; exact hF)
       · exact hinv.set hid (by rw [hf']; exact own_head hFg rfl rfl)
@@ -349,21 +383,45 @@ theorem step_framesOwn {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : S
 
 end Strands
 
+/-- A shift leaves its frame in an origin its strand runs. -/
+theorem SeqRun.Shift.home {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
+    (sh : R.Shift m s m') (own : R.order.home sh.f.origin = s) : R.order.home sh.origin = s := by
+  have shifts := sh.shifts
+  generalize sh.owed = owed at shifts
+  generalize sh.origin = origin at shifts ⊢
+  generalize sh.base = base at shifts
+  cases shifts with
+  | turn _ home _ _ _ _ => exact home
+  | note _ => exact own
+  | begins _ _ _ _ _ _ _ _ => exact own
+  | owe _ _ _ _ => exact own
+
 open Strands in
 /-- Every machine a realized run reaches has the shape of its strands, and
-each strand's frames are its own. -/
-theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
+each strand's frames are its own, from the activation it began with. -/
+theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
     (hreal : R.realizes) {m : Machine P}
     (hr : R.At m) :
-    StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn R.order m.strands := by
-  refine hr.invariant (fun m => StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn R.order m.strands)
-    ⟨start_shape hreal, start_framesOwn fun _ => hr.start.home⟩ ?_
+    StrandsShape R.tc R.prog R.nodeOf m ∧ FramesKept R.order m.strands := by
+  refine hr.invariant (fun m => StrandsShape R.tc R.prog R.nodeOf m ∧ FramesKept R.order m.strands)
+    ⟨start_shape hreal, start_framesKept fun _ => hr.start.home⟩ ?_
   intro m₁ m₂ src hrm hq goes
-  have hstep := hrm.honest goes
+  cases hrm.steps goes with
+  | shift sh =>
+    have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
+    have own := hq.2 _ mem
+    rw [sh.frames] at own
+    refine ⟨shift_shape hq.1 sh, ?_⟩
+    rw [sh.strands]
+    refine hq.2.set (st := sh.st) rfl (own.head rfl ?_)
+    have id : sh.st.id = _ := StepWalk.found_id sh.found
+    rw [id]
+    exact sh.home ((own.1 _ List.mem_cons_self).2.trans id)
+  | honest hstep => ?_
   cases src with
   | strand s =>
     have hs : stepBy R.code R.env m₁ s = some m₂ := hstep
-    exact ⟨step_shape hreal hrm hq.1 hs, step_framesOwn hreal hrm hq.1 hq.2 (fun _ => (hrm.tail goes).home) hs⟩
+    exact ⟨step_shape hreal hrm hq.1 hs, step_framesKept hreal hrm hq.1 hq.2 (fun _ => (hrm.tail goes).home) hs⟩
   | host s =>
     obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
     refine ⟨StrandsShape.produce hq.1 hstep, ?_⟩
@@ -374,25 +432,13 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
 
 open Strands in
-/-- The machine names each activation a strand runs, and its origin, by the strand. -/
-theorem reached_named {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
-    (hreal : R.realizes) {m : Machine P} (hr : R.At m) : ∀ y ∈ m.strands, ∀ g ∈ y.frames,
-      g.act.1 = y.id ∧ g.origin = y.id := by
-  have named : FramesOwn .machine m.strands := by
-    refine hr.invariant (fun m => FramesOwn .machine m.strands) (start_framesOwn fun _ _ => rfl) ?_
-    intro m₁ m₂ src hrm hq goes
-    have hstep := hrm.honest goes
-    cases src with
-    | strand s => exact step_framesOwn hreal hrm (reached_inv1 hreal hrm).1 hq (fun _ _ => rfl) hstep
-    | host s =>
-      obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
-      rw [eq]
-      exact hq.set (st := st) rfl (hq st mem)
-    | terminate =>
-      obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
-      rw [hs]
-      exact hq
-  exact fun y hy g hg => named y hy g hg
+/-- Every machine a realized run reaches has the shape of its strands, and
+each strand's frames are its own. -/
+theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (hreal : R.realizes) {m : Machine P}
+    (hr : R.At m) :
+    StrandsShape R.tc R.prog R.nodeOf m ∧ FramesOwn R.order m.strands :=
+  ⟨(reached_kept hreal hr).1, (reached_kept hreal hr).2.own⟩
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
@@ -414,6 +460,24 @@ omit [DecidableEq Ty] in
 theorem SeqRun.At.allocated {m : Machine P} (h : R.At m) {x : Strand P} (mem : x ∈ m.strands) {f : Frame P}
     (hf : f ∈ x.frames) : FrameStep.Allocated m f.act :=
   h.inv.acts _ (h.frameLive (strand?_of_nodup h.strandIds_nodup mem) hf)
+
+omit [DecidableEq Ty] in
+open Strands in
+/-- A strand after a shift is the one shifted, or one before of another id. -/
+theorem SeqRun.Shift.mem {m m' : Machine P} {s : StrandId} (sh : R.Shift m s m') {y : Strand P}
+    (hy : y ∈ m'.strands) :
+    y = SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed ∨ (y ∈ m.strands ∧ y.id ≠ s) := by
+  rw [sh.strands, setStrand_strands] at hy
+  rcases HostCalls.mem_setL hy with eq | ⟨old, ne⟩
+  · exact .inl eq
+  · exact .inr ⟨old, fun e => ne (e.trans (StepWalk.found_id sh.found).symm)⟩
+
+omit [DecidableEq Ty] in
+/-- A shift leaves the bindings of the activations frames run. -/
+theorem SeqRun.Shift.bindings {m m' : Machine P} {s : StrandId} (sh : R.Shift m s m') (here : R.At m)
+    {y : Strand P} (mem : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) (x : String) :
+    m'.store.root? (.binding g.act x) = m.store.root? (.binding g.act x) :=
+  sh.root fun _ e => sh.fresh (here.allocated mem hg) (Root.binding.inj e).1
 
 open Strands in
 /-- A strand waiting at an atomic statement's begin holds no object. -/

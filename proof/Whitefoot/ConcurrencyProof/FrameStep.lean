@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.ConcurrencyProof.ShiftWalk
 import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 import Whitefoot.PartUpdates
 
@@ -637,9 +637,8 @@ theorem Rel.drop (h : Rel s a m) (act : ActId) :
         have ne : act' ≠ act := fun e => hq ⟨name, by rw [hr, e]⟩
         exact ⟨fun ha => (mem_drop.mp (iff.mp ha)).1, fun hm => iff.mpr (mem_drop.mpr ⟨hm, ne⟩)⟩
 
-theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
-    (fr : FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames) :
-    Rel s a (m.setStrand st) := by
+theorem Rel.record (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
+    (fr : ∀ g ∈ st.frames, Reserved m g.origin) : Rel s a (m.setStrand st) := by
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
@@ -652,15 +651,22 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
       · exact h.now.ids y hy
     · intro y hy g hg
       rcases setStrand_mem hy with rfl | hy
-      · rcases fr g hg with ⟨g', hg', he⟩ | ⟨j, hj, he⟩
-        · rw [← he]
-          exact reach _ (h.old.frames x mem g' hg')
-        · rw [he]
-          exact reservedChild (reach _ (h.old.origin hs)) hj
+      · exact fr g hg
       · exact h.now.frames y hy g hg
   · intro t ht hne
     rw [strand?_setStrand_other m (by rw [hid]; exact ht)] at hne
     exact h.strands t ht hne
+
+theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
+    (fr : FramesFrom x (a.originOf s) (m.counts (a.originOf s)).started st.frames) :
+    Rel s a (m.setStrand st) := by
+  have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
+  refine h.record hs hid fun g hg => ?_
+  rcases fr g hg with ⟨g', hg', he⟩ | ⟨j, hj, he⟩
+  · rw [← he]
+    exact reach _ (h.old.frames x (List.mem_of_find?_eq_some hs) g' hg')
+  · rw [he]
+    exact reservedChild (reach _ (h.old.origin hs)) hj
 
 theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k : Counts)
     (ha : (m.counts o).acts ≤ k.acts) (hs : (m.counts o).started ≤ k.started) :
@@ -1507,7 +1513,23 @@ theorem frameWrites : FrameWrites := by
 section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
 
-theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m := FrameStep.inv_reaches h.raw (FrameStep.inv_start R.code)
+/-- A turn changes the record of its strand alone. -/
+theorem SeqRun.Turned.rel {s : StrandId} {x : Strand P} {f : Frame P} {rest : List (Frame P)} {pt : P}
+    {origin : StrandId} (turn : R.Turned m s x f rest pt origin) (inv : FrameStep.Inv m) :
+    FrameStep.Rel s m (m.setStrand (SeqRun.shiftedTo x f rest pt origin [])) := by
+  refine (FrameStep.Rel.refl inv).record turn.found (StepWalk.found_id turn.found) fun g hg => ?_
+  rcases List.mem_cons.mp hg with rfl | hg
+  · exact turn.used
+  · exact inv.frames x (List.mem_of_find?_eq_some turn.found) g (by rw [turn.frames]; exact List.mem_cons_of_mem _ hg)
+
+/-- A step of a run changes only what the relation allows. -/
+theorem SeqRun.Steps.rel {src : StepSource} (inv : FrameStep.Inv m) (step : R.Steps m src m') :
+    FrameStep.Rel src.concerns m m' :=
+  StepWalk.goes (FrameStep.frameWalk R.code R.env src.concerns) (FrameStep.frameHost src.concerns)
+    (FrameStep.Rel.refl inv) rfl rfl step fun _ _ _ _ _ turn => turn.rel inv
+
+theorem SeqRun.At.inv (h : R.At m) : FrameStep.Inv m :=
+  h.invariant FrameStep.Inv (FrameStep.inv_start R.code) fun _ _ _ here inv goes => ((here.steps goes).rel inv).now
 
 /-- What a step of a source leaves of the strands, objects, counts and members
 that are not its own (`FrameRecords`). -/
@@ -1517,7 +1539,8 @@ theorem SeqRun.At.records {src : StepSource} (h : R.At m) (step : stepAt R.code 
     (∀ o, m'.obj? o ≠ m.obj? o → ∃ e ∈ stepEvents m m', o ∈ e.objects) ∧
     (∀ x, x ≠ m.originOf src.concerns → m'.counts x = m.counts x) ∧
     ∀ y ∈ m.members, y ∈ m'.members :=
-  frameRecords C P R.code R.env m m' src h.raw step
+  have rel := FrameStep.stepAt_rel h.inv step
+  ⟨rel.strands, rel.objects, rel.counts, rel.members⟩
 
 end
 

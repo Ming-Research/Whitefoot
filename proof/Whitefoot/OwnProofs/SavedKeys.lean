@@ -505,8 +505,20 @@ theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
     intro ended
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have goes := step
-    have step := here.2.2.1.honest step
     have there := reach
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      have old := old here sh.live
+      have kept : ∀ y ∈ m.strands, Clear R m'.store y.frames := fun y hy =>
+        (old y hy).keep fun g hg x w ts saved _ => by
+          rwa [sh.bindings here.2.2.1 hy (List.mem_of_mem_tail hg) x] at saved
+      intro y hy
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · have own := kept sh.st (List.mem_of_find?_eq_some sh.found)
+        rw [sh.frames] at own
+        exact own.head (f' := { sh.f with point := sh.pt, origin := sh.origin }) rfl
+      · exact kept y before
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step

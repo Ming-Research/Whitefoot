@@ -39,11 +39,16 @@ variable {C P : Type} [Code C P] {c : C} {env : Env}
 
 /-! ## Records that stay, and counts that do not fall -/
 
-/-- A step of another source leaves a strand's record. -/
-theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (get : u.strand? x = some t) (other : x ≠ src.concerns) : v.strand? x = some t := by
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
+/-- What the counts of a machine's strands need of it: its records keep what
+the frame of a step rests on, and its strands' ids are distinct. -/
+def Steady (u : Machine P) : Prop := FrameStep.Inv u ∧ (u.strands.map (·.id)).Nodup
+
+theorem steady {u : Machine P} (reach : Reaches c env (Machine.start c) u) : Steady u :=
+  ⟨FrameStep.inv_reaches reach (FrameStep.inv_start c), strandIds_nodup reach⟩
+
+/-- A strand's record stays where the relation of another strand's step holds. -/
+theorem restKeeps {u v : Machine P} {s x : StrandId} {t : Strand P} (rel : FrameStep.Rel s u v)
+    (get : u.strand? x = some t) (other : x ≠ s) : v.strand? x = some t := by
   have keep : v.strand? x = u.strand? x := by
     apply Classical.byContradiction
     intro ne
@@ -51,6 +56,12 @@ theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Stra
     rw [get] at gone
     cases gone
   exact keep.trans get
+
+/-- A step of another source leaves a strand's record. -/
+theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (get : u.strand? x = some t) (other : x ≠ src.concerns) : v.strand? x = some t :=
+  restKeeps (FrameStep.stepAt_rel (steady reach).1 step) get other
 
 /-- The commit of a step keeps the record a step set. -/
 private theorem setLookup (M : Machine P) {R x : Strand P} {s : StrandId} (e : List Effect)
@@ -107,7 +118,7 @@ private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
 /-- No step lowers the count of steps of a strand that exists, or what it has
 taken. -/
 private theorem stepTaken {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (ok : Steady u) (step : stepAt c env u src = some v)
     (get : u.strand? x = some t) :
     ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps ∧ t.taken ≤ t'.taken := by
   cases src with
@@ -121,26 +132,25 @@ private theorem stepTaken {u v : Machine P} {src : StepSource} {x : StrandId} {t
     by_cases same : x = s
     · subst same
       have kept := (OwnStep.keptWalk c env x).step
-        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
-          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
+        ⟨FrameStep.Rel.refl ok.1, ok.2, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
       obtain ⟨t', found, grows⟩ := kept.own t get
       refine ⟨t', found, ?_⟩
       rcases grows with rfl | adv
       · exact ⟨Nat.le_refl _, Nat.le_refl _⟩
       · exact ⟨by rw [adv.1]; exact Nat.le_succ _, Nat.le_of_succ_le (taken_of_steps adv.1)⟩
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _, Nat.le_refl _⟩
+    · exact ⟨t, restKeeps (FrameStep.stepAt_rel ok.1 step) get same, Nat.le_refl _, Nat.le_refl _⟩
   | host s =>
     by_cases same : x = s
     · subst same
       obtain ⟨t', found, steps, more⟩ := hostSteps step get
       exact ⟨t', found, steps, Nat.le_of_succ_le more⟩
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _, Nat.le_refl _⟩
+    · exact ⟨t, restKeeps (FrameStep.stepAt_rel ok.1 step) get same, Nat.le_refl _, Nat.le_refl _⟩
 
 /-- No step lowers the count of steps of a strand that exists. -/
 theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
     (get : u.strand? x = some t) : ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps := by
-  obtain ⟨t', found, le, _⟩ := stepTaken reach step get
+  obtain ⟨t', found, le, _⟩ := stepTaken (steady reach) step get
   exact ⟨t', found, le⟩
 
 /-! ## The step a strand takes -/
@@ -240,11 +250,10 @@ private theorem strandSets {m n : Machine P} {s : StrandId} {x : Strand P} {e : 
 
 /-- A step of a strand ends the execution or counts one more step in that
 strand's record. -/
-theorem ownCount {u v : Machine P} {s : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
-    (get : u.strand? s = some t) :
+theorem steadyCount {u v : Machine P} {s : StrandId} {t : Strand P}
+    (ok : Steady u) (step : stepBy c env u s = some v) (get : u.strand? s = some t) :
     v.ended.isSome = true ∨ ∃ t', v.strand? s = some t' ∧ t'.steps = t.steps + 1 := by
-  obtain ⟨t', found, _⟩ := stepCount reach (src := .strand s) step get
+  obtain ⟨t', found, _⟩ := stepTaken ok (src := .strand s) step get
   obtain ⟨n, e, raw⟩ := stepBy_next step
   obtain rfl : v = commit n e := by
     unfold stepBy at step
@@ -265,6 +274,12 @@ theorem ownCount {u v : Machine P} {s : StrandId} {t : Strand P}
     · rename_i other
       rw [← eq] at tid
       exact absurd (by simpa using tid.trans yid.symm) other
+
+theorem ownCount {u v : Machine P} {s : StrandId} {t : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepBy c env u s = some v)
+    (get : u.strand? s = some t) :
+    v.ended.isSome = true ∨ ∃ t', v.strand? s = some t' ∧ t'.steps = t.steps + 1 :=
+  steadyCount (steady reach) step get
 
 /-! ## The measure -/
 
@@ -314,37 +329,47 @@ private theorem sumMore (s : StrandId) : ∀ (l : List (Strand P)), (∃ t ∈ l
       · have := sumMore s l ⟨u, mem, id⟩
         omega
 
+/-- The strands of `v` have taken more than those of `u` where each has taken
+no less, the execution goes on at `u` and one strand has taken more. -/
+private theorem raised {u v : Machine P} (distinct : (u.strands.map (·.id)).Nodup)
+    (each : ∀ x t, u.strand? x = some t → ∃ t', v.strand? x = some t' ∧ t.taken ≤ t'.taken)
+    (open_ : u.ended = none) {s : StrandId} {x x' : Strand P} (look : u.strand? s = some x)
+    (found : v.strand? s = some x') (more : x.taken + 1 ≤ x'.taken) : u.taken < v.taken := by
+  have rise : (u.strands.map fun t => t.taken + if t.id = s then 1 else 0).sum ≤
+      (v.strands.map Strand.taken).sum :=
+    sumLe _ _ _ distinct fun t mem => by
+      have get := strand?_of_nodup distinct mem
+      by_cases here : t.id = s
+      · rw [here] at get
+        obtain rfl : t = x := Option.some.inj (get.symm.trans look)
+        refine ⟨x', List.mem_of_find?_eq_some found, (strand?_id found).trans here.symm, ?_⟩
+        rw [ite_eq_left here]
+        exact more
+      · obtain ⟨t', found', le⟩ := each _ _ get
+        refine ⟨t', List.mem_of_find?_eq_some found', strand?_id found', ?_⟩
+        rw [ite_eq_right here]
+        exact le
+  have one := sumMore s u.strands ⟨x, List.mem_of_find?_eq_some look, strand?_id look⟩
+  simp only [Machine.taken, open_, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  omega
+
 /-- Every step strictly raises what the strands have taken. -/
-theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+theorem steady_lt {u v : Machine P} {src : StepSource} (ok : Steady u)
     (step : stepAt c env u src = some v) : u.taken < v.taken := by
-  have distinct := strandIds_nodup reach
+  have distinct := ok.2
   have kept : (u.strands.map Strand.taken).sum ≤ (v.strands.map Strand.taken).sum :=
     sumLe _ _ _ distinct fun t mem => by
-      obtain ⟨t', found, _, le⟩ := stepTaken reach step (strand?_of_nodup distinct mem)
+      obtain ⟨t', found, _, le⟩ := stepTaken ok step (strand?_of_nodup distinct mem)
       exact ⟨t', List.mem_of_find?_eq_some found, strand?_id found, le⟩
   have ending (before : u.ended = none) (after : v.ended.isSome = true) : u.taken < v.taken := by
     simp only [Machine.taken, before, after, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     omega
   -- one strand that has taken more, while the execution goes on
   have rising {s : StrandId} {x x' : Strand P} (open_ : u.ended = none) (look : u.strand? s = some x)
-      (found : v.strand? s = some x') (more : x.taken + 1 ≤ x'.taken) : u.taken < v.taken := by
-    have rise : (u.strands.map fun t => t.taken + if t.id = s then 1 else 0).sum ≤
-        (v.strands.map Strand.taken).sum :=
-      sumLe _ _ _ distinct fun t mem => by
-        have get := strand?_of_nodup distinct mem
-        by_cases here : t.id = s
-        · rw [here] at get
-          obtain rfl : t = x := Option.some.inj (get.symm.trans look)
-          refine ⟨x', List.mem_of_find?_eq_some found, (strand?_id found).trans here.symm, ?_⟩
-          rw [ite_eq_left here]
-          exact more
-        · obtain ⟨t', found', _, le⟩ := stepTaken reach step get
-          refine ⟨t', List.mem_of_find?_eq_some found', strand?_id found', ?_⟩
-          rw [ite_eq_right here]
-          exact le
-    have one := sumMore s u.strands ⟨x, List.mem_of_find?_eq_some look, strand?_id look⟩
-    simp only [Machine.taken, open_, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    omega
+      (found : v.strand? s = some x') (more : x.taken + 1 ≤ x'.taken) : u.taken < v.taken :=
+    raised distinct (fun _ _ get => by
+      obtain ⟨t', found', _, le⟩ := stepTaken ok step get
+      exact ⟨t', found', le⟩) open_ look found more
   have going (may : u.hostMay env = true) : u.ended = none := by
     unfold Machine.hostMay at may
     cases open_ : u.ended with
@@ -378,9 +403,25 @@ theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Ma
     have step' : stepBy c env u s = some v := step
     obtain ⟨n, e, raw⟩ := stepBy_next step'
     obtain ⟨open_, ⟨x, look, _⟩, _⟩ := stepStrand_next_shape raw
-    rcases ownCount reach step' look with done | ⟨x', found, count⟩
+    rcases steadyCount ok step' look with done | ⟨x', found, count⟩
     · exact ending open_ done
     · exact rising open_ look found (taken_of_steps count)
+
+theorem taken_lt {u v : Machine P} {src : StepSource} (reach : Reaches c env (Machine.start c) u)
+    (step : stepAt c env u src = some v) : u.taken < v.taken :=
+  steady_lt (steady reach) step
+
+/-- A shift counts one more step in its strand's record. -/
+theorem shift_lt {Ty : Type} {R : SeqRun C P Ty} {u v : Machine P} {s : StrandId} (ok : Steady u)
+    (sh : R.Shift u s v) : u.taken < v.taken := by
+  have more : sh.st.taken + 1 ≤ (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin sh.owed).taken :=
+    taken_of_steps rfl
+  refine raised ok.2 (fun x t get => ?_) sh.live sh.found sh.now more
+  by_cases here : x = s
+  · subst here
+    obtain rfl : t = sh.st := Option.some.inj (get.symm.trans sh.found)
+    exact ⟨_, sh.now, Nat.le_of_succ_le more⟩
+  · exact ⟨t, (sh.others here).trans get, Nat.le_refl _⟩
 
 end StrandSteps
 /-! ## At a machine of a run -/
@@ -389,7 +430,9 @@ section
 variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
 
 theorem SeqRun.At.taken_lt {src : StepSource} (h : R.At m) (goes : R.Goes m src m') : m.taken < m'.taken :=
-  StrandSteps.taken_lt h.raw (h.honest goes)
+  match h.steps goes with
+  | .honest step => StrandSteps.steady_lt ⟨h.inv, h.strandIds_nodup⟩ step
+  | .shift sh => StrandSteps.shift_lt ⟨h.inv, h.strandIds_nodup⟩ sh
 
 end
 

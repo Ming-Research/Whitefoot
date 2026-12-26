@@ -447,8 +447,7 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
     simp only [Bool.and_eq_true] at closed
     have stores := List.all_eq_true.mp closed.1.1.2
     have home : f.act.1 = u.originOf t := by
-      have w := StrandOrigins.everyone reach _ _ look
-      rw [w.homed f (by rw [frames]; exact List.mem_cons_self), ← eq]
+      rw [StrandOrigins.homes reach _ _ look f (by rw [frames]; exact List.mem_cons_self), ← eq]
       simp only [Machine.originOf, look, Strand.origin, frames]
     obtain ⟨⟨r, held⟩, stored, here⟩ := List.any_eq_true.mp source'.2
     cases r with
