@@ -842,7 +842,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
 that joins and no binding of the first activation of a strand joined. -/
 theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
     {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)} {n : Machine P} {e : List Effect}
-    (mode : st.mode = .joining ids [] next) (frames : st.frames = g :: rest) (pending : st.pending = [])
+    (mode : st.mode = .joining ids [] next) (pending : st.pending = [])
     (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) {Z : Root → Prop}
     (own : ∀ x, machineName x = false → ¬ Z (.binding g.act x)) (ended : ∀ i ∈ ids, ∀ x, ¬ Z (.binding (i, 0) x))
     (step : stepStrand R.code R.env m s = .next n e) : Quiet Z m n := by
@@ -916,7 +916,7 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
   have own : g.act.1 = s :=
     (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
       (ExitOthers.strand_id found)
-  refine joining_apart reach found mode frames pending joins (fun _ _ => OwedRetire.own_unread own ne) ?_ step
+  refine joining_apart reach found mode pending joins (fun _ _ => OwedRetire.own_unread own ne) ?_ step
   intro i hi x named
   have eq : i = t := named
   subst eq

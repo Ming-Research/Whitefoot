@@ -159,6 +159,7 @@ structure Ongoing.At (w : Ongoing R) (m : Machine P) : Prop where
     g.act = w.call.act ∧ (∀ k ∈ above, ∀ d ∈ k.dests, w.Allowed d) ∧
     ((∃ x ∈ w.below, Opened R x) → st.holding = w.held)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The stack of the call's strand, with the callee's point. -/
 theorem Ongoing.At.parts (at' : w.At m) (found : m.strand? w.call.strand = some st) :
     ∃ above g, st.frames = above ++ g :: w.below ∧ g.act = w.call.act ∧
@@ -759,8 +760,7 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
     obtain ⟨rels, ends⟩ := pair
     simp only [Bool.and_eq_true, beq_iff_eq] at control
     have eq : es = ends := control.1.1
-    have mem : x ∈ (ReleaseOwners.nodeEnds (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
-      show x ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).2
+    have mem : x ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).2 := by
       rw [ended, ← eq]
       exact hx
     obtain ⟨pre, scopes, last, inside⟩ := ReleaseOwners.exit_last _ 0 a node.evs x mem
@@ -862,7 +862,8 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           rw [under] at control
           have strands := returned_frames control
           rw [Machine.afterRow_strands] at strands
-          have there := SharesKept.own_strand h (by rw [eq']; exact strands) (ExitOthers.strand_id found)
+          have there := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
+            (ExitOthers.strand_id found)
           have deep := stays _ there
           rw [← at'.depth, under] at deep
           exact (Nat.lt_irrefl _ deep).elim
@@ -873,7 +874,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           cases no
         have own : ∀ x, ¬ w.Kept (.binding f.act x) := fun x =>
           unkept (Ongoing.young (by rw [← act]; exact young')) fun same => (later same).elim
-        cases rest : above ++ g :: w.below with
+        cases rest : above.append (g :: w.below) with
         | nil => simp at rest
         | cons z zs =>
           rw [rest] at control
@@ -891,7 +892,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
       obtain ⟨new, after, apart⟩ := (quiet.control
         (st := { st with steps := st.steps + 1, frames := f :: callers }) kind shape.redirect un control).events
       exact ⟨new, after, fun e he => .of_apart (apart e he).1⟩
-  · refine calm (OtherStrands.joining_apart reach found join stack pending joins ?_ ?_ taken)
+  · refine calm (OtherStrands.joining_apart reach found join pending joins ?_ ?_ taken)
     · intro x source
       rw [stack] at frames order
       exact unkept (Ongoing.young (by rw [← act]; exact (front_order frames order).2.2.1)) fun _ => source_name source
@@ -1004,7 +1005,8 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   obtain ⟨n, _, control, eq⟩ := rowStep_of_stepFrom h run₀.2.2.2.1 run₀.2.2.2.2.1 stack row
   have strands := call_strands control
   rw [Machine.afterRow_strands] at strands
-  have now := SharesKept.own_strand h (by rw [eq]; exact strands) (ExitOthers.strand_id run₀.2.2.1)
+  have now := SharesKept.own_strand h ((congrArg Machine.strands eq).trans strands)
+    (ExitOthers.strand_id run₀.2.2.1)
   obtain rfl := Option.some.inj (there.symm.trans now)
   obtain rfl := Option.some.inj head
   have pos' : 0 < (m₀.counts g₀.origin).acts := by
@@ -1028,10 +1030,11 @@ old places that no selected place lies above. -/
 private theorem ends_nothing {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
     {base : RefSupport} (roots : ∀ q ∈ ts, w.Old q.root) (places : ∀ q ∈ base.places, w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
-    (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) {ev : InvEv Place Root}
-    (hev : invEvOf (fun _ => none) e = some ev) :
-    ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
-      (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
+    (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) :
+    ∀ ev : InvEv Place Root, invEvOf (fun _ => none) e = some ev →
+      ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
+        (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
+  intro ev hev
   have covered : ∀ {a : Access}, e.kind = .access a → a.kind ≠ .read → ∀ q ∈ base.places,
       a.place.covers q = false := by
     intro a kind ne q hq
@@ -1132,8 +1135,8 @@ theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {ba
           spares.binds q us b kind (by rw [same]; exact kept)
         simp [other]
       · rfl
-    have still := Creation.valid_push bound valid e same fun ev hev =>
-      ends_nothing spares kept roots places targets support hev
+    have still := Creation.valid_push bound valid e same
+      (ends_nothing spares kept roots places targets support)
     rw [ConsumeKeeps.append_cons_toArray]
     exact ih (same.trans bound) still fun x hx => all x (List.mem_cons_of_mem _ hx)
 
