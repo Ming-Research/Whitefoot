@@ -303,8 +303,8 @@ def caseProblems (name text : String) (status : Int) : List String :=
     | "cancel-guard-run-firing-enables" =>
       checkEnd text [] status [("main", binderName "stop" [2])]
     | "cancel-run-close-keeps-state" =>
-      let env := answering (closeKeepsState.zipIdx.map fun ((_, v), k) => (([], k), v))
-      check (entered env false) env status (closeKeepsState.map (·.1))
+      let env := answering (closeKeepsState.zipIdx.map fun (c : ((String × List Owned) × Owned) × Nat) => (([], c.2), c.1.2))
+      check (entered env false) env status (closeKeepsState.map fun (c : (String × List Owned) × Owned) => c.1)
     | "wait2-run-exit-from-nested-call" =>
       let env := answering [(([], 2), statusV 4), (([], 4), statusV 6)]
       let left := closing ++ [endCall 4, ("std::process::exit_now", [statusV 4])]
