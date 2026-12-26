@@ -1,6 +1,7 @@
 import Fixtures.ConcurrencyPremises
 import Fixtures.ElementCells
 import Whitefoot.RaceByEvents
+import Whitefoot.WalkClosure
 
 /-!
 # Accumulated elements: every way to list them, and the premises on them
