@@ -199,6 +199,23 @@ fn a_loop_with_an_update_no_split_recombines_is_undescribed() {
     }
 }
 
+/// [PAR-1, PAR-4] a certificate may keep two iterations apart by their
+/// branches alone, so that no write is shared and yet one iteration uses a
+/// scalar from before the loop in a form a split does not keep: the private
+/// value of a reduction is not the scalar's in order, and a leaf's copy of a
+/// binding ends with it.
+#[test]
+fn a_scalar_one_iteration_uses_in_another_form_is_undescribed() {
+    for (why, body) in [
+        ("its value is stored after the update", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  set hist[at] = total;\n}"),
+        ("its value is stored before the update", "if at == 3_u64 {\n  set hist[at] = total;\n  set total = total +wrap 1_u64;\n}"),
+        ("its value is tested", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  if total < 9_u64 {\n    set hist[at] = k;\n  }\n}"),
+        ("a field of a binding is written", "if at == 3_u64 {\n  set one.x = k;\n}"),
+    ] {
+        assert_eq!(shown(&split(&looped(body), &[], true)), "undescribed", "{why}");
+    }
+}
+
 /// One answer for every two ends.
 struct Always(bool);
 
