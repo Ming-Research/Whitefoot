@@ -319,7 +319,7 @@ def MemberStands : Prop :=
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
       (n.levelMember L x.id = true ∧ x.starter = o.site.starter.id ∧ x.completed = false ∧
         x.id ∈ o.ids ∧ x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-          (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) ∧
+          (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) ∧
       y.frames = x.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames ∧
       (y.mode = x.mode ∧ y.pending = x.pending.map (Pending.onStack o.site x.id) ∧ y.completed = false) ∧
       (y.reach.holding = x.reach.holding ∧ y.reach.readOnly = x.reach.readOnly ∧

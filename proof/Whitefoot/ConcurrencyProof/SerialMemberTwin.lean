@@ -466,12 +466,12 @@ theorem event_facts (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
 the member's own site send it there. -/
 theorem copy_under (h : Runner c env J T L n os o x st k)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) {p : Place}
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect) {p : Place}
     (plain : p.outsideCopies = true) (copy : (p.redirectBy x.reach.redirect).root.copyOf x.id) :
     ∃ i, i < o.site.cells.length ∧ (p.redirectBy x.reach.redirect).root = (copyPlace (x.id, 0) i).root := by
   rw [ReplayPlaces.redirectOf, layer] at copy ⊢
   cases own : (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)).find? (fun (x, _) => x.covers p) with
+      (cl.places, copyPlace (x.id, 0) i)).find? (fun (x, _) => x.covers p) with
   | some d =>
     obtain ⟨cell, target⟩ := d
     obtain ⟨i, hi, eq⟩ := ReplayPlaces.layerCells o.site x.id _ (List.mem_of_find?_eq_some own)

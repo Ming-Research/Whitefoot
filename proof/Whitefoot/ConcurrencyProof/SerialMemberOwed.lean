@@ -217,7 +217,7 @@ in the run `varied`, whose release takes the ordered effects of the member's. -/
 theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later)
     (layer : x.redirect = (((List.range o.site.cells.length).zip o.site.cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
+      (cl.places, copyPlace (x.id, 0) i)) ++ o.site.starter.reach.redirect)
     {p : Place} {walk : Owned → List ObjId} {rest : List Pending} (owes : x.pending = .release p walk :: rest)
     (program : (Pending.release p walk).programPlace n = true) :
     SerialBeside.Lands o.site x.id p ∧ PlaceProjects m.store (o.site.onStack x.id p) o.varied.store p ∧

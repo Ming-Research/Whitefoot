@@ -59,7 +59,7 @@ theorem mem_numbered {cells : List Cell} {x : Nat × Cell} :
 /-- Each redirect a site's launch puts before the starter's sends a cell to
 the child's copy of it. -/
 theorem layerCells (b : MemberSite P) (z : StrandId) :
-    ∀ x ∈ (((List.range b.cells.length).zip b.cells).map fun (i, cl) => (cl.cell, copyPlace (z, 0) i)),
+    ∀ x ∈ (((List.range b.cells.length).zip b.cells).map fun (i, cl) => (cl.places, copyPlace (z, 0) i)),
       ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i) := by
   intro x hx
   obtain ⟨⟨i, cl⟩, mem, rfl⟩ := List.mem_map.mp hx

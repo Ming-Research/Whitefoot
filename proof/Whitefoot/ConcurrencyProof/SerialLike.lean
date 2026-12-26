@@ -592,7 +592,7 @@ theorem start {site : Nat} {cells : List Cell} {r : StrandReach} (other : o.leng
         frames := [{ point := entry, act := (o ++ [(n.counts o).started], 0),
                      origin := o ++ [(n.counts o).started] }],
         member := true, starter := y,
-        redirect := (numbered.map fun (i, cl) => (cl.cell, copyPlace (o ++ [(n.counts o).started], 0) i)) ++
+        redirect := (numbered.map fun (i, cl) => (cl.places, copyPlace (o ++ [(n.counts o).started], 0) i)) ++
           r.redirect,
         within := r.holding, withinReadOnly := r.readOnly }
     have free : G member.id = false := fresh _ (Nat.le_refl _)

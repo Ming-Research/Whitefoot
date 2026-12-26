@@ -229,7 +229,7 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     ∃ ch : Strand P, ch.reach.holding = b.starter.reach.holding ∧
       (∃ A : List (CellPlaces × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
-        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A) ∧
+        ∀ cl ∈ b.cells, ∃ i, (cl.places, copyPlace (z, 0) i) ∈ A) ∧
       Ordinary.CopyNames ch.reach ∧
       ChildWalk.Walk z ch.reach b.start b.start.trace.size u := by
   have live : m.ended = none := ctx.ready.live
@@ -352,7 +352,7 @@ theorem cells (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
   obtain ⟨ch, _, ⟨A, redirect, _, keys⟩, names, walk⟩ := walkOf ctx hz position
   rcases ChildWalk.access walk hi he ha rel with ⟨⟨q, place⟩, _⟩ | ⟨kind, o, place, mine, _⟩
   · obtain ⟨j, key⟩ := keys cl hcl
-    have mem : (cl.cell, copyPlace (z, 0) j) ∈ ch.reach.redirect := by
+    have mem : (cl.places, copyPlace (z, 0) j) ∈ ch.reach.redirect := by
       rw [redirect]
       exact List.mem_append_left _ key
     rw [place]
