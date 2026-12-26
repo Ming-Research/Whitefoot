@@ -111,7 +111,7 @@ sub parse_corpus_part {
 # Ordinary library tests whose libtest durations, averaged over the last full
 # gate runs of the Linux unit group that recorded them, were 2.5 s or more.
 # Tests ran concurrently and on several CPU models, so the durations estimate
-# relative work within the suite. The runs, the two starting loads below and
+# relative work within the suite. The runs, the starting load below and
 # their calculation are in
 # research/investigations/test-economy/corpus-walk-and-unit-part-balance.md.
 # A name that is no longer listed is ignored and a new slow test is placed with
@@ -220,20 +220,14 @@ my @heavy = (
 # is given any of `@heavy`.
 my $repair_start = 162_910;
 
-# The same for part 1 and the readers of the shared corpus. Their durations
-# are mostly the wait for one initializer, so this comes from the part's wall
-# time instead, less the share of the cycled tests that each other part
-# carries and part 1 does not.
-my $corpus_start = 140_000;
-
 exit main(@ARGV);
 
 # Keep the readers of one shared initializer together: the corpus readers in
-# part 1 and the pinned repairs in part 2. The names in `@heavy` go longest
-# first to whichever part carries the least so far, part 1 starting at
-# `$corpus_start` and part 2 at `$repair_start`; every other test advances a
-# cycle through parts 2 to N by sorted name. Fewer than four parts only cycle
-# through all of them by sorted name.
+# part 1, which takes no other test, and the pinned repairs in part 2. The
+# names in `@heavy` go longest first to whichever of parts 2 to N carries the
+# least so far, part 2 starting at `$repair_start`; every other test advances
+# a cycle through parts 2 to N by sorted name. Fewer than four parts only
+# cycle through all of them by sorted name.
 sub partition {
     my ($names, $index, $count) = @_;
     my @names = sort { $a cmp $b } @$names;
@@ -256,11 +250,10 @@ sub partition {
         }
     }
     die "test shards: unit: missing reader '$_'\n" for sort keys %reader;
-    my %load = map { $_ => 0 } 1 .. $count;
-    $load{1} = $corpus_start;
+    my %load = map { $_ => 0 } 2 .. $count;
     $load{2} = $repair_start;
     for my $name (sort { $duration{$b} <=> $duration{$a} || $a cmp $b } @slow) {
-        my ($lightest) = sort { $load{$a} <=> $load{$b} || $a <=> $b } 1 .. $count;
+        my ($lightest) = sort { $load{$a} <=> $load{$b} || $a <=> $b } 2 .. $count;
         $part{$name} = $lightest;
         $load{$lightest} += $duration{$name};
     }
@@ -617,18 +610,14 @@ sub self_test {
         }
         check(join(',', sort keys %assigned) eq join(',', sort @{$listing_of{'--lib'}}),
             "weighted unit $count runs every listed name");
-        my %recorded_name = map { $_->[0] => 1 } @recorded;
-        check(!(grep { $assigned{$_} != 1 } @corpus_readers),
-            "weighted unit $count keeps the corpus readers together");
-        my @beside = grep { $assigned{$_} == 1 && !$listed_reader{$_} } keys %assigned;
-        check(@beside > 0 && !(grep { !$recorded_name{$_} } @beside),
-            "weighted unit $count gives part 1 recorded tests beside its readers, and no other");
+        check(join(',', sort grep { $assigned{$_} == 1 } keys %assigned) eq join(',', sort @corpus_readers),
+            "weighted unit $count keeps only the corpus readers in part 1");
         check(!(grep { $assigned{$_} != 2 } @repairs), "weighted unit $count keeps the repairs together");
-        my @load = (0, $corpus_start, $repair_start, (0) x ($count - 2));
+        my @load = (0, 0, $repair_start, (0) x ($count - 2));
         for my $record (@recorded) {
             my ($name, $duration) = @$record;
             my $part = $assigned{$name};
-            check($part >= 1 && !(grep { $load[$_] < $load[$part] } 1 .. $count),
+            check($part >= 2 && !(grep { $load[$_] < $load[$part] } 2 .. $count),
                 "weighted unit $count places '$name' in a lightest part");
             $load[$part] += $duration;
         }
