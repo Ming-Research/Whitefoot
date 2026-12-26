@@ -691,9 +691,7 @@ impl Checker<'_, '_> {
         let CheckStop::Issue(issue) = stop else {
             return None;
         };
-        if issue.unformed.is_none() {
-            return None;
-        }
+        issue.unformed?;
         if let Some(FormationFailure::Preceded { node, run, .. }) = &failures[0] {
             return Some(self.implicit_read(node, *run));
         }
