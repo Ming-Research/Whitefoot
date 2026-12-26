@@ -56,7 +56,6 @@ section Back
 variable {m : PartMove} (atoms : HeldAtoms m.held)
 include atoms
 
-mutual
 /-- A tree whose written tree has no atom is written as it is. -/
 theorem written_atomless : ∀ t : Tree, (∀ u, Desc u (m.written t) → u.prod ≠ "atom") → m.written t = t
   | .leaf t, _ => written_leaf t
@@ -69,15 +68,14 @@ theorem written_atomless : ∀ t : Tree, (∀ u, Desc u (m.written t) → u.prod
         exact written_callee ks
       · have kept := written_kept (m := m) whole callee
         rw [kept] at no ⊢
-        rw [written_all_atomless ks fun k hk u hu => no u (.kid (List.mem_map.2 ⟨k, hk, rfl⟩) hu)]
-
-theorem written_all_atomless : ∀ ks : List Tree,
-    (∀ k ∈ ks, ∀ u, Desc u (m.written k) → u.prod ≠ "atom") → ks.map m.written = ks
-  | [], _ => rfl
-  | k :: ks, no => by
-    rw [List.map_cons, written_atomless k (no k List.mem_cons_self),
-      written_all_atomless ks fun x hx => no x (List.mem_cons_of_mem _ hx)]
-end
+        have same : ks.map m.written = ks.map id := List.map_congr_left fun k hk =>
+          written_atomless k fun u hu => no u (.kid (List.mem_map.2 ⟨k, hk, rfl⟩) hu)
+        rw [same, List.map_id]
+termination_by t => sizeOf t
+decreasing_by
+  have := List.sizeOf_lt_of_mem ‹_ ∈ ks›
+  simp only [Tree.node.sizeOf_spec]
+  omega
 
 theorem written_name {t : Tree} (derived : Each RootTypes.Derived (m.written t))
     (is : t.prod ∈ nameNodes) : m.written t = t :=
@@ -341,7 +339,8 @@ theorem applied_back {prm : RowParams} {src : Source} {e : Tree} (is : e.prod = 
         some (_, ((callArgs ck).map (·.2)).map m.written)
       rw [node]
       show (match resolveCall prm src (.node "call" (ck.map m.written)) with
-        | .operation row => some (rowKeyOf row (callTargs (ck.map m.written)), (callArgs (ck.map m.written)).map (·.2))
+        | .operation row =>
+          some (rowKeyOf row (callTargs (ck.map m.written)), (callArgs (ck.map m.written)).map Prod.snd)
         | _ => none) = _
       rw [resolves]
       show some (rowKeyOf row (callTargs (ck.map m.written)), (callArgs (ck.map m.written)).map (·.2)) = _

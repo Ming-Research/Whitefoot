@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.Operands
