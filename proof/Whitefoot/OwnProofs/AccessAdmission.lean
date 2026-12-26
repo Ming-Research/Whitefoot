@@ -216,7 +216,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
             obtain ⟨k, hk, fnk, jk, bk, xk, point, body, label, writable⟩ :=
               input.entry (ExitHistory.recordedAt d.reached) mem writes hz' cover at_
             have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder jk (Pr.label_lt label) xk label)
-            have no := OpenStates.openReadOnly headers d.reached d.history strand ro (g := k)
+            have no := OpenStates.openReadOnly headers d.history strand ro (g := k)
               (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
             rw [writable] at no
             cases no
@@ -233,7 +233,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
           obtain ⟨l', hl', at'⟩ := StateLanding.has_resolve through found y has
           have writable := kept l' hl' y at'
           have atomic := StateLanding.atomic_of_binder (BinderSet.label_binder d.j (Pr.label_lt label) y label)
-          have no := OpenStates.openReadOnly headers d.reached d.history strand ro (g := d.f)
+          have no := OpenStates.openReadOnly headers d.history strand ro (g := d.f)
             (by rw [stack]; exact List.mem_cons_self) ⟨d.fn, d.j, d.point, d.body, atomic, label⟩
           rw [writable] at no
           cases no

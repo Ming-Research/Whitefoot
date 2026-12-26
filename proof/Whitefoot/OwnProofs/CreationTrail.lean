@@ -165,7 +165,7 @@ theorem Trail.walked (h : Trail R m H) :
     (∀ o t, (o, t) ∈ H → ∃ w, (o, w) ∈ m.walks) ∧ ∀ o w, (o, w) ∈ m.walks → ∃ t, (o, t) ∈ H := by
   have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := real
-    exact h
+    exact h.1
   induction h with
   | start => exact ⟨fun _ _ mem => absurd mem List.not_mem_nil, fun _ _ mem => absurd mem List.not_mem_nil⟩
   | @made m m' H s o t before made step ih =>
@@ -202,7 +202,10 @@ theorem Trail.walked (h : Trail R m H) :
             creates m s st f store es k w v d n run result
           exact (none_ s _ t rfl
             ⟨st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, result, point, body, at_, last, rfl⟩).elim
-      | host s => exact (Strands.StrandsShape.no_production (reached_strands real before.reaches) step).elim
+      | host s =>
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
+        obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+        exact (WalkOrder.writes_walks written).trans (WalkOrder.emit_walks m _ _)
       | terminate => exact WalkOrder.terminate_walks step
     rw [same]
     exact ih
