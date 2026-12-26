@@ -258,7 +258,7 @@ theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
   · have below := d.reached.stack d.running.2.1 d.running.2.2.1
     rw [stack, StackBelow] at below
     simp only [Realized.SuspendedAgree] at before
-    exact writesNotConstant d.reached fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
+    exact writesNotConstant fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
       z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
   · rw [root] at eq
     cases eq

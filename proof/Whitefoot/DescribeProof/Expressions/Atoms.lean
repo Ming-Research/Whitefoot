@@ -15,7 +15,7 @@ namespace DescribeProof
 
 open StateProof StateProof.Growing StateProof.ValueActs
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
   {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {k : Held → Row SourcePt}
@@ -134,8 +134,8 @@ end Forms
 /-! ## A name and its move -/
 
 /-- A name of a binding of the function's own, which the row reads whole. -/
-theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem name_evaluated (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (wf : st.WellFormed = true)
     {n : Tree} {t : Tok} {r : String} (kids : n.kids = [.node "place" [.node "pbase" [.leaf t]]])
     (scope : List.lookup t.text rd.names = some r)
@@ -197,9 +197,9 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
 
 /-- A `move` of a binding of the function's own, which the row takes whole. The
 acts read it and then consume it. -/
-theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env m prior)
+theorem move_evaluated (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (wf : st.WellFormed = true) {n : Tree} {o t : Tok} {r : String}
     (kids : n.kids = [.leaf o, .node "place" [.node "pbase" [.leaf t]]]) (scope : List.lookup t.text rd.names = some r)
     (gives : atomActs rd name (fuel + 3) n = some (acts, x)) {later : List (Act (R.setting src))}

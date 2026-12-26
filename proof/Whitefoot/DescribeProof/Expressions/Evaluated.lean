@@ -162,11 +162,11 @@ theorem Evaluated.here {x y : α} {k : α → Row SourcePt} {acts : List (Act (R
   rw [List.append_nil]
   exact ⟨row.stands, valid⟩
 
-variable {env : Env} {w : Witness R} {permits : HostPermits}
+variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
 
 /-- The walk reads a value, which an act names. -/
-theorem Evaluated.read (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
+theorem Evaluated.read (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} (row : RowAt R src m s f strand E (.read p k) acc st a)
     (roots : (st.applyAll [act]).roots = st.roots)
     (named : ∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x →
