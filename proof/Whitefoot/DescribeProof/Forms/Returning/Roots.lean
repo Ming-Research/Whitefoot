@@ -87,7 +87,7 @@ theorem act_root (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ
   · exact same_root (perform_quietWF laws w act formed only).1.roots has
   · cases act with
     | constant name k => exact constRead_root name k has
-    | write root place k ver => exact (write_roots st root ver _ _ x).2 has
+    | write root place k ver => exact (write_root_iff st root ver _ _ x).2 has
     | through ref place k ver => exact writeThrough_root _ _ _ _ _ _ has
     | declare y root v ver => exact declare_root y root v ver has
     | atomic => cases stays

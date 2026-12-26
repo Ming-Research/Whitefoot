@@ -225,7 +225,7 @@ def shownAt (c : SrcCode (tracedOf d)) (derives : State (tracedOf d) → Obligat
     (took : String → Option Nat) (p : SPt) (a0 : ArrivalAt (tracedOf d)) (v0 : SValuation) (text : String)
     (q : SPt) : Except String (List Shown) :=
   let σ := tracedOf d
-  let to_ := walk recorded c derives atEnd later took p a0 v0 8
+  let to_ := walk id recorded c derives atEnd later took p a0 v0 8
   let along := fun (r : SPt) (acts : List (Act σ)) =>
     (if r == p then Except.ok (a0, v0) else (to_ r).map fun (a, v, _) => (a, v)).bind fun (a, v) =>
       match stateAt c derives r with
@@ -346,7 +346,7 @@ def shownOf (prm : RowParams) (text : String) : List (Except String (List Shown)
                   | _ => none
             | _ => some (after, none) : Option (Machine SourcePt × Option (ActId × Owned)))
           | .error s!"{head}: the callee's last row does not complete"
-        let (_, _, seen) ← walk recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
+        let (_, _, seen) ← walk id recorded sym derives (atEnd.store, atEnd.trace) (value k' f') (read k' f').took
           (SPt.of f.point) (read k f) (value k f) 8 (SPt.of f'.point)
         let shown ← seen.reverse.mapM fun (q, _) =>
           shownAt sym derives (atEnd.store, atEnd.trace) finish k'.prev.trace (value k' f') (read k' f').took

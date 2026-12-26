@@ -263,7 +263,8 @@ theorem releases_taken (writes : WritesTake R src env m prior) (ready : Ready m 
     have releases : RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (events ++ pre)
         (Place.binding f.readAct r) := ⟨t, events, gone, rel, next, pre, rs.map (consumed f.readAct), ran, owes, rfl⟩
     obtain ⟨b, out, taken, store, placed, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held
-      (events ++ pre) (along.inRow valid.validWith ⟨after, listed⟩) (Place.binding f.readAct r) none
+      (events ++ pre) (along.inRow valid.validWith ⟨after, listed⟩)
+      (by rw [is]; trivial) (Place.binding f.readAct r) none
       (a.store.setRoot (.binding f.readAct r) none)
       (fun v _ covers => by
         rw [is] at fits ⊢
@@ -358,7 +359,7 @@ variable {σ : StateSetting}
 def HasRoot (st : State σ) (x : String) : Prop := ∃ y ∈ st.roots, y.1 = x
 
 /-- A write leaves the names of the roots as they are. -/
-theorem write_roots (st : State σ) (root ver : String) (path : SPath) (w : WriteKind) (x : String) :
+theorem write_root_iff (st : State σ) (root ver : String) (path : SPath) (w : WriteKind) (x : String) :
     HasRoot (st.write root path w ver) x ↔ HasRoot st x := by
   constructor
   · rintro ⟨y, mem, eq⟩
@@ -382,7 +383,7 @@ theorem consumes_roots (ver : String → String) (x : String) : ∀ (rs : List S
     HasRoot (st.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) x ↔ HasRoot st x
   | [], _ => .rfl
   | r :: rs, st => (consumes_roots ver x rs (st.perform (.write r [] .consumed (ver r)))).trans
-      (write_roots st r (ver r) _ _ x)
+      (write_root_iff st r (ver r) _ _ x)
 
 /-- What formed acts consume are roots of the state. -/
 theorem consumed_rooted (ver : String → String) : ∀ (rs : List String) (st : State σ),
@@ -402,7 +403,7 @@ theorem consumed_rooted (ver : String → String) : ∀ (rs : List String) (st :
       cases there : st.rootVer r with
       | none => simp [State.capturePath, State.versionType, there] at captured
       | some old => exact ⟨(r, old), RelSubst.mem_of_lookup there, rfl⟩
-    · exact (write_roots st r (ver r) _ _ x).1 (consumed_rooted ver rs _ formed.2 x mem)
+    · exact (write_root_iff st r (ver r) _ _ x).1 (consumed_rooted ver rs _ formed.2 x mem)
 
 end Roots
 
