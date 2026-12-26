@@ -127,6 +127,25 @@ theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
 
 /-! ## An expression evaluated for its effects -/
 
+/-- An expression with acts of its own calls no function without a source
+body. -/
+theorem no_instance {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
+    {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
+    (gives : exprActs prm sp src rd truth fuel tag e = some r) (caller : String) (marked : Option String) :
+    instanceOf? prm src caller marked e = none := by
+  unfold instanceOf?
+  split
+  · rename_i ck kids
+    split
+    · rfl
+    · split
+      · rename_i external
+        exfalso
+        unfold exprActs at gives
+        exact absurd gives (by simp [kids, external])
+      · rfl
+  · rfl
+
 theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
     (inside : (f.point.pos, written (.node "expr" [c])) ∈ typedExprs fn)
@@ -134,7 +153,6 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked (.node "expr" [c]) = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -147,6 +165,7 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
       Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, x⟩ := found
+    have library := no_instance gives name
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) acts none [] := by
       simp only [stmtEdges, early0, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
@@ -216,7 +235,6 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
-    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
@@ -229,6 +247,7 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       Option.getD_none, Option.any_none, Option.bind_some, Bool.false_eq_true, ↓reduceIte]
   | some found =>
     obtain ⟨acts, v⟩ := found
+    have library := no_instance gives name
     have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
         fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos)
           (acts ++ [.declare x.text (binderName x.text pos) v s!"{pos}.{0} {"version"}"]) none [] := by
