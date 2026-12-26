@@ -357,14 +357,14 @@ theorem skip_ok {α : Type} {t : Tr σ α} {o : Option α} (h : skip t = .ok o) 
   · cases h
   · cases h
 
-theorem wholeTr_hold (laws : StateLaws σ) (R : RelReading E C f I) (r : Rel) (ls : List Lit)
+theorem wholeTr_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C.needs = false) (r : Rel) (ls : List Lit)
     (h : wholeTr E C r = .ok ls) (ht : evalRel σ.toRelSetting f r = some true) : ∀ l ∈ ls, l.holds I := by
   unfold wholeTr at h
   obtain ⟨o, ho, h⟩ := bind_ok h
   cases o with
   | some x =>
     cases pure_ok h
-    obtain ⟨h1, h2⟩ := (relTr_den laws R r x (skip_ok ho x rfl)).truth true ht
+    obtain ⟨h1, h2⟩ := (relTr_den laws R r x (skip_ok ho x rfl)).truth (.inl hneeds) true ht
     intro l hl
     rcases List.mem_cons.1 hl with rfl | hl
     · exact h1.2 rfl
@@ -377,8 +377,8 @@ theorem wholeTr_hold (laws : StateLaws σ) (R : RelReading E C f I) (r : Rel) (l
     · cases h
 
 /-- What a relation's translation says of it where it is true holds. -/
-theorem trueTr_hold (laws : StateLaws σ) (R : RelReading E C f I) : ∀ (r : Rel) (ls : List Lit),
-    trueTr E C r = .ok ls → evalRel σ.toRelSetting f r = some true → ∀ l ∈ ls, l.holds I := by
+theorem trueTr_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C.needs = false) :
+    ∀ (r : Rel) (ls : List Lit), trueTr E C r = .ok ls → evalRel σ.toRelSetting f r = some true → ∀ l ∈ ls, l.holds I := by
   intro r
   induction r with
   | truth2 k a b iha ihb =>
@@ -405,7 +405,7 @@ theorem trueTr_hold (laws : StateLaws σ) (R : RelReading E C f I) : ∀ (r : Re
       · cases y with
         | none => cases hl
         | some ys => exact ihb ys (skip_ok hy ys rfl) hab.2 l hl
-    | _ => exact fun ls h => wholeTr_hold laws R _ ls (by unfold trueTr at h; exact h)
-  | _ => exact fun ls h => wholeTr_hold laws R _ ls (by unfold trueTr at h; exact h)
+    | _ => exact fun ls h => wholeTr_hold laws R hneeds _ ls (by unfold trueTr at h; exact h)
+  | _ => exact fun ls h => wholeTr_hold laws R hneeds _ ls (by unfold trueTr at h; exact h)
 
 end Kernel.ObligationProblem
