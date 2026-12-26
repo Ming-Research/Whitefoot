@@ -150,7 +150,7 @@ private theorem held_same (o : Option Held) : sameHeld o o = true := by
 owed consumptions made, where that store holds nothing at a root only acts have
 (`empty`) and no valid reference in it selects a place of a hidden binding
 (`away`). -/
-theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places : OwnPlaces st act a)
+theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places : OwnPlaces act st a)
     (empty : ∀ x ∈ aside, ActsOnly x →
       (t.emptied ((RowEvent.accesses owed).map (·.place))).root? (.binding act x) = none)
     (away : ∀ p h, (t.emptied ((RowEvent.accesses owed).map (·.place))).get? p = some h →
@@ -184,7 +184,7 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
 /-- The roots the state has after the edge are placed at none of the bindings
 where the stores can differ. -/
 theorem end_placed {own roots : List String} (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
-    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces st act a) :
+    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces act st a) :
     ∀ r ∈ (st.applyAll ((extra ++ roots).map Act.leave)).roots, ∀ p, a.place r.1 = some p →
       ∀ x ∈ aside ++ (own ++ roots), p.root ≠ .binding act x := by
   intro r mem p at_ x hx e
@@ -210,7 +210,7 @@ the machine's with its releases done, and its versions follow the second. -/
 theorem end_reads (cover : CoversUnder σ st a v) (follows : versionsFollow σ st v a = true)
     (kept : Beside act (aside ++ (own ++ roots)) a.store store)
     (apart : ∀ x ∈ aside, (ActsOnly x ∧ x ∈ extra) ∨ ∀ r ∈ st.roots, r.1 ≠ x)
-    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces st act a)
+    (hidden : ∀ x ∈ own, ∀ y ∈ st.roots, y.1 ≠ x) (places : OwnPlaces act st a)
     (formal : ∀ x ∈ extra ++ roots, st.formal? x = none) :
     Untouched σ (st.applyAll ((extra ++ roots).map Act.leave)) v a { a with store } ∧
       versionsFollow σ (st.applyAll ((extra ++ roots).map Act.leave)) v { a with store } = true := by
