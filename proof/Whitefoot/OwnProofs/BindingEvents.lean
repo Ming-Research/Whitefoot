@@ -3,14 +3,14 @@ import Whitefoot.OwnProofs.EventAccesses
 /-!
 # The events that write whole bindings only (part L4)
 
-A row cut inside an event goes on where the event is no assignment, update,
-exchange or end take (`binding_event_goes`). Such an event resolves its
-places, reads or consumes them, and writes nothing but whole bindings. The
-lemmas before it take an event's accesses apart one group at a time: a run of
+An event that is no assignment, update, exchange or end take resolves its
+places, reads or consumes them, and writes nothing but whole bindings. So a
+row cut inside it goes on (`binding_event`, with `Tries.handles`). The lemmas
+before it take an event's accesses apart one group at a time: a run of
 operands (`args_split`, `leaves_split`), the reads of a place's resolution
 (`resolve_split`), and an access of the place itself after them
-(`take_split`). Each says that the access attempted goes on, or that it comes
-after the group.
+(`take_split`). Each says that the access attempted is in the group, where
+`Handles` gives what is to be shown of it, or that it comes after the group.
 -/
 
 namespace Kernel
@@ -50,11 +50,40 @@ theorem whole_if {q : Prop} [Decidable q] {xs : List (SAccess Ty)} (hx : ∀ s �
   · exact hx
   · simp
 
+/-- `Q` holds of a cut before the access `sa` of the event, after its accesses
+`left`: where `sa` writes a whole binding, where it is an operand's, and where
+it is of a place judged after reads alone, a read of the place's resolution or
+the access of the place itself. -/
+structure Handles (I : Inside d pre post e) (left : List (SAccess Ty)) (sa : SAccess Ty) (Q : Prop) : Prop where
+  writes : Whole sa → Q
+  operands : ∀ (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty)) (right : List (SAccess Ty)),
+    (∀ kw k, evAccesses kw d.context (d.after pre) k e =
+      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k) →
+    (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [] →
+    (∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) →
+    xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right → Q
+  resolves : ∀ p, Usable I (d.after pre) [] [] [] p → (∀ s ∈ left, s.kind = .read) →
+    sa ∈ resolveAccesses d.widths d.context (d.after pre) p → Q
+  takes : ∀ p kind mark, kind ≠ .write → Usable I (d.after pre) [] [] [] p →
+    sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ → Q
+
+/-- An access that the row attempts goes on in each of these places. -/
+theorem Tries.handles (T : Tries d acc value sa) (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) :
+    Handles I left sa (GoesOn d acc) where
+  writes := by
+    rintro ⟨write, _, locs⟩
+    exact bound_goes I T write locs
+  operands := fun _ _ _ made clean places inside => operands_go I made clean places eq count inside T
+  resolves := fun _ U _ mem => U.resolves mem (by rw [eq]; simp) T (fun _ => by simp) (by simp)
+  takes := by
+    rintro p kind mark nw U rfl
+    exact U.takes nw (by rw [eq]; simp) T (by simp)
+
 /-- What is left of an event writes whole bindings only. -/
-theorem writes_go (I : Inside d pre post e) (T : Tries d acc value sa) {tail l : List (SAccess Ty)}
-    (rest : tail = l ++ sa :: right) (all : ∀ s ∈ tail, Whole s) : GoesOn d acc := by
-  obtain ⟨write, x, locs⟩ := all sa (by rw [rest]; simp)
-  exact bound_goes I T write locs
+theorem writes_go {I : Inside d pre post e} {Q : Prop} (H : Handles I left sa Q) {tail l : List (SAccess Ty)}
+    (rest : tail = l ++ sa :: right) (all : ∀ s ∈ tail, Whole s) : Q :=
+  H.writes (all sa (by rw [rest]; simp))
 
 /-- The operands an event passes, and what it does after them. -/
 theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
@@ -63,13 +92,13 @@ theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : ReadWi
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc ∨ ∃ l, left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ l ∧
+    {Q : Prop} (H : Handles I left sa Q) :
+    Q ∨ ∃ l, left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ l ∧
       rest d.widths pre.length = l ++ sa :: right := by
   have whole := eq
   rw [show accs d pre e = _ from made d.widths pre.length] at whole
   rcases split_append _ _ whole with ⟨r, inside⟩ | after
-  · exact .inl (operands_go I made clean places eq count inside T)
+  · exact .inl (H.operands xs rest r made clean places inside)
   · exact .inr after
 
 /-- The operands of the values an event computes, and what it does after
@@ -79,11 +108,11 @@ theorem leaves_split (I : Inside d pre post e) (ls : List (Leaf Ty)) (rest : Rea
       ls.flatMap (leafAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (useLeaves d.context (d.after pre) ls).2 = []) (places : ∀ p m, .use p m ∈ ls → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc ∨ ∃ l, left = ls.flatMap (leafAccesses d.widths d.context (d.after pre)) ++ l ∧
+    {Q : Prop} (H : Handles I left sa Q) :
+    Q ∨ ∃ l, left = ls.flatMap (leafAccesses d.widths d.context (d.after pre)) ++ l ∧
       rest d.widths pre.length = l ++ sa :: right := by
   rw [leaves_accesses]
-  refine args_split I (ls.map .own) rest (fun kw k => by rw [← leaves_accesses]; exact made kw k) ?_ ?_ eq count T
+  refine args_split I (ls.map .own) rest (fun kw k => by rw [← leaves_accesses]; exact made kw k) ?_ ?_ eq H
   · rw [← leaves_args]
     exact clean
   · intro x hx p hp
@@ -101,8 +130,9 @@ theorem resolve_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEv
     (before : left = l₀ ++ l₁) (reads : ∀ s ∈ l₀, s.kind = .read)
     (here : resolveAccesses d.widths d.context (d.after pre) p ++ tail = l₁ ++ sa :: right)
     (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc ∨ ∃ l, l₁ = resolveAccesses d.widths d.context (d.after pre) p ++ l ∧ tail = l ++ sa :: right := by
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {Q : Prop}
+    (H : Handles I left sa Q) :
+    Q ∨ ∃ l, l₁ = resolveAccesses d.widths d.context (d.after pre) p ++ l ∧ tail = l ++ sa :: right := by
   rcases split_append _ _ here with ⟨r, inside⟩ | after
   · have quiet : ∀ s ∈ left, s.kind = .read := by
       intro s hs
@@ -110,8 +140,7 @@ theorem resolve_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEv
       rcases List.mem_append.mp hs with hs | hs
       · exact reads s hs
       · exact resolveAccesses_read (inside ▸ List.mem_append_left _ hs)
-    exact .inl ((bare_usable I eq count quiet ready parts named).resolves (by rw [inside]; simp) (by rw [eq]; simp) T
-      (fun _ => by simp) (by simp))
+    exact .inl (H.resolves p (bare_usable I eq count quiet ready parts named) quiet (by rw [inside]; simp))
   · exact .inr after
 
 /-- The same with the read or the consumption of the place itself. -/
@@ -121,10 +150,11 @@ theorem take_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEvent
     (here : resolveAccesses d.widths d.context (d.after pre) p ++
       ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ :: tail = l₁ ++ sa :: right)
     (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc ∨ ∃ l, l₁ = resolveAccesses d.widths d.context (d.after pre) p ++
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {Q : Prop}
+    (H : Handles I left sa Q) :
+    Q ∨ ∃ l, l₁ = resolveAccesses d.widths d.context (d.after pre) p ++
       ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ :: l ∧ tail = l ++ sa :: right := by
-  rcases resolve_split I ready parts named before reads here eq count T with go | ⟨l, rfl, after⟩
+  rcases resolve_split I ready parts named before reads here eq count H with go | ⟨l, rfl, after⟩
   · exact .inl go
   cases l with
   | nil =>
@@ -136,7 +166,7 @@ theorem take_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEvent
       rcases List.mem_append.mp hs with hs | hs
       · exact reads s hs
       · exact resolveAccesses_read hs
-    exact .inl ((bare_usable I eq count quiet ready parts named).takes nw (by rw [eq]; simp) T (by simp))
+    exact .inl (H.takes p kind mark nw (bare_usable I eq count quiet ready parts named) rfl)
   | cons x l =>
     simp only [List.cons_append, List.cons.injEq] at after
     obtain ⟨rfl, after⟩ := after
@@ -147,32 +177,33 @@ theorem source_place {ls : List (Leaf Ty)} {p : RPlace Ty} {m : Spell} (mem : .u
     p ∈ ls.filterMap (fun | .use q _ => some q | .lit _ => none) :=
   List.mem_filterMap.mpr ⟨_, mem, rfl⟩
 
-/-- An access of an event that writes whole bindings only goes on. -/
-theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .assign p s)
+/-- What `Handles` gives holds at each access of an event that writes whole
+bindings only. -/
+theorem binding_event (I : Inside d pre post e) (assign : ∀ p s, e ≠ .assign p s)
     (update : ∀ p f xs ws, e ≠ .update p f xs ws) (swap : ∀ p q, e ≠ .swap p q) (pop : ∀ b x, e ≠ .pop b x)
     (eq : accs d pre e = left ++ sa :: right)
-    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc := by
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {Q : Prop}
+    (H : Handles I left sa Q) : Q := by
   have clean := d.clean I.split
   have named := I.typed.2
   have whole := eq
   have read : ∀ {p : RPlace Ty}, p ∈ e.places → accessRejection d.context (d.after pre) p = none →
       ∀ {tail : List (SAccess Ty)}, resolveAccesses d.widths d.context (d.after pre) p ++
         ⟨.read, resolve (d.after pre) p, false, some p, none⟩ :: tail = left ++ sa :: right →
-      (∀ s ∈ tail, Whole s) → GoesOn d acc := by
+      (∀ s ∈ tail, Whole s) → Q := by
     intro p mem ok tail here all
     rcases take_split I (FirstEvent.access ok) (no_part ok) (named p mem) (l₀ := []) (by simp) rfl (by simp) here eq
-      count T with go | ⟨l, _, rest⟩
+      count H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest all
+    · exact writes_go H rest all
   have form : ∀ {p : RPlace Ty}, Named d.context (d.after pre) p → FirstEvent.Ready d.context (d.after pre) p →
       namesPart p = false →
       ∀ {tail : List (SAccess Ty)}, resolveAccesses d.widths d.context (d.after pre) p ++ tail = left ++ sa :: right →
-      (∀ s ∈ tail, Whole s) → GoesOn d acc := by
+      (∀ s ∈ tail, Whole s) → Q := by
     intro p name ready parts tail here all
-    rcases resolve_split I ready parts name (l₀ := []) rfl (by simp) here eq count T with go | ⟨l, _, rest⟩
+    rcases resolve_split I ready parts name (l₀ := []) rfl (by simp) here eq count H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest all
+    · exact writes_go H rest all
   cases e with
   | assign p s => exact absurd rfl (assign p s)
   | update p f xs ws => exact absurd rfl (update p f xs ws)
@@ -180,19 +211,19 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
   | pop b x => exact absurd rfl (pop b x)
   | init x s =>
     rcases leaves_split I s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, none, none⟩]) (fun _ _ => rfl) clean
-      (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
+      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (whole_one x)
+    · exact writes_go H rest (whole_one x)
   | share x s t =>
     rcases leaves_split I s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
-      (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
+      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (by simp)
+    · exact writes_go H rest (by simp)
   | start f args x =>
     rcases leaves_split I args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
-      (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
+      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (by simp)
+    · exact writes_go H rest (by simp)
   | ret s r =>
     cases s with
     | none => exact absurd whole (by simp [accs, evAccesses])
@@ -202,9 +233,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
         | none => exact clean
         | some r => simp [evStep] at clean
       rcases leaves_split I s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
-        (fun p m mem => List.mem_append_left _ (source_place mem)) eq count T with go | ⟨l, _, rest⟩
+        (fun p m mem => List.mem_append_left _ (source_place mem)) eq H with go | ⟨l, _, rest⟩
       · exact go
-      · exact writes_go I T rest (by simp)
+      · exact writes_go H rest (by simp)
   | select l v bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     rcases leaves_split I [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
@@ -213,9 +244,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       (by simpa [useLeaves] using clean.1)
       (fun p m mem => by
         obtain rfl := List.mem_singleton.mp mem
-        exact List.mem_singleton_self _) eq count T with go | ⟨l, _, rest⟩
+        exact List.mem_singleton_self _) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (whole_append (whole_map (fun x => x.1) bs) (whole_if (whole_map (coverName _) cov)))
+    · exact writes_go H rest (whole_append (whole_map (fun x => x.1) bs) (whole_if (whole_map (coverName _) cov)))
   | destructure l bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     rcases leaves_split I [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++
@@ -224,9 +255,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       (by simpa [useLeaves] using clean.1)
       (fun p m mem => by
         obtain rfl := List.mem_singleton.mp mem
-        exact List.mem_singleton_self _) eq count T with go | ⟨l, _, rest⟩
+        exact List.mem_singleton_self _) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (whole_append (whole_map (fun x => x.1) bs) (whole_if (whole_map (coverName _) cov)))
+    · exact writes_go H rest (whole_append (whole_map (fun x => x.1) bs) (whole_if (whole_map (coverName _) cov)))
   | call f args ws x tail =>
     have ok : (RowEditEvents.argsFrom d.context args (d.after pre) []).2 = [] := by
       simp only [evStep, callStep] at clean
@@ -240,9 +271,9 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
         | own l =>
           cases l with
           | lit v => cases hp
-          | use q m => exact hp⟩)) eq count T with go | ⟨l, _, rest⟩
+          | use q m => exact hp⟩)) eq H with go | ⟨l, _, rest⟩
     · exact go
-    · exact writes_go I T rest (whole_if (whole_map (tempName "arg") _))
+    · exact writes_go H rest (whole_if (whole_map (tempName "arg") _))
   | read p =>
     have ok : accessRejection d.context (d.after pre) p = none := by simpa [evStep] using clean
     have here : resolveAccesses d.widths d.context (d.after pre) p ++ valueRead d.widths d.context (d.after pre) p =
@@ -279,13 +310,13 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
     · rename_i okm okk
       simp only [accs, evAccesses, List.append_assoc] at whole
       rcases resolve_split I (FirstEvent.formation okm) (RowPrefixReferencesProof.formation_checks okm).1
-        (named m (by simp [Ev.places])) (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, before, rest⟩
+        (named m (by simp [Ev.places])) (l₀ := []) rfl (by simp) whole eq count H with go | ⟨l, before, rest⟩
       · exact go
       rcases take_split I (FirstEvent.formation okk) (RowPrefixReferencesProof.formation_checks okk).1
-        (named keys (by simp [Ev.places])) (by simp) before (fun s hs => resolveAccesses_read hs) rest eq count T with
+        (named keys (by simp [Ev.places])) (by simp) before (fun s hs => resolveAccesses_read hs) rest eq count H with
         go | ⟨l, _, rest⟩
       · exact go
-      · exact writes_go I T rest (whole_one r)
+      · exact writes_go H rest (whole_one r)
     · simp at clean
     · simp at clean
   | formRange r b lo hi =>

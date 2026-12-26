@@ -464,6 +464,16 @@ def hasEntry : Term → Bool
   | .measure t _ => hasEntry t
   | _ => false
 
+/-- The read with the entry former taken off its spine. -/
+def dropEntry : Term → Term
+  | .entry t => dropEntry t
+  | .field t f => .field (dropEntry t) f
+  | .payload t v f => .payload (dropEntry t) v f
+  | .deref t => .deref (dropEntry t)
+  | .index t i => .index (dropEntry t) i
+  | .measure t m => .measure (dropEntry t) m
+  | t => t
+
 -- spec REL-2 c6f8891273b45f51
 /-- The one mathematical integer a constant expression folds to, exactly and
 with no bound on its size: an affine expression whose values are all integer

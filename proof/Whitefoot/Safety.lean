@@ -127,9 +127,10 @@ structure Reader where
   cells : SourceProgram → TypeCells BodyTy
   bodies : SourceProgram → OwnProgram BodyTy
   answers : SourceProgram → Nat → Nat → Query BodyTy → Bool
-  /-- Chapter 9: the functions with their boundaries and nodes, and what
+  /-- Chapter 9: what it reads of a program's types, from the program's own
+  declarations; the functions with their boundaries and nodes; and what
   OWN-7's judgment reads at each node. -/
-  bodyTypes : TypeSys BodyTy
+  bodyTypes : SourceProgram → TypeSys BodyTy
   Clause : Type
   clauseReads : ContractReads Clause
   functions : SourceProgram → Prog BodyTy Clause
@@ -146,7 +147,7 @@ structure Reader where
   execution [EXEC-7]. -/
   inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
 
-attribute [instance] Reader.bodyTyEq Reader.bodyTypes Reader.clauseReads
+attribute [instance] Reader.bodyTyEq Reader.clauseReads
 
 namespace Reader
 
@@ -201,7 +202,7 @@ structure Accepts (src : SourceProgram) : Prop where
   modules : Modules.check R.moduleParams (R.fuel src) R.select R.judgments R.instances R.suppliedDecl
     (R.modules src) = .accept
   ownership : accepted (R.cells src) (R.answers src) (R.bodies src) = true
-  calls : Accepted (R.functions src) (R.nodeStates src)
+  calls : letI := R.bodyTypes src; Accepted (R.functions src) (R.nodeStates src)
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
