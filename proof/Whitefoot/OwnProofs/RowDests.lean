@@ -161,7 +161,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
     · rw [ite_eq_right keyed] at slots
-      have slots := (Bool.and_eq_true_iff.mp slots).2
+      have slots := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp slots).2).1
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
@@ -380,7 +380,7 @@ theorem dest_table (respects : Respects d k) {c : Place} (hq : c.below [Layout.l
       have low : a.covers (c.below [Layout.lengths, 0]) = true := by
         rw [below_two]
         exact ov_covers_trans top (ov_covers_below _ _)
-      have covers := (RowEdit.word_over (wordPath_length plain el keyed) address (placed_position nc typedA)
+      have covers := (RowEdit.word_over (wordPath_length plain el keyed (by decide)) address (placed_position nc typedA)
         low).resolve_right fun eq => by
           have len := (ov_covers_iff.mp top).2.length_le
           rw [eq] at len

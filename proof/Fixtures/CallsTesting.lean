@@ -277,7 +277,6 @@ inductive SignedTy where
   deriving DecidableEq
 
 instance : TypeSys SignedTy where
-  values _ _ := True
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
