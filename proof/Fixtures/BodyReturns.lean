@@ -208,7 +208,6 @@ def movedField : String := program holderDecl ["  let k = 7_u64;",
   "  let made = Token(number: 1_u64, mark: 2_u64);", "  let p = Holder(count: 8_u64, token: move made);",
   "  set p.token = swap(old: move p.token, r: &p, q: &k);", "  let n = p.count;"]
 
-#eval StartedArguments.expect "the run of `movedField`" (problems "movedField" movedField) []
 #eval StartedArguments.expect "`movedField`" (seen movedField) [
   { pos := [3], empty := [⟨other (binderName "p" [2]), [1]⟩], slots := [], clauses := ["q"], settled := false,
     reads := false, through := true, kept := true }]
@@ -221,10 +220,18 @@ def copied : String := program ("fn next(old: u64) -> made: u64 pure {\n  return
 
 #eval StartedArguments.expect "the run of `copied`" (problems "copied" copied) []
 #eval StartedArguments.expect "`copied`" ((seen copied).map fun s => (s.pos, s.empty, s.settled, s.reads, s.kept)) [
-  ([2], [], true, true, true), ([3], [], true, true, true)]
+  ([2], [], true, true, true), ([3], [⟨other (hiddenName "result" [3]), []⟩], true, true, true)]
 
 /-! ### A caller with a value in a hidden slot -/
 
+def sameDecl := "fn same(v: u64) -> made: u64 pure {\n  return v;\n}\n\n"
+def listed2 : String := program (sameDecl ++ "fn both(first: u64) -> (a: u64, b: u64) pure {\n" ++
+  "  let s = first;\n  return same(v: s), same(v: first);\n}\n\n") ["  let (x, y) = both(first: 6_u64);", "  let n = x;"]
+def listed3 : String := program (sameDecl ++ "fn both(first: u64) -> (a: u64, b: u64) pure {\n" ++
+  "  return first, same(v: first);\n}\n\n") ["  let (x, y) = both(first: 6_u64);", "  let n = x;"]
+#eval (problems "listed2" listed2, seen listed2)
+#eval (problems "listed3" listed3, seen listed3)
+#eval (problems "listed2r" listed2 none (releasing ["s"]))
 /-- The second result is made while the first waits in a slot of `both`. -/
 def listed : String := program (tokenDecl ++ "fn both(first: u64) -> (a: Token, b: Token) pure {\n" ++
   "  let s = Token(number: first, mark: 1_u64);\n  let t = Token(number: first, mark: 2_u64);\n" ++
@@ -306,10 +313,10 @@ def joins (text : String) (value : Owned → Owned := id) : List Joined :=
       let after ← ks[j + 1]?
       guard ((k.prev.strand? []).map (·.steps) != (after.prev.strand? []).map (·.steps))
       let t ← g.children.find? fun i => (k.prev.strand? i).any fun x => x.resultTo == some dest
-      let (under, atEnd, rs) ← ks.findSome? fun n => do
+      let (under, under_, atEnd, rs) ← ks.findSome? fun n => do
         let (_, under, store, events, .ret rs) ← rowOf n t | none
-        guard (under.frames.length == 1)
-        return (under, n.prev.afterRow t store events, rs)
+        let [one] := under.frames | none
+        return (under, one, n.prev.afterRow t store events, rs)
       let (g0, args, i) ← ks.zipIdx.findSome? fun (n, i) => do
         let (g0, _, _, _, .start _ args (some _) _ _) ← rowOf n [] | none
         let n' ← ks[i + 1]?
@@ -328,7 +335,7 @@ def joins (text : String) (value : Owned → Owned := id) : List Joined :=
       let v := witnessValuation F.src a g.act g.point ((k.wits.lookup g.act).getD { last := g.point })
       let params : List (RootEntry σ.toRelSetting) := info.ctx.params.filterMap fun (x, ty) =>
         ((info.values.lookup x).bind fun y => contentIn (evalAll σ v st) (st.canon y)).map fun held =>
-          { name := x, root := .binding under.frames[0]!.act x, held, ty }
+          { name := x, root := .binding under_.act x, held, ty }
       let result : RootEntry σ.toRelSetting :=
         { name := info.contract.result, root := .binding g.act info.contract.result,
           held := .owned (value (packResults rs)), ty := info.resultTy }

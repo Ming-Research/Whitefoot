@@ -82,7 +82,7 @@ theorem kept_holds (kept : BodyKept R src prior s made earlier g store events c 
       rw [at_, there]
       exact FormsProof.sameHeld_self _
     · cases valid : (R.setting src).refValid a2.history p.root with
-      | false => simp [valid]
+      | false => rfl
       | true =>
         simp only [valid, Bool.not_true, Bool.false_or]
         refine List.all_eq_true.2 fun q hq => ?_
