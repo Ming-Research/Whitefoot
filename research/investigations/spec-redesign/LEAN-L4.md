@@ -2147,7 +2147,9 @@ no place one side selects covers the base of a range the other selects
 (item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
 (proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by `RowApartSound`. That statement's premise
+case is true by `RowApartSound` where no parallel group's permission was taken.
+Where members overlap, that statement speaks of the parameters the row names
+([S5-PREMISES/2095.md](S5-PREMISES/2095.md)). Its premise
 `EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
 accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
 call, still select what was passed. The

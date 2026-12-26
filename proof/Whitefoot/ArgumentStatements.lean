@@ -7,9 +7,10 @@ import Whitefoot.ViewsAgree
 
 `ArgumentsStillSelect` states what `RowApartSound` takes of the paths a call
 passed (`ArgumentsStillSelectAt`): while the activation is in use, they select
-in the present store what they selected at the call. The caller judged them
-against what the callee may write [EFF-5], and a started activation's
-arguments stay lent until its join [WAIT-3].
+in the present store what they selected at the call. In an execution that
+overlapped members it says so of the parameters the callee's row names. The
+caller judged the paths against what the callee may write [EFF-5], and a
+started activation's arguments stay lent until its join [WAIT-3].
 
 A path's selection reads the descriptors of the storages it steps through
 (`Realization.ArgumentStorage`), and an operation that takes elements from a
@@ -202,10 +203,11 @@ at turn `p`, what they selected when it began (`ArgumentsStillSelectAt`), those
 of the call that starts the execution among them. It says this of every
 parameter where no parallel group's permission was taken, and of those the
 callee's row names otherwise (`ParamKept`). Nothing the activation or one
-beside it writes takes the storage they name away or moves it. A callee writes only under the paths its row substitutes, which
-the call proved apart from the other arguments; a started activation was passed
-values alone [WAIT-3], so its starter may write what it goes on with; the
-members of an overlapped run keep to themselves; a row names only places its
+beside it writes takes the storage they name away or moves it. A callee writes
+only under the paths its row substitutes, which the call proved apart from the
+other arguments; a started activation was passed values alone [WAIT-3], so its
+starter may write what it goes on with; the members of an overlapped run keep
+what another's row names (`SiblingsKeepArguments`); a row names only places its
 frame may name; and a window whose elements move or leave has a write that
 names them. `CallProof.argumentsStillSelect` proves it, and `CallProof.Given.next`
 is one step of the execution.

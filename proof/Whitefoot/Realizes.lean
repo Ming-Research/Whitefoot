@@ -4419,7 +4419,9 @@ the run's valuation. No fact of the state names an identity a loop head gives
 a value inside a key set (`Sym.keyed`), so an answer about one holds of every
 value it may have (`KeyVals`). Parts L8 and L9 discharge it. Its `apart` case is
 answered by the node's function's effect row and requirements (part L6's
-`rowApart`) and is true by part L6's statement `RowApartSound`. -/
+`rowApart`). Part L6's statement `RowApartSound` gives it where no parallel
+group's permission was taken (`NoneTaken`). Where members overlap, that
+statement speaks only of parameters the row names, and this case asks more. -/
 def ProvesHolds {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
