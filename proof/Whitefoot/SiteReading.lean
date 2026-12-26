@@ -258,7 +258,7 @@ def ResolvedPlace.heldBy (q : ResolvedPlace) (f : SourceFn) (holder : String) (f
 /-- Whether a call in the statement at a position may change a binding before
 the statement's offsets are evaluated: any call but one of an operation or a
 construction. The offsets of such a statement are then not read, though nothing
-a call is given may change most of them (#2149). -/
+a call is given may change most of them (#2167). -/
 def callsOut (prm : RowParams) (src : Source) (f : SourceFn) (p : SPos) : Bool :=
   match stmtAt f.body p with
   | some s => s.stmt.own.any fun n => n.prod == "call" &&
@@ -681,7 +681,7 @@ it declares one, or assigns one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
 #2116 admits it. The type of a declaration by a conditional or a `match` is not
-read, so it is none either (#2149). A reference declared inside the member is its own. -/
+read, so it is none either (#2167). A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with

@@ -789,9 +789,9 @@ def contradicts (p q : SitePlace) : Bool :=
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115), was compared in part (`pairPartial`, #2148),
+accumulate one cell (#2115), was compared in part (`pairPartial`, #2148, #2190),
 without a fact that holds where one of the accesses is made (`knowsMore`,
-#2148) or with facts that contradict each other (`contradicts`, #2148). -/
+#2148) or with facts that contradict each other (`contradicts`, #2167). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
@@ -826,12 +826,12 @@ gives:
 - a step that names a range fact (#2148) or a type's invariant (#2149);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
-  the facts and values that depend on a branch taken, or what the operation table
-  says of a row's result beyond the comparisons `resultRels` gives, or that are
-  made where the iteration knows more than where their offsets are evaluated
-  (#2148);
+  the facts and values that depend on a branch taken (#2148), what the operation
+  table says of a row's result beyond the comparisons `resultRels` gives (#2190),
+  or what the iteration knows where it makes the access and not where the offsets
+  are evaluated (#2148);
 - two accesses left overlapping although no two iterations run, or none that
-  makes both (`contradicts`, #2148).
+  makes both (`contradicts`, #2167).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out

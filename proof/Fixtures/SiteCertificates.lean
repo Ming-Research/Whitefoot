@@ -8,8 +8,8 @@ a rejection cites and under [PAR-3] the two accesses it names, or none where
 this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
-[PAR-1]'s conditions refuses it. An entry marked #2148 is a limit of the model:
-the draft judges its certificate, and this reading gives no verdict. The loop
+[PAR-1]'s conditions refuses it. An entry marked #2148, #2167 or #2190 is a
+limit of the model: the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
 is proved without it, and it can only add facts. The entries marked #2115 are
 the same limit for writes that may accumulate.
@@ -141,11 +141,11 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
     fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
-  ("one element for each two iterations, by a quotient, a limit of the model (#2148)",
+  ("one element for each two iterations, by a quotient, a limit of the model (#2190)",
     fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
   ("one element, where a quotient of the binder is not used",
     fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
-  ("a binding written by the only iteration (#2148)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+  ("a binding written by the only iteration (#2167)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
     (clause := ["  requires count <= 1_u64;"]), [("left out", false)]),
   ("the same by each of two iterations", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
     (clause := ["  requires count <= 2_u64;"]), [("PAR-3: write s, write s", false)]),

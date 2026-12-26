@@ -16,9 +16,9 @@ evaluates has the value it has in the member's own run from the launch: the
 binder of its iteration and what it computes from it have no value at the
 launch [PAR-2]. One that the formation of an outer reference fixed has the value
 that reference holds at the launch [REF-1]. A member that is a call computes
-none, so its places are read at the launch alone (`launchDenotes_ofLaunch`). `ContextPremises` states with this reading
-both that each access of a member is covered and that what the judges separate
-is apart.
+none, so its places are read at the launch alone (`launchDenotes_ofLaunch`).
+`ContextPremises` states with this reading both that each access of a member is
+covered and that what the judges separate is apart.
 
 Two members may name one offset and give it two values, so the judgment
 compares their places with each side's symbols renamed (`side`), under one
@@ -184,7 +184,8 @@ end LaunchReading
 whose frame `f` launches the site: the machine places the location `q` names
 at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` as
 `free` and a last `last` as `filled` (`Loc.duringCall`), its symbols having
-values that `LaunchReading.value` gives them for that member. The member lists `q`, and the location stands there. Its words are those of
+values that `LaunchReading.value` gives them for that member. The member lists
+`q`, and the location stands there. Its words are those of
 `Loc.positionReads` at such values, of a location that selects something there
 (`Reads`), and a word finds the places it selects at the same ones. -/
 def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → PlaceReading Q := fun m₀ f =>
