@@ -306,7 +306,8 @@ theorem header_live (covered : StepStaysCovered) (calls : CallsKeepReads) {w : W
   -- The site the relations are read at.
   obtain ⟨d, toward, at'⟩ : ∃ d, Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q d ∧
       HeaderAt (R.params src) (R.stateParams src) (R.source src) g settled
-        { input := (p, acts), clauses := i.stated } i (e, eacts) d := by
+        { input := (p, acts), clauses := i.stated, steps := separationSteps (R.stateParams src) g (some q.pos) }
+        i (e, eacts) d := by
     rcases which with same | next
     · rw [same]
       exact header_site entry mem
