@@ -401,12 +401,15 @@ def nestedText : String := text ["fn both(out: &u64, first: u64) -> result: unit
   ["  let one = 0_u64;", "  let two = 0_u64;", "  both(out: &one, first: 1_u64);", "  both(out: &two, first: 2_u64);",
    "  let sum = one +wrap two;"]
 
-/-- A program's code with the sites the judgment derives, and its symbolic
-code. -/
+/-- A program's code with the sites the judgment derives whose members are all
+call statements, and its symbolic code: a member that is none runs in an
+activation the symbolic code does not read yet (#2117). -/
 def subject (tree : Tree) : Subject (sourceStateSettingOf (typeDeclsOf tree)) :=
   let src := readSource tree
+  let calls := fun (s : SourceSite) => s.form == .run && (src.fn? s.fn).any fun f =>
+    s.positions.all fun p => (posInfo f p).any fun pi => callStatement DeclaredPlaces.params src pi.stmt
   let sym := DeclaredPlaces.symOf tree
-  { code := siteCodeOf { source := src, params := DeclaredPlaces.params },
+  { code := ⟨{ source := src, params := DeclaredPlaces.params }, (sitesOf DeclaredPlaces.params src).filter calls⟩,
     F := { src, sym, derives := srcDerives, hist := fun _ => (), referent := referentBinding },
     states := Kernel.statesOf sym srcDerives }
 

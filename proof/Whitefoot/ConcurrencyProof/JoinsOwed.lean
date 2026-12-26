@@ -38,11 +38,16 @@ def Strand.facing (st : Strand P) : List (Frame P) := facingOf st.mode.onward st
 
 /-- What a code's points owe: the starts a point owes a join, each by a key;
 whether the activation at a point may have contexts whose results no binding
-receives; and the place that receives the result of the start with a key. -/
+receives; and the place that receives the result of the start with a key. What
+the contexts kept rest on nothing else: `starts` and `near` say besides which
+points' rows may start or join a context at all, and which points a row may go
+on at in its own activation, for a member of a site, whose rows do neither. -/
 structure Owing (P K : Type) where
   owes : P → K → Prop
   whole : P → Prop
   place : ActId → K → Place
+  starts : P → Prop
+  near : P → P → Prop
 
 namespace Owing
 
@@ -52,7 +57,7 @@ variable (w : Owing P K)
 def Clear (p : P) : Prop := ∀ k, ¬ w.owes p k
 
 /-- Point `n` owes what `p` does. -/
-def Same (p n : P) : Prop := (∀ k, w.owes n k ↔ w.owes p k) ∧ (w.whole p → w.whole n)
+def Same (p n : P) : Prop := (∀ k, w.owes n k ↔ w.owes p k) ∧ (w.whole p → w.whole n) ∧ w.near p n
 
 /-- A control of the row at `p` changes what is owed as it changes which
 contexts the activation has started and not joined. -/
@@ -61,11 +66,11 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .call e _ _ r => w.Clear e ∧ w.Same p r
   | .ret _ => w.Clear p ∧ ¬ w.whole p
   | .tail e _ _ => w.Clear e ∧ w.Clear p ∧ ¬ w.whole p
-  | .start e _ (some d) n _ => w.Clear e ∧ ∃ k, d = w.place act k ∧ ¬ w.owes p k ∧
+  | .start e _ (some d) n _ => w.Clear e ∧ w.starts p ∧ ∃ k, d = w.place act k ∧ ¬ w.owes p k ∧
       (∀ k', w.owes n k' ↔ w.owes p k' ∨ k' = k) ∧ (w.whole p → w.whole n)
-  | .start e _ none n _ => w.Clear e ∧ w.Same p n ∧ w.whole n
-  | .join n => w.Clear n
-  | .joinOne d n => ∃ k, d = w.place act k ∧ w.owes p k ∧
+  | .start e _ none n _ => w.Clear e ∧ w.starts p ∧ w.Same p n ∧ w.whole n
+  | .join n => w.Clear n ∧ w.near p n
+  | .joinOne d n => w.starts p ∧ ∃ k, d = w.place act k ∧ w.owes p k ∧
       (∀ k', w.owes n k' ↔ w.owes p k' ∧ k' ≠ k) ∧ (w.whole p → w.whole n)
   | .overlap ms _ n => (∀ e ∈ ms, w.Clear e.1) ∧ w.Same p n
   | .create _ _ _ _ n => w.Same p n
@@ -100,7 +105,7 @@ theorem At.clear (clear : w.Clear f.point) (none_ : f.children = []) : w.At D f 
 
 theorem At.same (h : w.At D f) (next : w.Same f.point n) : w.At D { f with point := n } := by
   obtain ⟨O, rest, nodup, all, perm, none_, some_, kids⟩ := h
-  exact ⟨O, rest, nodup, fun k => (all k).trans (next.1 k).symm, perm, none_, fun ne => next.2 (some_ ne), kids⟩
+  exact ⟨O, rest, nodup, fun k => (all k).trans (next.1 k).symm, perm, none_, fun ne => next.2.1 (some_ ne), kids⟩
 
 theorem At.congr (h : w.At D f) (same : ∀ i ∈ f.children, D' i = D i) : w.At D' f := by
   obtain ⟨O, rest, nodup, all, perm, none_, some_, kids⟩ := h
@@ -424,20 +429,20 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | none => exact begun rfl hk.1 rfl rfl rfl
       | some d => exact begun rfl hk.1 rfl rfl rfl
     · cases dest with
-      | none => exact hf.addWhole fresh to hk.2.1 hk.2.2
+      | none => exact hf.addWhole fresh to hk.2.2.1 hk.2.2.2
       | some d =>
-        obtain ⟨_, k, rfl, notYet, owed, whole⟩ := hk
+        obtain ⟨_, _, k, rfl, notYet, owed, whole⟩ := hk
         exact hf.add fresh to notYet owed whole
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (.waiting rfl rfl active (At.clear hk rfl) hc)
+    exact set hm (.waiting rfl rfl active (At.clear hk.1 rfl) hc)
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · rename_i i found
       cases h
-      obtain ⟨k, rfl, owed, rest, whole⟩ := hk
+      obtain ⟨_, k, rfl, owed, rest, whole⟩ := hk
       have mem := List.mem_of_find?_eq_some found
       have to : D i = some (w.place f.act k) := by
         have named := List.find?_some found
@@ -925,7 +930,7 @@ theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c 
     · exact absurd (at_.none_left kept.2.1 kept.2.2) children
   | joining running eq row missing _ =>
     obtain ⟨at_, keeps⟩ := runs running eq
-    obtain ⟨k, rfl, owed, _⟩ := own_execRow_finishes _ keeps row
+    obtain ⟨_, k, rfl, owed, _⟩ := own_execRow_finishes _ keeps row
     obtain ⟨i, mem, to⟩ := at_.child owed
     unfold dest at to
     obtain ⟨x, there, to⟩ := Option.bind_eq_some_iff.1 to

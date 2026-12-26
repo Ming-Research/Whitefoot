@@ -667,12 +667,12 @@ def burnDecl := purseDecl ++ "fn burn(old: Token) -> result: unit pure {\n  retu
 private def movedStatements := program burnDecl ["  let s = make_purse(first: 6_u64);", "  let q = make_purse(first: 7_u64);",
   "  burn(old: move s.token);", "  burn(old: move q.token);"]
 
--- Two calls that move a part run one after another: no site is derived with
--- one, and a site given by hand does not start [PAR-1].
+-- Two calls that move a part run one after another: the judgment permits no
+-- site with one, and a site given by hand does not start [PAR-1].
 #guard (treeOf movedStatements).any fun tree =>
   let base : SourceCodeK := { source := readSource tree, params }
   let given : SiteCode := ⟨base, [{ fn := "main", first := [2], count := 2 }]⟩
-  (siteCodeOf base).sites.isEmpty &&
+  !given.sites.any (sitePermitted params base.source) &&
     match Code.rowAt given { fn := "main", pos := [2] } ([], 0) with
     | .outside why => why == "a member that moves a part of a binding"
     | _ => false
