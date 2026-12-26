@@ -8,7 +8,7 @@ import Whitefoot.DescribeProof.StartedCalls
 
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
-take, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
+take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
 `SuppliedReturnsReadThere`, `ClosedStatesHold`,
 `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival of an
 activation reads the machine it arrives in (`first_reading`). An activation
@@ -164,7 +164,9 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
   · obtain ⟨start, sig, into, arrival, last, to_, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ :=
       entries s f ready source arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
-      .entry _ start sig _ into arrival (first_reading so.execution arrives first),
+      .entry _ start sig _ into arrival (first_reading so.execution arrives first)
+        ⟨m, prior, f, last, to_, List.suffix_refl _, ready, arrives, first, rfl, rfl,
+          stepWay_mono (fun _ _ _ => True.intro) way⟩,
       .entry start sig _ first into, first_took so.execution arrives first,
       ⟨t, ends, moment, way, fun _ _ _ _ _ _ started _ =>
         absurd first (arrived_before so.execution (start_before started) started.ready started.own)⟩, settles, follow,
@@ -263,11 +265,11 @@ end DescribeProof
 
 open DescribeProof in
 /-- Entries and returns, from the four parts, that a call's writes are apart
-from what other roots read, the target each reference selects, what a row
-passes the function it enters and that those arguments are apart, the
+from what other roots read, that the ways to what references select are kept,
+the target each reference selects, what a row passes the function it enters and that those arguments are apart, the
 references valid at a return, what the definitions the build supplies are given
 and give back, and what the code has of the calls that are started. -/
-theorem entriesAndReturns (references : ReferencesSelect) (passed : RowsPassArguments)
+theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
     (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
@@ -275,19 +277,20 @@ theorem entriesAndReturns (references : ReferencesSelect) (passed : RowsPassArgu
     EntriesAndReturns := by
   intro covered formed typed others rows reads R w permits src env h free m prior so
   have known := codeKnown covered formed started h
+  have ways := ways covered formed typed
   exact entersAndReturns known h.contexts.sites so (reads covered formed R w permits src env h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
         h.accepts.headers (formed R src h.accepts h.reads) run
       exact ⟨st, state⟩)
     (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
-    (entries passed apart covered formed typed others rows references reads R w permits src env h free m prior so)
-    (store writes covered formed typed others rows references reads R w permits src env h free m prior so)
-    (guarantees returned suppliedReads closed writes covered formed typed others rows references reads R w permits src
+    (entries passed apart covered formed typed others rows ways references reads R w permits src env h free m prior so)
+    (store writes covered formed typed others rows ways references reads R w permits src env h free m prior so)
+    (guarantees returned suppliedReads closed writes covered formed typed others rows ways references reads R w permits src
       env h free m prior so)
-    (inPlace suppliedReads writes covered formed typed others rows references reads R w permits src env h free m prior
+    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env h free m prior
       so).1
-    (inPlace suppliedReads writes covered formed typed others rows references reads R w permits src env h free m prior
+    (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env h free m prior
       so).2
 
 end Kernel

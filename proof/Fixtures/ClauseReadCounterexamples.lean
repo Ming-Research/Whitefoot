@@ -154,7 +154,7 @@ theorem no_reference_valid_refused {st : Cx} {v : SValuation} {a a' : ArrivalAt 
     ∃ p, placeUnder cx st v root place = some p ∧ ∀ r ∈ st.roots, ∀ q held, a.place r.1 = some q →
       a.store.get? q = some held → held.targets.isNone = false → cx.refValid a.history q.root = true →
         q = p ∨ held.endedBy (w.event p) = true := by
-  obtain ⟨p, new, _, at_, _, _, _, _, _, _, after⟩ := h
+  obtain ⟨p, new, _, at_, _, _, _, _, _, _, after, _⟩ := h
   refine ⟨p, at_, fun r hr q held hq there refers valid => ?_⟩
   simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
     beq_iff_eq] at after
