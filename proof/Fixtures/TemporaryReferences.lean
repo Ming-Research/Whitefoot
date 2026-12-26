@@ -55,9 +55,12 @@ def sig : EntrySig σ :=
     ctx := { params := ([("x", arrTy)] : List (String × T)) },
     contract := { params := ["x"], result := "result", requires := [], ensures := [] } }
 
+/-- The place of `b` has the reference that the acts make under that name, as chapter 7
+places a temporary, so a write through `b` passes `referenceValid`. No act writes `b`. -/
 def entered : ArrivalAt σ :=
-  let s := storeOf [("x", .ref (pl "obj")), ("obj", .owned (arrV [1, 2]))]
-  { store := s, entry := s, history := ([rootOf "x"] : List Root), took := fun _ => none,
+  let s := storeOf [("x", .ref (pl "obj")), ("obj", .owned (arrV [1, 2])),
+    ("b", .ref ((pl "obj").below (σ.toRelSetting.slotPath (T.arr u64) 0)))]
+  { store := s, entry := s, history := ([rootOf "x", rootOf "b"] : List Root), took := fun _ => none,
     place := fun y => some (if y == "x^" then pl "obj" else pl y) }
 
 def values (zs : List Int) : SValuation :=
@@ -103,23 +106,25 @@ def judged (acts : List (Act σ)) : Bool × Bool :=
 def before (again : Bool) (zs : List Int) : List (Act σ) :=
   literals zs ++ element :: if again then [replaced] else []
 
-/-- Of the reference after those acts: whether it resolves, and whether a write through it
-is refused for it alone (`refusesB_sound`). None where an act is not taken. -/
-def resolved (again : Bool) (zs : List Int) : Option (Bool × Bool) :=
+/-- Of the reference after those acts: whether `referenceValid` passes it, whether it
+resolves, and whether a write through it is refused for it alone (`refusesB_sound`).
+None where an act is not taken. -/
+def resolved (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :=
   (takeActs (values zs) start (before again zs) entered (values zs)).map fun (a, v) =>
     let st := start.applyAll (before again zs)
-    (resolvesB st v a.store "b", refusesB st v a.store "b")
+    (referenceValid st a v "b", resolvesB st v a.store "b", refusesB st v a.store "b")
 
 /-- `set b^ = w;` after them. -/
 def through (again : Bool) (zs : List Int) : Bool :=
   (takeActs (values zs) start (before again zs ++ [.through "b" [] (.value "w") "x2"]) entered (values zs)).isSome
 
--- An empty array has no element for it: the write through it is refused.
-#guard resolved true [] == some (false, true)
+-- An empty array has no element for it: `referenceValid` passes it, and the write through
+-- it is refused.
+#guard resolved true [] == some (true, false, true)
 #guard !through true []
 -- The target is there: nothing was written, or the new array has the element.
-#guard resolved false [] == some (true, false)
-#guard resolved true [5] == some (true, false)
+#guard resolved false [] == some (true, true, false)
+#guard resolved true [5] == some (true, true, false)
 #guard through false []
 
 end TemporaryReferences
