@@ -57,10 +57,7 @@ theorem PassesArgs.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} 
 parameter the row writes. -/
 theorem writesParam_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {y : String}
     (under : underRow tc pr b.row true l = true) (root : l.root = .refParam y) : b.writesParam y = true := by
-  unfold underRow at under
-  have under := (Bool.and_eq_true_iff.mp under).2
-  rw [root] at under
-  obtain ⟨f, hf, covers⟩ := List.any_eq_true.mp under
+  obtain ⟨f, hf, covers⟩ := underRow_write under root
   simp only [entryCovers, Bool.and_eq_true, beq_iff_eq, Bool.not_true, Bool.false_or] at covers
   exact List.any_eq_true.mpr ⟨f, hf, by simp [covers.1.1.1, covers.1.1.2]⟩
 
@@ -119,7 +116,8 @@ theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev T
       obtain ⟨ws, row⟩ := passes.calledRow
       rw [row] at called
       rw [input]
-      exact List.all_eq_true.mp called _ sub
+      have entries := List.all_eq_true.mp called _ sub
+      exact List.all_eq_true.mpr fun u hu => underRow_of_entry (List.all_eq_true.mp entries u hu)
     rw [RowComparison.resolve_row_subst] at cover
     have under := List.all_eq_true.mp cover _ (List.mem_map_of_mem hl)
     rw [writesParam_of_under under
