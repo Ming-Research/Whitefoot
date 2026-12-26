@@ -465,6 +465,7 @@ def waits : Bool :=
     n.prod == "atomic_stmt" || (n.prod == "call" && (hasLeaf n.kids "spawn" ||
       match resolveCall c.prm c.src n with
       | .function g => (c.src.fn? g).any (·.waits)
+      | .external _ => (instanceAt c.prm c.f.name n).all (·.waits)
       | _ => false))) ||
     (fnPositions c.f).any fun q =>
       match (stmtAt c.f.body q).bind spawnBinding? with

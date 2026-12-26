@@ -22,7 +22,15 @@ namespace MemberProbe
 
 open Kernel DerivedSites
 
-def codeOf (source : Source) : SourceCodeK := { source, params := secondCaseParams }
+/-- A source's rows with the second case's parameters, where every edge
+releases each binding it leaves but the reference parameters: none of a
+program here holds a handle. -/
+def codeOf (source : Source) : SourceCodeK :=
+  { source, params := { secondCaseParams with
+      release := fun pt act gone =>
+        let refs := ((source.fn? pt.fn).map (·.refParams)).getD []
+        let owned := gone.filter fun x => !(refs ++ refs.map entryName).contains x
+        owned.map fun x => (Place.binding act x, secondCaseWalk) } }
 
 def taking : Env := { overlap := fun _ _ => true }
 

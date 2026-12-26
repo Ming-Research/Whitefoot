@@ -96,14 +96,19 @@ def control : Control SourcePt → Control SourcePt
   | .input dest q => .input (w.place own dest) (w.next q)
   | .endExecution fn as status => .endExecution fn as (w.held own status)
 
+/-- Why a member's own frame makes no self-tail transfer: it would leave the
+member, as a return would, and the judgment refuses such a member. -/
+def whyTail : String := "a self-tail call of an overlap site's member"
+
 /-- The row of the member that a row of the source is, run by activation
-`own`. -/
+`own`. A self-tail transfer has none [FN-10]. -/
 def row : Row SourcePt → Row SourcePt
   | .read p k => .read (w.place own p) fun h => row (k h)
   | .consume p k mark => .consume (w.place own p) (fun h => row (k h)) mark
   | .write p v n => .write (w.place own p) (w.held own v) (row n)
   | .claim p u k => .claim (w.place own p) (fun h => (u h).map (w.held own)) fun h => row (k h)
   | .outside why => .outside why
+  | .finish (.tail _ _ _) => .outside whyTail
   | .finish c => .finish (w.control own c)
 
 /-- The member's private references to the bindings declared outside it, by

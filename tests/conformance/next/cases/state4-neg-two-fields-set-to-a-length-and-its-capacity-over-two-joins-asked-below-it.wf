@@ -1,0 +1,36 @@
+struct Both {
+  n: u64;
+  most: u64;
+}
+
+fn need(n: u64, most: u64) -> result: unit pure contract {
+  requires n < most;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64>, b: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.cap), reads(a.len), reads(b.cap), reads(b.len) {
+  doc "One less than state4-pos-two-fields-set-to-a-length-and-its-capacity-over-two-joins asks: the length may equal the capacity.";
+  let p = Both(n: 0_u64, most: 0_u64);
+  if f1 {
+    let m = a^.len;
+    let k = a^.cap;
+    set p = Both(n: m, most: k);
+  }
+  let q = Both(n: 0_u64, most: 0_u64);
+  if f2 {
+    let m = b^.len;
+    let k = b^.cap;
+    set q = Both(n: m, most: k);
+  }
+  let t = p;
+  if f3 {
+    set t = q;
+  }
+  need(n: t.n, most: t.most);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

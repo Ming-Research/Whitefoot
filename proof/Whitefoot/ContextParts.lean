@@ -19,8 +19,9 @@ sites are of the source's statements, each a run or a counted loop
 (`SitesFormed`), and the view it gives of a site's place is one of the site's
 form and accumulates no cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
 each launch fits its view. `SourceCopies.lean` has a third, on the names the
-source uses and the releases the reader gives (`ReaderNames`), and proves
-from it that no step names a copy.
+source and the reader's instances use and on the releases it gives
+(`ReaderNames`), and proves from it and `RowsNameTheirPlaces` that no step
+names a copy.
 -/
 
 namespace Kernel

@@ -105,7 +105,7 @@ def OverlapStallLaterMemberRuns : Prop :=
 theorem overlapCase_walks (src : Source) : overlapCaseParams.Walks src firstCaseWalk :=
   have h := firstCase_walks src
   { create := h.create, release := fun _ _ _ _ he => (List.not_mem_nil he).elim, remaining := h.remaining,
-    resultRelease := h.resultRelease, displaced := h.displaced, discarded := h.discarded,
+    resultRelease := h.resultRelease, target := h.target, displaced := h.displaced, discarded := h.discarded,
     handleWalk := h.handleWalk }
 
 /-- Put the release walk of the variant's code back in a kept machine. -/

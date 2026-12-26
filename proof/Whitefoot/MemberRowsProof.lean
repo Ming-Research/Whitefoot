@@ -25,17 +25,23 @@ theorem row_finishes {Q Q' : Control SourcePt → Prop} (keep : ∀ c, Q c → Q
   | write p v n _ ih => exact .write _ _ _ ih
   | claim p u k _ ih => exact .claim _ _ _ ih
   | outside why => exact .outside why
-  | finish c hc => exact .finish _ (keep c hc)
+  | finish c hc =>
+    cases c
+    case tail => exact .outside _
+    all_goals exact .finish _ (keep _ hc)
 
 theorem row_ends {K K' : Control SourcePt → Prop} {out : String → Prop} (keep : ∀ c, K c → K' (w.control own c))
-    {row : Row SourcePt} (h : RowEnds K out row) : RowEnds K' out (w.row own row) := by
+    (tail : out whyTail) {row : Row SourcePt} (h : RowEnds K out row) : RowEnds K' out (w.row own row) := by
   induction h with
   | read p k _ ih => exact .read _ _ ih
   | consume p k _ ih => exact .consume _ _ ih
   | write p v n _ ih => exact .write _ _ _ ih
   | claim p u k _ ih => exact .claim _ _ _ ih
   | outside why hw => exact .outside why hw
-  | finish c hc => exact .finish _ (keep c hc)
+  | finish c hc =>
+    cases c
+    case tail => exact .outside _ tail
+    all_goals exact .finish _ (keep _ hc)
 
 /-! ## Rows that name no copy -/
 
@@ -197,7 +203,8 @@ theorem row_plain {row : Row SourcePt} (h : RowPlain row) : RowPlain (w.row own 
     exact held_plain w own (update old v plain eq)
   | outside why => exact .outside why
   | @finish c names inputs =>
-    refine .finish (control_plain w own names) ?_
-    cases c <;> first | rfl | exact inputs
+    cases c
+    case tail => exact .outside _
+    all_goals exact .finish (control_plain w own names) (by first | rfl | exact inputs)
 
 end Kernel.MemberAt

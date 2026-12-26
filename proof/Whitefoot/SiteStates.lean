@@ -72,7 +72,7 @@ def EffectEntry.mayName (e : EffectEntry) (x : String) : Bool := e.param == x ||
 /-- What a function's effect row reads or writes at or below its reference
 parameter `x`, each entry as the parameter's whole referent, which holds
 every place the entry may name [EFF-1]. -/
-def rowRegions (src : Source) (writes : Bool) (fn x : String) : List RowRegion :=
+def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowRegion :=
   match src.fnDecl? fn with
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
@@ -81,9 +81,9 @@ def rowRegions (src : Source) (writes : Bool) (fn x : String) : List RowRegion :
 effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   { secondCaseStateSetting with
-    rowPaths := rowRegions src false
+    rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
-      (rowRegions src true fn x).map (x, ·) }
+      (declaredRegions src true fn x).map (x, ·) }
 
 /-- The interval of an integer value of a state [OP-18], from the greatest
 integer its facts leave the value and the least: `StateSetting.theorySup` is the

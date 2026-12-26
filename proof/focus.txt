@@ -1,4 +1,0 @@
-+Whitefoot.SiteViewsFormed
-+Fixtures.SiteCertificates
-+Fixtures.SiteLaunches
-+Fixtures.MemberProbe

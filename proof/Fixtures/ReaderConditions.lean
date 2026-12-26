@@ -56,6 +56,7 @@ def listed : Callee → Callee
   | .construction t fs => .construction t fs
   | .exchange => .exchange
   | .object op => .object op
+  | .external name => .external name
 
 theorem listed_text {c : Callee} {why : String} (h : listed c = .unresolved why) : why = "a call with no callee" := by
   cases c <;> simp only [listed, Callee.unresolved.injEq, reduceCtorEq] at h
@@ -82,6 +83,10 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     intro v why h
     cases h
     decide +kernel
+  supplied := by
+    intro caller at_ t entry given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>
@@ -110,6 +115,10 @@ theorem case_names : ReaderNames overlapCaseParams overlapCaseSource where
     intro f hf
     have all : overlapCaseSource.fns.all namesPlain = true := by decide +kernel
     exact fnNames_of (List.all_eq_true.mp all f hf)
+  target := by
+    intro caller at_ t given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
   release := by
     intro pt act gone _ e he
     have he : e ∈ ([] : List (Place × (Owned → List ObjId))) := he
