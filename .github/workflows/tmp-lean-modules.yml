@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Fixtures.TakingProbe
+        Fixtures.TakingProbe Whitefoot.DescribeProof.Forms.Holes
     steps:
       - uses: actions/checkout@v7
         with:
