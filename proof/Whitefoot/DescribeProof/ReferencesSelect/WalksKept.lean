@@ -92,6 +92,31 @@ theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SS
           simp only [Option.map_some, Option.bind_some, room_slot]
           cases w.at? (σ.toRelSetting.slotPath ty k) <;> rfl
 
+/-- A part a walk reaches in a value of a type holds a value. -/
+theorem walk_present (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : SPath) (a : Owned) (ty tq : σ.Ty)
+    (q : Path), σ.typed a ty = true → walkPath σ idx a ty p = some (q, tq) → (a.at? q).isSome = true
+  | [], a, _, _, _, _, h => by
+    simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, _⟩ := h
+    rw [at_nil]
+    rfl
+  | s :: p, a, ty, tq, q, typed, h => by
+    obtain ⟨o, t, el, step, part, rest⟩ := walk_uncons h
+    rcases rest with ⟨c, r, here, walk, rfl⟩ | ⟨_, rfl, _⟩
+    · have one : walkPath σ idx a ty [s] = some (t, el) := by
+        rw [walk_cons, step, Option.bind_some, part, Option.bind_some]
+        simp only [here, walkPath, Option.map_some, List.append_nil]
+      rw [rel_at?_append, here, Option.bind_some]
+      exact walk_present laws p c el tq r (laws.parts idx a ty [s] t el c typed one here) walk
+    · exact laws.part_present ty el a o q typed part
+
+/-- `StateLaws.part_replaced` for the parts a walk reaches. -/
+theorem walk_replaced (laws : StateLaws σ) {idx : String → Option Int} {w w' w'' : Owned} {ty ty' : σ.Ty}
+    {path : SPath} {q : Path} (typed : σ.typed w ty = true) (walk : walkPath σ idx w ty path = some (q, ty'))
+    (typed' : σ.typed w' ty' = true) (put : w.setAt q (some w') = some w'') : σ.typed w'' ty = true :=
+  laws.part_replaced w w' w'' ty ty' q typed (leads_of_walk path w ty ty' q walk)
+    (walk_present laws path w ty ty' q typed walk) typed' put
+
 /-! ## What a put keeps of the values above and beside it -/
 
 theorem shape_put {a b : Owned} {q u : Path} {y : Option Owned} (h : a.setAt q y = some b) (hn : ¬ q <+: u) :

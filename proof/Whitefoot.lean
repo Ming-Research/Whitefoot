@@ -119,6 +119,7 @@ import Whitefoot.RelRead
 import Whitefoot.RelSubstitution
 import Whitefoot.StateSetting
 import Whitefoot.State
+import Whitefoot.TypeSteps
 import Whitefoot.StateSources
 import Whitefoot.StateJoin
 import Whitefoot.StateCall

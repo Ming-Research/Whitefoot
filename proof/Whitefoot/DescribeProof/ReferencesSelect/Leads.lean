@@ -25,9 +25,6 @@ open StateProof StateProof.Writes
 
 variable {σ : StateSetting}
 
-/-- The tag of the value at each path of a value. -/
-def tagsIn (a : Owned) : Path → Option Nat := fun p => (a.at? p).bind Owned.tag?
-
 /-! ## Paths apart -/
 
 theorem apart_symm {p q : Path} (h : pathsApart p q = true) : pathsApart q p = true :=
