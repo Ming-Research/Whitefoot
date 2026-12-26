@@ -200,7 +200,7 @@ theorem mem : x ∈ n.strands := List.mem_of_find?_eq_some h.look
 
 theorem ok : Ordinary.StrandOK n x := h.between.ordinary.strands x h.mem
 
-theorem endM : m.ended = none := h.pair.related.1.ended.1.trans h.live
+theorem endM : m.ended = none := h.pair.related.shared.ended.1.trans h.live
 
 theorem invM : FrameStep.Inv m := FrameStep.inv_reaches h.pair.inside.reaches (FrameStep.inv_start c)
 
@@ -273,12 +273,12 @@ theorem kept : Kept L n os x.id :=
 theorem like : Like (Off os) (Kept L n os) (n.levelMember L) L x.id m n where
   recordL := h.invM.record
   recordR := h.invN.record
-  ended := h.pair.related.1.ended
-  taken := h.pair.related.1.taken
-  objects := h.pair.related.1.objects
-  walks := h.pair.related.1.walks
-  counts := h.pair.related.1.counts
-  history := h.pair.related.1.history
+  ended := h.pair.related.shared.ended
+  taken := h.pair.related.shared.taken
+  objects := h.pair.related.shared.objects
+  walks := h.pair.related.shared.walks
+  counts := h.pair.related.shared.counts
+  history := h.pair.related.shared.history
   roots := h.holds.roots
   live := fun r z => by
     have same := (outside_reads h.holds (p := ⟨r, []⟩) z).exist
@@ -524,7 +524,9 @@ theorem stepOf (ok : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
       obtain ⟨edges, cellsAt, _⟩ := h.ok.joining ids cells next mode
       obtain ⟨m₁, m₂, runA, runB, like⟩ := SerialStep.joined (a := { y with steps := y.steps + 1 })
         (b := { x with steps := x.steps + 1 }) h.like (alike bare) h.kept (h.joins mode owed)
-        (fun cl hc => h.admits (cellsAt cl hc)) (fun some_ i hi name => by
+        (fun X hX => by
+          obtain ⟨cl, hc, _, part⟩ := (joinedParts_in hX).mem
+          exact h.admits (Ordinary.Local.part (c := cl.places) (cellsAt cl hc) part)) (fun some_ i hi name => by
           obtain ⟨j, edge⟩ := edges i hi
           obtain ⟨w, hw, member⟩ := SerialChildren.members facts h.live x.id x h.look ids cells next mode some_ i hi
           refine h.binding (h.ok.sameOrigin.trans ?_) name

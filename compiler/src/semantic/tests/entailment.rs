@@ -2637,7 +2637,7 @@ pub(super) fn validate_derivations(summary: &FunctionEntailment) {
                 else {
                     panic!("a body-entry contradiction root requires uninhabited metadata");
                 };
-                assert_eq!(contradiction, root.node);
+                assert_eq!(contradiction, Some(root.node));
                 assert_eq!(conclusion, &DerivationConclusion::Contradiction);
             }
             DerivationRootKind::BoundsObligation(ordinal) => {

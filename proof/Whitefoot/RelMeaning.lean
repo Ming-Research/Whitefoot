@@ -91,6 +91,12 @@ mathematical value, an array read whole by its elements, so each part of a paylo
 values hold its variant. -/
 def Owned.valueEq (a b : Owned) : Bool := eqValue a b
 
+/-- What the comparison of two stored payloads asks beside their parts: under a
+filled default, one tree. -/
+def EntryDefault.sameEntry : EntryDefault → Parts → Parts → Bool
+  | .map _, _, _ => true
+  | .filled _, p, q => decide (p = q)
+
 mutual
 /-- Whether two values are the same tree, of any type: the comparison
 `P unchanged` makes [MSR-3]. Integers compare by their mathematical values,
@@ -111,10 +117,12 @@ def Parts.same : Parts → Parts → Bool
   | .vacant r, .vacant r' => Parts.same r r'
   | _, _ => false
 
-/-- Whether two maps' slots are the same, each at its index, with one default. -/
+/-- Whether two maps' slots are the same, each at its index, with one default.
+Under a filled default, which only a member's copy has, a payload's exact tree
+tells what the entry holds (`Sparse.present`). -/
 def Sparse.same : Sparse → Sparse → Bool
   | .nil b, .nil b' => b == b'
-  | .cell g p r, .cell g' p' r' => g == g' && Parts.same p p' && Sparse.same r r'
+  | .cell g p r, .cell g' p' r' => g == g' && (Parts.same p p' && r.numbers.sameEntry p p') && Sparse.same r r'
   | _, _ => false
 end
 

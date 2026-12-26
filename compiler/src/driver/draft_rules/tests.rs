@@ -3,6 +3,7 @@
 //! ones: each source is judged under both, and the draft's verdict is the one
 //! its rules give.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 mod boxed_contents;
@@ -20,6 +21,7 @@ mod contract_check_corners;
 mod contract_subscript_corners;
 mod contradictory_contracts;
 mod corners;
+mod declared_contracts;
 mod effect_order;
 mod expansion;
 mod function_parameters;
@@ -50,6 +52,7 @@ mod range_clauses;
 mod range_disequalities;
 mod range_relation_corners;
 mod range_relations;
+mod receipts;
 mod refusals;
 mod relation_place_corners;
 mod relation_places;
@@ -70,48 +73,31 @@ mod value_equality;
 mod value_equality_corners;
 mod variants;
 mod window_measures;
+mod withheld_answers;
 
 use super::{check_under, compile_under};
-use crate::semantic::draft_decisions::{Decision, keeping};
+use crate::semantic::overlap::FunctionOverlap;
 use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
 };
 
-/// The type of a parameter `loose`, which has [`judge`] leave its function to
-/// the active verdict.
-const LOOSE: &str = "struct Loose {
-  cells: Array<u64, 2>;
-}
-
-";
-
-/// An obligation of a function with a parameter of the type [`LOOSE`]
-/// declares, which the active checker discharges: a write of the range `out`.
-const KEPT: &str = "  for (spot in 0_u64..2_u64) {
-    if spot < out^.len {
-      set out^[spot] = spot;
-    }
-  }
-";
-
-/// The verdict on `source`. A function with a parameter named `loose` keeps
-/// the active verdict, as one the new checker does not decide does.
 fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
-    keeping("loose", || {
-        check_under(
-            &[SourceInput::new("draft.wf", source.as_bytes())],
-            CompilerLimits::default(),
-            rule_set,
-        )
-    })
+    check_under(
+        &[SourceInput::new("draft.wf", source.as_bytes())],
+        CompilerLimits::default(),
+        rule_set,
+    )
 }
 
-/// Whether `function` keeps the active verdict in every decision of `made`,
-/// and there is one.
-fn stays_active(made: &[(String, Decision)], function: &str) -> bool {
-    let mut own = made.iter().filter(|(name, _)| name == function).peekable();
-    own.peek().is_some() && own.all(|(_, decision)| matches!(decision, Decision::Kept { .. }))
+/// The table lowering reads for each function of `checked`, by its name.
+fn overlap_by_name(checked: &crate::CheckedProgram) -> HashMap<String, FunctionOverlap> {
+    let data = &checked.data;
+    data.functions
+        .iter()
+        .zip(&data.overlap.functions)
+        .map(|(function, overlap)| (function.name.clone(), overlap.clone()))
+        .collect()
 }
 
 /// The bytes `failure` cites of the one source it was checked from.
@@ -767,9 +753,9 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
     }
 }
 
-/// [MOD-8] a check under the draft's rules reads and writes no cache: the
-/// active verdict a cache holds stands before and after the draft's
-/// rejection of the same source.
+/// [MOD-8] a check under the draft's rules that is given no cache leaves an
+/// active check's alone: the verdict it holds stands before and after the
+/// draft's rejection of the same source.
 #[test]
 fn a_draft_check_leaves_the_active_cache_alone() {
     let directory = super::super::tests::CacheDirectory::new("draft-rules");

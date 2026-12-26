@@ -1214,7 +1214,7 @@ variant_names! {
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         ContractConsistency,
-        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause, UnjudgedObligation,
         UnjudgedSeparationCertificate,
         UnjudgedBinding,
     }
@@ -1634,13 +1634,19 @@ impl Report for SemanticUnsupported {
         if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
             fields.field(
                 "reason",
-                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+                &"not yet supported: a type's invariant owed here, of a form the compiler does not yet judge under these rules",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedClause {
             fields.field(
                 "reason",
                 &"not yet supported: the compiler does not yet judge this clause, or the function that relies on it, under these rules",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedObligation {
+            fields.field(
+                "reason",
+                &"not yet supported: the compiler does not yet judge what this operation owes under these rules",
             );
         }
         if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
