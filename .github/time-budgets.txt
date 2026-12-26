@@ -75,8 +75,8 @@ repository-invariants           50         55         40         60          35 
 # 4.9 s, in a form that spent 3.3 s of that sleeping, and the rule gives the
 # 10 s floor on every class.
 test-fast-state                 10         10         10         10          10          10     -
-# test-change-scope, the test of .github/change-scope.sh, has no recorded run
-# yet, and takes the 10 s floor on every class until it has 20.
+# test-change-scope, the test of .github/change-scope.sh, takes the 10 s floor
+# on every Linux class until it has 20 runs.
 test-change-scope               10         10         10         10          10          30     -
 spec-archives                   10         10         10         10          10          20     -
 # spec-next, the form check of the draft specification in spec/next/, has no

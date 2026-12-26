@@ -4250,3 +4250,92 @@ reached 19,019):
 
 The logs name no CPU model, and the spread is that of the hosted machines: the
 counts of executions are the same in every run.
+
+## Slower static and runtime stages, 2026-12-25 (item 2075)
+
+The engine reported `repository-invariants` and `check/runtime` slower on
+Linux, and `check/static` and `compiler/lint` over their macOS budgets. The
+times are stage or recipe wall seconds.
+
+### `repository-invariants` on Linux: added self-test cases
+
+[Run 51866733135](https://github.com/Ming-Research/Whitefoot/actions/runs/51866733135)
+alternated `f7ebb7c35` and `4361da7d2` for two rounds on one Xeon 6975P-C: the
+recipe went from 26.6 to 36.5 s and only `test-proof-check.sh` moved, from 17.6
+to 27.5 s. [Run 51868148449](https://github.com/Ming-Research/Whitefoot/actions/runs/51868148449)
+on EPYC 7763 read that test at 25.4 s at `f7ebb7c35`, 32.3 s after PR1370,
+34.2 s after PR1378 and 38.3 s after PR1381. Traced in
+[run 51871721207](https://github.com/Ming-Research/Whitefoot/actions/runs/51871721207),
+the new parts are the build stopped at its limit, 5.2 s (PR1370), the joining
+of divided parts, 2.7 s (PR1381), and the superseding of kept builds, 0.7 s
+(PR1378); the older parts were nearly level (independent cases 6.2 to 6.5 s,
+memory limit 6.0 to 6.1 s).
+
+The change removes two idle waits that no assertion reads, the fake build's
+1 s sleep after it holds its memory and 2 s of the hung build's limit, and
+moves `test-run-check.sh` out of the longest of the three lanes. No check is
+dropped. The changed test passed 70 of 70 runs on Linux under two busy loops a
+processor (run 51871721207) and 24 of 24 on macOS
+([run 51876368875](https://github.com/Ming-Research/Whitefoot/actions/runs/51876368875)).
+The independent cases still run one after another: neither an idle wait nor
+repeated preparation was shown in them.
+
+PR1393 and PR1396 then added cases to the same test, so the recipe was read
+again on the merged base:
+[run 51877762088](https://github.com/Ming-Research/Whitefoot/actions/runs/51877762088)
+alternated the recipe of `4dbb1bb6f` and of the change (`761606a87`), three
+rounds a job.
+
+| CPU | before, s | after, s | budget, s |
+|---|---:|---:|---:|
+| EPYC 7763 | 54.1–54.9 | 45.3–46.6 | 50 |
+| EPYC 9V74 | 46.0–47.4 | 37.1–37.6 | 55 |
+| EPYC 9V45 (2 jobs) | 39.9–43.5 | 30.7–32.9 | 40 |
+| Xeon 8573C | 47.6–49.9 | 40.0–40.3 | 60 |
+| Xeon 6975P-C (2 jobs) | 36.8–39.7 | 27.3–28.9 | 35 |
+| Xeon 8370C (no column: the row's largest) | 46.0–47.3 | 37.6–37.9 | 60 |
+
+The Linux cells are unchanged. EPYC 7763 has the least room, 3.4 s.
+
+### `check/runtime` on Linux: the machines
+
+EPYC 9V74 gate runs read 34.66 and 34.55 s on 2026-12-24 (`0929ce751`,
+`6b8e1547b`), before `700caefa6`, the commit the report dates the step from,
+and 28.2 s on `4361da7d2` after it. Normalized by each machine's median, the
+stage's readings from 12-24 are 5.4% above earlier ones in the gate and 3% in
+the fast check, as are `test-change-scope` (5.8%) and `test-fast-state` (4.2%),
+whose content did not change. The stage is within its cells; nothing changes.
+
+### `compiler/lint`: more compiler source
+
+On one Xeon 6975P-C (run 51866733135) the stage took 30.2 s at `d94da2aff`
+(12-10), 27.5 and 28.2 s at `6e17281e4` (12-21) and 35.3 and 35.5 s at
+`4361da7d2`, with 489,187, 503,823 and 618,470 lines of Rust in the compiler.
+On macOS (run 51868148449) `d94da2aff` took 62 to 75 s and `4361da7d2` 95 to
+110 s. The growth is attributed to the source, with the same runner and
+toolchain; removing it would mean checking less. Linux stays within its cells.
+
+### The five macOS budgets
+
+The macOS cells follow 1.25 times the slowest reading, rounded up to 5 s; the
+Linux margin rule is not written for macOS, whose overruns are only reported.
+
+| stage | readings, s | old | new |
+|---|---|---:|---:|
+| `check/static` | 250.7, 372.1, 285.1, 252.3, 241.5, 246.8 | 125 | 470 |
+| `compiler/lint` | 110.8, 189.8, 139.1, 100.3, 93.3, 104.2 | 75 | 240 |
+| `repository-invariants` | 97.3, 118.8, 94.3, 98.1; recipe alone with the moved line 94.2, 99.0, 100.2, 102.3, 105.3, 103.5, 92.3, 94.9, 85.0, 129.7, 98.8, 97.9 | 30 | 165 |
+| `test-change-scope` | 18.9, 23.9, 21.4, 20.4 | 10 | 30 |
+| `spec-archives` | 10.4, 15.2, 12.2, 15.6 | 10 | 20 |
+
+The first four readings of each row are run 51868148449 on `macos-15`; the
+fifth and sixth of the first two rows are runs 51865353998 and 51869353625, and
+the recipe readings are
+[run 51869673910](https://github.com/Ming-Research/Whitefoot/actions/runs/51869673910).
+Runs 51868148449 and 51869673910 skipped the self-test's GNU tar case, which
+then failed on macOS, and held the two waits, so their invariants readings are
+a few seconds high. On the merged base with the change (run 51877762088) the
+whole static group passed on macOS: `check/static` 262.9 s, `compiler/lint`
+108.4 s, `repository-invariants` 105.9 s, `test-change-scope` 20.2 s and
+`spec-archives` 11.3 s. The same machine label varies by about two times, so
+these cells report only large slowdowns.
