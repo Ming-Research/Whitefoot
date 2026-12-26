@@ -23,9 +23,14 @@ The active model, draft model and fixtures share one precompiled Lean library an
 - replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
-The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
+The draft's model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
+
+### decision lean-model-runs-cancellation-from-bodies
+The Lean model links `std::time`'s eight cancellation functions with a program from appendix B's bodies and runs them with the machine steps every shared object has.
+- rejected: an agent proposed machine steps by which the host makes, shares and ends handles; the owner rejected it, because every proof that splits on a step would grow, and making or ending a cancellation handle would become observable.
+- rejected: an agent proposed running them as ordinary functions while the draft calls them host calls; the owner rejected it, because the proofs would speak of something other than the draft's text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
 The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or contract covers both, one by a write; the trusted base keeps the entry's apart.
@@ -289,6 +294,11 @@ L4 checks each re-slice against the elements available at formation after earlie
 ### decision l4-realization-judges-each-access-in-the-store-before-it
 L4's realization judges each access of a step in the store the step's earlier accesses leave, a reference parameter's root naming the target the step started with.
 - rejected: an agent proposed a program-form premise excluding nodes whose accesses read a binding or measure an earlier event of the node writes; the architect rejected it for the owner, because the theorems would leave such nodes out, and a construct row making them would bring the gap back.
+
+### decision row-cover-is-judged-at-each-access
+The Lean model's effect cover reads a path's places in the store before each access and counts, for a read, the words `head`, `cap` and segment boundaries that say which places the path selects.
+- rejected: an agent proposed a condition that no later event of a node depends on a length an earlier one changed; the architect rejected it for the owner, because it is the smaller change but leaves programs with several operations in one step out of the proof.
+- rejected: an agent proposed that effect rows name `reads(r.head)` for an element of a ring; the architect rejected it for the owner, because every function that reads a ring's element would write one more entry, which shows how the ring is stored.
 
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's run statements take as a premise that a step keeps the symbols valid references and waiting frames name, and gives a loop head's identities values selecting what rebound ones hold.
@@ -878,3 +888,8 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
+
+### decision lean-ownership-check-judges-invariant-reads
+The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.
+- rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
+- rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.

@@ -52,16 +52,17 @@ def wellFormedFrom (called produced resumed : List (StrandId × Nat)) (over : Bo
 def WellFormedHistory (h : List Event) : Prop :=
   wellFormedFrom [] [] [] false h = true
 
+-- spec PRE-2 0e4c285804271309
 -- spec HOST-3 1600037b1a95cdca
 /-- The histories of host execution events a host permits. Each function a
 host module of appendix B declares and gives no body is a host function
-[HOST-3] and a call of one is a host call; what the appendix states of a host function is the
-outcomes the host may produce for its calls and the histories the module
-permits, and a host that meets the appendix gives no other history. A host
-call's outcome and what it writes through its arguments are inputs of the
-execution, constrained only by its contract [REL-1] and by these histories,
-and it promises no type invariant [REL-3]. The model states no host module's
-permitted histories: the safety statement takes them as a parameter
+[HOST-3] and a call of one is a host call; what the appendix states of a host
+function is the outcomes the host may produce for its calls and the histories
+the module permits, and a host that meets the appendix gives no other history.
+A host call's outcome and what it writes through its arguments are inputs of
+the execution, constrained only by its contract [REL-1] and by these
+histories, and it promises no type invariant [REL-3]. The model states no host
+module's permitted histories: the safety statement takes them as a parameter
 (`Reader.TrustedBase`, `Safety.lean`), and every other statement holds
 whatever history the host gives. `Fixtures/Calls.lean` writes a clock's as an
 example. -/

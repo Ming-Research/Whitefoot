@@ -37,7 +37,6 @@ import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Prelude.LinkedSource
-import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Statements
 import Whitefoot.Prelude.ReadData
 import Whitefoot.Prelude.ReadBytes
@@ -45,6 +44,7 @@ import Whitefoot.Prelude.ReadTokens
 import Whitefoot.Prelude.ReadItems
 import Whitefoot.Prelude.ReadProof
 import Whitefoot.Prelude.Linked
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -1244,6 +1244,7 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
@@ -1262,16 +1263,20 @@ import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
+import Whitefoot.ViewsProof.Positions
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
+import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
+import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
@@ -1280,6 +1285,10 @@ import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.ClauseReads.InPlace
+import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.ClauseReads.Uses
+import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing

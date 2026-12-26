@@ -33,3 +33,8 @@ Cancellation is the payload-free IoError variant `Cancelled`, carried by `ReadFa
 ### decision cancel-fire-is-a-waiting-transition
 `cancel_fire` declares `waits` and makes one held transition of the shared state, waking guard watches while host waits are still found at fire.
 - rejected: an agent proposed a nonwaiting firing inside an atomic block; the owner rejected it, because it would either acquire its held state again, hidden and nested, or change a state the block must observe stably.
+### decision cancellation-functions-mean-their-bodies
+In the draft the eight functions on cancellation handles mean bodies written in the language, a call of one is no host call, and `cancel_fire` declares `reads(source)`.
+- rejected: an agent proposed keeping each such call a host call with an event in the history; the owner rejected it, because making or ending a handle would be observable, the Lean model would need new machine steps, and `cancel_fire`'s row would still not match what it does.
+- rejected: an agent proposed leaving the draft as it is and recording what the Lean model leaves out; the owner rejected it, because the proofs would speak of something other than the draft, and each theorem on histories or effect rows would have to state the difference.
+- replaced: `cancel_fire` declaring `writes(source)` in the draft was on main; the owner changed it, because its body only reads a handle through `source`, and with an exact row the appendix's functions need no exception.
