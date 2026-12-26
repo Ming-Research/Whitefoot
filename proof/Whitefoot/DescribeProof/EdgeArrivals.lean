@@ -410,7 +410,8 @@ point. `calling` says that a row whose control calls out (`CallsOut`) stands
 where the code goes on by a call's return (`PassesCall`), of which this is
 not to speak. It is #1992's to prove. -/
 theorem edgesReachArrivals
-    (calling : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
+    (calling : ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+      (entryStart : EntryStart) (received : entryStart.Formed),
       DescribePremises w permits src env entryStart received → RaceFreeRuns (R.started src entryStart received) env →
         ∀ m, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m →
           ∀ (s : StrandId) (g : Frame SourcePt)
