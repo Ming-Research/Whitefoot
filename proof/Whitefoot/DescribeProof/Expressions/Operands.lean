@@ -62,6 +62,7 @@ structure OperandPremises (env : Env) (m : Machine SourcePt) (prior : List (Mach
   ways : KeepsWays R src env m prior
   selects : SelectsReferences R src env m prior
   referents : TypesReferents R src env m prior
+  led : LeadsAlike R src env m prior
   fn_ : (R.source src).fn? f.point.fn = some fn
   reads : ∃ tree fuel, (tree, rd, fuel, q, written) ∈
     rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point
