@@ -13,7 +13,7 @@ namespace CancellationSourceTesting
 
 open Kernel Kernel.Prelude FirstCaseCorners Fixture CallForms
 
-private def stateTy : Ty := .named (.program Kernel.bundleModule "CancelState") [] [] []
+private def stateTy : Ty := .named (.host "std::time::CancelState") [] [] []
 
 private def library (fires : String) : String := "nocopy struct CancelState {
   fired: Bool;
@@ -104,6 +104,13 @@ private def objects (text : String) (handles : List (String × String)) : Nat ×
   | some (.ended _ m) => (m.objects.length, (m.objects.filter (·.2.live)).length)
   | _ => (0, 0)
 
+#eval expectNone "what its reading lacks"
+  (problem (sourceOf program).isSome "the text does not parse" ++
+    problem ((sourceOf program).bind (namedCalls · false picks)).isSome "the calls do not match the instances" ++
+    picks.flatMap fun p => problem (Prelude.direct p.1 (match p.1 with
+      | "shared_new" => [stateTy]
+      | "shared_read_share" => [Ty.prelude "SharedRead" [stateTy]]
+      | _ => [Ty.prelude "Shared" [stateTy]]) p.2.1).isSome s!"no instance of {p.1}")
 #eval expectNone "a program that is cancelled" (checkEnd program picks 7 handles)
 #eval expectNone "why its contexts stop" (stops program picks handles)
 #eval expectNone "its one object ends"
