@@ -262,8 +262,8 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
 row's result at operands, in either order where the row takes them so; the
 read of a version the launch has along one path; or a value the launch has
 (`shared`). Two values with one key are one value, with no proof. It is
-none of a value of its own, as a binder is, and of one this reading does not
-follow (`unfollowed`). Each part begins with its kind and the number of what
+none of a value that each member has its own of, as a binder and what a join
+gives are, and of one made of such a value. Each part begins with its kind and the number of what
 follows, so that no two values have one key by their spelling. -/
 def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Option (List String)
   | 0, _ => none
@@ -286,20 +286,6 @@ def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : 
           | .index i => (valueKey shared here fuel i).map ("index" :: ·)
         (path.mapM step).map fun ks => "read" :: ver :: toString ks.length :: ks.flatten
     | _ => known
-
-/-- Whether a value may be one with another though it has no key: something it
-is made of is no value the launch has and none this reading follows, as a
-join's is. A value of its own is one with no other. -/
-def unfollowed {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Bool
-  | 0, _ => true
-  | fuel + 1, x =>
-    let x := here.canon x
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    !shared x &&
-      match kind with
-      | some (.val (.lit (.int ..))) | some (.val .own) => false
-      | some (.val (.row _ args)) => args.any (unfollowed shared here fuel)
-      | _ => true
 
 /-- What the launch of a site gives each member, with the binder's value and
 version left out, which each iteration has its own of. -/
@@ -349,15 +335,6 @@ def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Optio
     let keys := p.keys prm src
     (q.keys prm src).map fun key => key.bind fun k => keys.findIdx? (· == some k)
   else []
-
-/-- Whether an end of a range of a place may be one value with another though it
-has no key (`unfollowed`). -/
-def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
-  let states := p.states prm src
-  p.place.steps.any fun
-    | .range _ lo hi => p.offsets.zipIdx.any fun (o, i) =>
-        (lo == .at i || hi == .at i) && (o.valueWith states p unfollowed).getD (o matches .value .. | .captured ..)
-    | _ => false
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
 where one has no value, or where a captured one's is none the launch's state
@@ -415,7 +392,8 @@ def pairMerged (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePl
   let st ← nameOffsets launch.1 (m.names true) true second q st
   match certified, m.binder, s.first.head? with
   | true, some v, some (.iteration loop) =>
-    (({ f := s.f, loop, outer := s.outer, withheld := s.withheld } : CertifiedAt).named prm src v st).map ({ m with state := · })
+    let l : CertifiedAt := { f := s.f, loop, outer := s.outer, withheld := s.withheld }
+    (l.named prm src v st).map ({ m with state := · })
   | _, _, _ => some { m with state := st }
 
 /-- The orders of two iterations the questions about two places are asked in:
@@ -606,7 +584,6 @@ theorem certifiedOf_written {prm : RowParams} {src : Source} {l : CertifiedAt} (
     l.f ∈ src.fns ∧ v.location = l.location ∧ ∃ s0, (l.loop, s0) ∈ statementsOf l.f ∧
       ∃ c, RelRead.separation s0.stmt = some c ∧ v.steps = c.steps := by
   obtain ⟨steps, read, view⟩ := Option.bind_eq_some_iff.mp view
-  dsimp only at view
   split at view
   · cases view
   have view : some ({ iteration := (l.ctx prm src).view, steps, location := l.location } : CertifiedLoop SitePlace) =
@@ -662,11 +639,9 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 
 /-- Whether the reading of two places of two iterations that it leaves
 overlapping is not all the draft has to compare them with: two parameters the
-row does not separate, a state or a value that is not formed, or an end of a
-range that may be one value with another (`rangeUnfollowed`). -/
+row does not separate, or a state or a value that is not formed. -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
-  p.place.root != q.place.root || !(pairMerged prm src true p q).any (fun m => (m.ordered false).WellFormed) ||
-    (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q))
+  p.place.root != q.place.root || !(pairMerged prm src true p q).any (fun m => (m.ordered false).WellFormed)
 
 namespace CertifiedAt
 
@@ -729,11 +704,13 @@ def unfollowed : List String :=
       | _ => none
   m.gaps prm src l.f c states ++ unreadRows.map (fun x => s!"an operation at {x.point.pos}") ++
     ((rangeRejections c derives).filter fun x => mine x.point).map (fun x => s!"a run of elements at {x.point.pos}") ++
-    (headers.filter fun q => (siteHeaderInvariants src l.f q).any (·.isNone)).map (s!"an invariant of the header at {·}") ++
+    (headers.filter fun q => (siteHeaderInvariants src l.f q).any (·.isNone)).map
+      (s!"an invariant of the header at {·}") ++
     failed ++
     (written.filter fun (p, i) => match i with
       | none => true
-      | some i => if inside p then named i && refused c states p else refused order ordered.get p).map (s!"an invariant at {·.1}")
+      | some i => if inside p then named i && refused c states p else refused order ordered.get p).map
+      (s!"an invariant at {·.1}")
 
 /-- Whether a step may name an invariant of a type, which this reading does not
 look up (#2149): a named step, but where the type of its first value is an
@@ -764,9 +741,9 @@ def mayAccumulate (w : SitePlace) : Bool :=
 
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step may name a type's invariant (`namesType`), or of
-two accesses that the reading
-leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115) or was compared in part (`pairPartial`). -/
+two accesses that the reading leaves overlapping, without the steps where there
+are any, the pair may accumulate one cell (#2115) or was compared in part
+(`pairPartial`). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q

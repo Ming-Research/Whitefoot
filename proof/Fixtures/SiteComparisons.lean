@@ -26,10 +26,18 @@ def same : List String :=
 /-- The lines `body` where `test` holds. -/
 def where_ (test : String) (body : List String) : List String := ["if " ++ test ++ " {"] ++ body ++ ["}"]
 
+/-- The binder's element of a run whose first end the cases of a branch on `x`
+give. Each iteration has its own value of that end [STATE-3], so its run is no
+other iteration's. -/
+def runFrom (x : String) : List String :=
+  ["let k = 0_u64;", "if " ++ x ++ " < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
+    "if i < 60_u64 {", "  set q^[i] = i;", "}"]
+
 def expected : List (String × Source × List (String × Bool)) := [
-  ("a run from an end that the cases of a branch give (#2148)",
-    fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = 1_u64;", "}", "let q = &c[k..64_u64];",
-      "if i < 60_u64 {", "  set q^[i] = i;", "}"] (first := outer), [("left out", false)]),
+  ("a run from an end that the cases of a branch give", fill [] (runFrom "i") (first := outer),
+    [("PAR-3: write c[k][64][i], write c[k][64][i]", false)]),
+  ("the same where every iteration takes one case", fill [] (runFrom "words") (first := outer),
+    [("PAR-3: write c[k][64][i], write c[k][64][i]", false)]),
   ("an offset that is the binder's by the cases of a branch", fill [] (chosen ["  set c = i;"] sum ++ guarded "c"),
     [("holds", true)]),
   ("the binder's by one sum in both cases", fill [] (chosen sum sum ++ guarded "c"), [("holds", true)]),

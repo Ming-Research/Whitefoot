@@ -48,14 +48,21 @@ def belowAbove (clause : List String) : Source :=
     ["} {", "  if f == 1_u64 {", "    let a = below(value: x);", "    set cells^[x] = 1_u64;", "  }",
       "  if g == 1_u64 {", "    let b = above(value: y);", "    set cells^[y] = 2_u64;", "  }", "  return unit;", "}"])
 
-/-- Each iteration reads the element `x`, which the call before the read alone
-places past those the iterations write, but for `clause`. -/
-def past (clause : List String) : Source :=
+/-- Each iteration has the lines `body`, which read the element `x` after a call
+that places it past those the iterations write, as `clause` may too. -/
+def past (clause body : List String) : Source :=
   programOf (["fn high(k: u64) -> result: unit pure contract {", "  ensures 8_u64 <= k;", "} {", "  if 8_u64 <= k {",
     "    return unit;", "  }", "  loop {", "  }", "}",
     "fn read(a: &Array<u64, 64>, x: u64) -> result: unit writes(a) contract {", "  requires x < 64_u64;"] ++ clause ++
-    ["} {", "  for (i in 0_u64..8_u64) {", "    high(k: x);", "    let v = a^[x];", "    set a^[i] = i;", "  }",
-      "  return unit;", "}"])
+    ["} {", "  for (i in 0_u64..8_u64) {"] ++ body.map ("    " ++ ·) ++ ["  }", "  return unit;", "}"])
+
+/-- The write comes after the call too, so an iteration that writes has the
+bound whatever the reading one has. -/
+def callFirst : List String := ["high(k: x);", "let v = a^[x];", "set a^[i] = i;"]
+/-- Only the read comes after the call. -/
+def writeFirst : List String :=
+  ["let u = i;", "set a^[u] = u;", "set u = x;", "high(k: u);", "let v = a^[x];"]
+def bound : List String := ["  requires 8_u64 <= x;"]
 
 /-- The run inside the inner loop, which takes nothing from either. -/
 def inside : Listed := ([0, 0, 2, 0, 0, 0, 0], 2, .run)
@@ -72,9 +79,12 @@ def expected : List (String × Source × List Listed) := [
     [([0], 2, .run), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement separates it", belowAbove ["  requires x < y;"],
     [([0], 2, .run), ([0, 0, 0], 2, .run), ([1, 0, 0], 2, .run)]),
-  ("a loop that rests on what the first statement of a run inside it ensures", past [],
-    [([0], 1, .loop), ([0, 0, 1], 2, .run)]),
-  ("the same where a requirement says so", past ["  requires 8_u64 <= x;"], [([0], 1, .loop), ([0, 0, 0], 3, .run)])]
+  ("a loop that rests on what the first statement of a run inside it ensures", past [] writeFirst,
+    [([0], 1, .loop)]),
+  ("the same where a requirement says so", past bound writeFirst, [([0], 1, .loop), ([0, 0, 3], 2, .run)]),
+  ("a loop whose iterations each write after that statement", past [] callFirst,
+    [([0], 1, .loop), ([0, 0, 0], 2, .run)]),
+  ("the same where a requirement says so", past bound callFirst, [([0], 1, .loop), ([0, 0, 0], 3, .run)])]
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
