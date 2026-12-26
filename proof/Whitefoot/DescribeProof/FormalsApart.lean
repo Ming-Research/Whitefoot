@@ -362,7 +362,7 @@ theorem addMapped_from (st : State σ) (id : String) (s : Stated) (m : ReadMap) 
 theorem entry_from (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
     RootsFrom (entryRoots σ sig) (stateAtEntry σ sig) := by
   rw [stateAtEntry_eq]
-  have read := from_quiet (Extend.valuesFor_inv laws (wellFormed_iff.1 (entryRoots_wellFormed laws formed))
+  have read := from_quiet (Extend.valuesFor_inv laws (Extend.wellFormed_iff.1 (entryRoots_wellFormed laws formed))
     (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))).quiet
   refine (read.trans (foldl_from (fun s a => ?_) _ _)).trans (foldl_from (fun s a => ?_) _ _)
   · obtain ⟨_, _⟩ := a
