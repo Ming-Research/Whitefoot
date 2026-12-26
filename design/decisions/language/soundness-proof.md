@@ -770,16 +770,6 @@ Part L8 reads arrivals in one pass from the start, placing a parameter's referen
 The Lean model forms a page reference only over paged storage, and a segment index or `all` only over a run of segments (`TypeCells.segmented`), as REF-4 states.
 - rejected: an agent proposed leaving formation as it was and requiring an injective slot map of every type with elements; the owner rejected it, because the concurrent hash map's entries view is not injective, so that premise could likely not be proved.
 
-### decision lean-callee-paths-are-judged-in-the-present-store
-The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, where argument paths still select what was passed; after an overlap, those the row names do.
-- rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
-- rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
-- replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
-
-### decision lean-overlapped-arguments-follow-the-row
-Where an execution overlapped members, the Lean statements on arguments speak only of parameters the callee's row names; in any other execution, of every parameter.
-- rejected: an agent proposed still proving, where members overlap, that a parameter only a contract reads stays apart from the others; the architect rejected it for the owner, because the owner had decided that the facts a state records need not hold while members overlap.
-
 ### decision lean-segments-keep-count-total-and-boundaries-apart
 The Lean model's run of segments stores its segment count as `len`, its element total as `cap` and its boundaries after the slots; `all`, extents, shape, fit and release read the total.
 - rejected: an agent proposed making a run of segments' `len` its element total and changing only the shared statement; the architect rejected it for the owner, because the model would disagree with the specification, where `len` counts segments, and facts about `s.len` would be read wrongly.
@@ -910,6 +900,16 @@ The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgm
 ### decision lean-warnings-fail-the-proof-check
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
+
+### decision lean-callee-paths-are-judged-in-the-present-store
+The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, where argument paths still select what was passed; after an overlap, those the row names do.
+- rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
+- rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
+- replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
+
+### decision lean-overlapped-arguments-follow-the-row
+Where an execution overlapped members, the Lean statements on arguments speak only of parameters the callee's row names; in any other execution, of every parameter.
+- rejected: an agent proposed still proving, where members overlap, that a parameter only a contract reads stays apart from the others; the architect rejected it for the owner, because the owner had decided that the facts a state records need not hold while members overlap.
 
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.

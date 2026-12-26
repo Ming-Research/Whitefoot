@@ -337,10 +337,10 @@ import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
-import Fixtures.ReadCoverTesting
-import Fixtures.FormedTypes
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.SiblingArguments
 import Fixtures.SiblingsApplied
+import Fixtures.ReadCoverTesting
+import Fixtures.FormedTypes
 import Fixtures.HandleTypes
