@@ -11,11 +11,12 @@ parts. The containers of a place, an array say, are selected in the store of
 the launching machine, a last `next` or `last` standing for what a call may
 reach (`Loc.duringCall`) [PAR-1, WIN-2], and selected entries of a map for the
 map's numbers too, where their length is (`Sel.reach`) [REF-4]. The offsets of
-the place have the values that the member which makes the access gives them in
-its own run from the launch (`LaunchReading.value`): the binder of its
-iteration and what it computes from it have no value at the launch [PAR-2]. A
-member that is a call computes none, so its places are read at the launch
-alone (`launchDenotes_ofLaunch`). `ContextPremises` states with this reading
+the place have the values `LaunchReading.value` gives. One that the member
+evaluates has the value it has in the member's own run from the launch: the
+binder of its iteration and what it computes from it have no value at the
+launch [PAR-2]. One that the formation of an outer reference fixed has the value
+that reference holds at the launch [REF-1]. A member that is a call computes
+none, so its places are read at the launch alone (`launchDenotes_ofLaunch`). `ContextPremises` states with this reading
 both that each access of a member is covered and that what the judges separate
 is apart.
 
@@ -63,8 +64,9 @@ variable {P Q T : Type}
 - `loc`: the location each place of the view names there, if it resolves to
   one.
 - `value`: the values the captured symbols may have where member `k`, run
-  alone from the launch, accesses a place of its view. An access inside a loop
-  of the member is made at several.
+  alone from the launch, accesses a place of its view: those the member reads
+  itself, and those an outer reference holds at the launch. An access inside a
+  loop of the member is made at several.
 - `side` and `joined`: for two places, the renaming of the first one's symbols
   (`false`) and of the second's, and the one valuation that gives each its own.
 - `targets`: the targets of loop-header summaries.
@@ -181,9 +183,8 @@ end LaunchReading
 /-- What place `q` of a view stands for, for member `k`, at machine `m₀`,
 whose frame `f` launches the site: the machine places the location `q` names
 at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` as
-`free` and a last `last` as `filled` (`Loc.duringCall`), its symbols having the
-values the member's own run gives them where it makes the access. The member
-lists `q`, and the location stands there. Its words are those of
+`free` and a last `last` as `filled` (`Loc.duringCall`), its symbols having
+values that `LaunchReading.value` gives them for that member. The member lists `q`, and the location stands there. Its words are those of
 `Loc.positionReads` at such values, of a location that selects something there
 (`Reads`), and a word finds the places it selects at the same ones. -/
 def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → PlaceReading Q := fun m₀ f =>
