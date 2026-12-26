@@ -13,7 +13,7 @@ fn probe(contract: &str) -> String {
 
 /// Both rule sets' verdicts of a contract the draft's rules do not form: the
 /// active rules accept it, and the draft refuses it at `form` for `reason`,
-/// with no repair.
+/// with a repair.
 fn refused_by_the_draft_alone(contract: &str, condition: u32, reason: &str, form: &str) {
     let source = probe(contract);
     assert_accepted(&source, RuleSet::Active);
@@ -21,7 +21,7 @@ fn refused_by_the_draft_alone(contract: &str, condition: u32, reason: &str, form
     assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
     let text = format!("{failure}\n");
     assert!(text.contains(&format!("\n  condition: {condition}\n  reason: {reason}\n")), "{text}");
-    assert!(!text.contains("mechanical_fix"), "{text}");
+    assert!(text.contains("\n  mechanical_fix: "), "{text}");
     assert_eq!(cited, form, "{contract}{text}");
 }
 
@@ -80,15 +80,22 @@ fn draft_rules_refuse_a_relation_as_a_side_of_an_equality() {
 }
 
 /// [REL-2, REL-5] a domain query's result is no value of a relation, so a
-/// variant atom has no such operand. The active grammar admits `is` in a
-/// range clause alone.
+/// variant atom has no such operand, in a clause of either form.
 #[test]
 fn draft_rules_refuse_a_domain_query_as_a_variant_atoms_operand() {
-    let source = probe(
-        "  define fits = cvt.defined::<f64, u8>(v);\n  requires forall near(q in 0_u64..4_u64) when fits is True: q <= 4_u64;\n",
-    );
-    let (failure, cited) = rejected(&source, RuleSet::Draft);
-    assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
-    assert!(format!("{failure}\n").contains("\n  condition: 2\n  reason: NotAVariant\n"), "{failure}");
-    assert_eq!(cited, "fits is True", "{failure}");
+    for clause in [
+        "fits is True",
+        "forall near(q in 0_u64..4_u64) when fits is True: q <= 4_u64",
+    ] {
+        let source = probe(&format!(
+            "  define fits = cvt.defined::<f64, u8>(v);\n  requires {clause};\n"
+        ));
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
+        assert!(
+            format!("{failure}\n").contains("\n  condition: 2\n  reason: NotAVariant\n"),
+            "{failure}"
+        );
+        assert_eq!(cited, "fits is True", "{failure}");
+    }
 }
