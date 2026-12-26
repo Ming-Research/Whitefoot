@@ -124,8 +124,8 @@ def q (n : String) : Bool × String := (false, n)
 def nominal (header args : String) : String :=
   s!"interface G<{header}> \{ } struct U \{ a: u8; } struct S<interface G<{args}>> \{ b: u8; }"
 
-#guard accepted (nominal "T" "A")
-#guard accepted (nominal "const n: u64" "k")
+#guard Forms.accepted (nominal "T" "A")
+#guard Forms.accepted (nominal "const n: u64" "k")
 #guard ["Box<u8>", "pkg::U", "fn main", "7"].all fun a =>
   refusal (nominal "T" a) == some ("FN-3", some "condition 3")
 #guard ["k + 1", "7", "u8", "fn G::m"].all fun a =>
