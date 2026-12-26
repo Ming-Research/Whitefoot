@@ -454,7 +454,8 @@ fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
             // still be redundant or fall short.
             for value in ["n^", "xs^.len"] {
                 let found = text(&program(bound, &body(value)));
-                if found != "accepted" && !found.contains("[PRF-1]") && !found.contains("[REL-6]") {
+                let judged = found.contains("[PRF-1]") || found.contains("[REL-6]");
+                if found != "accepted" && (!judged || found.contains("InvalidRangeClause")) {
                     wrong.push(format!("{bound}, {place}, {value}: {found}"));
                 }
             }
