@@ -81,7 +81,6 @@ def programs : List (String × String) := [
 
 #eval show IO Unit from do
   let results := programs.map fun (what, text) => (what, compared text)
-  for (what, found) in results do IO.println s!"{what}: {found}"
   let bad := results.filter fun (_, found) => found.isEmpty || found.any fun (meets, some_, wrong) => !meets || !some_ || !wrong.isEmpty
   unless bad.isEmpty do throw (IO.userError s!"the types of the roots: {bad.map (·.1)}")
 
