@@ -826,7 +826,7 @@ def refineActual (sc : NameScope) (site : Site) (name : String)
     (formal.paths ++ formal.reads) actual.reads
 
 -- spec FN-4 3647217b8e342a30
--- spec FN-4 c8e3557cf70cc29b
+-- spec FN-4 cae8a4fcb6b967c4
 -- spec FN-4 95d13577b33fbdcd
 /-- Each entry of a binding against its member's formal, the binding's
 written application put for the interface's header parameters. The formal's

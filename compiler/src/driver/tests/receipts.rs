@@ -167,6 +167,31 @@ fn a_borrow_of_joined_places_is_keyed_by_the_places() {
     }
 }
 
+/// [MOD-8, FN-4] what a call through a function parameter reads of the
+/// formal's contract is part of its function's key: every analysis builds a
+/// key, and a warm check runs none afresh. One program binds a formal that
+/// promises a frame relation, the other one whose contract reads an entry
+/// value through a written reference.
+#[test]
+fn a_call_through_a_formal_with_a_contract_is_taken_from_its_receipt() {
+    let cases = [
+        include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
+        include_str!("../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+    ];
+    for (index, source) in cases.into_iter().enumerate() {
+        let directory = CacheDirectory::new(&format!("formal-contract-receipts-{index}"));
+        let cache = directory.open();
+        let inputs = [SourceInput::new("formal.wf", source.as_bytes())];
+        let check = || driver::check_with_cache(&inputs, CompilerLimits::default(), &cache).expect("the case is accepted");
+        check();
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "case {index}: the cold check analyzes afresh");
+        assert_eq!(keyless, 0, "case {index}: every analysis builds a key");
+        check();
+        assert_eq!(cache.receipt_misses(), (missed, 0), "case {index}: a warm check runs none afresh");
+    }
+}
+
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check
