@@ -991,7 +991,7 @@ private theorem own {b : Started SiteCode} (known : SourceRows b) {env : Env} {a
                 · have eq : act = act' := Option.some.inj called_
                   subst eq
                   exact (member_frame stack caller).under
-                · have returns : (if (c.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
+                · have returns : (if (b.code.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
                       then discardPhase else memberReturnPhase) = memberReturnPhase := returns
                   split at returns
                   · cases returns
