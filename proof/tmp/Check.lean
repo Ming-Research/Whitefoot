@@ -83,7 +83,7 @@ def main : IO UInt32 := do
           IO.println s!"PROBE {pr.id} {f.2} items {a.items.length} {b.items.length}"
           for (x, y) in a.items.zip b.items do
             unless x == y do IO.println (diffAt (flat (reprStr x)) (flat (reprStr y)))
-        let named (l : List Use) := l.filterMap fun u => match u.kind with | .path dom q => some (reprStr dom ++ q.text ++ reprStr u.role) | _ => none
+        let named (l : List Modules.Use) := l.filterMap fun (u : Modules.Use) => match u.kind with | UseKind.path dom q => some (reprStr dom ++ q.text ++ reprStr u.role) | _ => none
         unless named r.uses == named got.uses do IO.println s!"USES {pr.id} {f.2}\n    T {named r.uses}\n    R {named got.uses}"
   IO.println s!"{ok} transcriptions agree apart from sites"
   return 0
