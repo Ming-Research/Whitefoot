@@ -270,9 +270,9 @@ theorem tail_stops {entry : P} {args : List (String × Held)} {rel : List (Place
   · cases step
     rfl
   · split at step
-    · cases step
     · rename_i no
-      exact (no all).elim
+      exact Bool.noConfusion (all.symm.trans ((Bool.not_eq_true' _).mp no))
+    · cases step
 
 /-- A creation whose handle goes to a whole binding of the frame is not stuck. -/
 theorem create_runs {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {y : String} {n : P}

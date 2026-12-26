@@ -687,7 +687,13 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           | endExecution =>
             rw [ctlEnd_strands hss, hM1s]
             exact old
-          | _ => exact False.elim rf.edge
+          | tail entry args rel =>
+            have h2 := tail_strands hss
+            rw [hM1s] at h2
+            have entered : R.nodeOf entry = some (fn, 0) := rf.edge.2
+            refine same h2 rfl (by rw [k0, tail_joined hss]; simp [kids, awaited, hmode]) hcomp rfl rfl rfl ?_
+            rw [hfr]
+            exact lastFn_head (fst_eq entered rf.point)
     · have h2 := joining_full hend hs hcomp hexh hp hmode hfr hss
       have ready := joining_done hend hs hcomp hexh hp hmode hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin

@@ -67,7 +67,7 @@ theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
   cases r with
   | binding a x =>
     obtain ⟨g, hg, act, fn, k, b, point, body, decl⟩ := root_decl h
-    exact .inl ⟨d.st, strand_mem d, g, hg, act, fn, k, point, .inl ⟨b, body, decl⟩⟩
+    exact .inl ⟨d.st, strand_mem d, g, hg, act, fn, k, point, b, body, decl⟩
   | state o =>
     have names := WaitingKept.named_binder (R := d.R) (strand_mem d) (fun _ mem => mem) h
     obtain ⟨t, eq, mem⟩ := typed.binders o _ names
@@ -91,7 +91,7 @@ theorem known_same (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H �
     obtain ⟨_, rfl⟩ := ExitActs.frames_unique d.reached (strand_mem d) hy hg hc (act.trans act'.symm)
     rw [point] at point'
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj point')
-    exact (named.decl d.reached body decl).1
+    exact (named.decl body decl).1
   | state o =>
     rcases known_of typed h with mem | ⟨_, eq⟩
     · exact once o T T' root mem

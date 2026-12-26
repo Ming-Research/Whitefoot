@@ -707,7 +707,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
         · contradiction
     rw [here, at_] at point
     rw [← (Prod.mk.inj (Option.some.inj point)).1] at named
-    exact passed_good T.reach names (fun p hp => T.handed H eq e last p (same ▸ hp)) mem named
+    exact passed_good T.reach names (fun p hp => T.handed H eq e (Ev.mem_of_getLast? last) p (same ▸ hp)) mem named
   · have found := strand?_of_nodup T.nodup hy
     exact absurd (act ▸ StrandOrigins.frameLive T.reach.2.2.1 found hg) fresh
 

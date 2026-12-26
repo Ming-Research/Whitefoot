@@ -1898,7 +1898,7 @@ private theorem route (hr : R.Reached m)
     refine callee_names names at_ ?_
     rw [hb]
     exact bound
-  all_goals contradiction
+  all_goals first | exact True.intro | contradiction
 
 /-- The same row facts are used before committing a control and in
 preservation by a step which can commit it. -/

@@ -171,6 +171,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         · exact off f.act x ((ExitHistory.frame_ids reach hend mem f (by rw [stack]; exact List.mem_cons_self)).trans id)
             (root.symm.trans bound)
         · exact off a _ own root.symm
+        · exact off a x own (root.symm.trans bound)
     | endOfLife o recv =>
       obtain rfl : recv = none := origin
       cases hr : endOfLife m st.id o none with
@@ -255,7 +256,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
               (readable_of (StackOrder.hostPlaces reach running res q hq)
                 (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids))
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
-          | _ => exact False.elim rf.edge
+          | tail entry args rel => exact ControlSame.tail_same hss fun x => off _ x origin
     · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss
       refine Hold.joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
