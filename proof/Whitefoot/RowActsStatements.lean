@@ -307,8 +307,8 @@ site.
   reference, at the machine that tests the guard, where the row that found it
   is over. What it says is what `places` does.
 - `calls`: a call's arguments (`CallsTake`). -/
-structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
@@ -366,7 +366,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
-  calls : CallsTake R src env m prior
+  calls : CallsTake R src env start m prior
 
 /-! ## Writes (#2010) -/
 
@@ -453,8 +453,8 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
   arrival has the validity its records leave (`ValidOn`).
 - `follows`: the versions follow the store after each act that changes it.
   `FormsTakeActs` owes the same of the acts that do not. -/
-structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ act st a held acc, InRow R src m prior s f acc [act] st a held → act.WritesTyped st →
     ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act) →
@@ -633,9 +633,9 @@ def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine So
   that executed the statement's row (`Reader.RunAtRow`), and the way to the next
   arrival begins at the reading of the first machine (`Reader.Begins`).
 - `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
-structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
-  goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
       ∀ strand store events c, m.strand? s = some strand →
@@ -645,16 +645,16 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Mac
           let gone := names.map (Root.binding f.act)
           R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
         | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
-  enters : R.Described src env (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
+  enters : R.Described src env start (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
+  stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
 /-! ### The forms in four groups
@@ -751,9 +751,9 @@ def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGrou
 operation's domain or a subscript reached a site (`stops`), and so did the
 test of a guard (`guards`), which is of the group of atomic statements as the
 step into their block is (`enters`). -/
-structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
-  goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
+structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env start (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
       st1.goesOn = some g → g.act = f.act →
@@ -764,19 +764,19 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
           let gone := names.map (Root.binding f.act)
           R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
         | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → R.rowGroup src f.point = group →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → R.rowGroup src f.point = group →
     m.strand? s = some st → f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env (m :: prior) → ∀ s f st why, Ready m s f → R.rowGroup src f.point = group →
+  stops : R.Described src env start (m :: prior) → ∀ s f st why, Ready m s f → R.rowGroup src f.point = group →
     m.strand? s = some st → execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
     stuckOwner why = some .operations → R.SiteReached src
-  enters : group = .sharing → R.Described src env (m :: prior) → ∀ s f st callers o header seen next,
+  enters : group = .sharing → R.Described src env start (m :: prior) → ∀ s f st callers o header seen next,
     m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
       ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
-  guards : group = .sharing → R.Described src env (m :: prior) → ∀ s st o header seen next why,
+  guards : group = .sharing → R.Described src env start (m :: prior) → ∀ s st o header seen next why,
     m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
     evalTest [o] (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
     R.SiteReached src
@@ -803,7 +803,7 @@ def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
 reached from a run there, at the reading of the machine that ran the row or, of
 an atomic statement, of the one that tested its guard (`Reader.Begins`). -/
-def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)

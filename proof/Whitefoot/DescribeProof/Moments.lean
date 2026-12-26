@@ -26,13 +26,14 @@ namespace DescribeProof
 
 open Others OtherSteps StrandLocal
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
 /-- The frame a strand executes a row of next is of an activation the strand
 began. -/
-theorem ready_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+theorem ready_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.act.1 = s := by
   obtain ⟨live, st, found, _, _, _, callers, frames⟩ := ready
   refine (ExitHistory.frame_ids (owned_reached h free reach).1 live (List.mem_of_find?_eq_some found) f ?_).trans
@@ -42,13 +43,16 @@ theorem ready_own {w : Witness R} {permits : HostPermits} (h : DescribePremises 
 
 /-- The machine right after the row by which a strand left the last point of an
 activation before an arrival is made by the strand's own step. -/
-theorem left_by {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem left_by {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s f.readAct n earlier g strand store events c) :
-    ∃ n1, (n1 :: n :: earlier) <:+ (m :: prior) ∧ stepBy (R.code src) env n s = some n1 ∧ n1.ended = none ∧
+    ∃ n1, (n1 :: n :: earlier) <:+ (m :: prior) ∧ stepBy (R.started src entryStart received) env n s = some n1 ∧
+        n1.ended = none ∧
       ¬ n1.strand? s = n.strand? s := by
   obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
     left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
@@ -58,8 +62,10 @@ theorem left_by {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     exact step
   · have reach := newest_reached (execution_suffix (m :: prior) n earlier ex
       (row.before.trans (List.suffix_cons m prior)))
-    have away := not_supplied (R := w.realized src env) row.running (ready_away row.ready row.running) step
-    exact absurd (record_kept (R := w.realized src env) (owned_reached h free reach).1 row.running same away step live1)
+    have away := not_supplied (R := w.realized src env entryStart received) row.running
+        (ready_away row.ready row.running) step
+    exact absurd
+        (record_kept (R := w.realized src env entryStart received) (owned_reached h free reach).1 row.running same away step live1)
       changed
 
 /-- From the machine right after a row that joins every context the activation
@@ -67,9 +73,12 @@ started to a machine no later than the strand's next arrival: the strand waits
 still, or stands at the point the join goes on at, about to execute its row. It
 holds what it held, what it can read is the same, and no reference there is
 ended or made. -/
-theorem joined_between {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem joined_between {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {next : SourcePt}
     (row : CallRow R src prior s f.readAct n earlier g strand store events (.join next)) {n1 : Machine SourcePt}
@@ -79,8 +88,10 @@ theorem joined_between {w : Witness R} {permits : HostPermits} (h : DescribePrem
       (¬ z.mode = .run ∨ Ready y s { g with children := [], point := next }) ∧
       SameOn (Readable s st1.holding) n1.store y.store ∧
       ∃ new : List Event, y.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st1.holding) e := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n,
+      Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
+        (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
+    fun n reach => owned_reached h free reach
   obtain ⟨n1', sub', step, _, _⟩ := left_by h free ex ready arrives row
   have whole : n1 :: n :: earlier = n1' :: n :: earlier :=
     (List.suffix_of_suffix_length_le sub sub' (by simp)).eq_of_length (by simp)
@@ -89,11 +100,13 @@ theorem joined_between {w : Witness R} {permits : HostPermits} (h : DescribePrem
     (row.before.trans (List.suffix_cons m prior)))
   have own : g.act = f.readAct := (read_ready h free reach row.ready).symm.trans row.own
   obtain ⟨st1, callers, found1, mode1, frames1, pend1, going1⟩ := Arrivals.waits_after row.ready row.running row.row step
-  have all := Arrivals.joinsAll_of (R := w.realized src env) (good n reach).1 row.ready row.running row.row
+  have all := Arrivals.joinsAll_of (R := w.realized src env entryStart received) (good n reach).1 row.ready
+      row.running row.row
   have exy := execution_suffix (m :: prior) y before ex suby
   have livey := RootsLive.runs_before ex ready.1 suby
   obtain ⟨⟨z, foundz, which⟩, same, trace⟩ :=
-    Arrivals.join_since (R := w.realized src env) good found1 going1 pend1 mode1 frames1 (g := { g with children := [] })
+    Arrivals.join_since (R := w.realized src env entryStart received) good found1 going1 pend1 mode1 frames1
+        (g := { g with children := [] })
       (fun fn j b node point => all fn j b node point) before y exy after livey fun n2 rest sub2 size there => by
         have shorter : (n2 :: rest) <:+ prior := by
           rcases List.suffix_cons_iff.mp suby with eq | less
@@ -110,9 +123,12 @@ theorem joined_between {w : Witness R} {permits : HostPermits} (h : DescribePrem
     · exact .inr ⟨livey, z, foundz, open_, owes, run, callers, stack⟩
 
 /-- `joined_between` at the arrival's machine. -/
-theorem joined_since {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem joined_since {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {n : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {next : SourcePt}
     (row : CallRow R src prior s f.readAct n earlier g strand store events (.join next)) {n1 : Machine SourcePt}
@@ -133,17 +149,21 @@ theorem joined_since {w : Witness R} {permits : HostPermits} (h : DescribePremis
   the scopes that a state on the way has no more.
 - What the binding holds at the machine it held at the moment, or both hold an
   owned value. -/
-theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
     (Kernel.refValid m.trace (.binding f.readAct x) = true →
       Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
     ∀ held, m.store.root? (.binding f.readAct x) = some held →
       RootAlike (t.store.root? (.binding f.readAct x)) (some held) := by
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n,
+      Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
+        (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
+    fun n reach => owned_reached h free reach
   -- A row of the activation is of its own frame.
   have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
       Ready n s g → g.readAct = g.act := fun n rest sub g there =>
@@ -177,7 +197,8 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
       rw [due1]
       exact List.mem_map.mpr ⟨x, mem, rfl⟩
     obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env) (act := f.readAct) good found1 mode1 frames1 own prior m ex sub ready.1
+      runs_since (R := w.realized src env entryStart received) (act := f.readAct) good found1 mode1 frames1 own prior
+          m ex sub ready.1
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     have nothing : st2.pending = [] := by
@@ -274,7 +295,8 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
       have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
       rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), read]
     obtain ⟨_, _, _, _, since, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env) (act := f.readAct) good found mode frames own prior m ex sub ready.1
+      runs_since (R := w.realized src env entryStart received) (act := f.readAct) good found mode frames own prior m
+          ex sub ready.1
         fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by omega) g2
           ((coming n2 rest sub2 g2 there).trans own2) there
     refine ⟨plain n'.trace new trace quiet, fun held there => ?_⟩
@@ -286,9 +308,11 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
 
 /-- A reference of the state's roots that is valid at an arrival's machine is
 valid at each arrival that counts references as its moment does. -/
-theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
     (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :

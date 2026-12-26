@@ -26,7 +26,8 @@ open DescribeProof DescribeProof.Formed
 
 section Closed
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs out : SValuation → Prop} {e : SymEdge (R.setting src)} {t : Store}
   {events : List RowEvent} {c : Control SourcePt} {made : List (Act (R.setting src))}
@@ -35,8 +36,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
 /-- A reference the arrival holds where one of its roots stands is the whole of
 that root's own binding: at a root that is no binding of the activation the
 arrival holds what the machine held before the row. -/
-theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs) (premises : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (kept : OthersKeep R src env m prior) (closed : Opening.Closed made) (formed : st0.actsFormed made = true)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -62,7 +65,8 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs) (premises
     | some ts => exact ⟨ts, rfl⟩
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
-  rcases CallScope.row_reference (R := w.realized src env) (Others.owned_reached premises free reach).1
+  rcases CallScope.row_reference (R := w.realized src env entryStart received)
+      (Others.owned_reached premises free reach).1
       ⟨reach, running, h.at_, owes, mode, callers, frames⟩ row root targets with before | ⟨⟨y, name⟩, _⟩
   · refine kept.placed s f h.ready st0 h.state r' mem' q at_ (.inr ⟨held, ?_, refers⟩)
     have same : a.store.root? q.root = m.store.root? q.root := (reference_whole there refers).trans before.symm
@@ -72,8 +76,10 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs) (premises
   · exact absurd ⟨y, by rw [name, h.own]⟩ own
 
 /-- The row's store has nothing at a root only acts have. -/
-theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs) (premises : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (owed : List RowEvent) {x : String} (only : ActsOnly x) :
     (rowStore t owed).root? (.binding f.readAct x) = none := by
@@ -85,9 +91,10 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs) (premises
     · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%results" pos)
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
-  have run : RunningFrame (R.code src) env m s strand f := ⟨reach, running, h.at_, owes, mode, callers, frames⟩
+  have run : RunningFrame (R.started src entryStart received) env m s strand f :=
+      ⟨reach, running, h.at_, owes, mode, callers, frames⟩
   obtain ⟨_, _, node, _⟩ := realizes_at (codeRealizes premises.accepts premises.ownership free) run
-  have none_ := (noPercent (R := w.realized src env)
+  have none_ := (noPercent (R := w.realized src env entryStart received)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
     (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree) premises.ownership.owners
     (Others.owned_reached premises free reach).1 run node row start).2
@@ -100,9 +107,11 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs) (premises
 
 /-- What `Closes` asks holds at an edge the row went on by, where no hidden slot
 is listed at the point it leads to. -/
-theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs) (premises : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (kept : OthersKeep R src env m prior) (writes : WritesTake R src env m prior)
+theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    (kept : OthersKeep R src env m prior) (writes : WritesTake R src env entryStart m prior)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)

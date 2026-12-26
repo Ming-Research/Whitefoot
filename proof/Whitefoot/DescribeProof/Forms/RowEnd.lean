@@ -324,7 +324,8 @@ private theorem release_places (rel : List (Place × (Owned → List ObjId))) :
   | nil => rfl
   | cons x rel ih => exact congrArg (x.1 :: ·) ih
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs out : SValuation → Prop}
   {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
   {made : List (Act (R.setting src))} {own extra roots aside : List String} {a : ArrivalAt (R.setting src)}
@@ -347,7 +348,7 @@ but at the hidden bindings, those only acts have and those that left scope. -/
 theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1)
+    (step : stepBy (R.started src entryStart received) env m s = some m1)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     ∃ st1 g, m1.strand? s = some st1 ∧ st1.goesOn = some g ∧ g.point = e.dst ∧ g.act = f.act ∧
       Beside f.readAct (aside ++ goneNames st0 e own roots) a.store (m1.store.emptied st1.owedPlaces) := by
