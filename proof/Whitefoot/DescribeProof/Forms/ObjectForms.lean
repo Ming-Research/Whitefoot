@@ -132,8 +132,9 @@ theorem expr_makes (kind : pi.stmt.prod = "expr_stmt") {c : Tree} {rest : List T
 
 /-- A binding takes the handle. -/
 theorem let_makes (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none)
-    (noValue : valueForm? pi.stmt = none) (noOutcome : propagated? pi.stmt = none) (next : pi.next = followingWith fn.body pos) {k : Tree} {x : Tok}
-    {rest : List Tree} (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
+    (noValue : valueForm? pi.stmt = none) (noOutcome : propagated? pi.stmt = none)
+    (next : pi.next = followingWith fn.body pos) {k : Tree} {x : Tok} {rest : List Tree}
+    (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
     (right : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = some rhs)
     (expr : rhs.kids.find? (·.prod == "expr") = some e) (object : objectOf prm src e = some (op, as)) :
     Makes prm sp src fn { fn := name, pos, phase := 0 } pi rd fuel e op

@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Forms.ObjectArgs
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.ObjectForms
 import Whitefoot.DescribeProof.Forms.ObjectRows
+import Whitefoot.DescribeProof.Forms.ReferencesHome
 
 /-!
 # A statement that makes an object took its edge (part L8, #2123)
@@ -56,15 +57,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
   {ty : (R.setting src).Ty} {d : Place} {q : Arrival} {after : List (Act (R.setting src))}
   {owns : List (String × String)}
 
-variable (R src m prior s f st0 inputs) in
-/-- After acts that place no root, a reference a root of the state holds stands in
-the whole of the root's own binding. -/
-def ReferencesHome : Prop :=
-  ∀ acts a out, Along R src m prior s f st0 inputs acts a out → OnEdge R src f st0 acts → Rootless acts →
-    ∀ r ∈ (st0.applyAll acts).roots, ∀ p, a.place r.1 = some p → ∀ held, a.store.get? p = some held →
-      held.targets.isNone = false → p = .binding f.readAct r.1
-
-/-- So it is the last one the trace put there, where the trace records each
+/-- A reference that a root of the state holds, in the whole of the root's own
+binding, is the last one the trace put there, where the trace records each
 reference the store holds. -/
 theorem refs_last {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {act : ActId}
     (logged : ExitHistory.Logged a.store (m.afterRow s a.store events).trace)
@@ -133,8 +127,9 @@ theorem Making.formed : (Act.own name ty).formedIn (st0.applyAll acts) = true :=
 
 /-- The row's end, before its event. -/
 theorem making_ran (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (home : ReferencesHome R src m prior s f st0 inputs)
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+    (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
+    (writes : WritesTake R src env m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.code src) env m s = some m1) :
     ∃ a out, Along R src m prior s f st0 inputs acts a out ∧ a.store = t ∧
@@ -154,7 +149,13 @@ theorem making_ran (free : RaceFreeRuns (R.code src) env)
   obtain ⟨a, out, along, rfl, valid, control⟩ := does.ok ran'
   have rootless := atom_rootless making.gives
   have logged := row_logged h free reach H.ready H.at_ ran
-  refine ⟨a, out, along, rfl, valid, refs_last logged (home acts a out along edge rootless),
+  have before : st0.actsFormed acts = true := by
+    obtain ⟨more, transfer⟩ := edge
+    have all := H.formed _ transfer
+    rw [actsFormed_append, Bool.and_eq_true] at all
+    exact all.1
+  refine ⟨a, out, along, rfl, valid,
+    refs_last logged (references_home H others h.laws along (atom_eats making.gives) before),
     row.places along edge rootless, ?_⟩
   rcases control with ⟨kind, walk, v, rfl⟩ | ⟨o, rfl⟩
   · have hfrom := step_from h free reach H.at_ step
@@ -204,7 +205,7 @@ theorem bound_goes {y root ver : String}
       [.declare y root name ver] owns)
     (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (home : ReferencesHome R src m prior s f st0 inputs)
+    (writes : WritesTake R src env m prior)
     (own : referentBinding root = none)
     (slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
@@ -213,7 +214,7 @@ theorem bound_goes {y root ver : String}
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
-    making_ran making h H free reach expressions writes home ran step
+    making_ran making h H free reach others expressions writes ran step
   have rootless := atom_rootless making.gives
   have formed := making.formed h H
   have edge := making.onEdge h H
@@ -244,7 +245,7 @@ theorem kept_goes {pos : SPos}
       (Place.binding f.readAct (hiddenName "result" pos)) q [] owns)
     (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (home : ReferencesHome R src m prior s f st0 inputs)
+    (writes : WritesTake R src env m prior)
     (plain : m.Plain) (unnamed : SlotsApart st0)
     (slots : ∀ y ∈ hiddenSlots (R.params src) (R.source src) (R.symbolic src)
       (Code.rowAt (R.code src) { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } f.act)
@@ -253,7 +254,7 @@ theorem kept_goes {pos : SPos}
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨a, out, along, rfl, valid, refs, places, control⟩ :=
-    making_ran making h H free reach expressions writes home ran step
+    making_ran making h H free reach others expressions writes ran step
   have rootless := atom_rootless making.gives
   have formed := making.formed h H
   have home_ : OwnPlaces f.act (st0.applyAll acts) a := by
@@ -483,7 +484,7 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
         stmtContinuation posInfo fn f.point.pos q)
     (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (home : ReferencesHome R src m prior s f st0 inputs)
+    (writes : WritesTake R src env m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
@@ -497,7 +498,7 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
       rw [first]
       exact ⟨stays t on, continuation_quiet info t⟩
   obtain ⟨t, on', rfl⟩ := Option.map_eq_some_iff.1 there
-  exact bound_goes h H making free reach others expressions writes home (binder_own _ _)
+  exact bound_goes h H making free reach others expressions writes (binder_own _ _)
     (continuation_slots h.reads H ret passed moved (following_came on') unread) ran step found on
 
 /-- A statement that keeps the handle for a later row of its own took its edge. -/
@@ -515,7 +516,7 @@ theorem keeping_goes (h : DescribePremises w permits src env) (H : Here R src m 
     (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (others : OthersKeep R src env m prior) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (home : ReferencesHome R src m prior s f st0 inputs)
+    (writes : WritesTake R src env m prior)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
@@ -525,7 +526,7 @@ theorem keeping_goes (h : DescribePremises w permits src env) (H : Here R src m 
       rw [first]
       exact ⟨Formed.stays_here H.stands, quiet⟩
   obtain rfl := Option.some.inj there
-  exact kept_goes h H making free reach others expressions writes home plain unnamed (slots_one late) ran step found on
+  exact kept_goes h H making free reach others expressions writes plain unnamed (slots_one late) ran step found on
 
 end Forms
 

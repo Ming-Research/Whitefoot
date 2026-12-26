@@ -1449,6 +1449,8 @@ import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.Forms.ObjectArgs
 import Whitefoot.DescribeProof.Forms.ObjectForms
 import Whitefoot.DescribeProof.Forms.ObjectGoes
+import Whitefoot.DescribeProof.Forms.ReferencesHome
+import Whitefoot.DescribeProof.Forms.ObjectStatements
 import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.Shared
