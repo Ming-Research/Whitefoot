@@ -70,7 +70,7 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
 Its entry row selects the caller's bindings even though the machine
 executes it under the member's own activation. -/
 def MemberAgrees (c : SiteCode) (s : SourceSite) (caller : ActId) (p : SPos) : Prop :=
-  let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }
+  ∃ g : SourceFn, let ret := memberReturn c.base.params g s.fn p caller
   ∀ act, Code.rowAt c ret act = .finish (.ret []) ∧
     SameOperands ret (Code.rowAt c.base { fn := s.fn, pos := p } caller)
       (Code.rowAt c (s.entry caller p) act)
@@ -79,8 +79,8 @@ namespace SiteCode
 
 variable {c : SiteCode} {s : SourceSite} {f : SourceFn} {caller : ActId} {p : SPos}
 
-private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
-    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller } act = .finish (.ret []) ∧
+private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (g : SourceFn) (act : ActId) :
+    c.rowAt (memberReturn c.base.params g s.fn p caller) act = .finish (.ret []) ∧
     c.rowAt (s.entry caller p) act =
       memberCallRow c.base.params c.base.source (s.entry caller p) caller := by
   constructor
@@ -89,15 +89,17 @@ private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : Ac
     · rename_i miss
       unfold siteAt at miss
       have no := List.find?_eq_none.mp miss s hs
-      simp [hp] at no
-    · simp
+      rw [memberReturn_returns] at no
+      simp [memberReturn, hp] at no
+    · simp only [memberReturn_returns]
+      rfl
   · unfold rowAt
     split
     · rename_i miss
       unfold siteAt at miss
       have no := List.find?_eq_none.mp miss s hs
       simp [SourceSite.entry, hp] at no
-    · simp [SourceSite.entry, memberReturnPhase]
+    · simp [SourceSite.entry, SourcePt.returnsMember, memberReturnPhase, discardPhase]
 
 private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {pi : PosInfo} (hi : posInfo f p = some pi)
@@ -108,11 +110,12 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
       callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
-        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }) := by
+        (pi.next.map fun _ => memberReturn c.base.params g s.fn p caller) := by
     simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, moves, hc]
   dsimp only [MemberAgrees]
+  refine ⟨g, ?_⟩
   intro act
-  obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp act
+  obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp g act
   refine ⟨returns, ?_⟩
   change SameOperands _ (sourceRowOf c.base.params c.base.source posInfo
     { fn := s.fn, pos := p } caller) (c.rowAt (s.entry caller p) act)
@@ -145,6 +148,8 @@ private theorem oneMember (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   rename_i moves
   split at ok
   · rename_i cond
+    split at ok
+    case isFalse => cases ok
     cases ok
     obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp cond
     refine ⟨rfl, ?_, ?_⟩
@@ -197,6 +202,11 @@ private theorem allMembers (hs : s ∈ c.sites) (hf : c.base.source.fn? s.fn = s
       · exact agree
       · exact rest q h
 
+/-- The statement of the member at `pt` calls the function `g`. -/
+def MemberCallee (c : SiteCode) (pt : SourcePt) (g : SourceFn) : Prop :=
+  ∃ f s call rest args, c.base.source.fn? pt.fn = some f ∧ stmtAt f.body pt.pos = some s ∧
+    s.stmt.kids = call :: rest ∧ callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)
+
 /-- At a member's entry the row is that of the member's statement, run in the
 caller's activation: the same failure, or the same events, store and call, but
 for the point the call resumes at and the places it gives its results, since a
@@ -207,13 +217,14 @@ and no fact of how the frame was launched. -/
 theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
     (entry : pt.phase = 0) (act : ActId) :
     (∃ why, Code.rowAt c pt act = .outside why) ∨
-      SameOperands { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+      ∃ g : SourceFn, c.MemberCallee pt g ∧ SameOperands (memberReturn c.base.params g pt.fn pt.pos caller)
         (Code.rowAt c.base (PointReading.statement pt) caller) (Code.rowAt c pt act) := by
   obtain ⟨fn, pos, phase, who⟩ := pt
   dsimp only at member entry
   subst member
   subst entry
-  change (∃ why, c.rowAt _ act = .outside why) ∨ SameOperands _
+  change (∃ why, c.rowAt _ act = .outside why) ∨ ∃ g : SourceFn,
+    c.MemberCallee { fn, pos, phase := 0, caller := some caller } g ∧ SameOperands (memberReturn c.base.params g fn pos caller)
     (sourceRowOf c.base.params c.base.source posInfo { fn, pos } caller) (c.rowAt _ act)
   cases site : c.siteAt { fn, pos, phase := 0, caller := some caller } with
   | none =>
@@ -221,7 +232,7 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
   | some s =>
     have row : c.rowAt { fn, pos, phase := 0, caller := some caller } act =
         memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller } caller := by
-      simp [rowAt, site, memberReturnPhase]
+      simp [rowAt, site, SourcePt.returnsMember, memberReturnPhase, discardPhase]
     rw [row]
     cases hf : c.base.source.fn? fn with
     | none => exact .inl ⟨whyNormalExit, by simp [memberCallRow, hf]⟩
@@ -244,10 +255,14 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
                   simp [memberCallRow, hf, hi, kind, moves, kids, hc]⟩
               | some found =>
                 obtain ⟨g, args⟩ := found
-                refine .inr ?_
+                obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.1 hi
+                have own : s0.stmt.kids = call :: rest := by
+                  rw [← eq] at kids
+                  exact kids
+                refine .inr ⟨g, ⟨f, s0, call, rest, args, hf, at_, own, hc⟩, ?_⟩
                 have called : memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller }
                     caller = callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
-                      (pi.next.map fun _ => { fn, pos, phase := memberReturnPhase, caller := some caller }) := by
+                      (pi.next.map fun _ => memberReturn c.base.params g fn pos caller) := by
                   simp [memberCallRow, hf, hi, kind, kids, moves, hc]
                 obtain ⟨dests, resume, plain⟩ := statementCall posInfo caller hf hi kind kids moves hc
                 rw [plain, called]
@@ -265,18 +280,17 @@ its results. -/
 theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
     (entry : pt.phase = 0) {act : ActId} {r : StrandReach} {before after : Store} {acc events : List RowEvent}
     {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before acc = .ok after events ctl) :
-    ∃ to_ args dests next, ctl = .call to_ args []
-        { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller } ∧
-      execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
+    ∃ g to_ args dests next, ctl = .call to_ args [] (memberReturn c.base.params g pt.fn pt.pos caller) ∧
+      c.MemberCallee pt g ∧ execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
         .ok after events (.call to_ args dests next) := by
-  rcases c.member_row member entry act with ⟨why, outside⟩ | same
+  rcases c.member_row member entry act with ⟨why, outside⟩ | ⟨g, callee, same⟩
   · rw [outside] at run
     cases run
   · have agrees := same r before acc
     rw [run] at agrees
     generalize execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc = result at agrees ⊢
     cases agrees with
-    | call _ _ to_ args dests next => exact ⟨to_, args, dests, next, rfl, rfl⟩
+    | call _ _ to_ args dests next => exact ⟨g, to_, args, dests, next, rfl, callee, rfl⟩
 
 end SiteCode
 
