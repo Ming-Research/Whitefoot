@@ -7,8 +7,8 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 A statement begins only where its strand holds no state. So a reference
 parameter names no state that a statement of the function opens, whether or
 not the row reaches the parameter. A step of an activation that was passed a
-state begins no statement (`RowRun.no_begin_of_state`), and names that state
-through no binding of its own when it starts (`RowRun.apart`). An access of
+state begins no statement (`RowContext.no_begin_of_state`), and names that state
+through no binding of its own when it starts (`RowContext.apart`). An access of
 such a step binds no statement binding (`binder_kept`), so the same is true in
 the store before each access (`at_access`) and at each event boundary
 (`at_boundary`), the last one included.
@@ -116,7 +116,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
 
 /-- The states' bindings of the store `now` name a state only where the store
 on entry does, or the step begins a statement. -/
-private theorem opened_of (d : RowRun C P Ty) {now : Store}
+private theorem opened_of (d : RowContext C P Ty) {now : Store}
     (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
       now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     StatesOpened d.context.body d.m.store now d.f.act := by
@@ -129,10 +129,6 @@ private theorem opened_of (d : RowRun C P Ty) {now : Store}
     unfold Body.stateApart at apart
     have no := List.all_eq_true.mp apart binder hb
     simp [before] at no
-
-/-- In the store a step starts from. -/
-theorem at_start (d : RowRun C P Ty) : StatesOpened d.context.body d.m.store d.m.store d.f.act :=
-  opened_of d fun _ _ _ _ _ h => h
 
 /-- In the store before each access of a step. -/
 theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
@@ -213,7 +209,7 @@ end
 
 /-- The selection of a path without a referent step lies under what its root
 selects. -/
-private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p : RPlace Ty} {x : Sel} (nd : p.hasDeref = false)
     (sel : concretize tc val s act p = some x) :
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
@@ -232,43 +228,5 @@ private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
   rw [hu] at outer
   exact ⟨u, hu, outer⟩
 
-/-- Two paths are answered apart where whatever they select lies apart. -/
-private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {s : Store} {act : ActId} {p q : RPlace Ty}
-    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
-      RowComparison.ApartAt x y) :
-    (Query.apart p q).holds tc val s act = true := by
-  cases hp : concretize tc val s act p with
-  | none => simp [Query.holds, hp]
-  | some x =>
-    cases hq : concretize tc val s act q with
-    | none => simp [Query.holds, hp, hq]
-    | some y => exact RowComparison.query_of_apart hp hq (h x y hp hq)
-
 end StatesApart
-
-open StatesApart RowComparison in
-theorem parameterStateApart : ParameterStateApart := by
-  intro C P Ty _ _ d name t binder p q param bound hp hq np nq
-  have isParam : d.b.isRefParam name = true := by
-    unfold Body.isRefParam
-    exact List.any_eq_true.mpr ⟨_, param, by simp⟩
-  have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have roots := StatesApart.rootsBeside (at_start d) isParam isBinder
-  have restored : ∀ r : SRoot, rootSel (formationStore d.m.store d.m.store d.f.act r) d.f.act r =
-      rootSel d.m.store d.f.act r := by
-    intro r
-    cases r with
-    | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
-    | _ => rfl
-  have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
-    intro x y hx hy
-    obtain ⟨u, hu, ux⟩ := under_root np hx
-    obtain ⟨v, hv, vy⟩ := under_root nq hy
-    rw [hp] at hu
-    rw [hq] at hv
-    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
-  exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
-
 end Kernel

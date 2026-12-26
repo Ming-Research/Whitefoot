@@ -20,28 +20,32 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {pos : SPos} {phase : Nat} {caller : Option ActId}
+  {acc : List RowEvent}
 
 /-! ## Rows that only go on -/
 
 theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
-    (kind : pi.stmt.prod = "loop_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
+    (kind : pi.stmt.prod = "loop_stmt")
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine jump_takes row (target := enterWith fn.body pos 0) ?_ ?_ begun
   · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early0, kind, ↓reduceIte]
 
 theorem loop_empty_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
-    (kind : pi.stmt.prod = "loop_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store := by
+    (kind : pi.stmt.prod = "loop_stmt")
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   refine jump_takes row (target := enterWith fn.body pos 0) ?_ ?_ begun
   · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early1, kind, ↓reduceIte]
 
 theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
-    (kind : pi.stmt.prod = "invariant_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
+    (kind : pi.stmt.prod = "invariant_stmt")
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
@@ -49,8 +53,9 @@ theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
   · simp only [stmtRow, early0, kind, next, ↓reduceIte]
 
 theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel)
-    (kind : pi.stmt.prod = "expr_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store := by
+    (kind : pi.stmt.prod = "expr_stmt")
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
@@ -58,8 +63,9 @@ theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   · simp only [stmtRow, early1, kind, next, ↓reduceIte]
 
 theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 8, caller⟩ pi rd fuel)
-    (kind : pi.stmt.prod = "atomic_stmt") (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi rd fuel a.store := by
+    (kind : pi.stmt.prod = "atomic_stmt")
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   refine jump_takes row (target := followingWith fn.body pos) ?_ ?_ begun
@@ -68,8 +74,8 @@ theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨n
 
 theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "break_stmt") (at_ : phase = 0 ∨ phase = 13)
-    (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store := by
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   cases loop : enclosingLoop fn.body pos (labelOf pi.stmt.kids) with
   | none =>
@@ -85,8 +91,8 @@ theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, po
 
 theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "continue_stmt") (at_ : phase = 0 ∨ phase = 13)
-    (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store := by
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   cases loop : enclosingLoop fn.body pos (labelOf pi.stmt.kids) with
   | none =>
@@ -110,8 +116,8 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
@@ -130,11 +136,14 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         (expr_rootless gives).plain
     unfold Takes
+    have stood := begun.stood
+    revert stood
     rw [edges]
     simp only [stmtRow, early0, kind, kids, call, spawn, object, next, row.scope, row.fuels, ↓reduceIte]
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
-    intro h b out along _ _
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along (.refl _) fun _ mem => mem
+    intro stood
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
+    intro h b out acc along _ stood _
+    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along stood.valid (.refl _) fun _ mem => mem
 
 /-! ## A binding of an expression's value -/
 
@@ -188,8 +197,8 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
-    (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store := by
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
@@ -210,14 +219,18 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
     unfold Takes
+    have stood := begun.stood
+    revert stood
     rw [edges]
     simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
       Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_.before ?_
-    intro h b out along _ value
-    refine does_write row.writes row.ready row.plain along edge_
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) fun c last along' _ => ?_
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' (.refl _) fun _ mem => mem
+    intro stood
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
+      edge_.before stood ?_
+    intro h b out acc along _ stood value
+    refine does_write row.writes row.ready row.at_ row.plain along edge_
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
+    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
 
 end Simple
 

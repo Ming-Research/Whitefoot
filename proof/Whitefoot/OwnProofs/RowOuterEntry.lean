@@ -933,7 +933,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   · rw [notUnder z hz] at zc
     cases zc
   · have eroot : e.root = .state o := (ov_covers_iff.mp qe).1.trans ho
-    have hb' := (d.toRowRun.entry_state he eroot).2
+    have hb' := (d.entry_state he eroot).2
     rw [hb] at hb'
     cases hb'
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩

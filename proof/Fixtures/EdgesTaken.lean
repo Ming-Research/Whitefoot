@@ -13,7 +13,9 @@ release is owed.
 
 As in `StatementInstances.lean`, the acts are taken under the valuation of one
 arrival, which has the values of the names they make from the activation's next
-arrival. The statement is of every valuation a run admits.
+arrival. The statement is of every valuation a run admits. The settings here
+count every reference as valid, so the clause on validity (`LeavesIn`) is
+decided in `ArrivalMoments.lean`, whose setting reads the trace.
 -/
 
 namespace EdgesTaken

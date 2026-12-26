@@ -13,7 +13,8 @@
 //!
 //! The candidate forms:
 //! - A state form is a comparison that a fact at the fork other than a
-//!   join's bound states ([`comparisons`]), under no route, no "when G:" and
+//!   join's bound or a measure's bound by the one beside it states
+//!   ([`comparisons`]), under no route, no "when G:" and
 //!   no condition that depends on a join, or a form a join that dominates the
 //!   fork carries, naming the x0 of a bounded place with the
 //!   coefficient 1 or -1. Each bounded place whose x0 it names gives two,
@@ -21,7 +22,9 @@
 //!   other x0 it names becomes the joined value of the first place that has
 //!   it, and in the other it stays.
 //! - The transition forms are v - x0 and x0 - v, and v - E and E - v for each
-//!   input whose value E is affine over values at the fork and names x0.
+//!   input whose value E is affine over values at the fork and names x0. A sum
+//!   that is a value at the fork itself is read as its operands where x0 is
+//!   among them ([`Affine::naming`]).
 //! - The interval forms are v and -v.
 //! - An arm form is a comparison other than a disequality that a remaining
 //!   input states, the fork's state not stating it, over values that all
@@ -429,7 +432,7 @@ fn given(former: &mut Former<'_, '_>, facts: &[Fact]) -> Result<Vec<Given>, Stat
     let mut out = Vec::new();
     for fact in facts {
         let (relation, reaches) = match fact {
-            Fact::Relation(relation) => (relation, true),
+            Fact::Relation(relation) | Fact::Measured { relation } => (relation, true),
             Fact::Bound { relation } => (relation, false),
             _ => continue,
         };
@@ -648,6 +651,13 @@ impl AtFork {
                 Node::Cond { conditions, then, otherwise } => {
                     pending.extend([*then, *otherwise]);
                     pending.extend(conditions.iter().flat_map(Condition::operands));
+                    continue;
+                }
+                // A joined value is computed at its join [STATE-4].
+                Node::Select { join, .. } => {
+                    if !self.passed(state, *join) {
+                        return false;
+                    }
                     continue;
                 }
                 _ => return false,
@@ -920,7 +930,7 @@ fn candidates(
     let integers = places.iter().filter(|place| !place.truth && place.holder.is_none()).collect::<Vec<_>>();
     let mut affine = Affine::new(at_fork);
     // State forms: a comparison that a fact at the fork other than a join's
-    // bound states under no condition (`stated`), or a form a join that
+    // or a measure's bound states under no condition (`stated`), or a form a join that
     // dominates the fork carries, naming a bounded place's x0 with the
     // coefficient 1 or -1. Each such place gives the form with its joined
     // value for its x0, once with the joined value of the first place for
@@ -932,7 +942,7 @@ fn candidates(
     ordered.sort_by(|(left, _), (right, _)| left.rank.cmp(&right.rank));
     let facts = fork_facts
         .iter()
-        .filter(|fact| !matches!(fact, Fact::Bound { .. }))
+        .filter(|fact| !matches!(fact, Fact::Bound { .. } | Fact::Measured { .. }))
         .flat_map(stated)
         .map(|(terms, constant)| (terms, constant.neg()));
     let carried = read.iter().map(|carried| (carried.form.clone(), carried.bound.clone()));
@@ -978,12 +988,9 @@ fn candidates(
                 let Some(input) = place.arms.get(*arm) else {
                     continue;
                 };
-                let Some(terms) = affine.terms(state, *input) else {
+                let Some(terms) = affine.naming(state, *input, x0) else {
                     continue;
                 };
-                if !terms.iter().any(|(value, coefficient)| *value == x0 && !coefficient.is_zero()) {
-                    continue;
-                }
                 let mut below = vec![(place.value, Num::ONE)];
                 below.extend(terms.iter().map(|(value, coefficient)| (*value, coefficient.neg())));
                 let mut above = vec![(place.value, Num::from(-1))];
@@ -1057,6 +1064,8 @@ fn relating<'x>(facts: impl IntoIterator<Item = &'x Fact>) -> Vec<Form> {
 struct Affine<'a> {
     at_fork: &'a AtFork,
     known: HashMap<ValueId, Option<Rc<Terms>>>,
+    /// The terms of a value opened down to one x0, by both.
+    opened: HashMap<(ValueId, ValueId), Option<Rc<Terms>>>,
 }
 
 #[cfg(test)]
@@ -1073,6 +1082,66 @@ impl<'a> Affine<'a> {
         Self {
             at_fork,
             known: HashMap::new(),
+            opened: HashMap::new(),
+        }
+    }
+
+    /// The terms of `value` where they name `x0`, `None` where none do. A sum
+    /// that is itself a value at the fork, as one an earlier branch computed
+    /// too, is opened where its own name hides `x0`.
+    fn naming(&mut self, state: &State<'_>, value: ValueId, x0: ValueId) -> Option<Rc<Terms>> {
+        let names = |terms: &Rc<Terms>| terms.iter().any(|(value, coefficient)| *value == x0 && !coefficient.is_zero());
+        let terms = self.terms(state, value)?;
+        if names(&terms) {
+            return Some(terms);
+        }
+        self.open(state, value, x0).filter(names)
+    }
+
+    /// The terms of `value` with each sum opened whose operands exist at the
+    /// fork, `x0` alone left as it is.
+    fn open(&mut self, state: &State<'_>, value: ValueId, x0: ValueId) -> Option<Rc<Terms>> {
+        if value == x0 {
+            return Some(Rc::new(vec![(x0, Num::ONE)]));
+        }
+        if let Some(known) = self.opened.get(&(value, x0)) {
+            return known.clone();
+        }
+        #[cfg(test)]
+        AFFINE_COMPUTED.with(|computed| computed.set(computed.get() + 1));
+        let summed = Self::summed(state, value).and_then(|operands| {
+            let mut out = Vec::new();
+            for (operand, coefficient) in operands {
+                let inner = self.open(state, operand, x0)?;
+                out.extend(inner.iter().map(|(value, inner)| (*value, inner.times(&coefficient))));
+            }
+            Some(Rc::new(merged(out)))
+        });
+        let terms = summed.or_else(|| self.terms(state, value));
+        self.opened.insert((value, x0), terms.clone());
+        terms
+    }
+
+    /// The operands of a sum, or of an exact `+` or `-` row, with their
+    /// coefficients.
+    fn summed(state: &State<'_>, value: ValueId) -> Option<Terms> {
+        match state.node(value) {
+            Node::Sum { terms, .. } => Some(terms.clone()),
+            Node::Operation { row, operands } => {
+                let Some(IrOperation::Integer { operation, .. }) = state.operation_row(*row) else {
+                    return None;
+                };
+                let sign = match operation {
+                    IrIntegerOperation::AddExact => Num::ONE,
+                    IrIntegerOperation::SubtractExact => Num::from(-1),
+                    _ => return None,
+                };
+                let [left, right] = operands.as_slice() else {
+                    return None;
+                };
+                Some(vec![(*left, Num::ONE), (*right, sign)])
+            }
+            _ => None,
         }
     }
 
@@ -1104,38 +1173,12 @@ impl<'a> Affine<'a> {
         if self.at_fork.has(state, value) {
             return Some(Rc::new(vec![(value, Num::ONE)]));
         }
-        match state.node(value) {
-            Node::Sum { terms, .. } => {
-                let mut out = Vec::new();
-                for (value, coefficient) in terms {
-                    let inner = self.terms(state, *value)?;
-                    out.extend(inner.iter().map(|(value, inner)| (*value, inner.times(coefficient))));
-                }
-                Some(Rc::new(merged(out)))
-            }
-            Node::Operation { row, operands } => {
-                let Some(IrOperation::Integer {
-                    operation: operation @ (IrIntegerOperation::AddExact | IrIntegerOperation::SubtractExact),
-                    ..
-                }) = state.operation_row(*row)
-                else {
-                    return None;
-                };
-                let [left, right] = operands.as_slice() else {
-                    return None;
-                };
-                let mut terms = self.terms(state, *left)?.to_vec();
-                let sign = if *operation == IrIntegerOperation::AddExact {
-                    Num::ONE
-                } else {
-                    Num::from(-1)
-                };
-                let right = self.terms(state, *right)?;
-                terms.extend(right.iter().map(|(value, coefficient)| (*value, coefficient.times(&sign))));
-                Some(Rc::new(merged(terms)))
-            }
-            _ => None,
+        let mut out = Vec::new();
+        for (operand, coefficient) in Self::summed(state, value)? {
+            let inner = self.terms(state, operand)?;
+            out.extend(inner.iter().map(|(value, inner)| (*value, inner.times(&coefficient))));
         }
+        Some(Rc::new(merged(out)))
     }
 }
 
@@ -1196,7 +1239,7 @@ fn comparisons(relation: &Relation<ValueId>, holds: bool, out: &mut Vec<(Vec<(Va
 /// sides [STATE-2].
 fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => {
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => {
             let mut out = Vec::new();
             comparisons(relation, true, &mut out);
             out
@@ -1218,7 +1261,7 @@ fn kept(inputs: &[FactChain], bound: &Fact) -> bool {
     let Fact::Bound { relation } = bound else {
         return false;
     };
-    let stating = [bound, &Fact::Relation(relation.clone())];
+    let stating = [bound, &Fact::Relation(relation.clone()), &Fact::Measured { relation: relation.clone() }];
     !inputs.is_empty() && stating.iter().any(|fact| inputs.iter().all(|facts| facts.contains(fact)))
 }
 

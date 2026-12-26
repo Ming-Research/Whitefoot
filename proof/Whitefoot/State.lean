@@ -938,7 +938,7 @@ def TableCall.puts (σ : StateSetting) (v : SValuation) (memo : List (String × 
   | _, _ => none
 
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 3d121cdac1098a25
@@ -1586,7 +1586,7 @@ def writeVersion (st : State σ) (root old : String) (path : SPath) (wk : WriteK
   | some r => .slots old (st.rangeSource root r) path wk
   | none => .write old path wk
 
--- spec STATE-3 a5220dd7285f88a0
+-- spec STATE-3 903a84450cbeb198
 -- spec STATE-3 1575058549a22603
 /-- A step that writes a place of a root gives the root a new version, named
 `ver`, whose read along a path `evalNode` gives by STATE-3's cases; a step

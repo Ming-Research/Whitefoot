@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ExitHoldRow
+import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # Below a frame that holds a statement's binding no statement is open
@@ -13,6 +14,10 @@ frame below has a statement open then, nor afterwards: a frame below does not
 move while the frame above it is there. The binding keeps its reference after
 its statement has ended, so the fact is one of the run, by the induction of
 `FrameSteps.lean` (`belowTracking`).
+
+So a state the function was passed is one no binding of its own statements
+names (`entry_apart`), and a path below a parameter and one below a state the
+function opens select storage apart (`parameterStateApart`).
 -/
 
 namespace Kernel
@@ -34,7 +39,7 @@ variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f
 /-- What a row leaves in the bindings of its function's statements: a
 reference it held before, or that of a statement it begins, where the strand
 holds nothing. -/
-private theorem row_below (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
     (idle : ∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) (input : Below R m.store f callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) :
@@ -71,7 +76,7 @@ private theorem row_below (reach : R.Reached m) (run : RunningFrame R.code R.env
 
 /-- The fact as one of the induction over a run. It reads the store, and the
 points of the frames. -/
-def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -146,7 +151,7 @@ def belowTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
 
 /-- While a running frame holds a reference in the binding of an atomic
 statement of its function, no caller has a statement open. -/
-theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
     (sel : RootPoints m.store f.act y r) : ∀ x ∈ callers, ¬ StateHeld.Opened R x := by
@@ -161,7 +166,7 @@ theorem callers_closed (reach : R.Reached m) (run : RunningFrame R.code R.env m 
 /-- No state a statement binding of the running frame selects is one the
 frame names: a frame below one that names a state has a statement open
 (`StateHeld.NamesHeld`). -/
-theorem binder_unnamed (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders)
     {o : ObjId} (sel : RootPoints m.store f.act y (.state o)) : ¬ StateHeld.Names m.trace f o := by
   intro named
@@ -174,5 +179,80 @@ theorem binder_unnamed (reach : R.Reached m) (run : RunningFrame R.code R.env m 
   obtain ⟨_, x, hx, opened⟩ := (show StateHeld.NamesHeld R m.trace st.holding f rest from all.1.2.2) o named
   exact callers_closed reach run stack point body hy sel x hx opened
 
+/-- A state the running frame's entry bindings name is one no statement binding
+of the frame names. -/
+theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    {x : String} {v : Held} {q : Place} {o : ObjId} (saved : m.store.root? (.binding f.act (entryName x)) = some v)
+    (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    b.stateApart f.act m.store o = true := by
+  obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
+    cases v with
+    | owned w => simp [Held.targets, Held.basePlace, Held.base, Held.selectors] at uses
+    | ref p ks => exact ⟨_, rfl⟩
+    | range b es ks => exact ⟨_, rfl⟩
+  have used : ExitFacts.UsesState ts v.support o := by
+    rw [targets, Option.getD_some] at uses
+    rcases uses with (mem | base) | key
+    · exact .inl (.inl ⟨q, mem, root⟩)
+    · obtain ⟨b, held, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inl (.inr ⟨b, held, root⟩)
+    · exact .inr ⟨q, key, root⟩
+  obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts saved targets
+  have named : StateHeld.Names m.trace f o := .inl ⟨x, k, ts, v.support, last, used⟩
+  unfold Body.stateApart
+  refine List.all_eq_true.mpr fun y binder => ?_
+  split
+  · rename_i o' ks held
+    refine bne_iff_ne.mpr fun eq => ?_
+    subst eq
+    exact binder_unnamed reach run point body binder
+      ⟨_, _, held, rfl, .inl (.inl ⟨_, List.mem_singleton.mpr rfl, rfl⟩)⟩ named
+  · rfl
+
+/-- Two paths are answered apart where whatever they select lies apart. -/
+private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {s : Store} {act : ActId} {p q : RPlace Ty}
+    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
+      RowComparison.ApartAt x y) :
+    (Query.apart p q).holds tc val s act = true := by
+  cases hp : concretize tc val s act p with
+  | none => simp [Query.holds, hp]
+  | some x =>
+    cases hq : concretize tc val s act q with
+    | none => simp [Query.holds, hp, hq]
+    | some y => exact RowComparison.query_of_apart hp hq (h x y hp hq)
+
 end OpenBelow
+
+open OpenBelow StatesApart RowComparison in
+theorem parameterStateApart : ParameterStateApart := by
+  intro C P Ty _ _ d name t binder p q param bound hp hq np nq
+  have isParam : d.b.isRefParam name = true := by
+    unfold Body.isRefParam
+    exact List.any_eq_true.mpr ⟨_, param, by simp⟩
+  have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
+  have opened : StatesOpened d.b d.m.store d.m.store d.f.act := by
+    intro name t binder o ks v z param hb here saved target root
+    have apart := OpenBelow.entry_apart d.runs d.running d.point d.body saved (.inl target) root
+    unfold Body.stateApart at apart
+    have no := List.all_eq_true.mp apart binder hb
+    simp [here] at no
+  have roots := StatesApart.rootsBeside opened isParam isBinder
+  have restored : ∀ r : SRoot, rootSel (formationStore d.m.store d.m.store d.f.act r) d.f.act r =
+      rootSel d.m.store d.f.act r := by
+    intro r
+    cases r with
+    | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
+    | _ => rfl
+  have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
+    intro x y hx hy
+    obtain ⟨u, hu, ux⟩ := under_root np hx
+    obtain ⟨v, hv, vy⟩ := under_root nq hy
+    rw [hp] at hu
+    rw [hq] at hv
+    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+  exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
+
 end Kernel

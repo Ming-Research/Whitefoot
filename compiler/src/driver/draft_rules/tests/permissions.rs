@@ -1,0 +1,325 @@
+//! [PAR-1, PAR-2, PAR-3] the new checker's permissions and separation
+//! certificates over programs only the draft's rules accept.
+
+use super::super::FrontEnd;
+use super::super::with_checked_program_using;
+use super::MAIN;
+use crate::semantic::kernel::permission::recording::{FunctionRecord, Recording};
+use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::{Apart, LoopPermission, Verdict};
+use crate::semantic::kernel::relation::recording::Recording as Relations;
+use crate::semantic::kernel::tallies::{Counting, Tally};
+use crate::{CompilerLimits, RuleSet, SourceInput};
+
+/// The function `name` of a program of `items`, as the new checker judges it
+/// under the draft's rules, whether or not the program is accepted.
+fn judged(items: &str, name: &str) -> FunctionRecord {
+    let source = format!("{items}{MAIN}");
+    let _contracts = Relations::contracts_only();
+    let recording = Recording::start();
+    let checked = with_checked_program_using(
+        &[SourceInput::new("draft.wf", source.as_bytes())],
+        None,
+        CompilerLimits::default(),
+        FrontEnd::under(RuleSet::Draft),
+        crate::VerdictScope::BUNDLE,
+        |_, _| Ok(()),
+    );
+    recording
+        .finish()
+        .into_iter()
+        .flat_map(|group| group.functions)
+        .find(|record| record.function == name)
+        .unwrap_or_else(|| panic!("the new checker judges {name}: {checked:?}"))
+}
+
+fn report(record: &FunctionRecord) -> String {
+    match &record.permissions {
+        Ok(permissions) => lines(permissions, |node| record.spell(node)).join("\n"),
+        Err(failure) => failure.0.clone(),
+    }
+}
+
+/// Whether the statements that spell `first` and `second`, one after the
+/// other, may overlap.
+fn overlaps(record: &FunctionRecord, first: &str, second: &str) -> bool {
+    let shown = report(record);
+    let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+    let pair = permissions
+        .pairs
+        .iter()
+        .find(|pair| record.spell(&pair.first).contains(first) && record.spell(&pair.second).contains(second))
+        .unwrap_or_else(|| panic!("{first} and {second} are a pair: {shown}"));
+    matches!(pair.verdict, Verdict::Granted)
+}
+
+const NODES: &str = "const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Node {
+  users: ConcurrentHashMap<u64>;
+  next: Option<Box<Node>>;
+}
+
+fn total(entries: &Entries<u64>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+";
+
+/// [PAR-1, SHARE-2, STATE-5] entries selected again in each round, from a map
+/// some unknown number of links below the root, depend on the key set they
+/// are selected by and on no other: a write of that set keeps its order with a
+/// use of them, and a write of another set does not.
+#[test]
+fn entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set() {
+    for (row, written, overlap) in [("reads(keys), writes(other)", "other", true), ("reads(other), writes(keys)", "keys", false)] {
+        let record = judged(
+            &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let cursor = root;\n  let entries = &cursor^.users[keys^];\n  for (i in 0_u64..2_u64) {{\n    match cursor^.next {{\n      Some(value: child) => {{\n        set cursor = &child^.inner;\n      }}\n      None() => {{\n        break;\n      }}\n    }}\n    set entries = &cursor^.users[keys^];\n  }}\n  let count = total(entries: entries);\n  fill(keys: {written});\n  return count;\n}}\n"),
+            "probe",
+        );
+        assert_eq!(overlaps(&record, "let count = total", "fill(keys:"), overlap, "{written}: {}", report(&record));
+    }
+}
+
+/// [PAR-3] the first name of a certificate is the lower iteration, so a pair
+/// of accesses is judged twice, each access once in the lower one: the read of
+/// the next element meets the write only where the reader is the lower. The
+/// pair is met in both source orders, since either alone would be right by the
+/// place of the write in the body.
+#[test]
+fn a_certificate_judges_each_pair_with_either_access_in_the_lower_iteration() {
+    let (write, read) = ("    set v^[i] = i;\n", "    let next = i + 1_u64;\n    let seen = v^[next];\n");
+    for body in [[write, read].concat(), [read, write].concat()] {
+        let source = format!(
+            "fn probe(v: &[u64], count: u64) -> r: unit writes(v) contract {{\n  requires count < v^.len;\n}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n    }}\n  ) {{\n{body}  }}\n  return unit;\n}}\n"
+        );
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
+        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+    }
+}
+
+/// Each round fills its own row of `words` elements with its own number, a
+/// width known only when the program runs.
+const ROWS: &str = "fn fill(out: &[u64], value: u64) -> r: unit writes(out) {
+  for (at in 0_u64..out^.len) {
+    set out^[at] = value;
+  }
+  return unit;
+}
+
+fn probe(bits: &[u64], stop: u64, words: u64, count: u64) -> r: unit writes(bits) contract {
+  requires words <= 65536_u64;
+  requires count <= 4294967296_u64;
+} {
+  let total = words * count;
+  if bits^.len == total {
+  } else {
+    return unit;
+  }
+  for (
+    i in 0_u64..count,
+    apart(a, b) {
+      use words times (a + 1_u64 <= b);
+    }
+  ) {
+    let start = words * i;
+    let end = start + words;
+    invariant within: end <= total {
+      use words times (i + 1_u64 <= count);
+    }
+    fill(out: &bits^[start..end], value: i);
+  }
+  return unit;
+}
+";
+
+/// `text` with its one `from` as `to`.
+fn with(text: &str, from: &str, to: &str) -> String {
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    text.replace(from, to)
+}
+
+/// The loop of `probe` that carries a certificate.
+fn certified(record: &FunctionRecord) -> &LoopPermission {
+    record
+        .permissions
+        .as_ref()
+        .ok()
+        .and_then(|permissions| permissions.loops.iter().find(|counted| counted.apart.is_some()))
+        .unwrap_or_else(|| panic!("a loop carries a certificate: {}", report(record)))
+}
+
+/// [PAR-3, PRF-1] the first name of a certificate is the lower of the two
+/// iterations', and a multiplied step folds to the product each iteration
+/// computes, so one step keeps the rows apart. A `break` before the product
+/// leaves it: the product's domain is derived where the body begins. Its
+/// operands may stand in either order, and in both [STATE-3].
+#[test]
+fn a_multiplied_step_over_two_iterations_keeps_their_rows_apart() {
+    let leaving = with(ROWS, "    let start = words * i;\n", "    if i == stop {\n      break;\n    }\n    let start = words * i;\n");
+    let swapped = with(ROWS, "let start = words * i", "let start = i * words");
+    let both = with(ROWS, "    let start = words * i;\n", "    let again = i * words;\n    let start = words * i;\n");
+    for source in [ROWS, &leaving, &swapped, &both] {
+        let record = judged(source, "probe");
+        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
+    }
+    let record = judged(ROWS, "probe");
+    assert!(matches!(certified(&record).verdict, Verdict::Granted), "{}", report(&record));
+}
+
+/// The rows where only tests in the body bound the product.
+fn guarded_rows() -> String {
+    let guarded = with(
+        &with(ROWS, "  requires words <= 65536_u64;\n  requires count <= 4294967296_u64;\n", "  requires count <= bits^.len;\n"),
+        "  let total = words * count;\n  if bits^.len == total {\n  } else {\n    return unit;\n  }\n",
+        "",
+    );
+    with(
+        &guarded,
+        "    let start = words * i;\n    let end = start + words;\n    invariant within: end <= total {\n      use words times (i + 1_u64 <= count);\n    }\n    fill(out: &bits^[start..end], value: i);\n",
+        "    if words <= 1000_u64 {\n      if i <= 1000_u64 {\n        let start = words * i;\n        let end = start + words;\n        if end <= bits^.len {\n          fill(out: &bits^[start..end], value: i);\n        }\n      }\n    }\n",
+    )
+}
+
+/// [PAR-3, PRF-1] a step that says less, that folds to no product of the body,
+/// or that names the iterations in the other order proves nothing. A product
+/// whose domain a branch of the body gives is no product where the body
+/// begins.
+#[test]
+fn a_multiplied_step_that_does_not_give_the_rows_leaves_the_certificate_rejected() {
+    let step = "use words times (a + 1_u64 <= b);";
+    let without = with(ROWS, &format!("      {step}\n"), "");
+    let guarded = guarded_rows();
+    for source in [
+        with(ROWS, step, "use count times (a + 1_u64 <= b);"),
+        with(ROWS, step, "use words times (a + 2_u64 <= b);"),
+        with(ROWS, step, "use words times (b + 1_u64 <= a);"),
+        with(ROWS, step, "use (a + 1_u64 <= b);"),
+        without,
+        guarded,
+    ] {
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert!(matches!(counted.apart, Some(Apart::Rejects { .. } | Apart::Rejected(_))), "{source}\n{}", report(&record));
+        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+    }
+}
+
+/// [PRF-1, DIAG-5] a product with one of a certificate's names is one the body
+/// forms, which no `let` before the loop can: the repair asks for it there,
+/// with its operands bounded before the loop. Carried out, the certificate
+/// holds: [`many_products`] with one step is [`guarded_rows`] with the bounds
+/// required of the caller in place of the tests.
+#[test]
+fn a_product_of_an_iteration_that_folds_to_nothing_is_repaired_in_the_body() {
+    let unformed = with(ROWS, "use words times (a + 1_u64 <= b);", "use count times (a + 1_u64 <= b);");
+    for (source, multiplicity) in [(unformed, "count"), (guarded_rows(), "words")] {
+        let record = judged(&source, "probe");
+        let Some(Apart::Rejected(rejection)) = &certified(&record).apart else {
+            panic!("the step's product folds to nothing: {}", report(&record));
+        };
+        let words = rejection.repair().iter().map(|alternative| alternative.words()).collect::<Vec<_>>();
+        assert_eq!(
+            words,
+            [format!(
+                "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
+            )]
+        );
+        assert!(rejection.payload().contains("in the loop's body with its domain derived where the body begins"), "{}", rejection.payload());
+    }
+    let record = judged(&many_products(1), "probe");
+    assert_eq!(certified(&record).apart, Some(Apart::Holds), "{}", report(&record));
+}
+
+/// A loop that fills its row of `bits` beside `steps` multiplications by
+/// different widths, with a step for each. No two steps state one comparison
+/// [PRF-1].
+fn many_products(steps: usize) -> String {
+    let each = |text: &dyn Fn(usize) -> String| (0..steps).map(text).collect::<String>();
+    format!(
+        "{}fn probe(bits: &[u64], {}count: u64) -> r: unit writes(bits) contract {{\n  requires count <= 1000_u64;\n{}}} {{\n  for (\n    i in 0_u64..count,\n    apart(a, b) {{\n{}    }}\n  ) {{\n{}    let end = start0 + words0;\n    if end <= bits^.len {{\n      fill(out: &bits^[start0..end], value: i);\n    }}\n  }}\n  return unit;\n}}\n",
+        ROWS.split_once("fn probe").expect("the helper comes first").0,
+        each(&|step| format!("words{step}: u64, ")),
+        each(&|step| format!("  requires words{step} <= 1000_u64;\n")),
+        each(&|step| match step {
+            0 => "      use words0 times (a + 1_u64 <= b);\n".to_owned(),
+            _ => format!("      use words{step} times (a <= b + {step}_u64);\n"),
+        }),
+        each(&|step| format!("    let start{step} = words{step} * i;\n")),
+    )
+}
+
+/// Each step's products are compared with the body's multiplications, so
+/// twice as many of both compare four times as many.
+#[test]
+fn the_products_of_a_certificate_grow_at_most_five_fold_when_its_steps_double() {
+    let mut before = None;
+    for steps in [2, 4, 8] {
+        let counting = Counting::start();
+        let record = judged(&many_products(steps), "probe");
+        let products = counting.of(Tally::Product);
+        drop(counting);
+        assert_eq!(certified(&record).apart, Some(Apart::Holds), "{steps} steps: {}", report(&record));
+        assert!(products > 0, "the products are counted");
+        if let Some(before) = before {
+            assert!(products <= 5 * before, "{products} at {steps} steps, {before} at half as many");
+        }
+        before = Some(products);
+    }
+}
+
+/// [PAR-1, SHARE-2, REF-4] the `len` of the entries a key set selects is a
+/// value of the reference, and the reference depends on that key set: a read
+/// of it keeps its order with a write of the set, and not with one of another.
+#[test]
+fn the_length_of_selected_entries_depends_on_their_key_set() {
+    for (row, written, overlap) in [("reads(keys), writes(other)", "other", true), ("reads(other), writes(keys)", "keys", false)] {
+        let record = judged(
+            &format!("{NODES}fn probe(root: &Node, keys: &KeySet, other: &KeySet) -> result: u64 reads(root), {row} {{\n  let size = other^.len;\n  let entries = &root^.users[keys^];\n  let count = entries^.len;\n  fill(keys: {written});\n  return count;\n}}\n"),
+            "probe",
+        );
+        assert_eq!(overlaps(&record, "let count = entries", "fill(keys:"), overlap, "{written}: {}", report(&record));
+    }
+}
+
+/// [PAR-3, OWN-7] the multiplied step separates each row from the others and
+/// from nothing else: a round that also reads the first element after its row
+/// reads the next round's, and one that reads the last before its row reads
+/// the round before's, whichever of the two iterations is the lower.
+#[test]
+fn a_multiplied_step_leaves_a_read_of_a_neighbouring_row_overlapping() {
+    let fill = "    fill(out: &bits^[start..end], value: i);\n";
+    let after = with(ROWS, fill, &format!("    if end < total {{\n      let seen = bits^[end];\n    }}\n{fill}"));
+    let before = with(ROWS, fill, &format!("{fill}    if 1_u64 <= start {{\n      let last = start - 1_u64;\n      let seen = bits^[last];\n    }}\n"));
+    for source in [after, before] {
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert!(matches!(counted.apart, Some(Apart::Rejects { .. })), "{source}\n{}", report(&record));
+        assert!(!matches!(counted.verdict, Verdict::Granted), "{source}\n{}", report(&record));
+    }
+}
+
+/// [PRF-1, STATE-5] a step's multiplicity is the value its name has where the
+/// loop is entered. A width a round changes is another value in the body, so
+/// the body's product is not the step's: with widths 5 and then 1 the first
+/// two rows are 0..5 and 1..2.
+#[test]
+fn a_width_the_loop_changes_gives_no_product_for_a_multiplied_step() {
+    for (change, holds) in [("", true), ("    set width = 1_u64;\n", false)] {
+        let source = format!(
+            "{}fn probe(bits: &[u64], words: u64, count: u64) -> r: unit writes(bits) contract {{\n  requires words <= 1000_u64;\n  requires count <= 1000_u64;\n}} {{\n  let width = words;\n  for (\n    i in 0_u64..count,\n    invariant narrow: width <= 1000_u64,\n    apart(a, b) {{\n      use width times (a + 1_u64 <= b);\n    }}\n  ) {{\n    let start = width * i;\n    let end = start + width;\n    if end <= bits^.len {{\n      fill(out: &bits^[start..end], value: i);\n    }}\n{change}  }}\n  return unit;\n}}\n",
+            ROWS.split_once("fn probe").expect("the helper comes first").0,
+        );
+        let record = judged(&source, "probe");
+        let counted = certified(&record);
+        assert_eq!(counted.apart == Some(Apart::Holds), holds, "{source}\n{}", report(&record));
+        assert_eq!(matches!(counted.verdict, Verdict::Granted), holds, "{source}\n{}", report(&record));
+    }
+}
