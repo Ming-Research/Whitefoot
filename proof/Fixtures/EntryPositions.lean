@@ -91,6 +91,7 @@ def replaces : List (String × RowRegion) := [("b", { path := [] })]
 
 -- `named`: the position `i` of `a^[i]`, with its value and with none.
 #guard comparedApart setting (sig (requirement (lit 1) (.name "i"))) (store []) params
-#guard !comparedApart setting (sig (requirement (lit 1) (.name "i"))) (store []) (params "w" (.owned (.agg false 0 (Parts.ofList []))))
+#guard !comparedApart setting (sig (requirement (lit 1) (.name "i"))) (store [])
+  (params "w" (.owned (.agg false 0 (Parts.ofList []))))
 
 end EntryPositions
