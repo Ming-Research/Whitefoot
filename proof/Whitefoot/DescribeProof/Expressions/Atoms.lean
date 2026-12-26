@@ -28,7 +28,8 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
     (kids : n.kids = [.leaf t]) (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty →
       typedHeld (R.setting src) (.owned v) ty = true)
     (gives : atomActs rd name (fuel + 1) n = some (acts, x)) (formed : st.actsFormed acts = true)
-    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n k) acc st a) :
+    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n k)
+      acc st a) :
     Evaluated R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) n) k acts
       (NameSays R src x) [] acc st a held := by
   rw [atomActs, kids] at gives
@@ -52,7 +53,8 @@ theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed
     have formed : (Act.lit name v ty).formedIn st = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formed
       exact formed.1
-    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ _ => lit_named laws wf formed (typed v ty value type) a u
+    obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ _ =>
+      lit_named laws wf formed (typed v ty value type) a u
     exact .here row taken (addValue_roots st name (.lit v) ty) fun u out _ => holds u out
 
 /-- A name of a binding of the function's own, which the row reads whole. -/
@@ -62,10 +64,12 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     {n : Tree} {t : Tok} {r : String} (kids : n.kids = [.node "place" [.node "pbase" [.leaf t]]])
     (scope : List.lookup t.text rd.names = some r)
     (measure : measured? (R.params src) (R.source src) (.node "place" [.node "pbase" [.leaf t]]) = none)
-    (measure' : rd.measure (.node "place" [.node "pbase" [.leaf t]]) = none) (gives : atomActs rd name (fuel + 3) n = some (acts, x))
+    (measure' : rd.measure (.node "place" [.node "pbase" [.leaf t]]) = none)
+    (gives : atomActs rd name (fuel + 3) n = some (acts, x))
     (formed : st.actsFormed acts = true) (own : st.formal? r = none)
     (place : a.place r = some (Place.binding f.readAct r))
-    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n k) acc st a)
+    (row : RowAt R src m s f strand (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 3) n k)
+      acc st a)
     (whole : ∀ u held, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.read (Place.binding f.readAct r) k) u acc → u.get? (Place.binding f.readAct r) = some held →
         held.complete = true) :
@@ -107,8 +111,8 @@ theorem name_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rfl
   obtain ⟨new, alias_, made, _⟩ := fresh_parts fresh.1
   refine .read h free reach ready found row (by rw [stays]; exact whole) ?_ ?_
-  · exact (readPlace_named h.laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_) (ne_entry_of_made made) r
-      []).spec.kept.roots
+  · exact (readPlace_named h.laws (readable_of_wf wf) new (Option.isNone_iff_eq_none.mp alias_)
+      (ne_entry_of_made made) r []).spec.kept.roots
   · intro old there
     rw [stays] at there
     obtain ⟨taken, holds⟩ := named_after (prior := held) fun u _ covers =>
