@@ -1,4 +1,4 @@
-struct Ring {
+struct Wheel {
   head: u64;
   slots: Array<u64, 4>;
   invariant inside(ring): ring.head < 4_u64;

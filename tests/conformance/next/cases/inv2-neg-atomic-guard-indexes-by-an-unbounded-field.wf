@@ -1,4 +1,4 @@
-struct Ring {
+struct Wheel {
   head: u64;
   slots: Array<u64, 4>;
 }
