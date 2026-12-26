@@ -280,7 +280,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | --- | --- | --- |
 | `form` | L2's recognition and L13's names, for each row | #1879 |
 | `typing` | L3's typing of each operand | #1879 |
-| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
+| `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1872 or #762 |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So

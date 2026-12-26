@@ -554,10 +554,7 @@ impl Checker<'_, '_> {
                     let Some((place, local)) = root.take() else {
                         continue;
                     };
-                    let in_relation = self.types.declarations.in_range_relation(place)?;
-                    if self.range_read_needs_valid_reference(in_relation) {
-                        self.check_reference_valid(local, place)?;
-                    }
+                    self.check_reference_valid(local, place)?;
                 }
                 Met::Field { .. } => self.judge_access(judged, read)?,
             }

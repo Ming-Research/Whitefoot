@@ -1102,6 +1102,12 @@ impl<'unit> Checker<'_, 'unit> {
                         .one(&ResolvedPlace::fields(local.binding, fields.clone())),
                     use_node,
                 )?;
+                if copy {
+                    self.body.note_commit_copy(
+                        use_node,
+                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                    );
+                }
                 let read_out = !copy
                     && options.explicit_move
                     && self.body.take_commit_read_out(&ResolvedPlace::fields(

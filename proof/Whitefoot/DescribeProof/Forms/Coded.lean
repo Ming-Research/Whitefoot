@@ -163,7 +163,7 @@ theorem loop_edge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   | none => simp
   | some s0 =>
     simp only [at', Option.map_some, Option.some.injEq] at kind
-    have listed : listStage? prm src s0.stmt 0 = none := by
+    have listed : listStage? prm src f.name s0.stmt 0 = none := by
       rcases kind with kind | kind <;> simp [listStage?, kind]
     have moved : partMove? (scopeAt f pos) s0.stmt = none := by
       rcases kind with kind | kind <;> simp [partMove?, endedOwners, rowExprs, kind]
