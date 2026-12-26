@@ -600,6 +600,16 @@ def throughText : String :=
   given (DerivedSites.array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
     ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]
 
+/-- A block that binds `r` to a local of its own, and two assignments after it
+that are a site: `r` has ended and is in scope there, and still names the
+local. -/
+def endedLocal (cond after : String) : List String := ["  let a = 1_u64;", "  let r = &a;", s!"  if {cond} == 0_u64 \{",
+  "    let k = 5_u64;", "    set r = &k;", "  }", s!"  set {cond} = 1_u64;", s!"  set {after} = 2_u64;"]
+
+/-- The same inside a conditional that is a member. -/
+def endedInside : String := text [] (["  let x = 0_u64;", "  let y = x;", "  if x == 0_u64 {", "    let z = 0_u64;"] ++
+  (endedLocal "z" "x").map ("  " ++ ·) ++ ["  }", "  if y == 0_u64 {", "    set y = 3_u64;", "  }"])
+
 open DerivedSites in
 /-- The programs, by what each shows. Each has a site. -/
 def programs : List (String × String) := [
@@ -611,6 +621,8 @@ def programs : List (String × String) := [
   ("a conditional that writes through a reference to its local", localText),
   ("a conditional that lends its local to a function", lentText),
   ("two elements through a reference parameter", throughText),
+  ("a reference to the local of an ended block", text [] (["  let x = 0_u64;", "  let y = x;"] ++ endedLocal "y" "x")),
+  ("the same inside a member", endedInside),
   ("a run that ends a scope", text [] ["  let x = 0_u64;", "  let y = x;", "  if 0_u64 == 0_u64 {",
     "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"]),
   ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"])),
