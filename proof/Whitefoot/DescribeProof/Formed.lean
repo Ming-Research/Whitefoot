@@ -1418,9 +1418,6 @@ theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation →
   have unfolded : statesOf c derives = (SymCode.order c).foldl next [] := by
     unfold statesOf
     congr 1
-    funext acc p
-    simp only [next]
-    cases transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) <;> rfl
   -- Later points do not change what an earlier one looks up.
   have keeps : ∀ (post : List SPt) (acc : List (SPt × State σ)) (d : SPt), d ∉ post →
       (post.foldl next acc).lookup d = acc.lookup d := by

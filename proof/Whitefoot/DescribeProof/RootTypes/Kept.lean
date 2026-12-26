@@ -59,11 +59,11 @@ theorem rootAt_placed {st : State σ} (w : WF st) {root ver : String} {k : NodeK
     (hn : st.has ver = false) (r : String) :
     rootAt ((st.addNode ver k ty).setRoot root ver) r = if r = root then some ty else rootAt st r := by
   by_cases h : r = root
-  · rw [if_pos h, h]
+  · rw [ite_eq_left h, h]
     refine rootAt_some (setRoot_rootVer_self _ _ _) ?_
     rw [setRoot_tyOf]
     exact Extend.tyOf_of_node? (addNode_node?_self st ver k ty hn)
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     refine rootAt_same w (T := (st.addNode ver k ty).setRoot root ver) (addNode_kept st ver k ty) ?_
     rw [setRoot_rootVer_ne _ _ h, addNode_rootVer]
 
@@ -99,12 +99,12 @@ theorem rootAt_atomic (hl : StateLaws σ) {st : State σ} (w : WF st) {root ver 
   have hver : ∀ r, (st.atomicEntry root ver ty site).rootVer r =
       ((st.addNode ver (.ver .base) ty).setRoot root ver).rootVer r := rootVer_of_roots grown.roots
   by_cases h : r = root
-  · rw [if_pos h, h]
+  · rw [ite_eq_left h, h]
     refine rootAt_some ((hver root).trans (setRoot_rootVer_self _ _ _)) ?_
     have hm : (⟨ver, .ver .base, ty⟩ : SNode σ) ∈ (st.atomicEntry root ver ty site).nodes :=
       grown.nodes.subset (List.mem_of_find?_eq_some hnode)
     exact tyOf_of_mem hT.2.nodup hm
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     refine rootAt_same w hT.1.kept ?_
     rw [hver, setRoot_rootVer_ne _ _ h, addNode_rootVer]
 
@@ -116,10 +116,10 @@ theorem rootAt_constant (hl : StateLaws σ) {st : State σ} (w : WF st) {name k 
   have grown : JoinStages.Grows (st.constRoot k) (st.constRead name k) := by
     unfold State.constRead
     dsimp only
-    refine (JoinStages.readInto_grows _ _ _ _).trans ?_
+    have h0 := JoinStages.readInto_grows (st.constRoot k) name (State.constRootName k) []
     split
-    · exact (JoinStages.addFact_grows _ _ _ _ _ _).trans (JoinStages.addFact_grows _ _ _ _ _ _)
-    · exact JoinStages.Grows.refl _
+    · exact h0.trans ((JoinStages.addFact_grows _ _ _ _ _ _).trans (JoinStages.addFact_grows _ _ _ _ _ _))
+    · exact h0
   rw [rootVer_of_roots grown.roots]
   unfold State.constRoot
   dsimp only
@@ -141,8 +141,8 @@ theorem rootAt_write {st : State σ} (w : WF st) {root ver : String} {place : SP
       dsimp only
       rw [rootAt_placed w hn]
       by_cases h : r = root
-      · rw [if_pos h, h, rootAt_some hr ht]
-      · rw [if_neg h]
+      · rw [ite_eq_left h, h, rootAt_some hr ht]
+      · rw [ite_eq_right h]
 
 /-- A write through a reference gives each root it reaches a version of its
 old one's type. -/
@@ -178,14 +178,14 @@ theorem rootAt_leave (st : State σ) (root r : String) :
   unfold rootAt
   rw [ht]
   by_cases h : r = root
-  · rw [if_pos h, h]
+  · rw [ite_eq_left h, h]
     cases hv : (st.leave root).rootVer root with
     | none => rfl
     | some ver =>
       have hm : (root, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
       have hc := (List.mem_filter.1 hm).2
       simp at hc
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     have hv : (st.leave root).rootVer r = st.rootVer r := lookup_filter_ne root r h st.roots
     rw [hv]
 
@@ -214,9 +214,9 @@ theorem rootAt_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
       simp only [Act.formedIn, Bool.and_eq_true] at hf
       have h1 := (rootAt_declare w (fresh_name hf.1.1).new hf.2 r).symm.trans h
       by_cases he : r = root
-      · rw [if_pos he] at h1
+      · rw [ite_eq_left he] at h1
         exact Or.inr ⟨he, h1⟩
-      · rw [if_neg he] at h1
+      · rw [ite_eq_right he] at h1
         exact Or.inl h1
     | write root place wk ver =>
       simp only [Act.formedIn, Bool.and_eq_true] at hf
@@ -227,16 +227,16 @@ theorem rootAt_perform (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Ac
       have h1 := (rootAt_atomic hl w (site := site) (root := root) (ty := t) (fresh_name hf.1.1.1.1)
         (Option.isNone_iff_eq_none.1 hf.1.2) r).symm.trans h
       by_cases he : r = root
-      · rw [if_pos he] at h1
+      · rw [ite_eq_left he] at h1
         exact Or.inr ⟨he, (Option.some.inj h1).symm⟩
-      · rw [if_neg he] at h1
+      · rw [ite_eq_right he] at h1
         exact Or.inl h1
     | leave root =>
       have h1 := (rootAt_leave st root r).symm.trans h
       by_cases he : r = root
-      · rw [if_pos he] at h1
+      · rw [ite_eq_left he] at h1
         cases h1
-      · rw [if_neg he] at h1
+      · rw [ite_eq_right he] at h1
         exact Or.inl h1
     | _ => simp [Act.quiet] at hq
 

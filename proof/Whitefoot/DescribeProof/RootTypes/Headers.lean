@@ -86,7 +86,7 @@ theorem nameStep_typed (hl : StateLaws σ) {st0 t : State σ} {m : ReadMap} (w0 
       have hv : v = PointReads.headName t r ver := by
         rw [e, tg.2.1.name] at hy
         have hy' : (if (y == y) = true then some (PointReads.headName t r ver) else m.name y) = some v := hy
-        rw [if_pos (beq_self_eq_true y)] at hy'
+        rw [ite_eq_left (beq_self_eq_true y)] at hy'
         exact (Option.some.inj hy').symm
       refine ⟨r, ty, by rw [← hinv.1.quiet.names]; exact h1,
         (rootAt_quiet w0 hinv.1.quiet r).symm.trans (rootAt_some h2 hty), ?_⟩
