@@ -526,7 +526,6 @@ theorem names_object {caller : String} {marked : Bool} {e : Tree} {name : String
   obtain ⟨ck, kids, _, callee⟩ := h
   unfold objectOf
   rw [kids]
-  dsimp only
   rcases callee with callee | ⟨_, _, callee, _⟩ <;> simp [callee]
 
 /-- Nor has it acts of its own. -/

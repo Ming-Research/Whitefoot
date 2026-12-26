@@ -746,7 +746,9 @@ theorem results_shape (caller : String) (ck : List Tree) :
     rfl
   · rw [ite_eq_right marks, ite_eq_right marks, ite_eq_right marks]
     cases resolveCall prm src (.node "call" ck) with
-    | function name => cases src.fn? name <;> rfl
+    | function name =>
+      dsimp only
+      cases src.fn? name <;> rfl
     | external name => cases instanceAt prm caller (.node "call" ck) <;> rfl
     | _ => rfl
 
