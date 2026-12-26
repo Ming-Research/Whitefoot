@@ -302,9 +302,9 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   same statements). What a sound derivation asks of an arrival is among them:
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
-  `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
-  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #2033
-  and #2025 for a row's writes, #1994 and #1995 about a call); and that each
+  `ClauseReadsAvailable`, #2029), and each that an exit's clauses read through
+  (`ExitSources`, #2063); that each write leaves a value (`WriteGives`, #2033
+  and #2025 for a row's writes, #2063 and #1995 about a call); and that each
   value whose measure a relation of the state reads has its type
   (`MeasuresTyped`, #1967).
 - `inOrder`: those that reach one and take no permission, whose members run
