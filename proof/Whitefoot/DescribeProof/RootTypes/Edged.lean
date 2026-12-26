@@ -96,7 +96,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     have mem := mem_index hx
     simp only [armSteps] at mem
-    exact made_good (h steps (arm_steps mem) _)
+    exact made_good (h steps (arm_steps (x := (steps, est)) mem) _)
   have hEnding : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
       AllGood (Clean σ f rootTy) st (ending k acts none) := fun _ _ h => ending_good h
   have hReturning : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
@@ -189,7 +189,76 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     simp only [succeeded]
     exact succeeded_good laws w quiet one rfl (val ty ev) path (b.clean reads hf) (machine _ (by decide))
       (b.apart reads hf (by decide) _)
-  clear_value onEdge ending returning returningCall returned
+  have hSite : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → spawnBinding? s = some (x, ck) := by
+    intro x ck chain key ss found
+    simp only [site] at found
+    split at found
+    · next e _ =>
+      cases found
+      exact e
+    · cases found
+  have hApart : s.prod = "let_stmt" → P → ∀ es, apart = some es → AllGood (Clean σ f rootTy) st es := by
+    intro is now es h
+    simp only [apart] at h
+    split at h
+    · next pl _ found =>
+      cases h
+      split
+      · next acts q made =>
+        split
+        · next bs es hbs hes =>
+          refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.sub X.typed ?_ ?_)
+          · split at hes
+            · cases hes
+              exact rootless_nil
+            · split at hes
+              · split at hes
+                · cases hes
+                  exact rootless_one rfl
+                · cases hes
+              · cases hes
+          · refine Formed.gives_mapM _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
+            obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
+            split at kids
+            · next tf y tb hk =>
+              cases kids
+              obtain ⟨t, u, typed, path, b⟩ := X.types.parts is pl found fb hfb tf y tb hk
+              intro l made'
+              dsimp only at made'
+              split at made'
+              · next hr =>
+                cases made'
+                refine ⟨_, _, [.field tf.text], tb.text, _, _, t, u, rfl, ?_, rfl, typed now, path, b.clean reads hf⟩
+                unfold PlaceAt.reading
+                dsimp only
+                rw [hr] <;> rfl
+              · next hr ht =>
+                cases made'
+                refine ⟨_, _, [.field tf.text], tb.text, _, _, t, u, rfl, ?_, rfl, typed now, path, b.clean reads hf⟩
+                unfold PlaceAt.reading
+                dsimp only
+                rw [hr, ht] <;> rfl
+              · cases made'
+            · cases kids
+        · exact good_nil
+      · exact good_nil
+    · cases h
+  have hListed : s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ acts, listed = some acts → ∀ dc,
+      ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src (.node "expr" [c])) = some dc →
+      ∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy → ∀ p, Good p (Clean σ f rootTy) t acts := by
+    intro is tuple acts made dc called t w val p
+    simp only [listed] at made
+    obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
+    obtain ⟨⟨g, as⟩, hg, made⟩ := Option.bind_eq_some_iff.1 made
+    dsimp only at made
+    obtain ⟨_, made⟩ := guarded made
+    cases made
+    rw [found, Option.bind_some] at called
+    refine listed_good laws w val (machine _ (by decide)) fun r x mem => ?_
+    obtain ⟨ty, u, ev, path, b⟩ := X.types.listed is tuple c g as found hg r x mem
+    cases ev.decl called
+    exact ⟨u, path, b.clean reads hf, b.apart reads hf (by decide) _⟩
+  clear_value onEdge ending returning returningCall returned site apart listed
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hQuiet _ _ _ _ rootless_nil
@@ -217,10 +286,10 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       | exact expr_rootless (by assumption)
       | exact target_rootless (by assumption)
       | exact parts_rootless (by assumption)
-      | exact toList_rootless fun _ => rfl
-      | exact rootless_one rfl
+      | exact toList_rootless fun _ => by with_unfolding_all rfl
+      | exact rootless_one (by with_unfolding_all rfl)
       | (refine rootless_append ?_ ?_)
-      | (refine rootless_cons rfl ?_)
+      | (refine rootless_cons (by with_unfolding_all rfl) ?_)
       | split
       | (dsimp only)
      done)
@@ -231,13 +300,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       split
       · next acts info made =>
         refine hJoin _ _ _ _ _ fun t _ val => ?_
-        have spawned : spawnBinding? s = some (x, ck) := by
-          simp only [site] at found
-          split at found
-          · next e _ =>
-            cases found
-            exact e
-          · cases found
+        have spawned := hSite _ _ _ _ _ found
         obtain ⟨is, k, tk, rest, rhs, e, kids, rfl, right, expr, call⟩ := spawn_let spawned X.self
         obtain ⟨ty, ev, b⟩ := X.types.lets is k tk rest rhs e kids right expr
         obtain ⟨_, _, ck', d', kids', called, given⟩ := start_decl made
@@ -251,68 +314,14 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     have now := X.now at_
     split
     · next es h =>
-      simp only [apart] at h
-      split at h
-      · next pl _ found =>
-        cases h
-        split
-        · next acts q made =>
-          split
-          · next bs es hbs hes =>
-            refine hEdge _ _ _ _ (parts_good laws X.wf made (X.rooted now) X.sub X.typed ?_ ?_)
-            · split at hes
-              · cases hes
-                exact rootless_nil
-              · split at hes
-                · split at hes
-                  · cases hes
-                    exact rootless_one rfl
-                  · cases hes
-                · cases hes
-            · refine Formed.gives_mapM _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
-              obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
-              split at kids
-              · next tf y tb hk =>
-                cases kids
-                obtain ⟨t, u, typed, path, b⟩ := X.types.parts is pl found fb hfb tf y tb hk
-                intro l made'
-                dsimp only at made'
-                split at made'
-                · next hr =>
-                  cases made'
-                  refine ⟨_, _, [.field tf.text], tb.text, _, _, t, u, rfl, ?_, rfl, typed now, path, b.clean reads hf⟩
-                  unfold PlaceAt.reading
-                  dsimp only
-                  rw [hr] <;> rfl
-                · next hr ht =>
-                  cases made'
-                  refine ⟨_, _, [.field tf.text], tb.text, _, _, t, u, rfl, ?_, rfl, typed now, path, b.clean reads hf⟩
-                  unfold PlaceAt.reading
-                  dsimp only
-                  rw [hr, ht] <;> rfl
-                · cases made'
-              · cases kids
-          · exact good_nil
-        · exact good_nil
-      · cases h
+      exact hApart is now es h
     · split
       · next tuple =>
         split
         · next dc called =>
           split
           · next acts _ made =>
-            simp only [listed] at made
-            obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
-            obtain ⟨⟨g, as⟩, hg, made⟩ := Option.bind_eq_some_iff.1 made
-            dsimp only at made
-            obtain ⟨_, made⟩ := guarded made
-            cases made
-            rw [found, Option.bind_some] at called
-            refine hCall _ _ _ _ _ fun t w val => ?_
-            refine listed_good laws w val (machine _ (by decide)) fun r x mem => ?_
-            obtain ⟨ty, u, ev, path, b⟩ := X.types.listed is tuple c g as found hg r x mem
-            cases ev.decl called
-            exact ⟨u, path, b.clean reads hf, b.apart reads hf (by decide) _⟩
+            exact hCall _ _ _ _ _ fun t w val => hListed is tuple _ made dc called t w val _
           · exact good_nil
         · exact good_nil
       · split
@@ -381,7 +390,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ _ fun t w val => ?_
           have mem := mem_index hx
           simp only [armSteps] at mem
-          exact result_arm reads laws hf X.types dispatched found called w val (arm_steps mem)
+          exact result_arm reads laws hf X.types dispatched found called w val (arm_steps (x := (steps, est)) mem)
       · split
         · next acts v made =>
           exact hArms _ _ _ _ fun steps arm p => evaluated_arm reads laws hf X now dispatched found made rfl arm
