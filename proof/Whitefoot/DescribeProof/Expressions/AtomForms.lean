@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Expressions.Atoms
+import Whitefoot.DescribeProof.Expressions.EdgeTypes
 import Whitefoot.DescribeProof.Expressions.OwnNames
 import Whitefoot.DescribeProof.Expressions.Operands
 
@@ -26,7 +28,7 @@ variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceSta
 
 theorem desc_tokens {u g : Tree} (h : Desc u g) : ∀ {t : Tok}, t ∈ u.tokens → t ∈ g.tokens := by
   induction h with
-  | refl _ => exact fun is => is
+  | refl => exact fun is => is
   | kid mem _ ih =>
     intro t is
     simp only [Tree.tokens]

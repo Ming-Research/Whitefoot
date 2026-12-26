@@ -22,7 +22,7 @@ namespace Rows
 open ArrayLayoutProbe Fixture
 
 def text : String :=
-  "fn pick(p: &Array<u64, 2>, v: &[u64], i: u64) -> result: u64 reads(p, v) {\n" ++
+  "fn pick(p: &Array<u64, 2>, v: &[u64], i: u64) -> result: u64 reads(p), reads(v) {\n" ++
     "  let a = &p^;\n  let b = &p^[i];\n  let c = &p^[0_u64..i];\n  let d = &v^[i];\n  let e = &v^[0_u64..i];\n" ++
     "  let f = &p^[0_u64..i][0_u64];\n  let g = &v^[0_u64..i][0_u64];\n  let h = &i;\n  return i;\n}\n"
 
@@ -58,7 +58,7 @@ def recorded (r : String) (through : Bool) : List Place :=
   pathSelectors entering act (fun _ => none) (⟨.binding r, if through then [.deref] else []⟩ : RPlace String)
 
 #guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
-#guard (List.range 8).map formed == [some [], some [], some [], some [], some keys, some [], some [], some []]
+#guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
 
 end Rows
 
@@ -74,7 +74,8 @@ def pairs : Owned := .fullArray [pairV 1 2 3, pairV 4 5 6]
 /-- `f(p: &Pair)`, where `p` refers to `d` under the key `k`. -/
 def entry : Cx := entryRoots cx (sigOf [("p", .ref .pair, true)])
 def arrival : ArrivalAt cx :=
-  arriveCx [("p", .ref (pl "d") keys), ("d", .owned (pairV 3 7 9))] (places := [(referentName "p", "d")])
+  { arriveCx [("p", .ref (pl "d") keys), ("d", .owned (pairV 3 7 9))] (places := [(referentName "p", "d")]) with
+    history := [rootOf "p"] }
 def valuation (own : List (String × Held) := []) : SValuation :=
   val arrival [(entryVerName (referentName "p"), pairV 3 7 9)] (("&p", .ref (pl "d") keys) :: own)
 
@@ -88,21 +89,36 @@ def field : Place := (pl "d").below [0]
 /-- `&p^.lo`. -/
 def part : Act cx := .form "r" (referentName "p") [.field "lo"] (.ref u64) none
 #guard taken entry arrival (valuation) part "r" (.ref field keys)
-#guard taken entry arrival (valuation) part "r" (.ref field [])
+#guard !taken entry arrival (valuation) part "r" (.ref field [])
 
 /-- `&x.lo`, of a variable. -/
 def owner : Cx := ({} : Cx).applyAll [.lit "X" (pairV 3 7 9) .pair, .declare "x" "x" "X" "x0"]
 def owned : ArrivalAt cx := arriveCx [("x", .owned (pairV 3 7 9))]
 def direct : Act cx := .form "r" "x" [.field "lo"] (.ref u64) none
 #guard taken owner owned (val owned []) direct "r" (.ref ((pl "x").below [0]) [])
-#guard taken owner owned (val owned []) direct "r" (.ref ((pl "x").below [0]) keys)
+#guard !taken owner owned (val owned []) direct "r" (.ref ((pl "x").below [0]) keys)
 
 /-- `&q^.lo`, where `q` is a reference to `x`. -/
 def holding : Cx := owner.perform (.form "q" "x" [] (.ref .pair) none)
 def below : Act cx := .refPart "r" "q" [.field "lo"] (.ref u64)
 def refers (held : List Place) : SValuation := val owned [] [("q", .ref (pl "x") held)]
 #guard taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) keys)
-#guard taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) [])
+#guard !taken holding owned (refers keys) below "r" (.ref ((pl "x").below [0]) [])
+
+/-- `&p^[1..3]`, where `p` refers to one array, `d`, under `held`. -/
+def arrays : Cx := (entryRoots cx (sigOf [("p", .ref (.arr u64), true)])).applyAll
+  [.lit "one" (u 1) u64, .lit "three" (u 3) u64]
+def cut (held run : List Place) : Bool :=
+  let words := arrV [10, 11, 12, 13]
+  let a : ArrivalAt cx :=
+    { arriveCx [("p", .ref (pl "d") held), ("d", .owned words)] (places := [(referentName "p", "d")]) with
+      history := [rootOf "p"] }
+  let elements := [(pl "d").below [Layout.slots, 1], (pl "d").below [Layout.slots, 2]]
+  let v := val a [(entryVerName (referentName "p"), words)]
+    [("&p", .ref (pl "d") held), ("r", .range (pl "d").run elements run)]
+  rangeAt cx arrays v a "r" (referentName "p") [] (.ref (.arr u64)) (.interval .contiguous "one" "three" none) (lit 2)
+#guard cut keys keys && cut [] []
+#guard !cut keys [] && !cut [] keys
 
 end Acts
 

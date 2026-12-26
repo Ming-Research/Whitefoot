@@ -82,8 +82,8 @@ def witnessOver {σ : StateSetting} (state : SPt → Option (State σ)) (st : St
 /-- The valuation an arrival of activation `act` at `pt` reads under the
 witness `w`: a parameter's version at entry from the activation's entry store
 (`entryBaseOf`, with the parameters of `pt`'s function in `src`), any other
-version with no cases and each value of its own from the witness, the run a
-reference parameter received from the entry store (`entryRunOf`), and the
+version with no cases and each value of its own from the witness, the reference a
+parameter received from the entry store (`entryRunOf`), and the
 places and join choices of the arrival. -/
 def witnessValuation {σ : StateSetting} (src : Source) (a : ArrivalAt σ) (act : ActId) (pt : SourcePt)
     (w : Wit) : SValuation :=
@@ -118,7 +118,8 @@ def RunFormed.held {σ : StateSetting} (x : RunFormed σ) (state : SPt → Optio
   let here := st.setRoot t.root t.ver
   let base ← if t.path.isEmpty then v.place t.root else placeAtPath σ here v t.root t.path
   let ty ← here.versionType t.root t.path
-  selectionAt tc store base ty (contentIn memo) t.capture
+  let keys := ((here.formal? t.root).bind fun d => (contentIn memo d.capture).map Held.selectors).getD []
+  selectionAt tc store base ty (contentIn memo) t.capture keys
 
 /-- The witness with each run an edge forms, in the order
 they are formed, a later one perhaps a part of an earlier: it has no

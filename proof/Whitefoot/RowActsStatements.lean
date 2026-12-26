@@ -101,6 +101,13 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
         throughPlace σ st v a.store ref t q.path = some p) ∧
       referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
 
+/-- The key sets a place is reached with: those of the reference it is reached
+through, and none where no reference leads to it [REF-2]. -/
+def PlaceAt.Keys (q : PlaceAt) (st : State σ) (v : SValuation) (keys : List Place) : Prop :=
+  match q.through with
+  | none => keys = []
+  | some ref => (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys
+
 /-- The state and the acts still to come on the edge have the place in use. A
 place reached through no reference has its root in the state, and a place with
 steps is one that a later act goes to, or to a part of it. Without the first,
@@ -359,11 +366,11 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc ∧ KeepsComplete s0 a.store) →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
   guards : m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
@@ -388,11 +395,11 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
     ∀ x p, (x, p) ∈ atomicTargets tree → Walked fn q w p →
     ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
     ∀ later st a held, InRow R src m prior s f [] (acts ++ later) st a held →
-    ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
+    ∀ fin : WalkEnd KeyedPlace, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
   calls : CallsTake R src env start m prior
 
 /-! ## Writes (#2010) -/

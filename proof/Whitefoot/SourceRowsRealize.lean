@@ -79,7 +79,7 @@ section ends
 variable {ctl : Control P → Prop} {prm : RowParams} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat}
 
-private theorem runBaseEnds {held : Bool} {p : Place} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+private theorem runBaseEnds {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
     Fine ctl (withRunBase held p k) := by
   cases held with
   | true => exact .read _ _ hk
@@ -106,13 +106,13 @@ private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks,
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
-    (∀ p ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ n (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
+    (∀ p ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withRunOf prm src act scope fuel r k)) ∧
-    (∀ h s ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ h s ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ h ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ h ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -128,7 +128,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       · split
         · exact hk _
         · exact .outside _ (literalValue_error ‹_›)
-      · exact place _ _ fun q => .consume q _ hk
+      · exact place _ _ fun q => .consume q.place _ hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
@@ -137,7 +137,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           · split
             · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
             · exact .outside _ (by unfold L6Stuck; decide)
-          · exact place _ _ fun q => hk (.ref q)
+          · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)
@@ -216,8 +216,8 @@ private theorem takenEnds {place : Tree} {moves : Bool} {enter : Place → Held 
   unfold takeUpdated
   refine (operandEnds ctl prm src act scope fuel).2.1 _ _ fun q => ?_
   split
-  · exact .consume _ _ (h q)
-  · exact .read _ _ (h q)
+  · exact .consume _ _ (h q.place)
+  · exact .read _ _ (h q.place)
 
 end ends
 
@@ -349,10 +349,10 @@ private theorem update_gives {u : TargetUpdate} {k : Place × List Held → Row 
     cases u.moves with
     | true =>
       simp only [↓reduceIte]
-      exact (hands k).consume q true (rest q)
+      exact (hands k).consume q.place true (rest q.place)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      exact (hands k).read q (rest q)
+      exact (hands k).read q.place (rest q.place)
   obtain ⟨⟨q, hs⟩, s₁, acc₁, gave, went⟩ := both reach s acc s' evs c hx
   exact ⟨q, hs, s₁, acc₁, ⟨s₁, acc₁, gave⟩, went⟩
 

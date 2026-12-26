@@ -673,7 +673,7 @@ theorem attributed_of {S : State σ} {a : ArrivalAt σ} {root : String} {d : For
   unfold attributedWrite
   simp only [hd, capture, hty]
   refine List.any_eq_true.2 ⟨row, mem, ?_⟩
-  rw [plain, ite_eq_left trivial, places]
+  rw [plain, if_pos trivial, places]
   exact List.any_eq_true.2 under
 
 end RowPlaces
