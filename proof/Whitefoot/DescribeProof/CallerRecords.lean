@@ -1,6 +1,7 @@
 import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.FactsStep
 
 /-!
 # A caller's arrival record while it waits for a call (part L8)

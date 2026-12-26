@@ -892,6 +892,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     | cons f callers =>
       have run : RunningFrame R.code R.env m s st f :=
         ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
+      have sid : st.id = s := ExitOthers.strand_id found
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step
       | ok store evs ctl =>
@@ -899,7 +900,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
         simp only [frames, res] at step
         exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
           (row_quiet hfrom run frames res ne hother) kind shape.redirect un
-          (fun b x same => OwedRetire.own_unread (same.trans (ExitOthers.strand_id found)) ne)
+          (fun b x same => OwedRetire.own_unread (same.trans sid) ne)
           ((atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother) step
   · exact joining_quiet reach found mode frames pending joins ne hother busy step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
