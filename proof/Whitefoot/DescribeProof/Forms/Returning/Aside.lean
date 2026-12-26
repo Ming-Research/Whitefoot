@@ -174,8 +174,8 @@ trace has, whatever the state is. -/
 theorem valid_of_trace {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {m : Machine SourcePt}
     {s : StrandId} {acc : List RowEvent} {a : ArrivalAt σ}
     (is : a.history = hist (m.emit s (acc.map RowEvent.toEvKind)).trace) (act : ActId) (st : State σ) :
-    ValidAs m s act acc st a ∧ EntriesValidAs m s act acc st a :=
-  ⟨fun r _ => by rw [is]; exact (reads _ _).1, fun r _ => by rw [is]; exact (reads _ _).1⟩
+    ValidAs m s act acc st a :=
+  fun r _ => by rw [is]; exact (reads _ _).1
 
 /-! ## The payload -/
 

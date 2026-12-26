@@ -163,12 +163,12 @@ theorem Lagging.settle {hist : Array Event → (R.setting src).History} (reads :
   | cons _ _ _ _ _ _ _ _ here rest =>
     cases rest
     refine ⟨_, taken_one fun v holds covers => ?_⟩
-    obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after⟩ := here v holds covers
+    obtain ⟨batch, fresh, p, h, formal, place, gives, put, same, attributed, apart, typed, after, alike⟩ := here v holds covers
     have is : p = Place.binding f.readAct c := by
       rw [whole_place (coversUnder_supply batch fresh covers) plain known at_] at place
       exact (Option.some.inj place).symm
     subst is
-    refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_⟩
+    refine ⟨batch, fresh, _, h, formal, place, gives, put, same, attributed, apart, typed, ?_, alike⟩
     simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
       beq_iff_eq] at after ⊢
     have gives : h = none := gives
