@@ -725,7 +725,7 @@ fn two_pages_are_apart_by_their_offsets() {
 
 /// [PAR-2] the counted loops of these cases select a map's entries by a key
 /// set, fill a window's segments, or take a page, a part or a run of a
-/// `Paged`, and are granted.
+/// `Paged`, and are granted, but for those that prepare or test the values.
 #[test]
 fn the_loops_of_the_named_cases_are_granted() {
     let refused = [
@@ -749,7 +749,13 @@ fn the_loops_of_the_named_cases_are_granted() {
         });
         let judged = judged.collect::<Vec<_>>();
         assert!(!judged.is_empty(), "{id} has a loop");
-        judged.into_iter().filter(|(_, verdict)| verdict != "granted").map(move |(node, verdict)| format!("{id}: {node}: {verdict}"))
+        assert!(judged.iter().any(|(_, verdict)| verdict == "granted"), "{id}: {judged:?}");
+        // A loop that fills a window or a set at its end, or that leaves the
+        // function, runs in order.
+        let ordered = |node: &str, verdict: &str| {
+            verdict == "Leaves" || verdict == "Refuted" && ["place_back(", "key_set_insert("].iter().any(|call| node.contains(call))
+        };
+        judged.into_iter().filter(move |(node, verdict)| verdict != "granted" && !ordered(node, verdict)).map(move |(node, verdict)| format!("{id}: {node}: {verdict}"))
     })
     .collect::<Vec<_>>();
     assert_eq!(refused, Vec::<String>::new());

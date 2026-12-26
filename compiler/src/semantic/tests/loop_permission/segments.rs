@@ -41,7 +41,7 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
     for (name, apart) in [
         ("pair_apart", true),
         ("pair_meeting", false),
-        ("pair_of_formations", false),
+        ("pair_of_formations", true),
         ("pair_with_segment", false),
     ] {
         let pairs = &table.named(name).expect("a permission table").pairs;

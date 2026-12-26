@@ -3523,12 +3523,8 @@ fn indexed_helper_calls_share_root_blocks_remap_arguments_and_fill_mark_sentinel
                 fields.sort();
                 assert_eq!(fields, [vec![1], vec![2], vec![3]]);
                 assert!(definitions.iter().any(|(_, operation)| {
-                    matches!(operation, IrOperation::SliceFromBuffer { buffer } if *buffer == block)
-                }), "direct updates project from the same root passed to the helper: {name} {block:?} {parameter:?} {}", definitions
-                    .iter()
-                    .filter(|(_, operation)| !matches!(operation, IrOperation::Constant(_)))
-                    .map(|(result, operation)| format!("{result:?} {operation:?}\n"))
-                    .collect::<String>());
+                    matches!(operation, IrOperation::SliceFromRun { run, .. } if *run == block)
+                }), "direct updates project from the same root passed to the helper: {name}");
                 for (_, operation) in &definitions {
                     if let IrOperation::IndexedAddress { private, .. } = operation {
                         assert!(

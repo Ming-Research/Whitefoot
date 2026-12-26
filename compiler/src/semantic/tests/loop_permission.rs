@@ -445,7 +445,7 @@ fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
     let source = uncertified_partition()
         .replace("writes(output)", "reads(output)")
         .replace(
-            "    set output^[x] = 1_u64;",
+            "    set output^[x] = x;",
             "    let observed = output^[x];",
         );
     assert_eq!(
