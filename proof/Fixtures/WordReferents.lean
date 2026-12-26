@@ -113,13 +113,15 @@ theorem not_to_length {tags : Path → Option Nat} : ¬ TypeLeads σ tags (T.arr
       simp only [List.length_singleton] at short
       omega
 
+theorem measured_part (ty : T) (w : Owned) (m : String) : tMeasurePath ty w m ≠ some [] := by
+  unfold tMeasurePath
+  split <;> simp
+
 /-- The word of a measure is a proper part of its value. -/
 theorem word_ne_nil {ty : σ.Ty} {w : Owned} {m : String} {z : Path} (word : σ.measurePath ty w m = some z) :
     z ≠ [] := by
   rintro rfl
-  change tMeasurePath ty w m = some [] at word
-  unfold tMeasurePath at word
-  split at word <;> simp at word
+  exact measured_part ty w m word
 
 /-- The entry with `p` at the length is not one an activation begins with. -/
 theorem not_led : ¬ ArgumentsLed σ sig entered := by
@@ -142,7 +144,9 @@ theorem not_led : ¬ ArgumentsLed σ sig entered := by
   · exact unwritten { path := [] } (.head _)
 
 /-- Steps lead from the array to its first element. -/
-theorem element_led : PlaceLed σ (fun _ => some (T.arr u64)) entered.store ((pl "obj").below [Layout.slots, 0]) u64 :=
-  ⟨T.arr u64, rfl, .cons (σ.toRelSetting.slotPath (T.arr u64) 0) [] u64 u64 (.slot 0 u64 rfl) (.nil _ _)⟩
+theorem element_led : PlaceLed σ (fun _ => some (T.arr u64)) entered.store ((pl "obj").below [Layout.slots, 0]) u64 := by
+  have way : TypeLeads σ (tagsAt entered.store ⟨(pl "obj").root, []⟩) (T.arr u64)
+      (σ.toRelSetting.slotPath (T.arr u64) 0 ++ []) u64 := .cons _ _ _ _ (.slot 0 u64 rfl) (.nil _ _)
+  exact ⟨T.arr u64, rfl, way⟩
 
 end WordReferents
