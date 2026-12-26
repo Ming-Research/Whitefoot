@@ -239,17 +239,19 @@ def Control.ownPlaces : Control P → List Place
   | .scopeExit _ rel _ | .tail _ _ rel => rel.map (·.1)
   | _ => []
 
-/-- Owed by the reading of a program (#762) and part L4 [STOR-3, EXEC-2]: at a
-running frame at a node, none of the places its control names besides a call's
-(`Control.ownPlaces`) is one the activation was passed. An activation releases
-what it owns, and a creation, a further handle, a close and an input give their
-value to a binding of its own. `controlMatches` gives the second of the code of
-a realized program. No statement says it of a release. -/
+/-- Owed by the reading of a program (#762) and part L4 [STOR-3, EXEC-2], and by
+#1848 of the definitions the build supplies: each place a running frame's control
+names besides a call's (`Control.ownPlaces`) is of a binding or of an object's
+state, and at a node none is one the activation was passed. An activation
+releases what it owns, and a creation, a further handle, a close and an input
+give their value to a binding of its own. `controlMatches` gives the second of
+the code of a realized program. No statement says it of a release. -/
 def ControlsNameOwnAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
-    (store : Store) (evs : List RowEvent) (ctl : Control P), RunningFrame c env m s st fr →
-    AtNode prog r fr.point fn i f b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ∀ q ∈ ctl.ownPlaces, CopyRoot (st.reached q).root ∨ ¬ PassedIn (r.states fn i).opened m.store fr.act (st.reached q)
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame c env m s st fr → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    ∀ q ∈ ctl.ownPlaces, ((∃ d x, (st.reached q).root = .binding d x) ∨ ∃ o, (st.reached q).root = .state o) ∧
+      ∀ (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T), AtNode prog r fr.point fn i f b →
+        CopyRoot (st.reached q).root ∨ ¬ PassedIn (r.states fn i).opened m.store fr.act (st.reached q)
 
 /-- A path a frame's function names at node `i`: of its declared row, or one the
 node contributes under a reference parameter. -/

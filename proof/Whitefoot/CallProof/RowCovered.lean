@@ -119,7 +119,7 @@ theorem RowPremises.own_place (R : RowPremises prog c r env ms p) {q : Nat} (lt 
   obtain ⟨run, store, evs, ran⟩ := row
   obtain ⟨hy, hh⟩ := running_mem run
   rcases at_row R.run R.laid R.paths (Nat.le_of_lt lt) run no with ⟨fn, i, f, b, at_, _⟩ | last
-  · rcases R.controls q lt s₁ st fr fn i f b store evs ctl run at_ ran z mem with copy | out
+  · rcases (R.controls q lt s₁ st fr store evs ctl run ran z mem).2 fn i f b at_ with copy | out
     · exact passed.1 copy
     · exact out (passed_in passed le hy hh .self at_.site (.inl rfl))
   · obtain ⟨_, rfl⟩ := last _ _ _ ran
@@ -206,8 +206,8 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
     | copied b i owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
-    | reduced owes mode mem here => exact (F.named (.inl ⟨y, _, _, _, look, owes, mode, _, mem, here⟩)).elim
-    | joined owes mode mem there to =>
+    | reduced owes mode mem here _ => exact (F.named (.inl ⟨y, _, _, _, look, owes, mode, _, mem, here⟩)).elim
+    | joined owes mode mem there to _ =>
       obtain ⟨f, rest, frames, each⟩ := K.joins _ _ _ mode
       have named := each _ mem _ (List.mem_of_find?_eq_some there) (StepCongr.found_id there) _ to
       rw [headed owes frames] at named
@@ -227,12 +227,12 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
         rfl
       rw [← reads] at reaches
       exact F.from_node begins lt .self passed le' (Nat.zero_le n) (.inl ⟨rfl, rfl⟩) run at_ reaches
-    | resumed owes mode =>
+    | resumed owes mode _ =>
       obtain ⟨f, rest, frames, each⟩ := K.hosts _ _ _ _ _ mode
       have named := each _ List.mem_cons_self
       rw [headed owes frames] at named
       exact F.named_earlier begins lt no .self passed named rfl
-    | produced mode mem =>
+    | produced mode mem _ =>
       have owes := wait (by rw [mode]; trivial)
       obtain ⟨f, rest, frames, each⟩ := K.hosts _ _ _ _ _ mode
       have named := each _ (List.mem_cons_of_mem _ mem)

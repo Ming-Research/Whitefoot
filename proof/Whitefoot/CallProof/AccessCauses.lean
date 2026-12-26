@@ -290,6 +290,21 @@ end
 
 /-! ## The other steps -/
 
+/-- The access reads, or its root admits it under what a strand holds. So one at
+a constant or a frozen value reads (`Allowed.reads`). -/
+def Allowed (a : Access) : Prop := a.kind = .read ∨ ∃ hs, a.admitted hs = true
+
+theorem Allowed.reads {a : Access} (h : Allowed a) (root : (∃ k, a.place.root = .constant k) ∨ ∃ o, a.place.root = .frozen o) :
+    a.writes = false := by
+  have kind : a.kind = .read := by
+    rcases h with kind | ⟨hs, adm⟩
+    · exact kind
+    · unfold Access.admitted at adm
+      rcases root with ⟨k, root⟩ | ⟨o, root⟩ <;> rw [root] at adm <;> exact eq_of_beq adm
+  unfold Access.writes
+  rw [kind]
+  rfl
+
 /-- An access of a step that runs no row, made by the strand of record `x` at
 machine `m`, the host's production of its outcome among them. -/
 inductive Late (m : Machine P) (x : Strand P) : Access → Prop
@@ -303,20 +318,22 @@ inductive Late (m : Machine P) (x : Strand P) : Access → Prop
   | copied {ids : List StrandId} {cells : List Cell} {next : P} (act : ActId) (i : Nat) (owes : x.pending = [])
       (mode : x.mode = .joining ids cells next) : Late m x { kind := .read, place := copyPlace act i }
   | reduced {ids : List StrandId} {cells : List Cell} {next : P} {cl : Cell} {a : Access} (owes : x.pending = [])
-      (mode : x.mode = .joining ids cells next) (mem : cl ∈ cells) (here : a.place = x.reached cl.cell) : Late m x a
+      (mode : x.mode = .joining ids cells next) (mem : cl ∈ cells) (here : a.place = x.reached cl.cell)
+      (allowed : Allowed a) : Late m x a
   | joined {ids : List StrandId} {cells : List Cell} {next : P} {i : StrandId} {y : Strand P} {d : Place}
       (owes : x.pending = []) (mode : x.mode = .joining ids cells next) (mem : i ∈ ids) (look : m.strand? i = some y)
-      (to : y.resultTo = some d) : Late m x { kind := .write, place := x.reached d }
+      (to : y.resultTo = some d) (allowed : Allowed { kind := .write, place := x.reached d }) : Late m x { kind := .write, place := x.reached d }
   | word {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} {p : Place} {w : ObjId} (owes : x.pending = [])
       (mode : x.mode = .atomic o h seen next) (root : p.root = .word w) : Late m x { kind := .read, place := p }
   | test {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P} {reads : List Access} {a : Access}
       (owes : x.pending = []) (mode : x.mode = .atomic o h seen next) (all : h.words[seen.length]? = none)
       (tested : evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)) (mem : a ∈ reads) : Late m x a
   | resumed {k : Nat} {dest : Place} {targets : List Place} {next : P} {v : Held} (owes : x.pending = [])
-      (mode : x.mode = .host k dest targets next (some v)) : Late m x { kind := .write, place := x.reached dest }
+      (mode : x.mode = .host k dest targets next (some v)) (allowed : Allowed { kind := .write, place := x.reached dest }) :
+      Late m x { kind := .write, place := x.reached dest }
   | produced {k : Nat} {dest q : Place} {targets : List Place} {next : P}
-      (mode : x.mode = .host k dest targets next none) (mem : q ∈ targets) :
-      Late m x { kind := .write, place := x.reached q }
+      (mode : x.mode = .host k dest targets next none) (mem : q ∈ targets)
+      (allowed : Allowed { kind := .write, place := x.reached q }) : Late m x { kind := .write, place := x.reached q }
 
 section
 variable {m n u : Machine P} {x st : Strand P} {es : List Effect} {s : StrandId}
@@ -336,7 +353,7 @@ theorem strand?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWr
 
 theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → Prop} {i : Nat} {cl : Cell}
     (h : Adds (Among S) m n) (copies : ∀ act, S { kind := .read, place := copyPlace act i })
-    (own : ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → S a) (ok : reduceCell n s r acts i cl = .ok u) :
+    (own : ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) (ok : reduceCell n s r acts i cl = .ok u) :
     Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
   have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Among S k := by
     intro k hk
@@ -347,14 +364,14 @@ theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → P
   · split at ok
     · split at ok
       · cases ok
-      · refine ⟨(h.emit fun k hk => ?_).write ok (fun _ => .still) fun _ => .one (own _ rfl), fun i => ?_⟩
+      · refine ⟨(h.emit fun k hk => ?_).write ok (fun _ => .still) fun adm => .one (own _ rfl (.inr ⟨_, adm⟩)), fun i => ?_⟩
         · rcases List.mem_cons.mp hk with rfl | hk
-          · exact .one (own _ rfl)
+          · exact .one (own _ rfl (.inl rfl))
           · exact reads k hk
         · rw [strand?_write ok, emit_strand]
     · cases ok
   · split at ok
-    · exact ⟨(h.emit reads).write ok (fun _ => .still) fun _ => .one (own _ rfl), fun i => by
+    · exact ⟨(h.emit reads).write ok (fun _ => .still) fun adm => .one (own _ rfl (.inr ⟨_, adm⟩)), fun i => by
         rw [strand?_write ok, emit_strand]⟩
     · cases ok
       exact ⟨h.emit reads, fun i => emit_strand _ _ _ _⟩
@@ -362,7 +379,7 @@ theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → P
 theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
     (copies : ∀ act i, S { kind := .read, place := copyPlace act i }) :
     ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
-    (∀ cl ∈ cells, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → S a) →
+    (∀ cl ∈ cells, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) →
     Adds (Among S) m n → reduceCells n s r acts i cells = .ok u → Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i
   | [], _, _, _, _, h, ok => by
     cases ok
@@ -378,7 +395,7 @@ theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
 
 theorem result_accesses {r : StrandReach} {S : Access → Prop} {ids₀ : List StrandId}
     (own : ∀ i ∈ ids₀, ∀ y d, m.strand? i = some y → y.resultTo = some d →
-      S { kind := .write, place := d.redirectBy r.redirect }) :
+      Allowed { kind := .write, place := d.redirectBy r.redirect } → S { kind := .write, place := d.redirectBy r.redirect }) :
     ∀ {ids : List StrandId} {n u : Machine P}, (∀ i ∈ ids, i ∈ ids₀) → (∀ i, n.strand? i = m.strand? i) →
     Adds (Among S) m n → joinResults n s r ids = .ok u → Adds (Among S) m u
   | [], _, _, _, _, h, ok => by
@@ -394,8 +411,8 @@ theorem result_accesses {r : StrandReach} {S : Access → Prop} {ids₀ : List S
         split at ok
         · rename_i hw
           exact result_accesses own later (fun i => (strand?_write hw i).trans (same i))
-            (h.write hw (fun _ => .still) fun _ =>
-              .one (own i (sub i List.mem_cons_self) y d ((same i).symm.trans look) to)) ok
+            (h.write hw (fun _ => .still) fun adm =>
+              .one (own i (sub i List.mem_cons_self) y d ((same i).symm.trans look) to (.inr ⟨_, adm⟩))) ok
         · cases ok
       · cases ok
       · exact result_accesses own later same h ok
@@ -531,7 +548,7 @@ theorem produced_accesses {env : Env} (ok : produceStep env m s = some n) :
       Adds.writes ((Adds.refl m).emit fun k hk => by
           rw [List.mem_singleton.mp hk]
           exact fun _ e => nomatch e) hpairs (fun _ => .still)
-        (zip_writes fun q mem _ => .produced mode mem)
+        (zip_writes fun q mem adm => .produced mode mem (.inr ⟨_, adm⟩))
     refine ⟨st, look, _, Machine.markHost_append tr, fun e he => ?_⟩
     obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
     exact each e' he'
@@ -662,7 +679,7 @@ theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.stran
         · rename_i v _ hw
           cases raw
           refine late_cause (Adds.set (Adds.write ((Adds.refl m).emit fun k hk => ?_) hw (fun _ => .still)
-            fun _ => .one (.resumed hp hm)) _) here
+            fun adm => .one (.resumed hp hm (.inr ⟨_, adm⟩))) _) here
           rw [List.mem_singleton.mp hk]
           exact fun _ e => nomatch e
         · cases raw
@@ -680,8 +697,9 @@ theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.stran
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hk
         exact fun _ e => nomatch e
       have cellsDone := all_reduced (S := Late m x) (fun act i => .copied act i hp hm)
-        (fun cl mem a here => .reduced hp hm mem here) ((Adds.refl m).emit joins) first
-      have after := result_accesses (S := Late m x) (ids₀ := ids) (fun i mem y d look to => .joined hp hm mem look to)
+        (fun cl mem a here allowed => .reduced hp hm mem here allowed) ((Adds.refl m).emit joins) first
+      have after := result_accesses (S := Late m x) (ids₀ := ids) (fun i mem y d look to allowed =>
+        .joined hp hm mem look to allowed)
         (fun _ mem => mem) (fun i => (cellsDone.2 i).trans (emit_strand _ _ _ _)) cellsDone.1 second
       refine late_cause (Adds.set ?_ _) here
       refine Adds.same (after.emit (s := s) (ks := (ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd _))

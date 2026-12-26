@@ -257,6 +257,10 @@ def Case.suppliedKeeps (x : Case) (h : Run) : Bool :=
 
 /-- `ControlsNameOwnAt` at each turn. -/
 def Case.controlsOwn (x : Case) (h : Run) : Bool :=
+  (h.machines.all fun m => (running m).all fun (st, fr) => (controlOf x.rows m st fr).all fun ctl =>
+    ctl.ownPlaces.all fun q => match (st.reached q).root with
+      | .binding .. | .state _ => true
+      | _ => false) &&
   (h.atNodes x).all fun (_, m, st, fr, fn, i, _, _) => (controlOf x.rows m st fr).all fun ctl =>
     ctl.ownPlaces.all fun q => copyRoot (st.reached q).root ||
       !passedIn (x.states fn i).opened m.store fr.act (st.reached q)
