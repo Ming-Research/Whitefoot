@@ -4,15 +4,16 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.SiteViews
 
 /-!
-# The parts of chapter 12's premises that are open, on instances
+# The parts of what chapter 12 takes of an execution, on instances
 
 `ContextParts.lean` and `RowReasons.lean` state what chapter 12 takes of an
-execution part by part. Each open part has here an instance that meets it and
+execution part by part. Each part here has an instance that meets it and
 one that breaks it: the cover of members' accesses, read at the launching
 machine and its frame, along each way to a machine
 (`MemberAccessesCovered`), the waits a view admits (`WaitsAreInTheView`), and
 the joins, statements and guards (`JoinsAreDefined`, `StatementsAreDefined`,
-`GuardsAreDefined`). Those of the places rows name (`RowsNameTheirPlaces`) are
+`GuardsAreDefined`), which `SafetyProof.lean` proves of every accepted source.
+Those of the places rows name (`RowsNameTheirPlaces`) are
 `localWrite` in `ConcurrencyPremises.lean` and `foreignBinding` in
 `ConcurrencyCounterexamples.lean`.
 
