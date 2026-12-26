@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use super::operations::{conversion_domain, integer_domain, relation, sum};
-use super::{Context, Goal, Unsupported, Walk, payloads};
+use super::{Context, Goal, Unsupported, Walk, payloads, range_text};
 use crate::NodePath;
 use crate::diagnostic_repairs::described;
 use crate::ir::{
@@ -681,7 +681,11 @@ fn bounds_goal(
     };
     let offset = state.class(offset)?;
     let goal = relation(&sum(&[(offset, 1)], 0), Written::Less, &sum(&[(length, 1)], 0));
-    let site = match subscripted_read(walk, state, point, index, &site) {
+    let later = form.analysis.places.get(place.index()).map_or(0, |place| {
+        let after = place.steps.iter().skip(position + 1);
+        after.filter(|step| matches!(step, IrStep::Index { .. } | IrStep::Page(_) | IrStep::Range { .. })).count()
+    });
+    let site = match subscripted_read(walk, state, point, index, &site, later) {
         Some((read, base)) => {
             if measure == CheckedMeasure::Length {
                 let text = format!("{base}.{}", measure.spelling());
@@ -711,9 +715,10 @@ fn bounds_goal(
 }
 
 /// The read the subscript at `site` belongs to, as the writer wrote it, and
-/// the subscripted place's spelling before the subscript: the node of the
-/// instruction `index` of `point`'s block where its source text ends with the
-/// subscript's own. Its measure at `point` is the length the subscript is
+/// the subscripted place's spelling before the subscript, after which the
+/// place the instruction `index` of `point`'s block reads writes `later`
+/// others: the node of that instruction where its source text ends with the
+/// subscript's own, and the subscript's otherwise. Its measure at `point` is the length the subscript is
 /// bounded by, which no read of the body need give.
 fn subscripted_read(
     walk: &Walk<'_>,
@@ -721,6 +726,7 @@ fn subscripted_read(
     point: Point,
     index: usize,
     site: &NodePath,
+    later: usize,
 ) -> Option<(NodePath, String)> {
     let form = state.form();
     let text = |path: &NodePath| {
@@ -730,8 +736,14 @@ fn subscripted_read(
     let node = form.blocks.get(point.block.index())?.origins.get(index)?.node;
     let read = form.analysis.nodes.get(node.index())?.clone();
     let (whole, subscript) = (text(&read)?, text(site)?);
-    let base = whole.strip_suffix(subscript.as_str())?.trim_end();
-    (!base.is_empty() && read != *site).then(|| (read, base.to_owned()))
+    if read == *site {
+        return None;
+    }
+    if let Some(base) = whole.strip_suffix(subscript.as_str()) {
+        let base = base.trim_end();
+        return (!base.is_empty()).then(|| (read, base.to_owned()));
+    }
+    range_text::subscripted_base(&whole, &subscript, later).map(|base| (site.clone(), base.to_owned()))
 }
 
 /// [REF-4] one conjunct of the range formation the record guards: `lo <=

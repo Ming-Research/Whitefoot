@@ -406,11 +406,10 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())
-        .chain(super::draft_lost_facts::draft_lost_facts())
 }
 
 /// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule
-/// sets share and those of two places that both give, under the draft's rules
+/// sets share, and those of two places and of a lost fact that both give, under the draft's rules
 /// once for the whole test binary.
 pub(super) fn draft_run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
@@ -420,7 +419,8 @@ pub(super) fn draft_run() -> &'static Run {
             .chain(std::iter::once(
                 &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
             ))
-            .chain(super::place_separations::SEPARATIONS);
+            .chain(super::place_separations::SEPARATIONS)
+            .chain(super::draft_lost_facts::draft_lost_facts());
         let results = checked(pairs, RuleSet::Draft, &mut printed);
         Run {
             printed,

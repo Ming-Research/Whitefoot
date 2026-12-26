@@ -131,11 +131,14 @@ impl<'f> State<'f> {
     }
 
     /// What the loop header's `content` holds at `path` on each edge into the
-    /// header.
+    /// header; none where it is a reference, whose own length no call leaves.
     fn entering_header(&mut self, content: IrValueId, path: &Path) -> Result<Vec<ValueId>, StateFailure> {
         let (Some(root), Some((block, None))) = (self.content_root(content), self.definition(content)) else {
             return Ok(Vec::new());
         };
+        if self.root_named(root)?.is_none() {
+            return Ok(Vec::new());
+        }
         let Some(header) = IrBlockId::from_index(block) else {
             return Ok(Vec::new());
         };

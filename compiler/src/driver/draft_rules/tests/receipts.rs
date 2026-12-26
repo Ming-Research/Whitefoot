@@ -140,6 +140,7 @@ fn a_constant_a_callee_marks_a_cell_with_is_read_back() {
 }}
 
 const one: Shade = Shade(red: 1_u64, blue: 2_u64);
+
 const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
 
 {}{}fn paint(a: &Array<u64, 8>) -> result: u64 reads(a) {{
