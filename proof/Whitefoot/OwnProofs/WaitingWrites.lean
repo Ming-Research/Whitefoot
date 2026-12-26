@@ -133,7 +133,6 @@ structure Waits (R : Realized C P Ty) (m : Machine P) (g above : Frame P) (fn r 
   body : R.prog[fn]? = some b
   inside : r < b.nodes.length
   state : R.stateAt fn r = some a
-  unprepared : noPreparedRefs m.store g.act = true
   allows : ∀ w, Writes R m id above w →
     coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store b g.act) w = true ∧
       liveHeld g.act a.live w = true ∧ apartFromDest (protectedDest R.tc b g.act above.dests) w = true
@@ -151,7 +150,7 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
     | none => simp [hb, hba] at held
     | some ba =>
       simp only [hb, hba, Bool.and_eq_true] at held
-      obtain ⟨⟨calls, unprepared⟩, view⟩ := held
+      obtain ⟨calls, view⟩ := held
       have inside : r < b.nodes.length := by
         obtain ⟨j, _, call⟩ := List.any_eq_true.mp calls
         cases hn : b.nodes[j]? with
@@ -164,7 +163,7 @@ theorem waits_of (reach : R.Reached m) (h : R.WaitsHeldAt m g above) : ∃ fn r 
       | some a =>
         simp only [ha, Bool.and_eq_true] at view
         obtain ⟨view, structural⟩ := view
-        refine ⟨fn, r, b, a, point, hb, inside, ?_, unprepared, ?_, ?_⟩
+        refine ⟨fn, r, b, a, point, hb, inside, ?_, ?_, ?_⟩
         · simp [Realized.stateAt, Realized.analysis, hb, ha]
         · rintro w ⟨fa', ja', ba', pointA', body', hw⟩
           rw [pointA] at pointA'
@@ -280,8 +279,8 @@ theorem named_open (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
   have held : NamesHeld R m.trace st.holding g rest := stack_at (ready.running run.2.2.2.2.1) suf
   exact (held o named).2
 
-/-- A binding of the frame that holds a reference is a reference variable, an
-entry copy or an argument temporary. -/
+/-- A binding of the frame that holds a reference is a reference variable or an
+entry copy. -/
 theorem reference_name (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (suf : (g :: rest) <:+ st.frames) {fn j : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, j))
     (body : R.prog[fn]? = some b) {x : String} {v : Held} {ts : List Place}

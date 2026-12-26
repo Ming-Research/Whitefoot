@@ -298,7 +298,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     intro z hz
     rcases namedq.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at hz <;> cases hz
   have placed : Placed d.context [] l := O.placed I.good (by simp) readyq noState plainq rfl rfl hl
-  have ground := ground_of I.transfers I.ordinary I.path₁ I.S I.B O (left := []) (K := []) (by simp) refs
+  have ground := ground_of I.path₁ I.S I.B O (left := []) (K := []) (by simp) refs
     (fun z nil _ good => sound z good fun _ => by simp [nil]) readyq (by
       rintro x ⟨s, hs, i, hi, y, found, rfl⟩
       exact ⟨namedq.syms s hs i hi y found, by simp, by simp⟩)
@@ -321,7 +321,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
-  · exact write_admitted I.ordinary I.path₁ I.S I.B refs I.states I.headers validq origin (I.writable mem (by simp))
+  · exact write_admitted I.path₁ I.S I.B refs I.states I.headers validq origin (I.writable mem (by simp))
       placed.2 under stores
   obtain ⟨w, rfl, fit⟩ := exchange_value I (k := 1) (by omega) count T typ tyq hv
   refine ReturnWrites.put_part (Bool.and_eq_true_iff.mp there).2 fun m parent deep => ?_

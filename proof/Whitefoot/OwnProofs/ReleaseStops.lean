@@ -377,13 +377,13 @@ theorem result_written {v : Owned} {q : Place} (reach : R.Reached m) (run : R.Ag
     ({ kind := .write, place := q } : Access).defined (store.dropActivation f.act) st.writes = true ∧
       ∃ t, (store.dropActivation f.act).put q (some (.owned v)) = some t := by
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees run running stack
-  obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
-    ExitOthers.row_node reach running res (fun _ e => by cases e) point body
+  obtain ⟨node, input, output, atNode, state', out⟩ :=
+    ExitOthers.row_node reach running res point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret [v]
-      reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
+      reached := reach, running, point, body, atNode, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }
   exact ReturnWrites.result_ready (d := d) readOnly headers stack rfl saved
 

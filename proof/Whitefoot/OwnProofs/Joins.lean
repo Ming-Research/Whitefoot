@@ -2542,10 +2542,10 @@ theorem edge_transfer {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty →
   have hs := List.all_eq_true.mp hedges j (List.mem_range.mpr hj)
   simp only [hn, Bool.and_eq_true] at hs
   rcases he with hsuc | hback
-  · have hl := List.all_eq_true.mp hs.1 k hsuc
+  · have hl := List.all_eq_true.mp hs.1.1 k hsuc
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hl
     exact h.forward hl.2 (closed_at hf hb hl.2 ha) ha (by simp [preds, hl.1, hn, hsuc]) ho
-  · have hl : k ≤ j := by simpa [hback] using hs.2
+  · have hl : k ≤ j := by simpa [hback] using hs.1.2
     have hk := Nat.lt_of_le_of_lt hl hj
     exact h.back hk (closed_at hf hb hk ha) ha hn hback ho
 
@@ -2564,8 +2564,7 @@ variable {k : Nat}
 theorem Transfer.fit [DecidableEq Ty] (h : Transfer k o a) (hf : fitsIn tc store b act holes o = true) :
     fitsIn tc store b act holes a = true := by
   simp only [fitsIn, liveFit, Bool.and_eq_true] at hf ⊢
-  exact ⟨⟨List.all_eq_true.mpr (fun x hx => List.all_eq_true.mp hf.1.1 x ((h.live x).mpr hx)),
-    hf.1.2⟩, hf.2⟩
+  exact ⟨List.all_eq_true.mpr (fun x hx => List.all_eq_true.mp hf.1 x ((h.live x).mpr hx)), hf.2⟩
 
 theorem Transfer.owners (h : Transfer k o a) (ho : ownersLive store b act holes releasing o = true) :
     ownersLive store b act holes releasing a = true := by

@@ -68,7 +68,7 @@ read. -/
 theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
-    (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) (ordinary : node.transfers = false) (quiet : node.evs.any Ev.isTailCall = false) {X : Strand P}
+    (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) (quiet : node.evs.any Ev.isTailCall = false) {X : Strand P}
     (own : m'.strand? s = some X) (holding : X.holding = st.holding) {f' : Frame P}
     (stack : f' ∈ X.frames) (act : f'.act = f.act) (next : R.nodeOf f'.point = some (fn, k))
     (ended : m'.ended = none) {u : Store}
@@ -85,8 +85,8 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   have hs := hfrom.2.2.1
   have shares := hfrom.2.2.2.2.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun other)
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have ids : ∀ g ∈ st.frames, g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
       (ExitOthers.strand_id hs)
@@ -174,15 +174,12 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have hs := hfrom.2.2.1
   have run := running_of hfrom hp hm hfr
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have ordinary := ordinary_of reach at' fun callee i eq => by
-    rw [last] at eq
-    exact transfer callee i (Option.some.inj eq)
   have quiet := quiet_of at'.formed last tail exit
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have fid : f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
     have isOwn : b.isOwn x = true := Guards.own_of_formed at'.formed e (Ev.mem_of_getLast? last) x writes
     unfold Body.isOwn at isOwn
@@ -433,11 +430,10 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨callee, actuals, d, last, enter⟩, k, next, edge⟩ :=
     next_of_start (c := ctxAt R.tc (R.pr fn) b j) at'.atNode at'.control
-  have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
   have quiet := quiet_of at'.formed last rfl rfl
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
     (at'.unbegun fun _ _ _ eq => by cases eq)
-  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have plain : ∀ z ∈ args, z.2.targets = none := StackOrder.arguments row.toRowWhole
   -- the started strand's identity is new
   have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)

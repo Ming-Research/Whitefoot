@@ -266,27 +266,21 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) {x : String} (root : q.root = .binding f.act x) : Quiet store q := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    rw [empty] at hq
-    cases hq
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    exact context_quiet d hq root
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  exact context_quiet d hq root
 
 omit [Code C P] in
 private theorem hole_quiet {tc : TypeCells Ty} {val : Valuation} {t : Store} {trace : History}

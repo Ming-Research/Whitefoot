@@ -324,21 +324,16 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     obtain rfl := Option.some.inj body'
     exact (List.getElem?_eq_some_iff.mp hn).1
   have atNode : b.nodes[j]? = some b.nodes[j] := List.getElem?_eq_getElem inside
-  cases kind : b.nodes[j].transfers with
-  | true =>
-    exact Suspended.transfer reach run stack res point body atNode kind
-      (ExitOthers.rangesWellFormed_of_frameAgrees agrees) wf.2.1 nd' old
-  | false =>
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
-        store, events := evs, ctl, reached := reach, running := run, point, body
-        atNode, state
-        out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
-        agrees, shared := Realized.shares_of_running history.share run point body state, history }
-    have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
-      (fun _ entry => .inl (entry_writes (view := id) entry))
-      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old
-    rw [List.append_nil] at all
-    exact all
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
+      store, events := evs, ctl, reached := reach, running := run, point, body
+      atNode, state
+      out := Realized.outAt_of (R := R) body (pass.atNode inside).after, result := res
+      agrees, shared := Realized.shares_of_running history.share run point body state, history }
+  have all := Suspended.ordinary d stack nd' callers [] f ⟨[], stack.symm⟩
+    (fun _ entry => .inl (entry_writes (view := id) entry))
+    (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (by simp) old
+  rw [List.append_nil] at all
+  exact all
 
 end Kernel

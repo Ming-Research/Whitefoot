@@ -68,11 +68,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨_, _, ev, _, _, _, _, last, calls, _⟩ :=
     callEdge (R := R) (m := m) (f := f) at'.atNode at'.control
-  have ordinary := ordinary_of reach at' fun callee i eq => by
-    rw [last] at eq
-    rw [Option.some.inj eq] at calls
-    simp [Ev.callee] at calls
-  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
     exact StackOrder.arguments row.toRowWhole
@@ -84,7 +80,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have quiet : node.evs.any Ev.isTailCall = false := quiet
   have refs : ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧
       v.sel? = some z ∧ argPlaced R.tc store (R.rootTy st.frames store) cb x t z = true := refs
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have top := StateRuns.top_frame reach run
   have fid : f.act.1 = s :=

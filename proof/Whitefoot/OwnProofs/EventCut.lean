@@ -907,7 +907,7 @@ def Stands (d : RowPart C P Ty) (left : List String) (W : Place) : Prop :=
 access at a location of it or at the length of selected entries, given what it still holds of the boundary's: each
 reference variable's reference, each sound root but the bindings `left`, and
 what the reference `p` goes through selects on the way to the access. -/
-theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
+theorem ground_of
     (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
     (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre) {b : AState Ty}
     {gone left : List String} {K : List Place} (O : Operands d.context (d.after pre) b gone)
@@ -923,7 +923,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     (locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) W = true ∨ Stands d left W) :
     Ground d.context d.store (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) K W p := by
   have inside : pre <+: d.node.evs := ⟨S.e :: S.post, S.split.symm⟩
-  have R := B.ready transfers ordinary inside
+  have R := B.ready inside
   have active : d.f.act ∈ s₁.acts := R.active
   have held : ∀ x, d.b.isRef x = true → FirstEvent.Valid (d.after pre).holders x →
       d.store.holds (Place.binding d.f.act x) = true := by
@@ -937,7 +937,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     refine whole _ rfl (fun y mem eq => no ((Root.binding.inj eq).2 ▸ mem)) (root_good rfl fun u ty => ?_)
     have decl := CutRow.own_of_type (d := d) (u := s₁) ty
     exact ⟨binding_there active _, live_fit B.live hx decl⟩
-  have there : ∀ x, d.store.placeExists (Place.binding d.f.act x) = true := fun x => binding_there (d.active transfers) x
+  have there : ∀ x, d.store.placeExists (Place.binding d.f.act x) = true := fun x => binding_there d.active x
   refine ⟨fun x t _ ty => ?_, fun x own => ?_, fun x _ => ?_, fun x through => ?_, fun x through z hz q hq above nl => ?_,
     fun e he i hi y found => ⟨there y.2, ?_⟩⟩
   · have decl := CutRow.own_of_type (d := d) ty
@@ -977,12 +977,12 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
         have name : g.name = y.2 := by simpa using List.find?_some found'
         have ref : d.b.isRef y.2 = true := by
           rw [← name]
-          exact (d.inv ordinary inside).declared g (List.mem_of_find?_eq_some found')
+          exact (d.inv inside).declared g (List.mem_of_find?_eq_some found')
         exact held _ ref ⟨g, found', valid⟩
 
 /-- The same where the store holds all it held at the roots but `left`, but at
 the places `K`, none of them above the access. -/
-theorem ground_at (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
+theorem ground_at
     (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row₁ s₁ acc₁)
     (S : CutRow.Standing (d.cut path₁) pre) (B : (d.cut path₁).Boundary pre) {b : AState Ty}
     {gone left : List String} {K : List Place} (O : Operands d.context (d.after pre) b gone)
@@ -991,7 +991,7 @@ theorem ground_at (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     (beside : ∀ g ∈ K, g.covers W = false)
     (locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) W = true ∨ Stands d left W) :
     Ground d.context d.store (d.R.rootTy d.st.frames d.store) d.f.act (boundSoFar d.f.act d.events) K W p :=
-  ground_of transfers ordinary path₁ S B O dead C.refs (fun q _ off good => C.sound q off good) ready captured
+  ground_of path₁ S B O dead C.refs (fun q _ off good => C.sound q off good) ready captured
     (fun _ _ _ _ _ _ _ _ above off way => C.on_way off beside above way) locs
 
 end Store

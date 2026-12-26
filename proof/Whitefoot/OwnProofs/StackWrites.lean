@@ -184,13 +184,12 @@ theorem hole_owned {val : Valuation} {b : Body Ty} {a : AState Ty} {L : List Pla
   simpa [root, value] using was
 
 /-- What the agreement of activation `act` of body `b` with its state `a` rests on
-in the store `s`: no argument temporary holds a reference, what is live is an
+in the store `s`: what is live is an
 own-mode binding of its declared type, a reference is held under a name that
 may hold one, and each valid reference selects what a location the
 state gives it selects. -/
 structure Facts (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (b : Body Ty)
     (act : ActId) (a : AState Ty) : Prop where
-  unprepared : noPreparedRefs s act = true
   own : ∀ x ∈ a.live, ∃ u, b.decl? x = some (u, .own)
   machine : ∀ x, machineName x = true → x ∉ a.live
   declared : ∀ x u, b.decl? x = some (u, .own) → rt (.binding act x) = some u
@@ -367,7 +366,6 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
   chain := h.chain
   nd := h.nd
   ranges := h.ranges_kept
-  unprepared := facts.unprepared
   own := facts.own
   machine := facts.machine
   declared := facts.declared
@@ -393,21 +391,10 @@ theorem carries (facts : Facts tc val s rt b act a) (site : Site s b act a q) {L
     exact h.valid known.1 known.2.1 kept base (site.keys z mem valid _ known.1) ref
   fit _ _ kept typed old := h.fits kept typed (holdsFit_mono sub old)
   word _ _ kept word old := h.word_fits kept word (holdsFit_mono sub old)
-  temps n u arg old := by
-    have old := holdsFit_mono sub old
-    have ne : q.root ≠ (Place.binding act n).root := site.dead n (facts.machine n (Creation.arg_reserved arg))
-    have above : (Place.binding act n).covers q = false :=
-      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1
-    have below : q.covers (Place.binding act n) = false :=
-      Bool.eq_false_iff.mpr fun cover => ne (ov_covers_iff.mp cover).1.symm
-    simpa only [holdsFitExcept, exemptUnder, List.filterMap_cons, above, below, Bool.false_eq_true,
-      ↓reduceIte] using old
   quiet := quiet
 
 /-- What the frame's agreement rests on, it rests on after the write. -/
 theorem facts (facts : Facts tc val s rt b act a) (site : Site s b act a q) : Facts tc val t rt b act a where
-  unprepared := unprepared_same (fun x special => h.root_kept (site.dead x (facts.machine x special))) h.nd
-    facts.unprepared
   own := facts.own
   machine := facts.machine
   declared := facts.declared

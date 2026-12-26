@@ -224,7 +224,7 @@ theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d.toRowContext
 
 include stack h in
 theorem after : SharesKept.After d.R d.m d.st d.f callers d.store d.b d.node d.output :=
-  SharesKept.after_row d.reached d.history d.running stack d.ran (row_at d) d.ordinary fun begins => by
+  SharesKept.after_row d.reached d.history d.running stack d.ran (row_at d) fun begins => by
     rw [quiet h] at begins
     cases begins
 

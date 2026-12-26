@@ -205,40 +205,34 @@ theorem dest_empty (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl) {q : Place}
     (hq : q ∈ ctl.pendingDest) (o : ObjId) : heldCount o (u.get? q) = 0 := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    rw [empty] at hq
-    cases hq
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    have hd : q ∈ d.ctl.pendingDest := hq
-    rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
-    · exact quiet_count (dest_quiet reach run running stack res hq (x := y) (by rw [own]; rfl)) o
-    · rw [show u.get? q = none from empty]
-      rfl
-    · cases value : u.get? q with
-      | none => rfl
-      | some v =>
-        cases v with
-        | ref | range => rfl
-        | owned v =>
-          show v.handles.count o = 0
-          rw [no_handles (RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value))]
-          rfl
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  have hd : q ∈ d.ctl.pendingDest := hq
+  rcases RowOwners.dest_holds d hd with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
+  · exact quiet_count (dest_quiet reach run running stack res hq (x := y) (by rw [own]; rfl)) o
+  · rw [show u.get? q = none from empty]
+    rfl
+  · cases value : u.get? q with
+    | none => rfl
+    | some v =>
+      cases v with
+      | ref | range => rfl
+      | owned v =>
+        show v.handles.count o = 0
+        rw [no_handles (RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value))]
+        rfl
 
 /-- What a host call's premise says of the values one row passes. -/
 theorem host_bare {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {n : P}

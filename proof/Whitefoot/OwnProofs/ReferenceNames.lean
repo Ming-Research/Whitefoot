@@ -11,12 +11,11 @@ import Whitefoot.OwnProofs.Strands
 # Part L4, block E (#1630): the bindings that can hold a reference
 
 A binding of a frame's activation holds a reference only where it is a
-reference variable of the frame's function, the entry copy of a reference
-parameter or an argument temporary of a self transfer (`MayHoldRef`). A row
+reference variable of the frame's function or the entry copy of a reference
+parameter (`MayHoldRef`). A row
 records each reference it writes: a formation's or a selection's binder and an
-atomic statement's binding are reference variables, and a tail call prepares
-argument temporaries. A self transfer and a call pass a value parameter an
-owned value, and a start passes only owned values. So the fact holds of every
+atomic statement's binding are reference variables. A call passes a value
+parameter an owned value, and a start passes only owned values. So the fact holds of every
 frame of a run, by the induction of `FrameSteps.lean` (`nameTracking`).
 
 A scope exit queues whole releases only of value bindings and of temporaries
@@ -32,7 +31,7 @@ open ExitHistory
 
 /-- The names under which an activation of `b` can hold a reference. -/
 def MayHoldRef {Ty : Type} (b : Body Ty) (x : String) : Prop :=
-  (∃ t, b.decl? x = some (t, .ref)) ∨ (∃ y, x = entryName y) ∨ ∃ i, x = tempName "arg" i
+  (∃ t, b.decl? x = some (t, .ref)) ∨ ∃ y, x = entryName y
 
 /-- Every reference the activation holds is under such a name. -/
 def Names {Ty : Type} (u : Store) (act : ActId) (b : Body Ty) : Prop :=
@@ -186,11 +185,8 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
     exact check.1
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih name r ⟨held, ts, prior, ht, sel⟩
-  rcases d.source_records.2 w _ _ _ record with tr | atomic |
+  rcases d.source_records.2 w _ _ _ record with atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d.toRowRun (StackOrder.passedOutsideAt d.reached d.f.act) tr
-    exact .inr (.inr ⟨i, (Root.binding.inj eq).2⟩)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     rw [(Root.binding.inj eq).2]
     have binder : y ∈ d.b.atomicBinders :=
@@ -210,7 +206,6 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b, body, hi, hn, rfl⟩ := nodeAt?_some hat
   have control := acts
   simp only [stepActs, Bool.and_eq_true] at control
@@ -221,33 +216,14 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
     simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at typed
     exact typed.1
   refine ⟨fn, b, node, body, ?_, stays⟩
-  have before := input fn j b point body
-  cases tr : node.transfers with
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowWhole C P Ty := StepRow.whole
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-    exact ordinary_names d before
-  | true =>
-    have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
-    have goes := control.2
-    unfold controlMatches at goes
-    generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at goes
-    obtain ⟨_, _⟩ := pair
-    cases ctl <;> try simp [single] at goes
-    case create kind walk value dest n => cases kind <;> simp at goes
-    case scopeExit => simp [Ev.goesOn, Ev.endsStep] at goes
-    case goto n =>
-      let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (recording reach) body tr single res acts leaves
-      rintro x r ⟨held, ts, get, ht, sel⟩
-      rcases d.refs (x := x) (h := held) get (by rw [ht]; rfl) with old | decl | entry
-      · exact before x r ⟨held, ts, old, ht, sel⟩
-      · exact .inl decl
-      · exact .inr (.inl entry)
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have lt := (List.getElem?_eq_some_iff.mp hn).1
+  let d : RowWhole C P Ty := StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := es, ctl, runs := reach.bare, running := run, point, body
+      atNode := hn, state := Realized.stateAt_of body hi
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+  exact ordinary_names d (input fn j b point body)
 
 omit [DecidableEq Ty] [Code C P] in
 private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P)} {ctl : Control P} {fn : Nat}
@@ -318,7 +294,7 @@ theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Pl
     · unfold Body.boundNames at bound
       have look := (NodeEntry.lookup_param _ cb.locals (List.nodup_append.mp bound).1 par).1
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
-    · exact .inr (.inl entry)
+    · exact .inr entry
   · exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx point).elim
 
 theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -390,8 +366,8 @@ end ReferenceNames
 open ReferenceNames
 
 /-- Block E (#1630): the binding a scope exit queued for a whole release holds
-no reference when the release runs. It is no reference variable, entry copy or
-argument temporary, and no other binding of the frame holds one. -/
+no reference when the release runs. It is no reference variable or entry copy,
+and no other binding of the frame holds one. -/
 theorem wholeBindingReleaseHoldsNoRef : WholeBindingReleaseHoldsNoRef := by
   intro C P Ty _ _ R m s st f callers p walk tail reach live found hp hfr _ path v hv
   have due := ExitHistory.due_at reach found 0 _ tail hp
@@ -401,7 +377,7 @@ theorem wholeBindingReleaseHoldsNoRef : WholeBindingReleaseHoldsNoRef := by
   · rw [hfr] at hg
     have same := (List.cons.inj hg).1
     subst same
-    obtain ⟨x, root, entry, arg, _, ⟨fn, j, b, pt, hb, own⟩, _⟩ := due
+    obtain ⟨x, root, entry, _, ⟨fn, j, b, pt, hb, own⟩, _⟩ := due
     have ready := FrameSteps.ready (nameTracking R) reach live (List.mem_of_find?_eq_some found)
     have stack := ready.running (ready.pending (by rw [hp]; simp))
     rw [hfr] at stack
@@ -413,10 +389,9 @@ theorem wholeBindingReleaseHoldsNoRef : WholeBindingReleaseHoldsNoRef := by
       exfalso
       rw [root] at hv
       obtain ⟨r, sel⟩ := selects_some ht
-      rcases names fn j b pt hb x r ⟨v, ts, hv, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩ | ⟨i, eq⟩
+      rcases names fn j b pt hb x r ⟨v, ts, hv, ht, .inl sel⟩ with ⟨t, decl⟩ | ⟨y, eq⟩
       · exact own t decl
       · exact entry y eq
-      · exact arg i eq
   · rw [hfr] at hnil
     cases hnil
 

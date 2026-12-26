@@ -646,27 +646,10 @@ private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outsid
         selFitsExcept tc u (extra ++ holes) t (rootSel u act (.refParam x)) := by
     rw [h.rootSelection ha]
     exact h.selected outside (hr.root ha _) tc holes t
-  simp only [fitsIn, temporariesFit, Bool.and_eq_true] at hf ⊢
-  refine ⟨⟨?_, ?_⟩, List.all_eq_true.mpr ?_⟩
-  · simpa only [liveFit, same] using hf.1.1
-  · simpa only [entryTargetsFit, entry] using hf.1.2
-  · intro r hm
-    obtain ⟨x, rfl, hx⟩ := h.activation ha hm
-    have before := List.all_eq_true.mp hf.2 _ hx
-    simp only [h.binding ha]
-    cases hw : u.root? (.binding act x) with
-    | none => simpa only [hw] using before
-    | some w =>
-      have hs : SelectionBelow n w.sel? := hr _ (ov_root?_mem hw) ha
-      have he := h.selected outside hs tc holes
-      have hl := h.keysLive hk (r := .binding act x) ha hw
-      rw [hw] at before
-      cases hi : (List.range b.params.length).find? (tempName "arg" · == x) with
-      | none => simpa only [hi] using before
-      | some i =>
-        cases w with
-        | owned _ => simpa only [hi, same] using before
-        | ref _ | range _ _ => simpa only [hi, he, hl] using before
+  simp only [fitsIn, Bool.and_eq_true] at hf ⊢
+  refine ⟨?_, ?_⟩
+  · simpa only [liveFit, same] using hf.1
+  · simpa only [entryTargetsFit, entry] using hf.2
 
 include ha in
 omit [DecidableEq Ty] in
@@ -730,19 +713,6 @@ theorem writes (b : Body Ty) :
   simp only [writeEntryPlaces, h.binding ha]
 
 include ha in
-theorem prepared (hp : noPreparedRefs u act = true) : noPreparedRefs v act = true := by
-  unfold noPreparedRefs at hp ⊢
-  apply List.all_eq_true.mpr
-  rintro ⟨r, w⟩ hw
-  cases r with
-  | binding a x =>
-    by_cases eq : a = act
-    · subst a
-      exact List.all_eq_true.mp hp _ (h.members act ha x w hw)
-    · simp [eq]
-  | _ => rfl
-
-include ha in
 theorem waits {above : ActId}
     (hab : ∀ b : Body Ty, writeEntryPlaces v b above = writeEntryPlaces u b above)
     {tc : TypeCells Ty} {prog : OwnProgram Ty}
@@ -751,7 +721,7 @@ theorem waits {above : ActId}
     waitsHeld tc prog pr v fn j act fa above dests = true := by
   cases hf : prog[fn]? <;> cases hg : prog[fa]? <;>
     simp only [waitsHeld, hf, hg, Bool.and_eq_true] at hw ⊢ <;> try contradiction
-  refine ⟨⟨hw.1.1, h.prepared ha hw.1.2⟩, ?_⟩
+  refine ⟨hw.1, ?_⟩
   simpa only [waitingRefs, h.writes ha, hab, h.binding ha] using hw.2
 
 end BelowView

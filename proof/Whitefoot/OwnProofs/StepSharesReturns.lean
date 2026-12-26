@@ -279,13 +279,12 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
-  have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at'
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
-      (contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary).toRowRun.atomic_only begins
+      (contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at').toRowRun.atomic_only begins
     rw [only] at last
     cases last
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres

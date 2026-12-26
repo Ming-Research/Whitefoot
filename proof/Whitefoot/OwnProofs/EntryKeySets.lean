@@ -458,35 +458,28 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
   have whole : (∀ g ∈ callers, ∀ q, Key R m.store g q → Backed m.store q → Backed store q) →
       (∀ q, Key R store f q → Backed store q) → StackKeys R store (f :: callers) := fun low top =>
     (mine.tail.keep came low).push top fun g hg q key d hd => mine.below g hg q (key.back (came g hg)) d hd
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨low, top⟩ := transfer_live reach run running stack res rf.point rf.body rf.hn kind mine
-    obtain ⟨_, ⟨n, rfl⟩, _⟩ := Suspended.transfer_row reach running res rf.point rf.body rf.hn kind
-    exact ⟨whole low top, .inl ⟨n, rfl⟩, fun _ h => by simp [Control.pendingDest] at h,
-      fun _ _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h)⟩
-  | false =>
-    obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    have live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q := mine.live f List.mem_cons_self
-    refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
-      .inr (running_entries d), fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
-      fun entry args dest n walk eq => ?_⟩
-    · exact passed_live d live eq
-    · have passed := StackOrder.arguments d.toRowWhole
-      have eq : d.ctl = .start entry args dest n walk := eq
-      rw [eq] at passed
-      exact passed
+  obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  have live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q := mine.live f List.mem_cons_self
+  refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
+    .inr (running_entries d), fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
+    fun entry args dest n walk eq => ?_⟩
+  · exact passed_live d live eq
+  · have passed := StackOrder.arguments d.toRowWhole
+    have eq : d.ctl = .start entry args dest n walk := eq
+    rw [eq] at passed
+    exact passed
 
 /-- A row keeps the key sets of the other strands' frames. -/
 theorem row_others (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)

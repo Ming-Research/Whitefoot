@@ -428,7 +428,7 @@ theorem acts : d.store.acts = d.m.store.acts :=
 
 /-- The analysis's state at an event boundary of an ordinary node names live
 owners and declared references alone. -/
-theorem inv {pre : List (Ev Ty)} (ordinary : d.node.transfers = false) (inside : pre <+: d.node.evs) :
+theorem inv {pre : List (Ev Ty)} (inside : pre <+: d.node.evs) :
     RowOwners.RInv d.context (d.after pre) := by
   obtain ⟨entry, ok⟩ := RowOwners.node_facts d.reached.1 d.body d.atNode d.state
   exact entry.events (prog := d.R.prog) (fn := d.fn) fun e he =>

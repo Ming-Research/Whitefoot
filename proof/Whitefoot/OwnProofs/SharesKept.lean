@@ -1230,11 +1230,11 @@ theorem roots_nodup (reach : R.Reached m) (res : R.result m st f = .ok store evs
 def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
     (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
-    (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false) :
+    (at' : At R m st f store evs ctl fn j b node a out) :
     RowDone C P Ty :=
   StepRowContext.done
   { R, m, strand := s, st, f, fn, j, b, node, input := a, output := out, store, events := evs, ctl
-    reached := reach, running := run, point := at'.point, body := at'.body, atNode := at'.atNode, ordinary
+    reached := reach, running := run, point := at'.point, body := at'.body, atNode := at'.atNode
     state := at'.state, out := at'.left, result := res
     agrees := (agrees_top history.agree run hfr at'.point at'.body at'.state).1
     shared := Realized.shares_of_running history.share run at'.point at'.body at'.state, history }
@@ -1242,9 +1242,9 @@ def contextOf (reach : R.Reached m) (history : R.AgreedRun m)
 theorem after_row (reach : R.Reached m) (history : R.AgreedRun m)
     (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a out : AState Ty}
-    (at' : At R m st f store evs ctl fn j b node a out) (ordinary : node.transfers = false)
+    (at' : At R m st f store evs ctl fn j b node a out)
     (begins : node.beginsAtomic = true → st.holding = []) : After R m st f callers store b node out := by
-  let d : RowDone C P Ty := contextOf reach history run hfr res at' ordinary
+  let d : RowDone C P Ty := contextOf reach history run hfr res at'
   have old := (agrees_top history.agree run hfr at'.point at'.body at'.state).2
   have all : ∀ g ∈ callers, Below d g :=
     below d hfr history.share (roots_nodup reach res) begins callers [] f ⟨[], hfr.symm⟩
@@ -1338,13 +1338,13 @@ along an edge keeps the invariant. -/
 theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a out : AState Ty} (at' : At R m st f store evs ctl fn j b node a out)
-    (ordinary : node.transfers = false) (stored : m'.store = store) {X : Strand P}
+    (stored : m'.store = store) {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) {n : P}
     (stack : X.frames = { f with point := n } :: callers) (next : R.nodeOf n = some (fn, k))
     (edge : k ∈ node.succ ∨ node.back = some k) (other : ∀ o hd n, ctl ≠ .atomicBegin o hd n) : R.AllShare m' := by
   have reach := hfrom.1
   have run := running_of hfrom hp hm hfr
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' (at'.unbegun other)
   have wf : rangesWellFormed m'.store = true := by rw [stored]; exact after.ranges
   have own : m'.strand? s = some X := own_strand hfrom strands id
   have types : R.rootTy X.frames = R.rootTy st.frames := by

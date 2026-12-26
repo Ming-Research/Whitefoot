@@ -416,14 +416,14 @@ theorem outside : passedRefsOutside h.store d.f.act = true := by
 
 include h in
 /-- What the row that stands for the cut has at its end, the cut has. -/
-theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
+theorem boundary : d.Boundary pre := by
   have sound := h.sound
   have holes := h.no_holes
   have state := h.state
   obtain ⟨live, entries, opened⟩ := sound.shaped
   rw [holes] at live entries
   rw [state] at live
-  have inv := d.inv ordinary ⟨h.e :: h.post, h.split.symm⟩
+  have inv := d.inv ⟨h.e :: h.post, h.split.symm⟩
   have same := h.kept.stores
   refine ⟨?_, ?_, ?_, ?_⟩
   · rw [← live]

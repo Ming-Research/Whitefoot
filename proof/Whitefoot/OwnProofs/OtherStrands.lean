@@ -649,56 +649,37 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     obtain rfl := Option.some.inj (body'.symm.trans body)
     exact ⟨node, atNode⟩
   obtain ⟨node, atNode⟩ := inside
-  cases kind : node.transfers with
-  | true =>
-    have plain : ¬ ∀ n, ctl ≠ .goto n := by
-      intro plain
-      obtain ⟨_, _, _, atNode', ordinary, _⟩ := ExitOthers.row_node reach run res plain point body
-      rw [atNode] at atNode'
-      rw [Option.some.inj atNode', ordinary] at kind
-      cases kind
-    refine ⟨(Suspended.transfer_ranges reach run res point body atNode kind old).1, ?_, ?_, ?_⟩
-    · rintro entry args dests n rfl
-      exact (plain fun _ h => by cases h).elim
-    · rintro entry args dest n walk rfl
-      exact (plain fun _ h => by cases h).elim
-    · intro a mem takes _ o whole
-      obtain ⟨y, place, _⟩ := (BinderSet.transfer_whole reach run res point body atNode kind).1 a mem
-        (by rw [takes]; simp)
-      rw [place] at whole
-      cases congrArg Place.root whole
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-        reached := reach, running := run, point, body, atNode, state
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
-        agrees, shared := Realized.shares_of_running share run point body state, history }
-    have ranges : rangesWellFormed store = true :=
-      ExitOthers.rangesWellFormed_of_frameAgrees
-        (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
-          state d.out agrees d.shared history res)
-    refine ⟨ranges, fun entry args dests n eq => ?_, ?_, ?_⟩
-    · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
-      exact whole
-    · rintro entry args dest n walk eq ⟨x, v⟩ mem r
-      have plain := StackOrder.arguments d.toRowWhole
-      rw [show d.toRowRun.ctl = _ from eq] at plain
-      have none : v.targets = none := plain (x, v) mem
-      cases v with
-      | range _ _ => cases none
-      | owned _ => rfl
-      | ref _ => rfl
-    · intro a mem takes mark o whole
-      obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
-      rcases WriteSource.consume_origin d.toRowContext x takes mark with
-        ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
-      · rw [whole] at root
-        cases root
-      · rw [place] at whole
-        have path := congrArg Place.path whole
-        simp [Place.below] at path
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
+      reached := reach, running := run, point, body, atNode, state
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
+      agrees, shared := Realized.shares_of_running share run point body state, history }
+  have ranges : rangesWellFormed store = true :=
+    ExitOthers.rangesWellFormed_of_frameAgrees
+      (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode kind
+        state d.out agrees d.shared history res)
+  refine ⟨ranges, fun entry args dests n eq => ?_, ?_, ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d eq
+    exact whole
+  · rintro entry args dest n walk eq ⟨x, v⟩ mem r
+    have plain := StackOrder.arguments d.toRowWhole
+    rw [show d.toRowRun.ctl = _ from eq] at plain
+    have none : v.targets = none := plain (x, v) mem
+    cases v with
+    | range _ _ => cases none
+    | owned _ => rfl
+    | ref _ => rfl
+  · intro a mem takes mark o whole
+    obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
+    rcases WriteSource.consume_origin d.toRowContext x takes mark with
+      ⟨y, root⟩ | ⟨_, _, _, _, _, _, _, _, k, i, place⟩
+    · rw [whole] at root
+      cases root
+    · rw [place] at whole
+      have path := congrArg Place.path whole
+      simp [Place.below] at path
 
 /-- A share writes the further handle to a binding of its frame. -/
 private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}

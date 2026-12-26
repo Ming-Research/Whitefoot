@@ -44,24 +44,6 @@ private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnPro
       simp [evTyped, hb] at ht
     | _ => cases hc
 
-private theorem call_not_transfer [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
-    {node : Node Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
-    (hf : nodeFormed c a node.evs = true) (he : node.evs.getLast? = some e)
-    (hcall : e.callee = some (fa, ws)) : node.transfers = false := by
-  simp only [nodeFormed, Bool.and_eq_true, and_assoc] at hf
-  cases ht : node.transfers with
-  | false => rfl
-  | true =>
-    unfold Node.transfers at ht
-    obtain ⟨ev, hm, hv⟩ := List.any_eq_true.mp ht
-    rw [split_last he] at hm
-    rcases List.mem_append.mp hm with h | h
-    · have hh := List.all_eq_true.mp hf.1 ev h
-      cases ev <;> simp [Ev.isTransfer, Ev.endsStep] at hv hh
-    · have heq := List.mem_singleton.mp h
-      subst ev
-      cases e <;> simp [Ev.isTransfer, Ev.callee] at hv hcall
-
 /-- Only scope exits come after a self-tail call (`tailCallEnds`), so a list
 whose last event is neither a self-tail call nor a scope exit holds none. -/
 theorem no_tail_of_ends [DecidableEq Ty] {e : Ev Ty} (nt : e.isTailCall = false)
@@ -125,6 +107,7 @@ theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
   unfold Body.edgesFormed at he
   have h := List.all_eq_true.mp he j (List.mem_range.mpr hj)
   simp only [hn, Bool.and_eq_true] at h
+  replace h := h.1
   rcases hedge with hs | hs
   · have hh := List.all_eq_true.mp h.1 k hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
@@ -263,7 +246,7 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (hnt : node.transfers = false) (he : node.evs.getLast? = some e)
+    (hn : b.nodes[j]? = some node) (he : node.evs.getLast? = some e)
     (ha : R.stateAt fn j = some a)
     (hag : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store)
       b f.act [] [] a = true) (hed : k ∈ node.succ ∨ node.back = some k) :
@@ -276,7 +259,7 @@ private theorem Realized.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
   intro c o
   obtain ⟨u, ho, hu, tr⟩ := h.1.edgeStates hb hn ha he hed
   have row := hrow C P Ty R m s st f fn j b node a o store evs (.call entry args dests resume)
-    h.1 (h.running hp hm hs) hfn hb hn hnt ha ho hag
+    h.1 (h.running hp hm hs) hfn hb hn ha ho hag
     (Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha) h.2.2.2.2.2.1 hr
   simp only [Control.pendingDest, Control.releasedPlaces] at row
   refine ⟨u, ho, hu, tr, ?_⟩
@@ -304,11 +287,10 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
          frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
            (R.rootTy st.frames store) b f.act dests [] o = true) := by
   obtain ⟨fn, j, b, a, hfn, hb, ha, hag⟩ := (h.beforeRow hp hm hs).1
-  obtain ⟨node, hn, hformed, hc, hl⟩ := h.realizedNode hp hm hs hr hfn hb ha
+  obtain ⟨node, hn, _, hc, hl⟩ := h.realizedNode hp hm hs hr hfn hb ha
   obtain ⟨k, fa, e, ws, hk, hed, hentry, he, hcall, hnames⟩ :=
     callEdge (R := R) (m := m) (f := f) hn hc
-  have hnt := call_not_transfer hformed he hcall
-  obtain ⟨u, ho, hu, tr, out⟩ := h.resumeAlong hrow hp hm hs hr hfn hb hn hnt he ha hag hed
+  obtain ⟨u, ho, hu, tr, out⟩ := h.resumeAlong hrow hp hm hs hr hfn hb hn he ha hag hed
   exact ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu,
     hentry, he, hcall, hnames, (stepLeaves_parts hl).callArgsMatch, ⟨ho, tr, out⟩⟩
 
@@ -495,7 +477,6 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
     (he : node.evs.getLast? = some e) (hcall : e.callee = some (fa, ws))
     (hcb : R.prog[fa]? = some cb) (ha : act.2 < fresh.2)
-    (ready : noPreparedRefs store act = true)
     (sep : (writeEntryPlaces (bindArgs store fresh args) cb fresh).all
       (apartFromDest (protectedDest R.tc b act dests)) = true)
     (hcov : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
@@ -512,7 +493,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
   have view := BelowView.bind store fresh args
   simp only [waitsHeld, hb, hcb, Realized.ins_of_stateAt hb hu, Option.bind_some, id,
     waitingRefs, view.writes ha, view.binding ha, Bool.and_eq_true]
-  refine ⟨⟨List.any_eq_true.mpr ?_, view.prepared ha ready⟩,
+  refine ⟨List.any_eq_true.mpr ?_,
     List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
   · refine ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1, ?_⟩
     have edge : (node.succ.contains k || node.back == some k) = true := by simpa using hed
@@ -726,11 +707,6 @@ def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
     (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
       (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1)
     (he : node.evs.getLast? = some e) (hc : e.callee = some (fa, ws)) : RowDone C P Ty := by
-  have ordinary : node.transfers = false := by
-    obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
-    have nodeEq := Option.some.inj (hn'.symm.trans hn)
-    subst node'
-    exact call_not_transfer formed he hc
   have entryAgrees :
       frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
     obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
@@ -743,7 +719,7 @@ def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
   exact StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
       ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
-      point := hfn, body := hb, atNode := hn, ordinary, state := ha,
+      point := hfn, body := hb, atNode := hn, state := ha,
       out := ho, result := hr, agrees := entryAgrees,
       shared := Realized.shares_of_running h.2.2.2.2.1 (h.running hp hm hs) hfn hb ha
       history := h.2.2.2.2.2.1 }
@@ -1069,7 +1045,7 @@ private theorem RowDone.copyEntry (row : RowEventsAgreeShared)
     simpa [Body.placeTy, decl, stepsTy] using ht
   subst t
   have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
-    d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
+    d.store d.events d.ctl d.reached d.running d.point d.body d.atNode
     d.state d.out d.agrees d.shared d.history d.ran
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at ag
   exact CopyAt.of_entry ag.1.2.1.2.1 hm (List.any_eq_true.mpr ⟨entry, mem, by simp⟩)
@@ -1793,7 +1769,7 @@ private theorem CheckedCall.localArgument
     exact localArgumentLive formed apart last callee passed loc root live
   have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
     have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
-      d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
+      d.store d.events d.ctl d.reached d.running d.point d.body d.atNode
       d.state d.out d.agrees d.shared d.history d.ran
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
     have fit := ag.1.1.1.1.1 x survives
@@ -2678,17 +2654,16 @@ private theorem RowDone.checkedCall (d : RowDone C P Ty) {entry resume : P}
   have mem := List.mem_of_getElem? body
   simp only [body, Option.map_some, Option.getD_some] at names
   obtain ⟨fresh, free⟩ := unused_act d.store
-  exact ⟨⟨fresh, free, boundNames_nodup namesOk mem, names, copies, bound_not_arg namesOk mem⟩, checked⟩
+  exact ⟨⟨fresh, free, boundNames_nodup namesOk mem, names, copies⟩, checked⟩
 
 /-- What a call's step binds in the callee's activation, and where its caller
-resumes: each name once and no argument temporary, each range whole on its
-base, and each reference parameter and its entry copy one reference that
+resumes: each name once, each range whole on its base, and each reference parameter and its entry copy one reference that
 selects what the parameter may receive where the row ends. -/
 theorem rowCallArguments (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry bindings dests resume) :
     ∃ k fa cb, d.R.nodeOf resume = some (d.fn, k) ∧ (k ∈ d.node.succ ∨ d.node.back = some k) ∧
       d.R.nodeOf entry = some (fa, 0) ∧ d.R.prog[fa]? = some cb ∧ d.node.evs.any Ev.isTailCall = false ∧
-      (bindings.map Prod.fst).Nodup ∧ (∀ z ∈ bindings, z.1.startsWith "$arg" = false) ∧
+      (bindings.map Prod.fst).Nodup ∧
       (∀ z ∈ bindings, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       ∀ x t, (x, t, BindMode.ref) ∈ cb.params → ∃ v z, (x, v) ∈ bindings ∧ (entryName x, v) ∈ bindings ∧
         v.sel? = some z ∧ argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) cb x t z = true := by
@@ -2714,7 +2689,7 @@ theorem rowCallArguments (d : RowDone C P Ty) {entry resume : P} {bindings : Lis
     obtain ⟨z, sel, ty⟩ := call.argumentPlaced (d := d) last callee body cut good shared facts actual at' typed arg
     exact ⟨v, z, mem, two, sel, ty⟩
   refine ⟨k, fa, cb, next, edge, enter, body, call_no_tail formed last callee, bind.names.symm ▸ bind.distinct,
-    fun z hz => bind.noArgs z.1 (bind.names ▸ List.mem_map_of_mem hz), ?_, refs⟩
+    ?_, refs⟩
   rintro ⟨x, v⟩ hz r
   have bound : x ∈ cb.boundNames := by rw [← bind.names]; exact List.mem_map_of_mem hz
   rcases bound_name_cases bound with ⟨t, param⟩ | ⟨y, t, param, name⟩
@@ -3058,7 +3033,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
   subst target
   obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
   have bind : EntryBindings cb d.store act bindings :=
-    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
+    ⟨fresh, bound.distinct, bound.names, bound.copies⟩
   have sub : e.calledRow d.R.prog = some (substRow cb (callActuals e) (callOffset e), ws) := by
     cases e with
     | call _ _ _ _ tail =>
@@ -3929,7 +3904,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
             (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
             (∀ p, w.base = some p → q.covers p = false) ∧ ∀ p ∈ w.selectors, q.covers p = false := fun q hq => by
     obtain ⟨r, i, p, v, l, mem, cat, sel, hx, _, _, passed⟩ :=
-      call.writeActualIn (part := cb.structuralRow R.tc) rfl (fun _ h => (List.mem_filter.mp h).1) bind params attr hq
+      call.writeActualIn (part := cb.structuralRow R.tc) (fun _ h => (List.mem_filter.mp h).1) bind params attr hq
     obtain ⟨inRow, structural⟩ := List.mem_filter.mp mem
     exact (ctx.calledWrites he hc hcb hrow call rfl inRow cat sel.toRowActual hx
       (held (List.mem_of_getElem? passed) hx)).2 (sel.toRowActual.structural bind.distinct hx structural)
@@ -3945,10 +3920,9 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
   obtain ⟨node', hn', formed, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
-  have ready : noPreparedRefs store f.act = true := ctx.noPreparedRefs_of_noTail (call_no_tail formed he hc)
   have sep := h.callDestination hp hm hs hr hfn hb hn ha he hc hcb hen ctrl updates bound pushed
     (fun q hq name root => ((writes q hq).2 name root).1)
-  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt ready sep (fun q hq => covered b (writes q hq).1)
+  refine waitsAtCall (R := R) hb hn hed hu he hc hcb hlt sep (fun q hq => covered b (writes q hq).1)
     (fun q hq => covered (b.structuralRow R.tc) (parts q hq).1) ?_
     (fun q hq name root => (tr.live name).mp ((writes q hq).2 name root).2)
   intro q hq z hz valid w hw
@@ -3992,7 +3966,7 @@ theorem Realized.StepFrom.checkedEntry (h : R.StepFrom m s st m')
   have hbind : EntryBindings cb store act args := by
     simp only [hcb, Option.map_some, Option.getD_some] at hnames
     exact ⟨(h.callFresh hp hm hs hr).2.2.1, boundNames_nodup hnamesOk hmem,
-      hnames, hcopy, bound_not_arg hnamesOk hmem⟩
+      hnames, hcopy⟩
   refine ⟨cb, hcb, hrow, hbind, ?_, hchecked⟩
   exact basesOutside h.1 (h.running hp hm hs) hr cb
 

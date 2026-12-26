@@ -270,7 +270,7 @@ theorem bindings (h : StartArgs d entry args fa cb)
     (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) : EntryBindings cb d.store act args := by
   obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := d.reached.1
   have mem := List.mem_of_getElem? h.body
-  refine ⟨fresh, boundNames_nodup formed mem, h.names.trans h.bound.symm, ?_, bound_not_arg formed mem⟩
+  refine ⟨fresh, boundNames_nodup formed mem, h.names.trans h.bound.symm, ?_⟩
   have rest : args.drop cb.params.length = [] := List.drop_eq_nil_of_le (Nat.le_of_eq h.length)
   have want : ∀ as : List (String × Held), (cb.params.zip as).filterMap
       (fun (p, (_, w)) => if p.2.2 == BindMode.ref then some w else none) = ([] : List Held) := by
@@ -511,7 +511,7 @@ open RowControl
 theorem startStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     StartStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args dest n walk h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow h hp hm hfr hres fun d h frames waits ctl =>
     start_agrees d row others h frames waits ctl
 
 end Kernel

@@ -219,7 +219,7 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
   · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B refs (valid x through) hz hq
+    · obtain ⟨_, src⟩ := state_src I.path₁ I.S I.B refs (valid x through) hz hq
       obtain ⟨g, _, src⟩ := src o (at_.symm.trans root)
       exact ⟨g.targets, src⟩
 

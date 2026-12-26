@@ -82,7 +82,6 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-      unprepared := unprepared_same h.machine nd h.waits.unprepared
       own := fun _ live => h.live_own live
       machine := fun _ special => h.machine_dead special
       declared := fun _ _ decl => h.own_type decl
@@ -109,7 +108,6 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
       word := fun _ _ _ _ fits => fits
-      temps := fun _ _ _ fits => fits
       quiet := fun _ mem _ root _ value => hole_owned old mem root value }
   exact carries.agrees old
 
@@ -456,13 +454,13 @@ theorem returnAgrees : ReturnAgrees := by
     have reach := h.1
     have run := h.running hp hm hs
     obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, before⟩ := h.beforeRow hp hm hs
-    obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
-      ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
+    obtain ⟨node, input, output, atNode, state', out⟩ :=
+      ExitOthers.row_node reach run hr point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
-        reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
+        reached := reach, running := run, point, body, atNode, state, out, result := hr, agrees
         shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
     have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
     have clean : Reachability.Clean store := by

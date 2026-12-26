@@ -32,11 +32,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
     (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
-    (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
   rcases Nat.eq_zero_or_pos d.made with none_ | some_
-  · exact d.start_defined transfers named none_
+  · exact d.start_defined named none_
   cases kind : d.node.transfers with
   | true => exact transfer C P Ty d transfers named kind some_
   | false =>

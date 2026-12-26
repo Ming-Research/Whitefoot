@@ -68,25 +68,10 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
       ∀ q ∈ selPlaces R.tc (R.val m₀ g₀) m.store w.act r.path.place, chosen q) :
     Live w R chosen b m := by
   constructor
-  · intro e he hw x slot h root q hq
-    rcases slot with rfl | ⟨i, _, _, rfl⟩
-    · refine ⟨q, selected e he hw q (selPlaces_entry ?_), ov_covers_refl q⟩
-      rw [root]
-      exact held_places hq
-    · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
-      have missing := ReleaseOwners.no_argument (R := R) (args := args) formed point
-        (by simp [hb, names]) i
-      have eq : (bindArgs t w.act args).root? (.binding w.act (tempName "arg" i)) =
-          t.root? (.binding w.act (tempName "arg" i)) :=
-        bind_fold_other args (t.beginActivation w.act) missing
-      rw [store, eq] at root
-      have inv := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
-      obtain ⟨bound, acts, _⟩ := FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound
-      have mem := bound w.act (tempName "arg" i) (by rw [root]; rfl)
-      rw [acts] at mem
-      have lt := (inv.acts w.act mem).1
-      rw [fresh] at lt
-      exact (Nat.lt_irrefl _ lt).elim
+  · intro e he hw h root q hq
+    refine ⟨q, selected e he hw q (selPlaces_entry ?_), ov_covers_refl q⟩
+    rw [root]
+    exact held_places hq
   · refine ⟨⟨st, hs, ?_⟩, ?_⟩
     · cases shape : st.frames with
       | nil => simp [shape] at hf

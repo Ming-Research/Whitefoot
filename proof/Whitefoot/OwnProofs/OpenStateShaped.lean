@@ -291,113 +291,104 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
   intro younger g older split t opened o ho
   have before := (old st mem).1 younger g older split t opened o ho
   rw [Strand.awaited_run running.2.2.2.2.1] at before
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨whole, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    rw [empty]
-    refine fit_same (RootKept.execRow_same _ _ exec (.state o) fun a ha write root => ?_) before
-    obtain ⟨y, place, _⟩ := whole a ha write
-    rw [place] at root
-    cases root
-  | false =>
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  cases younger with
+  | nil =>
+    rw [stack] at split
+    obtain ⟨rfl, _⟩ := List.cons.inj split
+    obtain ⟨fn', j', b', x, point, body, atomic, label, decl⟩ := opened
     rw [rf.point] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    cases younger with
-    | nil =>
-      rw [stack] at split
-      obtain ⟨rfl, _⟩ := List.cons.inj split
-      obtain ⟨fn', j', b', x, point, body, atomic, label, decl⟩ := opened
-      rw [rf.point] at point
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-      rw [rf.body] at body
-      obtain rfl := Option.some.inj body
-      rw [stack] at holds
-      obtain ⟨o', objects, saved, _⟩ := holding_split [] holds ⟨fn, j, b, rf.point, rf.body, atomic, label⟩
-      rw [objects] at ho
-      obtain rfl := List.mem_singleton.mp ho
-      have ofit : openStateFit (ctxAt R.tc (R.pr fn) b j) m.store store f.act node ctl = true :=
-        d.open_state reach
-      have binder : b.openBinder j = some x := by
-        show ((b.opensOnEntry[j]?).bind id).join = some x
-        rw [label]
-        rfl
-      have bound : boundState m.store f.act x = some ⟨.state o, []⟩ := by simp [boundState, saved]
-      unfold openStateFit at ofit
-      simp only [ctxAt, binder, decl, bound] at ofit
-      refine holdsFit_mono (fun z hz => List.mem_append_left _ ?_) ofit
-      split at hz <;> first
-        | (simp only [Control.pendingDest]; exact RowShape.mem_of_guard hz)
-        | (rename_i control; rw [control]; exact RowShape.mem_of_guard hz)
-        | cases hz
-    | cons y younger =>
-      have eq := stack.symm.trans split
-      obtain ⟨rfl, tail⟩ := List.cons.inj eq
-      have low : g ∈ callers := by
-        rw [tail]
-        exact List.mem_append_right _ List.mem_cons_self
-      have here : g ∈ st.frames := by
-        rw [stack]
-        exact List.mem_cons_of_mem _ low
-      have foot : WaitingWrites.Foot d.R callers (.state o) := by
-        obtain ⟨fn', j', b', x, point, body, _, label, _⟩ := opened
-        exact ⟨g, low, fn', j', b', x, point, body, label⟩
-      have out := WaitingWrites.foot_outside d stack foot
-      have type := state_type reach mem holds (fun _ hk => hk) here split opened ho
-      have typed : typedAt R.tc m.store (R.rootTy st.frames m.store) t ⟨.state o, []⟩ = true := by
-        simp [typedAt, typeUnder, Place.covers, type]
-      have after := suspendedFramesAgree C P Ty R m s st f callers store evs ctl reach running stack
-        ⟨fn, j, b, a, rf.point, rf.body, state, agree⟩ waiting run res
-      refine RowEdits.kept_fit (d := d) (k := WaitingKept.limits d) (WaitingKept.respects d) (fun _ h => h)
-        (WaitingKept.whole_kept out) typed before ?_
-      intro q hq
-      obtain ⟨k, hk, hq⟩ := List.mem_flatMap.mp hq
-      obtain ⟨top, bottom, cut⟩ := List.append_of_mem hk
-      obtain ⟨g', rest, below⟩ : ∃ g' rest, bottom ++ g :: older = g' :: rest := by
-        cases bottom with
-        | nil => exact ⟨_, _, rfl⟩
-        | cons z zs => exact ⟨_, _, rfl⟩
-      have whole : f :: callers = top ++ k :: g' :: rest := by
-        rw [eq, cut, List.append_assoc, List.cons_append, below]
-      have lower : ∀ z ∈ g' :: rest, z ∈ callers := by
-        intro z hz
-        cases top with
-        | nil =>
-          obtain ⟨_, same⟩ := List.cons.inj whole
-          rw [same]
-          exact hz
-        | cons w top =>
-          obtain ⟨_, same⟩ := List.cons.inj whole
-          rw [same]
-          exact List.mem_append_right _ (List.mem_cons_of_mem _ hz)
-      have suffix : (g' :: rest) <:+ st.frames := ⟨top ++ [k], by
-        rw [stack, whole, List.append_assoc]
-        rfl⟩
-      obtain ⟨_, _, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
-      obtain ⟨_, _, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
-        rest whole q hq
-      rw [Machine.afterRow_store] at endAt
-      have typedStart := (Bool.and_eq_true_iff.mp startAt).1
-      have typedEnd : typedAt R.tc store (R.rootTy (g' :: rest) store) u q = true :=
-        (Bool.and_eq_true_iff.mp endAt).1
-      have types := WaitingKept.types_kept reach running res rf.point rf.body rf.hn (gs := g' :: rest)
-        (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ (lower z hz))
-        fun z hz same => (lower_act reach mem stack (lower z hz) same).elim
-      have root := WaitingKept.suffix_root reach mem suffix typedStart
-      refine ⟨u, ?_⟩
-      show typedAt R.tc store (R.rootTy st.frames m.store) u q = true
-      rw [EntriesTyped.typedAt_root (root.trans (congrFun types q.root).symm)]
-      exact typedEnd
+    rw [stack] at holds
+    obtain ⟨o', objects, saved, _⟩ := holding_split [] holds ⟨fn, j, b, rf.point, rf.body, atomic, label⟩
+    rw [objects] at ho
+    obtain rfl := List.mem_singleton.mp ho
+    have ofit : openStateFit (ctxAt R.tc (R.pr fn) b j) m.store store f.act node ctl = true :=
+      d.open_state reach
+    have binder : b.openBinder j = some x := by
+      show ((b.opensOnEntry[j]?).bind id).join = some x
+      rw [label]
+      rfl
+    have bound : boundState m.store f.act x = some ⟨.state o, []⟩ := by simp [boundState, saved]
+    unfold openStateFit at ofit
+    simp only [ctxAt, binder, decl, bound] at ofit
+    refine holdsFit_mono (fun z hz => List.mem_append_left _ ?_) ofit
+    split at hz <;> first
+      | (simp only [Control.pendingDest]; exact RowShape.mem_of_guard hz)
+      | (rename_i control; rw [control]; exact RowShape.mem_of_guard hz)
+      | cases hz
+  | cons y younger =>
+    have eq := stack.symm.trans split
+    obtain ⟨rfl, tail⟩ := List.cons.inj eq
+    have low : g ∈ callers := by
+      rw [tail]
+      exact List.mem_append_right _ List.mem_cons_self
+    have here : g ∈ st.frames := by
+      rw [stack]
+      exact List.mem_cons_of_mem _ low
+    have foot : WaitingWrites.Foot d.R callers (.state o) := by
+      obtain ⟨fn', j', b', x, point, body, _, label, _⟩ := opened
+      exact ⟨g, low, fn', j', b', x, point, body, label⟩
+    have out := WaitingWrites.foot_outside d stack foot
+    have type := state_type reach mem holds (fun _ hk => hk) here split opened ho
+    have typed : typedAt R.tc m.store (R.rootTy st.frames m.store) t ⟨.state o, []⟩ = true := by
+      simp [typedAt, typeUnder, Place.covers, type]
+    have after := suspendedFramesAgree C P Ty R m s st f callers store evs ctl reach running stack
+      ⟨fn, j, b, a, rf.point, rf.body, state, agree⟩ waiting run res
+    refine RowEdits.kept_fit (d := d) (k := WaitingKept.limits d) (WaitingKept.respects d) (fun _ h => h)
+      (WaitingKept.whole_kept out) typed before ?_
+    intro q hq
+    obtain ⟨k, hk, hq⟩ := List.mem_flatMap.mp hq
+    obtain ⟨top, bottom, cut⟩ := List.append_of_mem hk
+    obtain ⟨g', rest, below⟩ : ∃ g' rest, bottom ++ g :: older = g' :: rest := by
+      cases bottom with
+      | nil => exact ⟨_, _, rfl⟩
+      | cons z zs => exact ⟨_, _, rfl⟩
+    have whole : f :: callers = top ++ k :: g' :: rest := by
+      rw [eq, cut, List.append_assoc, List.cons_append, below]
+    have lower : ∀ z ∈ g' :: rest, z ∈ callers := by
+      intro z hz
+      cases top with
+      | nil =>
+        obtain ⟨_, same⟩ := List.cons.inj whole
+        rw [same]
+        exact hz
+      | cons w top =>
+        obtain ⟨_, same⟩ := List.cons.inj whole
+        rw [same]
+        exact List.mem_append_right _ (List.mem_cons_of_mem _ hz)
+    have suffix : (g' :: rest) <:+ st.frames := ⟨top ++ [k], by
+      rw [stack, whole, List.append_assoc]
+      rfl⟩
+    obtain ⟨_, _, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
+    obtain ⟨_, _, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
+      rest whole q hq
+    rw [Machine.afterRow_store] at endAt
+    have typedStart := (Bool.and_eq_true_iff.mp startAt).1
+    have typedEnd : typedAt R.tc store (R.rootTy (g' :: rest) store) u q = true :=
+      (Bool.and_eq_true_iff.mp endAt).1
+    have types := WaitingKept.types_kept reach running res rf.point rf.body rf.hn (gs := g' :: rest)
+      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ (lower z hz))
+      fun z hz same => (lower_act reach mem stack (lower z hz) same).elim
+    have root := WaitingKept.suffix_root reach mem suffix typedStart
+    refine ⟨u, ?_⟩
+    show typedAt R.tc store (R.rootTy st.frames m.store) u q = true
+    rw [EntriesTyped.typedAt_root (root.trans (congrFun types q.root).symm)]
+    exact typedEnd
 
 /-- A row writes no root another strand's frames can read. -/
 theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)

@@ -126,7 +126,7 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
   have fm := List.all_eq_true.mp formed j (List.mem_range.mpr lt)
   simp only [atNode] at fm
-  have fm1 := (Bool.and_eq_true_iff.mp fm).1
+  have fm1 := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp fm).1).1
   have hkm : k ∈ node.succ := List.contains_iff_mem.mp succ
   have hk := List.all_eq_true.mp fm1 k hkm
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hk

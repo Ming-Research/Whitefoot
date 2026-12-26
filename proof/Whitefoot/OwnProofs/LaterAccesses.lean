@@ -19,12 +19,12 @@ namespace Kernel
 open EventCut
 
 theorem laterAccessesDefined : LaterAccessesDefined := by
-  intro C P Ty _ _ d pre post e headers transfers named states ordinary hold split low high
+  intro C P Ty _ _ d pre post e headers named states hold split low high
   obtain ⟨row₁, s₁, acc₁, _, _, _, _, _, path₁, _, count₁, _⟩ := CutRow.cut_at d.path low
   have at_ : (d.cut path₁).At pre := ⟨⟨_, split.symm⟩, count₁⟩
   obtain ⟨S⟩ := CutRow.standing_at (d := d.cut path₁) split at_
   have I : Inside d pre post e :=
-    { headers, transfers, named, states, ordinary, split, row₁, s₁, acc₁, path₁, at_, S
+    { headers, named, states, split, row₁, s₁, acc₁, path₁, at_, S
       B := hold pre e post split _ _ _ path₁ at_ }
   cases starts : d.row.attempt d.st.reach with
   | finish => simp only [Row.StartsDefined, starts]

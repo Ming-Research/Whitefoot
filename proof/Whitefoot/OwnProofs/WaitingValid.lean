@@ -506,11 +506,8 @@ private theorem begun_valid (h : R.StepFrom m s st m') {callers : List (Frame P)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (at'.point.symm.trans point))
   obtain rfl := Option.some.inj (at'.body.symm.trans body)
   obtain rfl := Option.some.inj (at'.atNode.symm.trans atNode)
-  have ordinary := SharesKept.ordinary_of h.1 at' fun callee k same => by
-    rw [last] at same
-    cases same
   have valid : refValid (m.afterRow s store evs).trace (.binding g.act x) = true :=
-    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at' ordinary) last
+    row_valid (SharesKept.contextOf h.1 h.2.2.2.2.2.1 running frames res at') last
   obtain ⟨_, _, control, eq⟩ := rowStep_of_stepFrom h pending mode frames res
   simp only [applyControl] at control
   split at control

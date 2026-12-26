@@ -137,14 +137,14 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
     (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       ∃ v ts, m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) :
     Source b g.act a.live (StateHeld.Opened R g) m.store q := by
-  obtain ⟨node', input, output, atNode', ordinary, start, out⟩ :=
-    ExitOthers.row_node before run res (fun _ h => by cases h) point body
+  obtain ⟨node', input, output, atNode', start, out⟩ :=
+    ExitOthers.row_node before run res point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
   let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
       store := post, events, ctl := .call entry actual [q] g.point, runs := before.bare, running := run, point, body
-      atNode, ordinary, state := start, out, result := res }
+      atNode, state := start, out, result := res }
   have source := row_source d last (resume := g.point) rfl
   change Source b site.act _ (StateHeld.Opened R g) prev.store q at source
   rw [act] at source

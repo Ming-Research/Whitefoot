@@ -131,10 +131,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
     intro e0 last join
     have alone : e0.standsAlone = true := by rcases join with rfl | ⟨_, rfl⟩ <;> rfl
     have single := single_of at'.formed last alone
-    have kind := ordinary_of hfrom.1 at' fun callee n eq => by
-      rw [last] at eq
-      rcases join with rfl | ⟨_, rfl⟩ <;> cases eq
-    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at' kind) ?_
+    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at') ?_
     show nodeAccesses _ _ a node.evs = []
     rw [single]
     rcases join with rfl | ⟨_, rfl⟩ <;> rfl
@@ -291,9 +288,8 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     · exact ⟨_, _, _, by assumption⟩
     · cases control
   have only := single_of at'.formed last rfl
-  have kind := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' kind fun _ => holding
-  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' fun _ => holding
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
   have wf : rangesWellFormed (commit m1 e).store = true := by rw [show (commit m1 e).store = store from stored]; exact after.ranges
   have own := own_strand hfrom strands id

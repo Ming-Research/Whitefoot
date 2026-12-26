@@ -291,7 +291,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.create .shared w v d n)) (fresh : o ∉ st.holding)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (atNode : b.nodes[j]? = some node) (ordinary : node.transfers = false)
+    (atNode : b.nodes[j]? = some node)
     (last : node.evs.getLast? = some (.share name src ty))
     (state : R.stateAt fn j = some input) (after : R.outAt fn j = some out) (a : StrandId)
     (old : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
@@ -301,7 +301,7 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
       (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
   let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
+      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_

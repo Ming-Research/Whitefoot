@@ -431,19 +431,17 @@ def Ev.isScopeExit : Ev Ty → Bool
   | _ => false
 
 omit [DecidableEq Ty] in
-/-- Whether one scope exit, and nothing else, comes after the first self-tail
-call of a node's events: a guaranteed self-tail call is the sole expression of
-a return, and after its arguments are captured only the releases of the scopes
-it leaves run before the activation that replaces this one starts [FN-10]. One
-scope exit leaves every scope, since a node owes an edge's releases at its last
-event only (`nodeReleasesFrom`). -/
+/-- Whether only scope exits come after the first self-tail call of a node's
+events: a guaranteed self-tail call is the sole expression of a return, and
+after its arguments are captured only the releases of the scopes it leaves run
+before the activation that replaces this one starts [FN-10]. A scope exit ends
+its step (`Ev.endsStep`), so at most one comes, and `Body.edgesFormed` asks for
+it: one exit leaves every scope, since a node owes an edge's releases at its
+last event only (`nodeReleasesFrom`). -/
 def tailCallEnds (evs : List (Ev Ty)) : Bool :=
   match evs.findIdx? Ev.isTailCall with
   | none => true
-  | some i =>
-    match evs.drop (i + 1) with
-    | [.scopeExit _] => true
-    | _ => false
+  | some i => (evs.drop (i + 1)).all Ev.isScopeExit
 
 /-- Whether an event starts or joins a strand [WAIT-3], shares an object's
 handle [EXEC-2], or begins or ends an atomic statement [SHARE-2]. -/
@@ -586,7 +584,7 @@ in a return node, where there is no successor to check it on entry. A
 field move's owner is not written again in its node, so its releases read
 the old value (`releasesBeforeReuse`) [WIN-3]. An assignment that displaces
 an old value has a type for its release (`temporariesTyped`) [WIN-4]. In the
-node of a self-tail call one scope exit comes after it (`tailCallEnds`): it is
+node of a self-tail call only a scope exit comes after it (`tailCallEnds`): it is
 the sole expression of a return, and after it captures its arguments only the
 releases of the scopes it leaves run before the activation that replaces this
 one starts [FN-10]. A join is its node's only event
@@ -1338,7 +1336,8 @@ and a backedge returns to a node not after its own. The pass joins at a node
 the states after its forward predecessors only (`preds`) and at a loop head
 the states its backedges deliver (`backPreds`), so an edge of another kind
 reaches a node whose state on entry is not judged against it. The node of a
-self-tail call has neither: another activation goes on [FN-10]. -/
+self-tail call has neither, since another activation goes on, and ends in the
+scope exit that leaves every scope of this one [FN-10]. -/
 def Body.edgesFormed (b : Body Ty) : Bool :=
   (List.range b.nodes.length).all fun j =>
     match b.nodes[j]? with
@@ -1347,7 +1346,7 @@ def Body.edgesFormed (b : Body Ty) : Bool :=
         (match node.back with
          | some h => decide (h ≤ j)
          | none => true) &&
-        (!node.tailCalls || (node.succ.isEmpty && node.back.isNone))
+        (!node.tailCalls || (node.succ.isEmpty && node.back.isNone && node.evs.getLast?.any Ev.isScopeExit))
     | none => true
 
 /-- Whether two states have one scope, as sets of bindings. -/

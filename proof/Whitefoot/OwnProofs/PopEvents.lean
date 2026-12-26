@@ -88,7 +88,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     Usable.plain held (through.trans none_) (List.mem_append_left _ mem)
   have placed : Placed d.context [] l :=
     U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
-  have ground := ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
+  have ground := ground_at I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
     (W := acc.place) (by simp) (.inr ⟨l, placed, _, under l hl, stores⟩)
   obtain ⟨T, _, address⟩ := consume_address kind held
   have rooted : ∃ u, d.R.rootTy d.st.frames d.store acc.place.root = some u := by
@@ -200,7 +200,7 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess d pre .consume
   refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
   · rw [kind] at rd
     cases rd
-  · refine write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers (p := b.extend [.part t .last])
+  · refine write_admitted I.path₁ I.S I.B U.carries.refs I.states I.headers (p := b.extend [.part t .last])
       (fun y hy => ready.1 y (through.symm.trans hy)) ?_ (I.writable mem (by simp)) placed.2 (I.under mem l hl) stores
     unfold OwnOrigin at origin ⊢
     rw [through]

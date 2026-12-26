@@ -926,7 +926,7 @@ structure Ready (d : RowPart C P Ty) (a : AState Ty) : Prop where
   held : ∀ x, FirstEvent.Valid a.holders x → (d.store.root? (.binding d.f.act x)).isSome = true
 
 /-- A running frame's activation exists at every cut of its row. -/
-theorem active (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true) :
+theorem active (d : RowPart C P Ty) :
     d.f.act ∈ d.store.acts := by
   have all : d.R.ReachableFrames := fun u reach => (allAgree_of_agreeing returnAgrees d.R u reach).agree
   rw [d.acts]
@@ -934,11 +934,10 @@ theorem active (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.pr
 
 /-- What the store holds at a boundary readies the next event. -/
 theorem Boundary.ready {pre : List (Ev Ty)} (h : d.Boundary pre)
-    (transfers : transfersFollowTailCalls d.R.prog = true) (ordinary : d.node.transfers = false)
     (inside : pre <+: d.node.evs) : d.Ready (d.after pre) where
-  active := d.active transfers
+  active := d.active
   live := h.live
-  own := (d.inv ordinary inside).own
+  own := (d.inv inside).own
   held := fun x ⟨g, found, valid⟩ => by
     obtain ⟨w, selected, _⟩ := h.held g (List.mem_of_find?_eq_some found) valid
     have name : g.name = x := by simpa using List.find?_some found
@@ -1114,12 +1113,12 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
       · cases held
 
 /-- The same given what the store holds at the boundary. -/
-theorem first_at_boundary (transfers : transfersFollowTailCalls d.R.prog = true)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (ordinary : d.node.transfers = false)
+theorem first_at_boundary
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre) :
     d.row.StartsDefined d.st.reach d.store := by
-  refine first_defined named split at_ ?_ some_ (boundary.ready transfers ordinary at_.1)
+  refine first_defined named split at_ ?_ some_ (boundary.ready at_.1)
   unfold Node.transfers at ordinary
   simpa using List.any_eq_false.mp ordinary e (by rw [split]; simp)
 
@@ -1142,7 +1141,7 @@ theorem transfer_accesses (d : RowPart C P Ty) (moves : d.node.transfers = true)
 
 /-- At every cut of a transfer's row, an argument temporary it has still to
 take holds a value. -/
-theorem argument_there (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
+theorem argument_there (d : RowPart C P Ty)
     (moves : d.node.transfers = true) {row : Row P} {s : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) :
     ∀ i < d.b.params.length, ∀ n, (RowEvent.accesses acc).length ≤ n →
@@ -1182,7 +1181,7 @@ theorem argument_there (d : RowPart C P Ty) (transfers : transfersFollowTailCall
     · cases first
 
 /-- Whatever a transfer's row does next is defined. -/
-theorem transfer_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
+theorem transfer_defined (d : RowPart C P Ty)
     (moves : d.node.transfers = true) : d.row.StartsDefined d.st.reach d.store := by
   unfold Row.StartsDefined
   cases starts : d.row.attempt d.st.reach with
@@ -1197,12 +1196,12 @@ theorem transfer_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCa
     obtain ⟨i, hi, mem⟩ := List.mem_flatMap.mp (List.mem_of_getElem? index)
     have lt := List.mem_range.mp hi
     rcases pass_access (c := d.context) lt mem with rfl | ⟨_, rfl⟩
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl)
+    · exact binding_defined d.active starts plain (at_binding matched rfl)
         fun _ => d.argument_there transfers moves d.path i lt d.made (Nat.le_refl _) index
-    · exact binding_defined (d.active transfers) starts plain (at_binding matched rfl) fun nw => absurd kind nw
+    · exact binding_defined d.active starts plain (at_binding matched rfl) fun nw => absurd kind nw
 
 /-- A row that has made no access goes on. -/
-theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls d.R.prog = true)
+theorem start_defined (d : RowPart C P Ty)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (none_ : d.made = 0) :
     d.row.StartsDefined d.st.reach d.store := by
   have start : d.m.store = d.store ∧ [] = d.events :=
@@ -1240,7 +1239,7 @@ theorem start_defined (d : RowPart C P Ty) (transfers : transfersFollowTailCalls
         unfold frameAgrees fitsIn at live
         simp only [Bool.and_eq_true] at live
         exact {
-          active := d.active transfers
+          active := d.active
           live := start.1 ▸ live.1.1.1.1.1
           own := fun x hx => List.all_eq_true.mp owned x hx
           held := fun x valid => by
@@ -1254,7 +1253,7 @@ theorem firstAccessesDefined : FirstAccessesDefined := by
   intro C P Ty _ _ R m s st f premises attempt transfers named run
   have reached := Realized.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
-  exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined transfers named rfl
+  exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined named rfl
 
 theorem transferAccessesDefined : TransferAccessesDefined := by
   intro C P Ty _ _ d transfers _ moves _

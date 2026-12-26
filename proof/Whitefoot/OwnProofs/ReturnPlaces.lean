@@ -205,58 +205,44 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
   have exec := res
   unfold Realized.result at exec
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨whole, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
-    refine ⟨vacant_same (fun k _ q _ o _ => ?_) old, ?_⟩
-    · refine RootKept.execRow_same _ _ exec (.state o) fun a ha write root => ?_
-      obtain ⟨y, place, _⟩ := whole a ha write
-      rw [place] at root
+  obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
+  obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → (WaitingKept.limits d).apart q := by
+    intro k hk q hq o root
+    obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
+    exact (state_apart d stack split hq root).1
+  refine ⟨⟨fun k hk q hq o root => ?_, old.apart, old.bottom⟩, ?_⟩
+  · intro v value
+    have value : d.store.get? q = some v := value
+    rw [(WaitingKept.chain d).value (away k hk q hq o root)] at value
+    exact old.quiet k hk q hq o root v value
+  · intro entry args dests resume eq z hz
+    refine ⟨fun o root v value => ?_, fun k hk q hq o root => call_apart d eq hz (away k hk q hq o root) root⟩
+    have hz' : z ∈ d.ctl.pendingDest := by
+      show z ∈ ctl.pendingDest
+      rw [eq]
+      exact hz
+    have value : d.store.get? z = some v := value
+    rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+    · rw [own] at root
       cases root
-    · intro entry args dests resume eq d hd
-      subst eq
-      have empty : dests = [] := empty
-      rw [empty] at hd
-      cases hd
-  | false =>
-    obtain ⟨agrees, _⟩ := OpenStates.running_agrees run running stack
-    obtain ⟨fn', j', b', a, point, body, state, agree⟩ := agrees
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    have away : ∀ k ∈ st.frames, ∀ q ∈ k.dests, ∀ o, q.root = .state o → (WaitingKept.limits d).apart q := by
-      intro k hk q hq o root
-      obtain ⟨younger, g, rest, split⟩ := caller_of old hk hq
-      exact (state_apart d stack split hq root).1
-    refine ⟨⟨fun k hk q hq o root => ?_, old.apart, old.bottom⟩, ?_⟩
-    · intro v value
-      have value : d.store.get? q = some v := value
-      rw [(WaitingKept.chain d).value (away k hk q hq o root)] at value
-      exact old.quiet k hk q hq o root v value
-    · intro entry args dests resume eq z hz
-      refine ⟨fun o root v value => ?_, fun k hk q hq o root => call_apart d eq hz (away k hk q hq o root) root⟩
-      have hz' : z ∈ d.ctl.pendingDest := by
-        show z ∈ ctl.pendingDest
-        rw [eq]
-        exact hz
-      have value : d.store.get? z = some v := value
-      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
-      · rw [own] at root
-        cases root
-      · rw [empty] at value
-        cases value
-      · cases v with
-        | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
+    · rw [empty] at value
+      cases value
+    · cases v with
+      | ref | range => rfl
+      | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
 
 /-- A place in a state that a frame writes on its return is in a state its
 strand holds. -/

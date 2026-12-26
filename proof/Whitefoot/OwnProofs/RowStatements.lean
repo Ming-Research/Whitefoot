@@ -224,7 +224,7 @@ open RowControl
 theorem atomicEndStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     AtomicEndStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow h hp hm hfr hres fun d h frames waits ctl =>
     atomicEnd_agrees d row others h frames waits ctl
 
 /-- `JoinStepAgrees`, from what #1514 proves. -/
@@ -232,7 +232,7 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
   intro C P Ty _ _ R m m' s st f callers store evs ctl h hp hm hfr hres kind
   have plain : ∀ n, ctl ≠ .goto n := by
     rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> intro _ e <;> cases e
-  refine ofRow h hp hm hfr hres plain fun d h frames waits ctl => ?_
+  refine ofRow h hp hm hfr hres fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
   have res := d.ran
   have acts := d.toRowWhole.stepChecks.1
@@ -257,7 +257,7 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
 theorem atomicBeginStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     AtomicBeginStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs o hd n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow h hp hm hfr hres fun d h frames waits ctl =>
     atomicBegin_agrees d row others h frames waits ctl
 
 end Kernel

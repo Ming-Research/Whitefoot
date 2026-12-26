@@ -44,15 +44,15 @@ theorem open_strand {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st 
 theorem of_row {Goal : Realized C P Ty → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
-    (hres : R.result m st f = .ok store evs ctl) (plain : ∀ n, ctl ≠ .goto n)
+    (hres : R.result m st f = .ok store evs ctl)
     (use : ∀ d : RowDone C P Ty, d.R.StepFrom d.m d.strand d.st m' → d.st.frames = d.f :: callers →
       d.R.SuspendedAgree d.m d.st.frames [] d.f callers → d.ctl = ctl → Goal d.R) : Goal R := by
   obtain ⟨run, both⟩ := StackNext.before h hp hm hfr
   obtain ⟨fn, j, b, a, point, body, state, agrees⟩ := both.1
-  obtain ⟨node, a', o, atNode, ordinary, state', out⟩ := ExitOthers.row_node h.1 run hres plain point body
+  obtain ⟨node, a', o, atNode, state', out⟩ := ExitOthers.row_node h.1 run hres point body
   exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
-      reached := h.1, running := run, point, body, atNode, ordinary, state, out, result := hres
+      reached := h.1, running := run, point, body, atNode, state, out, result := hres
       agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
       history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl

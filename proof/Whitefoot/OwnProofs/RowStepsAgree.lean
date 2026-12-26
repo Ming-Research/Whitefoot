@@ -198,7 +198,7 @@ end RowStepsAgree
 every program. -/
 theorem createStepAgrees : CreateStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store es w x d n hfrom hp hm hfr hres
-  exact RowControl.ofRow hfrom hp hm hfr hres (fun _ same => by cases same)
+  exact RowControl.ofRow hfrom hp hm hfr hres
     fun row step frames below ctl => RowStepsAgree.create_row row step frames below ctl
 
 end Kernel
