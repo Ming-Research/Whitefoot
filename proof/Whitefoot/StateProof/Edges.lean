@@ -193,7 +193,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hb : p = b := ht.1.1.2
     subst hb
-    have hall : ∀ q ∈ es, p.covers q = true := by
+    have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
       cases he : σ.element ty with
       | none =>
@@ -202,7 +202,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
       | some el =>
         rw [he] at hel
         intro q hq
-        have h := List.all_eq_true.1 (show es.all (fun q => p.covers q &&
+        have h := List.all_eq_true.1 (show es.all (fun q => b.covers q &&
           (ownedAt entry q).any (fun w => typedHeld σ (.owned w) el)) = true from hel) q hq
         exact (Bool.and_eq_true_iff.1 h).1
     have hm : es.map (ownedAt t) = es.map (ownedAt s) :=
@@ -656,13 +656,13 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
       | group sel =>
         rw [step_group] at H
         have hg : positionsOf σ idx false ty (some b) sel = positionsOf σ idx false ty (some a) sel ∧
-            positionWords σ false vp ty (some b) sel = positionWords σ false vp ty (some a) sel := by
+            positionWords σ idx false vp ty (some b) sel = positionWords σ idx false vp ty (some a) sel := by
           have hdeps := partsApart_mono H fun _ hx => List.mem_append_left _ hx
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
           | whole | measure _ | page _ | segment _ | window _ | all =>
-            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.rowSlots _) hdeps
-            exact ⟨Eq.symm (hl.2 idx), hd⟩
+            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.group idx _) hdeps
+            exact ⟨Eq.symm (group_slots hl), hd⟩
         rw [step_group, step_group, hg.1, hg.2]
         congr 1
         cases ho : positionsOf σ idx false ty (some a) sel with
@@ -679,7 +679,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
 /-- The observation of a range's captured elements across a put, each part
 an element's or below one. -/
 theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option Held}
-    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : Place) (es : List Place)
+    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : RunBase) (es : List Place)
     {ks : List Place} {ty el : σ.Ty} (he : σ.element ty = some el)
     (H : ∀ part ∈ observePath σ idx obs [] ty (some (projectRange s es)) true, ∀ z,
       physicalObservation (.range b es ks) part = some z → PartApart p z part) :
@@ -814,7 +814,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       exact flatMap_same _ fun i hi => index _ fun part hm =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
     | group sel =>
-      have noWords : ∀ w, positionWords σ true [] ty w sel = [] := by
+      have noWords : ∀ w, positionWords σ idx true [] ty w sel = [] := by
         intro w
         cases sel <;> first | rfl | exact bare w _
       rw [step_group, noWords, List.nil_append] at H

@@ -16,7 +16,7 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
 binds and an atomic statement's binding, which its begin binds to the
@@ -477,7 +477,7 @@ theorem sparse_mono {fit : Owned → List Path → Bool} {ps ps' : List Path}
     (mono : ∀ v qs qs', (∀ y ∈ qs, y ∈ qs') → fit v qs = true → fit v qs' = true)
     (hps : ∀ y ∈ ps, y ∈ ps') : ∀ (s : Sparse) (start : Nat),
     Sparse.fits fit ps s start = true → Sparse.fits fit ps' s start = true
-  | .nil, _, _ => rfl
+  | .nil _, _, h => h
   | .cell k parts tail, start, h => by
     simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
     refine ⟨?_, sparse_mono mono hps tail (start + k + 1) h.2⟩
@@ -968,7 +968,7 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
 key set included, begins no statement. -/
 theorem RowContext.no_begin_of_state (d : RowContext C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (param : (x, t, .ref) ∈ d.b.params) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (mem : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (mem : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     d.node.beginsAtomic = false := by
   cases begins : d.node.beginsAtomic with
   | false => rfl
@@ -1120,7 +1120,7 @@ parameters was passed (`MachineFacts.outsideState`). -/
 private theorem StepRowContext.apart (s : StepRowContext C P Ty) (x : String) (t : Ty) (mode : BindMode) (v : Held)
     (q : Place) (o : ObjId) (param : (x, t, mode) ∈ s.b.params)
     (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
-    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     s.b.stateApart s.f.act s.m.store o = true := by
   have facts := s.toStepRow.whole.outside_state s.reached
   rcases mem with ⟨rfl, target⟩ | key

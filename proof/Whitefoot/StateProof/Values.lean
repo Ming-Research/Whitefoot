@@ -678,7 +678,7 @@ theorem read_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} 
     (hf : (Act.read name root path : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
     (htk : ActTaken σ st v a a' (.read name root path)) :
     ∃ u, CoversUnder σ (st.perform (.read name root path)) a' u ∧ ActOutput st (.read name root path) v u := by
-  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, _, hcont⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -1208,7 +1208,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   have hof := versionOf_of_agreement hl hag
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
   obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
-  obtain ⟨es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
+  obtain ⟨_, es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
     rw [hpr, canon_of_has hw hhc]
@@ -1844,7 +1844,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       unfold State.formRange
       rw [hv]
 
-/-- A part of a run a reference value refers to. -/
+/-- A run taken of the run, or of the place, a reference value refers to. -/
 theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (hw : st.WellFormed = true) (hf : (Act.slice name len ref mode lo hi ty e).formedIn st = true)
@@ -1854,7 +1854,7 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
   obtain ⟨rfl, hn, hslice⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩ := hf'
   have hwT := perform_wf hT hl hw hf
   refine ⟨v, formRun_covered (ts := (st.targetsOf st.nodes.length ref).filterMap
       (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))) hl hw hwT.2 hwT.1.1.1 h1 h2

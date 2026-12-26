@@ -29,6 +29,7 @@ use crate::{NodePath, SemanticCompilerFailure, SemanticRule};
 /// an [FN-8] obligation.
 fn obligation_records(
     function: &CheckedFunction,
+    rules: crate::RuleSet,
     empties_run: &dyn Fn(FunctionId) -> bool,
 ) -> Vec<ObligationRecord> {
     let mut records = Records {
@@ -60,7 +61,11 @@ fn obligation_records(
         let query = u32::try_from(query).expect("separation queries exceed u32");
         let (rule, site, family) = match (&separation.reference_use, &separation.occasion) {
             (Some(use_site), _) => (
-                if use_site.value { SemanticRule::Own1 } else { SemanticRule::Ref2 },
+                if use_site.value {
+                    rules.select(SemanticRule::Own1, SemanticRule::Own17)
+                } else {
+                    SemanticRule::Ref2
+                },
                 use_site.site.clone(),
                 ObligationFamily::ReferencePreservation(query),
             ),
@@ -291,13 +296,17 @@ impl Records<'_> {
             // a certificate; without one, AUTO proves its target.
             CheckedStatement::Proof(proof) => {
                 self.relation(RelationPlace::LocalInvariant, &proof.node_path, |records| {
-                    records.affine_relation(&proof.target);
+                    if let Some(target) = &proof.target {
+                        records.affine_relation(target);
+                    }
                 });
                 self.owed_in = OwedIn::CertificateStep;
                 for written_use in &proof.uses {
                     match &written_use.source {
                         CheckedProofUseSource::Relation(relation) => self.affine_relation(relation),
-                        CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => {}
+                        CheckedProofUseSource::Named(_)
+                        | CheckedProofUseSource::Range(_)
+                        | CheckedProofUseSource::Moved => {}
                     }
                 }
                 self.owed_in = OwedIn::Body;
@@ -735,7 +744,7 @@ impl<'unit> TypeContext<'unit> {
             if !self.view.contains_function(checked.function.id) {
                 continue;
             }
-            checked.function.obligations = obligation_records(&checked.function, &empties_run);
+            checked.function.obligations = obligation_records(&checked.function, self.declarations.rule_set(), &empties_run);
         }
         Ok(())
     }
@@ -746,7 +755,7 @@ impl<'unit> TypeContext<'unit> {
         function: &mut CheckedFunction,
     ) -> Result<(), CheckStop> {
         let empties_run = self.release_rows()?;
-        function.obligations = obligation_records(function, &empties_run);
+        function.obligations = obligation_records(function, self.declarations.rule_set(), &empties_run);
         Ok(())
     }
     /// Whether each signature built so far is the [OP-14] row.

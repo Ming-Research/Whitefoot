@@ -20,7 +20,7 @@ only event that writes it whole is the begin of its statement.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace BinderSet
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -252,6 +252,9 @@ theorem transfer_whole {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     | call => simp at cm
     | share => simp at cm
     | joinOne => simp at cm
+    | input => simp at cm
+    | host => simp at cm
+    | endExecution => simp at cm
     | _ => rfl
 
 /-- A row at a self transfer keeps a root that is a binder of the running

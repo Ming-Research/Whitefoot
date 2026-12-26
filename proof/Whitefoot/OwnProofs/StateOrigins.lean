@@ -150,7 +150,7 @@ frame is also read there. A call or a start gives the new frame arguments
 whose states have the caller's origins. -/
 def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held : List ObjId)
     (f : Frame P) (b : Body Ty) (j : Nat) (a : AState Ty) : Control P → Prop
-  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n =>
+  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .input _ n | .host _ _ _ _ _ n =>
     trackedFrame R store trace held {f with point := n}
   | .call _ args _ n | .start _ args _ n _ =>
     trackedFrame R store trace held {f with point := n} ∧
@@ -161,7 +161,7 @@ def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held 
   | .atomicBegin o _ n =>
     trackedFrame R store trace [o] {f with point := n} ∧ originsAt store trace [] f.act b j a
   | .atomicEnd n => trackedFrame R store trace [] {f with point := n}
-  | .ret _ => True
+  | .ret _ | .endExecution .. => True
   | _ => False
 
 end ExitFacts
@@ -231,11 +231,19 @@ theorem selStep_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {z y : S
       obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
       exact Or.inr ⟨e, List.mem_of_getElem? he, u⟩
     case range t lo hi =>
-      simp only [selStep, Option.some.injEq] at h
-      subst h
-      rcases u with hb | ⟨e, he, hr⟩
-      · exact Or.inl hb
-      · exact Or.inr ⟨e, List.mem_of_mem_drop (List.mem_of_mem_take he), hr⟩
+      simp only [selStep] at h
+      split at h
+      · cases h
+      · obtain rfl := Option.some.inj h
+        rcases u with hb | ⟨e, he, hr⟩
+        · exact Or.inl hb
+        · exact Or.inr ⟨e, List.mem_of_mem_drop (List.mem_of_mem_take he), hr⟩
+    case measure m =>
+      simp only [selStep] at h
+      split at h
+      · obtain rfl := Option.some.inj h
+        exact Or.inl u
+      · cases h
     all_goals first
       | exact absurd rfl ha
       | simp [selStep] at h
@@ -297,11 +305,11 @@ theorem rootSel_state_held {st : Store} {act : ActId} {x : String} {z : Sel} {o 
 
 /-- The states a resolved selection uses come from where its start gets them,
 when the place has no referent step below its holder and each step selects
-what `selStep` does. -/
-theorem resolved_with {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId}
+what `selStep` does, in the store `now` its steps are taken in. -/
+theorem resolved_with {c : Ctx Ty} {val : Valuation} {st now : Store} {act : ActId}
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {o : ObjId}
     {step : Sel → StepR Ty → Option Sel}
-    (as : ∀ z a y, step z a = some y → selStep c.tc val st z a = some y)
+    (as : ∀ z a y, step z a = some y → selStep c.tc val now z a = some y)
     (nd : .deref ∉ (writtenSteps c p).2)
     (res : resolvePlaceWith step c.body st act refs p = some sel) (u : ExitFacts.SelUses sel o) :
     (∃ r s, holderOf c p = some r ∧ refs.lookup r = some (some s) ∧ ExitFacts.SelUses s o) ∨

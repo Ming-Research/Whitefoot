@@ -354,6 +354,7 @@ impl State<'_> {
             // read, in a certificate's step and a subscript as in a relation.
             Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
             Root::DerivedConst(id, ty) => return self.derived_const(*id, *ty).map(Some),
+            Root::Float { ty, bits } => return self.float_constant(*ty, *bits),
             Root::Const(declaration) => {
                 let version = self.declared_constant(*declaration)?;
                 return self.read_from(ReadBase::Value(version), &read.steps, subscripts);
@@ -495,7 +496,7 @@ impl State<'_> {
         let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
-                None if steps.is_empty() => return Ok(Some(*value)),
+                None if matches!(steps, [] | [ReadStep::WholeSelection]) => return Ok(Some(*value)),
                 None => return Ok(None),
             },
             ReadBase::Root { root, path, .. } => {
@@ -560,7 +561,10 @@ impl State<'_> {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
+                // The whole selection is the value it selects [MSR-3],
+                // whatever its type.
+                ReadStep::WholeSelection => continue,
+                ReadStep::Referent => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);

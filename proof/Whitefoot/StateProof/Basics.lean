@@ -2183,6 +2183,16 @@ theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : 
         exact Or.inr ⟨_, _, rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
+/-- A keyed component with a child set keeps its default. -/
+theorem setAt_numbers {m n : Sparse} {i : Nat} {rest : Path} {x : Option Owned}
+    (h : (Owned.keyed m).setAt (i :: rest) x = some (.keyed n)) : n.numbers = m.numbers := by
+  simp only [Owned.setAt] at h
+  repeat' split at h
+  all_goals
+    first
+    | contradiction
+    | exact Sparse.set_numbers h n rfl
+
 /-- The range of a type tells no two values of one variant apart. -/
 theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} (h : SameVariant a b) :
     inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
@@ -2279,7 +2289,7 @@ theorem entry_set {s : Sparse} {k i : Nat} {rest : Path} {c d : Owned} {y : Opti
   | none =>
     simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
     rw [← hg] at hs
-    cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at hs
+    cases kind : s.numbers <;> cases rest <;> simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
   | some ps =>
     cases ps with
     | nil => simp [Sparse.get, hf, Sparse.unpack] at hg
@@ -3740,7 +3750,7 @@ theorem typeFacts_of_inTypeRange (hl : StateLaws σ) {f : RelFrame σ.toRelSetti
         rw [hct] at hc
         exact hc
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- STATE-1's "each value lies in its type's range": in the frame of a
 well-formed state's values every clause of the type facts of each value node
 holds, under `StateLaws.range_ordered` and

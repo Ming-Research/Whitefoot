@@ -9,7 +9,8 @@ file gives the one reading the composition uses (`launchDenotes`): the view's
 place is resolved at the point the site is launched from, by the state OWN-7's
 judgment reads there, and selects its machine places in the store of the
 launching machine, a last `next` or `last` standing for what the call may
-reach (`Loc.duringCall`) [PAR-1, WIN-2]. `ContextPremises` states with it
+reach (`Loc.duringCall`) [PAR-1, WIN-2], and selected entries of a map for
+the map's numbers too, where their length is (`Sel.reach`) [REF-4]. `ContextPremises` states with it
 both that each access of a member is covered and that what the judges separate
 is apart.
 
@@ -81,9 +82,10 @@ structure Stands (l : Loc T) : Prop where
   held : l.heldAt (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = true
   target : l.targetHeld (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = true
 
-/-- A location selects machine place `x` in the launch's store. -/
+/-- A location selects machine place `x` in the launch's store, or `x` holds
+the map's numbers beside the entries it selects (`Sel.reach`). -/
 def Selects (l : Loc T) (x : Place) : Prop :=
-  ∃ sel, l.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.places
+  ∃ sel, l.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) = some sel ∧ x ∈ sel.reach
 
 /-- A question of the state is true in the launch's store. -/
 def Holds (q : Query T) : Prop :=
@@ -93,7 +95,7 @@ end LaunchReading
 
 /-- What place `q` of a view stands for, for member `k`, at machine `m₀`,
 whose frame `f` launches the site: the machine places the location `q` names
-at the launch's point selects in `m₀`'s store, with a last `next` as `free`
+at the launch's point selects in `m₀`'s store (`Selects`), with a last `next` as `free`
 and a last `last` as `filled` (`Loc.duringCall`), where the member lists `q`
 and the location stands there. -/
 def launchDenotes (r : LaunchReading P Q T) : Machine P → Frame P → Nat → Q → Place → Prop :=
@@ -113,8 +115,7 @@ def SeparatesAt (J : Judges Q) (r : LaunchReading P Q T) (pt : P) : Prop :=
 
 /-- `SeparatesAt` at each point a source's code launches a site from. -/
 def SeparatesAsOwn7 (c : SiteCode) (J : Judges Q) (r : LaunchReading SourcePt Q T) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
-    SeparatesAt J r pt
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → SeparatesAt J r pt
 
 /-- What the state at a launch says is true at the launching machine `m₀`.
 

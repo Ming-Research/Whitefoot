@@ -15,9 +15,9 @@ every point's state by those rules, in an order the code gives, each state
 from states already computed. Which symbolic code a program's code has is
 the construct table's (parts L2 and L5). `SymRun` is a run of one
 activation over the symbolic code, and `Execution` lists the machines an
-execution passes through. `Describes` (`ReadyArrivals.lean`) states that a
-symbolic code is faithful to the machine, which SAFE-2's assembly
-concludes. `StateLaws` is what part L8 takes from the parts that define the
+execution passes through. `ArrivalsDescribedIn` (`ReadyArrivals.lean`) states
+that a symbolic code is faithful to the machine in one execution, which
+SAFE-2's assembly concludes of those that overlap no members. `StateLaws` is what part L8 takes from the parts that define the
 setting.
 -/
 
@@ -273,7 +273,7 @@ def ArrivalAt.capture {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
 
 /-- A write can replace neither an observed value nor the prefix
 supporting it. A sibling field can still be written. At a call the length an
-element is looked up by is passed over, since it overlaps no element [WIN-2]:
+element or a segment is looked up by is passed over, since it overlaps neither [WIN-2]:
 `lookupsKept` says that the lookup finds what it found. A write of the
 function's own is compared with it, since no such write reaches a measure
 [TYPE-2]. -/
@@ -333,7 +333,7 @@ def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
   st.roots.all fun (x, _) =>
     (a.place x).all (·.root != r) &&
       (st.formal? x).all fun d => (a.capture d).all fun h =>
-        (h.targets.getD [] ++ h.base.toList).all (·.root != r)
+        (h.targets.getD [] ++ (h.base.map RunBase.toPlace).toList).all (·.root != r)
 
 abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   storeRootApart st a r = true
@@ -451,14 +451,21 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
     | _ => []
   return .range b es ks
 
-/-- The run of the elements from the offset `lo` up to `hi` of the run the
-reference value `parent` refers to [REF-4]. -/
-def runPartOf (get : String → Option Held) (parent lo hi : String) : Option Held := do
-  let some (.range b es ks) := get parent | none
-  let some (.owned (.int _ _ l)) := get lo | none
-  let some (.owned (.int _ _ h)) := get hi | none
-  guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
-  return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+/-- The run of the elements from the offset `lo` up to `hi` of what the
+reference value `parent` refers to [REF-4]: of a run, among its elements; of
+one place, of the type `ty`, among those the store `s` holds there. -/
+def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode : RangeMode)
+    (get : String → Option Held) (parent lo hi : String) : Option Held := do
+  match ← get parent with
+  | .range b es ks =>
+    let some (.owned (.int _ _ l)) := get lo | none
+    let some (.owned (.int _ _ h)) := get hi | none
+    guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
+    return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+  | .ref p ks =>
+    let some (.range b es _) := selectionAt tc s p (← ty) get (.interval mode lo hi none) | none
+    return .range b es ks
+  | .owned _ => none
 
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
@@ -526,13 +533,16 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
     sameHeld (v.own name) (some h) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
-/-- Source evidence for a run taken of the one the reference value `ref`
-refers to: the elements its offsets select there, in order, of the type the
-reference has, with the length the extent gives. -/
+/-- Source evidence for a run taken of the one, or of the place, the reference
+value `ref` refers to: the elements its offsets select there, in order, of the
+type the new reference has, with the length the extent gives. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
-  match σ.referent ty, runPartOf (contentIn memo) (st.canon ref) (st.canon lo) (st.canon hi) with
+  let run := σ.rangeCells.bind fun tc =>
+    runPartOf tc a.store ((st.tyOf (st.canon ref)).bind σ.referent) mode (contentIn memo) (st.canon ref) (st.canon lo)
+      (st.canon hi)
+  match σ.referent ty, run with
   | some target, some (.range b es ks) =>
     validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
@@ -544,6 +554,12 @@ its parameter at this arrival, independently of version reuse. -/
 def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Bool :=
   (st.formal? root).all fun d =>
     (a.place d.parameter).any fun p => σ.refValid a.history p.root
+
+/-- Where a root's place holds a reference, whether its binding is valid at
+this arrival [REF-2]. A read of the root copies that reference. Without this the
+copy of one that has ended counts as valid where it is bound again. -/
+def holderValid {σ : StateSetting} (a : ArrivalAt σ) (root : String) : Bool :=
+  (a.place root).all fun p => (a.store.get? p).all fun h => h.targets.isNone || σ.refValid a.history p.root
 
 /-- The source of a direct read outside a formal's known paths. The
 original binding was valid on entry. L4 supplies the validity of the
@@ -585,15 +601,18 @@ def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : 
   validAfter st a a' (fun _ q => q == p) ev &&
     (!p.path.isEmpty || h.all fun held => held.targets.isNone || σ.refValid a'.history p.root)
 
-/-- The binding that leaves scope with a root [REF-2], if the root is one: that
-of an atomic statement's state is a place of the object, which no scope ends. -/
+/-- The root in the store that a root of the state leaves with [REF-2]: its
+binding, which its scope ends, or, of the state an atomic statement opened, the
+object's, whose references from the statement's strand end when the statement
+completes [SHARE-2]. -/
 def ArrivalAt.leaving {σ : StateSetting} (a : ArrivalAt σ) (root : String) : List Root :=
   match a.place root with
   | some ⟨.binding act x, []⟩ => [.binding act x]
+  | some ⟨.state o, []⟩ => [.state o]
   | _ => []
 
 /-- The arrival after a root leaves the state counts as valid the references of
-the other roots that its scope's end leaves valid. -/
+the other roots that its leaving (`ArrivalAt.leaving`) leaves valid. -/
 def historyLeft {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (root : String) : Bool :=
   validAfter st a a' (fun r _ => r == root) (.scopeEnd (a.leaving root))
 
@@ -627,7 +646,8 @@ leaving scope ends the references into it (`historyLeft`) and changes nothing
 else; every other act changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
 defined there; and the value a read names has a content, an older value it
-names again among them, the read being made there. -/
+names again among them, the read being made there, of a root whose binding is
+valid where it holds a reference (`holderValid`). -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
@@ -668,7 +688,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         ∀ z, folded = some z → ∃ b s, w = .int b s z
   | .read name root path =>
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
-      formalValid st a root = true ∧
+      formalValid st a root = true ∧ holderValid a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name)).isSome = true
@@ -775,9 +795,16 @@ substitution. In particular the spellings i and j are distinct
 even when their arguments happen to hold the same integer. -/
 abbrev DeclaredStep := Sum SStep SRowSelection
 
+/-- The step a selection is in a declared path. A segment is written as an
+element is, and two of them are compared by their positions as two elements
+are. -/
+def SRowSelection.declared : SRowSelection → List DeclaredStep
+  | .whole => []
+  | .segment i => [.inl (.index i)]
+  | sel => [.inr sel]
+
 def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
-  r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
-    r.suffix.map Sum.inl
+  r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl
 
 def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y
@@ -925,8 +952,8 @@ state adds are available in that frame (`ReadUse.available`), as
 `ReadsAvailable` asks at a local invariant and `CallReadSources` at a return.
 For a clause that selects an element of a passed range this asks that the
 range have no more elements than its length's type counts, so that the value
-the state names for the length exists. No part of the model gives this
-premise yet. -/
+the state names for the length exists. In an execution that begins at the
+program's start it is `RangesCounted`. -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   sig.formed = true ∧ a.entry = a.store ∧
   comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
@@ -950,10 +977,9 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
-the backing root or parent capture. The array holds a value where the root is
+the backing root or at or below a slot of the parent capture. The array holds a value where the root is
 not a range formal: the version of a range formal has a content whatever its
-array holds. That version lists the elements of its capture alone, so no slot
-below one of them has a place in it.
+array holds. That version lists the elements of its capture.
 An ordinary path has the type and address given by its source. A path below an
 element of a run has those of the element, the run its parent captured being
 such a range.
@@ -972,7 +998,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     decide es.Nodup && (σ.element ty).isSome &&
       known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
-        (src.relative (some p) (some parent) q).isSome
+        (src.versionPath (some p) (some parent) q).isSome
   match h with
   | .ref q _ =>
     if t.capture == .plain then
@@ -1032,7 +1058,7 @@ def FrameSources (σ : StateSetting) (st : State σ) (v : SValuation) (f : RelFr
       ∃ e ty, f.lookup u.root = some e ∧ σ.referent e.ty = some ty ∧
         SelectedSource σ st v (if atEntry then f.entry else f.now) ver e.held ty
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- What part L8 asks of the one derivation (part L9): what it derives in a
 state holds in each frame the state describes in which the obligation's
 reads of roots reach what the frame holds (`frameReads`), each reference it
@@ -1149,11 +1175,12 @@ def shownAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arri
             partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part
     | _, _ => false
 
-/-- Whether each element the state looks up in a formal's referent after a call
-is found where it was found before, or was not found then either. A call may
-write the length by which another reference's element is looked up, which
-`protectedApart` passes over: the element read there lies below the length at
-every point, or the call would bring it into view or take it away. A length
+/-- Whether each element and segment the state looks up in a formal's referent
+after a call is found where it was found before, or was not found then either.
+A call may write the length by which another reference's element or segment is
+looked up, which `protectedApart` passes over: what is read there lies below
+the length at every point, or the call would bring it into view or take it
+away. A length
 the call writes through the same reference is what that reference's version has
 after the call, so the lookup may change with it. -/
 def lookupsKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (written : List (String × Place)) : Bool :=
@@ -1690,12 +1717,14 @@ is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, the length lies where
-the type says and bears on a subscript only by whether it admits the position,
+the type says and bears on a subscript, of an element or a segment, only by
+whether it admits the position,
 a measure lies in a word inside its value, the parts of a value lie apart from one another and
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, a lookup reads only the words the setting says it may, the words of a
+fields, two values of an equality type that hold the same variants and
+integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, and a named const's bounds hold its folded value
 (L3);
 `sameTy` is
@@ -1764,6 +1793,12 @@ structure StateLaws (σ : StateSetting) : Prop where
     (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
     (∀ p ∈ layoutPaths σ ty a (.slot z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
     SameLayout σ ty a b (.slot z)
+  /-- So does the count of the segments on the lookup of a segment: the slots
+  of a position below it are told by the boundaries [OP-13] (L3). -/
+  segment_admitted : ∀ (ty : σ.Ty) (a b : Owned) (z : Int), a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
+    (∀ p ∈ layoutPaths σ ty a (.segment z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
+    SameLayout σ ty a b (.segment z)
   /-- L3 lays the parts of a value out apart from one another and from the
   words a lookup reads, so a write of a part changes no other part and
   no layout; and it gives a type with elements neither fields nor payload
@@ -1836,14 +1871,27 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
-  /-- In a value of a type with elements each offset below the measure `len`
-  selects a slot [TYPE-12] (L3). -/
+  /-- In a value of a type whose subscript selects one element, each offset
+  below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
+  segments counts segments, each of which may be empty. -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.selectsElement ty = true →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+  /-- Two values of an equality type are equal [OP-16] where, along the steps
+  into fields and payload fields, they hold the same variants and the same
+  integers, and those steps reach all they hold, no part having elements (L3).
+  An equality type has no float among its parts, and a float is not told from
+  another by what the steps compare. -/
+  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
+    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
+    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
+    eqValue a b = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

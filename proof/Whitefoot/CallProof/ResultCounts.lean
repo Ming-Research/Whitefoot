@@ -117,7 +117,7 @@ theorem Laid.paid_call (h : Laid prog c r env) {f : Frame P} {fn : String} {e : 
   | @node fd b i hf hb hs hi =>
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, _, found, calls⟩ |
         ⟨_, _, _, _, _, _, eq, _⟩ | ⟨_, eq, _⟩ | other
-    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨host, e', args', entry, calls⟩
+    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨host, e', args', entry, calls⟩
       · cases eq
       · cases eq
       · rcases calls with ⟨_, dests', resume', eq, count⟩ | ⟨_, _, _, _, eq, _⟩
@@ -147,7 +147,7 @@ theorem Laid.paid_tail (h : Laid prog c r env) {ds : List Place} {f : Frame P} {
   | @node fd' b i hf' hb hs hi =>
     rcases (h.ends f.act hf' hb hs hi).exec ran with ⟨site, x, callee, _, found, calls⟩ |
         ⟨_, _, _, _, _, _, eq, entry⟩ | ⟨_, eq, _⟩ | other
-    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
+    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
         cases eq
     · cases eq
       rw [fn_name hf'] at entry
@@ -173,7 +173,7 @@ theorem Laid.paid_return (h : Laid prog c r env) {ds : List Place} {f : Frame P}
     obtain rfl := Option.some.inj (hf.symm.trans hf')
     rcases (h.ends f.act hf' hb hs hi).exec ran with ⟨site, x, callee, _, found, calls⟩ |
         ⟨_, _, _, _, _, _, eq, _⟩ | ⟨_, eq, len⟩ | other
-    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
+    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
         cases eq
     · cases eq
     · cases eq
@@ -201,10 +201,13 @@ theorem Laid.paid_move (h : Laid prog c r env) {to : Option Place} {fs gs : List
   | leave next => exact headPaid_run ⟨old.1 _ next, old.2.2⟩
   | leaveNone => trivial
   | next ends mem => exact headPaid_run ⟨h.paid_on ends old.2.1 mem, old.2.2⟩
-  | enter ends mem next _ _ =>
-    refine ⟨fun n e => ?_, old.2⟩
-    obtain rfl := Option.some.inj (next.symm.trans e)
-    exact h.paid_on ends old.2.1 mem
+  | enter ends mem next _ _ place =>
+    refine ⟨fun n e => ?_, ?_, old.2.2⟩
+    · obtain rfl := Option.some.inj (next.symm.trans e)
+      exact h.paid_on ends old.2.1 mem
+    · rcases place with rfl | rfl
+      · exact old.2.1
+      · exact h.paid_on ends old.2.1 mem
   | call ends _ =>
     obtain ⟨fn, at_, _⟩ := points
     exact headPaid_run ⟨h.paid_call at_ ends, h.paid_on ends old.2.1 (List.mem_singleton.mpr rfl), old.2.2⟩

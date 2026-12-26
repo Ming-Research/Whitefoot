@@ -14,9 +14,11 @@ its own types and places. The judgments that give it read the written call:
 and type against its parameter's (`checkArgs`), [OP-12] an update's place
 against its callee's result (`InPlace`) and [WAIT-3] a starting call
 (`startingCall`). `CallsRead` says that each call of chapter 7's program is a
-written one those judgments accept, of the types and places chapter 7 has. The
-reading of a program (#762) proves it. What is left of the premise,
-`otherEventsTyped`, speaks of no call's signature.
+written one those judgments accept, of the types and places chapter 7 has.
+`FormationsRead` says the same of each formation of a reference and each
+selection through one, which [TYPE-8] and [OWN-13] type. The reading of a
+program (#762) proves both. What is left of the premise, `otherEventsTyped`,
+speaks of no call's signature and no reference variable's type.
 -/
 
 namespace Kernel
@@ -123,27 +125,76 @@ def CallsRead (tc : TypeCells T) (bodies : OwnProgram T) : Prop :=
   ∃ ty : Ty → T, RunCells tc ty ∧
     ∀ b ∈ bodies, ∀ node ∈ b.nodes, ∀ e ∈ node.evs, e.readCall ty tc bodies b
 
+/-! ## A written formation -/
+
+/-- Whether reference variable `r` is bound to a borrow [TYPE-8] types, whose
+place is chapter 7's `p`, and declared with the mode and type of a binding the
+borrow agrees with: its initializer's own, or, for a rebinding, the variable's
+[TYPE-5]. The types are compared as [CONST-1] evaluates them. -/
+def BoundBorrow (ty : Ty → T) (tc : TypeCells T) (b : Body T) (r : String) (p : RPlace T) : Prop :=
+  ∃ (cx : TCtx) (pt : Point) (w : Modules.PlaceW) (declared formed : MT) (t : T),
+    ((atomTy cx pt (.borrow w)).run {}).1 = some formed ∧
+      (declared.subst [] [] []).agrees (formed.subst [] [] []) = true ∧
+      (formed.subst [] [] []).passes ty tc b (.ref p) ∧ b.decl? r = some (t, .ref) ∧
+      (declared.subst [] [] []).declares ty t .ref
+
+/-- Whether an arm for variant `v` binds `bs` by a selection through a reference
+[OWN-13] of chapter 7's place `p`: the match's scrutinee selects by a type `u`
+through a reference (`selection`), and each binder has the mode and type its
+arm gives the payload field it names (`armMode`), the one chapter 7's cells
+number as the event does. `matchTy_binds` (`ViewsProof/Formed.lean`) says that
+every binder typing gives a match is of this form. -/
+def BoundSelection (ty : Ty → T) (tc : TypeCells T) (b : Body T) (p : RPlace T) (v : Nat)
+    (bs : List (String × Nat)) : Prop :=
+  ∃ (cx : TCtx) (pt : Point) (e : Modules.ExprW) (u : Ty),
+    ((exprTy cx pt e).run {}).1.bind (selection cx.inv e) = some (u, true) ∧ b.placeTy tc p = some (ty u) ∧
+      ∀ x i, (x, i) ∈ bs → ∃ (variant field : String) (found : Ty × Bool × DeclId) (t : T),
+        fieldOf cx.inv u field (some variant) = some found ∧
+          ((tc.variants (ty u))[v]?).bind (·[i]?) = some (ty found.1) ∧ b.decl? x = some (t, .ref) ∧
+          (armMode true (fieldMode cx.inv u field (some variant) found.1)).declares ty t .ref
+
+/-- Whether an event of body `b` that forms a reference or selects through one
+is written so that typing accepts it. -/
+def Ev.readFormation (ty : Ty → T) (tc : TypeCells T) (b : Body T) : Ev T → Prop
+  | .formRef r p => BoundBorrow ty tc b r p
+  | .formRange r base lo hi =>
+    ∃ t, b.placeTy tc base = some t ∧ BoundBorrow ty tc b r (base.extend [.range t lo hi])
+  | .selectRef p v bs => BoundSelection ty tc b p v bs
+  | _ => True
+
+/-- Each formation of a reference and each selection through one of chapter 7's
+program is a written one [TYPE-8] and [OWN-13] type (`Ev.readFormation`), with
+one type of chapter 7 for each source type. -/
+def FormationsRead (tc : TypeCells T) (bodies : OwnProgram T) : Prop :=
+  ∃ ty : Ty → T, RunCells tc ty ∧ ∀ b ∈ bodies, ∀ node ∈ b.nodes, ∀ e ∈ node.evs, e.readFormation ty tc b
+
+/-! ## What is left -/
+
 /-- Whether a reference argument is a well formed path of body `b`, whatever
 its callee declares: the part of `argsTyped` that speaks of no parameter. -/
 def Arg.formed (tc : TypeCells T) (b : Body T) : Arg T → Bool
   | .ref p => argumentReferentTyped b p && stepsTyped tc b p && argumentMeasuresTyped tc b p && argumentLayoutTyped tc b p
   | .own _ => true
 
-/-- The part of `evTyped` that no judgment of a call or a return gives: the
-form of a call's reference arguments and of an update's target, and every
-event that is neither a call nor a return. -/
+/-- The part of `evTyped` that no judgment of a call, a return, a formation or a
+selection through a reference gives: the form of a call's reference arguments
+and of an update's target; the roots and steps of a formation's and a
+selection's place, and the form of the selection's binders; and every other
+event. -/
 def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T) (e : Ev T) : Bool :=
   match e with
   | .call _ args .. => args.all (Arg.formed tc b)
   | .update p _ args _ => argumentLayoutTyped tc b p && args.all (Arg.formed tc b)
   | .start .. | .ret .. | .transfer .. => true
+  | .formRef _ p => slotRootTyped b p
+  | .formRange _ base lo hi => (b.placeTy tc base).all fun t => stepsTyped tc b (base.extend [.range t lo hi])
+  | .selectRef p _ bs => fieldBindersFormed bs && slotRootTyped b p
   | e => evTyped tc bodies fn b e
 
-/-- What `callsTyped` says beyond the callees' signatures and the returns:
-each event is `otherTyped`, and each place it names has steps of its bases'
-types and takes a map's key from a reference to bytes [OP-4]. Three of its conditions are on the places a formation or a selection
-through a reference selects, which #2065 owes; chapter 6's typing of the source
-gives the others, which #762 reads. -/
+/-- What `callsTyped` says beyond the callees' signatures, the returns and the
+types of reference variables: each event is `otherTyped`, and each place it
+names has steps of its bases' types and takes a map's key from a reference to
+bytes [OP-4]. Chapter 6's typing of the source gives it, which #762 reads. -/
 def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
   (List.range bodies.length).all fun fn =>
     match bodies[fn]? with

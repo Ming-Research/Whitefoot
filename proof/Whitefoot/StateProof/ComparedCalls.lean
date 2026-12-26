@@ -1,5 +1,5 @@
 import Whitefoot.ComparedCalls
-import Whitefoot.StateCode
+import Whitefoot.StateRows
 import Whitefoot.OwnProofs.Overlap
 
 /-!
@@ -10,10 +10,8 @@ store (`ArgumentsApart`) and each place the states compare is chosen by an
 effect chapter 9 compares (`chosen`), the states' comparison accepts. The two
 views select which pairs to compare by the declared paths, each on its own
 form of them (`overlapEverywhere`, `overlapAtEveryPosition`); `written_agree`
-shows that one never compares a pair the other leaves out.
-
-It does not take the limit `LookupLengthsRead`: a word a lookup reads takes no
-part in the comparison (`ComparedPart.compatible`).
+shows that one never compares a pair the other leaves out. A word a lookup
+reads takes no part in the comparison (`ComparedPart.compatible`).
 -/
 
 namespace Kernel
@@ -21,33 +19,6 @@ namespace Kernel
 namespace StateProof.ComparedCalls
 
 /-! ## The declared paths of the two views -/
-
-/-- The word that writes a window part [WIN-2]. -/
-def partWord : WinPart → String
-  | .next => "next"
-  | .last => "last"
-  | .filled => "filled"
-  | .free => "free"
-
-/-- A step of chapter 9's as the states declare it; none for the unknown
-descendant of a loop-header summary, which no source writes [EFF-1]. -/
-def declaredStep : RStep → Option DeclaredStep
-  | .field f => some (.inl (.field f))
-  | .payload v f => some (.inl (.payload v f))
-  | .index i => some (.inl (.index i))
-  | .measure m => some (.inr (.measure m))
-  | .part w => some (.inr (.window (partWord w)))
-  | .page k => some (.inr (.page k))
-  | .range lo hi => some (.inr (.interval lo hi))
-  | .below _ _ => none
-
-theorem partWord_injective {v w : WinPart} (h : partWord v = partWord w) : v = w := by
-  cases v <;> cases w <;> first | rfl | (exact absurd h (by decide))
-
-theorem declaredStep_injective {a b : RStep} (written : (declaredStep a).isSome = true)
-    (h : declaredStep a = declaredStep b) : a = b := by
-  cases a <;> cases b <;> simp_all [declaredStep]
-  exact partWord_injective h
 
 /-- Two steps chapter 9 fixes as overlapping, the states do too. -/
 theorem fixedOverlap_declared {a b : RStep} {x y : DeclaredStep} (ha : declaredStep a = some x)
@@ -113,9 +84,6 @@ theorem overlapAtEveryPosition_symm : ∀ xs ys : List DeclaredStep,
       simpa [overlapAtEveryPosition] using overlapAtEveryPosition_symm xs ys
     · have e' : ¬ y = x := fun h => e h.symm
       simp [overlapAtEveryPosition, e, e', Bool.or_comm]
-
-/-- Whether a region is the declared path `p`. -/
-def writtenAs (d : RowRegion) (p : List RStep) : Bool := decide (p.map declaredStep = d.declared.map some)
 
 /-- What the states compare of two entries of one parameter, chapter 9
 compares. -/

@@ -38,8 +38,8 @@ use super::derive::Outcome as Derived;
 use super::number::Num;
 use super::derive::problem::Former;
 use super::relation::{
-    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, RangeClause, Read, Refusal, Relation, Root, Subscript,
-    Sum, Written, WrittenComparison, compare, in_one_order,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, PayloadRead, RangeClause, Read, Refusal, Relation, Root,
+    Selection, Subscript, Sum, Written, WrittenComparison, compare, in_one_order, selections,
 };
 use super::sources::contracts::{Binder, clause_measures, length_text, linear_measures, relation_measures, subscript_bound};
 use super::sources::measures;
@@ -174,6 +174,8 @@ pub(crate) enum Premise {
         /// Each subscript the comparison reads, whose bound the step owes
         /// [REL-4].
         subscripts: Vec<Subscript>,
+        /// Each payload selection it writes, whose variant the step owes.
+        payloads: Vec<PayloadRead>,
     },
     /// A name applied to values [PRF-2].
     Named(Named),
@@ -289,7 +291,7 @@ enum Shape<'s> {
         /// integers.
         bound: Option<&'s Bound<Read>>,
         multiplicity: Option<&'s Multiplicity>,
-        subscripts: &'s [Subscript],
+        selections: Vec<Selection<'s>>,
     },
     /// A named step whose name one lookup found, at as many values as its
     /// instance takes: what the lookup found, the site for a lexical
@@ -402,6 +404,7 @@ fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
             shape,
             multiplicity,
             subscripts,
+            payloads,
         } => {
             // The multiplicity is written before its comparison, so its
             // failure comes first in source order [PRF-1].
@@ -416,7 +419,7 @@ fn shape(step: &Step) -> Result<Shape<'_>, Fault> {
                 relation,
                 bound: shape.as_ref().and_then(|shape| shape.bound.as_ref()),
                 multiplicity: multiplicity.as_ref(),
-                subscripts,
+                selections: selections(subscripts, payloads),
             })
         }
         Premise::Named(named) => lookup(step, named),
@@ -562,14 +565,18 @@ pub(crate) fn judge_owed(
             Shape::Named { arguments, .. } => {
                 checks.extend(arguments.checks.iter().map(|check| (Claim::Defined(check.clone()), check.spelling.clone())));
             }
-            Shape::Comparison { subscripts, .. } => {
+            Shape::Comparison { selections, .. } => {
                 let binder = Binder::Body { at: point, results: None };
-                for subscript in subscripts {
-                    match subscript_bound(&binder, state, subscript)? {
-                        Ok(Some(bound)) => checks.push((
-                            Claim::Relation(bound),
-                            format!("{} < {}", subscript.offset_text, length_text(subscript)),
-                        )),
+                for selection in selections {
+                    let owed = match selection {
+                        Selection::Subscript(subscript) => subscript_bound(&binder, state, subscript)?
+                            .map(|bound| bound.map(|bound| (bound, format!("{} < {}", subscript.offset_text, length_text(subscript))))),
+                        Selection::Payload(payload) => {
+                            binder.instance(state, &payload.held())?.map(|held| Some((held, payload.text())))
+                        }
+                    };
+                    match owed {
+                        Ok(Some((owed, text))) => checks.push((Claim::Relation(owed), text)),
                         Ok(None) => {}
                         Err(why) => {
                             return Ok(underived(format!("a read of the step {} has no bound: {why:?}", written.spelling)));
@@ -922,8 +929,8 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => {
-            // These three have no repair of their own yet.
-            let form = (!matches!(reason, Refusal::BareTruth | Refusal::RelationAsValue | Refusal::TooManyNodes)).then(|| Alternative::FormStep {
+            // This one has no repair of its own yet.
+            let form = (!matches!(reason, Refusal::TooManyNodes)).then(|| Alternative::FormStep {
                 step: step.spelling.clone(),
                 reason: *reason,
             });

@@ -68,6 +68,21 @@ pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
     )
 }
 
+/// An unproved read of a type invariant, or of its ranges: an invariant of the
+/// type before it, since each is judged after the earlier ones alone.
+pub(crate) fn add_earlier_invariant(construct: &str, goal: &str) -> String {
+    format!(
+        "add an invariant that states `{goal}` to the type ahead of the invariant that contains `{construct}`, so that every value of the type satisfies it"
+    )
+}
+
+/// The same, stated by the later invariant whose relation is `clause`.
+pub(crate) fn move_invariant(clause: &str, construct: &str, goal: &str) -> String {
+    format!(
+        "move the invariant that states `{clause}` ahead of the invariant that contains `{construct}`: it already gives `{goal}`"
+    )
+}
+
 /// An unproved bound of a subscript a postcondition reads at the exit `exit`:
 /// a test that reaches it, and each other exit that owes the clause.
 pub(crate) fn establish_before_exits(goal: &str, exit: &str) -> String {

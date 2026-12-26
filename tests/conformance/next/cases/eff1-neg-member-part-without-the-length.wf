@@ -1,0 +1,7 @@
+interface Stage {
+  fn visit(w: &Slots<u64, 4>, k: u64) -> result: unit reads(w.last);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

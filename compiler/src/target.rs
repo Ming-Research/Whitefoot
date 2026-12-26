@@ -1133,7 +1133,11 @@ pub(crate) fn representation_variant(
         .position(|v| v.tag() == tag)
         .ok_or(TargetLayoutFailure::InvalidIr)?;
     let mut fields = vec![IrType::Integer {
-        width: 32,
+        width: enum_tag_width(
+            u64::try_from(variants.len()).map_err(|_| TargetLayoutFailure::InvalidIr)?,
+            data.is_tag_only_enum(),
+        )?
+        .max(8),
         signed: false,
     }];
     let union = is_union_enum(program.nominals(), program.elements(), nominal)?;

@@ -146,15 +146,18 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
       refine gives_bind (ih.atom _ _) fun ⟨_, _⟩ hu => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
-      have all : ∀ form : Act σ, rooting form = false → Rootless (_ ++ [form]) := fun _ h' =>
-        rootless_append (rootless_append (rootless_append ha hl) hu) (rootless_one h')
+      have all : ∀ form : List (Act σ), Rootless form → Rootless (_ ++ form) := fun _ h' =>
+        rootless_append (rootless_append (rootless_append ha hl) hu) h'
       dsimp only
       split
-      · exact gives_bind (Q := fun a => rooting a = false) (gives_some rfl) fun form h' => gives_some (all form h')
-      · exact gives_bind (Q := fun a => rooting a = false) (gives_some rfl) fun form h' => gives_some (all form h')
-      · exact gives_bind (Q := fun a => rooting a = false) gives_none fun form h' => gives_some (all form h')
+      · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
+      · split
+        · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
+        · exact gives_bind (Q := Rootless)
+            (gives_map (gives_any _) fun _ _ => rootless_cons rfl (rootless_one rfl)) fun form h' => gives_some (all form h')
+      · exact gives_bind (Q := Rootless) gives_none fun form h' => gives_some (all form h')
     · cases how with
-      | elements =>
+      | elements | entries =>
         unfold measureActs
         split
         · exact gives_map (ih.run _ _ _) fun _ h => rootless_append h (rootless_one rfl)

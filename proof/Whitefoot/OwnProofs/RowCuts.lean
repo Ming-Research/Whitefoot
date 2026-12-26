@@ -72,6 +72,7 @@ theorem suffixDepth_cons (e : Bool) (a : StepR Ty) :
     cases a with
     | index t i => exact .inl ⟨0, fun h => (by cases h), fun ss => zero (suffixDepth false ss)⟩
     | range t lo hi => exact .inl ⟨0, fun h => (by cases h), fun ss => zero (suffixDepth true ss)⟩
+    | measure m => exact .inl ⟨0, fun h => (by cases h), fun ss => zero (suffixDepth false ss)⟩
     | _ => exact .inr fun _ => rfl
   | false =>
     cases a with
@@ -182,25 +183,62 @@ theorem walk_kind {s : List (StepR Ty)} (hd : .deref ∉ s)
       rw [ih (fun h => hd (List.mem_cons_of_mem _ h)) he, kind]
       rfl
 
-theorem clears_of_beside (h : x.beside y) : x.clears y := by
-  intro w hw
-  cases y with
-  | one p => exact (ov_no_prefix_of_apart (h.1 w hw p List.mem_cons_self)).2
-  | elems b es => exact h.2.1 w hw b rfl
+theorem clears_iff : x.clears y ↔ ∀ w, ovCell (some x) w → w.covers y.storage = false := by
+  constructor
+  · intro h w hw
+    cases c : w.covers y.storage with
+    | false => rfl
+    | true => exact (ov_holds_iff.mpr ⟨w, hw, c⟩).symm.trans h
+  · intro h
+    cases c : x.holds y.storage with
+    | false => exact c
+    | true =>
+      obtain ⟨w, hw, cov⟩ := ov_holds_iff.mp c
+      exact absurd (cov.symm.trans (h w hw)) (by decide)
 
-theorem clears_of_depth (hx : SibsO (some x)) (h : y.storage.path.length < x.pathDepth) : x.clears y := by
-  intro w hw
-  apply ov_no_cover
-  rw [ov_place_depth hx hw]
-  exact h
+theorem clears_places (h : x.clears y) : ∀ w ∈ x.places, w.covers y.storage = false :=
+  fun w hw => clears_iff.mp h w (.inl hw)
 
-theorem clears_under {u : Sel} (h : u.clears y) (hx : ∀ w ∈ x.places, ∃ a ∈ u.places, a.covers w = true) :
-    x.clears y := by
-  intro w hw
-  obtain ⟨a, ha, haw⟩ := hx w hw
+theorem clears_of_apart (h : x.Apart y) : x.clears y := by
+  refine clears_iff.mpr fun w hw => ?_
+  obtain ⟨a, ha, haw⟩ := ov_cell_reach hw
+  have away : a.covers y.storage = false := by
+    cases y with
+    | one p => exact (ov_no_prefix_of_apart (h.1 a ha p List.mem_cons_self)).2
+    | elems b es => exact h.2.1 a ha b rfl
   cases c : w.covers y.storage with
   | false => rfl
-  | true => exact (ov_covers_trans haw c).symm.trans (h a ha)
+  | true => exact (ov_covers_trans haw c).symm.trans away
+
+theorem clears_of_depth (hx : SibsO (some x)) (h : y.storage.path.length < x.pathDepth) : x.clears y := by
+  refine clears_iff.mpr fun w hw => ?_
+  apply ov_no_cover
+  rw [ov_cell_depth hx hw]
+  exact h
+
+/-- What lies under an enclosed selection lies under the outer one, the number
+of selected entries included. -/
+theorem cell_under {u : Sel} (enc : Encloses (some u) x.places x.base?) {w : Place}
+    (hw : ovCell (some x) w) : Under (some u) w := by
+  cases x with
+  | one p =>
+    rw [ov_cell_one.mp hw]
+    exact enc.1 p List.mem_cons_self
+  | elems b es =>
+    rcases ov_cell_elems.mp hw with hw | ⟨map, n, rfl⟩
+    · exact enc.1 w hw
+    · rcases enc.2 b rfl with ⟨a, ha, cov⟩ | ⟨es', eq⟩
+      · exact ⟨a, ha, ov_covers_trans cov (ov_covers_below b.toPlace _)⟩
+      · cases eq
+        exact ⟨_, ov_cell_elems.mpr (.inr ⟨map, n, rfl⟩), ov_covers_refl _⟩
+
+theorem clears_under {u : Sel} (h : u.clears y) (enc : Encloses (some u) x.places x.base?) :
+    x.clears y := by
+  refine clears_iff.mpr fun w hw => ?_
+  obtain ⟨a, ha, haw⟩ := cell_under enc hw
+  cases c : w.covers y.storage with
+  | false => rfl
+  | true => exact (ov_covers_trans haw c).symm.trans (clears_iff.mp h a ha)
 
 /-- Places below a selection reach below its storage. -/
 theorem clears_below (hy : SibsO (some y)) (hx : SibsO (some x)) (hz : SibsO (some z))
@@ -209,7 +247,7 @@ theorem clears_below (hy : SibsO (some y)) (hx : SibsO (some x)) (hz : SibsO (so
   have under : ∀ {w : Place}, Under (some z) w → z.storage.path.length ≤ w.path.length := by
     rintro w ⟨a, ha, haw⟩
     refine Nat.le_trans ?_ (ov_covers_iff.mp haw).2.length_le
-    rw [ov_place_depth hz ha]
+    rw [ov_cell_depth hz ha]
     cases z with
     | one => exact Nat.le_refl _
     | elems b es => exact Nat.le_add_right _ _
@@ -253,7 +291,7 @@ structure RowFacts (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation
   cells : LawfulCells tc
   held : heldWellFormed now act = true
   answers : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true
-  apart : ∀ p q x y, pr (.apart p q) = true → Cut tc val now act p x → Cut tc val now act q y → x.beside y
+  apart : ∀ p q x y, pr (.apart p q) = true → Cut tc val now act p x → Cut tc val now act q y → x.Apart y
 
 /-- The rows' answer of a path that ends sooner than one of the two: what the
 other selects clears the storage it selects. The longer path need select
@@ -299,17 +337,17 @@ theorem judge_noApart (h : judge tc pr p q = .disjoint) :
       · cases h
 
 theorem RowFacts.disjoint (f : RowFacts tc pr val entry now act) (hx : Cut tc val now act p x)
-    (hy : Cut tc val now act q y) (hj : judge tc pr p q = .disjoint) : x.beside y := by
+    (hy : Cut tc val now act q y) (hj : judge tc pr p q = .disjoint) : x.Apart y := by
   rcases judge_noApart hj with h | h
-  · exact f.below.disjoint hx hy h
+  · exact f.below.separate hx hy h
   · exact f.apart p q x y h hx hy
 
 theorem RowFacts.either (f : RowFacts tc pr val entry now act) (hx : Cut tc val now act p x)
     (hy : Cut tc val now act q y) (hj : judge tc pr p q = .disjoint ∨ judge tc pr q p = .disjoint) :
-    x.beside y := by
+    x.Apart y := by
   rcases hj with h | h
   · exact f.disjoint hx hy h
-  · exact swap (f.disjoint hy hx h)
+  · exact (f.disjoint hy hx h).swap
 
 theorem hasDeref_take (h : ∀ s ∈ p.steps, s ≠ .deref) (k : Nat) : (p.take k).hasDeref = false := by
   cases e : (p.take k).hasDeref with
@@ -347,8 +385,8 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
           exact (ite_eq_left r).trans h
         · exact .inr (.inr h)
     rcases down with h | h | h
-    · exact clears_of_beside (swap (f.either cz hy (.inl h)))
-    · exact clears_of_beside (swap (f.either cz hy (.inr h)))
+    · exact clears_of_apart (f.either cz hy (.inl h)).swap
+    · exact clears_of_apart (f.either cz hy (.inr h)).swap
     · obtain ⟨v, hv⟩ := present ey
       rw [hv] at ey
       rw [ov_conc_fold] at hz hv
@@ -363,7 +401,7 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
         rw [hu] at start
         have hs : StepR.deref ∉ (p.take k).steps := fun m => dz _ m rfl
         have ht : StepR.deref ∉ q.steps := fun m => dy _ m rfl
-        exact clears_under (clears_of_ends f.ranges start hs ht hz hv (h _)) ey.1
+        exact clears_under (clears_of_ends f.ranges start hs ht hz hv (h _)) ey
   · rcases hj with h | h
     · rcases judge_noApart h with h | h
       · unfold judge at h
@@ -378,7 +416,7 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
             unfold rootsApartFor
             rw [hasDeref_take dp, hq]
             simpa [RPlace.take] using r
-          refine clears_of_beside (swap (f.either cz hy (.inl ?_)))
+          refine clears_of_apart (f.either cz hy (.inl ?_)).swap
           unfold judge
           have roots' : ¬ ((p.take k).root == q.root) = true := fun e => roots (beq_iff_eq.mp e)
           rw [ite_eq_right roots', ite_eq_left apart']
@@ -401,7 +439,7 @@ theorem RowFacts.cut_clears (f : RowFacts tc pr val entry now act) (g : RowsClea
             unfold rootsApartFor
             rw [hasDeref_take dp, hq]
             simpa [RPlace.take] using r
-          refine clears_of_beside (swap (f.either cz hy (.inr ?_)))
+          refine clears_of_apart (f.either cz hy (.inr ?_)).swap
           unfold judge
           have roots' : ¬ (q.root == (p.take k).root) = true := fun e => roots (beq_iff_eq.mp e).symm
           rw [ite_eq_right roots', ite_eq_left apart']

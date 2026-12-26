@@ -74,7 +74,7 @@ def EndsOnlyByItsSource : Prop :=
     src = .terminate ∨
     ∃ s callers ctl, src = .strand s ∧ EndsRowWith c m s callers ctl ∧
       ((s = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-        ∃ fn args status, ctl = .endExecution fn args status)
+        ∃ fn args status dest, ctl = .endExecution fn args status dest)
 
 /-- What only the end of an execution and the launch of an overlap site
 change: the end's status, the record of launches, the sites' members and how
@@ -374,7 +374,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e)
     (root : ¬(st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results))
-    (stop : ¬∃ fn args status, ctl = .endExecution fn args status)
+    (stop : ¬∃ fn args status dest, ctl = .endExecution fn args status dest)
     (site : ¬∃ members cells next, ctl = .overlap members cells next) : n.kept = m.kept := by
   cases ctl with
   | ret results =>
@@ -394,7 +394,7 @@ theorem applyControl_kept {m n : Machine P} {st : Strand P} {f : Frame P} {calle
            | (rw [setStrand_kept, writePairs_kept hw, dropActivation_kept, emit_kept]) <;> kept_close)
       | (cases h
          (rw [setStrand_kept, lastReturn_kept]) <;> kept_close)
-  | endExecution fn args status => exact (stop ⟨fn, args, status, rfl⟩).elim
+  | endExecution fn args status dest => exact (stop ⟨fn, args, status, dest, rfl⟩).elim
   | goto next =>
     cases h
     (rw [setStrand_kept]) <;> kept_close
@@ -537,10 +537,10 @@ theorem applyControl_ended {m n : Machine P} {st : Strand P} {f : Frame P} {call
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e) (hm : m.ended = none) (hn : n.ended ≠ none) :
     (st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results) ∨
-      ∃ fn args status, ctl = .endExecution fn args status := by
+      ∃ fn args status dest, ctl = .endExecution fn args status dest := by
   by_cases root : st.id = [] ∧ callers = [] ∧ ∃ results, ctl = .ret results
   · exact .inl root
-  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
+  by_cases stop : ∃ fn args status dest, ctl = .endExecution fn args status dest
   · exact .inr stop
   exfalso
   apply hn
@@ -562,8 +562,8 @@ theorem applyControl_sites {m n : Machine P} {st : Strand P} {f : Frame P} {call
     · cases h
     · cases h
       exact (congrArg Prod.snd (emit_kept _ _ _)).trans rfl
-  by_cases stop : ∃ fn args status, ctl = .endExecution fn args status
-  · obtain ⟨fn, args, status, rfl⟩ := stop
+  by_cases stop : ∃ fn args status dest, ctl = .endExecution fn args status dest
+  · obtain ⟨fn, args, status, dest, rfl⟩ := stop
     simp only [applyControl] at h
     split at h
     · cases h

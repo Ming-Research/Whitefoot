@@ -134,8 +134,8 @@ From `T1-TARGETS.md` (13): `ent5-pos-header-real-boundary`, `ent5-neg-offset-der
 fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-products-fold-exactly` and the four
 `ent5-pos-header-*-certificate-deleted` new cases (run 50813755215).
 
-`const2-neg-enum-const-with-a-window-payload` (T4) passes but stays a ready line: it reaches its target only because
-the draft front end refuses every enum const (`T4-TARGETS.md`). The five passing pending type11 lines are left to item
+`const2-neg-enum-const-with-a-window-payload` (T4) passed only because the draft front end refused every enum const
+(`T4-TARGETS.md`), so it stayed a ready line here; it is in `t4.jsonl` since #1946 admitted them. The five passing pending type11 lines are left to item
 891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants
@@ -186,14 +186,12 @@ These lines of T3 and T4 about a type invariant wait:
 - `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
-### A constant that waits
+### A constant of an invariant only the new checker forms
 
-The new checker judges functions and no constant. A constant whose type declares an invariant that the active checker
-has no form of, one of a generic struct or of a relation wider than TYPE-11's comparison, therefore stops as unsupported
-(`UnjudgedConstantInvariant`), whether or not its value satisfies the invariant. The draft judges it [INV-2, CONST-2].
-It waits for the switch, item 480, which takes constants off the active checker. The test
-`a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported` pins the stop. An invariant inactive at
-the constant's instance [REL-3] is not owed and stops nothing.
+The new checker judges a constant's values against every invariant its type declares, at the declaration [INV-2,
+CONST-2]: one whose values satisfy it is accepted and one whose values do not is rejected at REL-6 (item 1946; the
+`inv2-*-a-constant-*` cases). Until then such a constant stopped as unsupported, whatever its values. An invariant
+inactive at the constant's instance [REL-3] is not owed.
 
 ### An element a function leaves broken
 
@@ -291,7 +289,7 @@ before item 1825 (run 51525747808), are accepted. The lines that wait, with the 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
 | T2 groups B, C, E and `rel1-pos-range-clause-bool-disequality`, `rel2-pos-a-routed-postcondition-reads-one-element`, `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | the active formation refuses the relation at MSR-3, RANGE-1, OP-17 or GRAM-5 before the new checker runs | the switch |
-| `inv1-pos-*-arena-invariant-written-instance` (2), `inv1-neg-arena-invariant-step-names-no-first-value`, `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
+| `inv1-pos-*-arena-invariant-written-instance` (2), `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | the active front end refuses at INV-1 or TYPE-11 | the switch |
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |

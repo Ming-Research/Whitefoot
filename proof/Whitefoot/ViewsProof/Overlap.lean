@@ -143,20 +143,21 @@ theorem formed_sibs {sel : Sel} (h : sel.wellFormed = true) : SibsO (some sel) �
   | elems c es => exact ov_range_ok (r := c.root) (keys := []) h
 
 /-- OWN-7 for two locations that meet their conditions: where the judgment
-separates them, what they select shares no storage. The state's answers are
-those of the store `entry`, in which they were given. -/
+separates them, what they select is apart, the number of selected entries of a
+map included (`Sel.Apart`). The state's answers are those of the store `entry`,
+in which they were given. -/
 theorem locationsApart {entry : Store} (facts : RowFacts tc pr val entry st act)
     {l r : Loc T} (hj : judgeLoc tc pr l r = .disjoint)
     (hl : l.heldAt tc val st act targets = true) (hr : r.heldAt tc val st act targets = true)
     (tl : l.targetHeld tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x y : Sel} (hx : l.select tc val st act targets = some x) (hy : r.select tc val st act targets = some y) :
-    x.beside y := by
-  have before (h : separatedBefore tc pr l.known r.known = true) : x.beside y :=
+    x.Apart y := by
+  have before (h : separatedBefore tc pr l.known r.known = true) : x.Apart y :=
     facts.disjoint (cut_of_held hl tl hx _) (cut_of_held hr tr hy _)
       (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)
-  have before' (h : separatedBefore tc pr r.known l.known = true) : x.beside y :=
-    swap (facts.disjoint (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
-      (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2))
+  have before' (h : separatedBefore tc pr r.known l.known = true) : x.Apart y :=
+    (facts.disjoint (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
+      (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)).swap
   cases l with
   | path p =>
     cases r with
@@ -181,7 +182,7 @@ theorem locationsApart {entry : Store} (facts : RowFacts tc pr val entry st act)
         rw [← noApart_steps] at hj
         have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges hj sibs (fun _ => nodup) fx.ok fy.ok
         rw [fx.walk, fy.walk] at apart
-        exact beside_of_walk apart
+        exact apart_of_walk apart
       · simp only [judgeLoc, beq_iff_eq, eq, ite_false] at hj
         exact before (separated_of (by simp) hj)
 
@@ -210,7 +211,7 @@ theorem known_clears {entry : Store} (facts : RowFacts tc pr val entry st act) (
       rw [eq, take_shorter a le]
     have c := cz n
     rw [cut] at c
-    exact clears_of_beside (swap (facts.either c cy hj))
+    exact clears_of_apart (facts.either c cy hj).swap
 
 /-- A path that ends sooner than one of two locations the judgment separates
 selects storage the other does not cover: neither its one place nor the base
@@ -250,7 +251,7 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
       | path _ => exact cut.elim
       | cover a t s _ =>
         obtain ⟨rfl, _, _⟩ := cut
-        exact clears_of_beside (swap (facts.either (cz n) (cy n) hj'))
+        exact clears_of_apart (facts.either (cz n) (cy n) hj').swap
   cases l with
   | path p =>
     cases r with
@@ -296,11 +297,11 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
           · rw [← noApart_steps] at h
             have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges h sibs (fun _ => nodup) fz.ok fy.ok
             rw [fz.walk, fy.walk] at apart
-            exact clears_of_beside (swap (beside_of_walk apart))
+            exact clears_of_apart (apart_of_walk apart).swap
           · rw [← noApart_steps] at h
             have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges h sibs (fun _ => nodup) fy.ok fz.ok
             rw [fz.walk, fy.walk] at apart
-            exact clears_of_beside (beside_of_walk apart)
+            exact clears_of_apart (apart_of_walk apart)
           · exact clears_of_ends facts.ranges sibs fz.noDeref fy.noDeref fz.walk fy.walk (h _)
         | path p =>
           -- The path ends above the target, from which the other goes on.
@@ -355,8 +356,8 @@ theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (row
 
 variable {K C P : Type} [Code C P]
 
-theorem mem_places {o : Option Sel} {p : Place} (h : p ∈ (o.map Sel.places).getD []) :
-    ∃ x, o = some x ∧ p ∈ x.places := by
+theorem mem_places {g : Sel → List Place} {o : Option Sel} {p : Place} (h : p ∈ (o.map g).getD []) :
+    ∃ x, o = some x ∧ p ∈ g x := by
   cases o with
   | none => cases h
   | some x => exact ⟨x, rfl, h⟩

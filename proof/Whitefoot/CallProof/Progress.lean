@@ -137,7 +137,7 @@ theorem Laid.starts_paid (h : Laid prog c r env) : StartsPaid c prog r := by
     | @node fd b i hf hb hs hi =>
       rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, _, found, calls⟩ |
           ⟨_, _, _, _, _, _, eq, _⟩ | ⟨_, eq, _⟩ | other
-      · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨host, e', args', entry, calls⟩
+      · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨host, e', args', entry, calls⟩
         · cases eq
         · cases eq
         · rcases calls with ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, one, _⟩

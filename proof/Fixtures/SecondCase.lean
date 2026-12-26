@@ -18,6 +18,9 @@ namespace SecondCaseRuns
 
 open Kernel
 
+/-- The transcription has no overlap site, so no point of it is a member's. -/
+instance : PointReading OwnFixture.Pt := {}
+
 -- A two-element array distinguishes the slot count from the four
 -- outer parts of storage. A flat four-element aggregate has no slots.
 private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]
@@ -31,7 +34,7 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
 case's relation setting. -/
 private def flagIs (b : Bool) (variant : String) : Option Bool :=
   let fr : RelFrame secondCaseRelSetting :=
-    { entry := {}, now := {}, history := (),
+    { entry := {}, now := {}, history := [],
       roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
                   ty := MT.owned Ty.bool }] }
   evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)

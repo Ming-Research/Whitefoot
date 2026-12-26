@@ -160,7 +160,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
               (evalAll σ v (st.perform (.binder x upper inside site))) a.entry a.store a.history) fact.stated
     then some a else none
   | .read name root path =>
-    if newNodesB st v (.read name root path) && formalValid st a root &&
+    if newNodesB st v (.read name root path) && formalValid st a root && holderValid a root &&
       (st.versionRead root path || independentRead σ st v a name root path) &&
       (contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name)).isSome
@@ -281,7 +281,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i e
       cases h
       simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, e.1.2, e.2⟩
+      exact ⟨rfl, newNodesB_sound e.1.1.1.1, e.1.1.1.2, e.1.1.2, e.1.2, e.2⟩
     · cases h
   | readThrough name ref path =>
     simp only [takeAct] at h
@@ -627,7 +627,7 @@ inductive After (c : Code2) : FactsCarry → FactsCarry → Prop
       After c k0 (SecondCaseWalk.advance c k m)
 
 def reading (k : FactsCarry) (f : Frame SourcePt) : ArrivalAt secondCaseStateSetting :=
-  arrivalRead secondCaseStateSetting (fun _ => ()) referentBinding (some k.records) [] f k.prev
+  arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
 
 def valuation (k : FactsCarry) (f : Frame SourcePt) : SValuation :=
   witnessValuation secondCaseSource (reading k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })

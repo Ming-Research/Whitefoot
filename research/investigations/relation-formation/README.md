@@ -138,6 +138,13 @@ type7-neg-range-referent-range-move.wf	Requires range clause	old Refused("TYPE-7
 These are the three stops the test expected at that commit by case, spelling
 and limit; one more or one fewer fails it. Since #1653 removed the `i128`
 limit, the first forms its relation and the test expects the other two.
+The third and the second form too since a range clause's conclusion of more
+parts than a problem holds atoms is cut to one more than that, and an
+instance of it is judged over the ceiling [DER-2]: the comparison over every
+conformance case at 2148876e0 (run 51883175084) lists neither, and one case
+that stops at a limit, `range1-pos-aggregate-symbolic-array`, whose symbolic
+instance compares arrays of a length only its caller fixes and which the
+active checker does not form either.
 
 ```
 ent4-pos-offset-mathematical-minimum.wf	Requires	old Formed	new unsupported BeyondI128	x != offset_limit_low * offset_limit_high + offset_limit_low * offset_limit_high + offset_limit_low + offset_limit_low

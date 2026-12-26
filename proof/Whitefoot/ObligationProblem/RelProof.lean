@@ -28,7 +28,7 @@ theorem sameParts_refl : ∀ a : Parts, Parts.same a a = true
   | .vacant r => by simp [Parts.same, sameParts_refl r]
 
 theorem sameSparse_refl : ∀ a : Sparse, Sparse.same a a = true
-  | .nil => rfl
+  | .nil _ => by simp [Sparse.same]
   | .cell g p r => by simp [Sparse.same, sameParts_refl p, sameSparse_refl r]
 end
 

@@ -780,14 +780,14 @@ private def capturedPaths : Bool :=
   let act : ActId := ([], 1)
   let base := Place.binding ([], 0) "x"
   let slot := base.below [Layout.slots, 0]
-  let st : Store := { roots := [(.binding act (entryName "p"), .range base [slot])] }
+  let st : Store := { roots := [(.binding act (entryName "p"), .range base.run [slot])] }
   let p : RPlace T := ⟨.refParam "p", []⟩
   let i := p.extend [.index "Range<u64>" 0]
   let e := p.extend [.range "Range<u64>" 1 1]
   let pr := fun q => Query.holds cells Sym.own st act q
   (concretize cells Sym.own st act i).map Sel.places == some [slot] &&
     (concretize cells Sym.own st act e).map Sel.places == some [] &&
-    (concretize cells Sym.own st act e).bind Sel.base? == some base &&
+    (concretize cells Sym.own st act e).bind Sel.base? == some base.run &&
     mayPrefixOrSelf cells pr (.path i) (.path p) &&
     !mayProperPrefix cells pr (.path i) (.path p) &&
     !mayPrefixOrSelf cells pr (.path i) (.path e)
@@ -908,7 +908,7 @@ private def joinedSegment (i : Nat) : Lowered :=
       match r.root with
       | .binding act _ => .read r fun
         | .ref q ks => .read (q.below [Layout.bounds]) fun _ =>
-          .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
+          .write (Place.binding act "y") (.range q.run [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
         | _ => .outside "z holds no place"
       | _ => .outside "expected a binding"
     | _ => .outside "the formation did not read z"
@@ -943,7 +943,7 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
   let held ← m.store.root? (.binding f.act "y")
   let ts ← held.targets
   let q := (Place.binding f.act "runs").below [i, 0]
-  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q)
+  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q.run)
   let path ← h.targets.find? (fun l => !isCover l)
   let cover ← h.targets.find? isCover
   let g : TargetMap := fun t =>
@@ -985,7 +985,7 @@ private def segmentStep (tc : TypeCells T) (v : Owned) (s : StepR T) (slots : Li
   let st : Store := { roots := [(base.root, .owned v)] }
   let p := at_ "s" [s]
   let expected := fun (x : Sel) =>
-    x.base? == some base && x.places == slots.map (fun i => base.below [Layout.slots, i])
+    x.base? == some base.run && x.places == slots.map (fun i => base.below [Layout.slots, i])
   (boundedIn (fun q => q.holds tc Sym.own st act) p,
    (selStep tc Sym.own st (.one base) s).any expected,
    (Loc.path p).boundedAt tc Sym.own st act,
@@ -1039,7 +1039,7 @@ private def sliceSteps (lo hi : Nat) : Bool × Bool × Bool :=
   let q := Place.binding act "v"
   let st : Store := { roots := [(q.root, .owned (full [u 0, u 1]))] }
   let s : StepR T := .range "Slots<u64>" lo hi
-  let captured := Sel.elems q [q.below [Layout.slots, 1]]
+  let captured := Sel.elems q.run [q.below [Layout.slots, 1]]
   ((Loc.path (at_ "v" [s])).boundedAt cells Sym.own st act,
    (formationStep cells Sym.own st (.one q) s).isSome,
    (formationStep cells Sym.own st captured s).isSome)
@@ -1187,8 +1187,8 @@ private def pageReplayControls : Option (List (Bool × Bool)) := do
   let y := w.below [Layout.slots, 5]
   let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
     let cover := Loc.cover (B "w") (2, "cur") [step] false
-    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base),
-     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base ts))
+    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base.run),
+     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base.run ts))
   return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
     check (page 1) (Place.binding act "other") [x],
     check (.range "Paged<u64>" 4 6) w [x], check (.range "Paged<u64>" 6 6) w []]
@@ -1234,7 +1234,7 @@ private def pageArguments : Option (List Bool) := do
   let direct := at_ "w" [page 1]
   let held := via "s"
   let ctx := { c with pr := fun _ _ => false }
-  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w es]
+  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w.run es]
   return [check direct slots, check direct (slots.take 1),
     (formationRejection ctx a held).isNone && check held (slots.take 1), check held slots]
 
@@ -1249,7 +1249,7 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   let direct := at_ "w" [page 1]
   let captured := via "s"
   let root := Root.binding act (tempName "arg" 0)
-  let prepare := fun es => store.setRoot root (some (.range w es))
+  let prepare := fun es => store.setRoot root (some (.range w.run es))
   let check := fun p es =>
     preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
   let call : Ev T := .call 0 [.ref direct] [] none true
@@ -1359,7 +1359,7 @@ private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : O
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let store := store.setRoot (.binding act "q")
-    (some (.range w [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
+    (some (.range w.run [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
   guard (lenOf cells Sym.own store act (via "s") == some 1)
   guard (lenOf cells Sym.own store act (via "q") == some 2)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
@@ -1430,9 +1430,9 @@ private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let slots := fun (ks : List Nat) => ks.map fun k => w.below [Layout.slots, k]
-  let store := store.setRoot (.binding act "q") (some (.range w (slots [4, 5])))
-  let store := store.setRoot (.binding act "s") (some (.range w (slots [0, 1, 2, 3])))
-  let store := store.setRoot (.binding act "u") (some (.range w (slots [0, 1, 2, 3])))
+  let store := store.setRoot (.binding act "q") (some (.range w.run (slots [4, 5])))
+  let store := store.setRoot (.binding act "s") (some (.range w.run (slots [0, 1, 2, 3])))
+  let store := store.setRoot (.binding act "u") (some (.range w.run (slots [0, 1, 2, 3])))
   guard (lenOf cells Sym.own store act (via "q") == some 2)
   guard (lenOf cells Sym.own store act (via "s") == some 4)
   let body := { c.body with locals := c.body.locals ++
@@ -1751,7 +1751,7 @@ private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
   | .write p (.ref q ks) next =>
     let slot := q.below [Layout.slots, 0]
-    let h := if sibling then Held.ref ⟨q.root, [1]⟩ ks else .range q [slot, slot] ks
+    let h := if sibling then Held.ref ⟨q.root, [1]⟩ ks else .range q.run [slot, slot] ks
     .write p h next
   | .write p h next => .write p h (changeFirstArgument sibling next)
   | row => row
@@ -1849,7 +1849,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
-    | .range base [] ks => if moveBase then .range (base.below [Layout.slots, 0]) [] ks else h
+    | .range base [] ks => if moveBase then .range (base.below [Layout.slots, 0]).run [] ks else h
     | .range base [x, y] ks =>
       if repeatSlot then .range base [x, x] ks else if reverseSlots then .range base [y, x] ks else h
     | _ => h
@@ -1866,7 +1866,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let writes := rows.filterMap fun
     | .refBind r es ⟨some q, []⟩ => if r == arg then some (q, es) else none
     | _ => none
-  let emptyBase := if moveBase then x else base
+  let emptyBase := if moveBase then x.run else base
   let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
   expectEq "all four temporary records"
     (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true
@@ -2524,7 +2524,7 @@ private def capturedRange (t : T) (hi : Nat) : Bool × Bool :=
   let act : ActId := ([], 1)
   let es := (List.range 2).map fun k => q.below [Layout.slots, k]
   let s : Store := { roots := [(q.root, .owned (full [u 1, u 2])),
-    (.binding act (entryName "p"), .range q es), (.binding act "r", .range q (es.take hi))] }
+    (.binding act (entryName "p"), .range q.run es), (.binding act "r", .range q.run (es.take hi))] }
   let a : AState T := { holders := [{ name := "r", targets :=
     [.path ⟨.refParam "p", [.range "Range<u64>" 0 hi]⟩] }] }
   let rootTy := fun r => if r == q.root then some t else none
@@ -2748,7 +2748,7 @@ private def nestedAlternatives (empty : Bool) : List Bool :=
   let q := Place.binding oneAct "a"
   let inner := q.below [Layout.slots, 0]
   let ts := if empty then [] else [inner.below [Layout.slots, 0]]
-  let held := if empty then Held.range inner [] else Held.ref (inner.below [Layout.slots, 0])
+  let held := if empty then Held.range inner.run [] else Held.ref (inner.below [Layout.slots, 0])
   let s : Store := { roots := [(q.root, .owned (full [full [u 4]])), (.binding oneAct "r", held)] }
   let rt := fun root => if root == q.root then some outer else none
   let ty := if empty then "Range<u64>" else "u64"

@@ -163,7 +163,7 @@ theorem loop_edge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   | none => simp
   | some s0 =>
     simp only [at', Option.map_some, Option.some.injEq] at kind
-    have listed : listStage? prm src s0.stmt 0 = none := by
+    have listed : listStage? prm src f.name s0.stmt 0 = none := by
       rcases kind with kind | kind <;> simp [listStage?, kind]
     have moved : partMove? (scopeAt f pos) s0.stmt = none := by
       rcases kind with kind | kind <;> simp [partMove?, endedOwners, rowExprs, kind]
@@ -281,8 +281,7 @@ theorem headerPart_takes {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
           obtain ⟨here0, fn0, caller0⟩ := live_at prm sp src f he1
           have point : e.src = e0.src :=
             of_inj caller caller0 (fn.trans fn0.symm) (by
-              unfold SPt.of
-              rw [fn, fn0, a.1, a.2, b.1, b.2])
+              rw [SPt.of_plain caller, SPt.of_plain caller0, fn, fn0, a.1, a.2, b.1, b.2])
           rw [← point] at here0
           obtain ⟨good, _⟩ := live_arrives prm sp src f e he
           have kind := header_kind (good.1.symm.trans headed)
@@ -368,7 +367,9 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
   have named := (fn_nodup prm sp src f settled entry).2 _ mem
   have named : p.fn = f.name := named
   obtain ⟨e0fn, e0caller, _⟩ := entry_point f
-  have untagged : tagClass (SPt.of p).tag = 0 := tagClass_empty
+  have untagged : tagClass (SPt.of p).tag = 0 := by
+    rw [SPt.of_plain caller]
+    exact tagClass_empty
   have off : ∀ {x : SPt} {n : Nat}, SPt.of p = x → tagClass x.tag = n → n = 0 := by
     intro x n same tag
     rw [← tag, ← same]
