@@ -104,7 +104,7 @@ An accepted program contains no abort, exception, unwinding edge, runtime check 
 | `ERR-4` | Expected environment and input failures are values; every other obligation of a function, an operation's domain, a bound, a reference or a separation is a source obligation whose failure is a rejection. | | `err4-pos-recoverable-value-test-undecided`, `err4-checked-domain-violation` | |
 | `OWN-8` | The checker rejects any program it cannot prove conformant. | | | `policy` |
 | `DER-1` | One fixed and terminating derivation proves every obligation, so acceptance depends on no timeout, machine speed or search budget. | | `ent1-pos-instantiation-judged-at-value` | |
-| `DER-2` | The derivation's only ceilings count a problem's integers and the instances of a fact, which the source fixes; a problem over one is not proved. | `rel6-neg-instances-past-the-ceiling` | `rel6-pos-instances-at-the-ceiling` | |
+| `DER-2` | The derivation's only ceilings count a problem's integers and the instances of a fact, which the source fixes; a problem over one is not proved. | | `rel6-pos-instances-at-the-ceiling` | |
 | `OP-4` | Index: the bounds obligation is discharged or the program is rejected. | `op4-neg-index-undischarged` | `op4-pos-index-discharged` | |
 | `OP-17` | Arithmetic, shifts and conversions: the domain obligation is discharged or the program is rejected. | `op2-neg-exact-absolute-minimum`, `op6-neg-unproved-domain` | `op2-pos-early-return-divisor-guard` | |
 
