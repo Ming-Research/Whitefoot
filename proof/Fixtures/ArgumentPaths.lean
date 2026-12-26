@@ -297,6 +297,7 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (plain :
     refine ⟨_, exact_of (p := { a with steps := a.steps.take n }) no.1, ?_⟩
     rw [(exact_some h).2]
     exact ⟨rfl, (List.take_prefix n a.steps).map placed⟩
+  covers fn f b i w c _ _ _ _ no := ⟨_, exact_of no⟩
   own fn f b i w c x l _ _ _ _ root h := by
     refine ⟨c.steps.map placed, ?_, fun j _ => ⟨c.steps.map placed, ?_, rfl⟩⟩
     · rw [(exact_some h).2, root]

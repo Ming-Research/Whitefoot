@@ -918,6 +918,7 @@ import Whitefoot.CallProof.Standing
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
+import Whitefoot.CallProof.Named
 import Whitefoot.CallProof.Arguments
 import Whitefoot.Problem
 import Whitefoot.Theory

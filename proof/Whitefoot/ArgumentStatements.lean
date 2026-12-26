@@ -47,18 +47,22 @@ def Store.KeepsStorage (tc : TypeCells T) (st st' : Store) (w : Place) : Prop :=
     tc.segmentExtent t v' i = tc.segmentExtent t v i
 
 /-- Path `a`, read at a node with the given values and references in a store,
-names the storage at `w`: within its bounds and shapes it selects `w` or a
+reaches the storage at `w`: within its bounds and shapes it selects `w` or a
 place `w` lies in, or it is the last or the filled part of the window at `w`,
-which every removal from the window's end writes [WIN-2, OP-10]. The state of
-an object it starts at is one an atomic statement of the function opened
-there. -/
-def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+which every removal from the window's end writes [WIN-2, OP-10]. -/
+def OverlapAt.ReachesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
-  (∀ s, a.root = .state s → o.opened.contains s = true) ∧
   ∃ l u, l.heldAt o.tc val st act targets = true ∧ l.targetHeld o.tc val st act targets = true ∧
     l.select o.tc val st act targets = some u ∧
     ((o.resolve a = some l ∧ ∃ q ∈ u.places, q.covers w = true) ∨
       ∃ t p, p.holdsLast = true ∧ o.resolve a = some (l.extend [.part t p]) ∧ u = .one w)
+
+/-- Path `a` names the storage at `w`: it reaches it
+(`OverlapAt.ReachesStorage`), and the state of an object it starts at is one
+an atomic statement of the function opened there. -/
+def OverlapAt.NamesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
+  (∀ s, a.root = .state s → o.opened.contains s = true) ∧ o.ReachesStorage val st act targets a w
 
 /-- Some write that node `i` of function `fn` contributes, that of the
 operation, the host function or the function it calls included
@@ -66,7 +70,7 @@ operation, the host function or the function it calls included
 in the store `now` with the frame's references as they are at `m`. -/
 def Realization.WriteNames [DecidableEq T] (r : Realization T P) (prog : Prog T K) (m : Machine P) (fr : Frame P)
     (now : Store) (w : Place) : Prop :=
-  ∃ fn i f b, AtNode prog r fr.point fn i f b ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧
+  ∃ fn i f b, AtNode prog r fr.point fn i f b ∧ i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, x.write = true ∧
     (r.states fn i).NamesStorage (r.val m fr) (m.store.recall now fr.act) fr.act (r.targets m fr) x.path w
 
 /-- Path `a`, read with the values, the references and the store `before` that
@@ -99,15 +103,19 @@ def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P)
 part L4's paths that stand: where the step after turn `p` does not keep a
 storage that an argument's path steps through (`Realization.ArgumentStorage`)
 of an activation still in use after it, the step is one of a strand that owes
-no release, and one of these holds.
+no release. Where the storage lies in the state of an object, the strand
+reaches that state under an atomic statement [SHARE-2, SHARE-3], and one of
+these holds.
 
 - The storage lies in a binding of the activation at the strand's head, or a
-  write shown at that frame's node names it (`Realization.WriteNames`). The
-  frame runs its row, or waits at the node for a host's outcome, which the
-  host produces, or for a join.
+  write shown at that frame's node names it (`Realization.WriteNames`), as the
+  frame ran the node: at this turn, or at an earlier one, where the frame has
+  waited there since for a host's outcome, which the host produces, or for a
+  join.
 - The frame runs code of a definition the build supplies, which is at no node,
-  and a write of the row that the call which began its activation substituted
-  names it [PRE-1].
+  and a write shown at the call on the same strand that began its activation
+  names it [PRE-1]. A start passes only values [WAIT-3], so code it runs
+  writes no storage of another activation.
 - The frame returns, and a write shown at the node where the activation below
   it made a call names it: an update's target is one [OP-12].
 
@@ -119,9 +127,12 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
     ∃ (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P)),
       stepAt c env (ms p) src = some (ms (p + 1)) ∧ (src = .strand s ∨ src = .host s) ∧
       (ms p).strand? s = some st ∧ st.pending = [] ∧ st.frames = fr :: rest ∧
-      ((∃ x, w.root = .binding fr.act x) ∨ r.WriteNames prog (ms p) fr (ms p).store w ∨
-        ∃ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (next : ActId),
-          j < p ∧ BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) next ∧
+      (∀ o, w.root = .state o → o ∈ st.reach.holding) ∧
+      ((∃ x, w.root = .binding fr.act x) ∨
+        (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ p ∧ RunningFrame c env (ms q) s st₀ g ∧
+          g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms p).store w) ∨
+        ∃ (j : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
+          j < p ∧ BeginsAt c env (ms j) s st₀ g (ms (j + 1)) next ∧
           ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
             ∃ below rest', rest = below :: rest' ∧ below.act = g.act ∧
               ∃ st', (ms (p + 1)).strand? s = some st' ∧ st'.frames = rest) ∧

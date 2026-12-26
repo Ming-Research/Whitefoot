@@ -550,7 +550,7 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
       | discard _ _ _ hK _ _ =>
         have e : framed X = [] := by unfold framed; rw [hK]; rfl
         rw [e]
-        exact ⟨fun _ h => by cases h, List.Pairwise.nil⟩
+        exact ⟨fun _ h => absurd h List.not_mem_nil, List.Pairwise.nil⟩
       | @tail a b A mode pending hk hK _ al _ _ =>
         have ex : framed x = a :: A.map (·.1) := by unfold framed; rw [hk]; rfl
         have eX : framed X = b :: A.map (·.1) := by unfold framed; rw [hK]; rfl
@@ -634,7 +634,7 @@ theorem home {a : ActId} (h : BegunFrom c env ms p act a) : ∀ y ∈ (ms p).str
         intro nil
         have first : FrameStep.Allocated (ms 0) ([], 0) := by
           rw [run.1]
-          exact frame_allocated (.refl _) (List.mem_singleton.mpr rfl) List.mem_cons_self
+          exact frame_allocated (env := env) (.refl _) (List.mem_singleton.mpr rfl) List.mem_cons_self
         rw [nil] at begins
         exact (begun_fresh begins).1 (allocated_along (run.started (Nat.zero_le _))
           (run.reaches (Nat.zero_le _) (Nat.le_of_lt lt)) first)

@@ -450,7 +450,7 @@ theorem rowsRemoved (H : CoversApart self o val now act)
       exact beside_under (one u su) eu (encloses_self _)
   have grounds : (∀ ps' qs', Separate o.tc val now act ⟨rp, ps'⟩ ⟨rq, qs'⟩) ∨
       ∃ (x y : String) (v w : Bool) (n m : Nat), rp = .refParam x ∧ rq = .refParam y ∧ x ≠ y ∧
-        (v || w) = true ∧ o.CoverAt self v x (ps.take n) ∧ o.CoverAt self w y ((qs ++ [.part t a]).take m) := by
+        (v || w) = true ∧ o.CoverAt self v x (ps.take n) ∧ o.CoverAt self w y ((qs ++ [StepR.part t a]).take m) := by
     rcases says with h | h
     · rcases rowApart_grounds H rooted opened h with all | ⟨x, y, v, w, n, m, ep, eq, rest⟩
       · exact .inl fun ps' qs' => (all ps' qs').1
@@ -664,6 +664,10 @@ theorem Linked.lands {args : List CallArg} (L : Linked og vg S ga tg callee args
       callee.params.findIdx? (·.name == x) = some e.arg ∧
       (e ∈ callAccesses callee args ∨ (e.access.write = false ∧ e ∈ footprint callee args)) ∧
       e.access.path.root = (ch x).root ∧ (∃ paths, callee.argument args x = some (.ref paths)) ∧
+      (w = true → ∃ en ∈ callee.row, en.root = x ∧
+        o.resolve ⟨.refParam en.root, en.steps⟩ = some (.path ⟨.refParam x, ts⟩) ∧
+        e.access.path = { ch en.root with
+          steps := (ch en.root).steps ++ en.steps.map (substStep callee args) }) ∧
       og.resolve (ch x) = some l ∧ l.heldAt og.tc vg S ga tg = true ∧ l.targetHeld og.tc vg S ga tg = true ∧
       l.select og.tc vg S ga tg = some u' ∧ u.IsPrefix u' ∧
       ∀ l', og.resolve e.access.path = some l' → ∃ us, l' = l.extend us ∧ SameFrom l.endsMany ts us ∧ .deref ∉ us ∧
@@ -679,8 +683,15 @@ theorem Linked.lands {args : List CallArg} (L : Linked og vg S ga tg callee args
     cases as_ with
     | row e _ => exact congrArg (fun y => (ch y).root) (SRoot.refParam.inj root)
     | read k rd own _ _ _ _ => exact congrArg (fun y => (ch y).root) (SRoot.refParam.inj root)
-  refine ⟨e, l, u', write, found, by rw [write]; exact in_, by rw [path]; exact start, ⟨paths, arg⟩, hl, held, target,
-    sel, pre, fun l' hl' => ?_⟩
+  have entry : w = true → ∃ en ∈ callee.row, en.root = x ∧
+      o.resolve ⟨.refParam en.root, en.steps⟩ = some (.path ⟨.refParam x, ts⟩) ∧
+      q = { ch en.root with steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } := by
+    intro hw
+    cases as_ with
+    | row en he => exact ⟨en, he, SRoot.refParam.inj root, res, rfl⟩
+    | read => cases hw
+  refine ⟨e, l, u', write, found, by rw [write]; exact in_, by rw [path]; exact start, ⟨paths, arg⟩,
+    by rw [path]; exact entry, hl, held, target, sel, pre, fun l' hl' => ?_⟩
   rw [path] at hl'
   obtain ⟨nd, l₀, us, hl₀, rfl, shapes, vals⟩ := L.steps w c q x ts l' as_ mem root res hl'
   have same : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
@@ -712,7 +723,7 @@ theorem Linked.effect {args : List CallArg} (L : Linked og vg S ga tg callee arg
       (e ∈ callAccesses callee args ∨ (e.access.write = false ∧ e ∈ footprint callee args)) ∧
       ∀ l', og.resolve e.access.path = some l' → ∀ n X,
         (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X → Reached og vg S ga tg l' ts.length n X := by
-  obtain ⟨e, l, _, write, found, in_, _, _, _, held, target, _, _, go⟩ := L.lands hc hu
+  obtain ⟨e, l, _, write, found, in_, _, _, _, _, held, target, _, _, go⟩ := L.lands hc hu
   refine ⟨e, write, found, in_, fun l' hl' n X hX => ?_⟩
   obtain ⟨us, rfl, shapes, nd, go⟩ := go l' hl'
   obtain ⟨X', held', target', sel', pX⟩ := go n X hX
@@ -848,8 +859,8 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     exact prefix_clears pY pZ (ViewsProof.cutClears facts rows judged cut known target hl tl hr tr sZ sY)
   · intro w w' x y xs ys t p cx cy ne write last W hW
     obtain ⟨_, uy, huy, _⟩ := steps_of_stands hW
-    obtain ⟨e', r, _, we', fe', ie', _, _, _, _, _, _, _, goY⟩ := L.lands cy huy
-    have short : (⟨.refParam y, (ys ++ [.part t p]).take ys.length⟩ : RPlace T).Stands o.tc v s a (.one W) := by
+    obtain ⟨e', r, _, we', fe', ie', _, _, _, _, _, _, _, _, goY⟩ := L.lands cy huy
+    have short : (⟨.refParam y, (ys ++ [StepR.part t p]).take ys.length⟩ : RPlace T).Stands o.tc v s a (.one W) := by
       rw [List.take_left]
       exact hW
     -- A beginning of the first path, and the two locations the call compared.
@@ -865,7 +876,7 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
           (r.extend ys').select og.tc vg S ga tg = some (.one W) := by
       intro k Z plainZ hZ
       obtain ⟨_, ux, hux, _⟩ := steps_of_stands hZ
-      obtain ⟨e, l, _, we, fe, ie, _, ⟨paths, arg⟩, hl, held, _, _, _, goX⟩ := L.lands cx hux
+      obtain ⟨e, l, _, we, fe, ie, _, ⟨paths, arg⟩, _, hl, held, _, _, _, goX⟩ := L.lands cx hux
       have args : e.arg ≠ e'.arg := fun eq => ne (index_name fe (eq ▸ fe'))
       obtain ⟨l', r', hl', hr', judged⟩ : ∃ l' r', og.resolve e.access.path = some l' ∧
           og.resolve e'.access.path = some r' ∧ (judgeLoc og.tc (og.withRow self).pr l' r' = .disjoint ∨

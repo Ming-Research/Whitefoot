@@ -261,6 +261,8 @@ function's body its entry reaches.
 - `appended`: steps appended to a path, none an unknown descendant, are
   appended to its location, one for each.
 - `cut`: a path that ends sooner resolves, to the location cut short.
+- `covers`: a cover that names no unknown descendant resolves at every point of
+  the function.
 - `own`: a cover resolves to a path from its reference parameter, with steps
   of the same shapes at every point of the function.
 - `call`: the path a call compares for a cover of its callee resolves to the
@@ -280,6 +282,8 @@ structure PathsResolveByStep [DecidableEq T] [ContractReads K] (prog : Prog T K)
     ∃ l' ts, (r.states fn i).resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length
   cut : ∀ fn i (a : CodePath) n l, (r.states fn i).resolve a = some l →
     ∃ l', (r.states fn i).resolve { a with steps := a.steps.take n } = some l' ∧ l'.CutOf l
+  covers : ∀ fn f b i w c, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
+    (w, c) ∈ comparedCovers f.boundary → c.steps.any RStep.isBelow = false → ∃ l, (r.states fn i).resolve c = some l
   own : ∀ fn f b i w c x l, prog.fn? fn = some f → f.body = some b → i ∈ reachableVertices b →
     (w, c) ∈ comparedCovers f.boundary → c.root = .refParam x → (r.states fn i).resolve c = some l →
     ∃ ts, l = .path ⟨.refParam x, ts⟩ ∧ ∀ j ∈ reachableVertices b,
