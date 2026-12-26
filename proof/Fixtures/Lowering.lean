@@ -176,7 +176,9 @@ def rows : List TRow := [
   { name := "Map<Map<u8>>", elem := some "Option<Map<u8>>", keyed := true, releaseAction := true },
   { name := "Entries<Map<u8>>", elem := some "Option<Map<u8>>", entryView := some "Option<Map<u8>>" },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
-  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
+  { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -800,11 +802,14 @@ leaves a value with release work in a binding of a copied type
 (`ReturnedCopiesOwnNothing`); or the last
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
-read at the one value the walk is applied to). -/
-def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
-    (res : RowResult Pt) : List Finding :=
+read at the one value the walk is applied to). And whether the row hands on a
+handle no access of its event found at that type (`RowsKeepHandleTypes`). -/
+def premiseFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
-  | some (c, st0, node), .ok store _ ctl =>
+  | some (c, st0, node), .ok store evs ctl =>
+    let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
+      (RowEvent.accesses evs) ctl 0 0 st0 node.evs
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>
@@ -839,6 +844,7 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
           | _, _ => true
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
+      (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)])
@@ -1396,7 +1402,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
       unrealized ++ beginFindings ++ joins ++
-        lostOwners f.act here res ++ premiseFindings cells L m f here res ++
+        lostOwners f.act here res ++ premiseFindings cells L vals m st f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1

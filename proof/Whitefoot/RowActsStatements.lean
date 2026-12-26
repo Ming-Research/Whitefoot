@@ -22,12 +22,10 @@ proved.
   is (`RowWrites`, `RowReleases`, `RowPrefix`), that the arrival has the
   complete values the row can read (`KeepsComplete`), and that the acts so far
   keep the references valid that the row does (`InRow`).
-- `SelectedReadsAvailable` (#2001): what the clauses read, from
-  `ReferencesSelect`.
 
-`DescribeProof/Rows.lean` proves that they give `RowTakesActs` and
-`ClauseReadsAvailable`, and `FormsTakeActs` from its two halves. A walk and a write are stated apart from the
-statement's form, so no part but `FormsTakeActs` speaks of forms.
+`DescribeProof/Rows.lean` proves that they give `RowTakesActs`, and
+`FormsTakeActs` from its two halves. A walk and a write are stated apart from
+the statement's form, so no part but `FormsTakeActs` speaks of forms.
 
 A walk is said of the expressions and places that the reading types, each at
 the position it types them at (`typedExprs`, `Walked`): the steps of a place
@@ -574,11 +572,5 @@ arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → EveryDescribed FormsTake
-
-/-! ## The reads of the clauses (#2001) -/
-
-/-- What the clauses read is there, each reference among it having the one
-target it selects. -/
-def SelectedReadsAvailable : Prop := ReferencesSelect → ClauseReadsAvailable
 
 end Kernel

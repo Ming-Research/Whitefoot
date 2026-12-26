@@ -1,6 +1,6 @@
 import Whitefoot.Judge
 import Whitefoot.Host
-import Whitefoot.Release
+import Whitefoot.Realizes
 
 /-!
 # Code that realizes a program's calls, and the premises other parts owe
@@ -63,6 +63,18 @@ activation names each step's places. -/
 def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
     (i : Nat) (a : CodePath) : List Place :=
   (r.states fn i).places (r.val m fr) m.store fr.act (r.targets m fr) a
+
+/-- The machine places an access of a step reaches through path `a`
+(`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
+`fn`: read in the store `now` the step's accesses before it leave [EXEC-5], a
+reference parameter's root naming the target the step started with
+(`formationStore`), a read of the number of selected entries included
+(`Sel.accessed`). -/
+def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
+    (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
+  ((r.states fn i).reached write a).flatMap fun l =>
+    ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
+      (r.targets m fr)).map (Sel.accessed write)).getD []
 
 /-- The places an access through path `a` may lie under at frame `fr` of
 machine `m`: a write under those the path selects, and a read also under the
@@ -706,6 +718,19 @@ def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
     heldWellFormed m.store fr.act = true
 
+/-- A range's element count is a `u64` [REF-4, MSR-1]. -/
+def Held.counted : Held → Prop
+  | .range _ es _ => es.length < 2 ^ 64
+  | _ => True
+
+/-- Owed by part L4 (#814): every range that a machine of the code's executions
+holds has a count that is a `u64`. It is of every machine reached, one that has
+ended and one where every strand waits or owes releases among them, at which
+`ReferencesHeldAt` says nothing. A range takes its count from the words of a
+storage, so it rests on those being values of `u64` (#1879). -/
+def RangesCounted [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
+
 /-- Owed by part L4's frame invariant (#814): each loop-header summary that a
 running frame's node names (`BodyView.pathsAt`) has its current target under
 its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
@@ -722,34 +747,42 @@ def CoverTargetsHeld [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog
 
 /-- Whether each access of one kind that the row of a running frame at a node
 of a function's body executes (`RowEvent.accesses` of `execRow`), at a place
-of another activation (`OutsideActivation`), lies under a machine place of a
-path the body exhibits (`exhibited`) at the step, a write under a written
-path. -/
+the activation was passed (`PassedIn`), one of another activation or of the
+state of an object no atomic statement of its own names, lies under a machine
+place that a path the body exhibits (`exhibited`) reaches in the store the access is made in
+(`Realization.reachedAt`, `rowStoreBefore`), a write under a written path. The
+store before the step would not do: a node that takes twice from a window
+takes the second element from below the place `last` names there
+(`Fixtures/ReadCover.lean`). -/
 def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ∀ a ∈ RowEvent.accesses evs, a.writes = write → OutsideActivation fr.act a.place →
+    ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
+      rowStoreBefore c m st fr n = some now → a.writes = write →
+        PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
-        ∃ q ∈ r.accessPlaces write m fr fn i e.path, q.covers a.place = true
+        ∃ q ∈ r.reachedAt m now fr fn i write e.path, q.covers a.place = true
 
 /-- The write half of the effect-cover lemma [EFF-2] over chapter 9's view
-(`RowKindCovered`). `rowWrites_of_views` (`ViewsProof/Written.lean`) proves it
-from the two views' agreement and part L4's accesses. -/
+(`RowKindCovered`). `rowCover_of_views` (`ViewsProof/Written.lean`) proves both
+halves from the two views' agreement and part L4's accesses. -/
 def RowWritesCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowKindCovered true c env prog r
 
-/-- The read half, owed by #508: no statement of part L4 gives it. -/
+/-- The read half. A read of a descriptor word that says which place a position
+of the path selects lies under the path (`Loc.positionReads`): no row names it
+[EFF-2]. -/
 def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowKindCovered false c env prog r
 
 /-- The effect-cover lemma [EFF-2] over chapter 9's view: every access of a
-running frame's row at a place of another activation lies under a place of a
-path the body exhibits, a write under a written one. A control's writes are in
+running frame's row at a place its activation was passed lies under a place a path
+the body exhibits reaches, a write under a written one. A control's writes are in
 neither half: the host's are `HostCallWithinRow`'s, and a return's write into
 an update's target is `CallRowComposes`'s. -/
 def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
