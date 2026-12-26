@@ -82,15 +82,17 @@ def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine Sourc
     return (store, own, r, (e.kids.head?.map fun c => callTargs c.kids).getD [])
   | _ => none
 
-/-- The point from which the code goes on to `q` by points of its own alone,
-which have a tag, with the acts of those steps. -/
-def wayTo (c : SrcCode σ) : Nat → SPt → SPt × List (Act σ)
-  | 0, q => (q, [])
+/-- The points from which the code goes on to `q` by points of its own alone,
+which have a tag, each with the acts of those steps. At a join there is one for
+each edge into it. -/
+def waysTo (c : SrcCode σ) : Nat → SPt → List (SPt × List (Act σ))
+  | 0, q => [(q, [])]
   | n + 1, q =>
+    let on := fun (r : SPt) (acts : List (Act σ)) => (waysTo c n r).map fun (p, before) => (p, before ++ acts)
     match SymCode.into c q with
-    | .step r acts | .invariant r acts _ _ =>
-      if r.tag == "" then (q, []) else let (p, before) := wayTo c n r; (p, before ++ acts)
-    | _ => (q, [])
+    | .step r acts | .invariant r acts _ _ => if r.tag == "" then [(q, [])] else on r acts
+    | .join _ _ inputs => inputs.flatMap fun (r, acts) => if r.tag == "" then [] else on r acts
+    | _ => [(q, [])]
 
 variable [DecidableEq σ.Ty]
 
@@ -117,8 +119,7 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
     let .ok last events _ := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
     -- The points the row can lead to: the one the run goes on at, or an end of its activation.
     let targets := if f'.act == f.act then [SPt.of f'.point] else F.sym.exits.map (·.point)
-    let ways := targets.filterMap fun q =>
-      let (first, acts) := wayTo F.sym 6 q
+    let ways := (targets.flatMap (waysTo F.sym 6)).filterMap fun (first, acts) =>
       match SymCode.into F.sym first with
       | .continuation p before info after => if p == SPt.of f.point then some (before, info, after ++ acts) else none
       | _ => none
