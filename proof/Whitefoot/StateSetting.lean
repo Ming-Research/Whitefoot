@@ -596,6 +596,11 @@ structure StateSetting extends RelSetting where
   [OP-17] (L5). A construction gives no window, and its result as
   `Prelude.constructionResult` has it [OP-13]. -/
   rowStored : String → List (Ty × Owned) → Option (List Owned × Owned) := fun _ _ => none
+  /-- The reference parameters of a function that is the record of an operation
+  table row, in the order of the windows `rowStored` gives, each with the place
+  of its operand among the row's [OP-17] (L5, L6). A setting that says nothing
+  has no fact of what a row keeps (`StateLaws.row_keeps`). -/
+  rowRefs : String → List (String × Nat) := fun _ => []
   /-- The functions of a function's component of the call graph [CALL-6]
   (L6). -/
   component : String → List String
