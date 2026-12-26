@@ -81,4 +81,23 @@ private def withoutTarget {σ : StateSetting} (st : State σ) : State σ :=
 #guard kept "set x = &a;" (fun st => st) == some [true]
 #guard kept "set x = &a;" otherVersion == some [true]
 
+/-- What the loop's header answers of the names its invariant reads, where the
+entering state is changed by `enter` (`HeaderInfo.binderOwn`). -/
+private def own (enter : ∀ {σ : StateSetting}, HeaderInfo → State σ → State σ) : Option (List Bool) :=
+  (treeOf (looping 1 "let t = 1_u64;")).map fun tree =>
+    let c := symOf tree
+    c.table.flatMap fun (_, i) => match i with
+      | .header e acts h => [(stateAt c srcDerives e).any fun entering =>
+          h.binderOwn (enter h (entering.applyAll acts)) (h.stated.flatMap Stated.names).eraseDups]
+      | _ => []
+
+#guard own (fun _ st => st) == some [true]
+-- A name of the entering state that named the counter's root would read the
+-- counter's version in the iterations, and none where the loop is entered.
+#guard own (fun h st =>
+  { st with names := ("x", (h.counted.map (·.root)).getD "") :: st.names }) == some [false]
+-- The counter has no version before the loop.
+#guard own (fun h st =>
+  { st with roots := ((h.counted.map (·.root)).getD "", "another") :: st.roots }) == some [false]
+
 end DeclaredPlaces.ReferenceInvariants

@@ -1926,6 +1926,16 @@ def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : Sta
       (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
         (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
 
+/-- Whether the counted binder's root is its own: the state on entering the loop
+has no version of it, and no name the invariants read but the binder's names
+it there. The binder is a binding of the loop [STATE-5], whose name is no name
+in scope before it [TYPE-6], so a binding from outside the loop has a root of
+its own. The header gives the binder's root a version, which the batch of the
+entering state would not give such a name. -/
+def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (names : List String) : Bool :=
+  h.counted.all fun b => (entering.rootVer b.root).isNone &&
+    names.all fun y => y == b.name || entering.names.lookup y != some b.root
+
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
 loop's header with its next-header inputs' states, and a call. -/
@@ -1944,7 +1954,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
       (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names) &&
-      nexts.all (h.keptBy (st.applyAll acts))).getD true
+      (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts)))).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
