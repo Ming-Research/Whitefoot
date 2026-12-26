@@ -325,14 +325,14 @@ def beside (name : String) (first : List String) (n : Nat) (body : List String) 
 only the overlap does. -/
 def invalid : List ((Program × SourceSite) × Bool) := [
   (beside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
-    ["    set r = &a[0_u64];", "  " ++ refill]
+    ["    set r = &a[0_u64];", "  " ++ DerivedSites.refill]
     [("r", [2], refToElement [1] 0)], false),
   (beside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
     ["    let t = 1_u64;", "    set r = &t;"] [("r", [2], refTo "t" [3, 0, 0])], false),
-  (beside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", refill] 1 ["    set r = &x;"]
-    [("r", [2], refToElement [1] 0)], false),
+  (beside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", DerivedSites.refill] 1
+    ["    set r = &x;"] [("r", [2], refToElement [1] 0)], false),
   (({ name := "a reference to an element beside a write of the whole array",
-      source := mainOf [array "a" 3, refill, "  let r = &a[0_u64];"],
+      source := mainOf [array "a" 3, DerivedSites.refill, "  let r = &a[0_u64];"],
       watch := [("a", [0], cells [1, 1, 1]),
         ("r", [2], refToElement [0] 0)] },
     { fn := "main", first := [1], count := 2 }), true)]
