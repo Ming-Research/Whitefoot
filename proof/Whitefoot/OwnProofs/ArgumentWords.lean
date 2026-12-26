@@ -24,11 +24,6 @@ namespace Kernel
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The event passes `args` to the body `cb`, from its parameter `off` on. -/
-def PassesArgs (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Prop :=
-  (∃ f ws dest tail, e = .call f args ws dest tail ∧ off = 0 ∧ prog[f]? = some cb) ∨
-    ∃ q f ws, e = .update q f args ws ∧ off = 1 ∧ prog[f]? = some cb
-
 omit [DecidableEq Ty] in
 theorem PassesArgs.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
     (h : PassesArgs prog e cb args off) : ∃ ws, e.calledRow prog = some (substRow cb args off, ws) := by
@@ -79,6 +74,15 @@ theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {
     · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
       have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
       simp [actual, body, param, written, through] at here
+
+omit [DecidableEq Ty] in
+/-- `noMeasure` at one location of the argument. -/
+theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
+    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
+    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
+    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
+    (mem : l ∈ resolve a p) : l.throughMeasure = false :=
+  Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
 
 /-- A location at a reference parameter that a row covers for a write is at a
 parameter the row writes. -/
@@ -156,9 +160,8 @@ omit [DecidableEq Ty] in
 /-- A place whose root holds and is declared the same in two stores is a word
 position in both or in neither. -/
 theorem wordPos_root {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q := by
-  simp only [RowEdit.wordPos, RowTail.storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt)
-    (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q :=
+  wordPos_congr fun _ root => RowTail.addressTy_congr (by rw [root]; exact h) rfl
 
 /-- An argument for a written parameter selects no descriptor word: its steps
 are checked in the store `now`, and in the store `s` at the start of its event,

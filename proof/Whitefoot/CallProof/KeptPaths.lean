@@ -25,7 +25,7 @@ variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {s u : 
 theorem prefix_trans {x y z : Sel} (h : x.IsPrefix y) (k : y.IsPrefix z) : x.IsPrefix z := by
   cases x <;> cases y <;> cases z <;> simp only [Sel.IsPrefix] at h k ⊢
   · exact h.trans k
-  · exact ⟨h.1.trans k.1, h.2.trans k.2⟩
+  · exact ⟨h.1.trans k.1, h.2.1.trans k.2.1, fun e => (h.2.2 e).trans (k.2.2 (h.1 ▸ e))⟩
 
 theorem offsets_prefix {lo hi hi' : Nat} (h : hi ≤ hi') : offsets lo hi <+: offsets lo hi' := by
   have grown : List.range (hi - lo) <+: List.range (hi' - lo) := by
@@ -175,7 +175,7 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
       simp only [Sel.stepBound, Sel.pageBound, (ov_desc_words d).1, Option.any_some, Bool.and_eq_true,
         decide_eq_true_eq] at b
       simp only [Sel.stepShaped, Sel.lenShaped, d, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at sh
-      refine ⟨.elems w (slotPlaces (tc.subscript t) w hd c
+      refine ⟨.elems w.run (slotPlaces (tc.subscript t) w hd c
           (offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n'))), formation_of ?_ ?_
         (by simp only [selStep]; exact Option.map_eq_some_iff.mpr ⟨_, d', rfl⟩), ?_⟩
       · simp only [Sel.stepBound, Sel.pageBound, (ov_desc_words d').1, Option.any_some, Bool.and_eq_true,
@@ -186,7 +186,7 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
       · subst eq
         have more : min ((val k + 1) * tc.pageSize t) n ≤ min ((val k + 1) * tc.pageSize t) n' :=
           Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) le⟩
-        exact And.intro rfl ((offsets_prefix more).map _)
+        exact ⟨rfl, (offsets_prefix more).map _, fun e => by cases (show false = true from e)⟩
     | segAll t =>
       simp only [selStep] at sel
       obtain ⟨⟨n, hd, c⟩, d, eq⟩ := Option.map_eq_some_iff.mp sel
@@ -247,10 +247,10 @@ theorem place_keeps {p : RPlace T} {x : Sel} (plain : PlainSteps p.steps)
         exact List.mem_append_left _ m)) hz hw).2 reads) steps
   exact ⟨x', stands_of_steps nd (root.trans hz) steps', pre⟩
 
-theorem encloses_prefix {y y' : Sel} {ts : List Place} {base : Option Place} (pre : y.IsPrefix y')
+theorem encloses_prefix {y y' : Sel} {ts : List Place} {base : Option RunBase} (pre : y.IsPrefix y')
     (h : Encloses (some y) ts base) : Encloses (some y') ts base := by
   have under : ∀ q, Under (some y) q → Under (some y') q :=
-    fun q ⟨p, hp, cov⟩ => ⟨p, pre.places_subset hp, cov⟩
+    fun q ⟨p, hp, cov⟩ => ⟨p, prefix_cell pre hp, cov⟩
   refine ⟨fun q hq => under q (h.1 q hq), fun q hq => ?_⟩
   rcases h.2 q hq with low | ⟨es, eq⟩
   · exact .inl (under q low)

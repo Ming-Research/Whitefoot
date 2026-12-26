@@ -27,6 +27,8 @@ import Fixtures.ComparedCalls
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
 import Fixtures.ArgumentsApplied
+import Fixtures.ArgumentPathsTesting
+import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -150,7 +152,9 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
+import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -288,7 +292,13 @@ import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
+import Fixtures.ClauseReadCounterexamples
+import Fixtures.ClauseReadInstances
+import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -306,3 +316,6 @@ import Fixtures.ViewsGuards
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.ReadCoverTesting
+import Fixtures.FormedTypes
+import Fixtures.HandleTypes

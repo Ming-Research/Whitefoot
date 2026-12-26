@@ -389,11 +389,21 @@ theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsI
       cases List.mem_singleton.mp hp
       exact hz.1 e (List.mem_of_getElem? he)
     | range t lo hi =>
-      simp only [selStep, Option.some.injEq] at h
-      subst h
-      refine ⟨fun p hp => hz.1 p (List.mem_of_mem_drop (List.mem_of_mem_take hp)), fun b' hb => ?_⟩
-      cases hb
-      exact base
+      simp only [selStep] at h
+      split at h
+      · cases h
+      · cases h
+        refine ⟨fun p hp => hz.1 p (List.mem_of_mem_drop (List.mem_of_mem_take hp)), fun b' hb => ?_⟩
+        cases hb
+        exact base
+    | measure m =>
+      simp only [selStep] at h
+      split at h
+      · cases h
+        refine ⟨fun p hp => ?_, fun _ hb => by cases hb⟩
+        cases List.mem_singleton.mp hp
+        exact base
+      · cases h
     | _ => simp [selStep] at h
 
 omit [DecidableEq T] in
@@ -416,7 +426,7 @@ theorem entries_elems {q : Place} {code : Nat} {x : Sel} (h : entriesAt q code =
   · cases h
   · rename_i keys _
     by_cases nd : (keys.map q.entry).Nodup
-    · have e : some (Sel.elems q (keys.map q.entry)) = some x := (ite_eq_left nd).symm.trans h
+    · have e : some (Sel.elems q.keyedBase (keys.map q.entry)) = some x := (ite_eq_left nd).symm.trans h
       exact ⟨_, _, (Option.some.inj e).symm⟩
     · have e : none = some x := (ite_eq_right nd).symm.trans h
       cases e
@@ -429,8 +439,10 @@ theorem many_elems {a : StepR T} {z x : Sel} (many : a.many = true) (h : selStep
   | elems b es =>
     cases a with
     | range t lo hi =>
-      simp only [selStep, Option.some.injEq] at h
-      exact ⟨_, _, h.symm⟩
+      simp only [selStep] at h
+      split at h
+      · cases h
+      · exact ⟨_, _, (Option.some.inj h).symm⟩
     | keys => simp [selStep] at h
     | segment => simp [selStep] at h
     | segAll => simp [selStep] at h
@@ -489,7 +501,7 @@ theorem location_many {l : Loc T} {targets : Nat × String → Option Sel} {x : 
 
 omit [DecidableEq T] in
 /-- From a range's elements a subscript or a part reads no base type. -/
-theorem slice_alike {a b : StepR T} {q : Place} {es : List Place} (both : a.bothSlice b = true)
+theorem slice_alike {a b : StepR T} {q : RunBase} {es : List Place} (both : a.bothSlice b = true)
     (vals : a.syms.map v = b.syms.map w) :
     formationStep tc v st (.elems q es) a = formationStep tc w st (.elems q es) b := by
   cases a with
@@ -646,20 +658,56 @@ theorem prefix_base {x x' : Sel} (h : x.IsPrefix x') : x.base? = x'.base? ∧ x.
   · obtain ⟨rfl, _⟩ := h
     exact ⟨rfl, rfl⟩
 
-theorem prefix_beside {x x' y y' : Sel} (hx : x.IsPrefix x') (hy : y.IsPrefix y') (h : x'.beside y') :
-    x.beside y := by
-  refine ⟨fun a ha b hb => h.1 a (hx.places_subset ha) b (hy.places_subset hb), fun a ha b hb => ?_,
+theorem prefix_reach {x x' : Sel} (h : x.IsPrefix x') {a : Place} (ha : a ∈ x.reach) : a ∈ x'.reach := by
+  cases x with
+  | one p =>
+    cases x' with
+    | one q =>
+      obtain rfl : p = q := h
+      exact ha
+    | elems => exact h.elim
+  | elems b es =>
+    cases x' with
+    | one => exact h.elim
+    | elems c fs =>
+      have sub := h.places_subset
+      obtain ⟨rfl, _, _⟩ := h
+      rcases ov_reach_elems.mp (show a ∈ ovReach (some (.elems b es)) from ha) with ha | ha
+      · exact ov_reach_elems.mpr (.inl (sub ha))
+      · exact ov_reach_elems.mpr (.inr ha)
+
+theorem prefix_cell {x x' : Sel} (h : x.IsPrefix x') {a : Place} (ha : ovCell (some x) a) : ovCell (some x') a := by
+  cases x with
+  | one p =>
+    cases x' with
+    | one q =>
+      obtain rfl : p = q := h
+      exact ha
+    | elems => exact h.elim
+  | elems b es =>
+    cases x' with
+    | one => exact h.elim
+    | elems c fs =>
+      have sub := h.places_subset
+      obtain ⟨rfl, _, _⟩ := h
+      rcases ov_cell_elems.mp ha with ha | ha
+      · exact ov_cell_elems.mpr (.inl (sub ha))
+      · exact ov_cell_elems.mpr (.inr ha)
+
+theorem prefix_apart {x x' y y' : Sel} (hx : x.IsPrefix x') (hy : y.IsPrefix y') (h : x'.Apart y') :
+    x.Apart y := by
+  refine ⟨fun a ha b hb => h.1 a (prefix_reach hx ha) b (prefix_reach hy hb), fun a ha b hb => ?_,
     fun a ha b hb => ?_⟩
   · rw [(prefix_base hy).1] at hb
-    exact h.2.1 a (hx.places_subset ha) b hb
+    exact h.2.1 a (prefix_reach hx ha) b hb
   · rw [(prefix_base hx).1] at hb
-    exact h.2.2 a (hy.places_subset ha) b hb
+    exact h.2.2 a (prefix_reach hy ha) b hb
 
 theorem prefix_clears {y y' z z' : Sel} (hy : y.IsPrefix y') (hz : z.IsPrefix z') (h : y'.clears z') :
     y.clears z := by
-  intro a ha
+  refine clears_iff.mpr fun a ha => ?_
   rw [(prefix_base hz).2]
-  exact h a (hy.places_subset ha)
+  exact clears_iff.mp h a (prefix_cell hy ha)
 
 /-! ## The store an activation recalls -/
 

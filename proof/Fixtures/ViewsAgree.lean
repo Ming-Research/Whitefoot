@@ -53,11 +53,20 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .page k => (positionSym k).map (.page t)
   | .below _ _ => none
 
+/-- `stepIn`, an index into a run of segments selecting a segment [REF-4] and
+the position `keys` of a map the entries the key set `keys` selects, at the
+symbol 9 [PRE-1]. -/
+def stepOf (tc : TypeCells T) (t : T) (s : RStep) : Option (StepR T) :=
+  match s, tc.segmented t with
+  | .index "keys", _ => if tc.keyed t then some (.keys 9) else none
+  | .index i, true => (positionSym i).map (.segment t)
+  | s, _ => stepIn t s
+
 /-- The resolved steps of a place of type `t`, each of a type that has it. -/
 def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | _, [] => some []
   | t, s :: rest =>
-    (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
+    (stepOf tc t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
 
 /-- The type of a path's root, an open state's the one its statement's binding
 declares [SHARE-2]. -/

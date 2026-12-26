@@ -757,6 +757,31 @@ for line in ["  workflow_call:\n", "github.workflow == 'weekly' && 'weekly-'", '
     else:
         raise SystemExit(f"gate.yml: wiring check accepted removal of {line.strip()}")
 
+# The engine sends the kind of each full run in the input kind_input names and
+# reads no workflow file, so every full workflow declares it here.
+with (root / "wf-agents.toml").open("rb") as declaration:
+    full = tomllib.load(declaration)["ci"]["full"]
+if full.get("kind_input") != "kind":
+    raise SystemExit("wf-agents.toml: ci.full.kind_input is not kind")
+
+def check_kind(name, text):
+    inputs = re.search(r"^  workflow_dispatch:\n    inputs:\n((?:(?:      .*)?\n)+)", text, re.M)
+    kind = inputs and re.search(r"^      kind:\n((?:        .*\n)+)", inputs[1], re.M)
+    lines = kind[1].splitlines() if kind else []
+    if "        type: string" not in lines or "        default: check" not in lines:
+        raise ValueError(f"{name} does not declare the input kind, a string with the default check")
+
+for name in full["workflows"]:
+    text = (root / ".github" / "workflows" / name).read_text()
+    check_kind(name, text)
+    for line in ["      kind:\n", "        default: check\n"]:
+        try:
+            check_kind(name, text.replace(line, "", 1))
+        except ValueError:
+            pass
+        else:
+            raise SystemExit(f"{name}: kind check accepted removal of {line.strip()}")
+
 # The first job fixes one head and one base, and the matrix and the verdict
 # must carry that pair, not read the event or main again. The scripts take
 # the pair from these lines, which no test of a script reaches, so a line lost

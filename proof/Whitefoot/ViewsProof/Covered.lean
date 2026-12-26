@@ -297,6 +297,7 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
     have eff2 := (accepted_function accepts at'.listed at'.body).2.2
     obtain ⟨acc, target⟩ := Bool.and_eq_true_iff.mp acc
     obtain ⟨reached, stepwise⟩ := Bool.and_eq_true_iff.mp acc
+    obtain ⟨reached, _⟩ := Bool.and_eq_true_iff.mp reached
     have stepwise : ∀ a ∈ nodeContributes prog v n, ∀ x, a.path.root = .refParam x → o.stepwise a.path = true := by
       intro a ha x hx
       have := List.all_eq_true.mp stepwise a ha

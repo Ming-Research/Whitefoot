@@ -377,7 +377,7 @@ def Owned.takePart (post : Owned) (q : Path) (w : Owned) : Option Owned :=
 
 /-- The keys of a map's stored entries. -/
 def Sparse.keys : Sparse → List Nat
-  | .nil => []
+  | .nil _ => []
   | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
 /-- The numbers of an aggregate's parts, or the keys of a map's stored entries. -/
@@ -1449,8 +1449,8 @@ def frameReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (ts : List Ter
 /-- What the reads of a list reach holds values at an arrival: in the point
 frame of every valuation that covers it, each read reaches what the frame
 holds. A consumed place is read nowhere [OWN-17], and a reference that is
-read is valid, which part L4 gives (its `NoHoleObserved` is the statement
-nearest to it). -/
+read is valid [REF-2]: `InvariantRootsLive` says it of what the invariants
+read, from chapter 7's judgment of those reads. -/
 def ReadsHeld (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ts : List Term) : Prop :=
   ∀ v, CoversUnder σ st a v → frameReads σ (pointFrame σ st v a) ts = true
 

@@ -48,13 +48,13 @@ def Store.KeepsStorage (tc : TypeCells T) (st st' : Store) (w : Place) : Prop :=
 
 /-- Path `a`, read at a node with the given values and references in a store,
 reaches the storage at `w`: within its bounds and shapes it selects `w` or a
-place `w` lies in, or it is the last or the filled part of the window at `w`,
+place `w` lies in (`Sel.holds`), or it is the last or the filled part of the window at `w`,
 which every removal from the window's end writes [WIN-2, OP-10]. -/
 def OverlapAt.ReachesStorage [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) (w : Place) : Prop :=
   ∃ l u, l.heldAt o.tc val st act targets = true ∧ l.targetHeld o.tc val st act targets = true ∧
     l.select o.tc val st act targets = some u ∧
-    ((o.resolve a = some l ∧ ∃ q ∈ u.places, q.covers w = true) ∨
+    ((o.resolve a = some l ∧ u.holds w = true) ∨
       ∃ t p, p.holdsLast = true ∧ o.resolve a = some (l.extend [.part t p]) ∧ u = .one w)
 
 /-- Path `a` names the storage at `w`: it reaches it

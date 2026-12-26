@@ -1757,10 +1757,13 @@ frame agreement as input.
   pass the strengthened exit check. Neither instance takes a new
   hypothesis or uses the theorem about recorded walks below.
 
-Items #1952 (`beginType`) and #1953 (`guardFit`, `openFit`) owe the general
-derivation, and #1225 what it needs of the translation table's rows
-([what the two derivations prove](LEAN-L4/1943.md#what-1952-and-1953-prove)). Together they must connect creation to the handle read by the
-statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2],
+The general derivation of `beginType` connects creation to the handle read by
+the statement through value transfers [EXEC-2, TYPE-4, TYPE-5, FN-1, SHARE-2].
+It is proved ([#1952](LEAN-L4/1952.md)) from two premises: that the translation
+table's rows keep the types of the handles they hand on, in arguments and
+returned values as in operation results (#1225), and that no literal holds a
+handle (#762). Item #1953 (`guardFit`, `openFit`) owes the rest
+([its plan](LEAN-L4/1943.md#what-1952-and-1953-prove)): it must
 establish restoration from the operations [SET-1, OP-10 through OP-12],
 and obtain guard fit from initialization or the last handback and
 exclusive access [SHARE-2, SHARE-3].
@@ -2141,13 +2144,15 @@ different roots that `rootsApart` does not separate are copied from item
 the owner's answer to that item's question `two-reference-parameters`.
 `Query.holds`' case was copied too, and item 922 added two conjuncts to it:
 no place one side selects covers the base of a range the other selects
-(item 922's question `apart-base`, option 1; "Block D's part 5" below). Item
-494's branch takes them when it merges main, and its `RowApartSound` owes
-that stronger meaning. Part L6 answers `.apart` at a node of a function
+(item 922's question `apart-base`, option 1; "Block D's part 5" below). `RowApartSound`
+(proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
-case is true by item 494's `RowApartSound`. That statement's premise
-`EntryReferentsApart` holds vacuously here, since the entry takes no
-parameter (`entryTakesNothing`). The fixtures' `pr` answers `.apart` from a
+case is true by `RowApartSound`. That statement's premise
+`EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
+accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
+call, still select what was passed. The
+entry takes no parameter here (`entryTakesNothing`), so that call passes
+nothing and has no pair to compare. The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names
 places under entries of two different parameters of the function's row, one
 of them a `writes` entry, the only pairs every caller compared. The same
@@ -10848,7 +10853,10 @@ whole run before the other.
   `Reached`, the agreed run and the count at every machine a realized run
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes and, since #1943, which functions wait
-  and the fit of the states' contents. `statementObjectsLive_of_realizes`
+  and the fit of the states' contents. Since #1952 it also takes that the rows
+  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
+  literal holds a handle (`literalsWithoutHandles`), which the count alone does
+  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11570,7 +11578,10 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles and, since #1943, which functions wait
-(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`). It
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
+Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
+rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
+program that no literal holds a handle (`literalsWithoutHandles`). It
 only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
@@ -11977,7 +11988,10 @@ claim that a source passes the complete draft checks.
   to a proper prefix [REF-2], so the trace invalidates it. The child
   agrees. Writing just field 0 leaves the same value and both frames
   agree. In both examples the exit list is empty. No pending release
-  has to execute to expose the failure.
+  has to execute to expose the failure. Since #2009 `refValid` ends the
+  parent's reference at the completion itself [SHARE-2], so its frame
+  disagrees from that step on, whichever write follows, here and in
+  `outsideBlock` below.
 
 **Additional executable controls** in the same successful check move
 the start before the parent's statement and the join after it
@@ -12381,8 +12395,9 @@ stands under `d` stays under it (`selStep_sink`), so a walk that ends outside
 free where the value owns allocations, and one handle end for each handle it
 ends; an end of life appends its own event and changes no store (with no
 receiver). The reference check (`refValid`) reads the whole trace, and only
-write, consume and scope-end events end a reference (`invEvOf` with
-`fun _ => none`), so the lemma is about the events together
+write, consume and scope-end events (`invEvOf` with `fun _ => none`) and the
+completion of an atomic statement (`completesState`, #2009) end a reference, so
+the lemma is about the events together
 (`refValid_extend`): free, handle end and end of life leave every reference
 valid, and a consumption leaves valid every reference that selects nothing
 under its root. An end of life with a receiver also writes the receiver and

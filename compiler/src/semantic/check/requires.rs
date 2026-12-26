@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::FixedTerminal;
+use crate::syntax::views::RelationForm;
 use crate::{
     DeclarationClass, DeclarationId, LexicalUseRole, PostconditionResolutionRecord, Production,
-    ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
+    ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
 use super::super::goal::{
@@ -23,7 +24,7 @@ use super::super::places::{CapturedTerm, CapturedValue};
 use super::super::postcondition::{ParameterDenotation, PostconditionConstantOrigin};
 use super::super::kernel::relation::FormationFailure;
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded, recorded_optional};
+use super::relation_shadow::{RelationSite, range_formed};
 use super::{CheckStop, Checker, ControlCounters, ControlScope, LocalBinding};
 
 pub(super) struct CheckedRequires {
@@ -283,10 +284,10 @@ impl ClausePlaces {
     }
 }
 
-/// The definitions of one contract the active formation stops at under the
-/// draft's rules, in written order, each with its expression and the stop: a
-/// clause that reaches one is not formed through it, and is the new
-/// checker's.
+/// The definitions of one contract the active formation refuses or stops at
+/// under the draft's rules, in written order, each with its expression and
+/// the stop: a clause that reaches one is not formed through it, and is the
+/// new checker's.
 #[derive(Default)]
 pub(super) struct StoppedDefinitions {
     definitions: Vec<(DeclarationId, NodeId, SemanticUnsupported)>,
@@ -318,31 +319,6 @@ impl StoppedDefinitions {
             }
         }
         Ok(None)
-    }
-
-    /// Keeps the definition at `definition` here where the active formation
-    /// stopped at it, the draft's rules judge the unit and `moving` says the
-    /// caller leaves its clauses to the new checker; any other `formed`
-    /// stands.
-    pub(super) fn settle(
-        &mut self,
-        types: &TypeContext<'_>,
-        definition: NodeId,
-        formed: Result<(), CheckStop>,
-        moving: bool,
-    ) -> Result<(), CheckStop> {
-        let stop = match formed {
-            Err(CheckStop::Unsupported(stop)) if moving && types.declarations.rule_set() == crate::RuleSet::Draft => stop,
-            formed => return formed,
-        };
-        let declaration = types.declarations.declaration_at(definition, crate::DeclarationRole::Let)?.id();
-        let expression = types
-            .declarations
-            .tree
-            .first_child_with(definition, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        self.definitions.push((declaration, expression, stop));
-        Ok(())
     }
 }
 
@@ -642,38 +618,16 @@ impl ExpandedClauseExpression {
 }
 
 impl<'unit> Checker<'_, 'unit> {
+    /// Forms the requirements of `block`. Under the draft's rules each one the
+    /// new checker decides joins `moved`, those that reach a definition the
+    /// active formation refuses or stops at included.
     pub(super) fn check_requires(
         &mut self,
         context: FunctionContext<'_, '_>,
         block: NodeId,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         counters: &mut ControlCounters<'_>,
-    ) -> Result<CheckedRequires, CheckStop> {
-        self.form_requires(context, block, bindings, counters, None)
-    }
-
-    /// [`Self::check_requires`], where each requirement the active formation
-    /// stops at and the new one formed joins `moved` in place of the stop: for
-    /// a caller that keeps the clause for the new checker. A definition it
-    /// stops at leaves each clause that reaches it to the new checker.
-    pub(super) fn check_requires_moving(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        block: NodeId,
-        bindings: &mut HashMap<DeclarationId, LocalBinding>,
-        counters: &mut ControlCounters<'_>,
         moved: &mut Vec<MovedClause>,
-    ) -> Result<CheckedRequires, CheckStop> {
-        self.form_requires(context, block, bindings, counters, Some(moved))
-    }
-
-    fn form_requires(
-        &mut self,
-        context: FunctionContext<'_, '_>,
-        block: NodeId,
-        bindings: &mut HashMap<DeclarationId, LocalBinding>,
-        counters: &mut ControlCounters<'_>,
-        mut moved: Option<&mut Vec<MovedClause>>,
     ) -> Result<CheckedRequires, CheckStop> {
         let FunctionContext {
             check_context,
@@ -719,7 +673,7 @@ impl<'unit> Checker<'_, 'unit> {
                     &mut clause_places,
                 ),
             };
-            stopped.settle(self.types, definition, formed, moved.is_some())?;
+            self.settle_definition(context, definition, formed, bindings, &mut stopped)?;
         }
 
         // [ENT-2, FN-8] a requirement forms its places at body entry, in the
@@ -759,14 +713,20 @@ impl<'unit> Checker<'_, 'unit> {
                     range_clause,
                 );
                 let formed = self.check_range_clause(context, range_clause, bindings);
-                range.extend(recorded_optional(shadow, formed)?);
+                let node = self.types.declarations.tree.path(range_clause)?.clone();
+                let place = (RelationPlace::Requirement, range_clause, &node);
+                let settled = self.clause_outcome(context, place, bindings, range_formed(shadow, formed), moved)?;
+                match settled {
+                    Some(clause) => range.extend(clause),
+                    None => self.leave_range_fact(range_clause)?,
+                }
                 continue;
             }
             let expression = self
                 .types
                 .declarations
                 .tree
-                .first_child_with(clause, Production::ClauseExpr)?
+                .relation(clause)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             let shadow = self.shadow_relation(
                 RelationSite {
@@ -784,13 +744,9 @@ impl<'unit> Checker<'_, 'unit> {
                 None => self.check_requirement(context, clause, expression, bindings, &expanded_bindings),
             };
             let node = self.types.declarations.tree.path(expression)?.clone();
-            let Some((requirement, condition)) = self.unless_moved(
-                moved.as_deref_mut(),
-                function.id,
-                RelationPlace::Requirement,
-                &node,
-                recorded(shadow, formed),
-            )?
+            let place = (RelationPlace::Requirement, expression, &node);
+            let Some((requirement, condition)) =
+                self.clause_outcome(context, place, bindings, (shadow, formed), moved)?
             else {
                 continue;
             };
@@ -817,32 +773,78 @@ impl<'unit> Checker<'_, 'unit> {
         })
     }
 
+    /// The outcome of the contract definition at `definition`, which the
+    /// active formation gave `formed`. Under the draft's rules one the new
+    /// formation has a value of, in a requirement or in a postcondition, joins
+    /// `stopped` where the active one refuses or stops at it, and so does one
+    /// it stops at as a compiler limit or that a concrete instance's types do
+    /// not admit. Any other refusal both give stands, and a stop is kept for
+    /// the end of the contract, whose clauses may be refused.
+    pub(super) fn settle_definition(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        definition: NodeId,
+        formed: Result<(), CheckStop>,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        stopped: &mut StoppedDefinitions,
+    ) -> Result<(), CheckStop> {
+        let formed = match self.types.declarations.refused_entry_former(definition, None)? {
+            Some(refusal) => Err(refusal),
+            None => formed,
+        };
+        let stop = match formed {
+            Err(stop @ (CheckStop::Issue(_) | CheckStop::Unsupported(_)))
+                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
+            {
+                stop
+            }
+            formed => return formed,
+        };
+        let declaration = self
+            .types
+            .declarations
+            .declaration_at(definition, crate::DeclarationRole::Let)?
+            .id();
+        let expression = self.types.declarations.tree.definition(definition)?;
+        let stop = match (self.definition_stop(context, expression, bindings, &stop)?, stop) {
+            (Some(stop), _) | (None, CheckStop::Unsupported(stop)) => stop,
+            (None, _) if self.definition_inactive(context, expression, bindings) => {
+                self.types.declarations.unsupported_at(crate::UnsupportedSemanticFeature::UnjudgedClause, expression)?
+            }
+            (None, stop) => return Err(stop),
+        };
+        stopped.definitions.push((declaration, expression, stop));
+        Ok(())
+    }
+
+    /// Notes that no active form of the range clause at `clause` states its
+    /// fact, so a step that names it is the new checker's to read.
+    pub(super) fn leave_range_fact(&mut self, clause: NodeId) -> Result<(), CheckStop> {
+        let fact = self.types.declarations.declaration_at(clause, crate::DeclarationRole::RangeFact)?;
+        self.body.unformed_range_facts.insert(fact.id());
+        Ok(())
+    }
+
     /// The stop of the first definition of `stopped`, none of which the
     /// active formation formed; it stands as an error where the new formation
     /// does not form the definition either, whose clauses, if any, might not
-    /// say so. A definition whose operands no row takes is rejected.
+    /// say so. A definition whose operands no row takes is rejected, and one
+    /// inactive at this instance states nothing, as its clauses do [REL-3].
     fn judge_stopped_definitions(
         &self,
         context: FunctionContext<'_, '_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         stopped: StoppedDefinitions,
     ) -> Result<Option<SemanticUnsupported>, CheckStop> {
-        let site = |site| RelationSite {
-            site,
-            check_context: context.check_context,
-            function: Some(context.function),
-            bindings: Some(bindings),
-            iterations: None,
-            binder: None,
-        };
         let mut first = None;
         for (_, expression, stop) in stopped.definitions {
-            // A definition that reads an entry state is a postcondition's.
-            let failures = [Site::Requires, Site::Ensures].map(|at| self.value_failure_in(site(at), expression));
-            if failures.iter().all(Option::is_some) {
+            if self.definition_inactive(context, expression, bindings) {
+                continue;
+            }
+            if let Some(failures) = self.definition_failures(context, expression, bindings) {
                 // An operation no row of which takes its operands is a
                 // rejection of the definition itself, named or not [OP-7].
-                let untyped = failures.into_iter().flatten().find_map(|failure| match failure {
+                let untyped = failures.into_iter().find_map(|failure| match failure {
                     FormationFailure::Untyped { node, operand } => Some(self.untyped(&node, operand)),
                     _ => None,
                 });
@@ -864,12 +866,7 @@ impl<'unit> Checker<'_, 'unit> {
         clause_places: &mut ClausePlaces,
     ) -> Result<(), CheckStop> {
         let check_context = context.check_context;
-        let expression = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(definition, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let expression = self.types.declarations.tree.definition(definition)?;
         self.types
             .check_range_referent_places(check_context, expression, bindings)?;
         self.types
@@ -1120,8 +1117,8 @@ impl<'unit> DeclarationInventory<'unit> {
             _ => None,
         })
     }
-    /// [FN-8, MSR-5] one `clause_expr`: one `affine_expr`, or two around one
-    /// `clause_op`.
+    /// [FN-8, MSR-5] one relation of a clause: one `affine_expr`, two around
+    /// one operator, or a truth operation over relations [REL-1].
     ///
     /// The operator is one of the Bool-valued rows and is judged like every
     /// other selected row; the `+`, `-`, and `*` inside a side are the
@@ -1135,34 +1132,34 @@ impl<'unit> DeclarationInventory<'unit> {
         entry: NodeId,
         expression: NodeId,
     ) -> Result<(), CheckStop> {
-        // [RANGE-1] the grammar retains this shape to diagnose its misplaced use.
-        if self.tree.has_fixed(expression, FixedTerminal::Unchanged)? {
-            return self.issue_node(
+        match self.tree.relation_form(expression)? {
+            RelationForm::Affine(side) => self.validate_clause_affine(clause, entry, side),
+            RelationForm::Comparison { left, operator, right }
+            | RelationForm::Domain { left, operator, right } => {
+                if self.infix_operation(operator)?.is_exact() {
+                    return self.invalid_clause(clause, entry);
+                }
+                self.validate_clause_affine(clause, entry, left)?;
+                self.validate_clause_affine(clause, entry, right)
+            }
+            RelationForm::Truth { operands, .. } => {
+                for operand in operands {
+                    self.validate_clause_condition(clause, entry, operand)?;
+                }
+                Ok(())
+            }
+            // [RANGE-1] the grammar retains this shape to diagnose its misplaced use.
+            RelationForm::Unchanged(_) if self.rule_set() == crate::RuleSet::Active => self.issue_node(
                 SemanticRule::Range1,
                 expression,
                 SemanticIssueKind::InvalidRangeClause {
                     reason: "unchanged occurs in an ordinary relation",
                     mechanical_fix: "state unchanged in an ensures forall conclusion",
                 },
-            );
-        }
-        match self.tree.children(expression)? {
-            [side] => {
-                let side = *side;
-                self.validate_clause_affine(clause, entry, side)
+            ),
+            RelationForm::Unchanged(_) | RelationForm::Variant { .. } => {
+                self.unsupported(UnsupportedSemanticFeature::RelationForm, expression)
             }
-            [left, operator, right] => {
-                let (left, operator, right) = (*left, *operator, *right);
-                if self
-                    .infix_operation(self.clause_operator_node(operator)?)?
-                    .is_exact()
-                {
-                    return self.invalid_clause(clause, entry);
-                }
-                self.validate_clause_affine(clause, entry, left)?;
-                self.validate_clause_affine(clause, entry, right)
-            }
-            _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
     /// One `affine_expr`, `affine_term`, or `affine_factor` of a clause, down
@@ -1204,10 +1201,11 @@ impl<'unit> DeclarationInventory<'unit> {
         clause: ClauseKind<'_>,
         definition: NodeId,
     ) -> Result<(), CheckStop> {
-        let expression = self
-            .tree
-            .first_child_with(definition, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let expression = self.tree.definition(definition)?;
+        // [REL-1] the draft writes a definition as a clause's relation.
+        if self.tree.production(expression)? == Production::Relation {
+            return self.validate_clause_condition(clause, definition, expression);
+        }
         if self.validate_clause_computation(clause, definition, expression)? {
             return Ok(());
         }
@@ -1260,14 +1258,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         let operator = self.infix_operator_node(tail)?;
         let operation = self.infix_operation(operator)?;
-        // [REL-1] the draft writes a definition as a relation, whose only
-        // infix operators are the mathematical three, the comparisons and
-        // the domain queries: any other infix row derives from no relation.
-        let derives = self.rule_set() == crate::RuleSet::Active
-            || Checker::clause_affine_operation(operation)
-            || operation.is_comparison()
-            || operation.is_defined_query();
-        if !derives || !Checker::clause_admits_integer_row(operation) {
+        if !Checker::clause_admits_integer_row(operation) {
             return self.invalid_clause(clause, entry);
         }
         let left = self
@@ -1477,11 +1468,11 @@ impl<'unit> TypeContext<'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
     ) -> Result<ExpandedClauseExpression, CheckStop> {
-        // [GRAM-5, MSR-5] a clause and its affine sides have their own
+        // [GRAM-5, MSR-5, REL-1] a clause and its affine sides have their own
         // shapes, and each is walked against the checked expression the
         // typer built for exactly that node.
         match self.declarations.tree.production(source)? {
-            Production::ClauseExpr => {
+            Production::ClauseExpr | Production::Relation => {
                 return self.build_clause_root(
                     context,
                     source,
@@ -1728,8 +1719,9 @@ impl<'unit> TypeContext<'unit> {
             expanded_bindings,
         )
     }
-    /// [GRAM-5] one `clause_expr` root: one `affine_expr`, or two around one
-    /// `clause_op` whose row the typer has already selected.
+    /// One relation of a clause: one `affine_expr`, two around one operator
+    /// whose row the typer has already selected, or a truth operation over
+    /// relations [REL-1].
     fn build_clause_root(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1738,20 +1730,33 @@ impl<'unit> TypeContext<'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         expanded_bindings: &HashMap<BindingId, ExpandedClauseExpression>,
     ) -> Result<ExpandedClauseExpression, CheckStop> {
-        match self.declarations.tree.children(source)? {
-            [side] => {
-                let side = *side;
-                self.build_clause_affine(
-                    context,
-                    side,
-                    None,
-                    checked,
-                    bindings,
-                    expanded_bindings,
-                )
+        match self.declarations.tree.relation_form(source)? {
+            RelationForm::Affine(side) => {
+                self.build_clause_affine(context, side, None, checked, bindings, expanded_bindings)
             }
-            [left, _operator, right] => {
-                let (left, right) = (*left, *right);
+            RelationForm::Truth { operands, .. } => {
+                let CheckedExpression::BooleanOperation { operation, arguments, .. } = checked else {
+                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+                };
+                if operands.len() != arguments.len() {
+                    return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
+                }
+                let arguments = operands
+                    .into_iter()
+                    .zip(arguments)
+                    .map(|(operand, argument)| {
+                        self.build_clause_root(context, operand, argument, bindings, expanded_bindings)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(ExpandedClauseExpression::Operation {
+                    row: GoalOperation::Boolean(*operation),
+                    type_arguments: Vec::new(),
+                    const_arguments: Vec::new(),
+                    result: CheckedType::Bool,
+                    arguments,
+                })
+            }
+            RelationForm::Comparison { left, right, .. } | RelationForm::Domain { left, right, .. } => {
                 let (row, arguments, result) = match checked {
                     CheckedExpression::IntegerOperation {
                         operation,
@@ -1810,7 +1815,10 @@ impl<'unit> TypeContext<'unit> {
                     ],
                 })
             }
-            _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
+            // The typer stops at these forms.
+            RelationForm::Unchanged(_) | RelationForm::Variant { .. } => {
+                Err(SemanticCompilerFailure::InvalidCanonicalTree.into())
+            }
         }
     }
     /// One `affine_expr`, `affine_term`, or `affine_factor` of a clause side,
@@ -2852,7 +2860,9 @@ impl<'unit> TypeContext<'unit> {
             .values()
             .find(|local| local.binding == binding)
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if !self.is_copy_type(check_context, local.ty)? {
+        // [FN-8] a definition produces an own copy value, so none binds a
+        // reference.
+        if local.mode != CheckedMode::Own || !self.is_copy_type(check_context, local.ty)? {
             return self.declarations.invalid_clause(clause, entry);
         }
         Ok(())

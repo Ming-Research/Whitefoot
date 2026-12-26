@@ -67,12 +67,13 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
 (`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
 `fn`: read in the store `now` the step's accesses before it leave [EXEC-5], a
 reference parameter's root naming the target the step started with
-(`formationStore`). -/
+(`formationStore`), a read of the number of selected entries included
+(`Sel.accessed`). -/
 def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
     (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
   ((r.states fn i).reached write a).flatMap fun l =>
     ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
-      (r.targets m fr)).map Sel.places).getD []
+      (r.targets m fr)).map (Sel.accessed write)).getD []
 
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
@@ -724,8 +725,9 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
 
 /-- OWN-7's judgment read through chapter 9's view, at one machine: where it
 proves two paths disjoint at a node over the state's own answers
-(`Realization.states`), what one selects at a running frame there shares no
-storage with what the other does (`Sel.beside`), for paths that meet the conditions of part L4's
+(`Realization.states`), what one selects at a running frame there is apart
+from what the other does, the number of the entries of a map that a path
+selects included (`Sel.Apart`), for paths that meet the conditions of part L4's
 `OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
 past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
@@ -745,7 +747,7 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
-    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.beside y
+    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.Apart y
 
 /-- The state's own answers at a running frame's node are true in the
 machine's store (`Query.holds`), parts L8 and L9. -/
@@ -760,6 +762,19 @@ references the store holds are well formed for its activation
 def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
     heldWellFormed m.store fr.act = true
+
+/-- A range's element count is a `u64` [REF-4, MSR-1]. -/
+def Held.counted : Held → Prop
+  | .range _ es _ => es.length < 2 ^ 64
+  | _ => True
+
+/-- Owed by part L4 (#814): every range that a machine of the code's executions
+holds has a count that is a `u64`. It is of every machine reached, one that has
+ended and one where every strand waits or owes releases among them, at which
+`ReferencesHeldAt` says nothing. A range takes its count from the words of a
+storage, so it rests on those being values of `u64` (#1879). -/
+def RangesCounted [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
 
 /-- Owed by part L4's frame invariant (#814): at machine `m`, each loop-header summary that a
 running frame's node names (`BodyView.pathsAt`) has its current target under

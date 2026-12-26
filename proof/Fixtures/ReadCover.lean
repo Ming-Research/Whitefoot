@@ -142,7 +142,7 @@ def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false)
   let targets : Nat × String → Option Sel := fun t => (m.store.root? (.binding f.act t.2)).bind Held.sel?
   let paths : List CodePath := ((exhibited x.prog g.boundary b).filter fun e => !write || e.write).map (·.path)
   let reached : Store → CodePath → List Place := fun now p => (o.reached write p).flatMap fun l =>
-    ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map Sel.places).getD []
+    ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map (Sel.accessed write)).getD []
   let accs := RowEvent.accesses evs
   let passed : Store → Place → Bool := fun now q => match q.root with
     | .binding act _ => act != f.act
@@ -205,6 +205,19 @@ under what the row's path reaches, whether the reference is used or not. -/
 #eval expectEq "a formed reference to a ring's element, not used, and an empty row"
   (verdicts (formed [] [] elementRead)).2.1 ["EFF-2"]
 
+/-- `match &r^[i]` over a ring of `E`, an arm of which binds `e` to a field. The
+program is judged and not run. -/
+def matched (contributes : List PathAccess) : Both :=
+  { ringFn [rowReads "r"] readsElement (.selectRef FormedElements.element 0 [("e", 0)]) .other contributes
+      [nd [.scopeExit [["e", "i"]]] [2], nd [retUnit] []] [step 2, done] with
+    tc := { cells with elem := fun t => if t == "Ring<u64>" then some "E" else cells.elem t } }
+
+/- The scrutinee is a formed reference: it reads the element it names, and the
+words another element's position reads do not stand for that read [REF-1]. -/
+#eval expectEq "a match on a ring's element: its read, another element's, none"
+  ([elementRead, [rd (par "r" [.index "zero"])], []].map fun seen => (matched seen).refusedBy)
+  [[], ["formations"], ["accesses", "formations"]]
+
 /-- `f(s: &Segments<u64>) reads(s.len)`, whose body forms `&s^.all`. The
 lowering has no segment step, so the formation's row is given here. -/
 def allOfRun (formed : List PathAccess) : Both where
@@ -227,7 +240,7 @@ def allOfRun (formed : List PathAccess) : Both where
                | .ref q ks => .read (q.below [Layout.cap]) fun _ =>
                  match s.root with
                  | .binding act _ => .write (Place.binding act "a")
-                   (.range q [q.below [Layout.slots, 0], q.below [Layout.slots, 1]] ks) (.finish (.goto (1, 1)))
+                   (.range q.run [q.below [Layout.slots, 0], q.below [Layout.slots, 1]] ks) (.finish (.goto (1, 1)))
                  | _ => .outside "a parameter in no binding"
                | _ => .outside "`s` holds no place"
              | _ => .outside "the formation did not read `s`")] }
@@ -240,7 +253,7 @@ def allOfRun (formed : List PathAccess) : Both where
 #eval expectEq "all of a run formed through a parameter"
   (verdicts (allOfRun [rd (par "s" [.measure "len"])])) ([], [], true, [], some (1, 0, 1))
 #eval expectNone "all of a run formed through a parameter" (allOfRun [rd (par "s" [.measure "len"])]).failures
-#eval expectEq "the read of forming all of a run left out" (allOfRun []).refusedBy ["accesses"]
+#eval expectEq "the read of forming all of a run left out" (allOfRun []).refusedBy ["accesses", "formations"]
 
 /-- `f(r: &Ring<u64>, i: u64)`, whose body reads `r^.cap`. Its row and what
 chapter 9's view says the body reads name the measure `named`. -/
@@ -276,8 +289,9 @@ def capacityPassed : Both :=
 def rowVerdicts (x : ViewsFixture.Both) : List String × Bool × List String :=
   (x.refusedBy, rowsCover x.tc x.pr x.low.prog, (verdicts x).2.1)
 
-/- The word `cap` of a ring is its capacity, which `r.len` does not name, though
-the word holds a run's length in segmented storage. A view that says `r.len` is
+/- The word `cap` of a ring is its capacity, which `r.len` does not name. Only
+in segmented storage, where the word holds the element total, is its read counted
+as one of `len` [REF-4]. A view that says `r.len` is
 read is not one of the program, and a row that says so does not cover it. -/
 #eval expectNone "a ring's capacity read under a row that names it" (capacity ("cap", Layout.cap)).failures
 #eval expectEq "a ring's capacity read, its length named"
@@ -285,8 +299,9 @@ read is not one of the program, and a row that says so does not cover it. -/
 #eval expectEq "a ring's capacity read by a call, its length named" (rowVerdicts capacityPassed) ([], false, ["EFF-2"])
 
 /-- `f(t: &RingPair, i: u64) reads(t)`: `cur` starts at `t^.0`, and the loop reads
-`cur^[i]` and then moves `cur` to `t^.1`. -/
-def cursor : Both where
+`cur^` at `read` and then moves `cur` to `t^.1`. Chapter 9's view says the loop
+reads `cur^` at `seen`. -/
+def cursorAt (read : StepR T) (seen : RStep) : Both where
   low := { prog := [{
       locals := [("w", "RingPair", .own)],
       nodes := [
@@ -301,7 +316,7 @@ def cursor : Both where
           nd [.init "more" (.leaf (lit (bool true)))] [1],
           nd [.formRef "cur" (via "t" [.field 0])] [2],
           nd [.branch (B "more")] [3, 6],
-          nd [.read (via "cur" [.index "Ring<u64>" (.at 100)])] [4],
+          nd [.read (via "cur" [read])] [4],
           nd [.formRef "cur" (via "t" [.field 1])] [5],
           nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
           nd [.scopeExit [["more", "cur", "i"]]] [7],
@@ -310,13 +325,61 @@ def cursor : Both where
   prog := [
     fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
     fn 1 (bnd [refP "t" "RingPair", valP "i" "u64"] [ent .reads "t" []]) [
-      step 1, step 2, (.other, [3, 6], []), step 4 [rd (par "t" [.below 2 "cur", .index "i"])], step 5, step 2,
+      step 1, step 2, (.other, [3, 6], []), step 4 [rd (par "t" [.below 2 "cur", seen])], step 5, step 2,
       step 7, done]]
   nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7]]
+
+def cursor : Both := cursorAt (.index "Ring<u64>" (.at 100)) (.index "i")
 
 #eval expectEq "an element read through a reference a loop moves" (verdicts cursor 3)
   ([], [], true, [], some (3, 3, 3))
 #eval expectNone "an element read through a reference a loop moves" cursor.failures
+
+/- `cur^.cap` is the capacity of either ring, which `cur^.len` does not name. The
+row `reads(t)` covers both words. -/
+def cursorCapacity (seen : String) : Both := cursorAt (.measure Layout.cap) (.measure seen)
+
+#eval expectNone "a ring's capacity read through a reference a loop moves" (cursorCapacity "cap").failures
+#eval expectEq "a ring's capacity read through a reference a loop moves: the run"
+  (verdicts (cursorCapacity "cap") 3) ([], [], true, [], some (1, 1, 1))
+#eval expectEq "a ring's capacity read through a reference a loop moves, its length named"
+  (rowVerdicts (cursorCapacity "len")) (["accesses"], true, [])
+
+/-- `f(t: &Runs) reads(t)`: `cur` starts at the run in `t^.0`, and the loop forms
+`&cur^.all` and then moves `cur` to the run in `t^.1`. The lowering has no
+segment step, so the program is judged and not run. -/
+def cursorAll (formed : List PathAccess) : Both where
+  tc := OwnTesting.SegmentCall.table false
+  low := { prog := [{
+      locals := [("w", "Runs", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (strct [boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]),
+          boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0])])))] [1],
+        nd [.call 1 [.ref (B "w")] [] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("t", "Runs", .ref)], row := [rowReads "t"],
+        locals := [("more", "bool", .own), ("cur", "Segments<u64>", .ref), ("a", "Range<u64>", .ref)],
+        nodes := [
+          nd [.init "more" (.leaf (lit (bool true)))] [1],
+          nd [.formRef "cur" (via "t" [.field 0, .field 0])] [2],
+          nd [.branch (B "more")] [3, 6],
+          nd [.formRef "a" (via "cur" [.segAll "Segments<u64>"])] [4],
+          nd [.scopeExit [["a"]], .formRef "cur" (via "t" [.field 1, .field 0])] [5],
+          nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+          nd [.scopeExit [["more", "cur"]]] [7],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"]], [2], []), step 3, done],
+    fn 1 (bnd [refP "t" "Runs"] [ent .reads "t" []]) [
+      step 1, step 2, (.other, [3, 6], []), step 4 formed, step 5, step 2, step 7, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7]]
+
+/- The run's element total is what `cur^.len` reaches. -/
+#eval expectEq "all of a run formed through a reference a loop moves"
+  (cursorAll [rd (par "t" [.below 2 "cur", .measure "len"])]).refusedBy []
+#eval expectEq "all of a run formed through a reference a loop moves, its read left out"
+  (cursorAll []).refusedBy ["accesses", "formations"]
 
 end Formations
 
@@ -439,59 +502,6 @@ def guardUnder (x : ViewsFixture.Both) : Option (Nat × Nat × Nat) := do
 #eval expectEq "a guard's reads of an element" (guardUnder (guardedElement [])) (some (3, 1, 3))
 #eval expectEq "a guard's read of an element left out" (guardedElement []).refusedBy ["accesses"]
 end Guards
-
-/-! ## A reference variable of another type
-
-Each program has one event that forms or selects a reference, and declares its
-variable with a type or a mode the source's typing does not give it. No
-reading of the source types the event (`FormationsRead`), and what is left of
-the premise (`otherTyped`) does not refuse it. -/
-
-section Mistyped
-
-open Kernel.ViewsProof
-
-private def one (locals : List (String × T × BindMode)) (e : Ev T) : Body T := { locals, nodes := [nd [e] []] }
-
-private theorem read_event {b : Body T} {node : Node T} {e : Ev T} {nodes : List (Node T)} {evs : List (Ev T)}
-    (hn : b.nodes = node :: nodes) (he : node.evs = e :: evs) (h : FormationsRead cells [b]) :
-    ∃ ty, RunCells cells ty ∧ e.readFormation ty cells b := by
-  obtain ⟨ty, runs, read⟩ := h
-  exact ⟨ty, runs, read b List.mem_cons_self node (hn ▸ List.mem_cons_self) e (he ▸ List.mem_cons_self)⟩
-
-/-- `r = &b` with `r: &Outer` and `b: Pair`. -/
-private def borrowed : Body T := one [("b", "Pair", .own), ("r", "Outer", .ref)] (.formRef "r" (B "b"))
-
-theorem borrowed_refused : ¬ FormationsRead cells [borrowed] := fun h => by
-  obtain ⟨ty, runs, read⟩ := read_event rfl rfl h
-  have typed := formation_typed (bodies := [borrowed]) (fn := 0) runs read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/-- `r = &a[0..1]` with `r: &[u8]` and `a: Array<u64>`. -/
-private def ranged : Body T :=
-  one [("a", "Array<u64>", .own), ("r", "Range<u8>", .ref)] (.formRange "r" (B "a") 0 1)
-
-theorem ranged_refused : ¬ FormationsRead cells [ranged] := fun h => by
-  obtain ⟨ty, runs, read⟩ := read_event rfl rfl h
-  have typed := range_typed (bodies := [ranged]) (fn := 0) runs read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/-- A match through a reference that binds the first field of `E`'s first variant
-as a value. -/
-private def selected : Body T := one [("e", "E", .own), ("x", "u64", .own)] (.selectRef (B "e") 0 [("x", 0)])
-
-theorem selected_refused : ¬ FormationsRead cells [selected] := fun h => by
-  obtain ⟨_, _, read⟩ := read_event rfl rfl h
-  have typed := selection_typed (bodies := [selected]) (fn := 0) read (by decide +kernel)
-  exact absurd typed (by decide +kernel)
-
-/- The same events with the variable's own type are ones chapter 7 types. -/
-#guard [one [("b", "Pair", .own), ("r", "Pair", .ref)] (.formRef "r" (B "b")),
-    one [("a", "Array<u64>", .own), ("r", "Range<u64>", .ref)] (.formRange "r" (B "a") 0 1),
-    one [("e", "E", .own), ("x", "u64", .ref)] (.selectRef (B "e") 0 [("x", 0)])].all fun b =>
-  b.nodes.all fun n => n.evs.all (evTyped cells [b] 0 b)
-
-end Mistyped
 
 #print axioms viewsCoverWrites
 #print axioms viewsCoverReads

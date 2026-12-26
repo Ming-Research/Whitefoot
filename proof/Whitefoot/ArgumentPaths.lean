@@ -112,7 +112,7 @@ def WinPart.holdsLast : WinPart → Bool
 elements, an empty one included: it keeps what it selects when elements of a
 window at `w` leave or move. It may be that storage itself. -/
 def Sel.Outside (x : Sel) (w : Place) : Prop :=
-  (w.covers x.storage = true → x.storage = w) ∧ x.base? ≠ some w
+  (w.covers x.storage = true → x.storage = w) ∧ ∀ b ∈ x.base?, b.toPlace ≠ w
 
 /-- Every step of a location, those of a loop-header summary's suffix after
 those of its known prefix. -/
@@ -194,8 +194,8 @@ activation `act`, as they resolve at a point (`o`): the caller compared
 exactly these across two arguments [EFF-5].
 
 - `apart`: two covers at different reference parameters, one a write, that
-  meet their bounds and shapes select storage apart, bases of ranges included
-  (`Sel.beside`).
+  meet their bounds and shapes select storage apart, bases of ranges and the
+  numbers of selected entries included (`Sel.Apart`).
 - `around`: where one of the two ends sooner, what the other selects clears the
   storage it ends at (`Sel.clears`).
 - `removed`: where one of the two ends in a window's last or filled part, what
@@ -206,26 +206,26 @@ structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o 
     (now : Store) (act : ActId) : Prop where
   apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ X Y,
     (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
-    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.beside Y
+    (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.Apart Y
   around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
     (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
     (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
-      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.beside (.one W)
+      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
     u.RootsIn fun R => ∀ k, R ≠ .constant k
 
 /-- What a node's answer that two places of different roots are apart
 (`rowApart`) says of a store: a place that meets its bounds and shapes is
-beside the other where that one does too, and clears the storage of every
-part of the other's path that does. -/
+apart from the other where that one does too (`Sel.Apart`), and clears the
+storage of every part of the other's path that does. -/
 def RowApartOn [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop :=
   ∀ (p q : RPlace T) (y : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
     q.Stands o.tc val now act y →
-    (∀ x, p.Stands o.tc val now act x → x.beside y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
+    (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
 
 /-! ## The premises -/
 

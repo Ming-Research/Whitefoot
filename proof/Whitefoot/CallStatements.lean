@@ -58,14 +58,15 @@ def CompletesByReturn : Prop :=
 
 /-- EFF-2, EFF-5 and HOST-3: rows compose. Given part L4's effect-cover
 lemma (`RowCoverHyp`), every access the row of a running frame of an
-accepted program's function makes at a place of another activation
-(`OutsideActivation`), through a callee's reference parameter included, lies
-under a machine place an entry of the function's declared row reaches in the
+accepted program's function makes at a place its activation was passed
+(`PassedIn`), one of another activation or of the state of an object its
+caller opened, a callee's reference parameter included, lies under a machine place an entry of the function's declared row reaches in the
 store the access is made in (`Realization.reachedAt`): a write under a place
-of a write entry's path, a read under a place of an entry's path or at a word
-that says which place a position of the path selects. A return writes its results into the destinations its
-call named, which may be in another activation: an update's target [OP-12]
-under a reference parameter of the caller. Such a place lies under a write
+of a write entry's path, a read under a place of an entry's path, at the number
+of the map's entries the path selects or at a word that says which place a
+position of the path selects. A return writes its results into the destinations its
+call named, which may be places the caller was passed itself: an update's
+target [OP-12] under a reference parameter of the caller. Such a place lies under a write
 entry of the caller's row where the call names it, since the caller's node
 contributes the target's path, which its body exhibits, and the destination
 is a place of that path (`DestinationsRealized`). The frame a call begins
@@ -87,12 +88,12 @@ def CallRowComposes : Prop :=
     prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore c m st fr n = some now → OutsideActivation fr.act a.place →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
     ∀ (entry : P) (args : List (String × Held)) (dests : List Place) (resume : P),
       ctl = .call entry args dests resume →
-      ∀ d ∈ dests, OutsideActivation fr.act d →
+      ∀ d ∈ dests, PassedIn (r.states fn i).opened m.store fr.act d →
         ∃ e ∈ f.boundary.row, e.cat = .writes ∧
           ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers d = true
 
@@ -146,8 +147,8 @@ one machine. Where the state's own answers and the row's are true there
 transfer, which is judged as every call is [FN-10], of two compared effects of
 which one writes:
 
-- what the two select shares no storage, the bases of ranges included
-  (`Sel.beside`), where both paths meet the conditions OWN-7's judgment speaks
+- what the two select is apart, the bases of ranges and the numbers of
+  selected entries included (`Sel.Apart`), where both paths meet the conditions OWN-7's judgment speaks
   under (`Realization.standsAt`);
 - what one selects clears the storage at which a part of the other's path ends
   (`Sel.clears`), where the one path and that part meet them. -/
@@ -167,7 +168,7 @@ def ArgumentsDoNotInterfere : Prop :=
     (x.access.write || y.access.write) = true → r.standsAt m fr fn i y.access.path = true →
     ∀ Y, r.selectedAt m fr fn i y.access.path = some Y →
       (∀ X, r.standsAt m fr fn i x.access.path = true → r.selectedAt m fr fn i x.access.path = some X →
-        X.beside Y) ∧
+        X.Apart Y) ∧
       ∀ n Z, r.standsAt m fr fn i (x.access.path.upTo n) = true →
         r.selectedAt m fr fn i (x.access.path.upTo n) = some Z → Y.clears Z
 

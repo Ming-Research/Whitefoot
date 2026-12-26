@@ -55,6 +55,8 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
       (r.states (vm.name k) (vm.node k j)).stepwise y.path = true)
     {m : Machine P} {now : Store} {fr : Frame P} {q : Place}
     (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act l q = true)
+    (stored : write = true →
+      l.stored tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act q = true)
     (passed : PassedIn (r.states (vm.name k) (vm.node k j)).opened now fr.act q) :
     ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write
@@ -90,12 +92,13 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
       simp only [OverlapAt.reached, cut]
     have selected : ∀ p : RPlace T, Loc.path p ∈ (r.states (vm.name k) (vm.node k j)).reached write
           { y.path with steps := y.path.steps.take n } →
-        ∀ z ∈ selPlaces tc (r.val m fr) (formationStore m.store now fr.act p.root) fr.act p,
+        ∀ z ∈ ((concretize tc (r.val m fr) (formationStore m.store now fr.act p.root) fr.act p).map
+            (Sel.accessed write)).getD [],
           z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n } := by
       intro p hp z hz
       refine List.mem_flatMap.mpr ⟨.path p, hp, ?_⟩
-      show z ∈ selPlaces (r.states (vm.name k) (vm.node k j)).tc (r.val m fr)
-        (formationStore m.store now fr.act p.root) fr.act p
+      show z ∈ ((concretize (r.states (vm.name k) (vm.node k j)).tc (r.val m fr)
+        (formationStore m.store now fr.act p.root) fr.act p).map (Sel.accessed write)).getD []
       rw [va.cells k j]
       exact hz
     -- the cut is one of the location's own cuts
@@ -103,12 +106,8 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
         ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n },
           z.covers q = true := by
       rintro ⟨i, eq⟩
-      obtain ⟨u, hu, over⟩ := knownCovers selects
-      obtain ⟨z, hz, covers⟩ := prefixCovers (fun s hs isDeref => by
-        rw [isDeref] at hs
-        unfold RPlace.hasDeref at resolved
-        exact Bool.noConfusion (resolved.symm.trans (List.contains_iff_mem.mpr hs))) hu i
-      refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, ov_covers_trans covers over⟩
+      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored i
+      refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, covers⟩
       rw [eq]
       exact hz
     rcases List.mem_cons.mp member with isWhole | word
@@ -119,7 +118,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
         have word : l ∈ w.positionReads (r.states (vm.name k) (vm.node k j)).tc := by simpa using word
         rcases reads_cut word n with cut | ⟨p, rfl, inside⟩
         · exact above cut
-        · refine ⟨q, selected p ?_ q (List.contains_iff_mem.mp selects), ov_covers_refl _⟩
+        · refine ⟨q, selected p ?_ q (accessed_of_places false (List.contains_iff_mem.mp selects)), ov_covers_refl _⟩
           rw [reaches]
           exact List.mem_cons_of_mem _ (by simpa using inside)
 
@@ -166,6 +165,7 @@ theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → B
   rw [view] at h
   obtain ⟨both, _⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨all, steps⟩ := Bool.and_eq_true_iff.mp both
+  obtain ⟨all, _⟩ := Bool.and_eq_true_iff.mp all
   refine ⟨fun a ha l hl => sameAccess_total (List.all_eq_true.mp (List.all_eq_true.mp all a ha) l hl), fun y hy x root => ?_⟩
   have each := List.all_eq_true.mp steps y hy
   rw [root] at each
@@ -201,11 +201,11 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
   have rows : rowsCover R.tc R.pr R.prog = true := real.2.2.2.2.2.1
   unfold stepActs at acts
   simp only [Bool.and_eq_true] at acts
-  obtain ⟨w, hw, kind, l, hl, _, now', before', selects⟩ := matchedNodeAccess at' rows acts.1.2 at_
+  obtain ⟨w, hw, kind, l, hl, _, now', before', selects, stored⟩ := matchedNodeAccess at' rows acts.1.2 at_
   obtain rfl := Option.some.inj (before.symm.trans before')
   obtain ⟨b, hb, state, hn, same⟩ := nodeAt?_some at'
   have cells : c.tc = R.tc := by rw [same]
-  rw [cells] at selects
+  rw [cells] at selects stored
   have view : viewAt prog r.states vm k j =
       some (f, v, vm.node k j, r.states (vm.name k) (vm.node k j)) := by
     unfold viewAt
@@ -239,7 +239,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (ok := accessesAt prog r.states vm k (ctxAt R.tc (R.pr k) b j))
     (next := fun st e => (evStep (ctxAt R.tc (R.pr k) b j) st e).1) es _ _ fold)).2
   exact ⟨node'.listed, node'.bound, contributed_covers va mine (event_contributed hf hv first).2
-    (by rw [runs.2.2 m fr]; exact selects) passed⟩
+    (by rw [runs.2.2 m fr]; exact selects) (by rw [runs.2.2 m fr]; exact stored) passed⟩
 
 /-! ## The row -/
 
