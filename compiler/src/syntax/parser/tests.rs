@@ -1387,7 +1387,7 @@ fn qualified_const_in_a_value_position_cites_mod5_at_the_path() {
         ),
     ] {
         let (rule, cited, repair) = qualified_value_issue(name, source);
-        assert_eq!(rule, SyntaxRule::Mod5, "{name}");
+        assert_eq!(rule, SyntaxRule::Mod13, "{name}");
         assert_eq!(cited, b"pkg::qualified_source::marker", "{name}");
         assert_eq!(repair.as_deref(), Some(QUALIFIED_MARKER_FIX), "{name}");
     }
@@ -1419,7 +1419,7 @@ fn an_ident_rooted_qualified_const_repair_spells_its_root() {
         "ident-root.wf",
         b"fn main() -> status: std::process::ExitStatus pure {\n  let wanted = data::origin;\n  let other = 1_u32;\n  return std::process::exit_status(code: 0_u8);\n}\n",
     );
-    assert_eq!(rule, SyntaxRule::Mod5);
+    assert_eq!(rule, SyntaxRule::Mod13);
     assert_eq!(cited, b"data::origin");
     assert_eq!(
         repair.as_deref(),

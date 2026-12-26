@@ -183,7 +183,7 @@ fn exit_header_explanation_survives_only_while_its_support_does() {
             CompilerLimits::default(),
         )
         .expect_err("the postcondition still lacks the lost length bound");
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         assert_eq!(
             failure.to_string().contains("header invariant `fb`"),
             explains,
@@ -218,7 +218,7 @@ fn exit_header_explanation_requires_a_consistent_proof_of_the_goal() {
             CompilerLimits::default(),
         )
         .expect_err("the header relation gives no bound on c");
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         assert!(
             !failure.to_string().contains("was not kept at the join"),
             "{name}: {failure}",

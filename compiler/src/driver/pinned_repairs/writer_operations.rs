@@ -443,7 +443,7 @@ fn float_ordering_without_two_owned_float_operands_has_no_float_repair() {
         )
         .expect_err("the integer comparison still rejects its first float operand");
         assert_eq!(failure.kind(), CompilationFailureKind::Source);
-        assert_eq!(failure.rule_id(), Some("OP-1"));
+        assert_eq!(failure.rule_id(), Some("OP-7"));
         let rendered = failure.to_string();
         assert!(
             !rendered.contains("replace this float comparison"),

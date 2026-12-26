@@ -182,7 +182,7 @@ fn recorded_consumers_do_not_blame_an_insufficient_summary() {
                 " contract {\n  requires budget^.end < budget^.popped;\n}",
                 "  loop (\n    invariant strict: budget^.end < budget^.popped\n  ) {\n    batch(budget: budget);\n    if budget^.popped == 5_u64 {\n      break;\n    }\n  }\n"
             ),
-            "INV-1",
+            "REL-6",
             "\n  name: strict\n",
         ),
         (
@@ -270,7 +270,7 @@ fn recursive_component_does_not_blame_its_induction_hypothesis() {
             super::CompilerLimits::default(),
         )
         .expect_err("the recursive hypothesis is already present and does not prove a strict bound");
-        assert_eq!(failure.rule_id(), Some("INV-1"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let rendered = failure.to_string();
         assert!(rendered.contains("\n  name: available\n"), "{rendered}");
         assert!(!rendered.contains("cannot supply its summary"), "{rendered}");
@@ -544,7 +544,7 @@ fn reference_summary_must_be_unavailable_and_sufficient() {
             super::CompilerLimits::default(),
         )
         .expect_err("this requirement does not follow from an unavailable summary");
-        assert_eq!(failure.rule_id(), Some("FN-8"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         let rendered = failure.to_string();
         assert!(rendered.contains("concrete_callee: commit"), "{name}: {rendered}");
         assert!(rendered.contains("disposition: Unproved"), "{name}: {rendered}");
@@ -582,7 +582,7 @@ fn reference_summary_tracks_the_call_occurrence_and_surviving_support() {
             super::CompilerLimits::default(),
         )
         .expect_err("the callee has not proved its reference summary");
-        assert_eq!(failure.rule_id(), Some("FN-8"), "{name}: {failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {failure}");
         let rendered = failure.to_string();
         assert!(rendered.contains(expected), "{name}: {rendered}");
         assert!(!rendered.contains("or guard"), "{name}: {rendered}");

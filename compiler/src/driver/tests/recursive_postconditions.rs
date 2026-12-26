@@ -215,7 +215,7 @@ fn a_foreign_recursive_member_failure_preserves_only_the_callers_cached_verdict(
         let crate::driver::CheckOutcome::Rejected { rule, failure, .. } = outcome else {
             panic!("{subject} must reject its foreign member: {outcome:?}");
         };
-        assert_eq!(rule.as_deref(), Some("FN-9"));
+        assert_eq!(rule.as_deref(), Some("REL-6"));
         assert!(failure.starts_with("relay/relay.wf:"), "{failure}");
         assert!(!reused, "the foreign edit invalidates {subject}'s verdict");
     }

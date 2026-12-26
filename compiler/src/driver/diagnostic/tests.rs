@@ -741,7 +741,7 @@ fn normalized_postcondition_relations_keep_legal_literal_suffixes() {
         let source = format!("struct Word {{\n  value: {ty};\n}}\n\nfn below(w: Word{parameter}) -> result: {ty} pure contract {{\n  ensures result < {bound};\n}} {{\n  return w.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
         let failure = stop("typed-relation.wf", source.as_bytes());
         let rendered = failure.to_string();
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{rendered}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
         assert!(
             rendered.contains(&format!("\n  relation: w.value - {bound} <= -1_i64\n")),
             "{rendered}"
@@ -841,7 +841,7 @@ fn entry_measures_keep_reference_boundaries_before_box_content() {
         );
         let failure = stop("boxed-entry-measure.wf", source.as_bytes());
         let rendered = failure.to_string();
-        assert_eq!(failure.rule_id(), Some("FN-9"), "{rendered}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
         let entry_measure = measure.replace("part^", "entry(part)^");
         assert!(
             rendered.contains(&format!("\n  relation: 0_u64 - {entry_measure} <= -1_i64\n")),

@@ -1223,7 +1223,7 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("a later heap declaration must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Gram2);
+            assert_eq!(issue.rule(), ResolutionRule::Prog4);
             assert!(matches!(
                 issue.kind(),
                 ResolutionIssueKind::MisplacedHeapDeclaration { admitted: None }
@@ -1234,7 +1234,7 @@ fn a_heap_declaration_is_admitted_only_as_the_leading_item() {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a second heap declaration must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Gram2);
+        assert_eq!(issue.rule(), ResolutionRule::Prog4);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::MisplacedHeapDeclaration { admitted: Some(_) }

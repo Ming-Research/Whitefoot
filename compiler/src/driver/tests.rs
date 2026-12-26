@@ -382,11 +382,11 @@ fn a_recorded_verdict_is_reused_exactly_while_its_inputs_are_unchanged() {
     assert_eq!(
         rules,
         vec![
-            ("pkg::base".to_owned(), Some("MOD-7".to_owned())),
+            ("pkg::base".to_owned(), Some("MOD-15".to_owned())),
             ("pkg::user".to_owned(), Some("FN-8".to_owned())),
             ("pkg::tool".to_owned(), None),
             ("pkg".to_owned(), None),
-            ("app".to_owned(), Some("MOD-7".to_owned())),
+            ("app".to_owned(), Some("MOD-15".to_owned())),
         ]
     );
     // Reverting restores every earlier record without recomputing.
@@ -1781,13 +1781,13 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
                 b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 0_u64 != 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n"
                     .as_slice(),
                 CompilationStage::Semantics,
-                "INV-1",
+                "REL-6",
             ),
             (
                 "local-target-unproved.wf",
                 b"fn main() -> status: std::process::ExitStatus pure {\n  invariant bad: 1_u64 <= 0_u64;\n  return std::process::exit_status(code: 0_u8);\n}\n",
                 CompilationStage::Semantics,
-                "INV-1",
+                "REL-6",
             ),
             (
                 "use-relation-formation.wf",
@@ -1805,7 +1805,7 @@ fn invariant_targets_and_certificate_steps_keep_distinct_rule_owners() {
                 "named-use-scope.wf",
                 b"fn check(value: u64, limit: u64) -> result: unit pure {\n  invariant scaled: 2_u64 * value <= 2_u64 * limit {\n    use missing;\n  }\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
                 CompilationStage::Resolution,
-                "INV-1",
+                "REL-6",
             ),
         ] {
             let failure = compile(
@@ -2989,7 +2989,7 @@ fn every_pre_semantic_rejection_publishes_the_rule_its_stage_attributed() {
                 "tab.wf",
                 b"fn probe() -> result: unit pure {\n\treturn unit;\n}\n",
                 CompilationStage::Lexing,
-                "FORM-2",
+                "FORM-8",
             ),
             // The v0.59 row here lexed `'Bad` as a malformed REGIONID. v0.60
             // has no REGIONID at all, so `'` is an ordinary non-source byte
@@ -3030,7 +3030,7 @@ fn every_pre_semantic_rejection_publishes_the_rule_its_stage_attributed() {
                 "spacing.wf",
                 b"fn  main() -> result: unit pure {\n  return unit;\n}\n",
                 CompilationStage::CanonicalSource,
-                "FORM-2",
+                "FORM-8",
             ),
             (
                 // The v0.22 row wrote an undeclared region on a borrow and
@@ -3300,7 +3300,7 @@ fn compiler_independent_negative_cases_keep_their_semantic_rule() {
         (
             "gram11-neg-misspelled.wf",
             include_bytes!("../../../tests/conformance/cases/gram11-neg-misspelled.wf").as_slice(),
-            "GRAM-11",
+            "GRAM-8",
         ),
         (
             "eff2-neg-declared-unexhibited.wf",
