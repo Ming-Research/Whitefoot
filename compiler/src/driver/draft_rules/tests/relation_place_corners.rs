@@ -384,7 +384,7 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
 fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
     let apart = |steps: &str| {
         format!(
-            "fn same(x: u64) -> r: u64 pure {{\n  return x;\n}}\n\nfn probe(xs: &[u64], j: u64) -> r: unit writes(xs) {{\n  for (\n    k in 0_u64..xs^.len,\n    apart(a, b) {{{steps}}}\n  ) {{\n    set xs^[k] = j;\n  }}\n  return unit;\n}}\n{MAIN}"
+            "fn same(x: u64) -> r: u64 pure {{\n  return x;\n}}\n\nfn probe(xs: &[u64], j: u64, n: &u64) -> r: unit writes(xs) {{\n  for (\n    k in 0_u64..xs^.len,\n    apart(a, b) {{{steps}}}\n  ) {{\n    set xs^[k] = j;\n  }}\n  return unit;\n}}\n{MAIN}"
         )
     };
     let step = |step: &str| apart(&format!("\n      use ({step});\n    "));
@@ -398,11 +398,27 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
         ("a missing root", "missing <= j", "PRF-1"),
         ("a missing root of an operand", "iand(missing, 3_u64) <= j", "PRF-1"),
         ("a call of a function", "same(x: j) <= j", "PRF-1"),
-        ("a run", "j <= xs^", "TYPE-7"),
     ] {
         let found = text(&step(relation));
         if !found.contains(&format!("[{rule}]")) {
             wrong.push(format!("{name}: {found}"));
+        }
+    }
+    for (name, relation, repair) in [
+        ("a run", "j <= xs^", "such as `xs^[i]`, or its length `xs^.len`"),
+        ("a reference to a run", "j <= xs", "such as `xs^[i]`, or its length `xs^.len`"),
+        ("a reference", "j <= n", "write `n^`"),
+    ] {
+        let found = text(&step(relation));
+        if !found.contains("[TYPE-7]") || !found.contains(repair) {
+            wrong.push(format!("{name}: {found}"));
+        }
+    }
+    // What the repairs name, written in the step, is formed there.
+    for relation in ["j <= xs^.len", "j <= n^"] {
+        let found = text(&step(relation));
+        if found.contains("[TYPE-7]") || found.contains("unsupported") {
+            wrong.push(format!("{relation}: {found}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

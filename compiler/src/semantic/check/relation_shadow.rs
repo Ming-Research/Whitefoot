@@ -516,11 +516,15 @@ impl Checker<'_, '_> {
             }),
             _ => None,
         };
+        let preceded = match &formed {
+            Err(FormationFailure::Preceded { node, whole, .. }) => Some(self.implicit_read(node, *whole)),
+            _ => None,
+        };
         Ok(Some(Shadow {
             formed: formed.is_ok(),
             record: None,
             draft,
-            preceded: None,
+            preceded,
             inactive: !self.at_symbolic_instance(&site) && matches!(formed, Err(FormationFailure::Refused { .. })),
             unformed: false,
             limit: match formed {
@@ -535,9 +539,13 @@ impl Checker<'_, '_> {
     /// form of what it names or states is there to judge them with: the step
     /// is the new checker's, which asks only for the values.
     pub(super) fn judge_premise_reads(&mut self, site: RelationSite<'_>, judged: Judged<'_>) -> Result<(), CheckStop> {
-        let Some(shadow) = self.shadow_premise(site, judged.node)? else {
+        let Some(mut shadow) = self.shadow_premise(site, judged.node)? else {
             return Ok(());
         };
+        // No active form is there to reject a reference or a run read whole.
+        if let Some(stop) = shadow.preceded.take() {
+            return Err(stop);
+        }
         // The certificate rejects a premise that does not form.
         if !shadow.formed && shadow.limit.is_none() {
             return recorded(Some(shadow), Ok(()));
