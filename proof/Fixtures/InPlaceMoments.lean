@@ -194,12 +194,13 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- the call ended, and not after the row, whose write ends it. So each act before
 -- the write is taken from the one end, and the read is not from the other
 -- (`read_holds`). The fixture's setting reads no history, so it does not take the
--- write, which has to end the reference (`historyAfter`): one act is left.
+-- write, which has to end the reference (`historyAfter`): the write is left, and
+-- the leave of the payload at the end of its arm.
 #eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
-  [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 1)]
+  [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 2)]
 #eval expect "a target that reads nothing"
   ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
-  [(("main", [2, 0, 0]), true, [], some 1)]
+  [(("main", [2, 0, 0]), true, [], some 2)]
 
 /-! ## A return of what the call gave -/
 
