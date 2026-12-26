@@ -46,7 +46,7 @@ theorem kids_back {k : Tree} (atom : k.prod ≠ "atom") (callee : k.prod ≠ "ca
     (m.written k).kids = k.kids.map m.written := by
   cases k with
   | leaf t => rw [written_leaf] <;> rfl
-  | node p ks => rw [written_node atom callee] <;> rfl
+  | node p ks => rw [written_node (p := p) atom callee] <;> rfl
 
 variable (atoms : HeldAtoms m.held)
 include atoms
