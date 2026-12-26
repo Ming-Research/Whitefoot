@@ -400,8 +400,8 @@ theorem supplied (twice : Bool) : SuppliedCodeConfined (code twice) prog real :=
 
 theorem resolved : PathsResolveByStep prog real := by
   have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (fun _ => 3)
-  exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.cut, h.covers, h.own, h.call, h.called, h.passed, h.opened,
-    h.selfTail⟩
+  exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.appended, h.cut, h.covers, h.own, h.call, h.called, h.passed,
+    h.opened, h.selfTail⟩
 
 theorem lawful : LawfulCells callCells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩

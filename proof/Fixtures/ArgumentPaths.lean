@@ -290,6 +290,12 @@ theorem resolves {prog : Prog FTy Clause} (tails : noTails prog = true) (plain :
   resolved fn i a l h := by
     rw [(exact_some h).2]
     exact no_deref (exact_some h).1
+  appended fn i a ss l _ h := by
+    have no : (a.steps ++ ss).any RStep.isBelow = false := (exact_some h).1
+    rw [List.any_append, Bool.or_eq_false_iff] at no
+    refine ⟨_, ss.map placed, exact_of no.1, ?_, List.length_map _⟩
+    rw [(exact_some h).2]
+    simp [Loc.extend, RPlace.extend]
   cut fn i a n l h := by
     have no : (a.steps.take n ++ a.steps.drop n).any RStep.isBelow = false := by
       rw [List.take_append_drop]
