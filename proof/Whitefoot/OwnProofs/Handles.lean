@@ -797,7 +797,7 @@ private theorem joining_ok (hm : ReleaseTrace m) {C : Type} [Code C P] {c : C} {
   · cases h
   split at h
   · rename_i m₃ h₃
-    simp only [reduceCells] at h₃
+    simp only [reduceCells_nil] at h₃
     cases h₃
     split at h
     · rename_i m₄ h₄

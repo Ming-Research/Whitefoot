@@ -6,7 +6,7 @@
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::One;
-use super::super::obligations::{DraftKind, RecordKind};
+use super::super::obligations::{OwnKind, RecordKind};
 use super::super::Slot;
 use super::{answer_of, with_sources_of};
 
@@ -111,9 +111,8 @@ fn the_base_batch_of_a_body_that_never_completes_reads_the_lower_endpoint() {
     );
     with_sources_of(&items, "probe", &mut One::new(Shortcuts::On), |_, _, sources| {
         let drafted = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| drafted.kind == DraftKind::RangeHeaderInvariant)
+            .drafted()
+            .filter(|drafted| drafted.kind == OwnKind::RangeHeaderInvariant)
             .map(|drafted| drafted.answer.outcome.clone())
             .collect::<Vec<_>>();
         assert_eq!(drafted, [Outcome::Proved], "no element lies below the lower endpoint");

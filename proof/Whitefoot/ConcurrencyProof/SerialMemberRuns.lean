@@ -309,7 +309,7 @@ off the other members. -/
 theorem logged (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later)
     (B : Matched c (env.below (L + 1)) o x.id n n' a₁) {e : Event} (he : e ∈ stepEvents o.actual a₁)
     {y : Access} (kind : e.kind = .access y) :
-    ReplayKeep.OnSite o.site x.id y.place ∧ Ordinary.Local n x.id y.place ∧
+    ReplayKeep.OnSite o.site (o.site.Uses c (env.below (L + 1))) x.id y.place ∧ Ordinary.Local n x.id y.place ∧
       ∀ act name, y.place.root = .binding act name → ¬ x.id <+: act.1 → ∀ z ∈ o.ids, ¬ z <+: act.1 := by
   rcases B with ⟨_, eq⟩ | ⟨_, move, _⟩
   · rw [eq, stepEvents, List.drop_eq_nil_of_le (by simp)] at he
@@ -323,7 +323,7 @@ theorem logged (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x
 /-- The root a cleanup empties holds no cell of an open site. -/
 theorem freed_apart (h : Runner c env J T L n os o x st k) {r : Root} (freed : n.Frees x r) :
     (∀ act name, r ≠ .binding act name) ∧
-      ∀ q ∈ os, ∀ cl ∈ q.site.cells, (q.site.starter.reached cl.cell).root ≠ r := by
+      ∀ q ∈ os, ∀ cl ∈ q.parts, (q.site.starter.reached cl.cell).root ≠ r := by
   obtain ⟨p, _, _, d, _, clean, eq⟩ := freed
   obtain ⟨ob, look, dead, _, place⟩ := ReplayCleanup.cleanup_some clean
   have root : r = ob.kind.root d := by rw [eq, place]
@@ -346,7 +346,7 @@ member's step what they held. -/
 theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (o.split n).2 = x :: later)
     (step : stepBy c (env.below (L + 1)) n x.id = some n')
     (B : Matched c (env.below (L + 1)) o x.id n n' a₁) :
-    SerialJoins.Alike st.reach (ended o n) o.site.cells n.store n'.store := by
+    SerialJoins.Alike st.reach (ended o n) o.parts n.store n'.store := by
   constructor
   · intro cl hc
     have to : cl.cell.redirectBy st.reach.redirect = o.site.starter.reached cl.cell := by
@@ -360,7 +360,7 @@ theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (
       refine observes h step B (fun act name eq => ?_) (fun freed => ?_) (fun e he y kind _ => ?_)
       · exact outer_acts h step (cell_off h hc (root.symm.trans eq) h.listed)
       · exact (freed_apart h freed).2 o mem cl hc root.symm
-      · exact off _ ((logged h first B he kind).1.apart hc)
+      · exact off _ ((logged h first B he kind).1.apart (h.waiter.inside cl hc))
     refine ⟨PlaceFrame.observe_agrees _ _ _ fun q cover => ?_, StorePut.selectsEntry_of_observe ?_⟩
     · exact keeps q (ov_covers_iff.mp cover).1 fun y off => uncovered off cover
     · refine keeps _ rfl fun y off => ?_
@@ -483,7 +483,7 @@ theorem reduced_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) (step : stepBy c (env.below (L + 1)) n x.id = some n')
     (B : Matched c (env.below (L + 1)) o x.id n n' a₁) (now : n'.strand? x.id = some x')
     (active : x'.completed = false) {r : Machine P} (red : o.reduced n = some r) :
-    ∃ r', o.reduced n' = some r' ∧ ∀ cl ∈ o.site.cells,
+    ∃ r', o.reduced n' = some r' ∧ ∀ cl ∈ o.parts,
       StorePut.Agrees r.store r'.store (o.site.starter.reached cl.cell) := by
   refine h.known.reduced_like ?_ ?_ ?_ (alike h mem first step B) red
   · exact record_kept h.stage.reach (show stepAt c (env.below (L + 1)) n (.strand x.id) = some n' from step)
@@ -499,8 +499,8 @@ put into the cells. -/
 theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) (step : stepBy c (env.below (L + 1)) n x.id = some n')
     (B : Beside c (env.below (L + 1)) o x x' k n n' a₁ v₁ a v) (active : x'.completed = false)
-    (fits : ∀ r, o.reduced n' = some r → ∀ i cl, o.site.cells[i]? = some cl →
-      (r.store.put (o.site.starter.reached cl.cell) (v.store.get? (copyPlace (x.id, 0) i))).isSome = true) :
+    (fits : ∀ r, o.reduced n' = some r → ∀ X ∈ o.parts,
+      (r.store.put (o.site.starter.reached X.cell) (v.store.get? (X.copy (x.id, 0)))).isSome = true) :
     ({ o with actual := a, varied := v } : LevelSite P).OpenAt c env T L n' := by
   have step' : stepAt c (env.below (L + 1)) n (.strand x.id) = some n' := step
   have kept : ∀ {s w}, n.strand? s = some w → s ≠ x.id → n'.strand? s = some w :=
@@ -512,22 +512,42 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
   obtain ⟨r', red', same⟩ := reduced_after h mem first step B.matched now active red
   obtain ⟨st', look, idle, mode, frames⟩ := h.site.waiting
   have look' := kept look (starter_other h)
-  refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', look', idle, mode, frames⟩,
-    h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, ?_⟩⟩
+  refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', look', idle, mode, frames⟩, fun w hw => ?_,
+    h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, h.site.used, h.site.whole, fun X hX => ?_,
+    fun X hX w hw out => ?_, ?_⟩⟩
   · obtain ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path⟩ := h.site.launch
     exact ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path.tail step'⟩
+  · obtain rfl : st' = w := Option.some.inj (look'.symm.trans hw)
+    exact h.site.reach st' look
   · by_cases here : z = x.id
     · exact ⟨x', here ▸ now⟩
     · obtain ⟨w, look⟩ := h.site.ordered.2 z hz
       exact ⟨w, kept look here⟩
+  · have ends : ended o n' = ended o n := by
+      unfold ended
+      rw [(split_after h first step now active).1]
+    have hX : X ∈ joinedParts n'.store (ended o n') 0 o.site.cells := hX
+    rw [ends, joinedParts_congr (alike h mem first step B.matched).copy] at hX
+    exact h.site.stored X hX
+  · have done := (split_after h first step now active).1
+    have ends : ended o n' = ended o n := by
+      unfold ended
+      rw [done]
+    have hw : w ∈ (o.split n').1 := hw
+    rw [done] at hw
+    have same := (alike h mem first step B.matched).copy
+    have out : X ∉ joinedParts n'.store (ended o n') 0 o.site.cells := out
+    rw [ends, joinedParts_congr same] at out
+    exact (FrameStep.get?_of_root (q := X.copy (w.id, 0))
+      (same _ (List.mem_map.mpr ⟨w, hw, rfl⟩) X.index)).trans (h.site.idle X hX w hw out)
   · intro z later' first'
     have eq : z :: later' = x' :: later := first'.symm.trans after
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
     rw [id]
-    refine ⟨rest, ⟨k, h.starts, B.position⟩, copies, r', legal, red', fun i cl hi => ?_,
+    refine ⟨rest, ⟨k, h.starts, B.position⟩, copies, r', legal, red', fun cl hc => ?_,
       alone.trans B.varied, B.goes.after.1, B.goes.after.2, fits r' red'⟩
-    rw [hold i cl hi]
-    exact (same cl (List.mem_of_getElem? hi)).1.2 _ (ov_covers_refl _)
+    rw [hold cl hc]
+    exact (same cl hc).1.2 _ (ov_covers_refl _)
 
 end
 

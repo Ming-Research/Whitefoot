@@ -825,7 +825,7 @@ theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
   exact own_execRow_finishes r (c.rowAt_finishes pt act) h
 
 theorem siteCode_cellsAccumulate (c : SiteCode) (T : Place → Owned → Prop) : CellsAccumulate c T := by
-  intro env m m₀ m₁ m₂ st st₁ f g callers rest s' accs members cells next k i cl w₁ w₂ store₁ store₂
+  intro env m m₀ m₁ m₂ st st₁ f g callers rest s' accs members cells next k x w₁ w₂ store₁ store₂
     _ _ _ _ _ hrow _ _ _ _ _ _ _ hcell
   have empty : cells = [] := own_execRow_finishes st.reach (c.rowAt_finishes f.point f.act) hrow
   simp [empty] at hcell

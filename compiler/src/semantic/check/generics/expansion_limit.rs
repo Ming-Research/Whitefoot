@@ -16,7 +16,7 @@ use super::{CheckStop, GenericParameterKey};
 use crate::semantic::check::repairs::expansion_limit_repair;
 use crate::semantic::check::{CheckContext, TypeContext};
 use crate::semantic::model::{ConstOperation, evaluate_const_operation};
-use crate::semantic::{ExpansionApplication, ExpansionRoutes, VerdictScope};
+use crate::semantic::{ExpansionApplication, ExpansionRoutes};
 use crate::syntax::NodeId;
 use crate::syntax::terminal::TerminalPredicate;
 use crate::{
@@ -367,14 +367,10 @@ impl<'unit> TypeContext<'unit> {
         check_context: &CheckContext<'_>,
         items: &[NodeId],
     ) -> Result<(), CheckStop> {
-        let judged = match self.verdict_scope {
-            VerdictScope::Module(module)
-                if self.declarations.rule_set() == crate::RuleSet::Draft =>
-            {
-                Some(module)
-            }
-            VerdictScope::Module(_) | VerdictScope::Composition => None,
-        };
+        let judged = self
+            .verdict_scope
+            .module()
+            .filter(|_| self.declarations.rule_set() == crate::RuleSet::Draft);
         let written = self.written_uses(check_context, items, judged.is_some())?;
         self.reject_instantiation_cycles(check_context, &written)?;
         match judged {
