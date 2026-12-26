@@ -117,10 +117,12 @@ def MemberCtx.of (prm : RowParams) (src : Source) (f : SourceFn) (outer : List S
     MemberCtx :=
   { prm, src, f, outer, member := m, tys := secondCaseBindings src f, inner := declaredInside m f }
 
-/-- Whether a type is known to hold no shared handle. -/
+/-- Whether a type is known to hold no shared handle. A reference is none, and
+the write of a reference variable writes nothing of its referent [REF-1]. -/
 def handleFree : MT → Bool
   | .owned (.int ..) | .owned .unit => true
   | .owned t => t == Ty.bool || t == exitStatusTy || (arrayOf? (.owned t)).isSome
+  | .ref _ => true
   | _ => false
 
 /-- The position of a field in its struct, where one struct of the source alone
@@ -305,12 +307,12 @@ namespace MemberCtx
 
 variable (c : MemberCtx)
 
-/-- An access of use `u` of the place a `place` node names. A place this
-file does not resolve has no place, and the evaluation of its steps, which
-may read, adds a read with no place. -/
-def placeAccess (p : SPos) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
+/-- An access of use `u` of the place a `place` node names, `content` where it
+is an assignment's own. A place this file does not resolve has no place, and the
+evaluation of its steps, which may read, adds a read with no place. -/
+def placeAccess (p : SPos) (u : Use) (t : Tree) (content : Bool := false) : List (FootAccess SitePlace) :=
   match c.placeAt p t with
-  | some q => [c.access u q]
+  | some q => [{ c.access u q with content }]
   | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use
@@ -354,7 +356,7 @@ def calleeRow (p : SPos) (name : String) (args : List (String × Tree)) : List (
       if e.below then { use := u, place := none }
       else
         match (args.lookup e.param).bind (c.referredPlace p) with
-        | some q => c.access u q
+        | some q => { c.access u q with content := e.writes }
         | none => { use := u, place := none }
 
 -- spec PAR-1 6fac68b2e90805a0
@@ -371,8 +373,7 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   match declaredBy c.f p with
   | [] => unplaced k
   | rs => rs.map fun r =>
-    { c.access (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
-      defines := !c.inner.contains r }
+    { c.access (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with defines := true }
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
@@ -427,7 +428,7 @@ def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
     else if prod == "set_stmt" then
       match kids with
       | s :: t :: rest =>
-        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p (footUse k) t) ++
+        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p (footUse k) t true) ++
           evaluated t ++ visit rest
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit kids
@@ -451,12 +452,15 @@ def nodes : List (SPos × Tree) :=
     | some s => s.own.map (p, ·)
     | none => []
 
+/-- The accesses of the statement at a position, without those of the
+statements it nests. -/
+def accessesAt (p : SPos) : List (FootAccess SitePlace) :=
+  match c.stmt? p with
+  | some s => c.treeAccesses p ((s.tokens.length + 1) * 128) s
+  | none => [unresolvedWrite]
+
 /-- Every access of the member's statements. -/
-def accesses : List (FootAccess SitePlace) :=
-  (c.member.positions c.f).flatMap fun p =>
-    match c.stmt? p with
-    | some s => c.treeAccesses p ((s.tokens.length + 1) * 128) s
-    | none => [unresolvedWrite]
+def accesses : List (FootAccess SitePlace) := (c.member.positions c.f).flatMap c.accessesAt
 
 /-- Whether the member contains a waiting step [WAIT-1]: an atomic statement, a
 call of a function that waits, a starting call, or a statement inside it that
@@ -550,22 +554,81 @@ derivation derives each in the state [PAR-1] and [PAR-2] give it. -/
 def proved : Bool :=
   c.owesNothing || c.member.owesNothing c.prm c.src c.f (soloCode c.prm c.src c.f (c.outer ++ [c.member]))
 
-/-- Whether a statement of a run binds a reference variable that outlives it:
-it declares one, or assigns one declared outside, or a variable whose type is
-not known. The machine takes a reference a member forms to be of its own
-activation (`RowEvent.validOrigin`), so such a statement is no member here;
-#2116 admits it. A reference declared inside the member is its own. -/
-def bindsReference : Bool :=
-  let outlives := fun (r : String) => !c.inner.contains r &&
+/-- Whether a binding of the function is a reference variable, by its type. -/
+def isRef (r : String) : Bool :=
+  match c.tys.lookup r with
+  | some (.ref _) => true
+  | _ => false
+
+/-- The expressions whose values the declaration at a position binds, each with
+the position it is evaluated at: its own, or those the conditional or match on
+its right side delivers [GIVE-1]. One that is not read is none. -/
+def deliveries (p : SPos) : List (SPos × Option Tree) :=
+  let expr := fun (t : Tree) => t.kids.find? (·.prod == "expr")
+  match (c.stmt? p).bind fun s => (s.kids.find? (·.prod == "ordinary_let_rhs")).bind expr with
+  | some e => [(p, some e)]
+  | none =>
+    let gives := (fnPositions c.f).filterMap fun q =>
+      (c.stmt? q).bind fun s =>
+        if s.prod == "give_stmt" && (enclosingInit c.f.body q).map (·.1) == some p then some (q, expr s) else none
+    if gives.isEmpty then [(p, none)] else gives
+
+/-- The variable the statement at a position assigns as a whole, with the
+expression it assigns. -/
+def assigned (p : SPos) : Option (String × Option Tree) :=
+  match c.stmt? p with
+  | some (.node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: rest)) =>
+    ((scopeAt c.f p).lookup x.text).map (·, rest.find? (·.prod == "expr"))
+  | _ => none
+
+/-- The bindings the statement at a position makes of variables `which` picks:
+the variable, whether the statement declares it, and the expression bound with
+the position it is evaluated at. -/
+def bindingsAt (which : String → Bool) (p : SPos) : List (String × Bool × SPos × Option Tree) :=
+  (((declaredBy c.f p).filter which).flatMap fun r => (c.deliveries p).map (r, true, ·)) ++
+    ((c.assigned p).toList.filter (which ·.1)).map fun (r, e) => (r, false, p, e)
+
+/-- The place a bound expression leads the variable to: the one it borrows, or
+the one the reference it names was formed from. A slice, and a reference this
+file does not follow (`readPlace`), give none (#2138). -/
+def target (p : SPos) (e : Option Tree) : Option ResolvedPlace :=
+  match e.map Tree.kids with
+  | some [a] => c.referredPlace p a
+  | _ => none
+
+/-- A reference variable a member hands back: its name, whether every execution
+of the member binds it, and the place a binding leads it to. -/
+structure HandedBack where
+  name : String
+  always : Bool
+  target : Option SitePlace
+
+/-- The reference variables that outlive the member and that it binds, once for
+each binding: those it declares for the statements after it, and those declared
+outside it that a statement in it assigns [REF-1]. -/
+def handedBack : List HandedBack :=
+  (c.member.positions c.f).flatMap fun p =>
+    (c.bindingsAt (fun r => c.isRef r && !c.inner.contains r) p).map fun (name, declared, q, e) =>
+      { name, always := declared || p == c.member.region, target := (c.target q e).map c.name }
+
+/-- Whether a binding the member makes has no view. The variable outlives the
+member and its type is not read, so whether it is a reference is not known; or it
+is a reference that may lead to a binding of the member's own, which ends with
+the member while the variable goes on [REF-2]: the member's last step has nothing
+to write back then, and the variable would keep its older reference. -/
+def bindsUnread : Bool :=
+  let unread := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with
-    | some (.owned _) => false
+    | some (.owned _) | some (.ref _) => false
     | _ => true
-  (c.member.positions c.f).any fun p =>
-    (declaredBy c.f p).any outlives ||
-      match c.stmt? p with
-      | some (.node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: _)) =>
-        ((scopeAt c.f p).lookup x.text).all outlives
-      | _ => false
+  ((c.member.positions c.f).any fun p => !(c.bindingsAt unread p).isEmpty) ||
+    c.handedBack.any fun h =>
+      match h.target with
+      | some q =>
+        match q.place.root with
+        | .binding r => c.inner.contains r
+        | _ => false
+      | none => c.inner.any fun r => !c.isRef r
 
 /-- The member's view. -/
 def view : Member SitePlace :=
@@ -576,7 +639,8 @@ end MemberCtx
 /-- The view of a member of a site, inside the members `outer`, with whether
 its obligations are proved. A statement of a run that moves a part out of a
 binding (`partMove?`), whose owner the machine ends in a row of its own [WIN-3],
-or that binds a reference variable (`MemberCtx.bindsReference`) has none. -/
+has none, nor has a member with a binding this file does not read
+(`MemberCtx.bindsUnread`). -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (m : SoloMember) :
     Option (Member SitePlace × Bool) :=
   let c := MemberCtx.of prm src f outer m
@@ -584,7 +648,7 @@ def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloM
   | .statement _ p =>
     match posInfo f p with
     | none => none
-    | some pi => if (partMove? pi.scope pi.stmt).isSome || c.bindsReference then none else some (c.view, c.proved)
-  | .iteration _ => if c.bindsReference then none else some (c.view, c.proved)
+    | some pi => if (partMove? pi.scope pi.stmt).isSome || c.bindsUnread then none else some (c.view, c.proved)
+  | .iteration _ => if c.bindsUnread then none else some (c.view, c.proved)
 
 end Kernel

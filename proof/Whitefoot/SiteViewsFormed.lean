@@ -57,7 +57,8 @@ theorem kindsAt {ks : Option (List AccessKind)} {give : AccessKind → List (Foo
 
 variable (c : MemberCtx) (p : SPos)
 
-theorem placeAccess (k : AccessKind) (t : Tree) : NoCells (c.placeAccess p (Kernel.footUse k) t) := by
+theorem placeAccess (k : AccessKind) (t : Tree) (content : Bool) :
+    NoCells (c.placeAccess p (Kernel.footUse k) t content) := by
   unfold MemberCtx.placeAccess
   split
   · exact one (footUse k)
@@ -122,7 +123,7 @@ theorem treeAccesses : ∀ (fuel : Nat) (t : Tree), NoCells (c.treeAccesses p fu
       | with_reducible exact unresolved
       | with_reducible exact visit _
       | with_reducible exact unplaced _
-      | with_reducible exact placeAccess c p _ _
+      | with_reducible exact placeAccess c p _ _ _
       | with_reducible exact throughRead c p _
       | with_reducible exact borrowAccess c p _
       | with_reducible exact calleeRow c p _ _
@@ -135,6 +136,7 @@ theorem treeAccesses : ∀ (fuel : Nat) (t : Tree), NoCells (c.treeAccesses p fu
 theorem accesses : NoCells c.accesses := by
   unfold MemberCtx.accesses
   refine flatMap fun p _ => ?_
+  unfold MemberCtx.accessesAt
   split
   · exact treeAccesses c p _ _
   · exact unresolved
@@ -198,7 +200,7 @@ theorem siteCode_viewsHaveTheirMembers (base : SourceCodeK) (J : Judges SitePlac
     cases ok
   | some ms =>
     rw [made] at ok
-    obtain ⟨v, view, _⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).2
+    obtain ⟨v, view, _⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).1).2
     have read : (siteCodeOf base).launchView pt = v := by
       unfold SiteCode.launchView
       rw [here]

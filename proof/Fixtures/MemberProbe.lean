@@ -3,6 +3,7 @@ import Fixtures.SiteCertificates
 import Whitefoot.PremiseForms
 import Whitefoot.RaceByEvents
 import Whitefoot.WalkTests
+import Whitefoot.Interface.Relations
 
 /-! # Derived sites on the machine
 
@@ -10,13 +11,18 @@ Each program is run from its whole source, with the sites the judgments derive
 for it (`siteCodeOf`), under the choice that takes no site and the one that
 takes every site. Each execution ends as the source without sites does, with
 the same store, end and external history, and its bindings held the values
-listed before their scope ended. The short programs run on every schedule, the
+listed before their scope ended, each reference among them as valid as the
+source's (`refValid`). The short programs run on every schedule, the
 others on three: the first strand that can step, the last one, and the two in
 turn. At each machine the rows a member runs name places of its own frame or
 that it was given (`rowsStayLocalAt`, `soloRowsAt`), and no two accesses race.
 
 The controls make members that write one place overlap by a site written by
-hand, which the judgment refuses, and end otherwise on some schedule.
+hand, which the judgment refuses, and end otherwise on some schedule. Others
+hand back a reference that such a site may not (`losesValidity`): the values
+agree there, and only whether the reference is valid tells the site from the
+source, in order as well where the member's last step alone makes the
+difference.
 
 A member is given the reference variables it names by their values, read before
 the launch. That asks nothing of what they refer to (`moved`): a member that
@@ -56,16 +62,22 @@ abbrev Watched := String × SPos × Held
 
 def placesOf (ws : List Watched) : List Place := ws.map fun (n, p, _) => Place.binding ([], 0) (binderName n p)
 
-/-- The last values some places held before their scope ended. -/
-def last (ps : List Place) (old : List (Option Held)) (m : Machine SourcePt) : List (Option Held) :=
-  (ps.zip old).map fun (p, h) => (m.store.get? p).or h
+/-- The last values some places held before their scope ended, each with
+whether it is a reference, and valid. -/
+abbrev Seen := List (Option (Held × Bool))
+
+def last (ps : List Place) (old : Seen) (m : Machine SourcePt) : Seen :=
+  (ps.zip old).map fun (p, h) =>
+    ((m.store.get? p).map fun v => (v, v.targets.isSome && refValid m.trace p.root)).or h
+
+def Seen.values (s : Seen) : List (Option Held) := s.map (·.map (·.1))
+def Seen.valid (s : Seen) : List (Option Bool) := s.map (·.map (·.2))
 
 /-- Where an execution under one schedule ended, with the last values of some
 places, and whether each machine on the way passed `node`: `pick` chooses among
 the next machines by the steps left. -/
 def along {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat) (node : Machine SourcePt → Bool)
-    (ps : List Place) : Nat → Bool → List (Option Held) → Machine SourcePt →
-    Option (Bool × List (Option Held) × Machine SourcePt)
+    (ps : List Place) : Nat → Bool → Seen → Machine SourcePt → Option (Bool × Seen × Machine SourcePt)
   | 0, _, _, _ => none
   | n + 1, ok, vs, m =>
     let ok := ok && node m
@@ -97,7 +109,7 @@ def Program.code (p : Program) : SiteCode :=
 def fuel : Nat := 400
 
 /-- How the source without sites ends. -/
-def reference (p : Program) : Option (List (Option Held) × Machine SourcePt) :=
+def reference (p : Program) : Option (Seen × Machine SourcePt) :=
   let ps := placesOf p.watch
   let start := Machine.start (codeOf p.source)
   (along (codeOf p.source) ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true
@@ -113,10 +125,10 @@ def wrong (p : Program) : List String :=
   | some (vs, ref) =>
     let start := Machine.start c
     let first := last ps (ps.map fun _ => none) start
-    let alike := fun (vs : List (Option Held)) (m : Machine SourcePt) =>
-      endsAlike (some ref) m && vs == expected && !racesE m.trace.toList
+    let alike := fun (seen : Seen) (m : Machine SourcePt) =>
+      endsAlike (some ref) m && seen == vs && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
-      (if ref.ended.isSome && vs == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
+      (if ref.ended.isSome && vs.values == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>
           match along c env.unordered pick (staysLocal c env.unordered) ps fuel true first start with
@@ -126,7 +138,7 @@ def wrong (p : Program) : List String :=
               (if alike vs m && m.members.any (·.2.taken) == takes then []
                 else [s!"{p.name}, {what}, schedule {i}: ends otherwise, stopped at {reprStr (m.strands.map fun st =>
                   (st.id, st.frames.map (·.point)))}"])) ++
-      if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 60 first start then []
+      if !p.every || walk c taking.unordered (staysLocal c taking.unordered) (last ps) alike 100 first start then []
       else [s!"{p.name}: some schedule ends otherwise"]
 
 /-- A certified loop called by `main`, over an array of 64 elements. -/
@@ -154,7 +166,59 @@ def moved (n : Nat) : Program :=
     watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
     sites := some [{ fn := "main", first := [5], count := 2 }] }
 
+/-- A reference to a binding of `main`. -/
+def refTo (x : String) (p : SPos) : Held := .ref (Place.binding ([], 0) (binderName x p))
+
+/-- `x` is 1 and `y` is 2. -/
+def oneTwo : List String := ["  let x = 1_u64;", "  let y = 2_u64;"]
+
+/-- `r` leads to `x`, and to `y` where `x` is `n`. -/
+def branched (n : Nat) (v : Int) (to : Held) : Program :=
+  { name := s!"a reference rebound where x is {n}",
+    source := mainOf (oneTwo ++ ["  let r = &x;", s!"  if x == {n}_u64 \{", "    set r = &y;", "  }", "  let z = 3_u64;",
+      "  let v = r^;"]),
+    watch := [("r", [2], to), ("z", [4], u64V 3), ("v", [5], u64V v)], every := true }
+
+/-- Two references exchanged in a branch, which is a member with the two
+assignments as members of a site inside it. `every` walks each schedule, with no
+other site. -/
+def exchanged (every : Bool) : Program :=
+  { name := s!"two references rebound by members inside a member{if every then ", on every schedule" else ""}",
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  let q = &y;", "  if x == 1_u64 {", "    set r = &y;",
+      "    set q = &x;", "  }", "  let z = 3_u64;", "  let v = r^;", "  let w = q^;"]),
+    watch := [("r", [2], refTo "y" [1]), ("q", [3], refTo "x" [0]), ("v", [6], u64V 2), ("w", [7], u64V 1)], every,
+    sites := if every then
+      some [{ fn := "main", first := [4], count := 2 }, { fn := "main", first := [4, 0, 0], count := 2 }] else none }
+
+/-- A reference to element `i` of the array `a`, declared at `p`. -/
+def refToElement (p : SPos) (i : Nat) : Held := .ref { Place.binding ([], 0) (binderName "a" p) with path := [i] }
+
 def programs : List Program := [
+  { name := "a reference declared beside a write of what another names",
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  set y = 5_u64;", "  let v = r^;"]),
+    watch := [("r", [2], refTo "x" [0]), ("y", [1], u64V 5), ("v", [4], u64V 1)], every := true },
+  { name := "a reference rebound",
+    source := mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", "  let z = 3_u64;", "  let v = r^;"]),
+    watch := [("r", [2], refTo "y" [1]), ("v", [5], u64V 2)], every := true },
+  branched 1 2 (refTo "y" [1]),
+  branched 0 1 (refTo "x" [0]),
+  { name := "a reference to an element beside a write of the element",
+    source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 1_u64;", "  let v = r^;"],
+    watch := [("a", [0], cells [1, 0, 0]), ("r", [1], refToElement [0] 0),
+      ("v", [3], u64V 1)], every := true },
+  { name := "a reference rebound by a branch's own reference",
+    source := mainOf (["  let x = 0_u64;", array "a" 3, "  let r = &x;", "  if x == 0_u64 {", "    let t = &a[1_u64];",
+      "    set r = t;", "  }", "  let z = 3_u64;"]),
+    watch := [("r", [2], refToElement [1] 1), ("z", [4], u64V 3)],
+    every := true },
+  exchanged false, exchanged true,
+  { name := "a reference to a part of what an outer reference leads to",
+    source := programOf ["alias exit_status = std::process::exit_status;", "struct Cell {", "  part: u64;", "}",
+      "fn main() -> status: std::process::ExitStatus pure {", "  let x = 1_u64;", "  let s = Cell(part: 4_u64);",
+      "  let r = &s;", "  let q = &x;", "  set q = &r^.part;", "  let z = 3_u64;", "  let v = q^;",
+      "  return exit_status(code: 0_u8);", "}"],
+    watch := [("z", [5], u64V 3), ("v", [6], u64V 4)], every := true,
+    sites := some [{ fn := "main", first := [4], count := 2 }] },
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 2)], every := true },
   { name := "two assignments",
@@ -216,12 +280,59 @@ def differs (p : Program) (site : SourceSite) : Bool :=
   let ps := placesOf p.watch
   let start := Machine.start c
   let ends := fun (env : Env) => picks.map fun pick =>
-    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2.1)
+    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2.1.values)
   let expected := some (p.watch.map fun (_, _, v) => some v)
   !sitePermitted secondCaseParams p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
     (ends taking).all (·.isSome)
 
+/-- Whether a site written by hand, which the judgment refuses, leaves some
+reference valid where the source's is not, or the other way round: under each
+schedule tried, in order too, or, where the overlap makes the difference, only
+overlapped, with the source's values and no race. -/
+def losesValidity (p : Program) (site : SourceSite) (overlapped : Bool) : Bool :=
+  let c : SiteCode := ⟨codeOf p.source, [site]⟩
+  let ps := placesOf p.watch
+  let start := Machine.start c
+  let ends := fun (env : Env) => picks.filterMap fun pick =>
+    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2)
+  match reference p with
+  | none => false
+  | some (vs, ref) =>
+    let same := fun (s : Seen × Machine SourcePt) => s.1.valid == vs.valid
+    !sitePermitted secondCaseParams p.source site && ref.ended.isSome && vs.values == p.watch.map (fun x => some x.2.2) &&
+      [({} : Env), taking].all (fun env => (ends env).length == picks.length && (ends env).all (·.2.ended.isSome)) &&
+      if overlapped then
+        (ends {}).all same && (ends taking).any (!same ·) &&
+          (ends taking).all fun s => s.1.values == vs.values && !racesE s.2.trace.toList
+      else (ends {} ++ ends taking).all (!same ·)
+
+/-- A branch on `x`, which is 0, beside a declaration, after a reference `r` is
+declared. -/
+def beside (name : String) (first : List String) (n : Nat) (body : List String) (watch : List Watched) :
+    Program × SourceSite :=
+  ({ name, source := mainOf (["  let x = 0_u64;", array "a" 3] ++ first ++ [s!"  if x == {n}_u64 \{"] ++ body ++
+      ["  }", "  let z = 1_u64;"]), watch }, { fn := "main", first := [first.length + 2], count := 2 })
+
+/-- The hand-backs that lose whether a reference is valid, each with whether
+only the overlap does. -/
+def invalid : List ((Program × SourceSite) × Bool) := [
+  (beside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
+    ["    set r = &a[0_u64];", "  " ++ refill]
+    [("r", [2], refToElement [1] 0)], false),
+  (beside "a branch that rebinds a reference to its own binding" ["  let r = &x;"] 0
+    ["    let t = 1_u64;", "    set r = &t;"] [("r", [2], refTo "t" [3, 0, 0])], false),
+  (beside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", refill] 1 ["    set r = &x;"]
+    [("r", [2], refToElement [1] 0)], false),
+  (({ name := "a reference to an element beside a write of the whole array",
+      source := mainOf [array "a" 3, refill, "  let r = &a[0_u64];"],
+      watch := [("a", [0], cells [1, 1, 1]),
+        ("r", [2], refToElement [0] 0)] },
+    { fn := "main", first := [1], count := 2 }), true)]
+
 def controls : List (Program × SourceSite) := [
+  ({ name := "two assignments of one reference",
+     source := mainOf (oneTwo ++ ["  let r = &x;", "  set r = &x;", "  set r = &y;", "  let v = r^;"]),
+     watch := [("v", [5], u64V 2)] }, { fn := "main", first := [3], count := 2 }),
   ({ name := "two assignments of one binding", source := mainOf ["  let x = 0_u64;", "  set x = 1_u64;", "  set x = 2_u64;"],
      watch := [("x", [0], u64V 2)] }, { fn := "main", first := [1], count := 2 }),
   ({ name := "iterations that write one element", source := mainOf (array "a" 2 :: times 2 ["    set a[0_u64] = i;"]),
@@ -233,7 +344,9 @@ def controls : List (Program × SourceSite) := [
 #eval show IO Unit from do
   let problems := programs.flatMap wrong ++
     (if stops (moved 0) then [] else ["a use of a reference to a moved value does not stop"]) ++
-    (controls.filter fun (p, s) => !differs p s).map fun (p, _) => s!"{p.name}: no schedule ends otherwise"
+    ((controls.filter fun (p, s) => !differs p s).map fun (p, _) => s!"{p.name}: no schedule ends otherwise") ++
+    (invalid.filter fun ((p, s), overlapped) => !losesValidity p s overlapped).map
+      fun ((p, _), _) => s!"{p.name}: the site is permitted, or its references are as valid as the source's"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end MemberProbe

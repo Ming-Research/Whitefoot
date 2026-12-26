@@ -123,6 +123,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
   by_cases member : ∃ w, pt.caller = some (.member w)
   · obtain ⟨w, role⟩ := member
     refine c.rowAt_cases pt act (fun s _ => ?_) ?_ (fun none => ?_) (.finish _ True.intro)
+      (fun w => w.handBack_finishes act True.intro)
       (fun _ call _ _ => ?_) fun w' role' _ => ?_
     · unfold siteRow
       dsimp only
@@ -160,6 +161,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
   · have none : ∀ w, pt.caller ≠ some (.member w) := fun w role => member ⟨w, role⟩
     refine c.rowAt_cases pt act (fun s _ => ?_) ((sourceRowOf_fixed hw posInfo pt act).mono (outside none))
       (fun _ => (plain pt).mono (outside none)) (.finish _ True.intro)
+      (fun w => w.handBack_finishes act True.intro)
       (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
       fun w role _ => absurd role (none w)
     unfold siteRow

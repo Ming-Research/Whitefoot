@@ -880,7 +880,8 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
   have plain : ∀ q, RowFinishes Control.Plain (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   exact c.rowAt_cases pt act (fun _ _ => siteRow_finishes _ _ _ _ _) (source pt) (fun _ => plain pt)
-    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    (.finish _ True.intro) (fun w => w.handBack_finishes act True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (plain _)
 
 theorem MemberAt.control_namesNoWord (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.NamesNoWord) :
@@ -900,7 +901,8 @@ theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) 
   have plain : ∀ q, RowFinishes Control.NamesNoWord (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (fun s _ => ?_) (source pt) (fun _ => plain pt)
-    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    (.finish _ True.intro) (fun w => w.handBack_finishes act True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
     fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (plain _)
   unfold siteRow
   dsimp only

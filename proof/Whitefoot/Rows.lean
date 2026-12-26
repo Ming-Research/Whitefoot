@@ -212,14 +212,17 @@ abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
 function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to, and those of them that
-are reference variables whose value the launch gave the member, which it reads
-in its own activation. -/
+activation each binding declared outside it belongs to, those of them that are
+reference variables whose value the launch gave the member (`given`), and those
+whose binding the member may write (`bound`). It has both in its own
+activation, and its last step writes each of the second back
+(`MemberAt.handBack`). -/
 structure MemberAt where
   fn : String
   region : SPos
   outer : List (String × ActId)
   given : List String
+  bound : List String
   deriving DecidableEq, Repr, Inhabited
 
 /-- For messages: the places a held reference names, or that it is a value. -/

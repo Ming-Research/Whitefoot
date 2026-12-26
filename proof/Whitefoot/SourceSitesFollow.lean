@@ -200,7 +200,7 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
   | some ms =>
     rw [views] at ok
     obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
-    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
+    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1 v hv
     have quiet : v.1.mayWait = false := by
       have := (Bool.and_eq_true_iff.mp quiet).1
       simpa using this

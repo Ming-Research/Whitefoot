@@ -230,6 +230,19 @@ def own := Place.binding child.act "local"
     (.start () [("x", original)] none ())
 #guard !allowed incoming [read parameter, read (Place.binding ([], 0) "x")] original
 
+/-- A member that has a copy of the parameter writes it back as `h`. -/
+def handedBack (h : Held) : Bool :=
+  let copy := Place.binding child.act "p"
+  let s := { incoming with store := bindArgs incoming.store child.act [("p", h), ("%arg.p", .ref parameter)] }
+  rowSourcesB {} s strand child
+    (read copy :: RowEvent.ofWrite { kind := .write, place := parameter } parameter h) (.ret [])
+
+-- The parameter's activation can name `x`; it can name no binding of the
+-- member, nor one it holds no reference to.
+#guard handedBack original
+#guard !handedBack (.ref (Place.binding child.act "local"))
+#guard !handedBack unrelated
+
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }
 def second : Place := { base with path := [1] }
