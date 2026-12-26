@@ -206,14 +206,14 @@ fn a_loop_with_an_update_no_split_recombines_is_undescribed() {
 /// binding ends with it.
 #[test]
 fn a_scalar_one_iteration_uses_in_another_form_is_undescribed() {
-    for (why, body) in [
+    let cases = [
         ("its value is stored after the update", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  set hist[at] = total;\n}"),
         ("its value is stored before the update", "if at == 3_u64 {\n  set hist[at] = total;\n  set total = total +wrap 1_u64;\n}"),
         ("its value is tested", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  if total < 9_u64 {\n    set hist[at] = k;\n  }\n}"),
         ("a field of a binding is written", "if at == 3_u64 {\n  set one.x = k;\n}"),
-    ] {
-        assert_eq!(shown(&split(&looped(body), &[], true)), "undescribed", "{why}");
-    }
+    ];
+    let found = cases.map(|(why, body)| (why, shown(&split(&looped(body), &[], true))));
+    assert_eq!(found, cases.map(|(why, _)| (why, "undescribed".to_owned())));
 }
 
 /// One answer for every two ends.

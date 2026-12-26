@@ -292,15 +292,15 @@ fn confirm(middle: u64, low: u64) -> result: u64 pure contract {{
 
 /// Loops of which one iteration alone, the last, touches storage from before
 /// the loop: each function's certificate holds as no two iterations have
-/// `rest == 1`. By name, what it does there, what it returns, and what that is
-/// in order.
-const LAST_ALONE: [(&str, &str, &str, u64); 4] = [
-    ("counted", "set total = total +wrap 1_u64;", "total", 6),
-    ("filled", "set out^[k] = 8_u64;", "out^[last]", 8),
+/// `rest == 1`. By name, its row, what it does there, what it returns, and what
+/// that is in order.
+const LAST_ALONE: [(&str, &str, &str, &str, u64); 4] = [
+    ("counted", "reads(out.len)", "set total = total +wrap 1_u64;", "total", 6),
+    ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
     // The value the update gives is stored too.
-    ("read_back", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
+    ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
     // No update at all, of a field of a binding.
-    ("field", "set one.x = 7_u64;", "one.x", 7),
+    ("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7),
 ];
 
 /// The program of `LAST_ALONE`, whose `main` exits with the sum of one power
@@ -309,9 +309,9 @@ const LAST_ALONE: [(&str, &str, &str, u64); 4] = [
 fn last_alone() -> String {
     let mut source = "struct Cell {\n  x: u64;\n  y: u64;\n}\n\n".to_owned();
     let mut calls = String::new();
-    for (place, (name, update, result, expected)) in LAST_ALONE.into_iter().enumerate() {
+    for (place, (name, row, update, result, expected)) in LAST_ALONE.into_iter().enumerate() {
         source.push_str(&format!(
-            "fn {name}(out: &[u64]) -> result: u64 writes(out) contract {{\n  requires 0_u64 < out^.len;\n}} {{\n  let total = 5_u64;\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let count = out^.len;\n  let last = count - 1_u64;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let rest = count - k;\n    if rest == 1_u64 {{\n      {update}\n    }}\n  }}\n  return {result};\n}}\n\n"
+            "fn {name}(out: &[u64]) -> result: u64 {row} contract {{\n  requires 0_u64 < out^.len;\n}} {{\n  let total = 5_u64;\n  let one = Cell(x: 0_u64, y: 0_u64);\n  let count = out^.len;\n  let last = count - 1_u64;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let rest = count - k;\n    if rest == 1_u64 {{\n      {update}\n    }}\n  }}\n  return {result};\n}}\n\n"
         ));
         calls.push_str(&format!(
             "  let got{place} = {name}(out: &out.inner[0_u64..400000_u64]);\n  if got{place} != {expected}_u64 {{\n    set code = code +wrap {}_u8;\n  }}\n",
