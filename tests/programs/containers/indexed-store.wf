@@ -213,7 +213,7 @@ fn record_store_insert<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_info<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<RecordInfo, RecordStatus> reads(store.store_id), reads(store.objects) {
+fn record_store_info<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<RecordInfo, RecordStatus> reads(store.objects), reads(store.store_id) {
   if handle.store_id != store^.store_id {
     let reason = RecordStatus::RecordWrongStore();
     return Err<RecordInfo, RecordStatus>(error: reason);
@@ -231,7 +231,7 @@ fn record_store_info<T, const ceiling: u64, const generation_limit: u64>(store: 
   }
 }
 
-fn record_store_visit<T, E, R, fn observe(env: &E, value: &Record<T>) -> result: R reads(value), writes(env), const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, env: &E) -> result: Result<R, RecordStatus> reads(store.store_id), reads(store.objects), writes(env) {
+fn record_store_visit<T, E, R, fn observe(env: &E, value: &Record<T>) -> result: R reads(value), writes(env), const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, env: &E) -> result: Result<R, RecordStatus> reads(store.objects), reads(store.store_id), writes(env) {
   if handle.store_id != store^.store_id {
     let reason = RecordStatus::RecordWrongStore();
     return Err<R, RecordStatus>(error: reason);
@@ -248,7 +248,7 @@ fn record_store_visit<T, E, R, fn observe(env: &E, value: &Record<T>) -> result:
   }
 }
 
-fn record_store_lookup<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64) -> result: Result<RecordHandle, RecordStatus> reads(store.store_id), reads(store.objects), reads(store.by_id), reads(store.id_hash) {
+fn record_store_lookup<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64) -> result: Result<RecordHandle, RecordStatus> reads(store.by_id), reads(store.id_hash), reads(store.objects), reads(store.store_id) {
   let empty = RecordEmpty();
   let found = hash_map_lookup::<RecordIdKey, SlabHandle, RecordEmpty, SlabHandle, fn record_read_handle, ceiling>(map: &store^.by_id, key: &id, key_env: &store^.id_hash, visit_env: &empty);
   match found {
@@ -275,7 +275,7 @@ fn record_store_lookup<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_attach<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: RecordStatus reads(store.store_id), reads(store.retained), reads(store.id_hash), writes(store.objects), writes(store.by_id) {
+fn record_store_attach<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: RecordStatus reads(store.id_hash), reads(store.retained), reads(store.store_id), writes(store.by_id), writes(store.objects) {
   let validated = record_store_info::<T, ceiling, generation_limit>(store: store, handle: handle);
   let info = match validated {
     Ok(value: found) => {
@@ -337,7 +337,7 @@ fn record_store_attach<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_detach<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64, handle: RecordHandle) -> result: RecordStatus reads(store.store_id), reads(store.id_hash), writes(store.objects), writes(store.by_id) {
+fn record_store_detach<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64, handle: RecordHandle) -> result: RecordStatus reads(store.id_hash), reads(store.store_id), writes(store.by_id), writes(store.objects) {
   doc "The explicit ID lets a weak caller retire an association after its object expires. A same-ID replacement is protected by comparing the full stored handle before removal.";
   if handle.store_id != store^.store_id {
     return RecordStatus::RecordWrongStore();
@@ -368,7 +368,7 @@ fn record_store_detach<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_position<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<u64, RecordStatus> reads(store.store_id), reads(store.objects), reads(store.due.storage) contract {
+fn record_store_position<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<u64, RecordStatus> reads(store.due.storage), reads(store.objects), reads(store.store_id) contract {
   ensures when Ok(value: index): index < store^.due.storage.inner.len;
 } {
   doc "A saved position is a hint until its current bound and complete entry identity have both been checked. An in-bounds position left by another removal cannot authorize changing that other record.";
@@ -400,7 +400,7 @@ fn record_store_position<T, const ceiling: u64, const generation_limit: u64>(sto
   return Err<u64, RecordStatus>(error: reason);
 }
 
-fn record_store_schedule<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, deadline: u64) -> result: RecordStatus reads(store.store_id), writes(store.objects), writes(store.due.storage) {
+fn record_store_schedule<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, deadline: u64) -> result: RecordStatus reads(store.store_id), writes(store.due.storage), writes(store.objects) {
   let validated = record_store_info::<T, ceiling, generation_limit>(store: store, handle: handle);
   let info = match validated {
     Ok(value: found) => {
@@ -434,7 +434,7 @@ fn record_store_schedule<T, const ceiling: u64, const generation_limit: u64>(sto
   }
 }
 
-fn record_store_reschedule<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, deadline: u64) -> result: RecordStatus reads(store.store_id), writes(store.objects), writes(store.due.storage) {
+fn record_store_reschedule<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle, deadline: u64) -> result: RecordStatus reads(store.store_id), writes(store.due.storage), writes(store.objects) {
   let validated = record_store_position::<T, ceiling, generation_limit>(store: store, handle: handle);
   let position = match validated {
     Ok(value: index) => {
@@ -451,7 +451,7 @@ fn record_store_reschedule<T, const ceiling: u64, const generation_limit: u64>(s
   return RecordStatus::RecordDone();
 }
 
-fn record_store_cancel<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: RecordStatus reads(store.store_id), writes(store.objects), writes(store.due.storage) {
+fn record_store_cancel<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: RecordStatus reads(store.store_id), writes(store.due.storage), writes(store.objects) {
   let validated = record_store_position::<T, ceiling, generation_limit>(store: store, handle: handle);
   let position = match validated {
     Ok(value: index) => {
@@ -475,7 +475,7 @@ fn record_store_cancel<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_replace<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64, payload: T) -> result: RecordReplacement<T> reads(store.store_id), reads(store.by_id), reads(store.id_hash), writes(store.objects) {
+fn record_store_replace<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, id: u64, payload: T) -> result: RecordReplacement<T> reads(store.by_id), reads(store.id_hash), reads(store.store_id), writes(store.objects) {
   doc "The result holds one owner: the previous payload after success, or the offered payload on a miss. Replacement preserves record ID, generation and memberships.";
   let found = record_store_lookup::<T, ceiling, generation_limit>(store: store, id: id);
   let handle = match found {
@@ -499,7 +499,7 @@ fn record_store_replace<T, const ceiling: u64, const generation_limit: u64>(stor
   }
 }
 
-fn record_store_delete<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<Record<T>, RecordStatus> reads(store.store_id), reads(store.retained), writes(store.objects) {
+fn record_store_delete<T, const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, handle: RecordHandle) -> result: Result<Record<T>, RecordStatus> reads(store.retained), reads(store.store_id), writes(store.objects) {
   let validated = record_store_info::<T, ceiling, generation_limit>(store: store, handle: handle);
   let info = match validated {
     Ok(value: found) => {
@@ -531,7 +531,7 @@ fn record_store_delete<T, const ceiling: u64, const generation_limit: u64>(store
   }
 }
 
-fn record_store_expire<T, E, fn consume(env: &E, value: Record<T>) -> result: unit writes(env), const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, now: u64, env: &E) -> count: u64 reads(store.store_id), reads(store.retained), reads(store.id_hash), writes(store.objects), writes(store.by_id), writes(store.due.storage), writes(env) {
+fn record_store_expire<T, E, fn consume(env: &E, value: Record<T>) -> result: unit writes(env), const ceiling: u64, const generation_limit: u64>(store: &RecordStore<T, ceiling, generation_limit>, now: u64, env: &E) -> count: u64 reads(store.id_hash), reads(store.retained), reads(store.store_id), writes(store.by_id), writes(store.due.storage), writes(store.objects), writes(env) {
   doc "Due entries leave the heap in deadline order. Old generations consume no replacement payload and cannot detach a replacement's ID mapping. The live target's memberships retire before deletion; each returned owner reaches the callback once.";
   let count = 0_u64;
   let empty = RecordEmpty();
