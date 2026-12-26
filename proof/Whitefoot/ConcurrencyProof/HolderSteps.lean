@@ -281,16 +281,10 @@ theorem only_place (reach : Reaches c env (Machine.start c) m) (counted : Handle
     · rw [eq]
     · exfalso
       have there : In m.store p' o := of_decide_eq_true held
-      obtain ⟨t, put⟩ : ∃ t, m.store.put p none = some t :=
-        StorePut.putDefined (x := none) (StorePut.existsOfGet countable.bound here) fun _ e => by cases e
-      have count := HandleCount.put_count countable.unique put o
-      have g : m.store.get? p = some (.owned (.handle o)) := here
-      have unit : HandleCount.heldCount o (some (.owned (.handle o))) = 1 := by
-        simp [HandleCount.heldCount, Held.handleList, Owned.handles]
-      have zero : HandleCount.heldCount o none = 0 := rfl
-      rw [g, unit, zero] at count
-      have rest := HandleCells.count_pos (o := o)
-        ((HandleSteps.Edit.apart put fun c => eq (HandleLeaves.Leaf.bottom here there c)).mpr there)
+      obtain ⟨t, _, fewer, stay⟩ := HandleCells.taken countable.unique here
+      have away : p.covers p' = false := Bool.eq_false_iff.mpr fun c =>
+        eq (HandleLeaves.Leaf.bottom here there c)
+      have rest := HandleCells.count_pos (o := o) ((stay p').mpr ⟨there, away⟩)
         (by simp [Held.handleList, Owned.handles])
       omega
   | result t =>
