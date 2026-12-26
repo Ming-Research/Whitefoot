@@ -399,11 +399,16 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       rw [e, found] at absent
       cases absent
     have to : D (f.origin ++ [(m.counts f.origin).started]) = dest := by
-      exact new _ { id := f.origin ++ [(m.counts f.origin).started],
-                    frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
-                                 origin := f.origin ++ [(m.counts f.origin).started] }],
-                    resultTo := dest, resultRelease := walk }
-        (child_found (Machine.emit_strands _ _ _) absent apart)
+      refine new _ { id := f.origin ++ [(m.counts f.origin).started],
+                     frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
+                                  origin := f.origin ++ [(m.counts f.origin).started] }],
+                     resultTo := dest, resultRelease := walk } ?_
+      refine child_found (m := m)
+        (y := { id := f.origin ++ [(m.counts f.origin).started],
+                frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
+                             origin := f.origin ++ [(m.counts f.origin).started] }],
+                resultTo := dest, resultRelease := walk }) ?_ absent apart
+      exact Machine.emit_strands _ _ _
     have fresh : f.origin ++ [(m.counts f.origin).started] ∉ f.children := fun mem => by
       obtain ⟨x, there⟩ := kids _ mem
       rw [there] at absent
