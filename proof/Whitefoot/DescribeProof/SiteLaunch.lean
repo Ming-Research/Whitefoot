@@ -480,8 +480,9 @@ theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : R
     exfalso
     obtain rfl : t = arr.strand := mine
     obtain ⟨z, k, dest, writes, next, v, hz, _, u, strands, same⟩ := produced_record (host_produces step)
+    have named : z.id = arr.strand := foundId hz
     have after := (strand?_same same arr.strand).trans
-      (strand?_setStrand_self u (st := { z with mode := .host k dest writes next (some v) }) (foundId hz)
+      (strand?_setStrand_self u (st := { z with mode := .host k dest writes next (some v) }) named
         ((strand?_same strands arr.strand).trans hz))
     have now_ : y.frames = z.frames := congrArg Strand.frames (Option.some.inj (found.symm.trans after))
     have then_ : x.frames = z.frames := congrArg Strand.frames (Option.some.inj (hx.symm.trans hz))
