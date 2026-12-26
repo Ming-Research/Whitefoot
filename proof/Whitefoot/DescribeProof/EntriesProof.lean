@@ -56,12 +56,6 @@ theorem params_named {σ : StateSetting} {sig : EntrySig σ} (formed : sig.forme
   obtain ⟨⟨⟨⟨⟨⟨⟨-, -⟩, names⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := parts
   exact (beq_iff_eq.1 names).symm
 
-theorem get?_none {s : Store} {q : Place} (none_ : s.root? q.root = none) : s.get? q = none := by
-  unfold Store.get?
-  rw [none_]
-  obtain ⟨root, path⟩ := q
-  cases path <;> rfl
-
 section Source
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
@@ -121,7 +115,7 @@ theorem start_described (h : DescribePremises w permits src env) (free : RaceFre
     exact base
   refine described_first h free ex arrives first (List.mem_of_find?_eq_some found) point entry meets ?_
   rw [machine]
-  exact get?_none (Machine.start_root?_binding _ _ _ _)
+  exact FrameStep.get?_of_root?_none (Machine.start_root?_binding _ _ _ _)
 
 /-! ## A row's callee -/
 
@@ -131,7 +125,7 @@ theorem hidden_empty (reads : R.Reads src) {m : Machine SourcePt} {store : Store
     {sig : EntrySig (R.setting src)} (entry : (R.stateParams src).entry g = some sig) (formed : sig.formed = true)
     (names : ∀ b ∈ args, ∃ x ∈ sig.contract.params, b.1 = x ∨ b.1 = entryName x) (x : String) (pos : SPos) :
     m.store.get? (Place.binding act (hiddenName x pos)) = none := by
-  refine get?_none ?_
+  refine FrameStep.get?_of_root?_none ?_
   show m.store.root? (.binding act (hiddenName x pos)) = none
   rw [bound.stored, bindArgs_unnamed store act args fun mem => ?_]
   · exact bound.fresh _
@@ -160,7 +154,7 @@ open DescribeProof DescribeProof.EntryRows in
 what the row that entered the function passes it and that those arguments are
 apart. -/
 theorem entriesDescribed : EntriesDescribed := by
-  intro passes apart covered formed typed others rows references clauses R w permits src env h free m prior so
+  intro passes apart covered formed typed others rows ways references clauses R w permits src env h free m prior so
   cases prior with
   | nil => exact start_described h free so.execution
   | cons made earlier =>
@@ -174,10 +168,10 @@ theorem entriesDescribed : EntriesDescribed := by
       passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
     obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
-      (references covered formed R w permits src env h free made earlier before) bound passed gives ready arrives
+      (references covered formed ways R w permits src env h free made earlier before) bound passed gives ready arrives
       first entry
-    have compared := apart passes covered formed typed others rows references clauses R w permits src env h free m
-      (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first fn passed.mem point sig entry
+    have compared := apart passes covered formed typed others rows ways references clauses R w permits src env h free
+      m (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first fn passed.mem point sig entry
     have signature := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
     refine described_first h free so.execution arrives first passed.mem point entry
       ⟨given, compared, requires, invariants⟩ ?_

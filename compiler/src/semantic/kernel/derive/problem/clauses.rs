@@ -20,16 +20,25 @@
 //! tuples as a read of the place itself does, and the instance gives the
 //! equality of the two versions' reads along that read's path [DER-1].
 //!
-//! A clause one of whose reads the state names no value for, or whose
-//! relation is no conjunction of comparisons, stops the judgment as
-//! unsupported. Leaving a clause out would also leave its instances out of
-//! the structural ceilings.
+//! A read of a row's result over a bound variable is, at an instance, the
+//! state's value of that row at the operands' values there, so it is the one
+//! value the program's own application of the row gives [STATE-3].
+//!
+//! A guard or a conclusion that is a conjunction of comparisons is a literal
+//! for each. Any other is kept as a relation over its reads, which each
+//! instance turns into literals as a relation of the state's facts is
+//! ([`Former::literals`]).
+//!
+//! A clause one of whose reads the state names no value for stops the
+//! judgment as unsupported. Leaving a clause out would also leave its
+//! instances out of the structural ceilings.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::super::number::Num;
 use super::super::super::relation::{
-    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Application, Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
     Relation, Root, Shared, Step as ReadStep, WholeAtom,
 };
 use super::super::super::state::conditions::ConditionId;
@@ -40,7 +49,8 @@ use super::super::super::state::{Point, StateFailure};
 #[cfg(test)]
 use super::super::super::tallies::{self, Tally};
 use super::super::instances::{
-    Clause, Conclusion, Key, PathBelow, Reads, SelectionKey, Template, TemplateLiteral, Whole,
+    AtInstance, Clause, Conclusion, KeptRelation, Key, PathBelow, Reads, SelectionKey, Stated, Template,
+    TemplateLiteral, Whole,
 };
 use super::super::literal::{AtomId, Lin, Literal, Rel};
 use super::super::search::Problem;
@@ -75,6 +85,19 @@ pub(super) struct ClauseRead {
     /// the problem below it selects its subscripts too.
     whole: bool,
     forms: Vec<ReadForm>,
+}
+
+/// A read of a clause of a row's result over a bound variable.
+#[derive(Debug)]
+pub(super) struct AppliedRead {
+    read: Read,
+    at: Point,
+    roots: ClauseRoots,
+    /// The bound variables it is over.
+    bounds: BTreeSet<u32>,
+    /// The iteration its other values belong to, where one of them differs
+    /// between iterations.
+    copy: Option<u8>,
 }
 
 /// A read of a version among the problem's atoms.
@@ -112,7 +135,7 @@ impl Former<'_, '_> {
             let mut rules = self
                 .instance(&clause, &tuple)?
                 .into_iter()
-                .map(|mut rule| {
+                .map(|(_, mut rule)| {
                     for literal in rule.guards.iter_mut().chain(&mut rule.conclusions) {
                         literal.orient();
                     }
@@ -144,7 +167,7 @@ impl Former<'_, '_> {
                 let Some((selection, _)) = self.stated(&route)? else {
                     return Err(StateFailure("a routed range clause needs a result selection".to_owned()));
                 };
-                clause.guards.extend(selection.iter().map(literal_template));
+                clause.guards.extend(selection.iter().map(|literal| Stated::from(literal_template(literal))));
             }
             clauses.push(clause);
         }
@@ -209,7 +232,15 @@ impl Former<'_, '_> {
         let Some(guards) = self.defined(at, roots, &clause.path_reads)? else {
             return Ok(None);
         };
+        let guards = guards.into_iter().map(Stated::from).collect();
         Ok(Some(Clause { ranges, guards, ..Clause::default() }))
+    }
+
+    /// Forgets what the clause formed before is over.
+    fn start_clause(&mut self) {
+        self.clause_offsets.clear();
+        self.clause_operands.clear();
+        self.clause_applications.clear();
     }
 
     /// An endpoint owes its read under earlier binders. A named argument
@@ -221,7 +252,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         check: &ReadCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
-        self.clause_offsets.clear();
+        self.start_clause();
         let mut goal = match prefix {
             Some((clause, scope)) => {
                 let Some(goal) = self.prefix(clause, at, roots, scope)? else { return Ok(None) };
@@ -233,7 +264,7 @@ impl Former<'_, '_> {
         let Some(literal) = self.read_condition(at, roots, &check.selection, position, check.condition)? else {
             return Ok(None);
         };
-        goal.conclusions.push(Conclusion { literal, defined: Vec::new(), unchanged: false });
+        goal.conclusions.push(Conclusion { stated: literal.into(), defined: Vec::new(), unchanged: false });
         Ok(Some(goal))
     }
 
@@ -251,16 +282,16 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         for_repetition: bool,
     ) -> Result<Option<Clause>, StateFailure> {
-        self.clause_offsets.clear();
+        self.start_clause();
         let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
             return Ok(None);
         };
         let written = |part| if for_repetition { clause.written.get(&part) } else { None };
         for (index, guard) in clause.guards.iter().enumerate() {
-            let Some(literals) = self.part(at, roots, guard, written(RangePart::Guard(index)))? else {
+            let Some(parts) = self.part(at, roots, guard, written(RangePart::Guard(index)))? else {
                 return Ok(None);
             };
-            formed.guards.extend(literals);
+            formed.guards.extend(parts);
         }
         // The reads of the ranges and the guards are owed by every
         // conclusion.
@@ -281,7 +312,7 @@ impl Former<'_, '_> {
             return Ok(None);
         }
         for (index, conclusion) in clause.conclusions.iter().enumerate() {
-            let Some(literals) = self.part(at, roots, conclusion, written(RangePart::Conclusion(index)))? else {
+            let Some(parts) = self.part(at, roots, conclusion, written(RangePart::Conclusion(index)))? else {
                 return Ok(None);
             };
             let mut reads = shared.clone();
@@ -292,9 +323,9 @@ impl Former<'_, '_> {
             let Some(defined) = self.defined(at, roots, &reads)? else {
                 return Ok(None);
             };
-            for literal in literals {
+            for stated in parts {
                 formed.conclusions.push(Conclusion {
-                    literal,
+                    stated,
                     defined: defined.clone(),
                     unchanged: states_unchanged(conclusion),
                 });
@@ -311,7 +342,7 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         relation: &Relation<Read>,
         written: Option<&Bound<Read>>,
-    ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
+    ) -> Result<Option<Vec<Stated>>, StateFailure> {
         let Some(bound) = written else {
             return self.clause_literals(at, roots, relation, true);
         };
@@ -326,7 +357,7 @@ impl Former<'_, '_> {
             CompareOp::Eq => Rel::Eq,
             CompareOp::Ne => Rel::Ne,
         };
-        Ok(Some(vec![TemplateLiteral { lin, rel, whole: None }]))
+        Ok(Some(vec![TemplateLiteral { lin, rel, whole: None }.into()]))
     }
 
     /// Restore reads absent from the normalized comparison. A tag,
@@ -354,32 +385,35 @@ impl Former<'_, '_> {
         Ok(true)
     }
 
-    /// The literals whose conjunction is `relation`, or its negation where
-    /// not `positive`, a disjunction being one truth value [DER-1]; `None`
-    /// for a relation that names what the clause's problem has no atom for.
+    /// What `relation` states, or its negation where not `positive`: a
+    /// literal for each comparison of a conjunction, and any other member
+    /// kept as it is. `None` where a read has no value.
     fn clause_literals(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
         relation: &Relation<Read>,
         positive: bool,
-    ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
+    ) -> Result<Option<Vec<Stated>>, StateFailure> {
         Ok(match relation {
             Relation::True if positive => Some(Vec::new()),
             Relation::False if !positive => Some(Vec::new()),
-            Relation::True | Relation::False => Some(vec![TemplateLiteral {
-                lin: Template::constant(Num::ONE),
-                rel: Rel::Le,
-                whole: None,
-            }]),
+            Relation::True | Relation::False => {
+                let never = TemplateLiteral {
+                    lin: Template::constant(Num::ONE),
+                    rel: Rel::Le,
+                    whole: None,
+                };
+                Some(vec![never.into()])
+            }
             Relation::Not(inner) => self.clause_literals(at, roots, inner, !positive)?,
             Relation::And(parts) | Relation::Or(parts) if matches!(relation, Relation::And(_)) == positive => {
                 let mut all = Vec::new();
                 for part in parts {
-                    let Some(literals) = self.clause_literals(at, roots, part, positive)? else {
+                    let Some(stated) = self.clause_literals(at, roots, part, positive)? else {
                         return Ok(None);
                     };
-                    all.extend(literals);
+                    all.extend(stated);
                 }
                 Some(all)
             }
@@ -402,31 +436,43 @@ impl Former<'_, '_> {
                     (CompareOp::Eq, true) | (CompareOp::Ne, false) => (lin, Rel::Eq),
                     (CompareOp::Ne, true) | (CompareOp::Eq, false) => (lin, Rel::Ne),
                 };
-                Some(vec![TemplateLiteral { lin, rel, whole: None }])
-            }
-            Relation::And(_) | Relation::Or(_) => {
-                let mut members = Vec::new();
-                self.clause_members(at, roots, relation, positive, &mut members)?
-                    .then(|| vec![TemplateLiteral::any(members, true)])
-            }
-            Relation::Xor(sides) => {
-                let mut ways = Vec::with_capacity(2);
-                for holding in [0, 1] {
-                    let way = [(&sides[holding], true), (&sides[1 - holding], false)];
-                    let mut literals = Vec::new();
-                    for (side, holds) in way {
-                        let Some(side) = self.clause_literals(at, roots, side, holds)? else {
-                            return Ok(None);
-                        };
-                        literals.extend(side);
-                    }
-                    ways.push(all_of(literals));
-                }
-                Some(vec![TemplateLiteral::any(ways, positive)])
+                Some(vec![TemplateLiteral { lin, rel, whole: None }.into()])
             }
             Relation::Atom(Atom::Whole(atom)) => self.clause_whole(at, roots, atom, positive)?,
-            Relation::Atom(Atom::Domain(_)) => None,
+            Relation::And(_) | Relation::Or(_) | Relation::Xor(_) | Relation::Atom(Atom::Domain(_)) => {
+                self.kept(at, roots, relation, positive)?.map(|kept| vec![kept])
+            }
         })
+    }
+
+    /// `relation`, or its negation where not `positive`, over its reads,
+    /// each once.
+    fn kept(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        relation: &Relation<Read>,
+        positive: bool,
+    ) -> Result<Option<Stated>, StateFailure> {
+        let mut numbers = HashMap::new();
+        let mut written = Vec::new();
+        let mut relation = relation.map_keys(&mut |read| {
+            Linear::term(*numbers.entry(read.clone()).or_insert_with(|| {
+                written.push(read.clone());
+                written.len() - 1
+            }))
+        });
+        if !positive {
+            relation = Relation::Not(Box::new(relation));
+        }
+        let mut reads = Vec::with_capacity(written.len());
+        for read in &written {
+            let Some(read) = self.read(at, roots, read)? else {
+                return Ok(None);
+            };
+            reads.push(read);
+        }
+        Ok(Some(Stated::Relation(Box::new(KeptRelation { relation, reads }))))
     }
 
     /// The one literal of an equality of two values compared whole, or of its
@@ -437,46 +483,17 @@ impl Former<'_, '_> {
         roots: &ClauseRoots,
         atom: &WholeAtom<Read>,
         positive: bool,
-    ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
+    ) -> Result<Option<Vec<Stated>>, StateFailure> {
         let [left, right] = atom.operands();
         let (Some(lin), Some(other)) = (self.linear(at, roots, left)?, self.linear(at, roots, right)?) else {
             return Ok(None);
         };
-        Ok(Some(vec![TemplateLiteral {
+        let literal = TemplateLiteral {
             lin,
             rel: if atom.equal() == positive { Rel::Eq } else { Rel::Ne },
             whole: Some(Box::new(Whole { other, unlisted: atom.unlisted() })),
-        }]))
-    }
-
-    /// Adds the literal of each member of the disjunction that `relation`, or
-    /// its negation where not `positive`, is, the members of one nested in it
-    /// in its place; `false` where [`Self::clause_literals`] gives none.
-    fn clause_members(
-        &mut self,
-        at: Point,
-        roots: &ClauseRoots,
-        relation: &Relation<Read>,
-        positive: bool,
-        members: &mut Vec<TemplateLiteral>,
-    ) -> Result<bool, StateFailure> {
-        match relation {
-            Relation::Not(inner) => return self.clause_members(at, roots, inner, !positive, members),
-            Relation::And(parts) | Relation::Or(parts) if matches!(relation, Relation::Or(_)) == positive => {
-                for part in parts {
-                    if !self.clause_members(at, roots, part, positive, members)? {
-                        return Ok(false);
-                    }
-                }
-            }
-            _ => {
-                let Some(literals) = self.clause_literals(at, roots, relation, positive)? else {
-                    return Ok(false);
-                };
-                members.push(all_of(literals));
-            }
-        }
-        Ok(true)
+        };
+        Ok(Some(vec![literal.into()]))
     }
 
     /// Where every read of `reads` is defined [REL-4]: each subscript at
@@ -609,8 +626,81 @@ impl Former<'_, '_> {
         Ok(formed)
     }
 
+    /// `read`, of the result of `application` over a bound variable; `None`
+    /// where the state has no value for it.
+    fn applied_read(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        read: &Read,
+        application: &Shared<Application>,
+    ) -> Result<Option<Template>, StateFailure> {
+        let operands = match self.clause_operands.get(&application.address()) {
+            Some(formed) => formed.clone(),
+            None => {
+                let mut formed = Some(Vec::with_capacity(application.operands.len()));
+                for operand in &application.operands {
+                    let operand = self.linear(at, roots, operand)?;
+                    formed = formed.zip(operand).map(|(mut formed, operand)| {
+                        formed.push(Shared::new(operand));
+                        formed
+                    });
+                }
+                self.clause_operands.insert(application.address(), formed.clone());
+                formed
+            }
+        };
+        let Some(operands) = operands else {
+            return Ok(None);
+        };
+        let places = [self.state.binder(PLACES)?, self.state.binder(PLACES + 1)?];
+        let mut evaluated = std::mem::take(&mut self.clause_applications);
+        let value = self.state.clause_value_in(at, roots, &places, read, &mut evaluated)?;
+        self.clause_applications = evaluated;
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let (mut bounds, walked) = (BTreeSet::new(), &mut HashSet::new());
+        for operand in &operands {
+            operand.bounds(&mut bounds, walked);
+        }
+        let applied = u32::try_from(self.applied_reads.len()).map_err(|_| StateFailure("too many applications".to_owned()))?;
+        let copy = self.varies(value).then_some(self.copy);
+        self.applied_reads.push(Arc::new(AppliedRead {
+            read: read.clone(),
+            at,
+            roots: roots.clone(),
+            bounds,
+            copy,
+        }));
+        Ok(Some(Template::key(Key::Apply { applied, operands })))
+    }
+
+    /// The one iteration the values `values` of the variables `bounds` belong
+    /// to, those that are one in both left out; 0 where they are of several
+    /// or differ between iterations and name none.
+    fn iteration_of(&mut self, bounds: &BTreeSet<u32>, values: &[Lin]) -> u8 {
+        let mut within = 0;
+        for (atom, _) in bounds.iter().filter_map(|bound| values.get(*bound as usize)).flat_map(|value| &value.terms) {
+            let Some((copy, key)) = self.atom_keys.get(*atom as usize).copied() else {
+                return 0;
+            };
+            match copy {
+                0 => {
+                    if matches!(key, AtomKey::Value(value) if self.varies(value)) {
+                        return 0;
+                    }
+                }
+                _ if within == 0 || within == copy => within = copy,
+                _ => return 0,
+            }
+        }
+        within
+    }
+
     /// One read of a clause over the problem's atoms: a bound variable, a
-    /// subscripted read at its subscripts, or the atom of the value any other
+    /// subscripted read at its subscripts, a row's result over a bound
+    /// variable, or the atom of the value any other
     /// read names at `at`.
     fn read(&mut self, at: Point, roots: &ClauseRoots, read: &Read) -> Result<Option<Template>, StateFailure> {
         if let Root::Bound(bound) = read.root {
@@ -619,13 +709,7 @@ impl Former<'_, '_> {
         if let Root::Apply(application) = &read.root
             && application.operands.iter().any(names_bound)
         {
-            if application.row.is_product()
-                && let [left, right] = application.operands.as_slice()
-            {
-                let (left, right) = (self.linear(at, roots, left)?, self.linear(at, roots, right)?);
-                return Ok(left.zip(right).map(|(left, right)| Template::key(Key::Product([Shared::new(left), Shared::new(right)]))));
-            }
-            return Ok(None);
+            return self.applied_read(at, roots, read, application);
         }
         // A whole selection is the value it selects [MSR-3], whatever its
         // type.
@@ -901,18 +985,37 @@ impl Reads for Former<'_, '_> {
         self.lin_at(place.copy, AtomKey::Value(value))
     }
 
-    /// Its values name their iterations, so the product is one of both.
-    fn product(&mut self, left: &Lin, right: &Lin) -> Result<Lin, StateFailure> {
-        let (left, right) = (self.value_of(left, 0)?, self.value_of(right, 0)?);
-        let product = self.state.product(left, right)?;
-        self.lin_at(0, AtomKey::Value(product))
+    /// The value is formed in the one iteration its values belong to, as the
+    /// program's own is; values of the other name theirs.
+    fn applied(&mut self, applied: u32, values: &[Lin], formed: &mut AtInstance) -> Result<Lin, StateFailure> {
+        let place = self.applied_reads[applied as usize].clone();
+        let within = match place.copy {
+            Some(copy) => copy,
+            None => self.iteration_of(&place.bounds, values),
+        };
+        let mut bound = Vec::with_capacity(values.len());
+        for value in values {
+            bound.push(self.value_of(value, within)?);
+        }
+        let evaluated = &mut formed.values[usize::from(within)];
+        let value = self
+            .state
+            .clause_value_in(place.at, &place.roots, &bound, &place.read, evaluated)?
+            .ok_or_else(|| StateFailure(format!("a range clause's read {:?} names no value at an instance", place.read)))?;
+        self.lin_at(within, AtomKey::Value(value))
     }
 
-    fn any(&mut self, members: Vec<Literal>) -> Result<AtomId, StateFailure> {
-        let mut members = members.into_iter().map(|member| self.of_truth(member)).collect::<Vec<_>>();
-        members.sort_unstable();
-        members.dedup();
-        Former::any(self, members)
+    /// Each read is one value, which names its own iteration.
+    fn relation(&mut self, relation: &Relation<usize>, reads: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
+        let mut values = Vec::with_capacity(reads.len());
+        for read in reads {
+            values.push(self.value_of(read, 0)?);
+        }
+        let relation = relation.map_keys(&mut |read| Linear::term(values[*read]));
+        let copy = std::mem::replace(&mut self.copy, 0);
+        let literals = self.literals(&relation, true);
+        self.copy = copy;
+        literals
     }
 
     /// A read of the problem that a clause's read comes down to gives the
@@ -964,7 +1067,7 @@ impl Reads for Former<'_, '_> {
                     }
                     let key = AtomKey::Value(whole);
                     let named = (self.copy_of(read_in, key), key);
-                    if !self.keys.contains_key(&named) {
+                    if !self.keys.contains_key(&named) && !self.row_operands.contains(&named) {
                         continue;
                     }
                 }
@@ -1077,30 +1180,6 @@ fn lin_template(lin: &Lin) -> Template {
         terms: lin.terms.iter().map(|(atom, coefficient)| (Key::Atom(*atom), coefficient.clone())).collect(),
         constant: lin.constant.clone(),
     }
-}
-
-/// The one literal that every one of `literals` holds, several as the
-/// negation of the disjunction of their negations [DER-1].
-fn all_of(mut literals: Vec<TemplateLiteral>) -> TemplateLiteral {
-    if literals.len() == 1 {
-        return literals.remove(0);
-    }
-    TemplateLiteral::any(literals.into_iter().map(denied).collect(), false)
-}
-
-/// What holds where `literal`, a comparison, does not.
-fn denied(literal: TemplateLiteral) -> TemplateLiteral {
-    let (lin, rel) = match literal.rel {
-        Rel::Eq => (literal.lin, Rel::Ne),
-        Rel::Ne => (literal.lin, Rel::Eq),
-        // Over the integers, `e > 0` is `1 - e <= 0`.
-        rel => {
-            let mut negated = Template::constant(Num::ONE);
-            add_scaled(&mut negated, &literal.lin, &Num::from(-1));
-            (negated, rel)
-        }
-    };
-    TemplateLiteral { lin, rel, ..literal }
 }
 
 /// Adds the reads that `relation`, a guard or a conclusion, depends on

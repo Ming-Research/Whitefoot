@@ -15,7 +15,8 @@ call, and among its starts for a start.
 
 namespace Kernel.DescribeProof.EntryCalls
 
-open CallEdges SourceForms SourceStarts
+open CallEdges SourceStarts
+open RootTypes (Each letParts let_parts among among_prods few_kids one_among node_of found_prod stmt_derived)
 
 /-! ## The expression a row evaluates -/
 
@@ -42,26 +43,25 @@ theorem value_side {s v : Tree} (form : valueForm? s = some v) :
     exact ⟨List.mem_of_find?_eq_some form, (Bool.or_eq_true_iff.1 is).imp eq_of_beq eq_of_beq⟩
   · cases form
 
-theorem found_prod {l : List Tree} {p : String} {k : Tree} (h : l.find? (·.prod == p) = some k) : k.prod = p := by
-  simpa using List.find?_some h
-
 theorem let_evaluates {s e : Tree} (kind : s.prod = "let_stmt") (h : RowCall s e) :
-    ∃ k ∈ s.kids, k.prod ∈ sideNames ∧ sideExpr k = some e := by
+    ∃ k ∈ s.kids, letParts.contains k.prod = true ∧ sideExpr k = some e := by
   cases h with
   | @tuple c _ _ call =>
     have is := found_prod call
-    exact ⟨c, List.mem_of_find?_eq_some call, by simp [is, sideNames], by simp [sideExpr, is]⟩
+    exact ⟨c, List.mem_of_find?_eq_some call, by rw [is]; decide, by simp [sideExpr, is]⟩
   | @value v e _ form expr =>
     obtain ⟨mem, is⟩ := value_side form
     refine ⟨v, mem, ?_, ?_⟩
-    · rcases is with is | is <;> simp [is, sideNames, letRights]
+    · rcases is with is | is <;>
+        · rw [is]
+          decide
     · rcases is with is | is <;> simp [sideExpr, is, expr]
   | @bound rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by simp [is, sideNames, letRights], by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | @passed rhs e _ _ right expr =>
     have is := found_prod right
-    exact ⟨rhs, List.mem_of_find?_eq_some right, by simp [is, sideNames, letRights], by simp [sideExpr, is, expr]⟩
+    exact ⟨rhs, List.mem_of_find?_eq_some right, by rw [is]; decide, by simp [sideExpr, is, expr]⟩
   | tested other => rcases other with other | other | other | other <;> simp [kind] at other
   | assigned other => simp [kind] at other
   | given other => simp [kind] at other
@@ -81,12 +81,12 @@ theorem other_evaluates {s e : Tree} (kind : s.prod ≠ "let_stmt") (h : RowCall
   | returned is exprs => simp [otherExpr, is, exprs]
 
 /-- A statement's row evaluates one expression that can be a call. -/
-theorem rowCall_same {s x y : Tree} (one : s.prod = "let_stmt" → sideCount s.kids ≤ 1) (hx : RowCall s x)
-    (hy : RowCall s y) : x = y := by
+theorem rowCall_same {s x y : Tree} (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1)
+    (hx : RowCall s x) (hy : RowCall s y) : x = y := by
   by_cases kind : s.prod = "let_stmt"
   · obtain ⟨k, mem, side, is⟩ := let_evaluates kind hx
     obtain ⟨k', mem', side', is'⟩ := let_evaluates kind hy
-    obtain rfl := one_side (one kind) mem mem' side side'
+    obtain rfl := one_among (one kind) mem mem' side side'
     exact Option.some.inj (is.symm.trans is')
   · exact Option.some.inj ((other_evaluates kind hx).symm.trans (other_evaluates kind hy))
 
@@ -305,18 +305,20 @@ theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (ki
   · obtain ⟨_, rfl, _⟩ := stage_facts stage
     exact listed_own listed kids
 
-/-- The row of a statement the grammar derives has at most one right side. -/
-theorem rowed_side {s : Tree} (grown : Grown s0.stmt) (rowed : Rowed f p s0 s) (kind : s.prod = "let_stmt") :
-    sideCount s.kids ≤ 1 := by
+/-- The row of a `let` the grammar derives has at most one child its expression
+is read from. -/
+theorem rowed_side {s : Tree} (derived : Each RootTypes.Derived s0.stmt) (rowed : Rowed f p s0 s)
+    (kind : s.prod = "let_stmt") : (among letParts s.kids).length ≤ 1 := by
   have carries : SourceStarts.Carries (scopeAt f p.pos) s0.stmt s := by
     rcases rowed with ⟨_, _, rfl⟩ | ⟨_, m, moved, rfl⟩
     · exact .inl rfl
     · exact .inr ⟨m, moved, rfl⟩
   have kind := carries.prod.symm.trans kind
-  have few := let_side grown kind
-  unfold sideCount at few ⊢
-  rw [carries.sides kind]
-  exact few
+  obtain ⟨ks, eq⟩ := node_of kind (by decide)
+  have here := derived.self
+  rw [eq] at here
+  rw [among_prods, carries.sides kind, ← among_prods, eq]
+  exact few_kids (by decide) let_parts here
 
 end Row
 
@@ -503,7 +505,7 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
   rcases placed with ⟨s, rowed, at_⟩ | ⟨es, i, second, stageP, _⟩
   · obtain ⟨rfl, phaseSame⟩ := rowed_same posEq rowed rowed'
     have point : e'.src = p := point_ext fnEq posEq phaseSame (edgeCaller.trans caller.symm)
-    have one := rowed_side (statement_grown reads hf stands) rowed
+    have one := rowed_side (stmt_derived reads hf stands) rowed
     have whole : p' = SPt.of p := by rw [← point, SPt.of_plain edgeCaller]; exact lies
     rw [whole] at listed kind
     rcases kind with ⟨into, _, acts, c, called, given⟩ | ⟨starts, started⟩

@@ -1,5 +1,5 @@
 import Whitefoot.CopyNames
-import Whitefoot.SyntaxProof.DeliveryBasics
+import Whitefoot.StatementNodes
 
 /-!
 # The names a source's statements bind
@@ -46,6 +46,8 @@ class BinderClosed (Q : String → Prop) : Prop where
 instance : BinderClosed PlainName := ⟨binder_plain⟩
 
 namespace SourceNames
+
+open StatementNodes
 
 theorem lookup_mem {B : Type} {x : String} {r : B} :
     ∀ {l : List (String × B)}, List.lookup x l = some r → ∃ e ∈ l, e.2 = r
@@ -126,72 +128,14 @@ private theorem firstLeaf {ks : List Tree} {t : Tok} (e : firstLeaf? ks = some t
     exact List.mem_cons_self
   · cases e
 
-theorem stmt {n : Tree} (h : n.Every Q) : n.stmt.Every Q := by
-  unfold Tree.stmt
-  split
-  · exact kid h List.mem_cons_self
-  · exact h
+theorem down : Down (Tree.Every Q) := fun _ _ h mem => kid h mem
 
-theorem value {s v : Tree} (h : s.Every Q) (e : valueForm? s = some v) : v.Every Q := by
-  unfold valueForm? at e
-  split at e
-  · exact found h e
-  · cases e
+theorem stmt {n : Tree} (h : n.Every Q) : n.stmt.Every Q := down_stmt down h
 
-private theorem braced {n x : Tree} {b : List Tree} (h : n.Every Q) (hb : b ∈ bracedBlocks n.kids) (hx : x ∈ b) :
-    x.Every Q :=
-  kid h (DeliveryProof.mem_bracedBlocks hb hx)
+theorem value {s v : Tree} (h : s.Every Q) (e : valueForm? s = some v) : v.Every Q := down_value down h e
 
-private theorem firstBraced {n x : Tree} (h : n.Every Q) (hx : x ∈ (bracedBlocks n.kids).headD []) : x.Every Q := by
-  cases e : bracedBlocks n.kids with
-  | nil =>
-    rw [e] at hx
-    exact absurd hx (by simp)
-  | cons b bs =>
-    rw [e] at hx
-    exact braced h (by rw [e]; exact List.mem_cons_self) hx
-
-private theorem form {s : Tree} (h : s.Every Q) : ∀ b ∈ formBlocks s, ∀ x ∈ b, x.Every Q := by
-  intro b hb x hx
-  unfold formBlocks at hb
-  dsimp only at hb
-  repeat' split at hb
-  all_goals first
-    | (cases hb; done)
-    | exact braced h hb hx
-    | (rcases List.mem_append.mp hb with hb | hb
-       · exact braced h hb hx
-       · obtain rfl := List.mem_singleton.mp hb
-         obtain rfl := List.mem_singleton.mp hx
-         exact found h (by assumption))
-    | (obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hb
-       exact firstBraced (kid h (List.mem_filter.mp ha).1) hx)
-    | (obtain rfl := List.mem_singleton.mp hb
-       exact firstBraced h hx)
-
-theorem blocks {s : Tree} (h : s.Every Q) : ∀ b ∈ blocksOf s, ∀ x ∈ b, x.Every Q := by
-  intro b hb
-  unfold blocksOf at hb
-  dsimp only at hb
-  split at hb
-  · exact form (value (stmt h) (by assumption)) b hb
-  · exact form (stmt h) b hb
-
-theorem stmtAt : ∀ {pos : SPos} {ss : List Tree} {s : Tree}, (∀ x ∈ ss, x.Every Q) →
-    Kernel.stmtAt ss pos = some s → s.Every Q
-  | [], _, _, _, h => by simp [Kernel.stmtAt] at h
-  | [i], _, _, clean, h => by
-    simp only [Kernel.stmtAt] at h
-    exact clean _ (List.mem_of_getElem? h)
-  | i :: k :: rest, _, _, clean, h => by
-    simp only [Kernel.stmtAt] at h
-    split at h
-    · rename_i x hx
-      split at h
-      · rename_i b hb
-        exact stmtAt (blocks (clean x (List.mem_of_getElem? hx)) b (List.mem_of_getElem? hb)) h
-      · cases h
-    · cases h
+theorem stmtAt {pos : SPos} {ss : List Tree} {s : Tree} (h : ∀ x ∈ ss, x.Every Q) (e : Kernel.stmtAt ss pos = some s) :
+    s.Every Q := down_stmtAt down h e
 
 /-! ## The names a statement binds -/
 
@@ -376,7 +320,7 @@ private theorem scopeIn [BinderClosed Q] {keeps : Tree → SPos → List (String
       have c := clean s (List.mem_of_getElem? hs)
       split
       · rename_i inner hb
-        exact scopeIn hk rest inner _ _ (blocks c inner (List.mem_of_getElem? hb))
+        exact scopeIn hk rest inner _ _ (down_blocks down c inner (List.mem_of_getElem? hb))
           (append (boundIn c k _) (append (hk _ _) before))
       · exact append (boundIn c k _) (append (hk _ _) before)
     · exact before
@@ -404,7 +348,7 @@ theorem readFn_names {d : Tree} (h : d.Every Q) : FnNamesOf Q (readFn d) := by
     · cases hp
   · unfold readFn at hs
     dsimp only at hs
-    exact firstBraced h (List.mem_filter.mp hs).1
+    exact down_first down h (List.mem_filter.mp hs).1
 
 /-- A binding the construct table makes for itself has a plain name. -/
 theorem hidden (x : String) (pos : SPos) : PlainName (hiddenName x pos) :=

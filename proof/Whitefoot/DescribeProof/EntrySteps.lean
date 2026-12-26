@@ -96,30 +96,16 @@ def FramesFrom (c : C) (m m' : Machine P) (y : Strand P) : Prop :=
     ∃ g below, y.frames = g :: below ∧ y.completed = false ∧ y.pending = [] ∧ y.mode = .run ∧
       Began c m m' y.id g ∧ ∀ h ∈ below, ∃ x ∈ m.strands, x.id = y.id ∧ ∃ k ∈ x.frames, k.act = h.act
 
-theorem mem_setL {L : List (Strand P)} {X y : Strand P} (h : y ∈ setL L X) : y = X ∨ y ∈ L := by
-  obtain ⟨z, hz, eq⟩ := List.mem_map.1 h
-  split at eq
-  · exact .inl eq.symm
-  · exact .inr (eq ▸ hz)
-
 theorem from_set {x X : Strand P} (look : m.strand? s = some x) (hs : m'.strands = setL m.strands X)
     (kept : ActsKept x X) : ∀ y ∈ m'.strands, FramesFrom c m m' y := by
   intro y hy
   rw [hs] at hy
-  rcases mem_setL hy with rfl | old
+  rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
   · exact .inl ⟨x, List.mem_of_find?_eq_some look, kept⟩
   · exact .inl ⟨y, old, .refl y⟩
 
 theorem from_same (hs : m'.strands = m.strands) : ∀ y ∈ m'.strands, FramesFrom c m m' y :=
   fun y hy => .inl ⟨y, hs ▸ hy, .refl y⟩
-
-theorem call_store {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry resume : P}
-    {args : List (String × Held)} {dests : List Place} {accs : List Access} {eff e : List Effect}
-    (h : applyControl env m st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
-    m₂.store = bindArgs m.store (f.origin, (m.counts f.origin).acts) args := by
-  simp only [applyControl] at h
-  cases h
-  exact Machine.emit_store _ _ _
 
 /-- A call binds each reference it passes, and nothing ends one after. -/
 theorem call_valid {m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {entry resume : P}
@@ -275,7 +261,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
         rw [Machine.afterRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
-        rcases mem_setL hy with rfl | old
+        rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
         · refine .inr ⟨_, _, rfl, active, hp, hm, .call row stored valid, fun h hh => ?_⟩
           refine ⟨x, List.mem_of_find?_eq_some look, rfl, ?_⟩
           rcases List.mem_cons.1 hh with rfl | hh
@@ -301,7 +287,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
         rw [Machine.afterRow_counts] at hs stored
         intro y hy
         rw [hs] at hy
-        rcases mem_setL hy with rfl | old
+        rcases HostCalls.mem_setL hy with rfl | ⟨old, _⟩
         · exact .inl ⟨x, List.mem_of_find?_eq_some look, .top frames rfl rfl rfl⟩
         · rcases List.mem_append.1 old with old | new
           · exact .inl ⟨y, old, .refl y⟩
