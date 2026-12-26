@@ -913,8 +913,11 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
         let (failure, _) = rejected(&program(&probe(parameter, statements)), RuleSet::Draft);
         assert!(failure.to_string().contains(repair), "{failure}");
         let written = probe(parameter, &statements.replace(from, to));
-        let reads = written.replace("probe(p: &u64) -> r: unit pure", "probe(p: &u64) -> r: unit reads(p)");
-        let reads = reads.replace("probe(p: &Copied) -> r: unit pure", "probe(p: &Copied) -> r: unit reads(p)");
+        // Only a written dereference reads `p`.
+        let row = if to == "p^" { " reads(p) {" } else { " pure {" };
+        let head = format!("fn probe({parameter}) -> r: unit");
+        let reads = written.replace(&format!("{head} pure {{"), &format!("{head}{row}"));
+        assert!(reads.contains(&format!("{head}{row}")), "{reads}");
         assert_accepted(&program(&reads), RuleSet::Draft);
     };
     let read = "write `p^` in place of `move p`";
