@@ -3,7 +3,7 @@
 The new checker's overlap permission beside the active checker: where its report appears, which of its differences from the active verdicts the verdict ledger records, the state it judges a member in, and who poses a separation certificate's obligation.
 
 ### decision new-permission-reports-only-in-tests
-The new checker's permission report is formed and printed only in the compiler's tests; the parallel report the command line prints stays the active checker's.
+The new checker's permissions give the parallel table and report under the draft's rules, which only tests select; the report the command line prints is the active checker's.
 - rejected: an agent proposed a command-line switch that prints the new checker's permission report; the owner rejected it, because each run with it forms the new checker's state and derivation, and the switch to the new checker would change that path again.
 
 ### decision ledger-pairs-only-permission-regressions
