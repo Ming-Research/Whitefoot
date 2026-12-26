@@ -36,7 +36,7 @@ def judges (separate : Q → Q → Derived) : Judges Q where
   steps := fun _ => noSteps
   basis := fun _ _ => false
   identity := fun _ _ => false
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => true
