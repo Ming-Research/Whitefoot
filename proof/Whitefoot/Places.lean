@@ -177,6 +177,11 @@ inductive Query (Ty : Type) where
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
 
+/-- Whether a question is whether two places are apart. -/
+def Query.isApart {Ty : Type} : Query Ty → Bool
+  | .apart .. => true
+  | _ => false
+
 /-- What the judgment says of two places: one place, disjoint, equal or
 disjoint [OWN-7, line 11], or overlapping. -/
 inductive PathVerdict where
