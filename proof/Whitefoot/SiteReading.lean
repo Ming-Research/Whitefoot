@@ -134,8 +134,10 @@ def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
   (fnPositions f).findSome? fun p =>
     if !(declaredBy f p).contains r then none
     else
-      match (((stmtAt f.body p).map (·.stmt)).bind fun s => s.kids.find? (·.prod == "ordinary_let_rhs")).bind
-          fun rhs => rhs.kids.find? (·.prod == "expr") with
+      let rhs : Option Tree :=
+        (stmtAt f.body p).bind fun s => s.stmt.kids.find? (·.prod == "ordinary_let_rhs")
+      let value : Option Tree := rhs.bind fun t => t.kids.find? (·.prod == "expr")
+      match value with
       | some (.node _ [.node "atom" [.node "borrow_expr" [_, q]]]) => some (p, q)
       | _ => none
 
