@@ -37,7 +37,7 @@ def Names (v : Held) (z : Place) : Prop :=
   z ∈ v.targets.getD [] ∨ ∃ y ∈ v.support.places, z = y.below [Layout.slots]
 
 section Positions
-variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {p z : Place}
+variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Option Ty} {p z : Place}
 
 /-- A place with a position in the declared types: at a typed address, a part of
 a storage, the slots of a live key set, or a descriptor word. -/
@@ -52,10 +52,10 @@ def Formed (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Place)
 theorem Formed.root (h : Formed tc s rt z) : ∃ T, rt z.root = some T := by
   rcases h with ⟨t, address⟩ | ⟨b, i, t, rfl, storage⟩ | ⟨y, t, rfl, address, _⟩ | word
   · exact RowHeldFit.root_typed address
-  · exact RowHeldFit.root_typed (RowEdit.storage_facts storage).1
-  · exact RowHeldFit.root_typed address
+  · exact RowHeldFit.root_typed (q := b) (RowEdit.storage_facts storage).1
+  · exact RowHeldFit.root_typed (q := y) address
   · obtain ⟨b, ws, t, rfl, _, address⟩ := wordPos_iff.mp word
-    exact RowHeldFit.root_typed address
+    exact RowHeldFit.root_typed (q := b) address
 
 /-- A place is formed in any store that holds the same in its root. -/
 theorem Formed.congr (h : Formed tc s rt z) (store : s.root? z.root = u.root? z.root) (types : rt z.root = rt' z.root) :
@@ -279,7 +279,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares the old roots, and whose access leaves the places the
 reference names, does not end the reference. -/
 private theorem passes_of (fixed : Fixed w r₀ v ts) {e : Event} (spares : w.Spares e)
-    (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : Passes r₀ ts v.support e := by
+    (leaves : ∀ a, e.kind = .access a → a.kind ≠ .read → Leaves r₀ v a) : CallWrites.Passes r₀ ts v.support e := by
   have target : ∀ {q : Place}, q ∈ ts → Names v q := fun hq => .inl (by rw [fixed.targets]; exact hq)
   constructor
   · intro q us b kind same
@@ -394,8 +394,8 @@ private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
       · cases up with
         | nil => cases hk
         | cons u up =>
-          obtain ⟨rfl, rest⟩ := List.cons.inj rest
-          have whole : st.frames = f :: up ++ w.below := by simp [before, rest]
+          obtain ⟨rfl, last⟩ := List.cons.inj rest
+          have whole : st.frames = f :: up ++ w.below := by simp [before, last]
           rcases List.mem_cons.mp hk with rfl | hk
           · rw [dests] at hd
             exact t.saved _ found _ whole f (by simp) d hd
@@ -445,7 +445,7 @@ theorem Tracked.step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h :
   · rw [grows]
     exact (valid_over new last t.valid fun e he => passes_of fixed (all e he).spares (leaves e he)).2
   · exact t.during.standing h (fixed.roots z named).1 (t.standing z named)
-  · refine (t.kept z named).imp id fun ⟨formed, some⟩ => ⟨?_, some⟩
+  · refine (t.kept z named).imp id fun ⟨formed, low⟩ => ⟨?_, low⟩
     have there := t.standing z named
     have edits := rel.edits z.root fun act name eq =>
       ⟨there act name eq, t.during.standing h (fixed.roots z named).1 there act name eq⟩
@@ -474,7 +474,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
       have run := allAgree_of_agreeing returnAgrees R m here
       exact t.step fixed ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
         fun empty => goes_before rest (goes empty)
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s => exact (Strands.StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       have now := (t.during.steps start (.step _ _ _ .terminate step deep (.refl _)) next
         fun empty => goes_before rest (goes empty)).1
@@ -496,7 +496,7 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
 
 /-- The end of a scope ends no reference that names nothing in it. -/
 private theorem passes_end {e : Event} {roots : List Root} {base : RefSupport} (kind : e.kind = .scopeEnd roots)
-    (off : ∀ x ∈ roots, x ≠ r₀ ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x) : Passes r₀ ts base e where
+    (off : ∀ x ∈ roots, x ≠ r₀ ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x) : CallWrites.Passes r₀ ts base e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends rs is := by
     rw [kind] at is
@@ -510,7 +510,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A write strictly above no place the reference names does not end it. -/
 private theorem passes_write (fixed : Fixed w r₀ v ts) {e : Event} {q : Place}
     (kind : e.kind = .access ⟨.write, q, false, false⟩) (all : ∀ z, Names v z → Protected q z) :
-    Passes r₀ ts v.support e where
+    CallWrites.Passes r₀ ts v.support e where
   binds _ _ _ no := by rw [kind] at no; cases no
   ends _ no := by rw [kind] at no; cases no
   completes _ no := by rw [kind] at no; cases no
@@ -563,7 +563,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have record : (m.afterRow st.id store evs).record = true := (Machine.afterRow_record _ _ _ _).trans recording
   have ended := congrArg Machine.trace
     (FrameStep.emit_eq (m.afterRow st.id store evs) st.id (activationEnd (m.afterRow st.id store evs) g.act) record)
-  have firsts : ∀ e ∈ first, Passes r₀ ts v.support e := by
+  have firsts : ∀ e ∈ first, CallWrites.Passes r₀ ts v.support e := by
     intro e he
     obtain ⟨ev, mem, kind⟩ := rows e he
     have spares := t.during.row reach h.2.2.2.2.2.1 run res mem kind
@@ -585,7 +585,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
     exact passes_of fixed spares fun a is ne =>
       t.event_leaves fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 leaves is ne
   have ends : ∀ e ∈ FrameStep.emitted (m.afterRow st.id store evs) st.id
-      (activationEnd (m.afterRow st.id store evs) g.act), Passes r₀ ts v.support e := by
+      (activationEnd (m.afterRow st.id store evs) g.act), CallWrites.Passes r₀ ts v.support e := by
     intro e he
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
     obtain ⟨roots, rfl, own⟩ := OwedRetire.activationEnd_own hk
