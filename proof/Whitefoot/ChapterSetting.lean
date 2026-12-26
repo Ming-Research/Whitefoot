@@ -108,6 +108,9 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   readOnly
     | .owned t => tc.readOnly t
     | _ => false
+  run
+    | .owned t => tc.run t
+    | _ => false
 
 /-! ## Words and measures -/
 
@@ -295,13 +298,15 @@ def headWords : MT → List Path
 
 /-- The words a lookup reads beside the measured one [WIN-1]: a circular
 window's capacity and head, for a subscript and for the length that bounds
-it; and for a row's selector every word, with the boundaries of a run of
-segments. A run has no words. -/
+it; for a segment the boundaries, beside the capacity and the head; and for
+any other selector of a row every word, with the boundaries. A run has no
+words. -/
 def layoutWords (ty : MT) (q : LayoutQuery) : List Path :=
   if ty.isRun || (I.element ty).isNone then [] else
     match q with
     | .slot _ => I.headWords ty
     | .measure m => if m == "len" then I.headWords ty else []
+    | .segment _ => [[Layout.cap], [Layout.head], [Layout.bounds]]
     | .rowSlots _ => [[Layout.len], [Layout.cap], [Layout.head], [Layout.bounds]]
 
 /-- Every word a lookup reads. -/
@@ -331,21 +336,28 @@ def slot : MT → Owned → Int → Option Nat
 def offsetAt (idx : String → Option Int) (x : String) : Option Nat :=
   (idx x).bind fun z => if 0 ≤ z then some z.toNat else none
 
-/-- The offsets a row's selector names in a storage of length `n` and capacity
-`c` [REF-4, WIN-2]. An interval's are the positions themselves. Words that say
-a window holds more than its capacity give it no parts, for in a ring the slot
-of its last offset would be an earlier element's [WIN-1]. -/
-def rowOffsets (t : Ty) (w : Owned) (n c : Nat) (idx : String → Option Int) : SRowSelection → Option (List Nat)
+/-- The offsets a row's selector names in a storage of capacity `c` [REF-4,
+WIN-2]. An interval's are the positions themselves. Words that say a window
+holds more than its capacity give it no parts, for in a ring the slot of its
+last offset would be an earlier element's [WIN-1]. A segment lies where the
+boundaries say, and the count of segments says only whether there is one at the
+position [OP-13]. -/
+def rowOffsets (t : Ty) (w : Owned) (c : Nat) (idx : String → Option Int) : SRowSelection → Option (List Nat)
   | .page i =>
     if I.cells.pageSize t = 0 then none else
-      (offsetAt idx i).map fun k => offsets (k * I.cells.pageSize t) (min ((k + 1) * I.cells.pageSize t) n)
+      (w.wordAt Layout.len).bind fun n =>
+        (offsetAt idx i).map fun k => offsets (k * I.cells.pageSize t) (min ((k + 1) * I.cells.pageSize t) n)
   | .segment i =>
     if I.cells.segmented t then
-      (offsetAt idx i).map fun k => ((I.cells.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
+      (offsetAt idx i).map fun k =>
+        if lengthAdmits (w.at? [Layout.len]) k then
+          ((I.cells.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
+        else []
     else none
   | .window p =>
-    if I.cells.window t && decide (n ≤ c) then (windowPart? p).map fun part => partOffsets part n c else none
-  | .all => some (offsets 0 (filledEnd I.cells t n c))
+    (w.wordAt Layout.len).bind fun n =>
+      if I.cells.window t && decide (n ≤ c) then (windowPart? p).map fun part => partOffsets part n c else none
+  | .all => (w.wordAt Layout.len).map fun n => offsets 0 (filledEnd I.cells t n c)
   | _ => none
 
 /-- The slots a row's selector names. Every element of a run is a slot of its
@@ -358,8 +370,8 @@ def rowSlots : MT → Owned → SRowSelection → (String → Option Int) → Op
       | .all => some (List.range w.partCount)
       | _ => none
     else
-      (w.wordAt Layout.len).bind fun n => (w.wordAt Layout.head).bind fun h => (w.wordAt Layout.cap).bind fun c =>
-        (I.rowOffsets t w n c idx sel).map (·.map ((I.cells.subscript t).slot h c))
+      (w.wordAt Layout.head).bind fun h => (w.wordAt Layout.cap).bind fun c =>
+        (I.rowOffsets t w c idx sel).map (·.map ((I.cells.subscript t).slot h c))
   | _, _, _, _ => none
 
 /-- The type of a range's private projection: the run of the elements. -/
