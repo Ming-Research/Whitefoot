@@ -284,7 +284,8 @@ end LengthBesideElement
 
 `rows` reads a segment through `a`, and a call writes the count of segments
 through `b`. In the store the segment's slots are told by the boundaries, and
-the count says only whether the segment is there. -/
+the count says only whether the segment is there, which is all that its lookup
+takes of the word (`lookupOf`). -/
 namespace LengthBesideSegment
 
 open RelProbe StateProbe StateCounter
@@ -345,8 +346,36 @@ def apart (i : Int) (k : Nat) : Bool := placeApart body (entered i) "b^" ((pl "w
 /-- Whether the segment is found where it was after a call that leaves `n`. -/
 def found (i n : Int) : Bool := lookupsKept body (entered i) (counting i n) [("b^", (pl "w").below [0])]
 
-#guard !apart 1 0
-#guard found 1 1
+/-! These two test the definitions. No accepted program has such a call: EFF-1
+admits no write of the count of a run of segments, whose storage has no `cap`
+of its own [OP-13]. -/
+
+-- The count is apart from the segment, and the boundaries and its elements are not.
+#guard apart 1 0 && !apart 1 1 && !apart 1 2 && !apart 1 4 && apart 1 3
+-- A count that leaves the segment out changes what the lookup finds.
+#guard !found 1 1 && found 0 1
+-- A position below neither count finds no segment before or after.
+#guard found 5 1
+
+/-- These segments meet `StateLaws.segment_admitted`: the count bears on a
+segment's slots only by whether it admits the position. -/
+theorem segments_admitted (ty : segments.Ty) (a b : Owned) (z : Int)
+    (count : ∀ p, segments.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z)
+    (words : ∀ p ∈ layoutPaths segments ty a (.segment z), segments.measurePath ty a "len" ≠ some p →
+      a.at? p = b.at? p) :
+    SameLayout segments ty a b (.segment z) := by
+  have first : a.at? [1] = b.at? [1] :=
+    words [1] (List.mem_cons_of_mem _ List.mem_cons_self) fun e =>
+      absurd (show some ([0] : Path) = some [1] from e) (by decide)
+  have second : a.at? [2] = b.at? [2] :=
+    words [2] (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) fun e =>
+      absurd (show some ([0] : Path) = some [2] from e) (by decide)
+  refine ⟨rfl, fun x idx hx => ?_⟩
+  show (idx x).bind (segmentSlots a) = (idx x).bind (segmentSlots b)
+  rw [hx]
+  show segmentSlots a z = segmentSlots b z
+  unfold segmentSlots
+  rw [count [0] rfl, first, second]
 
 end LengthBesideSegment
 
