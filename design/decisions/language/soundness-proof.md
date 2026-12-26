@@ -845,6 +845,10 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - rejected: an agent proposed the place in the program as the key throughout chapter 12; the architect rejected it for the owner, because nearly every merged statement and proof of the chapter would change, and other concurrency proofs would have to stop and wait.
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
+### decision a-views-places-are-read-in-the-launchs-store
+In the Lean model a view's place stands for what it selects in the store of its site's launch, with a last `next` read as `free` and a last `last` as `filled`.
+- rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
+
 ### decision view-answers-on-handles-take-two-typings-as-premises
 The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.
 - rejected: an agent proposed proving both premises in the same work; the architect rejected it for the owner, because the proofs of the views' cover and of what steps do to handles already make the same inductions.
