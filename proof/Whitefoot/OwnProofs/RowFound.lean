@@ -35,9 +35,9 @@ theorem sound_start (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d
   rcases known with root | ⟨c, rfl⟩
   · exact typed.roots r T root
   · refine good_root fun v here => ?_
-    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨_, eq⟩ | empty
+    rcases registry.plain _ v here with ⟨_, _, eq⟩ | ⟨k, _, eq⟩ | empty
     · cases eq
-    · cases eq
+    · cases k <;> cases eq
     · cases v with
       | owned v => exact (bare_of_handles empty).good
       | _ => exact goodHeld_plain fun _ eq => nomatch eq

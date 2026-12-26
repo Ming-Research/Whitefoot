@@ -353,22 +353,27 @@ theorem ready_ends {full : Prop} {i : StrandId} {s : Store} : ∀ {ps rest : Lis
     exact ready_ends (ps := ps) (fun q hq => only q (List.mem_cons_of_mem _ hq)) h
 
 /-- What each step a strand owes finds: an object whose last handle has ended,
-and at the release of its state or value the walk its creation gave. -/
+and at the release of its state or value the walk its creation gave, at the
+root the object's kind gives. -/
 def Item (m : Machine P) : Pending → Prop
   | .endOfLife o r => r = none ∧ Spent m o
   | .release p w => (∃ a x, p.root = .binding a x) ∨
-      ∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩ ∧ Spent m o ∧ m.walk? o = some w
+      ∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩ ∧ Spent m o ∧ m.walk? o = some w ∧
+        ∃ ob, m.obj? o = some ob ∧ ob.kind = k
   | .drop _ => True
 
 theorem Item.keep {m m' : Machine P} (spent : ∀ o, Spent m o → Spent m' o)
-    (walks : ∀ o w, m.walk? o = some w → m'.walk? o = some w) {p : Pending} (h : Item m p) : Item m' p := by
+    (walks : ∀ o w, m.walk? o = some w → m'.walk? o = some w)
+    (kinds : ∀ o ob, m.obj? o = some ob → ∃ ob', m'.obj? o = some ob' ∧ ob'.kind = ob.kind) {p : Pending}
+    (h : Item m p) : Item m' p := by
   cases p with
   | endOfLife o r => exact ⟨h.1, spent o h.2⟩
   | drop _ => trivial
   | release p w =>
-    rcases h with h | ⟨k, o, eq, done, walk⟩
+    rcases h with h | ⟨k, o, eq, done, walk, ob, here, kind⟩
     · exact .inl h
-    · exact .inr ⟨k, o, eq, spent o done, walks o w walk⟩
+    · obtain ⟨ob', there, same⟩ := kinds o ob here
+      exact .inr ⟨k, o, eq, spent o done, walks o w walk, ob', there, same.trans kind⟩
 
 /-- The steps a strand owes can be taken in their order. -/
 structure Queue (full : Prop) (m : Machine P) (y : Strand P) : Prop where
@@ -686,7 +691,7 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     · by_cases idle : y.pending = []
       · exact .empty idle
       have q := old.queue y hy
-      refine ⟨ready_sub whole.early q.ready fun x n eq => ?_, fun p hp => (q.items p hp).keep mv.spent mv.walks⟩
+      refine ⟨ready_sub whole.early q.ready fun x n eq => ?_, fun p hp => (q.items p hp).keep mv.spent mv.walks mv.kinds⟩
       obtain ⟨h1, h2⟩ := aside y hy ne x eq
       cases now : m₂.store.root? (.binding x n) with
       | some v => exact (mv.others x n v h1 h2 now).symm

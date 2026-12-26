@@ -607,12 +607,13 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     intro a b k h eq
     omega
   exact {
-    registry := ⟨h.registry.shared, h.registry.state, h.registry.registered, h.registry.plain⟩
+    registry := ⟨h.registry.state, h.registry.registered, h.registry.plain⟩
     active := h.active
+    shared := h.shared
     balance := fun o => (h.balance o).trans (shift _ _ _ _ (sum o))
     visits := h.visits
     queue := fun y hy => ⟨ready_sub (fun edge => edge.back more) (h.queue y hy).ready fun _ _ _ => rfl, fun p hp => ((h.queue y hy).items p hp).keep (fun _ s => s)
-      fun _ _ w => w⟩
+      (fun _ _ w => w) fun _ ob here => ⟨ob, here, rfl⟩⟩
     due := h.due
     cover := h.cover
     wait := h.wait

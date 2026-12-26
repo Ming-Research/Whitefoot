@@ -111,7 +111,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
       simp [siteGroup] at group
   case atomicEnd n =>
     obtain ⟨o, _, holds, _⟩ := CountControls.ended_statement T
-    have positive := T.count.out T.row.hmem T.moves o (by rw [holds]; exact List.mem_cons_self)
+    have positive := (T.count.out T.row.hmem T.moves o (by rw [holds]; exact List.mem_cons_self)).1
     obtain ⟨m', pend, ended⟩ := endHandleOk (m := M1.emit st.id [.atomicEnd o]) (o := o) st.id
       (by rw [outstanding_emit]; exact positive)
     simp only [applyControl, holds, completeStatement, ended] at step
