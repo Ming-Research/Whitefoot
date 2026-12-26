@@ -258,14 +258,19 @@ def copiedEnded : String := program "" ["  let a = 1_u64;", "  let p = &a;", "  
   "    let t = 3_u64;", "    set p = &t;", "  }", "  let q = p;", "  let e = a;"]
 
 /-- A copy of `r` in a loop, after a conditional that binds it again in the
-second passage alone, and after one that would and is not taken: there the
-state has the target of the arm not taken alone. -/
+second passage alone. -/
 def copiedLater : String := program "" ["  let k = 1_u64;", "  let j = 2_u64;", "  let r = &k;",
   "  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {", "      set r = &j;", "    }", "    let q = r;", "    let c = q^;", "  }",
   "  let e = k;"]
 
-def copiedUnknown : String := program "" ["  let k = 1_u64;", "  let r = &k;", "  for (i in 0_u64..1_u64) {",
-  "    if i == 1_u64 {", "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
+/-- A copy of `r` after a conditional that puts a reference to a binding of its
+own into it and is not taken, outside a loop or in one. The condition is of a
+call's result, so the state keeps both ways. -/
+def copiedUnknown (looped : Bool) : String :=
+  let body := ["    if z == 5_u64 {", "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;"]
+  program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n" <|
+    ["  let k = 1_u64;", "  let r = &k;", "  let z = four();"] ++
+      (if looped then ["  for (i in 0_u64..2_u64) {"] ++ body ++ ["  }"] else body) ++ ["  let e = k;"]
 
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
@@ -318,7 +323,8 @@ would be valid in its own binding, and the state has no target it selects. -/
 
 #eval expect "copied" (·.isEmpty) (failures DeclaredPlaces.params copied)
 #eval expect "copiedLater" (·.isEmpty) (failures DeclaredPlaces.params copiedLater)
-#eval expect "copiedUnknown" (·.isEmpty) (failures DeclaredPlaces.params copiedUnknown)
+#eval expect "copiedUnknown" (·.isEmpty) (failures DeclaredPlaces.params (copiedUnknown false))
+#eval expect "copiedUnknown in a loop" (·.isEmpty) (failures DeclaredPlaces.params (copiedUnknown true))
 #eval expectStuck "copiedEnded" (failures DeclaredPlaces.params copiedEnded)
 
 /-! ## The version a reference variable holds now
@@ -348,5 +354,9 @@ activation came to the two calls with different histories. -/
 
 #eval expectRun "across movedLater" (· == [(true, 0), (false, 0), (false, 1), (true, 0)])
   (acrossCalls DeclaredPlaces.params movedLater)
+
+-- The state has no known place for `r` after the conditional.
+#eval expectRun "bound copiedUnknown" (·.any (!·.known)) (boundAlong DeclaredPlaces.params (copiedUnknown false))
+#eval expectRun "bound copiedUnknown in a loop" (·.any (!·.known)) (boundAlong DeclaredPlaces.params (copiedUnknown true))
 
 end SelectedReferences
