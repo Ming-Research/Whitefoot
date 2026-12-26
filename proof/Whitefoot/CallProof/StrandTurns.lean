@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.StepUses
+import Whitefoot.ConcurrencyProof.SerialPending
 import Whitefoot.RowCover
 import Whitefoot.CallProof.FrameMoves
 
@@ -163,7 +164,7 @@ theorem complete_owed {s : StrandId} : ∀ {os : List ObjId} {m n : Machine P} {
     cases ok
     obtain ⟨same, more⟩ := complete_owed rest
     refine ⟨?_, fun p hp => ?_⟩
-    · rw [same, Strands.endHandle_strands first, Machine.emit_strands]
+    · rw [same, endHandle_strands first, Machine.emit_strands]
     · rcases List.mem_append.mp hp with hp | hp
       · rcases end_owed first p hp with e | e <;> exact ⟨_, e⟩
       · exact more p hp
@@ -177,7 +178,7 @@ theorem no_drop {ps : List Pending} (no : ∀ p ∈ ps, ∀ a, p ≠ .drop a) :
     | drop a => exact absurd rfl (no _ hp a)
     | _ => rfl
   · intro pre a post e
-    exact absurd rfl (no (.drop a) (by rw [e]; simp) a)
+    exact (no (Pending.drop a) (by rw [e]; simp) a rfl).elim
 
 /-- A list of owed steps whose one drop is its last. -/
 theorem last_drop {ps : List Pending} {a : ActId} (no : ∀ p ∈ ps, ∀ a, p ≠ .drop a) :
@@ -199,7 +200,7 @@ theorem last_drop {ps : List Pending} {a : ActId} (no : ∀ p ∈ ps, ∀ a, p �
         exact right.2
       | cons d mid =>
         simp only [List.cons_append, List.cons.injEq] at right
-        exact absurd rfl (no (.drop a') (by rw [left]; simp [right.1]) a')
+        exact (no (Pending.drop a') (by rw [left]; simp [right.1]) a' rfl).elim
 
 section
 variable {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {new : ActId → Prop}
@@ -363,7 +364,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       · rcases List.mem_append.mp old with old | born
         · exact .inr (.inl ⟨old, ne⟩)
         · exact .inr (.inr (List.mem_singleton.mp born))
-    refine .inr ⟨_, rfl, rfl, rfl, plain (.goes next' (f.children ++ [S.id]) fun i mem => ?_) run owes, fun y hy => ?_⟩
+    refine .inr ⟨{ st with frames := { f with point := next', children := f.children ++ [S.id] } :: fs }, rfl, rfl, rfl,
+      plain (.goes next' (f.children ++ [S.id]) fun i mem => ?_) run owes, fun y hy => ?_⟩
     · rcases List.mem_append.mp mem with old | born
       · exact .inl old
       · refine .inr fun z hz same d to' => ?_
@@ -378,7 +380,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       · exact .inl rfl
       · exact .inr (.inl old)
       · exact .inr (.inr ⟨no, mode, owesS, _, hf, rfl, rfl, child no⟩)
-  | join k => exact one (Strands.join_strands ok) rfl rfl rfl
+  | join k =>
+    exact one (Strands.join_strands ok) rfl rfl rfl
       (joining rfl rfl owes (fun _ mem => by cases mem) fun _ mem => .inl mem)
   | joinOne dest k =>
     obtain ⟨i, _, mem, _, _, e⟩ := Strands.joinOne_strands ok
@@ -396,7 +399,10 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       cases ok
       have all := members_new st.id f.origin (m.counts f.origin).sites cells st.reach members
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0
-      refine .inr ⟨_, rfl, rfl, rfl, joining (kids := f.children) frames rfl owes (fun _ mem => mem) fun i hi =>
+      refine .inr ⟨{ st with
+          mode := .joining (startMembers (m.setCounts f.origin
+            { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) st.id f.origin (m.counts f.origin).sites
+            cells st.reach 0 members).2 cells k }, rfl, rfl, rfl, joining (kids := f.children) frames rfl owes (fun _ mem => mem) fun i hi =>
         .inr fun z hz same d to => ?_, fun y hy => ?_⟩
       · have no := all.2 i hi
         rcases CleanupReached.mem_set hz with rfl | ⟨old, _⟩
@@ -427,8 +433,12 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
     simp only [applyControl] at ok
     split at ok <;> try contradiction
     cases ok
-    refine .inr ⟨_, rfl, rfl, rfl, owing (pt := p) rfl run fun q hq => ?_, fun y hy => ?_⟩
-    · rw [owes, List.nil_append] at hq
+    refine .inr ⟨{ st with
+        frames := { f with point := p } :: fs
+        pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map fun x => Pending.release x.1 x.2 },
+      rfl, rfl, rfl, owing (pt := p) rfl run fun q hq => ?_, fun y hy => ?_⟩
+    · dsimp only at hq
+      rw [owes, List.nil_append] at hq
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       exact ⟨.release z.1 z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩), fun _ e => by cases e⟩
@@ -452,11 +462,16 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | atomicEnd p =>
     simp only [applyControl] at ok
     split at ok <;> try contradiction
-    rename_i done
+    rename_i u pend done
     cases ok
     obtain ⟨same, each⟩ := complete_owed done
-    refine .inr ⟨_, rfl, rfl, rfl, owing (pt := p) rfl run fun q hq => ?_, fun y hy => ?_⟩
-    · rw [owes, List.append_nil] at hq
+    refine .inr ⟨{ st with
+        holding := []
+        readOnly := false
+        frames := { f with point := p } :: fs
+        pending := pend ++ st.pending }, rfl, rfl, rfl, owing (pt := p) rfl run fun q hq => ?_, fun y hy => ?_⟩
+    · dsimp only at hq
+      rw [owes, List.append_nil] at hq
       obtain ⟨o, rfl⟩ := each q hq
       exact ⟨.life o, fun _ e => by cases e⟩
     · rcases CleanupReached.mem_set hy with rfl | ⟨old, ne⟩
@@ -470,7 +485,9 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       split at ok
       · cases ok
       · cases ok
-        refine .inr ⟨_, rfl, rfl, rfl, ⟨.goes p f.children fun _ mem => .inl mem, fun _ _ _ e => (by cases e),
+        refine .inr ⟨{ st with
+            frames := { f with point := p } :: fs
+            mode := .host (m.counts f.origin).hostCalls dest writes p none }, rfl, rfl, rfl, ⟨.goes p f.children fun _ mem => .inl mem, fun _ _ _ e => (by cases e),
           fun _ _ _ _ _ e => ?_, fun q hq => ?_, fun no => absurd owes no, fun pre a post e => ?_⟩, fun y hy => ?_⟩
         · cases e
           exact ⟨⟨_, rfl, rfl⟩, fun _ mem => mem⟩
@@ -502,7 +519,7 @@ theorem late_still {x X : Strand P} (frames : X.frames = x.frames) (owed : X.pen
   rw [frames, owed]
 
 theorem late_leaves {x st : Strand P} {k : P} (frames : st.frames = x.frames) (mode : st.mode = .run)
-    (owes : st.pending = []) (owed : x.pending = []) : LateTurn x (st.goto k) := by
+    (owes : st.pending = []) : LateTurn x (st.goto k) := by
   have same : (st.goto k).pending = [] ∧ (st.goto k).mode = .run ∧
       ((st.goto k).frames = x.frames ∨ ∃ f fs pt, x.frames = f :: fs ∧ (st.goto k).frames = { f with point := pt } :: fs) := by
     unfold Strand.goto
@@ -589,7 +606,7 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
           rfl
         | cons d mid =>
           simp only [List.cons_append, List.cons.injEq] at right
-          exact absurd rfl (none_ (.drop a) (by rw [left]; simp [right.1]) a)
+          exact (none_ (Pending.drop a) (by rw [left]; simp [right.1]) a rfl).elim
     · unfold Strand.actor
       show (List.findSome? Pending.retires (pend ++ st.pending)).or (st.frames.head?.map _) = _
       rw [List.findSome?_append, (no_drop none_).1, pending, owes, frames]
@@ -606,7 +623,7 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
     split at raw <;> try contradiction
     rename_i done
     cases raw
-    obtain ⟨same, each⟩ := SerialPending.release_strands done
+    obtain ⟨same, each⟩ := SerialOwedStep.release_strands done
     exact goes same (fun _ e => by cases e) (fun q hq => .inl (each q hq)) rfl
   | endOfLife o r =>
     simp only [pendingStep] at raw
@@ -645,6 +662,22 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
 control says it, or the step runs no row. -/
 def StrandTurn (c : C) (new : ActId → Prop) (m : Machine P) (x : Strand P) (n : Machine P) (X : Strand P) : Prop :=
   (∃ f fs store evs ctl, StepUses.Ran c m x f fs store evs ctl ∧ RowTurn new x f fs ctl n X) ∨ LateTurn x X
+
+theorem RowTurn.same {u : Machine P} {x X : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
+    (h : RowTurn new x f fs ctl u X) (e : n.strands = u.strands) : RowTurn new x f fs ctl n X := by
+  have kid : ∀ {i}, Kid ctl u i → Kid ctl n i := fun k z hz => k z (e ▸ hz)
+  refine ⟨?_, fun ids cells k mode => ?_, h.hosts, h.owed, h.actor, h.drops⟩
+  · cases h.frames with
+    | goes pt kids sub => exact .goes pt kids fun i mem => (sub i mem).imp id kid
+    | called g pt act dests none_ => exact .called g pt act dests none_
+    | members gs pt each => exact .members gs pt each
+    | returned => exact .returned
+    | replaced g act dests none_ => exact .replaced g act dests none_
+  · exact ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩
+
+theorem StrandTurn.same {m u : Machine P} {x X : Strand P} (h : StrandTurn c new m x u X)
+    (e : n.strands = u.strands) : StrandTurn c new m x n X :=
+  h.imp (fun ⟨f, fs, store, evs, ctl, ran, turn⟩ => ⟨f, fs, store, evs, ctl, ran, turn.same e⟩) id
 
 theorem Turns.mono {x : Strand P} {A B : Strand P → Prop} (h : Turns new m n x A) (imp : ∀ X, A X → B X) :
     Turns new m n x B := by
@@ -714,23 +747,29 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
     | joining ids cells next =>
       have e := ReplaySteps.joining_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
-      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes owes))
+      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes))
     | host k dest writes next produced =>
       have e := ReplaySteps.resume_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
-      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes owes))
+      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes))
     | atomic o h seen next =>
       unfold stepStrand at ok
       simp only [going, here, room, live, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
       simp only [atomicStep] at ok
       have waits : ∀ {u : Machine P} {seen' : List (Held × Nat)}, u.strands = m.strands →
-          n = u.setStrand { x with steps := x.steps + 1, completed := false, pending := [],
+          n = u.setStrand { x with
+            steps := x.steps + 1
+            completed := false
+            pending := []
             mode := .atomic o h seen' next } →
           Turns (fun a => ¬ FrameStep.Allocated m a) m n x (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) m x n) := by
         intro u seen' same e
         subst e
-        refine set_turn (X := { x with steps := x.steps + 1, completed := false, pending := [],
-          mode := .atomic o h seen' next }) (by rw [Strands.setStrand_strands, same]) rfl rfl rfl
+        refine set_turn (X := { x with
+            steps := x.steps + 1
+            completed := false
+            pending := []
+            mode := .atomic o h seen' next }) (by rw [Strands.setStrand_strands, same]) rfl rfl rfl
           (.inr (late_still rfl owes.symm (fun _ _ _ e => ?_) fun _ _ _ _ _ e => ?_)) <;> cases e
       repeat' split at ok
       all_goals first
@@ -738,10 +777,15 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
         | (cases ok; exact waits (Machine.emit_strands _ _ _) rfl)
         | (cases ok; exact waits rfl rfl)
         | (cases ok
-           have g := goto_same { x with steps := x.steps + 1, completed := false, pending := [], mode := Mode.run,
-             holding := [o], readOnly := h.readOnly } next
+           have g := goto_same { x with
+             steps := x.steps + 1
+             completed := false
+             pending := []
+             mode := Mode.run
+             holding := [o]
+             readOnly := h.readOnly } next
            exact set_turn (by rw [Strands.setStrand_strands, Machine.emit_strands]) g.1 g.2.1 g.2.2
-             (.inr (late_leaves rfl rfl rfl owes)))
+             (.inr (late_leaves rfl rfl rfl)))
 
 /-- Every step of an execution: it keeps every strand's record, or changes that
 of the strand it concerns and begins strands. -/
@@ -754,7 +798,10 @@ theorem step_turn {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     have eqn : n = commit u es := ReplaySteps.commitOf step raw
     obtain ⟨_, ⟨x, here, _⟩, _⟩ := stepStrand_next_shape raw
     subst eqn
-    exact .inr ⟨x, here, strand_turn (FrameStep.inv_reaches reach (FrameStep.inv_start c)) here raw⟩
+    refine .inr ⟨x, here, ?_⟩
+    rcases strand_turn (FrameStep.inv_reaches reach (FrameStep.inv_start c)) here raw with same | ⟨X, i, r, t, turn, all⟩
+    · exact .inl same
+    · exact .inr ⟨X, i, r, t, turn.same rfl, all⟩
   | host s =>
     refine .inr ?_
     simp only [stepAt] at step
