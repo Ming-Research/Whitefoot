@@ -296,7 +296,7 @@ def Launch.copies (l : Launch) (y : StrandId) (rest : Int) (value : Nat → Opti
 
 /-- Whether two machines of a member's isolated runs are alike as
 `MemberSite.Contributions` asks, outside the member's copies. -/
-def alike (l : Launch) (y : StrandId) (u v : Machine Pt) : Bool :=
+def alike (y : StrandId) (u v : Machine Pt) : Bool :=
   let strand := match u.strand? y, v.strand? y with
     | some a, some b => decide (a.frames = b.frames) && a.mode.sameB b.mode && a.pending.isEmpty && b.pending.isEmpty &&
         a.holding == b.holding && a.completed == b.completed && decide (a.result = b.result) && a.steps == b.steps
@@ -329,7 +329,7 @@ def leavesAs : Family → Option Held → Option Held → Option Held → Option
 def runsAlike (c : Script) (l : Launch) (y : StrandId) (s t : Store) : Nat → Machine Pt → Machine Pt → Bool
   | 0, _, _ => false
   | n + 1, u, v =>
-    alike l y u v && accessesApart l y u && copyNamesAt c u &&
+    alike y u v && accessesApart l y u && copyNamesAt c u &&
       match stepBy c takeAll.solo u y, stepBy c takeAll.solo v y with
       | some u', some v' => runsAlike c l y s t n u' v'
       | none, none => (u.strand? y).any (·.completed) && (sampled l.cells).all fun x =>
