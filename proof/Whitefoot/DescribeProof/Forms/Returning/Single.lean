@@ -88,7 +88,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 theorem one_edges (kind : s.prod = "return_stmt") (one : s.kids.filter (·.prod == "expr") = [e])
     (declared : declaredCall? prm sp src e = none) (object : objectOf prm src e = none)
-    {acts : List (Act σ)} {x : String} (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = some (acts, x)) :
+    {acts : List (Act σ)} {x : String}
+    (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = some (acts, x)) :
     ∃ info, stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
       returningEdges prm src fn ⟨name, pos, 0, caller⟩ s (some { value := s!"{pos}.0 {"value"}", info }) acts := by
   have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
