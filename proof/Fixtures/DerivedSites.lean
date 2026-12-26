@@ -79,6 +79,12 @@ def pour (row : String) (body : List String) : Source :=
   programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
     ["  return unit;", "}"])
 
+/-- `pour` has the lines `body` over the parameters `params`, each a run of
+three elements at the least. -/
+def pourRuns (row : String) (params : List (String × String)) (body : List String) : Source :=
+  programOf ([s!"fn pour({", ".intercalate (params.map fun (x, t) => s!"{x}: {t}")}) -> result: unit {row} contract \{"] ++
+    params.map (fun (x, _) => s!"  requires 3_u64 <= {x}^.len;") ++ ["} {"] ++ body ++ ["  return unit;", "}"])
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -156,9 +162,17 @@ def expected : List (String × Source × List Listed) := [
     elementAt ["  set k = 2_u64;", "  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"], [lets, ([3], 3, .run)]),
   ("a reference that some statement rebinds, a limit of the model (#2149)",
     mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]), [lets]),
-  ("a parameter that is a run, a limit of the model (#2149)",
-    programOf (["fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
-      times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]), []),
+  ("the elements of a parameter that is a run",
+    pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
+  ("one element of it", pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[0_u64] = i;"]), []),
+  ("the elements of a parameter whose run may cross pages",
+    pourRuns "writes(r)" [("r", "&Run<u64>")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
+  ("one element of that", pourRuns "writes(r)" [("r", "&Run<u64>")] (times 3 ["    set r^[0_u64] = i;"]), []),
+  ("the elements of one such parameter from another's first",
+    pourRuns "reads(b), writes(a)" [("a", "&[u64]"), ("b", "&[u64]")]
+      (times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]), [([0], 1, .loop)]),
+  ("the same from its own first",
+    pourRuns "writes(a)" [("a", "&[u64]")] (times 3 ["    let x = a^[0_u64];", "    set a^[i] = x;"]), []),
   ("a subscript of the reference itself, which is no form of the draft", through "r[i]", []),
   ("an element of a run each iteration's own", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[i] = i;"]),
     [([2], 1, .loop)]),

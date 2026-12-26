@@ -202,6 +202,13 @@ def programs : List Program := [
         "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
         "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [5, 5, 5])] },
+  { name := "a loop over a parameter that is a part of an array",
+    source := programOf (["alias exit_status = std::process::exit_status;",
+      "fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
+      times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}",
+        "fn main() -> status: std::process::ExitStatus pure {", array "a" 6, "  pour(r: &a[2_u64..5_u64]);",
+        "  return exit_status(code: 0_u8);", "}"]),
+    watch := [("a", [0], cells [0, 0, 0, 1, 2, 0])] },
   { name := "two calls that read through a reference",
     source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]

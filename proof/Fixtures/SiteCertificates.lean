@@ -24,12 +24,12 @@ namespace SiteCertificates
 open Kernel
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
-its certificate. The lines `first` stand before the loop, `clause` is one more
+its certificate. `of` is the type of its parameter `a`. The lines `first` stand before the loop, `clause` is one more
 line of the contract, and `second` adds a parameter `b` that the row reads. -/
-def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false) :
-    Source :=
+def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false)
+    (of : String := "&Array<u64, 64>") : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
-    "fn fill(a: &Array<u64, 64>, " ++ (if second then "b: &Array<u64, 64>, " else "") ++
+    "fn fill(a: " ++ of ++ ", " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
     "  requires 1_u64 <= words;",
     "  requires words <= 65536_u64;",
@@ -120,6 +120,11 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] (guarded "i" "r") (first := run), [("holds", true)]),
   ("one element of a run", fill [] ["set r^[0_u64] = i;"] (first := run),
     [("PAR-3: write c[0][64][0], write c[0][64][0]", false)]),
+  ("the binder's element of a parameter that is a run",
+    fill [] (guarded "i") (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"), [("holds", true)]),
+  ("one element of such a parameter",
+    fill [] ["set a^[0_u64] = i;"] (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"),
+    [("PAR-3: write a[0], write a[0]", false)]),
   ("the binder's element of a run each iteration forms alike",
     fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
       (first := outer), [("holds", true)]),

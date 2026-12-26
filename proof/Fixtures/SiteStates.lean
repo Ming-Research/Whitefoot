@@ -52,6 +52,20 @@ def ownInvariant : Source :=
 def boundInBody : Source :=
   stopping ["  for (i in 0_u64..count) {"] ["    if i < 3_u64 {", "      set a^[i] = 1_u64;", "    }"]
 
+/-- A loop that writes the element `k` of a parameter that is a run of three
+elements at the least. -/
+def ofRun (type k : String) : Source :=
+  programOf [s!"fn pour(r: {type}) -> result: unit writes(r) contract \{", "  requires 3_u64 <= r^.len;", "} {",
+    "  for (i in 0_u64..3_u64) {", s!"    set r^[{k}] = i;", "  }", "  return unit;", "}"]
+
+/-- A loop that writes the element `k` through a reference to `a`, after the
+lines `rebinding`. -/
+def rebound (rebinding : List String) (k : String) : Source :=
+  mainOf (["  let a = array_filled::<u64, 3>(value: 0_u64);", "  let b = array_filled::<u64, 3>(value: 0_u64);",
+    "  let r = &a;"] ++ rebinding ++ ["  for (i in 0_u64..3_u64) {", s!"    set r^[{k}] = i;", "  }"])
+
+def inBranch : List String := ["  let c = a[0_u64];", "  if c == 0_u64 {", "    set r = &b;", "  }"]
+
 #eval show IO Unit from do
   let proved : List (String × List String) := [
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
@@ -60,11 +74,17 @@ def boundInBody : Source :=
     ("a run that starts at the statement", owed asked "write" (.statement [2] [2])),
     ("a bound in the body", owed boundInBody "fill" (.iteration [0])),
     ("a loop as a member of a run", owed (computed 3) "main" (.statement [1] [1])),
-    ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]])]
+    ("an iteration inside a member", owed (computed 3) "main" (.iteration [1]) [.statement [1] [1]]),
+    ("an element of a run", owed (ofRun "&[u64]" "i") "pour" (.iteration [0])),
+    ("an element of a run that may cross pages", owed (ofRun "&Run<u64>" "i") "pour" (.iteration [0])),
+    ("an element through a rebound reference", owed (rebound ["  set r = &b;"] "i") "main" (.iteration [4])),
+    ("one through a reference a branch rebinds", owed (rebound inBranch "i") "main" (.iteration [5]))]
   let refused : List (String × List String) := [
     ("a computed offset past the end", owed (computed 2) "main" (.iteration [1])),
     ("fill without its requirement", owed secondCaseUnboundSource "fill" (.iteration [0])),
-    ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2]))]
+    ("a bound an earlier member establishes", owed asked "write" (.statement [1] [2])),
+    ("an element past what the run holds", owed (ofRun "&[u64]" "3_u64") "pour" (.iteration [0])),
+    ("an element past the end of either array", owed (rebound inBranch "3_u64") "main" (.iteration [5]))]
   -- What only the loop's own header gives is the subscript's bound: nothing else
   -- of the iteration is left unproved.
   let own := owed ownInvariant "fill" (.iteration [0])
