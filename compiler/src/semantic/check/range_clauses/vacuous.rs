@@ -180,8 +180,8 @@ impl Checker<'_, '_> {
                     .tree
                     .node_with_path(&conclusion.node)
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                return self.invalid_range(
-                    SemanticRule::Range1,
+                return self.unformed_range(
+                    5,
                     node,
                     "a conclusion needs two variants of one element, or a variant its guards exclude, so no element defines it",
                     "read one variant of an element in a conclusion with its guards, and state each other variant in a conclusion of its own",

@@ -1015,6 +1015,8 @@ pub enum ResolutionRule {
     Op7,
     /// The range fact a certificate step names, under the draft.
     Prf2,
+    /// How a relation is formed, under the draft.
+    Rel5,
     /// The place of the alias header, under the draft.
     Mod12,
     /// What a public signature may name, under the draft.
@@ -1058,6 +1060,7 @@ impl ResolutionRule {
             Self::Mod10 => "MOD-10",
             Self::Op7 => "OP-7",
             Self::Prf2 => "PRF-2",
+            Self::Rel5 => "REL-5",
             Self::Mod12 => "MOD-12",
             Self::Mod14 => "MOD-14",
             Self::Mod15 => "MOD-15",
@@ -1328,6 +1331,8 @@ pub struct ResolutionIssue {
     pub(crate) rule: ResolutionRule,
     pub(crate) origin: SourceOrigin,
     pub(crate) kind: ResolutionIssueKind,
+    /// What [REL-5] says of the relation, where the draft cites it.
+    pub(crate) unformed: Option<crate::semantic::Unformed>,
 }
 
 impl ResolutionIssue {

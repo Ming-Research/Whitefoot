@@ -231,6 +231,43 @@ impl<'unit> DeclarationInventory<'unit> {
     pub(super) fn cited(&self, active: SemanticRule, draft: SemanticRule) -> SemanticRule {
         self.rule_set().select(active, draft)
     }
+    /// `issue`, an active rejection of how a relation is written: under the
+    /// draft's rules it cites [REL-5] with the relation's place and
+    /// `condition`, the ordinal of the condition it fails. A value a
+    /// certificate step writes is the step's to form [PRF-1].
+    pub(super) fn unformed(&self, issue: SemanticIssue, condition: u32) -> SemanticIssue {
+        if self.rule_set() == crate::RuleSet::Active {
+            return issue;
+        }
+        let SemanticLocation::SourceNode(path, _) = &issue.location;
+        let mut at = self.tree.node_with_path(path);
+        let mut place = None;
+        while let Some(node) = at
+            && place.is_none()
+        {
+            let production = self.tree.production(node).ok();
+            if production == Some(crate::Production::ProofUse) {
+                return SemanticIssue { rule: SemanticRule::Prf1, ..issue };
+            }
+            place = production.and_then(super::super::Unformed::place);
+            at = self.tree.parent(node).ok().flatten();
+        }
+        // A postcondition's route is refused at a binding of the body that
+        // has one of its names.
+        let place = place.or(Some(super::super::RelationPlace::Postcondition));
+        SemanticIssue {
+            rule: SemanticRule::Rel5,
+            unformed: Some(super::super::Unformed { place, condition }),
+            ..issue
+        }
+    }
+    /// [`Self::unformed`] for a judgment's outcome.
+    pub(super) fn formed<T>(&self, judged: Result<T, CheckStop>, condition: u32) -> Result<T, CheckStop> {
+        judged.map_err(|stop| match stop {
+            CheckStop::Issue(issue) => CheckStop::source_issue(self.unformed(*issue, condition)),
+            stop => stop,
+        })
+    }
     /// Whether the reference `value` holds is no implicit read [TYPE-7] where a
     /// value is required: it names a run, or it is formed there by `&`, and
     /// condition 1 judges a reference binding alone.
@@ -296,6 +333,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 location: SemanticLocation::SourceNode(path.clone(), coordinate),
                 kind,
                 request: None,
+                unformed: None,
             }),
             _ => CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree),
         }
@@ -321,6 +359,7 @@ impl<'unit> DeclarationInventory<'unit> {
             location: SemanticLocation::SourceNode(path, coordinate),
             kind,
             request: None,
+            unformed: None,
         }))
     }
     /// One node a rejection payload names, with its complete source extent,
