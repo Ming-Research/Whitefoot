@@ -353,27 +353,27 @@ so. -/
 theorem siteAnswers_apart {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace)
     (a b : RPlace String) : siteAnswers R ask p q (.apart a b) = rowSeparates src p q := rfl
 
-theorem rowSeparates_plain {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
-    p.place.steps.all isPlain = true ∧ q.place.steps.all isPlain = true := by
+theorem rowSeparates_kept {src : Source} {p q : SitePlace} (h : rowSeparates src p q = true) :
+    p.place.steps.all isKept = true ∧ q.place.steps.all isKept = true := by
   unfold rowSeparates at h
   exact Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1
 
-theorem plain_duringCall : ∀ ss : List (StepR String), ss.all isPlain = true → stepsDuringCall ss = ss
+theorem kept_duringCall : ∀ ss : List (StepR String), ss.all isKept = true → stepsDuringCall ss = ss
   | [], _ => rfl
   | [s], h => by
     cases s with
-    | part _ _ => simp [isPlain] at h
+    | part _ _ => simp [isKept, isPlain] at h
     | _ => rfl
   | s :: t :: ss, h => by
-    have rest : (t :: ss).all isPlain = true := by
+    have rest : (t :: ss).all isKept = true := by
       rw [List.all_cons] at h
       exact (Bool.and_eq_true_iff.mp h).2
     show s :: stepsDuringCall (t :: ss) = s :: t :: ss
-    rw [plain_duringCall (t :: ss) rest]
+    rw [kept_duringCall (t :: ss) rest]
 
-/-- A place of field and element steps is during a call what it is before. -/
-theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.place.steps.all isPlain = true) : p.loc.duringCall = p.loc :=
-  congrArg (fun ss => Loc.path { p.place with steps := ss }) (plain_duringCall _ h)
+/-- A place of field, element and range steps is during a call what it is before. -/
+theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.place.steps.all isKept = true) : p.loc.duringCall = p.loc :=
+  congrArg (fun ss => Loc.path { p.place with steps := ss }) (kept_duringCall _ h)
 
 theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
     WidenedApartHolds c env c.code.judges (siteReading c.code env) := by
@@ -384,7 +384,7 @@ theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
   subst el el'
   intro _ _ answered changed
   have says : rowSeparates c.code.base.source p q = true := answered.answer
-  obtain ⟨hp, hq⟩ := rowSeparates_plain says
+  obtain ⟨hp, hq⟩ := rowSeparates_kept says
   refine absurd ?_ changed
   show comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)).duringCall
       (q.loc.mapSyms (siteSide (c.code.same p q) true)).duringCall =
@@ -523,12 +523,6 @@ theorem concretize_plain {v : Valuation} {st : Store} {act : ActId} {p : RPlace 
   unfold concretize at h
   rw [root] at h
   exact fold_plain v st p.steps b x plain h
-
-/-- Whether a step is a field, or an element or a range of an array, the steps
-the places of this reading have. -/
-def isKept : StepR String → Bool
-  | .range t _ _ => t == arrayCell
-  | s => isPlain s
 
 private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String} {x y y' : Sel} (kept : isKept s = true)
     (one : selStep siteCells v st x s = some y) (two : selStep siteCells v st' x s = some y') : y = y' := by

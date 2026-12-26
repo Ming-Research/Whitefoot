@@ -85,6 +85,13 @@ def grid (body : List String) : Source :=
   programOf (["fn pour(m: &Array<Array<u64, 3>, 2>, k: u64) -> result: unit writes(m) contract {",
     "  requires k < 2_u64;", "} {"] ++ body ++ ["  return unit;", "}"])
 
+/-- Two iterations write the elements 0 and 1 of a run of four at least, which
+each forms again, and read the one at `k`, given by the line `offset`, of the
+run formed before the loop. -/
+def formedAgain (offset : String) : Source :=
+  inside (["  let m = lo + 1_u64;", "  let r = &a[m..6_u64];"] ++ times 2 ["    let n = lo + 1_u64;",
+    "    let q = &a[n..6_u64];", offset, "    let v = r^[k];", "    set q^[i] = v;"])
+
 def questions : List (String × Source × Asked × Bool) := [
   -- [STATE-3]: which starts are one value.
   ("products in the two orders", starts ["  let x = lo * hi;", "  let y = hi * lo;"] 0 1, .pair [10], true),
@@ -99,12 +106,9 @@ def questions : List (String × Source × Asked × Bool) := [
     starts [array "b" 3, "  let x = b[0_u64];", "  set b[0_u64] = 1_u64;", "  let y = b[0_u64];"] 1 0, .pair [12], false),
   ("starts one row gives of two operands, one element",
     starts ["  let x = lo + 1_u64;", "  let y = lo + 2_u64;"] 1 0, .pair [10], false),
-  ("a run formed before the loop and again in each iteration",
-    inside (["  let m = lo + 1_u64;", "  let r = &a[m..hi];"] ++ times 2 ["    let n = lo + 1_u64;", "    let q = &a[n..hi];",
-      "    let v = r^[i];", "    set q^[i] = v;"]), .loop [6], true),
-  ("the same, the element after the binder's read",
-    inside (["  let m = lo + 1_u64;", "  let r = &a[m..hi];"] ++ times 1 ["    let n = lo + 1_u64;", "    let q = &a[n..hi];",
-      "    let k = i + 1_u64;", "    let v = r^[k];", "    set q^[i] = v;"]), .loop [6], false),
+  ("a run formed before the loop and again in each iteration", formedAgain "    let k = i;", .loop [6], true),
+  ("the same, the element after the binder's read", formedAgain "    let k = i + 1_u64;", .loop [6], false),
+  ("the same, an element after every one written read", formedAgain "    let k = i + 2_u64;", .loop [6], true),
   -- [REF-1]: an offset keeps the value of the formation, past a loop's header too.
   ("two elements of a run formed before a loop and in it", moving "lo", .pair [6, 0, 2], true),
   ("the same from the binding the loop moves", moving "k", .pair [6, 0, 2], false),
@@ -141,11 +145,8 @@ def questions : List (String × Source × Asked × Bool) := [
       "    }", "  }"], .loop [1], false),
   ("the loop over one row", rowsOf 2, .loop [1, 0, 3], true),
   ("the loop over rows that share an element", rowsOf 3, .loop [1], false),
-  -- Arrays of arrays.
-  ("a row of an array of arrays", grid ("  let r = &m^[k];" :: times 3 ["    set r^[i] = i;"]), .loop [1], true),
+  -- Arrays of arrays, whose types are not read either (`withoutTypes`).
   ("one element of the row", grid ("  let r = &m^[k];" :: times 3 ["    set r^[0_u64] = i;"]), .loop [1], false),
-  ("two columns of rows not known apart",
-    grid ["  let r = &m^[0_u64];", "  let q = &m^[k];", "  set r^[1_u64] = 1_u64;", "  set q^[2_u64] = 2_u64;"], .pair [2], true),
   ("one column of them",
     grid ["  let r = &m^[0_u64];", "  let q = &m^[k];", "  set r^[1_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"], .pair [2], false),
   -- Whole referents, copies and calls.
@@ -163,9 +164,8 @@ def questions : List (String × Source × Asked × Bool) := [
     helped ["  let e = &a[0_u64];", "  let g = &a[1_u64];", "  put(s: e, v: 1_u64);", "  put(s: g, v: 2_u64);"], .pair [3], true),
   ("the same for one element",
     helped ["  let e = &a[1_u64];", "  let g = &a[1_u64];", "  put(s: e, v: 1_u64);", "  put(s: g, v: 2_u64);"], .pair [3], false),
-  ("two calls, each given a run",
-    helped ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3], true),
-  ("the same for runs that share an element",
+  -- Calls given a run, which `withoutTypes` refuses even where they are apart.
+  ("two calls, each given a run, of runs that share an element",
     helped ["  let r = &a[0_u64..3_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3], false),
   -- [OWN-7]: the referent of each reference parameter is a root of its own.
   ("an element of one parameter beside one of another",
@@ -179,11 +179,32 @@ def questions : List (String × Source × Asked × Bool) := [
       ("  let r = &b^[0_u64..3_u64];" :: times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [1], true),
   ("a loop that copies a run of a local to a parameter",
     pouring "a: &Array<u64, 3>" "writes(a)"
-      ([array "b" 3, "  let r = &b[0_u64..3_u64];"] ++ times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [2], true),
-  -- The length of the run bounds the loop.
+      ([array "b" 3, "  let r = &b[0_u64..3_u64];"] ++ times 3 ["    let v = r^[i];", "    set a^[i] = v;"]), .loop [2], true)]
+
+/-- A loop over the elements of a run up to its length. -/
+def lengthOfRun : Source :=
+  inside ["  let r = &a[lo..hi];", "  let n = r^.len;", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"]
+
+/-- Programs whose statements or loop [PAR-1] and [PAR-2] permit to overlap, and
+which have no site because the types this model reads of a source are part
+L3's to complete (#762): it reads no type of an array of arrays and none of a
+measure's value, and takes a call with a run among its parameters to reach a
+one-word cell [TYPE-12]. -/
+def withoutTypes : List (String × Source × Asked) := [
+  ("a row of an array of arrays", grid ("  let r = &m^[k];" :: times 3 ["    set r^[i] = i;"]), .loop [1]),
+  ("two columns of rows not known apart",
+    grid ["  let r = &m^[0_u64];", "  let q = &m^[k];", "  set r^[1_u64] = 1_u64;", "  set q^[2_u64] = 2_u64;"], .pair [2]),
+  ("two calls, each given a run",
+    helped ["  let r = &a[0_u64..2_u64];", "  let q = &a[2_u64..4_u64];", "  pad(s: r);", "  pad(s: q);"], .pair [3]),
   ("a loop up to the run's length",
-    inside ["  let r = &a[lo..hi];", "  let n = r^.len;", "  for (i in 0_u64..n) {", "    set r^[i] = i;", "  }"],
-    .loop [6], true)]
+    lengthOfRun, .loop [6])]
+
+-- What it does not read of them: the parameter `m`, the binding `n`, and that
+-- a call of `pad` reaches no such cell, as it reads of one of `put`.
+#guard (secondCaseParamTys (grid []) "pour").map (·.1) == ["k"]
+#guard ((lengthOfRun.fn? "part").map fun f =>
+  (secondCaseBindings lengthOfRun f).any fun x => x.1.startsWith "n@") == some false
+#guard boundaryNodesOf (helped []) "put" == [] && boundaryNodesOf (helped []) "pad" != []
 
 /-- The verdict on the one certificate of a program. -/
 def verdictOf (src : Source) : Option CertificateVerdict :=
@@ -233,6 +254,10 @@ def failing : List (String × List String × List String) := [
       if src.fns.isEmpty then some s!"{what}: does not read"
       else if asked.given src == expected then none
       else some s!"{what}: {reprStr asked} is {!expected}, sites {reprStr (derived src)}") ++
+    (withoutTypes.filterMap fun (what, src, asked) =>
+      if src.fns.isEmpty then some s!"{what}: does not read"
+      else if asked.given src then some s!"{what}: is a site now, so it belongs among the questions"
+      else none) ++
     (holds.filterMap fun (what, v) => match v with
       | some .holds | some .unread => none
       | _ => some s!"{what}: {shown v}") ++
