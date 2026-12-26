@@ -115,11 +115,11 @@ theorem run_read {k : Held → Row Q} {h : Held} (at_ : p.redirectBy r.redirect 
     (begun : s.acts.contains act = true) (here : s.root? (.binding act x) = some h) :
     execRow r (.read p k) s acc =
       execRow r (k h) s (acc ++ [.access { kind := .read, place := .binding act x } none]) := by
-  have d := whole_defined (s := s) { kind := .read, place := p.redirectBy r.redirect } r.holding at_
-  rw [begun, here] at d
+  have d : ({ kind := .read, place := .binding act x } : Access).defined s r.holding = true := by
+    rw [whole_defined _ _ rfl, begun, here]
+    rfl
   have g : s.get? (.binding act x) = some h := here
-  simp only [execRow, d, at_, g]
-  rfl
+  simp only [execRow, at_, d, g]
 
 theorem of_read {k : Held → Row Q} (at_ : p.redirectBy r.redirect = .binding act x)
     (ok : execRow r (.read p k) s acc = .ok s' evs ctl) :
@@ -137,10 +137,11 @@ theorem run_write {n : Row Q} {v : Owned} (at_ : p.redirectBy r.redirect = .bind
     execRow r (.write p (.owned v) n) s acc =
       execRow r n (s.setRoot (.binding act x) (some (.owned v)))
         (acc ++ [.access { kind := .write, place := .binding act x } none]) := by
-  have d := whole_defined (s := s) { kind := .write, place := p.redirectBy r.redirect } r.writeHolding at_
-  rw [begun] at d
+  have d : ({ kind := .write, place := .binding act x } : Access).defined s r.writeHolding = true := by
+    rw [whole_defined _ _ rfl, begun]
+    rfl
   have put : s.put (.binding act x) (some (.owned v)) = some (s.setRoot (.binding act x) (some (.owned v))) := rfl
-  simp only [execRow, d, at_, put]
+  simp only [execRow, at_, d, put]
   rfl
 
 theorem of_write {n : Row Q} {v : Held} (at_ : p.redirectBy r.redirect = .binding act x)
@@ -309,13 +310,14 @@ theorem of_accRow {k : Held → Row Q} (al : Alike V ks ls s t) (at_ : T.redirec
     (ok : execRow r (accRow left eval T E k) s acc = .ok s' evs ctl) :
     ∃ d v s₁ t₁ more, Alike V ks ls s₁ t₁ ∧ s₁.acts.contains act = true ∧ eval (pairOf left u d) = .ok v ∧
       execRow r (k (.owned v)) s₁ (acc ++ more) = .ok s' evs ctl ∧
+      (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →
         execRow r (accRow left eval T E k) t acc = execRow r (k (.owned v')) t₁ (acc ++ more) := by
   -- The operand from both stores.
   have both : ∀ {acc' : List RowEvent} {s₁ : Store} {mid : List RowEvent} {h : Held},
       execRow r E s acc' = .ok s₁ mid (.goto h) →
       ∃ t₁ more, mid = acc' ++ more ∧ Alike V ks ls s₁ t₁ ∧
-        execRow r E t acc' = .ok t₁ (acc' ++ more) (.goto h) := by
+        execRow r E t acc' = .ok t₁ (acc' ++ more) (.goto h) ∧ ∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto h) := by
     intro acc' s₁ mid h run
     obtain ⟨more, eq, all⟩ := execRow_after E run
     have alone := all []
@@ -323,19 +325,20 @@ theorem of_accRow {k : Held → Row Q} (al : Alike V ks ls s t) (at_ : T.redirec
     obtain ⟨more', eq', all'⟩ := execRow_after E run'
     have same : more' = more := by simpa using eq'.symm
     subst same
-    exact ⟨t₁, more', eq, al₁, all' acc'⟩
+    exact ⟨t₁, more', eq, al₁, all' acc', _, _, alone⟩
   cases left with
   | true =>
     simp only [accRow, ↓reduceIte] at ok ⊢
     obtain ⟨begun, o, held, rest⟩ := of_read at_ ok
     cases here.symm.trans held
     obtain ⟨s₁, mid, h, run, rest⟩ := of_execRow_graft rest
-    obtain ⟨t₁, more, eq, al₁, run'⟩ := both run
+    obtain ⟨t₁, more, eq, al₁, run', value⟩ := both run
     obtain ⟨d, v, rfl, got, rest⟩ := operated_ok rest
     have begun₁ : s₁.acts.contains act = true := by
       rw [execRow_acts E run]
       exact begun
-    refine ⟨d, v, s₁, t₁, .access { kind := .read, place := .binding act x } none :: more, al₁, begun₁, got, ?_, ?_⟩
+    refine ⟨d, v, s₁, t₁, .access { kind := .read, place := .binding act x } none :: more, al₁, begun₁, got, ?_, value,
+      ?_⟩
     · rw [eq, List.append_assoc] at rest
       exact rest
     · intro u' v' here' got'
@@ -344,12 +347,13 @@ theorem of_accRow {k : Held → Row Q} (al : Alike V ks ls s t) (at_ : T.redirec
   | false =>
     simp only [accRow, Bool.false_eq_true, ↓reduceIte] at ok ⊢
     obtain ⟨s₁, mid, h, run, rest⟩ := of_execRow_graft ok
-    obtain ⟨t₁, more, eq, al₁, run'⟩ := both run
+    obtain ⟨t₁, more, eq, al₁, run', value⟩ := both run
     obtain ⟨begun, o, held, rest⟩ := of_read at_ rest
     rw [kept_left al al₁ cell, here] at held
     cases held
     obtain ⟨d, v, rfl, got, rest⟩ := operated_ok rest
-    refine ⟨d, v, s₁, t₁, more ++ [.access { kind := .read, place := .binding act x } none], al₁, begun, got, ?_, ?_⟩
+    refine ⟨d, v, s₁, t₁, more ++ [.access { kind := .read, place := .binding act x } none], al₁, begun, got, ?_, value,
+      ?_⟩
     · rw [eq, List.append_assoc] at rest
       exact rest
     · intro u' v' here' got'
@@ -369,7 +373,7 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
     (here : s.root? (.binding act x) = some (.owned u))
     (quiet : ∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl → ∀ a ∈ RowEvent.accesses evs, V a.place.root = false)
     (ok : execRow r (accRow left eval T E (displace hold T O C)) s acc = .ok s' evs ctl) :
-    ∃ d v, eval (pairOf left u d) = .ok v ∧ ctl = C ∧ s'.root? (.binding act x) = some (.owned v) ∧
+    ∃ d v, (∃ s₂ mid, execRow r E s [] = .ok s₂ mid (.goto (.owned d))) ∧ eval (pairOf left u d) = .ok v ∧ ctl = C ∧ s'.root? (.binding act x) = some (.owned v) ∧
       s'.root? (.binding own y) = some (.owned u) ∧
       (∀ q, V q = true → q ≠ .binding act x → s'.root? q = s.root? q) ∧
       ∀ u' v' : Owned, t.root? (.binding act x) = some (.owned u') → eval (pairOf left u' d) = .ok v' →
@@ -381,7 +385,7 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
     intro e
     rw [e, cell] at apart
     cases apart
-  obtain ⟨d, v, s₁, t₁, more, al₁, begun, got, rest, goes⟩ := of_accRow al at_ cell here quiet ok
+  obtain ⟨d, v, s₁, t₁, more, al₁, begun, got, rest, value, goes⟩ := of_accRow al at_ cell here quiet ok
   have here₁ : s₁.root? (.binding act x) = some (.owned u) := (kept_left al al₁ cell).trans here
   have begunOld : s₁.acts.contains own = true := by
     unfold displace at rest
@@ -411,7 +415,7 @@ theorem accRow_alike {hold : Held → Held} {O : Place} {C : Control Q} {y : Str
   rw [ends rfl here₁] at rest
   simp only [RowResult.ok.injEq] at rest
   obtain ⟨rfl, rfl, rfl⟩ := rest
-  refine ⟨d, v, got, rfl, Store.root?_setRoot_self _ _ _, ?_, ?_, ?_⟩
+  refine ⟨d, v, value, got, rfl, Store.root?_setRoot_self _ _ _, ?_, ?_, ?_⟩
   · rw [Store.root?_setRoot_other _ _ ne, Store.root?_setRoot_self]
   · intro q hq other
     rw [others q hq other]

@@ -872,23 +872,13 @@ structure Fits (V : Root → Bool) (m : Machine P) (s : StrandId) : Prop where
   guards : ∀ st o hd seen next, m.strand? s = some st → st.mode = .atomic o hd seen next → hd.words = []
 
 /-- A step whose events touch none of `V` is taken alike from a machine that
-differs at `V` alone, and leaves the machines so. -/
-theorem stepAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (ok : stepBy c env m s = some m')
-    (inv : Inv m) (fits : Fits V m s) (quiet : Quiet V m.trace.size m')
-    (live : ∀ act x, V (.binding act x) = true → act ∈ m'.store.acts)
+differs at `V` alone, with the same effects, and leaves the machines so. -/
+theorem stepAlike [Code C P] {c : C} {env : Env} {m₁ : Machine P} {es : List Effect} (h : Vary V ks ls m n)
+    (raw : stepStrand c env m s = .next m₁ es) (inv : Inv m) (fits : Fits V m s) (quiet : Quiet V m.trace.size m₁)
+    (live : ∀ act x, V (.binding act x) = true → act ∈ m₁.store.acts)
     (inOrder : ∀ o k, env.overlap o k = false) :
-    ∃ n', stepBy c env n s = some n' ∧ Vary V ks ls m' n' := by
+    ∃ n₁, stepStrand c env n s = .next n₁ es ∧ Vary V ks ls m₁ n₁ := by
   have opened : Open m.trace.size m := ⟨inv.record, Nat.le_refl _⟩
-  obtain ⟨m₁, es, raw⟩ := stepBy_next ok
-  simp only [stepBy, raw] at ok
-  split at ok <;> try contradiction
-  rename_i turn
-  cases ok
-  have quiet : Quiet V m.trace.size m₁ := quiet
-  have live : ∀ act x, V (.binding act x) = true → act ∈ m₁.store.acts := live
-  suffices same : ∃ n₁, stepStrand c env n s = .next n₁ es ∧ Vary V ks ls m₁ n₁ by
-    obtain ⟨n₁, e₁, h₁⟩ := same
-    exact ⟨_, by simp only [stepBy, e₁, h.turn, turn, ↓reduceIte], h₁.commits es⟩
   obtain ⟨running, ⟨st, found, active⟩, room⟩ := stepStrand_next_shape raw
   have running' : n.ended = none := by
     obtain ⟨_, rfl, _⟩ := h.out
