@@ -948,6 +948,13 @@ impl<'unit> Checker<'_, 'unit> {
                 )?;
             }
         }
+        self.check_supplied_functions(check_context)
+    }
+
+    /// [FN-4, REL-6] judges each function supplied to an instance of the
+    /// checking view for one of its parameters: a function parameter supplied
+    /// to another template's is one, in the view of the symbolic templates.
+    pub(super) fn check_supplied_functions(&mut self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
         let mut contexts = self
             .types
             .view

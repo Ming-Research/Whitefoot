@@ -247,7 +247,7 @@ fn a_prelude_function_gives_its_rows_result() {
 fn two_places_of_one_argument_are_compared_at_each_call() {
     let program = |second: &str| {
         format!(
-            "fn copy(v: &Array<u64, 4>, i: u64, j: u64) -> r: unit reads(v[i]), writes(v[j]) contract {{ requires i < 4_u64; requires j < 4_u64; }} {{ let one = v^[i]; set v^[j] = one; return unit; }}\n\nfn probe<fn move_one(v: &Array<u64, 4>, i: u64, j: u64) -> r: unit reads(v[i]), writes(v[j]) contract {{ requires i < 4_u64; requires j < 4_u64; }}>(v: &Array<u64, 4>) -> r: unit writes(v) {{ move_one(v: v, i: 0_u64, j: {second}); return unit; }}\n\nfn instance(v: &Array<u64, 4>) -> r: unit writes(v) {{ probe::<fn copy>(v: v); return unit; }}\n"
+            "fn copy_one(v: &Array<u64, 4>, i: u64, j: u64) -> r: unit reads(v[i]), writes(v[j]) contract {{ requires i < 4_u64; requires j < 4_u64; }} {{ let one = v^[i]; set v^[j] = one; return unit; }}\n\nfn probe<fn move_one(v: &Array<u64, 4>, i: u64, j: u64) -> r: unit reads(v[i]), writes(v[j]) contract {{ requires i < 4_u64; requires j < 4_u64; }}>(v: &Array<u64, 4>) -> r: unit writes(v) {{ move_one(v: v, i: 0_u64, j: {second}); return unit; }}\n\nfn instance(v: &Array<u64, 4>) -> r: unit writes(v) {{ probe::<fn copy_one>(v: v); return unit; }}\n"
         )
     };
     assert_programs(vec![

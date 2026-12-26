@@ -77,8 +77,11 @@ impl TypeContext<'_> {
         formed: DeclaredContract,
         written: &InterfaceContracts,
     ) -> Result<FormalContractId, CheckStop> {
-        if self.declarations.rule_set() == RuleSet::Draft {
-            if !holds(&formed, written) {
+        // A symbolic template's own parameter stands for whatever is supplied
+        // for it, and each binding judges that.
+        let itself = actual.formal_parameter == formal.formal_parameter && actual.substitution == formal.substitution;
+        if self.declarations.rule_set() == RuleSet::Draft && !itself {
+            if !holds(&formed, written, self.declarations.tree.path(formal.node)?) {
                 return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
             }
             self.judge_binding(formal, actual, node, formed.clone())?;
@@ -302,10 +305,12 @@ fn unrecorded(mut contract: DeclaredContract) -> DeclaredContract {
     contract
 }
 
-/// Whether `formed` has each clause of `written` but those a type gives, which
-/// the walk reads from the types: one missing would be compared by nothing.
-fn holds(formed: &DeclaredContract, written: &InterfaceContracts) -> bool {
-    written.requires.iter().filter(|requirement| requirement.subject.is_none()).all(|requirement| {
+/// Whether `formed` has each clause of `written` the contract below `formal`
+/// writes: one missing would be compared by nothing. The walk reads those a
+/// type gives from the types.
+fn holds(formed: &DeclaredContract, written: &InterfaceContracts, formal: &NodePath) -> bool {
+    let states = |clause: &NodePath| clause.components().starts_with(formal.components());
+    written.requires.iter().filter(|requirement| states(&requirement.clause)).all(|requirement| {
         formed
             .requires
             .iter()
@@ -313,7 +318,7 @@ fn holds(formed: &DeclaredContract, written: &InterfaceContracts) -> bool {
     }) && written
         .ensures
         .iter()
-        .filter(|ensures| !ensures.selector.generated)
+        .filter(|ensures| states(&ensures.clause))
         .all(|ensures| formed.ensures.iter().any(|contract| contract.node == ensures.clause))
 }
 

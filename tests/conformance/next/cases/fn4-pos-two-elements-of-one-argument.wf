@@ -1,4 +1,4 @@
-fn copy(row: &Array<u64, 4>, i: u64, j: u64) -> result: unit reads(row[i]), writes(row[j]) contract {
+fn copy_one(row: &Array<u64, 4>, i: u64, j: u64) -> result: unit reads(row[i]), writes(row[j]) contract {
   requires i < 4_u64;
   requires j < 4_u64;
 } {
@@ -16,7 +16,7 @@ fn first<fn move_one(row: &Array<u64, 4>, i: u64, j: u64) -> result: unit reads(
 }
 
 fn use_copy(row: &Array<u64, 4>) -> result: unit writes(row) {
-  first::<fn copy>(row: row);
+  first::<fn copy_one>(row: row);
   return unit;
 }
 
