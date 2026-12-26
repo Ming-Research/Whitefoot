@@ -1055,7 +1055,6 @@ fn lin_template(lin: &Lin) -> Template {
     }
 }
 
-/// A literal over atoms as a clause's.
 /// The one literal that every one of `literals` holds, several as the
 /// negation of the disjunction of their negations [DER-1].
 fn all_of(mut literals: Vec<TemplateLiteral>) -> TemplateLiteral {
@@ -1080,11 +1079,12 @@ fn denied(literal: TemplateLiteral) -> TemplateLiteral {
     TemplateLiteral { lin, rel, ..literal }
 }
 
-/// Adds the reads that `relation`, a guard or a conclusion that writes the
-/// reads `written`, depends on [REL-4]. A disequality of two values, and an
-/// equality as a guard, is one combination of its parts: a part's payload read
-/// says nothing where the value holds another variant, so the relation depends
-/// on the two values it compares and not on what is below them.
+/// Adds the reads that `relation`, a guard or a conclusion, depends on
+/// [REL-4], `written` being those it writes with a subscript or a payload
+/// step. A disequality of two values, and an equality as a guard, is one
+/// combination of its parts: a part's payload read says nothing where the
+/// value holds another variant, so the relation depends on the two values it
+/// compares and not on what is below them.
 fn owed_reads(relation: &Relation<Read>, written: &[Read], reads: &mut Vec<Read>) {
     if matches!(relation, Relation::Atom(_)) {
         return relation_reads(relation, reads);
@@ -1092,16 +1092,19 @@ fn owed_reads(relation: &Relation<Read>, written: &[Read], reads: &mut Vec<Read>
     let mut own = Vec::new();
     relation_reads(relation, &mut own);
     for read in own {
-        let above = written.iter().find(|above| {
-            above.root == read.root && above.version == read.version && read.steps.starts_with(&above.steps)
-        });
-        let owed = above.cloned().unwrap_or(read);
-        if !reads.contains(&owed) {
-            reads.push(owed);
+        let above = written
+            .iter()
+            .filter(|above| {
+                above.root == read.root && above.version == read.version && read.steps.starts_with(&above.steps)
+            })
+            .max_by_key(|above| above.steps.len());
+        if let Some(owed) = above.filter(|owed| !reads.contains(owed)) {
+            reads.push(owed.clone());
         }
     }
 }
 
+/// A literal over atoms as a clause's.
 fn literal_template(literal: &Literal) -> TemplateLiteral {
     TemplateLiteral {
         lin: lin_template(&literal.lin),
