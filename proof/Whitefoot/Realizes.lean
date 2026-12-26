@@ -1591,6 +1591,13 @@ def RPlace.lengthBeside (p : RPlace Ty) : Option (RPlace Ty) :=
     if w == Layout.cap then some { p with steps := p.steps.dropLast ++ [.measure Layout.len] } else none
   | _ => none
 
+/-- `RPlace.lengthBeside` of a location: of a loop-header summary, by its suffix
+below the same target. -/
+def Loc.lengthBeside : Loc Ty → Option (Loc Ty)
+  | .path p => p.lengthBeside.map .path
+  | .cover a t suf measured =>
+    (RPlace.lengthBeside { a with steps := suf }).map fun p => .cover a t p.steps measured
+
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
 parameter in the row, a `writes` entry where `write`. A remaining referent

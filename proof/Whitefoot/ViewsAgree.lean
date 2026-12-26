@@ -363,15 +363,18 @@ one a contributed path of its root reaches (`OverlapAt.reached`): what the path
 resolves to, or, for a read, a descriptor word that says which place a position
 of it selects [OP-4]. A path that names a storage's `len` reaches its word
 `cap` (`StepR.positionWords`), which counts only where `total`: where the word
-is a run's element total (`SAccess.ofTotal`). A location in the state of an object is at the binding of
-an atomic statement chapter 9 has the body open (`OverlapAt.opened`). -/
+is a run's element total (`SAccess.ofTotal`), whether the two end a path or
+what a loop-header summary has below its target (`Loc.lengthBeside`). A
+location in the state of an object is at the binding of an atomic statement
+chapter 9 has the body open (`OverlapAt.opened`). -/
 def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (write total : Bool) (l : Loc T) :
     Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam _ => contributed.any fun a => (!write || a.write) && a.path.root == l.root &&
         (o.reached write a.path).contains l &&
-          (total || (o.resolve a.path).all fun w => l.known.lengthBeside != some w.known)
+          (total || (o.resolve a.path).all fun w =>
+            l.known.lengthBeside != some w.known && l.lengthBeside != some w)
     | .state x => o.opened.contains x
     | _ => true
 
