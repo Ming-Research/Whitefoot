@@ -224,7 +224,7 @@ theorem last_left {α : Type} {as bs : List α} {s : α} (h : s ∈ as.dropLast)
   | nil => rwa [List.append_nil]
   | cons b bs =>
     rw [List.dropLast_append_of_ne_nil (by simp)]
-    exact List.mem_append_left _ (List.mem_of_mem_dropLast h)
+    exact List.mem_append_left _ ((List.dropLast_sublist as).subset h)
 
 theorem last_right {α : Type} {as bs : List α} {s : α} (h : s ∈ bs.dropLast) : s ∈ (as ++ bs).dropLast := by
   cases bs with
