@@ -15,6 +15,10 @@ reference into it or to it, replace the array (`set x^ = z;`) and use the refere
 and to take a part or a run of it. Of a write through it `ActTaken` asks that it
 resolves still (`TemporaryResolves`), which fails where `z` has no such element. Each
 use without that write, or before it, is accepted.
+
+Two more checks of acceptance are shown on the same function. Once `x` is given another
+reference, no act writes or refers below `x^` (`State.passedKept`). No act puts a
+reference in an element or in what another refers to (`State.bindsWhole`).
 -/
 
 namespace TemporaryReferences
@@ -110,6 +114,30 @@ def judged (acts : List (Act σ)) : Bool × Bool :=
 #guard judged [whole, part] == (true, true) && judged [whole, part, replaced] == (true, true)
 #guard judged [run, ofRun] == (true, true) && judged [run, ofRun, replaced] == (true, true)
 #guard judged [run, nested] == (true, true) && judged [run, nested, replaced] == (true, true)
+
+/-- `set x = a;`, with `a` a reference of the same type. -/
+def reassigned : Act σ := .write "x" [] (.value "a") "x2"
+
+/-- Whether each act that names a place below `x^` is formed after these. -/
+def belowReferent (acts : List (Act σ)) : List Bool :=
+  [replaced, element, run].map fun act => start.actsFormed (literals [5, 6] ++ acts ++ [act])
+
+-- After `x` has another reference none is, and all else the acts ask is as before: the
+-- parameters are roots still, and the root, its path and the names are there.
+#guard belowReferent [whole] == [true, true, true]
+#guard belowReferent [whole, reassigned] == [false, false, false]
+#guard judged [whole, reassigned] == (true, true)
+#guard
+  let st := start.applyAll (literals [5, 6] ++ [whole, reassigned])
+  st.formalsRooted && st.fresh "b" && st.fresh "x1" && st.referencePath "x^" [.index "i"] (T.ref u64) &&
+    st.referenceRange "x^" [] arrTy && st.capturePath "x^" [] && !st.passedKept "x^"
+
+-- A reference just made is put in an element of the array, or in what `b` refers to. The
+-- acts are formed, and the reference is one that is there: only where it goes is refused.
+#guard judged [element, .write "x^" [.index "i"] (.value "b") "x2"] == (true, false)
+#guard judged [element, .write "x^" [.index "i"] (.value "w") "x2"] == (true, true)
+#guard judged [whole, element, .through "b" [] (.value "a") "x2"] == (true, false)
+#guard judged [whole, element, .through "b" [] (.value "w") "x2"] == (true, true)
 
 /-- `&x^[0]`, with the array replaced after it or not, up to the write through it. -/
 def before (again : Bool) (zs : List Int) : List (Act σ) :=
