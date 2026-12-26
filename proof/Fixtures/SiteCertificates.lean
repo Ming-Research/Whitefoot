@@ -1,3 +1,4 @@
+import Fixtures.DerivedSites
 import Whitefoot.SiteViewsFormed
 
 /-! # The certificates of whole programs
@@ -22,8 +23,8 @@ keeps apart is apart, and that references are well formed. -/
 namespace SiteCertificates
 
 open Kernel
+open DerivedSites (params)
 
-/-- `fill` writes elements of an array from a loop with the steps `steps` in
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `second` adds a parameter `b` that the row reads, `range`
@@ -58,6 +59,29 @@ def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", " 
 def either : List String := outer ++ ["  let d = array_filled::<u64, 64>(value: 0_u64);", "  if count == 0_u64 {",
   "    set r = &d;", "  }"]
 
+/-- A certified loop over three elements with the line `body`, in a loop whose
+rounds after the first have `r` lead to elements of a part of `c` and not of
+`c`: two shapes. -/
+def unlike (body : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes ([
+    "fn fill(count: u64) -> result: unit pure {"] ++ outer.take 1 ++ [
+    "  let w = &c[0_u64..6_u64];",
+    "  let r = &c[0_u64..4_u64];",
+    "  for (j in 0_u64..2_u64) {",
+    "    if 3_u64 <= r^.len {",
+    "      for (",
+    "        i in 0_u64..3_u64,",
+    "        apart(p, q) {",
+    "        }",
+    "      ) {",
+    "        " ++ body,
+    "      }",
+    "    }",
+    "    set r = &w^[1_u64..5_u64];",
+    "  }",
+    "  return unit;",
+    "}"]))))
+
 /-- An access as the source writes it: whether it writes, the binding it goes
 to and what it indexes that by. -/
 def accessText (a : FootAccess SitePlace) : String :=
@@ -76,7 +100,7 @@ def accessText (a : FootAccess SitePlace) : String :=
 
 /-- The two accesses a [PAR-3] rejection names, the lower iteration's first. -/
 def pairNamed (src : Source) (l : CertifiedAt) (r : PermissionRejection) : List String :=
-  let accesses := ((l.view secondCaseParams src).map (·.iteration.accesses)).getD []
+  let accesses := ((l.view params src).map (·.iteration.accesses)).getD []
   accesses.zipIdx.flatMap fun (a, i) => accesses.zipIdx.filterMap fun (b, j) =>
     if r.payload == s!"the accesses {i} and {j} of two iterations are left overlapping: unproved" then
       some (accessText a ++ ", " ++ accessText b)
@@ -85,19 +109,19 @@ def pairNamed (src : Source) (l : CertifiedAt) (r : PermissionRejection) : List 
 /-- Whether everything a verdict needs is formed, and it is withheld only for
 what the reading leaves out (`CertifiedAt.leavesOut`). -/
 def onlyLeftOut (src : Source) (l : CertifiedAt) : Bool :=
-  match memberOf secondCaseParams src l.f l.outer (.iteration l.loop), l.view secondCaseParams src,
-      l.judge secondCaseParams src with
-  | some (m, true), some v, some _ => m.accesses.all (·.place.isSome) && l.leavesOut secondCaseParams src v
+  match memberOf params src l.f l.outer (.iteration l.loop), l.view params src,
+      l.judge params src with
+  | some (m, true), some v, some _ => m.accesses.all (·.place.isSome) && l.leavesOut params src v
   | _, _, _ => false
 
 /-- What is listed of a verdict, and whether the loop is a site. -/
 def outcome (src : Source) : List (String × Bool) :=
   (certifiedOf src).map fun l =>
-    (match l.verdict secondCaseParams src with
+    (match l.verdict params src with
       | .unread => if onlyLeftOut src l then "left out" else "none"
       | .holds => "holds"
       | .rejected r => if r.rule == "PAR-3" then "PAR-3: " ++ "; ".intercalate (pairNamed src l r) else r.rule,
-     (sitesOf secondCaseParams src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
+     (sitesOf params src).any fun s => s.form == .certified && s.fn == l.f.name && s.first == l.loop)
 
 def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element", fill [] (guarded "i"), [("holds", true)]),
@@ -133,6 +157,10 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill row ("let o = words * i;" :: guarded "o" "r") (first := either), [("holds", true)]),
   ("one element through it", fill [] ["set r^[0_u64] = i;"] (first := either),
     [("PAR-3: write c[0], write c[0]", false)]),
+  ("the binder's element through a reference that each round of a loop around this one rebinds to another shape",
+    unlike "set r^[i] = i;", [("holds", true)]),
+  ("one element through it, of whose target the reading says only what the rounds share",
+    unlike "set r^[0_u64] = i;", [("left out", false)]),
   ("the binder's element of a parameter that is a run",
     fill [] (guarded "i") (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"), [("holds", true)]),
   ("one element of such a parameter",
@@ -210,7 +238,7 @@ theorem rowSites_views : ViewsHaveTheirMembers rowCode rowCode.judges rowCode.la
     let got := outcome src
     if got == listed then none
     else
-      let full := (certifiedOf src).map fun l => reprStr (l.verdict secondCaseParams src)
+      let full := (certifiedOf src).map fun l => reprStr (l.verdict params src)
       some s!"{what}: {got}, {full}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
