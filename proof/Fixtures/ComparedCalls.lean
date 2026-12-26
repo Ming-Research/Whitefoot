@@ -125,14 +125,14 @@ section Decided
 variable {r : Realization FTy Nat} {m : Machine Nat} {s : CallSite} {b : Boundary FTy Clause}
   {args : List (String × Held)}
 
-/-- No place `y` writes covers one a part of `x`'s path selects, where both
-stand. -/
+/-- No place `y` writes covers the storage a part of `x`'s path ends at, where
+both stand. -/
 def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !y.access.write || !r.standsAt m frame "main" 0 y.access.path ||
     (List.range (x.access.path.steps.length + 1)).all fun n =>
       !r.standsAt m frame "main" 0 (x.access.path.upTo n) ||
-        (r.placesAt m frame "main" 0 (x.access.path.upTo n)).all fun p =>
-          (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers p
+        (r.selectedAt m frame "main" 0 (x.access.path.upTo n)).all fun z =>
+          (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers z.storage
 
 /-- `ArgumentsApart.around`, decided. -/
 def aroundHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
@@ -180,17 +180,17 @@ theorem argumentsApart_of
     simp only [hw, hx, hy, Bool.not_true, Bool.not_false, Bool.true_and, Bool.and_self, Bool.false_or,
       List.all_eq_true, Bool.not_eq_true'] at at_
     exact at_ p hp q hq
-  · intro x y hxy hw hy n hn p hp q hq
+  · intro x y hxy hw hy n z hn hz q hq
     have both : clear r m x y = true := by
       rcases hxy with h | h
       · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp around _ h)).1
       · exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp around _ h)).2
     unfold clear at both
     simp only [hw, hy, Bool.not_true, Bool.false_or] at both
-    rw [upTo_min] at hn hp
+    rw [upTo_min] at hn hz
     have at_ := List.all_eq_true.mp both _ (min_mem n _)
-    simp only [hn, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true'] at at_
-    exact at_ p hp q hq
+    simp only [hn, hz, Option.all_some, Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true'] at at_
+    exact at_ q hq
   · intro k move place offsets v bits signed z ha hv e he n step l t hs hl ht
     have at_ := List.all_eq_true.mp positions k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp ha).1)
     simp only [ha, hv] at at_
@@ -200,9 +200,9 @@ theorem argumentsApart_of
     exact of_decide_eq_true at_
 
 theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m frame "main" 0 y.access.path = true →
-    ∀ n, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
-      ∀ p ∈ r.placesAt m frame "main" 0 (x.access.path.upTo n), ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
-        q.covers p = false) : clear r m x y = true := by
+    ∀ n z, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
+      r.selectedAt m frame "main" 0 (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
+        q.covers z.storage = false) : clear r m x y = true := by
   unfold clear
   cases hw : y.access.write with
   | false => rfl
@@ -215,8 +215,12 @@ theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m 
       cases hn : r.standsAt m frame "main" 0 (x.access.path.upTo n) with
       | false => rfl
       | true =>
-        simp only [Bool.not_true, Bool.false_or, List.all_eq_true, Bool.not_eq_true']
-        exact h hw hy n hn
+        simp only [Bool.not_true, Bool.false_or]
+        cases hz : r.selectedAt m frame "main" 0 (x.access.path.upTo n) with
+        | none => rfl
+        | some z =>
+          simp only [Option.all_some, List.all_eq_true, Bool.not_eq_true']
+          exact h hw hy n z hn hz
 
 /-- So a call of which the second is false is refused by `around`. -/
 theorem around_decided (h : ArgumentsApart r m frame "main" 0 s b args) : aroundHolds r m s b = true :=

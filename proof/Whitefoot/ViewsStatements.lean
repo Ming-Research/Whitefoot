@@ -25,7 +25,7 @@ condition of acceptance.
 - `calls` and `rows`: the program is within the limit #1891 removes.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
 - `events`: every other event is typed (#762), and the places a formation or
-  a selection through a reference selects are formed (#508).
+  a selection through a reference selects are formed (#2065).
 - `parts`: the types of a written place and of its locations agree (#762).
 - `constants`: no event writes a named constant itself [SET-1] (#762).
 - `exchanges`: OP-11 admits every exchange [OP-11] (#762 reads which operands
@@ -89,7 +89,7 @@ def ViewsCoverWrites : Prop :=
     FormedBefore true R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
 
 /-- The read half. No statement of part L4 speaks of a step's reads yet;
-#508 proves it with that statement. -/
+#2065 proves it with that statement. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
@@ -97,7 +97,7 @@ def ViewsCoverReads : Prop :=
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     FormedBefore false R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
 
-/-- Two paths chapter 9 holds disjoint select places that do not overlap, at
+/-- Two paths chapter 9 holds disjoint select places that share no storage, at
 each machine whose cells are lawful, whose state answers truly and whose
 running frames hold well-formed references. -/
 def ViewsOverlapSound : Prop :=

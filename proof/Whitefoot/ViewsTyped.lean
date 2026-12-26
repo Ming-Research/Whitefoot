@@ -142,7 +142,7 @@ def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T
 /-- What `callsTyped` says beyond the callees' signatures and the returns:
 each event is `otherTyped`, and each place it names has steps of its bases'
 types and takes a map's key from a reference to bytes [OP-4]. Three of its conditions are on the places a formation or a selection
-through a reference selects, which #508 owes; chapter 6's typing of the source
+through a reference selects, which #2065 owes; chapter 6's typing of the source
 gives the others, which #762 reads. -/
 def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
   (List.range bodies.length).all fun fn =>

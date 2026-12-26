@@ -547,7 +547,7 @@ def CutEntriesApart {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
 /-- A location a node writes, or where `write` is false reads, selects, in the
 store the step forms it in, a place under what each of its prefixes selects in the store before the step: no
 earlier write of the same row moves a descriptor word one of its positions
-reads [OP-4, WIN-1]. #508 owes it with the read half of `RowCoverHyp`, whose
+reads [OP-4, WIN-1]. #2065 owes it with the read half of `RowCoverHyp`, whose
 places are those of the store before the step. -/
 def FormedBefore {C P : Type} [Code C P] (write : Bool) (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
