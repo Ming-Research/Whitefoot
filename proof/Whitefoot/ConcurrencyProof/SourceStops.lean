@@ -2,7 +2,7 @@ import Whitefoot.RowReasons
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.MembersNeverWait
 import Whitefoot.ConcurrencyProof.RunningFrames
-import Whitefoot.OwnProofs.Stops
+import Whitefoot.ConcurrencyProof.StepReasons
 import Whitefoot.Realizes
 
 /-!
@@ -49,7 +49,7 @@ theorem siteCode_rowsSettle {c : SiteCode} (formed : SitesFormed c)
 
 namespace SourceStops
 
-open FrameStep StepWalk ReadyArrivalsProof
+open FrameStep StepWalk ReadyArrivalsProof StepReasons
 
 variable {G : P → Prop} {m n : Machine P}
 
@@ -416,102 +416,6 @@ omit [Code C P]
 
 variable {s : StrandId} {why : String}
 
-private theorem write_fine {hs : List ObjId} {p : Place} {v : Held}
-    (h : lifecycleWrite m s hs p v = .error why) : Fine why := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · cases h
-  · cases h
-    decide +kernel
-
-private theorem writes_fine {hs : List ObjId} :
-    ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m s hs ps = .error why → Fine why
-  | [], m, h => by simp [writePairs] at h
-  | (p, v) :: ps, m, h => by
-    simp only [writePairs] at h
-    split at h
-    · exact writes_fine h
-    · cases h
-      exact write_fine (by assumption)
-
-private theorem create_fine {hs : List ObjId} {o : ObjId} {k : ObjKind} {w : Owned → List ObjId} {v : Owned}
-    {p : Place} (h : create m s hs o k w v p = .error why) : Fine why := by
-  simp only [create] at h
-  exact write_fine h
-
-private theorem share_fine {hs : List ObjId} {o : ObjId} {p : Place}
-    (h : share m s hs o p = .error why) : Fine why := by
-  simp only [share] at h
-  repeat' split at h
-  all_goals first
-    | exact write_fine h
-    | (cases h; decide +kernel)
-
-private theorem endHandle_fine {o : ObjId} {r : Option Place} (h : endHandle m s o r = .error why) : Fine why := by
-  simp only [endHandle] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; decide +kernel)
-
-private theorem endHandles_fine : ∀ {os : List ObjId} {m : Machine P}, endHandles m s os = .error why → Fine why
-  | [], m, h => by simp [endHandles] at h
-  | o :: os, m, h => by
-    simp only [endHandles] at h
-    split at h
-    · cases h
-      exact endHandle_fine (by assumption)
-    · split at h
-      · cases h
-        exact endHandles_fine (by assumption)
-      · cases h
-
-private theorem complete_fine : ∀ {os : List ObjId} {m : Machine P}, completeStatement m s os = .error why → Fine why
-  | [], m, h => by simp [completeStatement] at h
-  | o :: os, m, h => by
-    simp only [completeStatement] at h
-    split at h
-    · cases h
-      exact endHandle_fine (by assumption)
-    · split at h
-      · cases h
-        exact complete_fine (by assumption)
-      · cases h
-
-private theorem release_fine {w : Owned → List ObjId} {p : Place} (h : release w m s p = .error why) :
-    Fine why := by
-  simp only [release] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | exact endHandles_fine h
-    | (cases h; decide +kernel)
-
-private theorem life_fine {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .error why) : Fine why := by
-  simp only [endOfLife] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; decide +kernel)
-
-private theorem begin_fine {o : ObjId} (h : beginStatement m s o = .error why) : Fine why := by
-  simp only [beginStatement] at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; decide +kernel)
-
-private theorem results_fine {r : StrandReach} :
-    ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → Fine why
-  | [], m, h => by simp [joinResults] at h
-  | i :: is, m, h => by
-    simp only [joinResults] at h
-    repeat' split at h
-    all_goals first
-      | exact results_fine h
-      | (cases h; exact write_fine (by assumption))
-      | (cases h; decide +kernel)
-
 private theorem test_fine {holding : List ObjId} {t : Store} :
     ∀ {test : Test} {acc : List Access}, test.Fine → evalTest holding test t acc = .error why → Fine why
   | .read p k, acc, fine, h => by
@@ -577,22 +481,13 @@ private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers 
   all_goals repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact write_fine (by assumption))
-    | (cases h; exact writes_fine (by assumption))
-    | (cases h; exact create_fine (by assumption))
-    | (cases h; exact share_fine (by assumption))
-    | (cases h; exact begin_fine (by assumption))
-    | (cases h; exact complete_fine (by assumption))
+    | (cases h; exact (write_reason (by assumption)).1)
+    | (cases h; exact (writes_reason (by assumption)).1)
+    | (cases h; exact (create_reason (by assumption)).1)
+    | (cases h; exact (share_reason (by assumption)).1)
+    | (cases h; exact (begin_reason (by assumption)).1)
+    | (cases h; exact (complete_reason (by assumption)).1)
     | (cases h; exact absurd ⟨by assumption, by first | rfl | assumption⟩ free)
-    | (cases h; decide +kernel)
-
-private theorem owed_fine {st : Strand P} {p : Pending} (h : pendingStep m st p = .stop (.stuck why)) :
-    Fine why := by
-  cases p <;> simp only [pendingStep] at h <;> split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact release_fine (by assumption))
-    | (cases h; exact life_fine (by assumption))
     | (cases h; decide +kernel)
 
 end Reasons
@@ -605,7 +500,7 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
   have hst : st.Settled G := settled rows reach st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
-  · exact owed_fine h
+  · exact (owed_reason h).1
   · rename_i owes
     split at h
     · rename_i run
@@ -639,11 +534,11 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
       · split at h
         · cases h
         · cases h
-          exact results_fine (by assumption)
+          exact (results_reason (by assumption)).1
     · repeat' split at h
       all_goals first
         | (cases h; done)
-        | (cases h; exact write_fine (by assumption))
+        | (cases h; exact (write_reason (by assumption)).1)
     · rename_i o hd seen next eq
       have mode : hd.Settled := by
         have mode := hst.2

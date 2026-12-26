@@ -71,6 +71,7 @@ structure Along (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting sr
   state : R.stateAt src (SPt.of f.point) = some st0
   stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs
   taken : ActsTaken (R.setting src) st0 done (R.reading src m prior s f) a inputs held
+  admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v
 
 variable (R src f st0) in
 /-- The acts of an edge from the point begin with `acts`. -/
@@ -83,15 +84,21 @@ theorem OnEdge.before {xs ys : List (Act (R.setting src))} (h : OnEdge R src f s
   exact ⟨ys ++ after, by rw [← List.append_assoc]; exact edge⟩
 
 theorem Along.start (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st0 (R.reading src m prior s f) v) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  ⟨state, stands, .nil _ _ _⟩
+  ⟨state, stands, .nil _ _ _, admits⟩
+
+/-- Before any act the arrival is the reading of the newest machine. -/
+theorem Along.begins (h : Along R src m prior s f st0 inputs [] a held) : a = R.reading src m prior s f := by
+  cases h.taken
+  rfl
 
 theorem Along.step (h : Along R src m prior s f st0 inputs done a held) {acts : List (Act (R.setting src))}
     {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     (more : ActsTaken (R.setting src) (st0.applyAll done) acts a b held out) :
     Along R src m prior s f st0 inputs (done ++ acts) b out :=
-  ⟨h.state, h.stands, h.taken.append more⟩
+  ⟨h.state, h.stands, h.taken.append more, h.admits⟩
 
 theorem _root_.Kernel.ValidAs.validWith {st : State (R.setting src)} {act : ActId} {acc : List RowEvent}
     (h : ValidAs m s act acc st a) : ValidWith m s act acc st a := by
@@ -315,6 +322,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
     (stood : Stood R src m s f st0 strand (.write p h next) acc done a)
     (rest : ∀ b out acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
       Stood R src m s f st0 strand next acc (done ++ [act]) b → a.store.put p (some h) = some b.store →
+      b.place = a.place →
       Does strand.reach Post (R.SiteReached src) next b.store acc) :
     Does strand.reach Post (R.SiteReached src) (.write p h next) a.store acc := by
   have same : p.redirectBy strand.reach.redirect = p := by rw [plain]; rfl
@@ -340,13 +348,13 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
       have move : RowAdvance strand.reach (.write p h next) a.store { kind := .write, place := p }
           (RowEvent.ofWrite { kind := .write, place := p } p h) next store :=
         .write (by rw [same]) hd hp
-      obtain ⟨b, out, taken, eqs, _, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held acc
+      obtain ⟨b, out, taken, eqs, placed, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held acc
         (along.inRow stood.valid.validWith edge) p (some h) store (written exists_)
         (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
       have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken)
         ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
-        (by rw [eqs]; exact hp)
+        (by rw [eqs]; exact hp) placed
       rw [eqs] at rest
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
       · exact rest.1 t' events c eq
