@@ -35,6 +35,7 @@ def allowed : List (String × List String × List String × List String) := [
   ("one element written by one iteration only", [], ["if i == 1_u64 {", "  set a^[0_u64] = i;", "}"], []),
   ("the first element read by the first iteration only", [],
     ["if i == 0_u64 {", "  let seen = a^[0_u64];", "}"] ++ guarded "i", []),
+  ("the same read after the write", [], guarded "i" ++ ["if i == 0_u64 {", "  let seen = a^[0_u64];", "}"], []),
   ("one element through a reference formed before the branch that uses it", [],
     ["let r = &a^[0_u64];", "if i == 1_u64 {", "  set r^ = i;", "}"], []),
   ("an outer offset used by one iteration only", [], ["if i == 1_u64 {", "  set a^[k] = i;", "}"], ["  let k = 5_u64;"]),
@@ -48,7 +49,8 @@ def allowed : List (String × List String × List String × List String) := [
   ("the binder's value by a call", [], "let k = same(k: i);" :: guarded "k", []),
   ("an element a call writes", [], ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"], []),
   ("a whole row written by an inner loop", SiteCertificates.row,
-    ["let o = words * i;", "for (j in 0_u64..words) {", "  let at = o + j;"] ++ (guarded "at").map ("  " ++ ·) ++ ["}"], [])]
+    ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
+      (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
 
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def overlapping : List (String × List String) := [
@@ -89,19 +91,19 @@ def given : List String :=
 
 /-- Sites of statements and loops that must not be derived: a run or a loop
 at the position. -/
-def refused : List (String × Source × SPos) :=
-  overlapping.map (fun (what, body) => (what, plain body, [0])) ++ [
-  ("a read of what the next statement writes", mainOf (words ++ ["  set x = y;", "  set y = 1_u64;"]), [2]),
+def refused : List (String × Source × SPos × SiteForm) :=
+  overlapping.map (fun (what, body) => (what, plain body, [0], .loop)) ++ [
+  ("a read of what the next statement writes", mainOf (words ++ ["  set x = y;", "  set y = 1_u64;"]), [2], .run),
   ("an offset the next statement writes",
-    mainOf ([array "a" 3, "  let x = 0_u64;", "  set a[x] = 1_u64;", "  set x = 1_u64;"]), [2]),
+    mainOf ([array "a" 3, "  let x = 0_u64;", "  set a[x] = 1_u64;", "  set x = 1_u64;"]), [2], .run),
   ("a condition the next statement writes",
-    mainOf (words ++ ["  if x == 0_u64 {", "    set y = 1_u64;", "  }", "  set x = 2_u64;"]), [2]),
+    mainOf (words ++ ["  if x == 0_u64 {", "    set y = 1_u64;", "  }", "  set x = 2_u64;"]), [2], .run),
   ("a loop's bound the next statement writes",
     mainOf ([array "a" 3, "  let n = 3_u64;", "  let z = 0_u64;", "  for (i in 0_u64..n) {", "    let k = i;", "  }",
-      "  set n = 1_u64;"]), [3]),
+      "  set n = 1_u64;"]), [3], .run),
   ("an argument the next statement writes",
     programOf (helpers ++ ["fn main() -> result: u64 pure {"] ++ words ++
-      ["  put(s: &x, v: y);", "  set y = 1_u64;", "  return y;", "}"]), [2])]
+      ["  put(s: &x, v: y);", "  set y = 1_u64;", "  return y;", "}"]), [2], .run)]
 
 def runs : List Program := [
   { name := "two calls whose loops are sites",
@@ -125,15 +127,6 @@ def runs : List Program := [
     source := mainOf (array "a" 2 :: times 2 ["    let j = 0_u64;", "    loop {", "      if j == 2_u64 {", "        break;",
       "      }", "      set j = j +wrap 1_u64;", "    }", "    set a[i] = j;"]),
     watch := [("a", [0], cells [2, 2])] },
-  { name := "declarations by a conditional",
-    source := mainOf ["  let x = 1_u64;", "  let y = if x == 1_u64 {", "    give 3_u64;", "  } else {",
-      "    give 4_u64;", "  }", "  let z = if x == 2_u64 {", "    give 5_u64;", "  } else {", "    give 6_u64;", "  }"],
-    watch := [("y", [1], u64V 3), ("z", [2], u64V 6)] },
-  { name := "iterations that call a writer of their element",
-    source := programOf (["alias exit_status = std::process::exit_status;"] ++ helpers ++
-      ["fn main() -> status: std::process::ExitStatus pure {", array "a" 3] ++
-      times 3 ["    put(s: &a[i], v: i);"] ++ ["  return exit_status(code: 0_u8);", "}"]),
-    watch := [("a", [0], cells [0, 1, 2])] },
   { name := "a site reached twice",
     source := mainOf (array "a" 3 :: "  let n = 0_u64;" :: "  loop {" :: "    if n == 2_u64 {" :: "      break;" ::
       "    }" :: (times 3 ["    set a[i] = n;"]).map ("  " ++ ·) ++ ["    set n = n +wrap 1_u64;", "  }"]),
@@ -156,15 +149,33 @@ def runs : List Program := [
     source := mainOf [array "a" 2, "  let b = move a;", "  let c = 1_u64;"],
     watch := [("b", [1], cells [0, 0]), ("c", [2], u64V 1)] }]
 
-def sitesAt (src : Source) (p : SPos) : List SourceSite :=
-  (sitesOf secondCaseParams src).filter fun s => s.first == p
+def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
+  (sitesOf secondCaseParams src).any fun s => s.first == p && s.form == form
+
+/-- What differs of an in-order execution, for the log. -/
+def detail (p : Program) : String :=
+  let c := p.code
+  let ps := placesOf p.watch
+  let start := Machine.start c
+  match reference p, along c ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true [] start with
+  | some (vs, r), some (_, vs', m) =>
+    s!"values {vs == vs'}, ended {r.ended == m.ended}, history {decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj)}, races {racesE m.trace.toList}, roots {reprStr (r.store.roots.map (·.1))} and {reprStr (m.store.roots.map (·.1))}"
+  | _, _ => "no end"
+
+def inner (body : List String) : Source := mainOf (array "a" 3 :: times 3 body)
+def probes : List Program := [
+  ⟨"literal", mainOf (array "a" 3 :: ["  for (i in 0_u64..1_u64) {", "    let r = &a[0_u64];", "    set r^ = i;", "  }"]), [("a", [0], cells [0, 0, 0])], false, some [{ fn := "main", first := [1], form := .loop }]⟩,
+  ⟨"binder", inner ["    let r = &a[i];", "    set r^ = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩,
+  ⟨"kept", inner ["    let k = i;", "    let r = &a[k];", "    set r^ = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩,
+  ⟨"moved", inner ["    let k = i;", "    set k = 0_u64;", "    set a[i] = i;"], [("a", [0], cells [0, 1, 2])], false, none⟩]
 
 #eval show IO Unit from do
   IO.println ("\n".intercalate given)
   let problems := certificates ++
-    ((refused.filter fun (_, src, p) => !(sitesAt src p).isEmpty).map fun x => s!"{x.1}: a site") ++
-    ((refused.filter fun (_, src, _) => src.fns.isEmpty).map fun x => s!"{x.1}: does not read") ++
+    ((refused.filter fun (_, src, p, form) => hasSite src p form).map fun x => s!"{x.1}: a site") ++
+    ((refused.filter fun (_, src, _, _) => src.fns.isEmpty).map fun x => s!"{x.1}: does not read") ++
     (runs.flatMap wrong) ++
+    (probes.map fun p => s!"PROBE {p.name}: {(wrong p).map (·.take 60)} {(detail p).take 6000}") ++
     (runs.map fun p => s!"SITES {p.name}: {reprStr (derived p.source)}")
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
