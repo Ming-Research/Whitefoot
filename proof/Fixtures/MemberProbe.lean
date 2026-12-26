@@ -88,6 +88,8 @@ structure Program where
   every : Bool := false
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
+  /-- Sites that are among the derived ones. -/
+  among : List Listed := []
 
 def Program.code (p : Program) : SiteCode :=
   match p.sites with
@@ -116,6 +118,8 @@ def wrong (p : Program) : List String :=
     let alike := fun (vs : List (Option Held)) (m : Machine SourcePt) =>
       endsAlike (some ref) m && vs == expected && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
+      (p.among.filter fun x => !c.sites.any fun s => (s.first, s.count, s.form) == x).map (fun x =>
+        s!"{p.name}: {reprStr x} is no site") ++
       (if ref.ended.isSome && vs == expected then [] else [s!"{p.name}: the source ends otherwise"]) ++
       ([("in order", ({} : Env), false), ("taken", taking, true)].flatMap fun (what, env, takes) =>
         picks.zipIdx.flatMap fun (pick, i) =>
@@ -218,6 +222,24 @@ def programs : List Program := [
     source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
       "  set q^[1_u64] = 2_u64;"],
     watch := [("a", [0], cells [0, 1, 2, 0, 0, 0])] },
+  { name := "loops through a copy of a reference, made before the loop and by each iteration",
+    source := six (["  let r = &a;", "  let c = r;"] ++ times 2 ["    set c^[i] = 5_u64;"] ++
+      times 2 ["    let q = r;", "    let k = i + 2_u64;", "    set q^[k] = 6_u64;"]),
+    watch := [("a", [0], cells [5, 5, 6, 6, 0, 0])], among := [([3], 1, .loop), ([4], 1, .loop)] },
+  { name := "loops whose iterations each form a run, from outer values and from one they compute alike",
+    source := six (["  let lo = 1_u64;", "  let hi = 6_u64;"] ++
+      times 2 ["    let q = &a[lo..hi];", "    set q^[i] = 3_u64;"] ++
+      times 2 ["    let m = lo + 1_u64;", "    let q = &a[m..hi];", "    set q^[i] = 4_u64;"]),
+    watch := [("a", [0], cells [0, 3, 4, 4, 0, 0])], among := [([3], 1, .loop), ([4], 1, .loop)] },
+  -- The five statements write an element of a part of the run `r`, one of `r`
+  -- before it, one of another run, one through a reference to the whole array
+  -- and one by the array's name.
+  { name := "a loop over a run, then elements of runs beside others of their array",
+    source := mainOf ([array "a" 7, "  let r = &a[0_u64..3_u64];"] ++ times 2 ["    set r^[i] = 5_u64;"] ++
+      ["  let p = &r^[1_u64..3_u64];", "  let q = &a[3_u64..5_u64];", "  let w = &a;",
+        "  set p^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;", "  set q^[0_u64] = 3_u64;", "  set w^[5_u64] = 6_u64;",
+        "  set a[6_u64] = 4_u64;"]),
+    watch := [("a", [0], cells [2, 1, 0, 3, 0, 6, 4])], among := [([2], 1, .loop), ([6], 5, .run)] },
   moved 1]
 
 /-- Whether a program stops before its end, in order and with its site taken,

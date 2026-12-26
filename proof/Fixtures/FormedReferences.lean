@@ -31,9 +31,9 @@ def code : SiteCode := ⟨{ source := program, params := secondCaseParams }, [lo
 
 def env : Env := { overlap := fun _ _ => true }
 
-/-- The machine at which a frame launches the loop, with that frame, looked for
+/-- The machine at which a frame launches a site, with that frame, looked for
 along the root's own steps. -/
-def launchFrom : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
+def launchFrom (code : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Frame SourcePt)
   | 0, _ => none
   | n + 1, m =>
     let launching : Option (Frame SourcePt) :=
@@ -43,10 +43,10 @@ def launchFrom : Nat → Machine SourcePt → Option (Machine SourcePt × Frame 
         | _ => false
     match launching with
     | some f => some (m, f)
-    | none => (stepBy code env m []).bind (launchFrom n)
+    | none => (stepBy code env m []).bind (launchFrom code n)
 
 def launched : Option (Store × ActId) :=
-  (launchFrom 60 (Machine.start code)).map fun (m, f) => (launchStore m f, f.act)
+  (launchFrom code 60 (Machine.start code)).map fun (m, f) => (launchStore m f, f.act)
 
 /-- What `f` says of the reference named `x`: the store of the launch, its
 activation, the variable and the location its view has for it. -/

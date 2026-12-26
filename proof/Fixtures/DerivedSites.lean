@@ -60,12 +60,14 @@ lines `after` follow. -/
 def elementAt (after : List String) : Source :=
   mainOf ([array "a" 3, "  let k = 1_u64;", "  let r = &a[k];"] ++ after)
 
-/-- The lines `body` over an array of six and two offsets of it, `lo` at most
-one and `hi` four at the least. -/
-def between (body : List String) : Source :=
-  programOf (["fn part(lo: u64, hi: u64) -> result: unit pure {", array "a" 6] ++
+/-- The function `part`: the lines `body` over an array of six and two offsets
+of it, `lo` at most one and `hi` four at the least. -/
+def part (body : List String) : List String :=
+  ["fn part(lo: u64, hi: u64) -> result: unit pure {", array "a" 6] ++
     (["6_u64 < hi", "1_u64 < lo", "hi < 4_u64"].flatMap fun c => [s!"  if {c} \{", "    return unit;", "  }"]) ++
-    body ++ ["  return unit;", "}"])
+    body ++ ["  return unit;", "}"]
+
+def between (body : List String) : Source := programOf (part body)
 
 /-- `r` leads to the run of `a` from 2 up to 6, and `q` to the part of that run
 from its 1 up to its 3. -/
@@ -188,6 +190,11 @@ def expected : List (String × Source × List Listed) := [
       "  set r^[1_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"], [lets]),
   ("a run each iteration forms from a value it computes alike",
     between (times 2 ["    let m = lo + 1_u64;", "    let q = &a[m..hi];", "    set q^[i] = i;"]), [([4], 1, .loop)]),
+  ("one element of it",
+    between (times 2 ["    let m = lo + 1_u64;", "    let q = &a[m..hi];", "    set q^[0_u64] = i;"]), []),
+  ("a run each iteration forms from two outer values",
+    between (times 2 ["    let q = &a[lo..hi];", "    set q^[i] = i;"]), [([4], 1, .loop)]),
+  ("one element of that run", between (times 2 ["    let q = &a[lo..hi];", "    set q^[0_u64] = i;"]), []),
   ("a run each iteration forms from a value of its own",
     between (times 2 ["    let m = i + 1_u64;", "    let q = &a[m..hi];", "    set q^[0_u64] = i;"]), []),
   ("a run formed from a binding each iteration assigns",
