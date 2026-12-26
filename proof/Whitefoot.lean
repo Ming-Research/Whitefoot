@@ -254,6 +254,7 @@ import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
 import Whitefoot.SourceStarts
 import Whitefoot.SourceGuards
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness

@@ -90,6 +90,13 @@ private theorem reads_count {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) (
   · exact hk _
   · exact .outside _ (by decide +kernel)
 
+private theorem reads_entries {k : Place → List Place → Row P} (hk : ∀ p ks, OnlyReads (k p ks)) (h : Held) :
+    OnlyReads (withEntriesLength k h) := by
+  simp only [withEntriesLength]
+  split
+  · exact hk _ _
+  · exact .outside _ (by decide +kernel)
+
 /-- The walks over atoms, places, steps and runs together: each consumes only
 at a `move`, which its check finds. -/
 private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
@@ -118,9 +125,9 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
               (match namedLast? p with
               | some (b, _) =>
                 placeKeepsStore n b &&
-                  (match runBorrow? b with
-                  | some run => runKeepsStore n run
-                  | none =>
+                  ((match runBorrow? b with
+                    | some run => runKeepsStore n run
+                    | none => true) &&
                     match referentHolder? b with
                     | some holder => placeKeepsStore n holder
                     | none => true)
@@ -136,40 +143,46 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
               | none => .outside "a length of a place that is no run"
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+            | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q k) := by
       rcases found : measured? prm src p with _ | ⟨b, cell⟩
       · exact place p _ ok.1 fun q => .read q k hk
       have base : placeKeepsStore n b = true ∧
           (match runBorrow? b with
           | some run => runKeepsStore n run
-          | none =>
-            match referentHolder? b with
-            | some holder => placeKeepsStore n holder
-            | none => true) = true := by
+          | none => true) = true ∧
+          (match referentHolder? b with
+          | some holder => placeKeepsStore n holder
+          | none => true) = true := by
         have kept := ok.2
-        unfold measured? at found
-        cases last : namedLast? p with
-        | none => rw [last] at found; cases found
-        | some last' =>
-          obtain ⟨b', step⟩ := last'
-          rw [last] at found kept
-          simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
-          obtain ⟨_, _, same, _⟩ := found
-          subst same
-          exact Bool.and_eq_true_iff.mp kept
+        obtain ⟨step, last⟩ := ReferentOperand.measured_last found
+        rw [last] at kept
+        have parts := Bool.and_eq_true_iff.mp kept
+        exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
       cases cell with
       | constant m => exact place b _ base.1 fun _ => hk _
       | word path => exact place b _ base.1 fun q => .read _ k hk
       | elements =>
         dsimp only
         cases run : runBorrow? b with
-        | some r => exact runOf r _ (by simpa only [run] using base.2) (reads_count hk)
+        | some r => exact runOf r _ (by simpa only [run] using base.2.1) (reads_count hk)
         | none =>
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact place holder _ (by simpa only [run, holds] using base.2) fun q => .read q _ (reads_count hk)
+            exact place holder _ (by simpa only [holds] using base.2.2) fun q => .read q _ (reads_count hk)
           | none => exact .outside _ (by decide +kernel)
+      | entries =>
+        dsimp only
+        cases holds : referentHolder? b with
+        | some holder =>
+          exact place holder _ (by simpa only [holds] using base.2.2) fun q =>
+            .read q _ (reads_entries fun p _ => .read p k hk)
+        | none => exact .outside _ (by decide +kernel)
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k safe hk
       rw [withAtom]
@@ -183,7 +196,26 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
         simp [atomKeepsStore, kids] at safe
       · rename_i x p kids
         cases found : runBorrow? p with
-        | none => exact place p _ (by simpa only [atomKeepsStore, kids, found] using safe) fun q => hk (.ref q)
+        | none =>
+          have ok := safe
+          simp only [atomKeepsStore, kids, found] at ok
+          have keeps := Bool.and_eq_true_iff.mp ok
+          have whole := place p (fun q => k (.ref q)) keeps.1 fun q => hk (.ref q)
+          dsimp only
+          rcases cell : measured? prm src p with _ | ⟨b, how⟩
+          · exact whole
+          cases how with
+          | constant | elements | word => exact whole
+          | entries =>
+            dsimp only
+            cases holds : referentHolder? b with
+            | none => exact .outside _ (by decide +kernel)
+            | some holder =>
+              refine place holder _ ?_ fun q => .read q _ (reads_entries fun p ks => hk (.ref p ks))
+              obtain ⟨step, last⟩ := ReferentOperand.measured_last cell
+              have kept := keeps.2
+              rw [last] at kept
+              simpa only [holds] using kept
         | some r => exact runOf r k (by simpa only [atomKeepsStore, kids, found] using safe) hk
       · refine plain _ k ?_ hk
         have ok := safe

@@ -438,13 +438,8 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 
 /-! ## The code with its sites -/
 
-/-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
-member returns to the machine, which resumes the site only after all the members have
-returned. -/
-def memberReturnPhase : Nat := 10
-
-/-- The member's first point keeps the caller for operand selection alone. -/
+/-- The member's first point keeps the caller, in whose activation its
+operands are selected. -/
 def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=
   { fn := s.fn, pos := p, caller := some caller }
 
@@ -493,17 +488,22 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Ro
 
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
-starter. -/
+starter. As at the launch (`siteMember`), a statement that moves a part of a
+binding is refused. -/
 def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => .outside whyNormalExit
   | some pi =>
     if pi.stmt.prod == "expr_stmt" then
-      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-      | some (g, args) =>
-        let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
-      | none => .outside "a member with no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .outside "a member that moves a part of a binding"
+      | none =>
+        match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+        | some (g, args) =>
+          let resume := pi.next.map fun _ =>
+            { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+          callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
+        | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
 /-- A source's code, `base`, with runs of its statements made overlap
@@ -513,12 +513,11 @@ structure SiteCode where
   sites : List SourceSite
 
 /-- An ordinary point can start a site. The member's phase-zero entry
-and its return belong to the site containing its statement. Only the
-entry carries the caller. -/
+and its return belong to the site containing its statement. Both, and no
+other point, carry the caller. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
   c.sites.find? fun s => s.fn == pt.fn &&
-    if pt.caller.isSome then pt.phase == 0 && s.positions.contains pt.pos
-    else if pt.phase == memberReturnPhase then s.positions.contains pt.pos
+    if pt.caller.isSome then (pt.phase == 0 || pt.phase == memberReturnPhase) && s.positions.contains pt.pos
     else s.first == pt.pos && pt.phase == 0
 
 /-- The member runs its statement in the current store, selecting the
@@ -528,10 +527,10 @@ def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
   | some s =>
     match pt.caller with
-    | some caller => memberCallRow c.base.params c.base.source pt caller
-    | none =>
+    | some caller =>
       if pt.phase == memberReturnPhase then .finish (.ret [])
-      else siteRow c.base.params c.base.source s act
+      else memberCallRow c.base.params c.base.source pt caller
+    | none => siteRow c.base.params c.base.source s act
 
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt

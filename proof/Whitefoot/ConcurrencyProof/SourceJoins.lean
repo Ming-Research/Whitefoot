@@ -26,7 +26,7 @@ variable {c : SiteCode} {ty : SourceTyping} {pt : SourcePt} {act : ActId}
 
 /-- A point an execution of a source's code reaches. -/
 def SiteCode.Good (c : SiteCode) (pt : SourcePt) : Prop :=
-  Steady c.base.source pt ∨ (∃ s, c.siteAt pt = some s) ∧ (pt.caller ≠ none ∨ pt.phase = memberReturnPhase)
+  Steady c.base.source pt ∨ (∃ s, c.siteAt pt = some s) ∧ pt.caller ≠ none
 
 theorem SiteCode.Good.placed (h : c.Good pt) : c.Placed pt := h.elim (fun h => .inl h.1) fun h => .inr h.1
 
@@ -109,7 +109,7 @@ theorem entry_good {s : SourceSite} (hs : s ∈ c.sites) {caller : ActId} {p : S
     c.Good (s.entry caller p) := by
   rcases entry_placed hs (caller := caller) hp with plain | site
   · cases plain
-  · exact .inr ⟨site, .inl fun none_ => by cases none_⟩
+  · exact .inr ⟨site, fun none_ => by cases none_⟩
 
 theorem site_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : SourceSite} (hs : s ∈ c.sites)
     (fnEq : s.fn = pt.fn) (first : s.first = pt.pos) (zero : pt.phase = 0) (plain : pt.caller = none) :
@@ -169,9 +169,9 @@ theorem member_onward (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.si
       (memberCallRow c.base.params c.base.source pt caller) := by
   obtain ⟨_, f, fn, entries⟩ := formed s hs
   obtain ⟨e, eq⟩ := entries caller pt.pos hp
-  obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, callee⟩ := siteMember_call eq
+  obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, callee, moves⟩ := siteMember_call eq
   rw [fnEq] at fn
-  simp only [memberCallRow, fn, Option.bind_some, info, kind, kids, List.head?_cons, callee, beq_self_eq_true,
+  simp only [memberCallRow, fn, Option.bind_some, info, kind, moves, kids, List.head?_cons, callee, beq_self_eq_true,
     ↓reduceIte]
   refine callRow_ends_at fun e ps args r entry resumed => ?_
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
@@ -180,7 +180,7 @@ theorem member_onward (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.si
     rw [called] at plain
     cases plain
   refine ⟨⟨entry_clear (callOf_fn callee) entry, fun k => ⟨?_, fun h => absurd h (none_ k)⟩, ?_⟩,
-    .inl (entry_steady entry), .inr ⟨?_, .inr rfl⟩⟩
+    .inl (entry_steady entry), .inr ⟨?_, fun none_ => by cases none_⟩⟩
   · rintro ⟨_, ten, _⟩
     exact absurd rfl ten
   · rintro ⟨plain, _⟩
@@ -213,18 +213,17 @@ theorem rowAt_onward (accepts : sourceRejections c.base.params c.base.source ty 
     have at_ := List.find?_some site
     cases called : pt.caller with
     | some caller =>
-      simp only [SiteCode.rowAt, site, called]
-      simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
-      exact member_onward formed hs at_.1 at_.2.2 called
-    | none =>
       by_cases phase : pt.phase = memberReturnPhase
       · simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]
         exact .finish _ ⟨⟨fun k owes => owes.2.1 phase, fun whole => whole.2.1 phase⟩, trivial⟩
       · have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
         simp only [SiteCode.rowAt, site, called, other, Bool.false_eq_true, ↓reduceIte]
-        simp only [called, Option.isSome_none, other, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
-          beq_iff_eq] at at_
-        exact site_onward formed follow hs at_.1 at_.2.1 at_.2.2 called
+        simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
+        exact member_onward formed hs at_.1 at_.2.2 called
+    | none =>
+      simp only [SiteCode.rowAt, site, called]
+      simp only [called, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at at_
+      exact site_onward formed follow hs at_.1 at_.2.1 at_.2.2 called
 
 theorem entry_kept : c.Good (Code.entry c) ∧ (sourceOwing c.base.source).Clear (Code.entry c) := by
   show c.Good c.base.source.entryPt ∧ (sourceOwing c.base.source).Clear c.base.source.entryPt
@@ -248,15 +247,14 @@ theorem kept (accepts : sourceRejections c.base.params c.base.source ty = []) (f
 
 /-- A point's phase fits the statement its row carries out, so a join point's
 row finds the start it joins. -/
-theorem joins_stand (good : c.Good pt) (plain : pt.caller = none) (ten : pt.phase ≠ memberReturnPhase) {f : SourceFn}
+theorem joins_stand (good : c.Good pt) (plain : pt.caller = none) {f : SourceFn}
     {pi : PosInfo} {s : Tree} (fn : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
     (rows : s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) :
     JoinsStand f pt.pos pt.phase s := by
   have fits : Fits f.body pt.pos pt.phase := by
-    rcases good with steady | ⟨_, member | phase⟩
+    rcases good with steady | ⟨_, member⟩
     · exact steady.2.2 f fn
     · exact absurd plain member
-    · exact absurd phase ten
   refine ⟨fun h => ?_, fits.whole⟩
   obtain ⟨t, ⟨x, ck⟩, at', start⟩ := fits.joins h
   have stmt : pi.stmt = t.stmt := by
@@ -282,7 +280,7 @@ theorem siteCode_rowsSettle (accepts : sourceRejections c.base.params c.base.sou
     (formed : SitesFormed c) (follow : SitesFollow c) (texts : ReaderTexts c.base.params c.base.source) :
     RowsSettle c c.Good :=
   ⟨entry_kept.1, fun _ act good => settles_onto
-    (SiteCode.rowAt_ends formed texts good.placed (fun plain ten _ _ _ => joins_stand good plain ten) act)
+    (SiteCode.rowAt_ends formed texts good.placed (fun plain _ _ _ _ => joins_stand good plain) act)
     ((rowAt_onward accepts formed follow good).mono fun _ h => h.2)⟩
 
 variable {env : Env} {m : Machine SourcePt} {s : StrandId} {why : String}
