@@ -287,7 +287,6 @@ theorem moved_form {scope : List (String × String)} {s : Tree} {m : PartMove} (
       · exact .inr (beq_iff_eq.1 h)
     have call : (k.prod == "call") = false := by rcases is' with e | e <;> rw [e] <;> decide
     have right : letRights.contains k.prod = true := by rcases is' with e | e <;> rw [e] <;> decide
-    dsimp only
     rw [call, right]
     exact form
   · have off : (s.prod == "let_stmt") = false := beq_eq_false_iff_ne.2 is
@@ -302,7 +301,7 @@ theorem no_blocks {s : Tree} (form : valueForm? s.stmt = none)
   rw [form]
   show formBlocks s.stmt = []
   unfold formBlocks
-  rcases kind with kind | kind <;> rw [kind]
+  rcases kind with kind | kind <;> simp [kind]
 
 /-- What the edge of a start is, among those of its point. -/
 structure StartEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pt : SourcePt)

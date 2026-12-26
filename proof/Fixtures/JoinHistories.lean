@@ -31,7 +31,7 @@ theorem declare_keeps {σ : StateSetting} {st : State σ} {v : SValuation} {a b 
   obtain ⟨p, at_, _, _, _, _, _, _, _, after⟩ := taken
   have apart : (q == p) = false := beq_eq_false_iff_ne.2 fun eq => other (eq ▸ at_)
   unfold historyAfter validAfter at after
-  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp after).1 (r, w) mem
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp after.1).1 (r, w) mem
   simpa [place, content, refers, ended, apart] using one
 
 /-! ## A reference bound between the end of a call and its join -/
