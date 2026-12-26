@@ -110,9 +110,17 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
 /-- The binding that names offset `i` of a place of one of the two. -/
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
 
+/-- Where an iteration's body begins: every iteration that runs passes it, with
+its binder below the range's end. -/
+def begins : Option SPt :=
+  match s.first.getLast? with
+  | some (.iteration q) => some { fn := s.f.name, pos := q ++ [0, 0] }
+  | _ => none
+
 /-- The state both accesses are made in. `points` are the points of each member
-whose states enter it, after an iteration's header, which has its binder. `lower` says which iteration's binder is the lower. It
-is none where a point has no state. -/
+whose states enter it, after an iteration's header, which has its binder, and
+the beginning of its body. `lower` says which iteration's binder is the lower.
+It is none where a point has no state. -/
 def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteStateSetting src)) := do
   let (st, binder) ← s.launch prm src
   let own := match binder with
@@ -124,7 +132,8 @@ def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteState
     | _ => []
   let side := fun (st : State (siteStateSetting src)) (second : Bool) =>
     let states := s.states prm src second
-    (header ++ points second).foldlM (init := st) fun st p =>
+    let first := s.begins.toList.filter fun p => (states.lookup p).isSome
+    (header ++ first ++ points second).foldlM (init := st) fun st p =>
       (states.lookup p).map (addSide shared (sideTag second) st)
   let st ← side st false
   let st ← side st true
@@ -577,24 +586,40 @@ def mayAccumulate (w : SitePlace) : Bool :=
     | .node _ [.node "atom" [.node "place" [.node "pbase" [.leaf x]]]] => (scopeAt l.f p).lookup x.text != binder
     | _ => true
 
+/-- Whether an iteration has at a statement a fact that the comparison of a
+place of it has not (`pairState`): one that holds neither where the iteration
+begins nor where an offset of the place is evaluated. The condition of a branch
+the access lies in is one, where the offsets are literals or were evaluated for
+a reference formed before the branch. Two iterations that take the branch may
+then be told apart by it [PAR-1]. -/
+def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (x : SitePlace) : Bool :=
+  let s : SitePair := { f := l.f, first := l.path, second := l.path }
+  let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
+  let ids := (compared.filterMap states.lookup).flatMap fun st => st.facts.map (·.id)
+  (states.lookup { fn := l.f.name, pos := p }).all fun here => here.facts.any fun f => !ids.contains f.id
+
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115) or was compared in part (`pairPartial`, #2138). -/
+accumulate one cell (#2115), was compared in part (`pairPartial`, #2138) or
+without a fact that holds where one of the accesses is made (`knowsMore`,
+#2138). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
   let named := v.steps.any fun
     | .named _ _ => true
     | _ => false
-  let accesses := v.iteration.accesses.filter (!·.own)
-  named || accesses.any fun a => accesses.any fun b =>
+  let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
+  let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
+  let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
+  named || accesses.any fun (at_, a) => accesses.any fun (at', b) =>
     (a.use.writes || b.use.writes) &&
       match a.place, b.place with
       | some p, some q => !separated p q &&
           (([(a, p), (b, q)].filter (·.1.use.writes)).all (fun x => l.mayAccumulate prm src x.2) ||
-            pairPartial prm src p q)
+            pairPartial prm src p q || l.knowsMore src states at_ p || l.knowsMore src states at' q)
       | _, _ => true
 
 end CertifiedAt
@@ -611,7 +636,8 @@ gives:
 - a step that names a range fact or a type's invariant (#2138);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
-  the facts and values that depend on a branch taken (#2138).
+  the facts and values that depend on a branch taken, or that are made where the
+  iteration knows more than where their offsets are evaluated (#2138).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out
