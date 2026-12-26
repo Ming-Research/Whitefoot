@@ -276,7 +276,7 @@ impl<'unit> Checker<'_, 'unit> {
             .argument_list(node)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    SemanticRule::Type5,
+                    self.types.declarations.cited(SemanticRule::Type5, SemanticRule::Op7),
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )
@@ -373,7 +373,7 @@ impl<'unit> Checker<'_, 'unit> {
             .argument_list(node)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    SemanticRule::Type5,
+                    self.types.declarations.cited(SemanticRule::Type5, SemanticRule::Op7),
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )

@@ -756,7 +756,8 @@ fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
 
 /// [TYPE-5, FN-2] An argument whose count or kind differs from its parameter's
 /// is FN-2's at the type or the call that writes the list, and TYPE-5's at a
-/// construction; one its parameter's built-in bound does not admit is FN-2's.
+/// construction; one its parameter's built-in bound does not admit is FN-2's,
+/// and an operation row's absent type arguments are OP-7's.
 #[test]
 fn a_mismatched_argument_list_is_cited_by_what_writes_it() {
     const ROW: &str = "struct Row<const n: u64> {\n  width: u64;\n}\n\n";
@@ -778,9 +779,11 @@ fn a_mismatched_argument_list_is_cited_by_what_writes_it() {
         ("a variant has one argument too many", "", "Some<u8, u8>(value: 1_u8)", "TYPE-5"),
         ("a call's type argument is a const", TAKE, "take::<3>(value: 1_u64)", "FN-2"),
         ("a call's argument is outside its bound", TAKE, "take::<Bool>(value: flag)", "FN-2"),
+        ("a conversion without its types", "", "cvt.wrap(1_u64)", "OP-7"),
+        ("a retained type argument left out", "", "finf()", "OP-7"),
     ]
     .map(|(name, items, form, rule)| (name, built(items, form), Some((rule, form))));
-    hold(&[cases, made].concat());
+    hold(&[cases.as_slice(), made.as_slice()].concat());
 }
 
 /// [TYPE-7] A reference written where a value of its referent type is required
