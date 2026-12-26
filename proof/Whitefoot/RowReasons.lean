@@ -989,8 +989,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
         have run := (Bool.and_eq_true_iff.mp placed.2).1
         simp only [SiteCode.rowAt, site, role, run, ↓reduceIte]
         rcases placed.1 with entry | returned
-        · have other : (pt.phase == memberReturnPhase) = false := by rw [entry]; rfl
-          simp only [other, entry, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        · simp only [entry, beq_self_eq_true, ↓reduceIte]
           exact memberCallRow_ends placed.2 a
         · simp only [returned, beq_self_eq_true, ↓reduceIte]
           exact .finish _ True.intro

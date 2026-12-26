@@ -41,7 +41,8 @@ theorem launchesSeparate_of {c : C} {r : LaunchReading P Q T}
   have compared : r.Compared J launch.choose.1 launch.choose.2 p q ask l l' v v' := ⟨k, k', pair, hv, hv'⟩
   have F := facts _ _ launching
   obtain ⟨left, right⟩ := F.joins _ _ _ _ _ _ _ compared
-  refine ViewsProof.locationsApart_duringCall (val := r.joined v v') F.cells (F.answers _ _ _ _ _ _ _ compared)
+  refine ViewsProof.locationsApart_duringCall (val := r.joined v v')
+    (targets := r.targets launch.choose.1 launch.choose.2) F.cells (F.answers _ _ _ _ _ _ _ compared)
     F.references (own7 _ _ launching _ _ _ _ _ _ _ pair) (fun answered => ?_) ?_ ?_ ?_ ?_
     (x := selx) (y := sely) ?_ ?_ x px y qy
   · by_cases same : comparedPaths (l.mapSyms (r.side false)).duringCall (l'.mapSyms (r.side true)).duringCall =
