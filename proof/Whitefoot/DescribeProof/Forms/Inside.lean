@@ -22,7 +22,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof.Began
 
-open AtomicInside CallProof Others StrandLocal Opening Formed
+open AtomicInside CallProof Others StrandLocal Opening DescribeProof.Formed
 
 /-! ## Lists of opened places -/
 

@@ -293,7 +293,7 @@ theorem resumes_of_edge {s : Tree} {rd : ActReads σ} {fuel : Nat} (phase : pt.p
   dsimp only at phase
   have early : (leavePhase 0 ≤ ph) = False := by
     rw [phase]
-    exact early13
+    exact DescribeProof.Formed.early13
   have plain : ∀ k, k ≠ "if_stmt" → k ≠ "match_stmt" → (testKind? s).getD s.prod = k → s.prod = k := by
     intro k noIf noMatch eq
     cases test : testKind? s with
@@ -324,7 +324,7 @@ theorem resumes_unread {pi : PosInfo} {act : ActId} (phase : pt.phase = 13) (kin
     Unread (stmtRow (fun q _ => q) prm src posInfo pt act fn pi) := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   obtain rfl : ph = 13 := phase
-  rcases kind with kind | kind | kind | kind | kind <;> simp only [stmtRow, early13, kind, ↓reduceIte] <;>
+  rcases kind with kind | kind | kind | kind | kind <;> simp only [stmtRow, DescribeProof.Formed.early13, kind, ↓reduceIte] <;>
     (repeat' split) <;> first
       | exact True.intro
       | exact unread_edge
@@ -367,7 +367,7 @@ theorem unread_coded {R : Reader} {src : SourceProgram} {pt : SourcePt} {act : A
   show Unread ((R.code src).rowAt pt act)
   cases site : (R.code src).siteAt pt with
   | none =>
-    rw [SiteCode.rowAt_base site act]
+    rw [show (R.code src).rowAt pt act = Code.rowAt (R.code src).base pt act from SiteCode.rowAt_base site act]
     exact row
   | some z =>
     have eq : (R.code src).rowAt pt act = siteRow (R.params src) (R.source src) z act := by
@@ -404,7 +404,7 @@ theorem quiet_leaving : leavingRootsBy posInfo fn pos 12 pos 13 [] = [] := by
 
 theorem quiet_ending (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "atomic_stmt") :
     leavingRootsBy posInfo fn pos 7 pos 8 [] = [] := by
-  obtain ⟨pi, info, stmt, _⟩ := position_info (pt := ⟨name, pos, 7, none⟩) stands
+  obtain ⟨pi, info, stmt, _⟩ := position_info (pt := ⟨fn.name, pos, 7, none⟩) stands
   have info : posInfo fn pos = some pi := info
   have scope7 : pointScopeBy posInfo fn pos 7 = pi.header := by simp [pointScopeBy, info, leavePhase]
   have scope8 : pointScopeBy posInfo fn pos 8 = pi.header := by simp [pointScopeBy, info, leavePhase]
@@ -438,7 +438,7 @@ theorem ending_edges {s : Tree} {rd : ActReads σ} {fuel : Nat} (stands : stmtAt
   simp only [stmtEdges, early7, test, kind, Option.getD_none, ↓reduceIte] at some_ ⊢
   split at some_
   · rename_i x target found
-    exact ⟨x, target, found, mkEdge_completing stands (quiet_ending (name := name) stands kind)⟩
+    exact ⟨x, target, found, mkEdge_completing stands (quiet_ending stands kind)⟩
   · exact absurd rfl some_
 
 end Made
@@ -530,8 +530,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
   · rw [acts] at mem
     obtain rfl := Act.leave.inj (List.mem_singleton.1 mem)
     have own := rootsBefore_own (params_own h.reads H.mem) pos _ there
-    rw [referentBinding_referentName] at own
-    cases own
+    exact nomatch (referentBinding_referentName _).symm.trans own.1
   · rw [acts] at covers ⊢
     obtain ⟨v0, holds0, covers0, same⟩ := keeps v admitted
     exact follows_kept H.wellFormed wf (leave_formals formal) same stored (H.follows st0 H.state v0 holds0 covers0)
@@ -601,7 +600,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
       obtain ⟨pi, _, _, whole, _, row⟩ := late_stands (prm := R.params src) (sp := R.stateParams src)
         (pt := { fn := name, pos, phase := 8 }) rfl fn_ stands (.inr (.inl rfl))
       rw [row f.act]
-      simp only [stmtRow, early8, whole kind, kind, ↓reduceIte]
+      simp only [stmtRow, DescribeProof.Formed.early8, whole kind, kind, ↓reduceIte]
       exact unread_edge
     rw [slots_past (pt := { fn := name, pos, phase := 8 }) unread fn_ stands kind rfl]
     exact fun _ mem => absurd mem List.not_mem_nil
@@ -614,7 +613,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     obtain ⟨z, t0, x, target, around, at_, targets, one⟩ := leaving_edges stands some_
     obtain ⟨atomic, under⟩ := DescribeProof.Formed.around_under stands around
     have kind : t0.stmt.prod = "atomic_stmt" := by
-      unfold prodAt at atomic
+      unfold DescribeProof.Formed.prodAt at atomic
       rw [at_, Option.map_some] at atomic
       exact Option.some.inj atomic
     have mem : completing name pos 12 13 none (referentName (binderName x (z ++ [0]))) ∈
