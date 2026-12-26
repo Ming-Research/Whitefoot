@@ -246,10 +246,30 @@ def refusedSite : SiteCode := OverlapCaseProbe.forced sameBindingSource
 /-- `SitesFormed` decided, the entries read for one activation: whether one is
 made does not depend on it. -/
 def formedB (c : SiteCode) : Bool :=
-  c.sites.all fun s => decide (2 ≤ s.count) &&
+  c.sites.all fun s => decide (2 ≤ s.count) && !s.first.isEmpty &&
     match c.base.source.fn? s.fn with
     | some f => s.positions.all fun p => (siteMember c.base.params c.base.source s f ([], 0) p).isOk
     | none => false
+
+/-- A function whose site is of its block's first two statements. -/
+def leadingSiteCode : SiteCode := siteCodeOf {
+  params := overlapCaseParams
+  source := readSource (.node "program" (judgedItems (linesBytes [
+    "fn stay(slot: &u64) -> result: unit pure {",
+    "  return unit;",
+    "}",
+    "",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let x = 0_u64;",
+    "  relay(p: &x);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}",
+    "",
+    "fn relay(p: &u64) -> result: unit pure {",
+    "  stay(slot: p);",
+    "  stay(slot: p);",
+    "  return unit;",
+    "}"]))) }
 
 /-- The first overlap case with another list of sites. -/
 def withSites (sites : List SourceSite) : SiteCode := { overlapCaseCode with sites }
@@ -259,5 +279,9 @@ def withSites (sites : List SourceSite) : SiteCode := { overlapCaseCode with sit
 #guard !formedB (withSites [{ fn := "main", first := [2], count := 1 }])
 #guard !formedB (withSites [{ fn := "main", first := [0], count := 2 }])
 #guard !formedB (withSites [{ fn := "absent", first := [2], count := 2 }])
+-- The first position in no block, though the same two statements follow.
+#guard leadingSiteCode.sites == [{ fn := "relay", first := [0], count := 2 }]
+#guard formedB leadingSiteCode
+#guard !formedB { leadingSiteCode with sites := [{ fn := "relay", first := [], count := 2 }] }
 
 end Probe.SiteViews

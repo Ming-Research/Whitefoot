@@ -5,12 +5,13 @@ import Whitefoot.StuckOwners
 /-!
 # The reasons and the points a source's rows give
 
-Chapter 12 has twenty-six of the reasons a strand can be stuck for
-(`contextTexts`). Twelve of them no execution of a source's code gives, for
+Chapter 12 has twenty-seven of the reasons a strand can be stuck for
+(`contextTexts`). Thirteen of them no execution of a source's code gives, for
 what the code is: a strand that runs a row has a frame, no site accumulates a
-cell, a site's members are call statements of the source, and no member
-waits (`codeStops`). The other fourteen are of starts and their joins, of atomic
-statements and of guards (`joinStops`, `statementStops`, `guardStops`).
+cell, a site's members are call statements of the source, each followed
+directly by the next, and no member waits (`codeStops`). The other fourteen are
+of starts and their joins, of atomic statements and of guards (`joinStops`,
+`statementStops`, `guardStops`).
 
 This file reads the rows for it: each reason a row gives has an owner and is
 none of `codeStops`, nor one of the other fourteen (`RowFine`), where the row's
@@ -35,6 +36,7 @@ def codeStops : List String :=
    "a reduced cell that holds no value", "a member entry without its site",
    "no statement at a member's position", "a member with no call",
    "a member that moves a part of a binding", "a member that is no call of a function of the source",
+   "a member that the next does not directly follow",
    "a site in no function of the source", "a member with no call of a function of the source",
    "a member that is no expression statement"]
 
@@ -900,13 +902,15 @@ theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite} {f : S
     · rename_i call rest kids
       split at h
       · cases h
-      · rename_i moves
+      · rename_i whole
         split at h
         · rename_i shape
-          cases h
-          simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at shape
-          obtain ⟨kind, called, eq⟩ := shape
-          exact ⟨rfl, pi, call, rest, called, info, kids, kind, eq, moves⟩
+          split at h
+          · cases h
+            simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at shape
+            obtain ⟨kind, called, eq⟩ := shape
+            exact ⟨rfl, pi, call, rest, called, info, kids, kind, eq, whole⟩
+          · cases h
         · cases h
 
 theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
@@ -928,7 +932,7 @@ end RowReasons
 open RowReasons
 
 /-- A point of an execution of a code with sites: one of the source, or a
-member's, its entry or its return, at a site of the code. -/
+member's entry or return at a site of the code. -/
 def SiteCode.Placed (c : SiteCode) (pt : SourcePt) : Prop :=
   pt.caller = none ∨ ∃ s, c.siteAt pt = some s
 
@@ -941,21 +945,21 @@ theorem entry_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.sites) {calle
     exact ⟨s, hs, by simp [SourceSite.entry, hp]⟩
   exact Option.isSome_iff_exists.mp found
 
-private theorem return_placed {c : SiteCode} {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
-    (fnEq : s.fn = pt.fn) (hp : pt.pos ∈ s.positions) (caller : ActId) :
-    c.Placed { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller } := by
+private theorem return_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.sites) {g : SourceFn} {caller : ActId}
+    {p : SPos} (hp : p ∈ s.positions) : c.Placed (memberReturn c.base.params g s.fn p caller) := by
   right
-  have found : (c.siteAt { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }).isSome =
-      true := by
+  have found : (c.siteAt (memberReturn c.base.params g s.fn p caller)).isSome = true := by
     unfold SiteCode.siteAt
     rw [List.find?_isSome]
-    exact ⟨s, hs, by simp [fnEq, hp]⟩
+    refine ⟨s, hs, ?_⟩
+    rw [memberReturn_returns]
+    simp [memberReturn, hp]
   exact Option.isSome_iff_exists.mp found
 
 private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.sites)
     (act : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (siteRow c.base.params c.base.source s act) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨ms, launch, each⟩ := mapM_ok_each (entries act)
   simp only [siteRow, fn, launch]
   split
@@ -968,16 +972,17 @@ private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : Source
 private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
     (fnEq : s.fn = pt.fn) (hp : pt.pos ∈ s.positions) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) RowFine (memberCallRow c.base.params c.base.source pt caller) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
+  obtain ⟨_, _, f, fn, entries⟩ := formed s hs
   obtain ⟨e, eq⟩ := entries caller pt.pos hp
-  obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, called, moves⟩ := siteMember_call eq
+  obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, called, whole⟩ := siteMember_call eq
   rw [fnEq] at fn
-  simp only [memberCallRow, fn, Option.bind_some, info, kind, moves, kids, List.head?_cons, called, beq_self_eq_true,
+  simp only [memberCallRow, fn, Option.bind_some, info, kind, whole, kids, List.head?_cons, called, beq_self_eq_true,
     ↓reduceIte]
   refine ends_callRow (mk := fun q _ => q) (fun q _ none => .inl none) ?_
   intro r resumed
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
-  exact return_placed hs fnEq hp caller
+  rw [← fnEq]
+  exact return_placed hs hp
 
 /-- Each row of a source's code, at a point an execution reaches, gives only
 reasons with an owner that the code does not exclude, and goes on at such
@@ -1006,10 +1011,10 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       simp only [SiteCode.rowAt, site, called]
       split
       · exact .finish _ True.intro
-      have at_ := List.find?_some site
-      simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
-        List.contains_iff_mem] at at_
-      exact memberCallRow_ends formed hs at_.1 at_.2.2 caller
+      · have at_ := List.find?_some site
+        simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
+          List.contains_iff_mem] at at_
+        exact memberCallRow_ends formed hs at_.1 at_.2.2 caller
     | none =>
       simp only [SiteCode.rowAt, site, called]
       exact siteRow_ends formed hs act
