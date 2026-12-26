@@ -156,7 +156,7 @@ def startCall {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
     Option (List (Act σ) × CallInfo σ) := do
   let (g, args) ← spawnOf prm src e
   let decl ← sp.declared g.name
-  let dc : DeclaredCall σ := { callee := g.name, decl, args, enters := true }
+  let dc : DeclaredCall σ := { callee := g.name, decl, args }
   let (acts, info) ← callInfoOf rd fuel dc launch result site
   guard info.refs.isEmpty
   return (acts, info)
