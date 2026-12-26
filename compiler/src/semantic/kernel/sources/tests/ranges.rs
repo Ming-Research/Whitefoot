@@ -193,8 +193,8 @@ fn a_range_goal_s_outcome_rests_on_no_earlier_goal() {
 }
 
 /// [REL-3, REL-6] A callee's range requirement whose relation is not formed
-/// is listed as unformed, never dropped, so that the function keeps the
-/// active verdict.
+/// is listed as unformed, never dropped, so that the function stops as
+/// unsupported.
 #[test]
 fn a_range_requirement_that_is_not_formed_is_reported() {
     let forms = forms_of(&after_writes(1, "  need(v: a);\n"), &["written"]);

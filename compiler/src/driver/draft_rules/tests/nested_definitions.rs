@@ -1,8 +1,7 @@
 //! [REL-1, REL-4, REL-6] contract definitions whose value is read below a
 //! nested subscript, which the active formation stops at. A clause that names
 //! one reads the place as written there, so both subscripts are owed defined
-//! where the clause is, and a function the active checker would have to speak
-//! for stops at the definition.
+//! where the clause is.
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;

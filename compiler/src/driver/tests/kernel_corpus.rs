@@ -991,10 +991,10 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
 /// the walk forms with no state failure; every record of the kinds it
 /// answers is answered, a postcondition's once per exit and a loop header
 /// invariant's at its base input, or listed as an unsupported stop with
-/// why; it forms no goal with no record outside the draft-only table; no two
+/// why; each of the checker's own records is answered; no two
 /// obligations share a key; and every fact names only interned values and
 /// compares only integers. Invariant records are among those answered, and
-/// carried invariants among the draft-only goals [INV-2]. The one
+/// carried invariants among the checker's own [INV-2]. The one
 /// derivation's outcomes are printed by kind, and it answers postconditions
 /// at exits.
 #[test]
