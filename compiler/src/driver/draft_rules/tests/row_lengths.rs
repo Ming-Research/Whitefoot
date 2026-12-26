@@ -153,9 +153,12 @@ fn every_kind_of_declaration_is_judged() {
 fn a_row_that_fails_several_conditions_has_one_answer() {
     let mut wrong = Vec::new();
     for (ty, row, entry, words) in [
-        // The two spellings are one word, so the active rules call the second
-        // a repeated path.
+        // The page count and the length are one word: a write entry may name
+        // only the length, and a read entry beside one for the other repeats
+        // its path or is covered by it.
         ("&Paged<u64>", "writes(w.len), writes(w.pages.len)", "writes(w.pages.len)", "names no measure but"),
+        ("&Paged<u64>", "reads(w.len), reads(w.pages.len)", "reads(w.pages.len)", "repeats one"),
+        ("&Paged<u64>", "reads(w.pages.len), writes(w.len)", "reads(w.pages.len)", "covering"),
         ("&Slots<u64, 4>", "reads(w.last), writes(w.last)", "reads(w.last)", "covering"),
         ("&Slots<u64, 4>", "writes(w.filled), writes(w.last)", "writes(w.filled)", "also names that window's length"),
         ("&Slots<u64, 4>", "writes(w.cap), writes(w.filled)", "writes(w.cap)", "names no measure but"),

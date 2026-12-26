@@ -53,7 +53,7 @@ const EFF1_ENTRY_ORDER_FIX: &str = "reorder the entries: every `reads` entry bef
 const EFF1_REPEATED_PATH: &str =
     "a row lists each path at most once per category, and this entry repeats one";
 const EFF1_REPEATED_PATH_FIX: &str = "delete the repeated entry";
-const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it";
+const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is";
 const EFF1_UNNAMED_LENGTH: &str = "a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length";
 const EFF1_NON_PARAMETER_ROOT: &str = "every effect path is rooted at one reference parameter of the same callable, and this root is not one";
 const EFF1_NON_PARAMETER_ROOT_FIX: &str = "root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots";
@@ -106,6 +106,11 @@ struct RowWindow {
 enum EndMeasure {
     WindowLength,
     PageCount,
+    /// Fixed when the storage is allocated: a capacity, or the length of an
+    /// array or of segments.
+    Allocated,
+    /// Changed in the value that has it: a ring's head, or a key set's
+    /// measures.
     Other,
 }
 
@@ -2568,7 +2573,18 @@ impl<'unit> TypeContext<'unit> {
             let (holder_text, _) = text
                 .rsplit_once('.')
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            (holder, holder_text.to_owned())
+            match (measure, holder.split_last()) {
+                // The content of a `Box` gets another such measure only with
+                // another allocation, which writes the `Box` [OP-10].
+                (EndMeasure::Allocated, Some((CheckedEffectStep::Deref, cell))) => (
+                    cell,
+                    holder_text
+                        .strip_suffix(".inner")
+                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
+                        .to_owned(),
+                ),
+                _ => (holder, holder_text.to_owned()),
+            }
         };
         let written = before.iter().any(|entry| {
             entry.write && entry.path.root == path.root && steps.starts_with(&entry.path.steps)
@@ -2867,7 +2883,11 @@ impl<'unit> TypeContext<'unit> {
                 {
                     measure = Some(EndMeasure::WindowLength);
                 }
-                CheckedEffectStep::Measure(_) => measure = Some(EndMeasure::Other),
+                CheckedEffectStep::Measure(named) => {
+                    let of_value = named == CheckedMeasure::Head
+                        || matches!(ty, SelectedPlaceType::Value(CheckedType::KeySet));
+                    measure = Some(if of_value { EndMeasure::Other } else { EndMeasure::Allocated });
+                }
                 _ => {}
             }
             path.steps.push(step);

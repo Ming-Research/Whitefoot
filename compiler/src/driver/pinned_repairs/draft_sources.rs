@@ -285,7 +285,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
             "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -316,11 +316,89 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
             "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
             br#"fn look(r: &Ring<u64, 4>) -> result: unit pure {
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] growth replaces the content of the box, so the row writes the box.
+        name: "draft-source-written-capacity-of-a-box.wf",
+        rejected: br#"fn enlarge(c: &Box<Slots<u64>>) -> result: unit writes(c.inner.cap) contract {
+  requires c^.inner.cap <= 8_u64;
+} {
+  grow(cell: c, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: if the function changes `c.inner.cap`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"fn enlarge(c: &Box<Slots<u64>>) -> result: unit writes(c) contract {
+  requires c^.inner.cap <= 8_u64;
+} {
+  grow(cell: c, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
+        // [EFF-1] a write of the content beside it does not cover the box, and is deleted with it.
+        name: "draft-source-written-capacity-beside-the-content.wf",
+        rejected: br#"struct Store {
+  cells: Box<Slots<u64>>;
+  used: u64;
+}
+
+fn enlarge(s: &Store) -> result: unit writes(s.cells.inner), writes(s.cells.inner.cap) contract {
+  requires s^.cells.inner.cap <= 8_u64;
+} {
+  grow(cell: &s^.cells, capacity: 8_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: if the function changes `s.cells.inner.cap`, replace this entry with `writes(s.cells)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `s.cells`; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"struct Store {
+  cells: Box<Slots<u64>>;
+  used: u64;
+}
+
+fn enlarge(s: &Store) -> result: unit writes(s.cells) contract {
+  requires s^.cells.inner.cap <= 8_u64;
+} {
+  grow(cell: &s^.cells, capacity: 8_u64);
   return unit;
 }
 
@@ -347,7 +425,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
             "\n  mechanical_fix: if the function changes `p.pages.len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -381,7 +459,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the storage that holds it\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
             "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
         ],
         repaired: &[
