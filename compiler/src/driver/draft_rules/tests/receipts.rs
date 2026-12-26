@@ -205,6 +205,11 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
     let most = |value: &str| format!("const most: u64 = {value};\n");
     let constant = |value: &str| read(&most(value), "i: u64", "pure", "if i < most {\n    return cells[i];\n  }\n  return 0_u64;");
     let required = |value: &str| read(&most(value), "i: u64", "pure contract {\n  requires i < most;\n}", "return cells[i];");
+    // No element of the table is written where the body reads it [CONST-2].
+    let element = |last: &str| {
+        let table = format!("const table: Array<u64, 2> =[7_u64, {last}];\n");
+        read(&table, "i: u64", "pure", "if i < 2_u64 {\n    let at = table[i];\n    return cells[at];\n  }\n  return 0_u64;")
+    };
     let callee = |clause: &str, bound: &str, parameters: &str, value: &str| {
         format!("fn small({parameters}) -> r: u64 pure contract {{\n  {clause} < {bound};\n}} {{\n  return {value};\n}}\n")
     };
@@ -220,6 +225,8 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
         let items = format!("{}\nfn make() -> made: Small pure {{\n  return Small(at: 0_u64);\n}}\n", small(bound));
         read(&items, "i: u64", "pure", "let made = make();\n  let at = made.at;\n  return cells[at];")
     };
+    let nested = |bound: &str| read(&small(bound), "rows: &Array<Small, 2>", "reads(rows)", "let at = rows^[0_u64].at;\n  return cells[at];");
+    let owed = |bound: &str| read(&small(bound), "i: u64", "pure", "let made = Small(at: 5_u64);\n  return cells[made.at];");
     let field = |length: &str| {
         format!("struct Row {{\n  cells: Array<u64, {length}>;\n}}\n\nfn probe(it: &Row) -> result: u64 reads(it) {{\n  return it^.cells[7_u64];\n}}\n{MAIN}")
     };
@@ -238,6 +245,7 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
     };
     vec![
         ("a constant", constant("8_u64"), constant("9_u64")),
+        ("an element of a constant", element("7_u64"), element("9_u64")),
         ("a constant of a requirement", required("8_u64"), required("9_u64")),
         ("a constant of a callee's promise", promise(&(most("8_u64") + "\n"), "most"), promise(&(most("9_u64") + "\n"), "most")),
         ("a callee's promise", promise("", "8_u64"), promise("", "9_u64")),
@@ -245,6 +253,8 @@ fn proof_edits() -> Vec<(&'static str, String, String)> {
         ("a callee's writes", touching("reads(cell)", "let seen = cell^;"), touching("writes(cell)", "set cell^ = 9_u64;")),
         ("a type's invariant", invariant("8_u64"), invariant("9_u64")),
         ("the invariant of a callee's result", returned("8_u64"), returned("9_u64")),
+        ("the invariant of an element", nested("8_u64"), nested("9_u64")),
+        ("the invariant a construction owes", owed("8_u64"), owed("5_u64")),
         ("a field's type", field("8"), field("7")),
         (
             "a callee's range query",
