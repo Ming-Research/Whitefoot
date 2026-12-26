@@ -1,4 +1,5 @@
 import Fixtures.ArrivalMoments
+import Fixtures.RowActsInstances
 
 /-!
 # What a function's end reads of its parameters
@@ -109,12 +110,20 @@ def expect (what : String) (ends : List (Except String Ended)) (want : Ended) : 
 def fillEnd : Ended := { refs := 1, places := true, store := true, valid := true, covered := true, value := true }
 
 #eval expect "fill's end" (endsOf filled "fill") fillEnd
+
+/-- The store with another value at the roots of the places given. -/
+def overwritten (ps : List Place) (s : Store) : Store :=
+  ps.foldl (fun s p => s.setRoot p.root (some (.owned (.int 64 false 9)))) s
+
+/-- The history after the roots of the places given leave their scope. -/
+def endedAfter (ps : List Place) (t : History) : History :=
+  t.push ⟨[], .scopeEnd (ps.map (·.root)), [], false⟩
+
 -- The machine's store changed where `values` leads.
-#eval expect "another store" (endsOf filled "fill" { store := fun ps s =>
-    ps.foldl (fun s p => s.setRoot p.root (some (.owned (.int 64 false 9)))) s }) { fillEnd with store := false }
+#eval expect "another store" (endsOf filled "fill" { store := overwritten }) { fillEnd with store := false }
 -- A history in which what `values` refers to has left its scope.
-#eval expect "a history that ends the reference" (endsOf filled "fill" { history := fun ps t =>
-    t.push ⟨[], .scopeEnd (ps.map (·.root)), [], false⟩ }) { fillEnd with valid := false }
+#eval expect "a history that ends the reference" (endsOf filled "fill" { history := endedAfter })
+  { fillEnd with valid := false }
 -- Another value returned.
 #eval expect "another result" (endsOf filled "fill" { result := fun _ => [.int 64 false 9] })
   { fillEnd with value := false }
