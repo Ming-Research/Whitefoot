@@ -47,8 +47,8 @@ theorem Reading.from_node (F : Reading prog c r env ms p t n s x a) {j : Nat} {s
   rw [← eq] at hz
   unfold Realization.reachedAt at hz
   obtain ⟨l, hl, hz⟩ := List.mem_flatMap.mp hz
-  obtain ⟨sel, hsel, hz⟩ := ViewsProof.mem_places hz
   obtain ⟨ss, rfl, _⟩ := reached_path (E.cuts m) (fun mem => E.plain (List.mem_of_mem_take mem)) hl
+  obtain ⟨sel, hsel, hz⟩ := ViewsProof.mem_places hz
   exact ⟨_, hl, sel, hsel, z, hz, cov⟩
 
 /-- A place over the access that the control of a frame's row wrote, or left to
@@ -65,12 +65,12 @@ theorem Reading.written (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
   obtain ⟨run, store, evs, ran⟩ := row
   obtain ⟨hy, hh⟩ := running_mem run
   rcases at_row R.run R.laid R.paths qp run no with ⟨fn, i, f, b, at_, _⟩ | last
-  swap
+  rotate_left
   · obtain ⟨_, rfl⟩ := last _ _ _ ran
     cases mem
   have root := covers_root cov
   rcases reached_or_copy (R.run.started qp) hy z with same | copy
-  swap
+  rotate_left
   · rw [← root] at copy
     exact (passed.1 copy).elim
   rw [same] at cov root
@@ -224,6 +224,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
         have kind := StepWalk.evalTest_reads tested (fun _ h => by cases h) a mem
         unfold Access.writes
         rw [kind]
+        rfl
       rw [← reads] at reaches
       exact F.from_node begins lt .self passed le' (Nat.zero_le n) (.inl ⟨rfl, rfl⟩) run at_ reaches
     | resumed owes mode =>
@@ -243,7 +244,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
 /-- What holds of an activation the access was made for or below: the claim of the
 statement, or, of a supplied definition, a path of the node that called it that
 covers the access. -/
-def Over (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t : Nat) (y : ActId)
+def Followed (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t : Nat) (y : ActId)
     (w : Bool) (d : Place) : Prop :=
   ∀ (q : Nat) (s : StrandId) (st : Strand P) (g : Frame P), BeginsAt c env (ms q) s st g (ms (q + 1)) y → q < p →
     Claim prog c r env ms t q y w d ∨ SuppliedRun r ms p y ∧ ∃ (gn : String) (k : Nat) (gf : Fn T K) (gb : BodyView T)
@@ -253,7 +254,7 @@ def Over (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat �
           (r.targets (ms q) g) w X.path d
 
 theorem Reading.over_base (F : Reading prog c r env ms p t n s x a) (passed : PassedTo c env r ms p x t a.place) :
-    Over prog c r env ms p t x a.writes a.place := by
+    Followed prog c r env ms p t x a.writes a.place := by
   intro q s₁ st₁ g begins lt
   have R := F.all
   by_cases supplied : SuppliedRun r ms p x
@@ -269,7 +270,7 @@ theorem Reading.over_base (F : Reading prog c r env ms p t n s x a) (passed : Pa
 theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ : StrandId} {st₁ : Strand P} {g : Frame P}
     {next : ActId} (begins : BeginsAt c env (ms q) s₁ st₁ g (ms (q + 1)) next) (lt : q < p)
     (below : BegunFrom c env ms p next x) (passed : PassedTo c env r ms p g.act t a.place)
-    (h : Over prog c r env ms p t next a.writes a.place) : Over prog c r env ms p t g.act a.writes a.place := by
+    (h : Followed prog c r env ms p t next a.writes a.place) : Followed prog c r env ms p t g.act a.writes a.place := by
   intro j s₀ st₀ g₀ begins₀ lt₀
   have R := F.all
   have le : t ≤ p := Nat.le_of_lt F.lt
@@ -294,8 +295,8 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
     exact F.from_contributed begins₀ lt₀ from_ passed begins.running less at' bound mem write root cov
 
 theorem Reading.climb (F : Reading prog c r env ms p t n s x a) {A y : ActId} (above : BegunFrom c env ms p A y) :
-    BegunFrom c env ms p y x → PassedTo c env r ms p A t a.place → Over prog c r env ms p t y a.writes a.place →
-      Over prog c r env ms p t A a.writes a.place := by
+    BegunFrom c env ms p y x → PassedTo c env r ms p A t a.place → Followed prog c r env ms p t y a.writes a.place →
+      Followed prog c r env ms p t A a.writes a.place := by
   induction above with
   | self => exact fun _ _ h => h
   | step above begins lt ih =>
