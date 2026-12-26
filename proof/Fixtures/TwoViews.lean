@@ -87,6 +87,26 @@ def rangeLength : Boundary Probe.Calls.FTy Probe.Calls.Clause := rangeCallee [.p
 #guard (eff5Check (Probe.Calls.overlapAt []) (rangeCallee []) rangeCall).isSome
 #guard (rangeCallee []).lengthsNamed.isEmpty
 
+/-! The same callee stays within the limit where what the other argument
+writes neither meets the range nor lies above it: another array, or the
+elements after the range, `f(&a[0..2], &a[2..4])`, whose endpoints the state
+proves apart. Where the state proves nothing of them, chapter 9 has accepted
+the call, as it compares no captured length, and the limit leaves it out. -/
+
+/-- The call with `v` bound to the array `root` at `steps`. -/
+def lengthBeside (root : String) (steps : List RStep) : CallSite :=
+  { callee := "f", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]], .ref [Probe.Calls.loc root steps]] }
+
+/-- A state that proves the range's end at or below itself, where the second
+range begins. -/
+def endsProved : OverlapAt Probe.Calls.FTy :=
+  { Probe.Calls.overlapAt [] with pr := fun q => q == .le (Probe.Calls.symIx "b") (Probe.Calls.symIx "b") }
+
+#guard cutCallOk rangeLength (Probe.Calls.overlapAt []) [] (lengthBeside "y" [])
+#guard cutCallOk rangeLength endsProved [] (lengthBeside "x" [.range "b" "c"])
+#guard (eff5Check (Probe.Calls.overlapAt []) rangeLength (lengthBeside "x" [.range "b" "c"])).isNone
+#guard !cutCallOk rangeLength (Probe.Calls.overlapAt []) [] (lengthBeside "x" [.range "b" "c"])
+
 /-! ## A cover resolved to a path
 
 A loop-carried reference may name `x.**`, and a projection of it

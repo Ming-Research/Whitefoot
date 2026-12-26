@@ -21,8 +21,8 @@ coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
 `Fixtures/TwoViews.lean` and `Fixtures/ViewsRefused.lean` show such calls.
 #2018 gives chapter 7's rows positions, after which the first is needed for the
-captured lengths of ranges alone (`Boundary.lengthsNamed`), and #1891 removes
-the second. A program with a function of several results is outside too
+captured lengths of ranges alone (`Boundary.lengthsNamed`), until #2090, and #1891
+removes the second. A program with a function of several results is outside too
 (`signaturesAgree`), until #1891.
 -/
 
