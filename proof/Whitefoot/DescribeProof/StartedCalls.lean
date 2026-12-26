@@ -245,7 +245,10 @@ theorem holds_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     case h_2 => cases made
     case h_1 fs sts hf hs =>
       rw [hf, hs] at joined
-      replace joined : joinFormed j fs sts = true := joined
+      replace joined : (joinFormed j fs sts && sts.all (·.knownRooted)) = true := joined
+      replace joined : joinFormed j fs sts = true := by
+        simp only [Bool.and_eq_true] at joined
+        exact joined.1
       rw [Option.some.injEq] at made
       subst made
       -- Every input's state is well formed.

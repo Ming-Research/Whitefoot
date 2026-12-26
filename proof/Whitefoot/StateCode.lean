@@ -1879,19 +1879,29 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether a state has the root of each reference parameter's referent it
+knows: such a referent is a root from the function's entry [STATE-6] to its
+end [STATE-3]. -/
+def State.knownRooted {σ : StateSetting} (st : State σ) : Bool :=
+  st.known.all fun x => (st.rootVer x.1).isSome
+
 /-- Whether each next-header input keeps what the header takes from the
 entering state: its nodes, and the version of each formal's referent the loop
-does not write [STATE-5]. A header's arrival over a back edge reads both. -/
+does not write [STATE-5]; and that the entering state has the root of each such
+referent, so that both read the referents through the same parameters. A
+header's arrival over a back edge reads all three. -/
 def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
     Bool :=
   nexts.all fun s =>
-    entering.known.all (fun x => h.overlayRoots.contains x.1 || s.rootVer x.1 == entering.rootVer x.1) &&
+    entering.knownRooted &&
+      entering.known.all (fun x => h.overlayRoots.contains x.1 || s.rootVer x.1 == entering.rootVer x.1) &&
       State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
 
 /-- Whether the transfer into a point is formed in the states it is computed
-from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states and what they keep of the
-entering state (`HeaderInfo.keptByNexts`), and a call. -/
+from: each act in the state the acts before it leave, a join's inputs, each
+with the referents' roots (`State.knownRooted`), a loop's header with its
+next-header inputs' states and what they keep of the entering state
+(`HeaderInfo.keptByNexts`), and a call. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1900,7 +1910,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
   | .join j f ins =>
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
-      | some fs, some sts => joinFormed j fs sts
+      | some fs, some sts => joinFormed j fs sts && sts.all (·.knownRooted)
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups

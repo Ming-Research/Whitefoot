@@ -1,14 +1,14 @@
 import Fixtures.StateCounterexamples
 
 /-!
-# What a loop's next-header inputs keep of the entering state (part L8)
+# What the inputs of a loop's header and of a join keep (part L8)
 
 The header takes the version of a formal's referent the loop does not write,
 and every node, from the state on entering the loop. Its write list says what
 the loop writes. So `Into.formedIn` asks each next-header input for the same
-version of each such referent and for the entering state's nodes. The inputs
-here differ from a formed one in one of the two alone, and all of them meet
-`HeaderInfo.formedIn`.
+version of each such referent and for the entering state's nodes, and the
+entering state for each referent's root. The inputs here differ from a formed
+one in one of the three alone, and all of them meet `HeaderInfo.formedIn`.
 -/
 
 namespace StateCounter
@@ -29,8 +29,15 @@ def rewritten : Cx := kept.applyAll [.write "q^" [] (.value "two") "w2"]
 /-- The input has not the value `k` of the entering state. -/
 def lost : Cx := (header cx never entry h).applyAll body
 
-def formed (next : Cx) : Bool :=
-  Into.formedIn never (fun _ => some entering) [next] (.header 0 [] h : Into cx Nat)
+/-- An entering state without the root of `q`'s referent, and a turn from it
+that writes the referent of `p`. -/
+def unrooted : Cx := entering.leave "q^"
+def unrootedTurn : Cx :=
+  (header cx never unrooted h).applyAll [.lit "two" (u 2) u64, .write "p^" [] (.value "two") "w1"]
+
+def formedFrom (from_ next : Cx) : Bool :=
+  Into.formedIn never (fun _ => some from_) [next] (.header 0 [] h : Into cx Nat)
+def formed (next : Cx) : Bool := formedFrom entering next
 
 #guard entering.WellFormed
 #guard kept.WellFormed
@@ -43,6 +50,28 @@ def formed (next : Cx) : Bool :=
 #guard formed kept
 #guard !formed rewritten
 #guard !formed lost
+#guard unrooted.WellFormed && unrootedTurn.WellFormed && h.formedIn unrooted [unrootedTurn]
+#guard (unrooted.known.any (·.1 == "q^")) && !formedFrom unrooted unrootedTurn
 
 end HeaderInputs
+
+/-! ## The roots of the referents at a join
+
+The root of a reference parameter's referent leaves with the function's own
+scope, so each input of a join has it. An input that lost it would give a
+join whose state reads the other referents beside fewer parameters than an
+arrival by another input does. `joinFormed` alone admits it. -/
+namespace JoinInputs
+
+open HeaderInputs (entering unrooted)
+
+def formed (inputs : List Cx) : Bool :=
+  Into.formedIn never (fun i => if i = 0 then some entering else inputs[i - 1]?) []
+    (.join "J" 0 ((List.range inputs.length).map fun i => (i + 1, [])) : Into cx Nat)
+
+#guard joinFormed "J" entering [entering, entering] && joinFormed "J" entering [entering, unrooted]
+#guard formed [entering, entering]
+#guard !formed [entering, unrooted]
+
+end JoinInputs
 end StateCounter
