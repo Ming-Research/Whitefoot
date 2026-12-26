@@ -129,7 +129,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
         (σ.apply r ws).isSome = true)
     (contract : ∀ d ∈ (readSource tree).decls, d.prod = "fn_decl" → (readFn d).results.length = 1 →
-      (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true)
+      (sp.entry (readFn d)).map (·.contract) = readContract sp d ∧ (writtenContract d).isSome = true ∧
+        (sp.declared (readFn d).name).isSome = true)
     (called : ∀ f ∈ (readSource tree).fns, ∀ d sig, sp.declared f.name = some d → sp.entry f = some sig →
       d.params = f.params → d.contract = sig.contract)
     (types : TypesRead (readSource tree) prm sp) (places : PlacesRead (readSource tree) prm sp)
@@ -348,6 +349,10 @@ private theorem firstCase_noContract : ∀ d ∈ firstCaseSource.decls, d.prod =
 private theorem firstCase_noHostName : ∀ f ∈ firstCaseSource.fns, f.name ≠ "std::process::exit_status" := by
   decide +kernel
 
+private theorem firstCase_called : ∀ d ∈ firstCaseSource.decls, d.prod = "fn_decl" →
+    (firstCaseDeclared firstCaseSource (readFn d).name).isSome = true := by
+  decide +kernel
+
 /-- The reading of the first case is true of it. -/
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
@@ -370,7 +375,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
       unfold writtenContract
       rw [Option.isNone_iff_eq_none.mp hn]
       simp [hr]
-    exact ⟨hw.symm, by rw [hw]; rfl⟩
+    exact ⟨by unfold readContract; rw [hw]; rfl, by rw [hw]; rfl, firstCase_called d hd hp⟩
   · intro f hf d sig hd he hp
     have hd' : firstCaseDeclared firstCaseSource f.name = some d := hd
     unfold firstCaseDeclared at hd'
@@ -436,6 +441,25 @@ private theorem secondCase_contracts : ∀ d ∈ secondCaseSource.decls, d.prod 
 private theorem secondCase_noHostName : ∀ f ∈ secondCaseSource.fns, f.name ≠ "std::process::exit_status" := by
   decide +kernel
 
+private theorem secondCase_called : ∀ d ∈ secondCaseSource.decls, d.prod = "fn_decl" →
+    (secondCaseDeclared secondCaseSource (readFn d).name).isSome = true := by
+  decide +kernel
+
+private theorem secondCase_noHostDecl : ∀ d ∈ secondCaseSource.decls, d.prod = "fn_decl" →
+    ((readFn d).name == "std::process::exit_status") = false := by
+  decide +kernel
+
+/-- A declared function's result has the type the source names. -/
+private theorem secondCase_resultTy {name : String} (hn : (name == "std::process::exit_status") = false)
+    {c : Contract} (hc : secondCaseContract secondCaseSource name = some c) :
+    (secondCaseDeclared secondCaseSource name).map (·.resultTy) =
+      (secondCaseResult secondCaseSource name).map fun (_, t) => MT.owned t := by
+  unfold secondCaseDeclared
+  rw [hn, ite_eq_right Bool.false_ne_true, hc]
+  cases secondCaseResult secondCaseSource name with
+  | none => rfl
+  | some _ => rfl
+
 private theorem secondCase_entryContract (f : SourceFn) :
     ((secondCaseStateParams secondCaseSource).entry f).map (·.contract) =
       secondCaseContract secondCaseSource f.name := by
@@ -492,11 +516,24 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
       · exact absurd h' (by simp)
     · exact (not_always_of_map h').elim
   · intro d hd hp _
-    refine ⟨?_, secondCase_contracts d hd hp⟩
-    rw [secondCase_entryContract]
-    unfold secondCaseContract secondCaseDecl
-    rw [findDecl secondCase_names hd hp]
-    rfl
+    refine ⟨?_, secondCase_contracts d hd hp, secondCase_called d hd hp⟩
+    obtain ⟨c, hw⟩ := Option.isSome_iff_exists.mp (secondCase_contracts d hd hp)
+    have hc : secondCaseContract secondCaseSource (readFn d).name = some (c.measures secondCaseRelSetting
+        ((secondCaseParamTys secondCaseSource (readFn d).name).map fun (x, ty, _) => (x, ty))
+        ((secondCaseResult secondCaseSource (readFn d).name).map fun (_, t) => MT.owned t)) := by
+      unfold secondCaseContract secondCaseDecl
+      rw [findDecl secondCase_names hd hp, Option.bind_some, hw, Option.map_some]
+    have he : (secondCaseStateParams secondCaseSource).entry (readFn d) =
+        (secondCaseContract secondCaseSource (readFn d).name).bind fun contract =>
+          some { fn := (readFn d).name, params := secondCaseParamTys secondCaseSource (readFn d).name, contract,
+                 ctx := {} } := rfl
+    have hr : ((secondCaseStateParams secondCaseSource).declared (readFn d).name).map (·.resultTy) =
+        (secondCaseResult secondCaseSource (readFn d).name).map fun (_, t) => MT.owned t :=
+      secondCase_resultTy (secondCase_noHostDecl d hd hp) hc
+    unfold readContract
+    rw [hw, he, hc]
+    exact congrArg (fun r => some (c.measures secondCaseRelSetting
+      ((secondCaseParamTys secondCaseSource (readFn d).name).map fun (x, ty, _) => (x, ty)) r)) hr.symm
   · intro f hf d sig hd he _
     have hc : (some sig).map (·.contract) = secondCaseContract secondCaseSource f.name := by
       rw [← secondCase_entryContract f, he]
