@@ -219,16 +219,18 @@ def Matched.payload {σ : StateSetting} (m : Matched σ) (name variant field : S
     else (m.refTy variant field).map fun ty => .refPart name ref (m.path ++ [.payload variant field]) ty
 
 /-- The acts that establish an arm's payload binders, `blk` its block: each
-binder takes its payload from the matched value and gets a root [OWN-13]. -/
-def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (blk : SPos) (arm : Tree) :
-    Option (List (Act σ)) :=
+binder takes its payload from the matched value and gets a root [OWN-13]. The
+payloads are all taken before the acts `after`, the consumption of a scrutinee
+that is moved, and the roots are made after them, as the row does. -/
+def bindPayloads {σ : StateSetting} (m : Matched σ) (nm : String → String) (blk : SPos) (arm : Tree)
+    (after : List (Act σ)) : Option (List (Act σ)) :=
   match arm.kids, armBinders arm with
   | .leaf t :: _, b :: bs => do
     let takes ← (b :: bs).mapM fun (field, x) => do
       let take ← m.payload (nm s!"payload {x}") t.text field
-      return [take, .declare x (binderName x blk) (nm s!"payload {x}") (nm s!"version {x}")]
-    return m.hold ++ takes.flatten ++ m.drop
-  | _, _ => some []
+      return (take, Act.declare x (binderName x blk) (nm s!"payload {x}") (nm s!"version {x}"))
+    return m.hold ++ takes.map (·.1) ++ after ++ takes.map (·.2) ++ m.drop
+  | _, _ => some after
 
 /-- The names of the values a result list's expressions `es` have where each
 has an edge of its own (`listEdges`), in order: a handle's `object`, any other
@@ -295,20 +297,20 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   -- binders. None where an arm has no pattern, or binds a payload of what
   -- has nothing to read it from: a match gives an edge for every arm or
   -- for none [STATE-2].
-  let armSteps := fun (v : String) (m : Option (Matched σ)) =>
+  let armSteps := fun (after : List (Act σ)) (v : String) (m : Option (Matched σ)) =>
     (((armsOf s).mapM armPattern).bind fun pats =>
       (armsOf s).zipIdx.mapM fun (a, k) =>
         let blk := pt.pos ++ [k]
         let fact : Act σ := .arm v pats k (nm s!"arm {k}")
         match m, armBinders a with
         | none, _ :: _ => none
-        | none, [] => some ([fact], [])
-        | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a).map fun binds =>
+        | none, [] => some (fact :: after, [])
+        | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a after).map fun binds =>
           (fact :: binds, (boundIn s k blk).map (·.2))).getD []
   let held := binderName "%scrutinee" pt.pos
   let armEdges := fun (acts after : List (Act σ)) (v : String) (m : Option (Matched σ)) =>
-    (armSteps v m).zipIdx.flatMap fun ((steps, established), k) =>
-      mkEdge f pt established k (onEdge established k) (acts ++ steps ++ after) none []
+    (armSteps after v m).zipIdx.flatMap fun ((steps, established), k) =>
+      mkEdge f pt established k (onEdge established k) (acts ++ steps) none []
   -- Where a return goes on once its value is known, with what it does on
   -- the way: at phase 4 each binding in scope whose value the return releases
   -- is consumed [STOR-3].
@@ -473,14 +475,14 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
               | some root, _ => some (Act.read (σ := σ) name root (q.path ++ [.field fld]))
               | none, some ref => some (.readThrough name ref (q.path ++ [.field fld]))
               | none, none => none
-            return [read, .declare b (binderName b pt.pos) name (nm s!"version {b}")]
+            return (read, Act.declare b (binderName b pt.pos) name (nm s!"version {b}"))
           let ends : Option (List (Act σ)) :=
             if !moved then some []
             else match q.root, q.through with
               | some root, none => if q.path.isEmpty then some [.write root [] .consumed (nm "value consumed")] else none
               | _, _ => none
           match binds, ends with
-          | some bs, some es => edge 0 next (acts ++ bs.flatten ++ es) none []
+          | some bs, some es => edge 0 next (acts ++ bs.map (·.1) ++ es ++ bs.map (·.2)) none []
           | _, _ => []
         | none => []
       | _, _ => none
@@ -642,14 +644,14 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       | some dc =>
         if dc.enters then callEdge 0 again dc [] none
         else
-          (armSteps (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
+          (armSteps [] (nm0 "result") (some (.value held (nm0 "result")))).zipIdx.flatMap
             fun ((steps, established), k) =>
               callEdgeWith established k (onEdge established k) dc steps none
       | none =>
         match exprActs prm sp src rd σ.truth fuel (nm "scrutinee") (dispatchedExpr c) with
         | some (acts, v) =>
-          -- A `move` ends with its place's consumption, which follows the
-          -- payloads' reads.
+          -- A `move` ends with its place's consumption, which stands between
+          -- the payloads' reads and their binders (`bindPayloads`).
           let after := acts.drop (acts.length - 1) |>.filter fun
             | .write .. => true
             | _ => false
