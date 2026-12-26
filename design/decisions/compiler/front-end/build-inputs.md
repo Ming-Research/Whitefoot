@@ -4,7 +4,6 @@ What the compiler's build derives from the specification, and how the specificat
 
 ### decision build-derives-spec-identity-and-grammar
 The build script derives each specification's SHA-256 identity and grammar tables from its rules file and appendix, the active one's and the draft's, and a source is parsed by its rules' grammar.
-- rejected: an agent proposed one wider grammar for both rule sets with checks after parsing; the owner rejected it, because syntax errors would differ from the draft's in place and rule, and the switch would have to change the parser again.
 - replaced: Deriving them from `spec/kernel-spec.md` alone was on main; the owner changed it, because the host module interfaces move into an appendix file of their own, so that adding a host capability does not change the core's text.
 - replaced: A `Status:` line repeating the version, a committed copy of the generated parser tables and a test comparing a fresh generation with that copy was on main; the owner changed it, because each copy needs synchronization work and gives no other source of truth.
 - rejected: an agent proposed removing the grammar generator and keeping only a frozen table; the owner rejected it, because grammar amendments still need a reproducible path from the normative productions to the parser's data.
