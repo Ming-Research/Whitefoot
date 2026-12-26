@@ -139,8 +139,9 @@ theorem state_read_typed (laws : StateLaws σ) {st : State σ} (wf : st.WellForm
     rfl
   rw [performed] at wf' ⊢
   obtain ⟨q, atq, agrees⟩ := covers.2.2.2.1 (root, ver) (StateProof.mem_of_lookup _ at_)
-  rw [place] at atq
-  cases atq
+  have atq : a.place root = some q := atq
+  obtain rfl := Option.some.inj (place.symm.trans atq)
+  have agrees : RootAgreement st _ _ _ root ver _ := agrees
   unfold RootAgreement at agrees
   rw [own] at agrees
   obtain ⟨same, typedAs, _⟩ := agrees
