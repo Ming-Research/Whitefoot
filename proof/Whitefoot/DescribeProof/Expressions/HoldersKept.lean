@@ -199,6 +199,7 @@ theorem first_accepted {x : Arg Ty} {r : List (Arg Ty)} {b : AState Ty} {rs : Li
     rw [RowEditEvents.argsFrom_ref] at clean
     exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
 
+omit [DecidableEq Ty] in
 /-- An operand's one access that is no read takes a value and marks no update's
 target. -/
 theorem operand_takes {kw : ReadWidths} {a : AState Ty} {x : Arg Ty} {sa : SAccess Ty}
@@ -228,6 +229,7 @@ the bindings `gone`, nor is a key set it depends on. -/
 def ApartFrom (g : Holder Ty) (gone : List String) : Prop :=
   ∀ y ∈ gone, (∀ l ∈ g.targets, l.root ≠ .binding y) ∧ ∀ k ∈ g.dependencies, k.selector.root ≠ .binding y
 
+omit [DecidableEq Ty] in
 /-- What a reference valid after some operands selects and depends on is in no
 binding they took. -/
 theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Operands c a b gone)
@@ -286,6 +288,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
     rw [CutRow.logged_access]
     exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
 
+omit [DecidableEq Ty] in
 /-- A consumption of a place in one binding of the activation keeps a
 reference that selects and depends on nothing there. -/
 theorem consume_kept {a : Access} {w : RowSelection Ty} {strand origin : StrandId} {r : Root}
@@ -362,9 +365,7 @@ theorem bare_valid (I : Inside d pre post e) {left right : List (SAccess Ty)} {s
 
 /-- The accesses made before an operand's own, but for reads, take values from
 the bindings the operands before it take. -/
-theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
-    (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
@@ -392,9 +393,7 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : R
 
 /-- Each reference that an operand after others goes through is valid in the
 trace while its accesses are made. -/
-theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
-    (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
@@ -404,7 +403,7 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Rea
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
     (through : Through d.context p y) :
     refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
-  have strikes := operands_strike I made clean places eq count hx before reads
+  have strikes := operands_strike I clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz

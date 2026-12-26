@@ -176,7 +176,7 @@ theorem operands_apart (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
   obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   have off := U.off_left (fun y hy => (U.operands.dead y hy).1) used mem T
-  obtain ⟨y, hy, root⟩ := struck_root I (operands_strike I made clean places eq count hx before reads) low at_ nonread
+  obtain ⟨y, hy, root⟩ := struck_root I (operands_strike I clean places eq count hx before reads) low at_ nonread
   exact ov_overlaps_of_root fun same => off y hy (same ▸ root)
 
 end EventCut
