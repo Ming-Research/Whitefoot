@@ -1432,6 +1432,7 @@ import Whitefoot.DescribeProof.HeaderCounters
 import Whitefoot.DescribeProof.RootsFrom
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteFrames

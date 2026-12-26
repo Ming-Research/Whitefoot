@@ -211,7 +211,7 @@ theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting sr
   exact (reads m.trace (.binding f.readAct r.1)).1
 
 theorem keepsComplete_refl (t : Store) : KeepsComplete t t :=
-  ⟨fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h')⟩
+  ⟨fun _ _ h _ => h, fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h')⟩
 
 theorem keepsReferences_refl {σ : StateSetting} (st : State σ) (act : ActId) (t : Store) :
     KeepsReferences st act t t := fun _ _ _ h _ => h
@@ -398,7 +398,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
     (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      WrittenAt (st0.applyAll done) v a p (some h) act)
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
     (stood : Stood R src m s f st0 strand (.write p h next) acc done a)
     (rest : ∀ b out acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
       Stood R src m s f st0 strand next acc (done ++ [act]) b → a.store.put p (some h) = some b.store →
@@ -430,7 +430,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
       obtain ⟨b, out, taken, eqs, places, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held acc
         (along.inRow stood.valid.validWith edge) typed p (some h) store (written exists_)
         (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
-      have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
+      have valid := left store (Or.inl ⟨_, _, _, _, stood.path, move⟩) (keepsReferences_refl _ _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken fun _ => places)
         ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
         (by rw [eqs]; exact hp)
