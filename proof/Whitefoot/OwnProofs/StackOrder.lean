@@ -216,6 +216,10 @@ private def Refs [Named] (s : Store) : Prop :=
   ∀ r v, (r, v) ∈ s.roots → ∀ ts, v.targets = some ts →
     ∃ b x, r = .binding b x ∧ Limits b x ts v.support
 
+/-- Every reference these records put into a root has a bounded binding there. -/
+private def RecordsIn [Named] (es : List RowEvent) : Prop :=
+  ∀ r ts base, RowEvent.refBind r ts base ∈ es → ∃ b x, r = .binding b x ∧ Limits b x ts base
+
 private theorem Refs.passed [Named] {s : Store} (h : Refs s) (act : ActId) :
     passedRefsOutside s act = true := by
   apply List.all_eq_true.mpr
@@ -939,10 +943,14 @@ private theorem begun_state {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {node
   all_goals simp [last, Ev.goesOn, Ev.endsStep] at hc
 
 /-- The row that begins an atomic statement installs one reference, to the
-state of the object it begins on, and the store it leaves holds that one. -/
+state of the object it begins on, and the store it leaves holds that one. A
+record of another root is bounded. -/
 private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) {x : String}
     {q : RPlace Ty} {g : List (RPlace Ty)} (last : d.node.evs.getLast? = some (.atomicBegin x q g))
-    (named : ∀ o hd n, d.ctl = .atomicBegin o hd n → Named.admits o) : Refs d.store := by
+    (named : ∀ o hd n, d.ctl = .atomicBegin o hd n → Named.admits o) :
+    Refs d.store ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ d.events →
+      (∃ b y, r = .binding b y ∧ Limits b y ts base) ∨
+        ∃ o hd n, d.ctl = .atomicBegin o hd n ∧ d.store.root? r = some (.ref ⟨.state o, []⟩) := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨o, hd, n, ctl, state⟩ := begun_state acts.2 last
@@ -956,6 +964,33 @@ private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m
     obtain ⟨ev, one⟩ := List.length_eq_one_iff.mp formed.1.1.2
     have eq : ev = .atomicBegin x q g := by simpa [one] using last
     rw [one, eq]
+  have made : ∀ (w : RowAccess d.toRowRun) {r : Root} {ts : List Place} {base : RefSupport},
+      RowEvent.refBind r ts base ∈ w.added → (∃ b y, r = .binding b y ∧ Limits b y ts base) ∨
+        (r = .binding d.f.act x ∧ atomicBindMatches d.f.act d.node.evs r ts base = true) := by
+    intro w r ts base record
+    rcases d.source_records.2 w _ _ _ record with tr | atm | ⟨pre, e, post, i, name, events, binder, _, _⟩
+    · exact .inl (tail_bounded d h tr)
+    · obtain ⟨y, p, guards, last', hr⟩ := atomicBindMatches_root atm
+      obtain ⟨rfl, _⟩ := Ev.atomicBegin.inj (Option.some.inj (last'.symm.trans last))
+      exact .inr ⟨hr, atm⟩
+    · have mem : e ∈ d.node.evs := by rw [events]; simp
+      rw [only] at mem
+      cases List.mem_singleton.mp mem
+      simp [Ev.boundRefs] at binder
+  refine ⟨?_, fun r ts base mem => ?_⟩
+  swap
+  · have reach : ∀ e ∈ d.events, ∃ w : RowAccess d.toRowRun, e ∈ w.added := by
+      refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl d.result
+        (fun _ acc => ∀ e ∈ acc, ∃ w : RowAccess d.toRowRun, e ∈ w.added)
+        (fun _ none_ => absurd none_ List.not_mem_nil) ?_
+      intro row s acc z added next t path step rest ih e mem
+      rcases List.mem_append.mp mem with mem | mem
+      · exact ih e mem
+      · exact ⟨⟨row, s, acc, z, added, next, t, path, step, rest⟩, mem⟩
+    obtain ⟨w, record⟩ := reach _ mem
+    rcases made w record with bounded | ⟨rfl, _⟩
+    · exact .inl bounded
+    · exact .inr ⟨o, hd, n, ctl, state⟩
   intro r v hv ts ht
   have origin : d.m.store.root? r = some v ∨
       ∃ w : RowAccess d.toRowRun, RowEvent.refBind r ts v.support ∈ w.added := by
@@ -975,36 +1010,29 @@ private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m
     · exact .inr ⟨⟨row, s, acc, z, added, next, t, path, step, rest⟩, record⟩
   rcases origin with old | ⟨w, record⟩
   · exact h r v (ov_root?_mem old) ts ht
-  rcases d.source_records.2 w _ _ _ record with tr | atm | ⟨pre, e, post, i, name, events, binder, _, _⟩
-  · exact tail_bounded d h tr
-  · obtain ⟨y, p, guards, last', hr⟩ := atomicBindMatches_root atm
-    rw [last] at last'
-    cases last'
-    refine ⟨d.f.act, _, hr, atomic_targets (fun o' eq => ?_) atm⟩
+  rcases made w record with bounded | ⟨hr, atm⟩
+  · exact bounded
+  · refine ⟨d.f.act, _, hr, atomic_targets (fun o' eq => ?_) atm⟩
     have look := Store.root?_of_mem clean hv
     rw [hr, state] at look
     cases look
     cases ht
     cases eq
     exact named _ _ _ ctl
-  · have mem : e ∈ d.node.evs := by rw [events]; simp
-    rw [only] at mem
-    cases List.mem_singleton.mp mem
-    simp [Ev.boundRefs] at binder
 
 /-- The row of an ordinary node that begins no atomic statement: each reference
-it writes was formed in a snapshot of the row before the write, which is closed by induction on the
+it writes and records was formed in a snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). -/
 private theorem runRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store)
-    (quiet : ∀ x q g, d.node.evs.getLast? ≠ some (.atomicBegin x q g)) : Refs d.store := by
+    (quiet : ∀ x q g, d.node.evs.getLast? ≠ some (.atomicBegin x q g)) : Refs d.store ∧ RecordsIn d.events := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
   suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs s') ∧
-      Refs d.store from key.2
+      Refs d.store ∧ RecordsIn d.events from key.2
   refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => (∀ k s', k ≤ (RowEvent.accesses acc).length → d.snapshot k = some s' → Refs s') ∧
-      Refs s) ⟨?_, h⟩ ?_
+      Refs s ∧ RecordsIn acc) ⟨?_, h, fun _ _ _ none_ => absurd none_ List.not_mem_nil⟩ ?_
   · intro k s' hk hs
     have k0 : k = 0 := by simpa [RowEvent.accesses] using hk
     subst k0
@@ -1021,8 +1049,8 @@ private theorem runRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.s
       have one := step.one_access
       unfold RowEvent.accesses at one ⊢
       rw [List.filterMap_append, one, List.length_append, List.length_singleton]
-    have ht : Refs t := by
-      refine advance_refs step q.2 (fun w hm hc => claims a w (inEvents _ hm) hc) ?_
+    have new : ∀ root ts base, RowEvent.refBind root ts base ∈ added →
+        ∃ b x, root = .binding b x ∧ Limits b x ts base := by
       intro root ts base hm
       rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
       · exact tail_bounded d h tr
@@ -1049,7 +1077,8 @@ private theorem runRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.s
         rw [hsel]
         exact captureSelectors_keys (Le.refl _) caps keyCaps
           (fun n hn => by cases hn; exact ⟨snapRefs.closed _, snapRefs.keys _⟩)
-    refine ⟨fun k s' hk hs => ?_, ht⟩
+    have ht : Refs t := advance_refs step q.2.1 (fun w hm hc => claims a w (inEvents _ hm) hc) new
+    refine ⟨fun k s' hk hs => ?_, ht, fun root ts base hm => (List.mem_append.mp hm).elim (q.2.2 _ _ _) (new _ _ _)⟩
     rw [count] at hk
     rcases Nat.lt_or_eq_of_le hk with lt | eq
     · exact q.1 k s' (Nat.le_of_lt_succ lt) hs
@@ -1060,14 +1089,16 @@ private theorem runRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.s
       cases same
       exact ht
 
-/-- A running row installs only references its store admits. A self
-transfer's node forms none and copies what its argument temporaries held on
-entry. -/
-private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+/-- A running row installs only references its store admits, and records only
+those, or the one to the state of the object it begins on. A self transfer's node
+forms none and copies what its argument temporaries held on entry. -/
+private theorem rowRecords [Named] [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
     (named : ∀ o hd n, ctl = .atomicBegin o hd n → Named.admits o)
-    (res : R.result m st f = .ok t evs ctl) : Refs t := by
+    (res : R.result m st f = .ok t evs ctl) :
+    Refs t ∧ ∀ r ts base, RowEvent.refBind r ts base ∈ evs → (∃ b x, r = .binding b x ∧ Limits b x ts base) ∨
+      ∃ o hd n, ctl = .atomicBegin o hd n ∧ t.root? r = some (.ref ⟨.state o, []⟩) := by
   obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
   have res' := res
   unfold Realized.result at res'
@@ -1088,7 +1119,8 @@ private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P}
     by_cases begins : ∃ x q g, d.node.evs.getLast? = some (.atomicBegin x q g)
     · obtain ⟨_, _, _, last⟩ := begins
       exact beginRefs d refs last named
-    · exact runRefs d refs fun x q g last => begins ⟨x, q, g, last⟩
+    · obtain ⟨after, records⟩ := runRefs d refs fun x q g last => begins ⟨x, q, g, last⟩
+      exact ⟨after, fun _ _ _ mem => .inl (records _ _ _ mem)⟩
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
     have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
@@ -1101,7 +1133,9 @@ private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P}
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
     rw [single, transfer_captures] at matchRec
-    refine simple_row res' refs (claims_plain hx) ?_
+    suffices bounded : ∀ root ts base, RowEvent.refBind root ts base ∈ evs →
+        ∃ b x, root = .binding b x ∧ Limits b x ts base from
+      ⟨simple_row res' refs (claims_plain hx) bounded, fun _ _ _ mem => .inl (bounded _ _ _ mem)⟩
     intro root ts base hm
     rcases matchRefRecords_origin matchRec hm with ⟨_, hb', _⟩ | ht
     · cases hb'
@@ -1117,6 +1151,13 @@ private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P}
         exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
       · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atm
         simp at last
+
+/-- A running row installs only references its store admits. -/
+private theorem rowRefs [Named] [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
+    (named : ∀ o hd n, ctl = .atomicBegin o hd n → Named.admits o)
+    (res : R.result m st f = .ok t evs ctl) : Refs t := (rowRecords h run refs named res).1
 
 /-! ## What a call or a start passes -/
 
@@ -2168,7 +2209,7 @@ section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- Only a recorded object can be begun on. -/
-private theorem begun_recorded {env : Env} {m u : Machine P} {x : Strand P} {f : Frame P}
+theorem begun_recorded {env : Env} {m u : Machine P} {x : Strand P} {f : Frame P}
     {callers : List (Frame P)} {o : ObjId} {hd : Atomic} {n : P} {accs : List Access}
     {eff e : List Effect}
     (hc : applyControl env m x f callers (.atomicBegin o hd n) accs eff = .next u e) : m.obj? o ≠ none := by
@@ -2194,7 +2235,7 @@ private theorem claims_unrecorded : ∀ (accs : List Access) (m : Machine P) {o 
     · exact absent
 
 /-- Noting a row's claims gives no object a record. -/
-private theorem noted_recorded {m : Machine P} {t : Store} {y : StrandId} {ks : List EvKind}
+theorem noted_recorded {m : Machine P} {t : Store} {y : StrandId} {ks : List EvKind}
     {accs : List Access} {o : ObjId}
     (h : ((({ m with store := t } : Machine P).emit y ks).noteClaims accs).obj? o ≠ none) :
     m.obj? o ≠ none := by
@@ -2342,6 +2383,20 @@ private theorem kept [Named] {m : Machine P} {K : Machine P → Prop} (h : R.Rea
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
 
+/-- What a row's control passes and saves, read in a store the row leaves that is
+closed. -/
+private theorem pushed_by [Named] {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    (closed : Closed f.act t) (keys : KeysClosed f.act t) : Push f.act ctl := by
+  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨c, st0, node, _, acts, leaves⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at acts
+  exact pushOf closed keys acts.2 (stepLeaves_parts leaves).callArgsMatch
+
 /-- No reference names the state of an object that no machine passed has a
 record of. -/
 theorem unnamed {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
@@ -2368,6 +2423,45 @@ theorem unnamedAfterRow {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
   obtain ⟨_, _, _, lim⟩ := rowRefs h run inv.1 (fun o' hd n eq => show o' ≠ o from
     fun same => other hd n (by rw [eq, same])) res r v hv ts ht
   exact lim.unnamed
+
+/-- Each record of a row binds a reference that does not name the object, or is
+of the root at which the row begins an atomic statement on another one. -/
+theorem unnamedRecords {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
+    (absent : ∀ n, K n → n.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root}
+    {ts : List Place} {base : RefSupport} (mem : RowEvent.refBind r ts base ∈ evs) :
+    ExitFacts.rootsOf ts base (· ≠ .state o) ∨
+      ∃ o' hd n, ctl = .atomicBegin o' hd n ∧ t.root? r = some (.ref ⟨.state o', []⟩) := by
+  let _ : Named := ⟨(· ≠ o)⟩
+  have inv := kept h fun n hn o' some => show o' ≠ o from
+    fun eq => some (by rw [eq]; exact absent n hn)
+  rcases (rowRecords h run inv.1 (fun o' hd n eq => show o' ≠ o from
+    fun same => other hd n (by rw [eq, same])) res).2 r ts base mem with ⟨_, _, _, lim⟩ | begins
+  · exact .inl lim.unnamed
+  · exact .inr begins
+
+/-- No argument a row passes to the activation it begins names it. -/
+theorem unnamedArgs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) {o : ObjId}
+    (absent : ∀ n, K n → n.obj? o = none) {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs ctl) {args : List (String × Held)}
+    (passes : (∃ e ds n, ctl = .call e args ds n) ∨ ∃ e d n w, ctl = .start e args d n w)
+    {z : String × Held} (mem : z ∈ args) {ts : List Place} (ht : z.2.targets = some ts) :
+    ExitFacts.rootsOf ts z.2.support (· ≠ .state o) := by
+  let _ : Named := ⟨(· ≠ o)⟩
+  have inv := kept h fun n hn o' some => show o' ≠ o from
+    fun eq => some (by rw [eq]; exact absent n hn)
+  have refs := rowRefs h run inv.1 (fun o' hd n eq => by
+    rcases passes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> cases eq) res
+  have pushed := pushed_by h run res (refs.closed f.act) (refs.keys f.act)
+  rcases passes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
+  · obtain ⟨selected, keys⟩ := pushed.1 z mem
+    have bounded := (selected_iff ht).mp selected
+    exact Limits.unnamed (a := (f.act.1, f.act.2 + 1)) (x := z.1)
+      (bounded.passed keys rfl (Nat.lt_succ_self _) z.1)
+  · rw [show z.2.targets = none from pushed z mem] at ht
+    cases ht
 
 /-- From here on every object may be named. -/
 private abbrev everyObject : Named := ⟨fun _ => True⟩
@@ -2462,13 +2556,7 @@ private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : 
     {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
   have refs := rowRefs h run (reached h).1 (fun _ _ _ _ => trivial) res
-  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at hz
-  obtain ⟨c, st0, node, _, acts, leaves⟩ := stepRealizes_ok hz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  exact pushOf (refs.closed f.act) (refs.keys f.act) acts.2 (stepLeaves_parts leaves).callArgsMatch
+  exact pushed_by h run res (refs.closed f.act) (refs.keys f.act)
 
 /-- The places a row's call to the host names are ones the running activation
 reaches. -/

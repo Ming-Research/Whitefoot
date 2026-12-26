@@ -54,7 +54,8 @@ end
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {o : ObjId}
 
-private theorem passed_absent (h : R.Reached m) (absent : m.obj? o = none) :
+/-- A machine where an object has no record was reached through such machines alone. -/
+theorem passed_absent (h : R.Reached m) (absent : m.obj? o = none) :
     R.ReachedWith (fun n => n.obj? o = none) m :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun _ start path => absent_before path start absent⟩
 

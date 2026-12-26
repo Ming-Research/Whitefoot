@@ -324,7 +324,8 @@ theorem resumes_unread {pi : PosInfo} {act : ActId} (phase : pt.phase = 13) (kin
     Unread (stmtRow (fun q _ => q) prm src posInfo pt act fn pi) := by
   obtain ⟨name, pos, ph, caller⟩ := pt
   obtain rfl : ph = 13 := phase
-  rcases kind with kind | kind | kind | kind | kind <;> simp only [stmtRow, DescribeProof.Formed.early13, kind, ↓reduceIte] <;>
+  rcases kind with kind | kind | kind | kind | kind <;>
+      simp only [stmtRow, DescribeProof.Formed.early13, kind, ↓reduceIte] <;>
     (repeat' split) <;> first
       | exact True.intro
       | exact unread_edge
