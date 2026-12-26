@@ -87,7 +87,7 @@ def SharedHandlesTyped (tc : TypeCells Ty) (rootTy : Machine P → Root → Opti
 /-- Path `path` of a value `v` of type `t` leads to a descriptor word of a
 storage. No part of a type is such a word, so `typeAtPath` gives it none
 [TYPE-2, WIN-1]. -/
-def WordAt (tc : TypeCells Ty) (t : Ty) (v : Owned) (path : Path) : Prop :=
+def DescriptorWordAt (tc : TypeCells Ty) (t : Ty) (v : Owned) (path : Path) : Prop :=
   ∃ base i s, path = base ++ [i] ∧ i < Layout.slots ∧ typeAtPath tc t v base = some s ∧
     (tc.elem s).isSome = true ∧ tc.handle s = false
 
@@ -107,7 +107,7 @@ def WritesTyped (c : C) (env : Env) (V : Views Q) (den : Denotes Q) (tc : TypeCe
       ∃ u ∈ ((V k.origin k.site).member k.index).accesses, u.own = false ∧ u.use.writes = true ∧
         (u.place = none ∨ ∃ q x, u.place = some q ∧ den k.origin k.site k.index q x ∧ x.covers a.place = true ∧
           ∀ v, m₀.store.root? a.place.root = some (.owned v) →
-            typeAtPath tc t v x.path = typeOf q ∨ (typeOf q = some tc.word ∧ WordAt tc t v x.path))
+            typeAtPath tc t v x.path = typeOf q ∨ (typeOf q = some tc.word ∧ DescriptorWordAt tc t v x.path))
 
 /-- No write of a taken member's view may reach a shared handle, as the
 judgment asks of a member it permits [PAR-1]. -/
@@ -275,7 +275,7 @@ theorem word_none {t e : Ty} {v : Owned} {i : Nat} (elem : tc.elem t = some e) (
   | _ :: _ => by simp [typeAtPath, elem, Nat.ne_of_lt word]
 
 /-- No handle lies at a descriptor word, above it or under it. -/
-theorem word_apart {t u : Ty} {v leaf : Owned} {x p : Path} (word : WordAt tc t v x)
+theorem word_apart {t u : Ty} {v leaf : Owned} {x p : Path} (word : DescriptorWordAt tc t v x)
     (cmp : x <+: p ∨ p <+: x) (inside : v.at? p = some leaf) (here : typeAtPath tc t v p = some u)
     (isHandle : tc.handle u = true) : False := by
   obtain ⟨base, i, s, rfl, low, atBase, elem, plain⟩ := word

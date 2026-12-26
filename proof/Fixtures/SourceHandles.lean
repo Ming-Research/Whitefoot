@@ -83,8 +83,8 @@ def handlesTypedAt {P : Type} (rootTy : Root → Option String) (m : Machine P) 
           (typeAtPath handleCells t x p).any fun u => handleCells.handle u && (handleCells.state u).isSome
     | _, _ => true
 
-/-- `WordAt` decided. -/
-def wordAtB (t : String) (x : Owned) (path : Path) : Bool :=
+/-- `DescriptorWordAt` decided. -/
+def descriptorWordAtB (t : String) (x : Owned) (path : Path) : Bool :=
   path.getLast?.any (fun i => decide (i < Layout.slots)) &&
     (typeAtPath handleCells t x path.dropLast).any fun s => (handleCells.elem s).isSome && !handleCells.handle s
 
@@ -109,7 +109,7 @@ def writesTypedAt (words : Bool) (R : Reading P Q) (m₀ m₁ : Machine P) : Boo
                 | some q => (S.place k.origin k.site k.index q).any fun x => x.covers a.place &&
                     match m₀.store.root? a.place.root with
                     | some (.owned w) => typeAtPath handleCells t w x.path == R.typeOf q ||
-                        (words && R.typeOf q == some handleCells.word && wordAtB t w x.path)
+                        (words && R.typeOf q == some handleCells.word && descriptorWordAtB t w x.path)
                     | _ => true
         | _ => true
       | none => true
@@ -338,6 +338,8 @@ def consumesAt : SourcePt := { fn := "main", pos := [2] }
 
 -- The launching row hands over no handle, so the premise holds even of views
 -- with no access; the consumption of `s` is the first member's own.
+-- `HandlePremises.lean` has the launches that fail it, of scripts that hand
+-- over values (`nestedStuck`).
 #guard covered (readingOf consumes (fun _ => .run []) consumedTypes) consumes taken
 #guard ((Probe.Determinism.levels consumes taken 61 [Machine.start consumes]).flatMap id).any fun m =>
   m.trace.toList.any fun e =>
