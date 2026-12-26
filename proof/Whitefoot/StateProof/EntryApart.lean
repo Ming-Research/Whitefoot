@@ -70,7 +70,7 @@ def shown (σ : StateSetting) (eval : Term → Option Int) (s : Store) (ty : σ.
 /-- A part shown along a region that goes the way of a path is a word of a window's
 layout, or lies on the path. -/
 theorem region_placed (lawful : LawfulCells tc) (E : EntryAt σ tc rt val own o s act eval d ty t u h x)
-    {r : ObservationPath} {ts : List (StepR T)} (goes : Goes σ tc d (fun n => eval (.name n)) val ty t r ts) :
+    {r : ObservationPath} {ts : List (StepR T)} (goes : RegionReads.Goes σ tc d (fun n => eval (.name n)) val ty t r ts) :
     .deref ∉ ts ∧ ∀ y ∈ shown σ eval s ty h r, y.typed = true → ∀ z, physicalObservation h y = some z →
       y.descriptor = true ∨ LiesOn tc val s x ts y.prefixOnly z := by
   obtain ⟨seen, path⟩ := goes_from goes E.sel E.mode E.elem E.keyed
@@ -189,6 +189,7 @@ theorem row_ends {row : RowRegion} {lo hi : String} {rest : ObservationPath}
         exact e
     | _ => exact nomatch (List.cons.inj e).1
 
+omit [DecidableEq T] in
 /-- An entry's region shows typed parts. -/
 theorem row_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act eval d ty t u h x) {row : RowRegion}
     (mem : row ∈ d.rows) : ∀ y ∈ shown σ eval s ty h (row.region eval), y.typed = true := by
@@ -204,8 +205,9 @@ theorem row_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act ev
     show ((eval (.name lo)).bind fun l => (eval (.name hi)).bind fun h =>
       if 0 ≤ l ∧ 0 ≤ h then some (List.range' l.toNat (h - l).toNat) else none).isSome = true
     rw [hl, hk]
-    exact (congrArg Option.isSome (ite_eq_left (And.intro (Int.natCast_nonneg l) (Int.natCast_nonneg k)))).trans rfl
+    exact (congrArg Option.isSome (ite_eq_left (e := none) (And.intro (Int.natCast_nonneg l) (Int.natCast_nonneg k)))).trans rfl
 
+omit [DecidableEq T] in
 /-- A clause's region shows typed parts. -/
 theorem clause_shown (laws : StateLaws σ) (E : EntryAt σ tc rt val own o s act eval d ty t u h x) {r : ObservationPath}
     (mem : r ∈ (clausesOf d).regions σ eval true) : ∀ y ∈ shown σ eval s ty h r, y.typed = true := by
@@ -413,7 +415,9 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
         rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, goes⟩
         · exfalso
           have held := E.mode.trans ranged
-          revert hy hz held
+          revert held
+          revert hz
+          revert hy
           cases e.held with
           | range b es ks =>
             intro hy hz _
@@ -422,7 +426,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
                 (some (projectRange s es)) true := hy
             rw [observe_measure_range] at hy
             obtain rfl := List.mem_singleton.1 hy
-            cases hz
+            exact nomatch (show (none : Option Place) = some z from hz)
           | _ => exact fun _ _ held => absurd held Bool.false_ne_true
         · obtain ⟨nd, placed⟩ := region_placed lawful E goes
           refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
