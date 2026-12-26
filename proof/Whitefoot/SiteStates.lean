@@ -246,27 +246,36 @@ def sameValue {σ : StateSetting} (st : State σ) (s t : Term) : Bool :=
     | some x, some y => x == y
     | _, _ => false
 
+/-- A binding of its own that names a value for the derivation. -/
+def boundTo {σ : StateSetting} (st : State σ) (name v : String) : State σ :=
+  st.declare name name v (name ++ " version")
+
+/-- The name a product's value is given for the derivation (`boundTo`), which
+reads a term's name as a binding. -/
+def heldName (v : String) : String := "%held " ++ v
+
 /-- The exact products a state has, each as its operands and its result. Where
 the step a product comes from is the member's, its domain is an obligation of the
 member, and is asked again here, so that no fact rests on it unproved. -/
-def heldProducts (src : Source) (st : State (siteStateSetting src)) : List (Term × Term × Term) :=
+def heldProducts (src : Source) (st : State (siteStateSetting src)) : List (String × String × String) :=
   st.nodes.filterMap fun n =>
     match n.kind with
     | .val (.row r [x, y]) =>
       if (rowKeyParts r).1 == "*" &&
           (judgeRowAct (siteStateParams src) ObligationProblem.derives st r [x, y]).isEmpty then
-        some (.name x, .name y, .name n.name)
+        some (x, y, n.name)
       else none
     | _ => none
 
-/-- What part L10 reads at a local invariant's certificate of a source. No
+/-- What part L10 reads at a local invariant's certificate of a source, `made`
+being the products the state has. No
 invariant a type declares and no range fact is among it, so a step that names
 one fails here, and the invariant it stands under is no fact. -/
-def stepSetting (src : Source) : CertSetting (siteStateSetting src).toRelSetting
-    (stateDerivation (siteStateSetting src) ObligationProblem.derives) where
+def stepSetting (src : Source) (made : List (String × String × String)) :
+    CertSetting (siteStateSetting src).toRelSetting (stateDerivation (siteStateSetting src) ObligationProblem.derives) where
   basis := fun (st : State (siteStateSetting src)) s => basisDecides st s
   outcome := fun _ _ => (.unproved, "")
-  products := fun st => heldProducts src st
+  products := fun _ => made.map fun (x, y, v) => (.name x, .name y, .name (heldName v))
   same := fun (st : State (siteStateSetting src)) s t => sameValue st s t
   declared := fun _ => []
   held := fun _ _ _ => none
@@ -277,9 +286,14 @@ def stepScope (src : Source) (st : State (siteStateSetting src)) : Scope (siteSt
   { ctx := { live := st.names.filterMap fun (x, r) => ((st.rootVer r).bind st.tyOf).map (x, ·) } }
 
 /-- The one derivation, of a source's states, an obligation with a certificate
-judged with its steps [PRF-1]. -/
-def siteDerives (src : Source) : State (siteStateSetting src) → Obligation → Bool :=
-  (certified (stepSetting src) (stepScope src)).derives
+judged with its steps, in the state with each product it has named [PRF-1]. -/
+def siteDerives (src : Source) (st : State (siteStateSetting src)) (o : Obligation) : Bool :=
+  match o with
+  | .holds _ _ _ (some _) =>
+    let made := heldProducts src st
+    let named := made.foldl (init := st) fun st (_, _, v) => boundTo st (heldName v) v
+    (certified (stepSetting src made) fun _ => stepScope src st).derives named o
+  | o => ObligationProblem.derives st o
 
 /-! ## A member by itself -/
 

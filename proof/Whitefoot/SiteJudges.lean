@@ -56,10 +56,6 @@ def siteSide (same : List (Option Nat)) (second : Bool) : Sym → Sym
 /-- The prefix of the names one member's own values have. -/
 def sideTag (second : Bool) : String := if second then "%second " else "%first "
 
-/-- A binding of the launch's own that names a value for the derivation. -/
-def boundTo {σ : StateSetting} (st : State σ) (name v : String) : State σ :=
-  st.declare name name v (name ++ " version")
-
 /-- A state with what a member has at one of its points: each integer value the
 launch does not have, a row's result with its operands where those are there,
 and each unconditioned relation whose reads are all there and which the launch
