@@ -104,7 +104,7 @@ reach (the `call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`, `rel1-*
 By class: 22 `new-case`, 7 `now-redundant`, 5 `derivation-stronger`, 5 `renumbered` and 2 `transfer-keeps-facts`.
 The tallies of sections 2 and 3 predate the move (`FAMILY-VERDICTS.md`). #842 also added the witnesses of its older
 reports: those the head reaches are `t3.jsonl` entries, and the thirteen new cases below and the redesigned target of
-`fn9-neg-enum-generic-nondata-instance` wait here, each row saying for what.
+`fn9-neg-enum-generic-nondata-instance` waited here, each row saying for what.
 
 #1664 let the new checker decide functions with range clauses. Four lines then reached their targets and moved into
 `t3.jsonl`, their rows deleted below: `inv1-neg-false-target-with-range-fact`,
@@ -126,7 +126,8 @@ change (run 51150178596) reached eight more of section 4.2. `ent2-pos-placement-
 `msr6-neg-a-const-generic-local-invariant-past-the-end` and `op4-neg-indexed-exit-measure-after-shrink` reached theirs by
 it, and `ent2-pos-indexed-aggregate-goal-datum` and `rel1-pos-requirement-bool-` and `-enum-disequality` by earlier works.
 All these are in `t3.jsonl`. The other two, `rel1-neg-a-swapped-struct-equality-postcondition` and
-`rel3-neg-no-later-postcondition-after-a-generic-route`, reach REL-6 only by the active refusal of their form and wait.
+`rel3-neg-no-later-postcondition-after-a-generic-route`, reached REL-6 only by the active refusal of their form, until
+#1946 judged it.
 
 #1669 gives a read below a page selector its value, and `ent2-pos-placement-page-writable-field` moved into `t3.jsonl`
 (run 51178228769). It adds seven cases to `t3.jsonl` for what the new checker now answers: a constant's element
@@ -154,7 +155,7 @@ its own invariants state [STATE-5].
 `fn9-neg-formal-subscript-offset-rebound` and `fn9-neg-range-formal-subscript-offset-rebound` of section 4.1 then reach
 accept and are in `t3.jsonl`, with the new pair `fn9-*-routed-entry-subscript-saved-*-the-append`, and
 `rel4-pos-a-page-length-in-an-ensures` moved there from section 4.2. It adds
-`msr3-pos-an-entry-former-around-an-element-s-length`, which waits in section 4.2.
+`msr3-pos-an-entry-former-around-an-element-s-length`, which waited in section 4.2 until #1946.
 
 A contract clause whose subscript is itself read through a subscript is one the active formation stops at as unsupported,
 and the new checker judges it alone: `rel4-pos-` and `rel4-neg-a-nested-subscript-in-a-requires*` and `-in-an-ensures*`
@@ -165,25 +166,18 @@ draft's [REL-2]. `inv1-neg-nested-subscript-offset` and `prf1-neg-nested-subscri
 manifest, are in `t3.jsonl` and accept. A definition whose value is read below such a subscript, a subscript at a
 product or a difference, and the controls of each are there too.
 
-### 4.1 Cases of the manifest (26)
+#1946 lets the new checker judge every clause the draft's formation forms, one the active rules refuse included.
+13 lines of section 4.1 and 46 of section 4.2 then reached their targets and moved into `t3.jsonl`, their rows deleted
+below. `fn9-neg-enum-generic-nondata-instance` replaced the entry that kept its reached REL-6. Some of
+their sources were corrected first, since each held a second fault beside the one its line asks about: a row that
+declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5].
+
+### 4.1 Cases of the manifest (13)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `fn8-neg-requires-noncopy-cvt-local` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-affine-composite-unit-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-affine-parameter-coefficient` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-affine-two-parameter-terms` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-aggregate-field-result-selector` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-enum-field-without-data` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-enum-generic-nondata-instance` | `relation-shape-widened` | run 0 | the entry in `t3.jsonl` keeps the reached [REL-6] beside an obligation pair; the active formation refuses the routed postcondition at the Bool instance at [FN-9]; waits for the switch (item 480) [REL-3, OP-16] |
-| `fn9-neg-readonly-field-below-subscript-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `fn9-neg-scaled-result-field-relation` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-an-affine-factor-is-not-a-measure-former` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
-| `inv1-neg-box-content-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-neg-head-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-neg-len-field-factor` | `relation-shape-widened` | accept | C5 relation language and C3 derivation |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
@@ -196,71 +190,25 @@ product or a difference, and the controls of each are there too.
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
 | `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | the draft front end gives the offset's type to TYPE-5; waits for the new checker's typing (item 1043) |
 
-### 4.2 New cases (64)
+### 4.2 New cases (18)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `eff5-neg-ordinary-element-contract-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
-| `eff5-neg-ordinary-element-selector-alias` | `new-case` | reject EFF-5 | C5 and C12 (the checker that reports the new rule id) |
-| `eff5-pos-ordinary-element-contract-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `eff5-pos-ordinary-element-selector-separate` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `ent5-neg-element-array-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-consumed-owner-reset` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-holder-reassignment-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-loop-continuing-selector-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-offset-reassignment-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-projected-callee-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-same-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-struct-replacement-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-unproved-alias-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-neg-element-unproved-index-write-kills` | `new-case` | reject OP-17 | C5 and C12 (the checker that reports the new rule id) |
-| `ent5-pos-element-copy-retains-old-value` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `ent5-pos-element-sibling-and-distinct-writes` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
 | `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
 | `fn4-neg-an-actual-requiring-more-than-the-formal` | `new-case` | reject REL-6 | the active front end refuses the formal's range clause at [RANGE-1]; waits for the switch (item 480) |
 | `fn4-pos-a-range-guarantee-bound-to-a-function-formal` | `new-case` | accept | the active front end refuses the formal's range clause at [RANGE-1], and the new checker stops at `Unsupported::FormalContract`; waits for the switch (item 480) |
-| `fn8-pos-element-aggregate-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-element-computed-definition-selector` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-element-projected-named-const-selector` | `new-case` | run 0 | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-element-read-offset-subscripted` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-element-requirement-call-substitution` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-ordinary-element-offsets` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn8-pos-writable-field-below-subscript-requirement` | `new-case` | accept | rejected at [FN-8]'s formation of the requirement (`InvalidRequires`) before any checker judges it; waits for the draft's formation to admit the read (C5, [REL-5]) |
-| `fn9-pos-element-exit-publication-two-indices` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-element-projected-selector-publication` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-element-projected-selector-writeback` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-element-selector-index-actual` | `new-case` | run 0 | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-element-selector-reassigned` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-owned-result-element` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-readonly-field-below-subscript-relation` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `fn9-pos-routed-element-forwarded-error-exclusion` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `inv1-neg-a-header-invariant-over-an-unbounded-reference-payload` | `new-case` | reject REL-6 | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
 | `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-pos-a-header-invariant-over-a-reference-payload` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
-| `inv1-pos-strict-above-i128-minimum` | `new-case` | accept | rejected at [INV-1]'s formation (the affine sides overflow i128) before any checker judges it; waits for the draft's exact sides (C5, [REL-2]) |
-| `msr3-pos-an-entry-former-around-an-element-s-length` | `new-case` | accept | the active entry former takes a parameter alone and refuses the clause at [MSR-3]; waits for the switch (item 480) |
 | `prf1-pos-a-step-naming-an-inactive-type-invariant` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
-| `rel1-neg-a-swapped-struct-equality-postcondition` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the form; waits for the switch (item 480) |
 | `rel1-neg-a-variant-requirement-unproved` | `new-case` | reject REL-6 | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
-| `rel1-pos-a-struct-equality-postcondition` | `new-case` | accept | the active formation refuses a non-integer postcondition at [FN-9]; waits for the switch (item 480) |
 | `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
-| `rel1-pos-loop-invariant-bool-disequality` | `new-case` | accept | C5 relation language |
-| `rel1-pos-postcondition-bool-disequality` | `new-case` | accept | C5 relation language |
-| `rel1-pos-range-clause-bool-disequality` | `new-case` | accept | C5 relation language (formation in a range clause) with S2 grammar |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
-| `rel2-pos-an-element-field-in-a-local-invariant` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `rel2-pos-an-element-field-in-an-ensures` | `new-case` | accept | waits for the front end to form the clause, which it refuses under the active rules (#480) |
-| `rel2-pos-ensures-sum-of-two-entry-lengths` | `new-case` | accept | rejected at [FN-9]'s formation of the postcondition before any checker judges it; waits for the draft's formation to admit it (C5, [REL-5]) |
-| `rel3-neg-no-later-postcondition-after-a-generic-route` | `new-case` | reject REL-6 | reaches REL-6 only through the active [FN-9] refusal of the routed postcondition over a `copy` parameter; waits for the switch (item 480) |
-| `rel3-pos-a-later-postcondition-after-a-generic-route` | `new-case` | accept | the active formation refuses the routed postcondition over a `copy` parameter at [FN-9]; waits for the switch (item 480) |
-| `rel3-pos-an-option-route-at-a-bool-instance` | `new-case` | run 0 | the active formation refuses the routed postcondition at [FN-9]; waits for the switch (item 480) |
-| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for the switch (#480) |
+| `type11-neg-shared-close-function-actual` | `new-case` | reject REL-6 | a function formal's contract stops as `Unsupported::FormalContract`; waits for #1955 |
 | `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
 | `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |
 | `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the offset; waits for the new checker's typing (item 1043) |

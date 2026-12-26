@@ -28,7 +28,7 @@ use crate::{
 
 use super::super::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, IntegerType,
-    MeasureCell, WindowShape,
+    MeasureCell, MovedClause, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::super::range_facts::{
@@ -38,7 +38,7 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, VALUE_ROLES, recorded_optional};
+use super::relation_shadow::{Judged, RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -213,6 +213,7 @@ impl Checker<'_, '_> {
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        moved: &mut Vec<MovedClause>,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -280,7 +281,9 @@ impl Checker<'_, '_> {
                     Some(selector),
                 );
                 let formed = self.check_range_clause(context, range, bindings);
-                if let Some(clause) = recorded_optional(shadow, formed)? {
+                let settled =
+                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
@@ -354,61 +357,6 @@ impl Checker<'_, '_> {
         }))
     }
 
-    /// [OWN-1, REF-2] a range clause or a certificate's step reads, by
-    /// `place` with its suffixes `suffixes`, a live binding, and what a
-    /// reference names only while the reference is valid, by the judgments
-    /// every other read of a place takes.
-    fn check_range_read(
-        &mut self,
-        local: &LocalBinding,
-        place: NodeId,
-        suffixes: &[NodeId],
-    ) -> Result<(), CheckStop> {
-        self.types.declarations.require_live(local, place)?;
-        if let Some(first) = suffixes.first()
-            && matches!(
-                self.types.declarations.tree.place_suffix(*first)?,
-                PlaceSuffix::Dereference
-            )
-        {
-            self.check_reference_valid(local, place)?;
-        }
-        Ok(())
-    }
-
-    /// [`Self::check_range_read`] of each place the comparison `premise` of a
-    /// certificate's step reads. A name that is no binding of the function,
-    /// such as one of the two iterations, reads no storage.
-    fn check_comparison_step_reads(
-        &mut self,
-        check_context: &CheckContext<'_>,
-        premise: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
-        let places = self
-            .types
-            .declarations
-            .tree
-            .descendants_with(premise, Production::Place)?;
-        for place in places {
-            let tree = &self.types.declarations.tree;
-            let pbase = tree
-                .first_child_with(place, Production::Pbase)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let suffixes = tree.children_with(place, Production::Psuffix)?;
-            let usage =
-                self.types
-                    .declarations
-                    .use_at_roles(check_context, pbase, &VALUE_ROLES)?;
-            if let ResolvedTarget::Source { declaration, .. } = usage.target()
-                && let Some(local) = bindings.get(&declaration)
-            {
-                self.check_range_read(local, place, &suffixes)?;
-            }
-        }
-        Ok(())
-    }
-
     /// How the function's type parameters stand in its range clauses.
     fn range_generic(&self, context: FunctionContext<'_, '_>) -> RangeGeneric {
         let substitution = &context.function.substitution;
@@ -468,6 +416,15 @@ impl Checker<'_, '_> {
         };
         names.iterations.insert(first.id(), 0);
         names.iterations.insert(second.id(), 1);
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: Some([first.id(), second.id()]),
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let mut uses = Vec::new();
         for step in self
             .types
@@ -477,7 +434,7 @@ impl Checker<'_, '_> {
         {
             // [PRF-1] The draft's certificate also takes a comparison and a
             // multiplied one; the new checker reads them from the written
-            // steps.
+            // steps, and what they read is judged here.
             if self.types.declarations.rule_set() == crate::RuleSet::Draft {
                 let premise = self
                     .types
@@ -492,7 +449,9 @@ impl Checker<'_, '_> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_none()
                 {
-                    self.check_comparison_step_reads(check_context, premise, bindings)?;
+                    if self.types.declarations.tree.first_child_with(premise, Production::AffineExpr)?.is_some() {
+                        self.judge_premise_reads(site, judged(premise))?;
+                    }
                     continue;
                 }
             }
@@ -537,8 +496,11 @@ impl Checker<'_, '_> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
             // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing.
+            // instance instantiates nothing, and one of a fact the new
+            // checker alone judges is that checker's: only what the step's
+            // values read is judged here.
             if self.body.unformed_range_facts.contains(&declaration) {
+                self.judge_premise_reads(site, judged(premise))?;
                 continue;
             }
             let Some(arity) = facts.get(&declaration).copied() else {
@@ -1339,7 +1301,18 @@ impl Checker<'_, '_> {
                 "name a parameter or a value bound before this clause",
             );
         };
-        self.check_range_read(local, place, &suffixes)?;
+        // [OWN-1, REF-2] a range term reads a live binding, and what a
+        // reference names only while the reference is valid, by the judgments
+        // every other read of a place takes.
+        self.types.declarations.require_live(local, place)?;
+        if let Some(first) = suffixes.first()
+            && matches!(
+                self.types.declarations.tree.place_suffix(*first)?,
+                PlaceSuffix::Dereference
+            )
+        {
+            self.check_reference_valid(local, place)?;
+        }
         // [RANGE-1] a postcondition reads a by-value parameter at entry,
         // including implicit value-equality projections. Explicit storage
         // paths through a consumed own parameter remain outside the rule.
