@@ -167,7 +167,7 @@ theorem ofComplete : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
       · cases ok
       · rename_i m₂ p₂ rest
         cases ok
-        exact ((one True.intro).trans (ofEnd first)).trans (ofComplete rest)
+        exact ((one (by exact True.intro)).trans (ofEnd first)).trans (ofComplete rest)
 
 theorem ofClose {h d : Place} (ok : Kernel.close m y hs h d = .ok (n, ps)) : RefsOpen m n := by
   simp only [Kernel.close] at ok
@@ -226,10 +226,10 @@ theorem ofReduce {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
   · split at ok
     · split at ok
       · cases ok
-      · exact trans (emit (more True.intro (maps fun _ => True.intro))) (ofWrite ok (owned_plain _))
+      · exact trans (emit (more (by exact True.intro) (maps fun _ => by exact True.intro))) (ofWrite ok (owned_plain _))
     · cases ok
   · split at ok
-    · exact trans (emit (maps fun _ => True.intro)) (ofWrite ok (owned_plain _))
+    · exact trans (emit (maps fun _ => by exact True.intro)) (ofWrite ok (owned_plain _))
     · cases ok
       exact emit (maps fun _ => True.intro)
 
