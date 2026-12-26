@@ -127,6 +127,19 @@ workflows = [
   "design-readiness.yml",
 ]
 ahead = ["proof.yml"]
+# While a work waits, the engine runs each `precheck` workflow on it before its
+# turn, on a throw-away commit that never merges and on main's ref. A precheck's
+# pass is not the merge check: the work's turn still runs every workflow above.
+# Each `precheck` name must also be in `workflows`. An early run (`ahead`) is
+# written into the first work of the next lot that has no precheck running, and
+# is not written while every work of that lot has one.
+precheck = ["proof.yml"]
+# At most this many works are checked before their turn at once. A run that
+# replaces one whose base has moved is not counted: the replaced run is
+# cancelled as its round stops, and GitHub ends it after the engine's cancel
+# request, so for a while more than this many may run. A check before its turn
+# keeps no Lean build or module timings (proof.yml).
+precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only

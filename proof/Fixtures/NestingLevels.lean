@@ -372,6 +372,18 @@ def siteBesideContext : Script := ⟨[
     fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
   addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
 
+/-- A mark of a cell that holds no value before the site. -/
+def vacantMark : Script := ⟨[
+  [ fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := .mark (u8 9) }] (0, 1)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .write p (.owned (u8 9)) (.finish (.ret []))
+      | _ => .outside "not a reference" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
 /-- A member takes the cell's value out, reaches a site of its own and writes
 the value back with 1 added, so the inner launch finds the cell empty. -/
 def launchWhileTaken : Script := ⟨[
@@ -484,6 +496,8 @@ each pair of every script. -/
 #guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
 #guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
+-- A launch at a cell that holds no value before the site.
+#guard partsHold vacantMark takeAll 0 [.calls, .launch, .join]
 -- A launch in a member that took the value of the cell its own site lists out.
 #guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
 #guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
