@@ -376,8 +376,8 @@ theorem fails_unlisted :
     ¬ InvariantReadsListed code (fun _ => some named) [] nodeOf InBody.ended.prog := by
   intro h
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
-    through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+    through (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" rfl
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat; cases hb; cases hn; cases mem
   · cases hat; cases hb; cases hn; cases mem
 
@@ -387,19 +387,44 @@ theorem holds_listed :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [edge] at hr
   | 0 =>
     simp only [edge, List.getElem?_cons_zero, Option.some.injEq] at hr
     subst hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
     cases hst
     have hu' : u ∈ [through, through] := hu
     have : u = through := by simpa using hu'
     subst this
     cases hx
-    exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl⟩
+    exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl, declares_none _ _⟩
+
+/-! Chapter 7 refuses no read of a name that a body does not declare with the
+mode of its type, so the premise asks for the mode too. -/
+
+/-- The state has a value of type `u64` for the binding `r`. -/
+def typed : Cx :=
+  { nodes := [{ name := "v", kind := .val .own, ty := RelProbe.u64 }], roots := [("r", "v")], names := [("r", "r")] }
+
+def valueEdge : Arrive cx :=
+  { src := start, choice := none,
+    reads := [{ input := (SPt.of start, []), clauses := [.rel (.cmp .eq (.name "r") (.name "r"))] }] }
+
+def valueCode : SrcCode cx := { table := [], nexts := [], order := [], arrivals := [((start, next), [valueEdge])] }
+
+theorem fails_other_mode :
+    ¬ InvariantReadsListed valueCode (fun _ => some typed) [] nodeOf
+      (InBody.listing InBody.ended 3 [{ place := B "r" }]).prog := by
+  intro h
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) valueEdge (List.mem_singleton.2 rfl)).1 0 _ rfl typed rfl
+    ⟨[], "r", .name "r", none⟩ (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" rfl
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, -, mode⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    exact absurd (mode .own rfl "r" rfl).1 (by decide)
+  · cases hat; cases hb; cases hn; cases mem
 
 /-! `invariant low: x == x { use (r^ <= 3_u64); }` in the place of that
 invariant: its relation reads only the live binding `x`, and its step reads
@@ -430,8 +455,8 @@ theorem fails_without_step :
     rw [site_uses]
     simp
   have at_ := (h.1 _ (List.mem_singleton.2 rfl) stepEdge (List.mem_singleton.2 rfl)).1 0 site rfl both rfl
-    through mem_ (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+    through mem_ (by intro b hb; cases hb) (by decide) "r" rfl
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
@@ -447,23 +472,23 @@ theorem holds_with_step :
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [stepEdge] at hr
   | 0 =>
     simp only [stepEdge, List.getElem?_cons_zero, Option.some.injEq] at hr
     subst hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
     cases hst
     rw [site_uses] at hu
     have hu' : u = readX ∨ u = through := by simpa using hu
     rcases hu' with rfl | rfl
     · have at_ : both.names.lookup "x" = some "x" := by decide
       obtain rfl := Option.some.inj (at_.symm.trans hx)
-      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_self⟩
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_self, declares_none _ _⟩
     · have at_ : both.names.lookup "r" = some "r" := by decide
       obtain rfl := Option.some.inj (at_.symm.trans hx)
-      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self, declares_none _ _⟩
 
 -- The body that leaves the step out is accepted, and the one that lists it is
 -- refused.
@@ -507,38 +532,52 @@ def betweenCode : SrcCode cx :=
 /-- The body with the read listed at node 4 after the ends of `n` scopes. -/
 def endsBefore (n : Nat) : Lowered := InBody.listing InBody.twoBlocks 4 [{ place := via "r", left := n }]
 
-theorem gone_between : betweenEdge.goneBy 0 = ["t"] := rfl
+/-- The state before both ends, whose bindings are roots of it, and the one the
+edge arrives in, which has neither. -/
+def inBoth : Cx := { names := [("r", "r")], roots := [("t", "t"), ("k", "k")] }
+
+def betweenState (p : SPt) : Option Cx := if p.pos == [4] then some inBoth else some named
 
 theorem holds_between :
-    InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 1).prog := by
+    InvariantReadsListed betweenCode betweenState [] nodeOf (endsBefore 1).prog := by
   refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
   obtain rfl := List.mem_singleton.1 he
   obtain rfl := List.mem_singleton.1 ha
-  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  refine ⟨fun i r hr => ?_, fun r hr => (by cases hr), fun h entering last hp => (by cases hp)⟩
   match i with
   | i + 1 => simp [betweenEdge] at hr
   | 0 =>
     obtain rfl := Option.some.inj hr
-    intro st hst u hu _ x hx _
+    intro st hst u hu _ _ x hx
+    have hst : some inBoth = some st := hst
     cases hst
     have hu' : u ∈ [through, through] := hu
     have : u = through := by simpa using hu'
     subst this
-    have at_ : (named.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
+    have at_ : (inBoth.applyAll [.leave "t"]).names.lookup "r" = some "r" := by decide
     obtain rfl := Option.some.inj (at_.symm.trans hx)
     refine Or.inr ⟨0, 4, _, _, { place := via "r", left := 1 }, rfl, rfl, rfl, List.mem_singleton.2 rfl, rfl,
-      Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
-    · show ∀ xs ∈ [["t"]], ∀ x ∈ xs, x ∈ ["t"]
-      decide
-    · show ∀ xs ∈ [["k"]], ∀ x ∈ xs, x ∉ ["t"]
-      decide
+      ?_, Or.inr ⟨[["t"], ["k"]], rfl, ?_, ?_⟩⟩
+    · have mode : (inBoth.applyAll [.leave "t"]).modeOf "r" = none := by decide
+      intro m hm
+      cases mode.symm.trans hm
+    · intro xs hxs x hx
+      have hxs : xs ∈ [["k"]] := hxs
+      obtain rfl := List.mem_singleton.1 hxs
+      obtain rfl := List.mem_singleton.1 hx
+      exact ⟨inBoth, rfl, by decide⟩
+    · rintro xs hxs x hx ⟨st, hst, root⟩
+      have hst : some named = some st := hst
+      cases hst
+      have none_ : ∀ y, ((named.applyAll []).rootVer y).isSome = false := fun _ => rfl
+      cases (none_ x).symm.trans root
 
 theorem fails_before_both :
-    ¬ InvariantReadsListed betweenCode (fun _ => some named) [] nodeOf (endsBefore 0).prog := by
+    ¬ InvariantReadsListed betweenCode betweenState [] nodeOf (endsBefore 0).prog := by
   intro h
-  have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
-    through (List.mem_cons_self) (by intro b hb; cases hb) "r" (by decide) (by intro e; cases e)
-  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, judged⟩
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) betweenEdge (List.mem_singleton.2 rfl)).1 0 _ rfl inBoth rfl
+    through (List.mem_cons_self) (by intro b hb; cases hb) (by decide) "r" (by decide)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem, -⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -, -, judged⟩
   · cases hat
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
@@ -547,16 +586,17 @@ theorem fails_before_both :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, -, still⟩
+    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs
         injection e with e
         exact e.symm
       subst same
-      have out : "t" ∉ betweenEdge.goneBy 0 := still ["t"] List.mem_cons_self "t" List.mem_cons_self
-      rw [gone_between] at out
-      exact out List.mem_cons_self
+      obtain ⟨st, hst, root⟩ := still ["t"] List.mem_cons_self "t" List.mem_cons_self
+      have hst : some inBoth = some st := hst
+      cases hst
+      exact absurd root (by decide)
 
 -- So the read through the ended reference is refused under the listing the
 -- premise asks for, and only the other one would accept it.
@@ -586,7 +626,7 @@ open Kernel
 
 /-- A range of as many elements as a length above `u64`'s values counts is
 excluded. -/
-theorem beyond_u64 (b : Place) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
+theorem beyond_u64 (b : RunBase) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
     ¬ (Held.range b es).counted := by
   intro h
   have h' : es.length < 2 ^ 64 := h

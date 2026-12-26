@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.AtState
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+import Whitefoot.DescribeProof.ClauseReads.RootsHeld
 
 /-!
 # What a loop's invariants read is ready at its header (part L8)
@@ -24,6 +25,7 @@ namespace Kernel
 namespace ClauseReads
 
 open StateProof StateProof.Growing StateProof.Extend StateProof.HeaderBinder
+open DescribeProof.RootsLive (read_named)
 open StateProof.HeaderInvariants (clauseNames withBinder_rootVer withBinder_tyOf withBinder_name withBinder_names
   binder_cases point_lookup root_typed formed_names)
 
@@ -120,13 +122,12 @@ theorem known_of_named {st : State σ} {xs : List String} (known : st.namedPlace
 /-- The roots of an invariant statement's relation, live in the state it is read
 in, are ready there. -/
 theorem state_ready {st : State σ} {a : ArrivalAt σ} {v : SValuation} (selecting : Selecting st a v)
-    {ss : List Stated} (uses : UsesIn st ss) (known : st.namedPlacesKnown (ss.flatMap Stated.names).eraseDups = true)
+    {ss : List Stated} (uses : UsesIn st ss) (known : st.namedPlacesKnown (ss.flatMap Stated.readNames) = true)
     (live : UsesLive σ st a ss none) : RootsReady st a v ss := by
   refine ⟨fun s hs u hu r hn => ?_, fun s hs u hu _ r ver ty rty p h hn hv reads ht referent hp hg valid => ?_⟩
   · exact live s hs u hu ((uses s hs).1 u hu).1.1 (fun e => by cases e) r hn
   · refine selecting r ver p h ty rty hv (formal?_of_name hn) hp valid hg ht referent reads ?_
-    refine known_of_named known (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, ?_⟩)) hn hv ht referent
-    exact ((uses s hs).1 u hu).2.2
+    exact known_of_named known (List.mem_flatMap.2 ⟨s, hs, read_named hu ((uses s hs).1 u hu).1.1⟩) hn hv ht referent
 
 /-! ## The state a batch is derived in -/
 
@@ -203,13 +204,13 @@ theorem batch_live {st : State σ} {h : HeaderInfo} {a : ArrivalAt σ} {root : O
 /-- The roots the invariants read are ready in the state of a batch. -/
 theorem batch_ready {st : State σ} (wf : st.WellFormed = true) {h : HeaderInfo} {a : ArrivalAt σ} {v : SValuation}
     {root : Option String} (formal : ∀ r, root = some r → st.formal? r = none) (selecting : Selecting st a v)
-    (known : st.namedPlacesKnown (clauseNames h) = true)
+    (known : st.namedPlacesKnown (h.stated.flatMap Stated.readNames) = true)
     (live : UsesLive σ st a h.stated (h.counted.map (·.name))) (uses : UsesIn (st.withBinder h root) h.stated)
     (counter : CounterRoot st a h root) : RootsReady (st.withBinder h root) a v h.stated := by
   refine ⟨batch_live live uses counter,
     fun s hs u hu _ r ver ty rty p hd hn hv reads ht referent hp hg valid => ?_⟩
   have wB := withBinder_wf wf h formal
-  have mem := ((uses s hs).1 u hu).2.2
+  have mem := List.mem_flatMap.2 ⟨s, hs, read_named hu ((uses s hs).1 u hu).1.1⟩
   rw [withBinder_rootVer] at hv
   rw [withBinder_tyOf] at ht
   have sub : ∀ n ∈ st.nodes, n ∈ (st.withBinder h root).nodes := by
@@ -224,7 +225,7 @@ theorem batch_ready {st : State σ} (wf : st.WellFormed = true) {h : HeaderInfo}
     refine selecting r ver p hd ty rty hv (formal?_of_name hn) hp valid hg ht referent ?_ ?_
     · rw [← readsTarget_in wf wB sub has]
       exact reads
-    · exact known_of_named known (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, mem⟩)) hn hv ht referent
+    · exact known_of_named known mem hn hv ht referent
   · exfalso
     obtain ⟨r', k, ty', hr, hk, hkt, noRef, _⟩ := counter b hc
     subst hr
@@ -384,7 +385,7 @@ theorem header_ready (laws : StateLaws σ) {entering input : State σ} {h : Head
     {H : State σ} (A : Arrived entering input h) (formed : h.formedIn entering nexts = true)
     (S : HeaderReads entering h nexts H) (own : h.binderOwn entering (clauseNames h) = true)
     {a : ArrivalAt σ} {v w : SValuation} (selecting : Selecting input a v)
-    (known : input.namedPlacesKnown (clauseNames h) = true)
+    (known : input.namedPlacesKnown (h.stated.flatMap Stated.readNames) = true)
     (live : UsesLive σ input a h.stated (h.counted.map (·.name))) (uses : UsesIn H h.stated)
     (counter : ∀ b, h.counted = some b → ∃ p o, a.place b.root = some p ∧ a.store.get? p = some (.owned o))
     (covered : CoversUnder σ input a v) (covers : CoversUnder σ H a w) (keeps : KeepsInputs entering v w)
@@ -441,7 +442,7 @@ theorem header_ready (laws : StateLaws σ) {entering input : State σ} {h : Head
       rw [e] at named
       rw [noThrough b hc ty named] at href
       cases href
-  · obtain ⟨_, _, mem⟩ := (uses s hs).1 u hu
+  · obtain ⟨plain, _, mem⟩ := (uses s hs).1 u hu
     have mem' : u.root ∈ clauseNames h := List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨s, hs, mem⟩)
     rcases binder_cases h u.root with hb | ⟨b, hc, e⟩
     · obtain ⟨_, hI, _, types⟩ := header_name laws A formed S own mem' hb hn
@@ -478,7 +479,7 @@ theorem header_ready (laws : StateLaws σ) {entering input : State σ} {h : Head
         · refine selecting r ev p hd ty rty hIv (formal?_of_name hI) hp valid hg hIt referent ?_ ?_
           · rw [readsTarget_in A.wE A.wI A.sub hasE, ← readsTarget_in A.wE S.wf inner hasE]
             exact reads
-          · exact known_of_named known mem' hI hIv hIt referent
+          · exact known_of_named known (List.mem_flatMap.2 ⟨s, hs, read_named hu plain.1⟩) hI hIv hIt referent
     · exfalso
       have none' := noThrough b hc ty ⟨r, ver, by rw [← e]; exact hn, hv, ht⟩
       rw [none'] at referent

@@ -125,7 +125,8 @@ theorem table_cases {sig : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt
     (∃ e ∈ liveEdges prm sp src f, (y, i) ∈ (chainOf f (sp.localInvariant f) e).2.1) ∨
     (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧ (y, i) ∈ part.1) ∨
     (∃ t r, joinedOf prm src f (fnChains prm sp src f) t = some r ∧ r.1 = (y, i)) ∨
-    ∃ e ∈ exitEdges prm sp src f, (y = e.callPoint ∧ ∃ acts info after, i = .continuation (SPt.of e.src) acts info after) ∨
+    ∃ e ∈ exitEdges prm sp src f,
+      (y = e.callPoint ∧ ∃ acts info after, i = .continuation (SPt.of e.src) acts info after) ∨
       (tagClass y.tag = 5 ∧ ∃ p acts, i = .step p acts) := by
   rw [buildFn_table prm sp src f settled entry] at mem
   rcases List.mem_append.1 mem with mem | mem
@@ -207,7 +208,7 @@ theorem headerPart_point {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
       rw [show i = _ from is] at same
       cases same
   · cases List.mem_singleton.1 mem
-    exact .inr ⟨rfl, _, _, rfl⟩
+    exact .inr ⟨congrArg SPt.tag (SPt.of_plain (live_arrives _ _ _ f e0 he0).2.2.1), _, _, rfl⟩
 
 /-! ## What an arrival reads -/
 
@@ -282,9 +283,11 @@ theorem arriveOf_header {e : SymEdge σ} {q : SPos} {part : HeaderPart σ} (pass
     (hq : q ∈ fnLoops prm sp src f) (found : fnHeaderPart prm sp src f settled q = some part) :
     (∃ i, ∀ join, (arriveOf prm sp src f settled e join).reads[i]? =
         some { input := (chainOf f (sp.localInvariant f) e).2.2.1, clauses := part.2.2.1.2.1.stated } ∧
-      (arriveOf prm sp src f settled e join).counterAt i = part.2.2.1.2.1.counted.map (·.root)) ∧
+      (arriveOf prm sp src f settled e join).counterAt i = part.2.2.1.2.1.counted.map (·.name) ∧
+      (arriveOf prm sp src f settled e join).passes =
+        some (part.2.2.1.2.1, part.2.2.1.2.2, (chainOf f (sp.localInvariant f) e).2.2.1)) ∧
     ∀ join, (arriveOf prm sp src f settled e join).afterHeader = localReads part.1 ∧
-      (arriveOf prm sp src f settled e join).counter = part.2.2.1.2.1.counted.map (·.root) := by
+      (arriveOf prm sp src f settled e join).counter = part.2.2.1.2.1.counted.map (·.name) := by
   have at' : ((chainOf f (sp.localInvariant f) e).2.2.2.bind fun x => (fnHeaders prm sp src f settled).lookup x.1) =
       some (part.2.2.1.2, localReads part.1) := by
     have head := (chain_facts f (sp.localInvariant f) e).2.2.1
@@ -298,7 +301,8 @@ theorem arriveOf_header {e : SymEdge σ} {q : SPos} {part : HeaderPart σ} (pass
         rw [own]) found _ hq
   unfold arriveOf
   rw [at']
-  refine ⟨⟨(localReads (chainOf f (sp.localInvariant f) e).2.1).length, fun join => ⟨?_, ?_⟩⟩, fun join => ⟨rfl, rfl⟩⟩
+  refine ⟨⟨(localReads (chainOf f (sp.localInvariant f) e).2.1).length, fun join => ⟨?_, ?_, rfl⟩⟩,
+    fun join => ⟨rfl, rfl⟩⟩
   · show (localReads (chainOf f (sp.localInvariant f) e).2.1 ++ [_])[_]? = some _
     rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
@@ -334,6 +338,13 @@ inductive SiteAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
         (arriveOf prm sp src f settled e join).counter = counter) →
       SiteAt prm sp src f settled r counter e.dst
 
+/-- The site `r` is the header's of `h` on an edge that comes to its loop, the
+last site that edge reads. -/
+def HeaderAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) (r : ReadSite σ) (h : HeaderInfo) (d : SourcePt) : Prop :=
+  ∃ e ∈ liveEdges prm sp src f, d = e.dst ∧ (r.input.1 = SPt.of e.src ∨ OnWalk e r.input.1) ∧
+    ∃ entering, ∀ join, (arriveOf prm sp src f settled e join).passes = some (h, entering, r.input)
+
 theorem localReads_mem {pts : List (SPt × Into σ SPt)} {y p : SPt} {acts : List (Act σ)} {inv : LocalInvariant}
     {site : String} (h : (y, .invariant p acts inv site) ∈ pts) : statementSite p acts inv ∈ localReads pts :=
   List.mem_filterMap.2 ⟨_, h, rfl⟩
@@ -345,14 +356,15 @@ theorem invariant_site {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p 
     (mem : (y, .invariant p acts inv site) ∈ (buildFn prm sp src f settled).table) :
     ∃ counter d, Toward prm sp src f y d ∧ SiteAt prm sp src f settled (statementSite p acts inv) counter d ∧
       (counter = none ∨ ∃ part, fnHeaderPart prm sp src f settled y.pos = some part ∧
-        counter = part.2.2.1.2.1.counted.map (·.root)) := by
+        counter = part.2.2.1.2.1.counted.map (·.name)) := by
   rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, hq, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · cases eq
   · exact ⟨none, _, .entry y (entryChain_class mem), .entry (localReads_mem mem), .inl rfl⟩
   · cases eq
   · obtain ⟨i, reads⟩ := arriveOf_local (prm := prm) (src := src) (settled := settled) (localReads_mem mem)
-    refine ⟨none, _, .edge y e he (onWalk_of_key (List.mem_map.2 ⟨_, mem, rfl⟩)), .passed e i none he ?_ reads, .inl rfl⟩
+    refine ⟨none, _, .edge y e he (onWalk_of_key (List.mem_map.2 ⟨_, mem, rfl⟩)), .passed e i none he ?_ reads,
+      .inl rfl⟩
     exact ((chain_within f (sp.localInvariant f) e).1 _ mem p (by simp [Into.deps])).imp_right onWalk_of_key
   · obtain ⟨e0, he0, passes, _⟩ := headerPart_whole found
     rcases headerPart_point found mem with ⟨pos, tag, _⟩ | ⟨_, _, _, eq⟩
@@ -396,16 +408,21 @@ theorem passed_site {q : SPos} {part : HeaderPart σ} (hq : q ∈ fnLoops prm sp
     ∃ d, Toward prm sp src f (headerPt f q) d ∧
       SiteAt prm sp src f settled
         { input := (chainOf f (sp.localInvariant f) e).2.2.1, clauses := part.2.2.1.2.1.stated }
-        (part.2.2.1.2.1.counted.map (·.root)) d := by
+        (part.2.2.1.2.1.counted.map (·.name)) d ∧
+      HeaderAt prm sp src f settled
+        { input := (chainOf f (sp.localInvariant f) e).2.2.1, clauses := part.2.2.1.2.1.stated }
+        part.2.2.1.2.1 d := by
   obtain ⟨i, reads⟩ := (arriveOf_header passes hq found).1
-  exact ⟨_, .header _ e he passes tagClass_header, .passed e i _ he
-    ((chain_within f (sp.localInvariant f) e).2.imp_right onWalk_of_key) reads⟩
+  have on := (chain_within f (sp.localInvariant f) e).2.imp_right onWalk_of_key
+  exact ⟨_, .header _ e he passes tagClass_header, .passed e i _ he on fun join => ⟨(reads join).1, (reads join).2.1⟩,
+    e, he, rfl, on, _, fun join => (reads join).2.2⟩
 
 /-- The site of a header's relations as its loop is entered. -/
 theorem header_site {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p : SPt} {acts : List (Act σ)}
     {h : HeaderInfo} (mem : (y, .header p acts h) ∈ (buildFn prm sp src f settled).table) :
     ∃ d, Toward prm sp src f y d ∧
-      SiteAt prm sp src f settled { input := (p, acts), clauses := h.stated } (h.counted.map (·.root)) d := by
+      SiteAt prm sp src f settled { input := (p, acts), clauses := h.stated } (h.counted.map (·.name)) d ∧
+      HeaderAt prm sp src f settled { input := (p, acts), clauses := h.stated } h d := by
   obtain ⟨q, part, hq, found, rfl, rfl, rfl, rfl⟩ := header_part entry mem
   obtain ⟨e0, he0, passes, _, info, _, _, _, own⟩ := headerPart_whole found
   have site := passed_site hq found he0 passes
@@ -418,7 +435,8 @@ theorem next_site {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p e : S
     {ins : List (SPt × List (Act σ))} (next : (y, ins) ∈ (buildFn prm sp src f settled).nexts)
     (input : (p, acts) ∈ ins) :
     ∃ d, Toward prm sp src f y d ∧
-      SiteAt prm sp src f settled { input := (p, acts), clauses := h.stated } (h.counted.map (·.root)) d := by
+      SiteAt prm sp src f settled { input := (p, acts), clauses := h.stated } (h.counted.map (·.name)) d ∧
+      HeaderAt prm sp src f settled { input := (p, acts), clauses := h.stated } h d := by
   obtain ⟨q, part, hq, found, rfl, _, _, rfl⟩ := header_part entry mem
   rw [buildFn_nexts prm sp src f settled entry] at next
   obtain ⟨part', hp, eq⟩ := List.mem_map.1 next
@@ -445,15 +463,16 @@ theorem into_walk {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : SymEd
     rcases on.class with c' | c'
     · exact two (is.symm.trans c')
     · exact three (is.symm.trans c')
-  have machine : ∀ t, y ≠ SPt.of t := by
-    rintro t rfl
-    exact no 0 tagClass_empty (by decide) (by decide)
+  have machine : ∀ {t : SourcePt}, t.caller = none → y ≠ SPt.of t := by
+    rintro t caller rfl
+    exact no 0 ((congrArg (fun p : SPt => tagClass p.tag) (SPt.of_plain caller)).trans tagClass_empty) (by decide)
+      (by decide)
   refine ⟨fun i mem takes => ?_, fun ins mem => ?_⟩
   · rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨at', _⟩ | ⟨e', he', mem⟩ | ⟨q, part, hq, found, mem⟩ |
       ⟨t, r, found, eq⟩ | ⟨e', he', ⟨rfl, _, _, _, rfl⟩ | ⟨tag, _⟩⟩
     · exact (no 1 tagClass_entry (by decide) (by decide)).elim
     · exact (no 1 (entryChain_class mem) (by decide) (by decide)).elim
-    · exact (machine _ at').elim
+    · exact (machine (entry_point f).2.1 at').elim
     · cases OnWalk.same (live_edge he').1 he (onWalk_of_key (List.mem_map.2 ⟨_, mem, rfl⟩)) on
       have deps : ∀ z, z ∈ i.incoming → z ∈ i.deps := by
         intro z hz
@@ -464,7 +483,10 @@ theorem into_walk {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : SymEd
     · rcases headerPart_point found mem with ⟨_, tag, _⟩ | ⟨tag, _⟩
       · exact (no 4 tag (by decide) (by decide)).elim
       · exact (no 0 (by rw [tag]; exact tagClass_empty) (by decide) (by decide)).elim
-    · exact (machine t (by rw [← joined_key prm src f _ found, eq])).elim
+    · obtain ⟨e1, he1, dst, _⟩ := joined_whole found x (by rw [eq]; exact takes)
+      have caller := (live_arrives prm sp src f e1 he1).2.2.1
+      rw [dst] at caller
+      exact (machine caller (by rw [← joined_key prm src f _ found, eq])).elim
     · cases OnWalk.same (exit_edge he').1 he ⟨_, rfl, .inl rfl⟩ on
       exact .inl (by simpa [Into.incoming, Into.deps] using takes)
     · exact (no 5 tag (by decide) (by decide)).elim
@@ -494,7 +516,9 @@ theorem way_back (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
   | nil _ _ _ => exact id
   | cons p q r a b d before here after step valid _ ih =>
     intro at'
-    have on : OnWalk e q := (ih at').resolve_left fun same => tagged q b valid (by rw [same]; rfl)
+    have on : OnWalk e q := (ih at').resolve_left fun same => tagged q b valid (by
+      rw [same]
+      exact congrArg SPt.tag (SPt.of_plain (edge_at _ _ _ f he).2.2.1))
     have own : q.fn = f.name := by
       obtain ⟨t, rfl, _⟩ := on
       exact (edge_at _ _ _ f he).2.1
@@ -522,9 +546,20 @@ theorem way_back (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
       subst same
       exact (into_walk (x := q) entry' he on).2 ins mem
 
+/-- The body lists the read of `p` of the site `r`, whose relations the code
+goes on from to the machine point `d`. -/
+def _root_.Kernel.Reader.ListedAt (R : Reader) (src : SourceProgram) (f : SourceFn) {Ty : Type}
+    (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty)
+    (r : ReadSite (R.setting src)) (d : SourcePt) (p : RPlace Ty) (mode : Option BindMode) : Prop :=
+  ReadBefore prog (nodeOf d) p mode ∨
+    ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, d = e.dst ∧
+      (r.input.1 = SPt.of e.src ∨ OnWalk e r.input.1) ∧
+      ReadAfter prog (nodeOf e.src) (RootAt (R.stateAt src) r.input) (RootAt (R.stateAt src) (SPt.of d, [])) p mode
+
 /-- What the bodies list of a site's reads: before the events of the node the
 code goes on to from there, or after those of the node an edge comes from,
-where the site is on that edge's walk. -/
+where the site is on that edge's walk. At a loop's header they list what the
+loop reads beside its relations (`HeaderRead`). -/
 theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {prog : OwnProgram Ty}
     (listed : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns nodeOf prog)
     (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
@@ -532,13 +567,12 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
         (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).nexts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts ∧
       ∀ {r : ReadSite (R.setting src)} {counter : Option String} {d : SourcePt},
-        SiteAt (R.params src) (R.stateParams src) (R.source src) f settled r counter d →
-        r.Listed (R.stateAt src) counter fun p => ReadBefore prog (nodeOf d) p ∨
-          ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, d = e.dst ∧
-            (r.input.1 = SPt.of e.src ∨ OnWalk e r.input.1) ∧
-            ∃ i join, (arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join).reads[i]? = some r ∧
-              ReadAfter prog (nodeOf e.src)
-                ((arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join).goneBy i) p := by
+        (SiteAt (R.params src) (R.stateParams src) (R.source src) f settled r counter d →
+          r.Listed (R.stateAt src) counter (R.ListedAt src f nodeOf prog r d)) ∧
+        ∀ {h : HeaderInfo}, HeaderAt (R.params src) (R.stateParams src) (R.source src) f settled r h d →
+          ∀ st, R.stateAt src r.input.1 = some st → ∀ x through,
+            HeaderRead h (st.applyAll r.input.2) x through →
+            R.ListedAt src f nodeOf prog r d (headerPlace x through) ((st.applyAll r.input.2).modeOf x) := by
   obtain ⟨settled, table, arrivals, nexts, entries⟩ : ∃ settled,
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals ∧
@@ -553,7 +587,7 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
       · exact ⟨_, rfl, rfl, rfl, rfl⟩
       · exact ⟨[], rfl, rfl, rfl, rfl⟩
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
-  refine ⟨settled, table, nexts, fun {r counter d} at' => ?_⟩
+  refine ⟨settled, table, nexts, fun {r counter d} => ?_⟩
   have found : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, ∃ join,
       ∃ as, ((e.src, e.dst), as) ∈ (R.symbolic src).arrivals ∧
         arriveOf (R.params src) (R.stateParams src) (R.source src) f settled e join ∈ as := by
@@ -562,6 +596,13 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
     refine ⟨join, as, ?_, own⟩
     rw [symbolic_arrivals]
     exact List.mem_flatMap.2 ⟨f, hf, by rw [arrivals]; exact mem⟩
+  refine ⟨fun at' => ?_, ?_⟩
+  rotate_left
+  · rintro h ⟨e, he, rfl, on, entering, reads⟩ st state x through read
+    obtain ⟨join, as, mem, own⟩ := found e he
+    refine ((listed.1 _ mem _ own).2.2 h entering r.input (reads join) st state x through read).imp_right
+      fun after => ?_
+    exact ⟨e, he, rfl, on, after⟩
   cases at' with
   | entry mem =>
     have here : (f.name, localReads (entryChain ((R.stateParams src).localInvariant f) f).1) ∈
@@ -575,19 +616,19 @@ theorem site_listed {Ty : Type} {nodeOf : SourcePt → Option (Nat × Nat)} {pro
       unfold buildFn
       rw [entry]
       exact List.mem_singleton.2 rfl
-    intro st state u hu free x name apart
-    exact .inl (listed.2 f hf _ here rfl r mem st state u hu free x name apart)
+    intro st state u hu free apart x name
+    exact .inl (listed.2 f hf _ here rfl r mem st state u hu free apart x name)
   | passed e i _ he on reads =>
     obtain ⟨join, as, mem, own⟩ := found e he
     obtain ⟨at', counter⟩ := reads join
-    intro st state u hu free x name apart
-    refine ((listed.1 _ mem _ own).1 i r at' st state u hu free x name (counter ▸ apart)).imp_right fun after => ?_
-    exact ⟨e, he, rfl, on, i, join, at', after⟩
+    intro st state u hu free apart x name
+    refine ((listed.1 _ mem _ own).1 i r at' st state u hu free (counter ▸ apart) x name).imp_right fun after => ?_
+    exact ⟨e, he, rfl, on, after⟩
   | after e _ he reads =>
     obtain ⟨join, as, mem, own⟩ := found e he
     obtain ⟨at', counter⟩ := reads join
-    intro st state u hu free x name apart
-    exact .inl ((listed.1 _ mem _ own).2 r at' st state u hu free x name (counter ▸ apart))
+    intro st state u hu free apart x name
+    exact .inl ((listed.1 _ mem _ own).2.1 r at' st state u hu free (counter ▸ apart) x name)
 
 end Source
 

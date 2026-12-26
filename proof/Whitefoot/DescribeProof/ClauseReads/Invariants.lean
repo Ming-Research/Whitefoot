@@ -101,7 +101,7 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
       (∀ p acts st, (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives p = some st → st.applyAll acts ∈ nexts) ∧
       est.actsFormed eacts = true ∧ h.formedIn (est.applyAll eacts) nexts = true ∧
       (∀ s ∈ headerValues σ derives (est.applyAll eacts) h :: est.applyAll eacts :: nexts,
-        s.namedPlacesKnown (clauseNames h) = true) ∧
+        s.namedPlacesKnown (h.stated.flatMap Stated.readNames) = true) ∧
       h.binderOwn (est.applyAll eacts) (clauseNames h) = true ∧
       ∀ s ∈ nexts, h.keptBy (est.applyAll eacts) s = true := by
   have here := code.2 q (listed _ (into_mem into fun p acts e => by cases e))
@@ -110,7 +110,7 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨⟨acts', formedIn⟩, _⟩, known⟩, own, kept⟩ := formed
+  obtain ⟨⟨⟨⟨acts', formedIn⟩, _⟩, known, _⟩, own, kept⟩ := formed
   refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept⟩
   intro p acts st hm hs
   refine List.mem_filterMap.2 ⟨(p, acts), hm, ?_⟩
@@ -122,17 +122,15 @@ theorem invariant_formed {c : SrcCode σ} {derives : State σ → Obligation →
     (listed : ∀ x ∈ c.table, x.1 ∈ SymCode.order c) (code : CodeFormed σ c derives) {q p : SPt}
     {acts : List (Act σ)} {inv : LocalInvariant} {site : String} {st : State σ}
     (into : SymCode.into c q = .invariant p acts inv site) (state : stateAt c derives p = some st) :
-    (st.applyAll acts).namedPlacesKnown (([.rel inv.rel] : List Stated).flatMap Stated.names).eraseDups = true := by
+    (st.applyAll acts).namedPlacesKnown (([.rel inv.rel] : List Stated).flatMap Stated.readNames) = true := by
   have here := code.2 q (listed _ (into_mem into fun p acts e => by cases e))
   unfold SymCode.formedAt at here
   dsimp only at here
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  refine List.all_eq_true.2 fun x hx => List.all_eq_true.1 formed.2 x ?_
-  obtain ⟨s, hs, hx⟩ := List.mem_flatMap.1 (List.mem_eraseDups.1 hx)
-  rw [List.mem_singleton.1 hs] at hx
-  exact hx
+  rw [List.flatMap_singleton]
+  exact formed.2
 
 /-! ## The relations judged formed -/
 
@@ -301,9 +299,9 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
     obtain ⟨q', hq', hcon, _⟩ := StateProof.HeaderBinder.plain_agrees hc formal hr
     have e : q = q' := Option.some.inj (hq.symm.trans hq')
     subst e
-    exact (select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
+    exact ((select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
       out taken v hv hc).2 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
-        reads known
+        known).1 reads
 
 /-- The counter's place holds an owned value where it holds what a live root of
 no reference's type does. -/

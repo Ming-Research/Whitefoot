@@ -388,7 +388,7 @@ every ready strand of every execution of it (`CoveredRuns`), where a step
 stays covered (`StepStaysCovered`) and the code meets that statement's
 premises. Proved in `StateProof/Described.lean`. -/
 def DescribedRunsCovered : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
@@ -404,7 +404,7 @@ carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
 covered; this is of every join an execution reaches, whose inputs' cover
 `StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
 def JoinBoundsAtArrivals : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P'] [PointReading P']
     (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
