@@ -1455,6 +1455,15 @@ import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
+import Whitefoot.ReadRecords.Core
+import Whitefoot.ReadRecords.Types
+import Whitefoot.ReadRecords.Values
+import Whitefoot.ReadRecords.Exprs
+import Whitefoot.ReadRecords.Clauses
+import Whitefoot.ReadRecords.Headers
+import Whitefoot.ReadRecords.Bodies
+import Whitefoot.ReadRecords.Items
+import Whitefoot.ReadRecords.Graphs
 import Whitefoot.ReadRecords.Program
 import Whitefoot.ReadRecords.InstanceNames
 
