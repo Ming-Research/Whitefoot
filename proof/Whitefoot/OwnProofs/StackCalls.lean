@@ -376,7 +376,7 @@ private theorem writesUncovered (bad : Root → Prop)
         rw [uncovered _ _ _ q root] at hv
         obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp hv.1.1
         rw [StackBelow] at stack
-        rw [(ov_covers_iff.mp cq).1.symm] at root
+        rw [(ov_covers_iff.mp cq).1] at root
         exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' root
       · cases allows
 

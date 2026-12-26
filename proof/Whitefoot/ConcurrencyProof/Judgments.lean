@@ -1,4 +1,5 @@
 import Whitefoot.Concurrency
+import Whitefoot.OwnProofs.Overlap
 
 /-!
 # The proofs of part L12's statements that read no step
