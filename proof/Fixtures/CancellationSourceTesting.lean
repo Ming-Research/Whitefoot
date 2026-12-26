@@ -7,7 +7,8 @@ Programs that call the cancellation functions of `std::time`, linked with the
 bodies appendix B gives them (`Prelude/Cancellation.lean`) and run by the
 construct table's rows. Every view made of a source reads the state its firing
 changes; a close ends one handle and fires nothing; a watch of `cancel_never`
-never fires; and a program's own function of one of the names is another one.
+never fires; a program's own function of one of the names is another one; and a
+path below a module alias names what the full path does.
 Each run ends with every object it made at its end.
 -/
 
@@ -114,5 +115,47 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #eval expectNone "a program's own cancel_source" (checkEnd ownName [] 5)
 #eval expectEnd "the module's makes the one object" (ending ownName [] 5) (some 5, 1, 0)
+
+/-- The module's functions and a type of its below a module alias, beside one
+full path. -/
+private def moduleAlias : String := "alias time = std::time;
+
+fn close(source: time::CancelSource) -> result: unit pure {
+  time::close_cancel_source(source: move source);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = time::cancel_source();
+  let watch = time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  time::close_cancel_watch(watch: move watch);
+  time::cancel_fire(source: &source);
+  close(source: move source);
+  let code = 3_u8;
+  atomic after = &stop when after^.fired {
+    set code = 6_u8;
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+private def aliasHandles : List (String × String) := [("main", binderName "stop" [2])]
+
+#eval expectNone "paths below a module alias" (checkEnd moduleAlias [] 6 aliasHandles)
+#eval expectEnd "their one object ends" (ending moduleAlias aliasHandles 6) (some 6, 1, 0)
+
+/-- A program that names the module below an alias alone. -/
+private def aliasAlone : String := "alias time = std::time;
+
+fn main() -> status: std::process::ExitStatus pure {
+  let source = time::cancel_source();
+  time::close_cancel_source(source: move source);
+  return std::process::exit_status(code: 2_u8);
+}
+"
+
+#eval expectNone "a module alias alone" (checkEnd aliasAlone [] 2)
+#eval expectEnd "its one object ends" (ending aliasAlone [] 2) (some 2, 1, 0)
 
 end CancellationSourceTesting
