@@ -8,7 +8,7 @@ A reference's target names its place by steps (`RefTarget.path`), and the place
 they reach in the store is found again at each use (`selectedPlace`). A write
 elsewhere in the same value leaves it the same place where it replaces no value
 the steps pass and no word of a layout they look a slot up by (`Clear`,
-`walk_put`). A write of a place that steps of the value's type lead to (`Leads`)
+`walk_put`). A write of a place that steps of the value's type lead to (`TypeLeads`)
 is such a write of every path it does not end [REF-2]: the parts of a layout lie
 apart from its words (`walk_led`).
 -/
@@ -225,7 +225,7 @@ theorem walk_put (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : 
 /-- A write of a part that steps of a value's type lead to leaves the steps of
 every path whose place it does not replace a proper ancestor of. -/
 theorem clear_of_leads (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : SPath) (a : Owned)
-    (ty tq tp : σ.Ty) (q r : Path), Leads σ (tagsIn a) ty q tq → walkPath σ idx a ty p = some (r, tp) →
+    (ty tq tp : σ.Ty) (q r : Path), TypeLeads σ (tagsIn a) ty q tq → walkPath σ idx a ty p = some (r, tp) →
       (q <+: r → q = r) → Clear σ idx a ty p q
   | [], _, _, _, _, _, _, _, _, _ => True.intro
   | s :: p, a, ty, tq, tp, q, r, way, hp, hn => by
@@ -234,7 +234,7 @@ theorem clear_of_leads (laws : StateLaws σ) {idx : String → Option Int} : ∀
       rcases hr with ⟨_, v, _, _, h⟩ | ⟨_, h, _⟩
       · exact ⟨v, h⟩
       · exact ⟨[], by rw [h, List.append_nil]⟩
-    have step : PartStep σ (tagsIn a []) ty t el := partStep_of_part hpart
+    have step : TypeStep σ (tagsIn a []) ty t el := typeStep_of_part hpart
     cases way with
     | nil =>
       have e := hn List.nil_prefix
@@ -243,8 +243,8 @@ theorem clear_of_leads (laws : StateLaws σ) {idx : String → Option Int} : ∀
     | cons t' u _ _ step' rest =>
       refine ⟨o, t, el, ho, hpart, fun z hz w hw => ?_, ?_⟩
       · subst hz
-        exact apart_below u (partStep_word laws step' (part_element hpart) hw)
-      rcases partStep_apart laws step step' with ⟨rfl, rfl⟩ | apart
+        exact apart_below u (typeStep_word laws step' (part_element hpart) hw)
+      rcases typeStep_apart laws step step' with ⟨rfl, rfl⟩ | apart
       · refine .inr ⟨u, rfl, fun hnil => ?_, fun c hc => ?_⟩
         · subst hnil
           rw [List.append_nil] at hn
@@ -273,7 +273,7 @@ theorem clear_of_leads (laws : StateLaws σ) {idx : String → Option Int} : ∀
 leaves each path its place unless it replaces a proper ancestor of that, or
 consumes the place. -/
 theorem walk_led (laws : StateLaws σ) {idx : String → Option Int} {p : SPath} {a b : Owned} {y : Option Owned}
-    {ty tq tp : σ.Ty} {q r : Path} (way : Leads σ (tagsIn a) ty q tq) (hp : walkPath σ idx a ty p = some (r, tp))
+    {ty tq tp : σ.Ty} {q r : Path} (way : TypeLeads σ (tagsIn a) ty q tq) (hp : walkPath σ idx a ty p = some (r, tp))
     (hset : a.setAt q y = some b) (hn : q <+: r → q = r) (held : y = none → ¬ q <+: r) :
     walkPath σ idx b ty p = some (r, tp) :=
   walk_put laws p a b ty tp q r y held (clear_of_leads laws p a ty tq tp q r way hp hn) hset hp

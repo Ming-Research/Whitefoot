@@ -16,18 +16,18 @@ namespace Kernel
 
 /-- One step of the type `ty` reaches the part `t`, of the type `el`, of a value
 with the tag `tag`. -/
-inductive PartStep (σ : StateSetting) (tag : Option Nat) (ty : σ.Ty) : Path → σ.Ty → Prop
-  | field (f : String) (i : Nat) (el : σ.Ty) : σ.field ty f = some (i, el) → PartStep σ tag ty [i] el
+inductive TypeStep (σ : StateSetting) (tag : Option Nat) (ty : σ.Ty) : Path → σ.Ty → Prop
+  | field (f : String) (i : Nat) (el : σ.Ty) : σ.field ty f = some (i, el) → TypeStep σ tag ty [i] el
   | payload (vn f : String) (vs : List String) (i : Nat) (el : σ.Ty) : σ.variants ty = some vs →
-      σ.payloadField ty vn f = some (i, el) → tag.isSome = true → indexIn vn vs = tag → PartStep σ tag ty [i] el
-  | slot (k : Nat) (el : σ.Ty) : σ.element ty = some el → PartStep σ tag ty (σ.toRelSetting.slotPath ty k) el
+      σ.payloadField ty vn f = some (i, el) → tag.isSome = true → indexIn vn vs = tag → TypeStep σ tag ty [i] el
+  | slot (k : Nat) (el : σ.Ty) : σ.element ty = some el → TypeStep σ tag ty (σ.toRelSetting.slotPath ty k) el
 
 /-- Steps of the type `ty` lead to the path `q`, which has the type `el`, in a
 value whose parts have the tags `tags`. -/
-inductive Leads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Path → σ.Ty → Prop
-  | nil (tags : Path → Option Nat) (ty : σ.Ty) : Leads σ tags ty [] ty
-  | cons {tags : Path → Option Nat} {ty : σ.Ty} (t q : Path) (mid el : σ.Ty) : PartStep σ (tags []) ty t mid →
-      Leads σ (fun r => tags (t ++ r)) mid q el → Leads σ tags ty (t ++ q) el
+inductive TypeLeads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Path → σ.Ty → Prop
+  | nil (tags : Path → Option Nat) (ty : σ.Ty) : TypeLeads σ tags ty [] ty
+  | cons {tags : Path → Option Nat} {ty : σ.Ty} (t q : Path) (mid el : σ.Ty) : TypeStep σ (tags []) ty t mid →
+      TypeLeads σ (fun r => tags (t ++ r)) mid q el → TypeLeads σ tags ty (t ++ q) el
 
 /-- The tag of the variant a store holds at a place. -/
 def tagAt (s : Store) (p : Place) : Option Nat := (ownedAt s p).bind Owned.tag?
@@ -38,7 +38,7 @@ def tagsAt (s : Store) (b : Place) : Path → Option Nat := fun p => tagAt s (b.
 /-- Steps lead in the store from the root of the place `p`, which has the type `T`
 gives it, to `p`, a part of the type `el`. -/
 def PlaceLed (σ : StateSetting) (T : Root → Option σ.Ty) (s : Store) (p : Place) (el : σ.Ty) : Prop :=
-  ∃ ty, T p.root = some ty ∧ Leads σ (tagsAt s ⟨p.root, []⟩) ty p.path el
+  ∃ ty, T p.root = some ty ∧ TypeLeads σ (tagsAt s ⟨p.root, []⟩) ty p.path el
 
 /-- The place `p` is the word that holds a measure of a value steps lead to. -/
 def PlaceWord (σ : StateSetting) (T : Root → Option σ.Ty) (s : Store) (p : Place) : Prop :=

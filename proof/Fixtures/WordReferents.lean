@@ -99,7 +99,7 @@ def after (done : List (Act σ)) (z : Int) : Option (Bool × Bool × Option Bool
 /-! ## What `ArgumentsLed` says of it -/
 
 /-- No step of an array of words leads to the word of its length. -/
-theorem not_to_length {tags : Path → Option Nat} : ¬ Leads σ tags (T.arr u64) [Layout.len] u64 := by
+theorem not_to_length {tags : Path → Option Nat} : ¬ TypeLeads σ tags (T.arr u64) [Layout.len] u64 := by
   intro way
   rcases DescribeProof.ReferencesSelect.leads_first way with ⟨empty, _⟩ | ⟨t, u, mid, path, step, _⟩
   · cases empty
@@ -131,7 +131,7 @@ theorem not_led : ¬ ArgumentsLed σ sig entered := by
     · rcases DescribeProof.ReferencesSelect.leads_first way with ⟨_, same⟩ | ⟨t, u, mid, path, step, _⟩
       · exact typed.trans (congrArg some same)
       · have none_ : t ++ u = [] := Eq.symm path
-        exact absurd (List.append_eq_nil_iff.1 none_).1 (DescribeProof.ReferencesSelect.partStep_ne_nil step)
+        exact absurd (List.append_eq_nil_iff.1 none_).1 (DescribeProof.ReferencesSelect.typeStep_ne_nil step)
     · have none_ : d.path ++ z = [] := (congrArg Place.path eq).symm
       exact absurd (List.append_eq_nil_iff.1 none_).2 (word_ne_nil word)
   rcases led "p" (T.ref u64) (pl "p") (.ref len) u64 (.head _) (by decide +kernel) (by decide +kernel) rfl

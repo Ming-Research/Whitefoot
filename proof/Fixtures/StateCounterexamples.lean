@@ -5701,7 +5701,15 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves⟩
+  case resolves =>
+    intro none_ h t ty content type referent
+    cases r <;> first
+      | exact absurd (congrArg List.length none_) (by decide +kernel)
+      | (obtain rfl : Held.ref (slot 1) = h := Option.some.inj (show some (Held.ref (slot 1)) = some h from content)
+         obtain rfl : T.ref u64 = t := Option.some.inj (show some (T.ref u64) = some t from type)
+         obtain rfl : u64 = ty := Option.some.inj (show some u64 = some ty from referent)
+         exact ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, rfl, rfl⟩)
   · cases r <;> exact List.mem_cons_self
   all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
