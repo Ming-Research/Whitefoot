@@ -667,7 +667,7 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' :
   {s t : StrandId} {st other : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
-/-- A row keeps every range reference well formed, a self transfer's too, and
+/-- A row keeps every range reference well formed, those a self-tail transfer passes too, and
 moves no object's state away whole: it takes values from bindings of its
 activation and from slots of a window. -/
 private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)

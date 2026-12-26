@@ -223,7 +223,7 @@ end
 /-- A row of a realized run up to a cut: the machine it starts in, with the
 analysis's state on entry to its node, and the store, the records and the
 rest of the row at the cut. `attempts` is of the whole row, completed or
-stuck. A transfer's row is one of these too. -/
+stuck. -/
 structure RowPart (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   R : Realized C P Ty
   m : Machine P
