@@ -1309,6 +1309,7 @@ import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.StatementCover
+import Whitefoot.CellStatements
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.SiteLaunches

@@ -448,8 +448,7 @@ place a `move` consumes or a borrow names adds no row of its own; its offsets,
 and the variable it is reached through, are read. A `move` out of a part is an
 access of the whole owner [WIN-3], which this file does not resolve. An
 assignment's own access is of its target, and a binding statement's of what it
-declares (`declares`). An assignment that accumulates a cell tells its accesses
-of it so (`Accumulation.tell`). A call takes the row its callee's class selects and,
+declares (`declares`). A call takes the row its callee's class selects and,
 when it calls a function of the source, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
 (`dependencyReads`). A call of a function with no source body gives a write with
@@ -494,11 +493,8 @@ def treeAccesses (p : SPos) : Nat → Tree → List (FootAccess SitePlace)
     else if prod == "set_stmt" then
       match kids with
       | s :: t :: rest =>
-        let own := kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p (footUse k) t) ++
+        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p (footUse k) t) ++
           evaluated t ++ visit rest
-        match c.accumulates p n with
-        | some x => own.map x.tell
-        | none => own
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit kids
     else if prod == "value_if" then c.declares p .write ++ visit kids
@@ -531,12 +527,20 @@ def outerRefs : List String :=
       !c.inner.contains r && isReference c.f ((fnPositions c.f).length + 1) r &&
         !(c.f.refParams.contains r && !rebindsRoot c.f (fnPositions c.f) r)
 
+/-- The accesses of the statement at a position, those of the statements it
+nests apart. One that accumulates a cell tells its accesses of it so
+(`Accumulation.tell`), and it alone. -/
+def statementAccesses (p : SPos) : List (FootAccess SitePlace) :=
+  match c.stmt? p with
+  | some s =>
+    let own := c.treeAccesses p ((s.tokens.length + 1) * 128) s
+    match c.accumulates p s with
+    | some x => own.map x.tell
+    | none => own
+  | none => [unresolvedWrite]
+
 /-- Every access of the member's statements. -/
-def accesses : List (FootAccess SitePlace) :=
-  (c.member.positions c.f).flatMap fun p =>
-    match c.stmt? p with
-    | some s => c.treeAccesses p ((s.tokens.length + 1) * 128) s
-    | none => [unresolvedWrite]
+def accesses : List (FootAccess SitePlace) := (c.member.positions c.f).flatMap c.statementAccesses
 
 /-- Whether the member contains a waiting step [WAIT-1]: an atomic statement, a
 call of a function that waits, a starting call, or a statement inside it that

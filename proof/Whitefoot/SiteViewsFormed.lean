@@ -23,6 +23,144 @@ def CellTold (cells : List String) (a : FootAccess SitePlace) : Prop :=
 /-- Each access of a list told as one of a cell is of the binding listed. -/
 def CellsTold (cells : List String) (l : List (FootAccess SitePlace)) : Prop := ∀ a ∈ l, CellTold cells a
 
+/-! ### What holds of each access a tree gives -/
+
+/-- `K` holds of each access of a list. -/
+def EachAccess (K : FootAccess SitePlace → Prop) (l : List (FootAccess SitePlace)) : Prop := ∀ a ∈ l, K a
+
+namespace EachAccess
+
+variable {K : FootAccess SitePlace → Prop}
+
+theorem nil : EachAccess K [] := fun _ h => absurd h List.not_mem_nil
+
+theorem one {a : FootAccess SitePlace} (h : K a) : EachAccess K [a] := by
+  intro b hb
+  rw [List.mem_singleton.mp hb]
+  exact h
+
+theorem append {l l' : List (FootAccess SitePlace)} (h : EachAccess K l) (h' : EachAccess K l') :
+    EachAccess K (l ++ l') :=
+  fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
+
+theorem flatMap {A : Type} {l : List A} {f : A → List (FootAccess SitePlace)} (h : ∀ x ∈ l, EachAccess K (f x)) :
+    EachAccess K (l.flatMap f) := by
+  intro a ha
+  obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp ha
+  exact h x hx a ha
+
+theorem map {A : Type} {l : List A} {f : A → FootAccess SitePlace} (h : ∀ x, K (f x)) :
+    EachAccess K (l.map f) := by
+  intro a ha
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
+  exact h x
+
+theorem footUse (k : AccessKind) : (Kernel.footUse k).cell? = none := by cases k <;> rfl
+
+variable (c : MemberCtx) (p : SPos)
+
+/-- `K` holds of each access that names no cell, and of each one the reading
+gives of a resolved place. -/
+structure Holds (K : FootAccess SitePlace → Prop) : Prop where
+  plain : ∀ a, a.use.cell? = none → K a
+  access : ∀ (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access u q with defines := d }
+
+variable {c}
+
+theorem unresolved (h : Holds c K) : EachAccess K [unresolvedWrite] := one (h.plain _ rfl)
+
+theorem unplaced (h : Holds c K) (k : AccessKind) : EachAccess K (Kernel.unplaced k) := one (h.plain _ (footUse k))
+
+theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKind → List (FootAccess SitePlace)}
+    (each : ∀ k, EachAccess K (give k)) : EachAccess K (Kernel.kindsAt ks give) := by
+  unfold Kernel.kindsAt
+  split
+  · exact flatMap fun k _ => each k
+  · exact unresolved h
+
+theorem placeAccess (h : Holds c K) (k : AccessKind) (t : Tree) :
+    EachAccess K (c.placeAccess p (Kernel.footUse k) t) := by
+  unfold MemberCtx.placeAccess
+  split
+  · exact one (h.access (Kernel.footUse k) _ false (footUse k))
+  · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
+
+theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t) := by
+  unfold MemberCtx.throughRead
+  split
+  · split
+    · split
+      · exact one (h.access .read _ false rfl)
+      · exact one (h.plain _ rfl)
+    · exact nil
+  · exact nil
+
+theorem borrowAccess (h : Holds c K) (t : Tree) : EachAccess K (c.borrowAccess p t) := by
+  unfold MemberCtx.borrowAccess
+  split
+  · split
+    · exact one (h.access .read _ false rfl)
+    · exact nil
+  · exact one (h.plain _ rfl)
+
+theorem calleeRow (h : Holds c K) (name : String) (args : List (String × Tree)) :
+    EachAccess K (c.calleeRow p name args) := by
+  unfold MemberCtx.calleeRow
+  split
+  · exact unresolved h
+  · refine map fun e => ?_
+    have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
+    dsimp only
+    split
+    · exact h.plain _ use
+    · split
+      · exact h.access _ _ false use
+      · exact h.plain _ use
+
+theorem dependencyReads (h : Holds c K) (g : SourceFn) (args : List (String × Tree)) :
+    EachAccess K (c.dependencyReads p g args) :=
+  map fun _ => h.plain _ rfl
+
+theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
+  unfold MemberCtx.declares
+  split
+  · exact unplaced h k
+  · refine map fun r => ?_
+    exact h.access (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
+
+theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (t : Tree), EachAccess K (c.treeAccesses p fuel t)
+  | 0, t => by
+    unfold MemberCtx.treeAccesses
+    exact unresolved h
+  | _ + 1, .leaf _ => by
+    unfold MemberCtx.treeAccesses
+    exact nil
+  | fuel + 1, .node prod kids => by
+    have visit : ∀ ks : List Tree,
+        EachAccess K (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) := fun ks =>
+      flatMap fun k _ => by
+        split
+        · exact nil
+        · exact treeAccesses h fuel k
+    unfold MemberCtx.treeAccesses
+    dsimp only
+    repeat' first
+      | with_reducible exact nil
+      | with_reducible exact unresolved h
+      | with_reducible exact visit _
+      | with_reducible exact unplaced h _
+      | with_reducible exact placeAccess p h _ _
+      | with_reducible exact throughRead p h _
+      | with_reducible exact borrowAccess p h _
+      | with_reducible exact calleeRow p h _ _
+      | with_reducible exact dependencyReads p h _ _
+      | with_reducible exact declares p h _
+      | with_reducible refine append ?_ ?_
+      | with_reducible refine kindsAt h fun k => ?_
+      | split
+
+end EachAccess
+
 namespace CellsTold
 
 variable {cells : List String}
@@ -31,42 +169,6 @@ theorem of_none {a : FootAccess SitePlace} (h : a.use.cell? = none) : CellTold c
   intro i hi
   rw [h] at hi
   cases hi
-
-theorem nil : CellsTold cells [] := fun _ h => absurd h List.not_mem_nil
-
-theorem one {a : FootAccess SitePlace} (h : CellTold cells a) : CellsTold cells [a] := by
-  intro b hb
-  rw [List.mem_singleton.mp hb]
-  exact h
-
-theorem append {l l' : List (FootAccess SitePlace)} (h : CellsTold cells l) (h' : CellsTold cells l') :
-    CellsTold cells (l ++ l') :=
-  fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
-
-theorem flatMap {A : Type} {l : List A} {f : A → List (FootAccess SitePlace)} (h : ∀ x ∈ l, CellsTold cells (f x)) :
-    CellsTold cells (l.flatMap f) := by
-  intro a ha
-  obtain ⟨x, hx, ha⟩ := List.mem_flatMap.mp ha
-  exact h x hx a ha
-
-theorem map {A : Type} {l : List A} {f : A → FootAccess SitePlace} (h : ∀ x, CellTold cells (f x)) :
-    CellsTold cells (l.map f) := by
-  intro a ha
-  obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
-  exact h x
-
-theorem footUse (k : AccessKind) : (Kernel.footUse k).cell? = none := by cases k <;> rfl
-
-theorem unresolved : CellsTold cells [unresolvedWrite] := one (of_none rfl)
-
-theorem unplaced (k : AccessKind) : CellsTold cells (Kernel.unplaced k) := one (of_none (footUse k))
-
-theorem kindsAt {ks : Option (List AccessKind)} {give : AccessKind → List (FootAccess SitePlace)}
-    (h : ∀ k, CellsTold cells (give k)) : CellsTold cells (Kernel.kindsAt ks give) := by
-  unfold Kernel.kindsAt
-  split
-  · exact flatMap fun k _ => h k
-  · exact unresolved
 
 variable (c : MemberCtx) (p : SPos)
 
@@ -106,77 +208,34 @@ theorem access {u : Use} (plain : u.cell? = none) (q : ResolvedPlace) : CellTold
       rfl
     · rfl
 
-theorem placeAccess (k : AccessKind) (t : Tree) : CellsTold c.cells (c.placeAccess p (Kernel.footUse k) t) := by
-  unfold MemberCtx.placeAccess
-  split
-  · exact one (access c (footUse k) _)
-  · exact append (one (of_none (footUse k))) (one (of_none rfl))
-
-theorem throughRead (t : Tree) : CellsTold c.cells (c.throughRead p t) := by
-  unfold MemberCtx.throughRead
-  split
-  · split
-    · split
-      · exact one (access c rfl _)
-      · exact one (of_none rfl)
-    · exact nil
-  · exact nil
-
-theorem borrowAccess (t : Tree) : CellsTold c.cells (c.borrowAccess p t) := by
-  unfold MemberCtx.borrowAccess
-  split
-  · split
-    · exact one (access c rfl _)
-    · exact nil
-  · exact one (of_none rfl)
-
-theorem calleeRow (name : String) (args : List (String × Tree)) : CellsTold c.cells (c.calleeRow p name args) := by
-  unfold MemberCtx.calleeRow
-  split
-  · exact unresolved
-  · refine map fun e => ?_
-    have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
-    dsimp only
-    split
-    · exact of_none use
-    · split
-      · exact access c use _
-      · exact of_none use
-
-theorem dependencyReads (g : SourceFn) (args : List (String × Tree)) :
-    CellsTold c.cells (c.dependencyReads p g args) :=
-  map fun _ => of_none rfl
-
-theorem declares (k : AccessKind) : CellsTold c.cells (c.declares p k) := by
-  unfold MemberCtx.declares
-  split
-  · exact unplaced k
-  · refine map fun r => ?_
-    exact access c (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
+theorem holds : EachAccess.Holds c (CellTold c.cells) :=
+  ⟨fun _ h => of_none h, fun _ q _ plain => access c plain q⟩
 
 /-- Telling an access as an accumulation keeps its cell and its place. -/
+theorem tell_kept (x : MemberCtx.Accumulation) (a : FootAccess SitePlace) :
+    (x.tell a).use.cell? = a.use.cell? ∧ (x.tell a).place = a.place := by
+  unfold MemberCtx.Accumulation.tell
+  split
+  · rename_i use
+    split
+    · rename_i same
+      rw [use]
+      refine ⟨?_, rfl⟩
+      dsimp only
+      split <;> rfl
+    · exact ⟨rfl, rfl⟩
+  · rename_i use
+    split
+    · rw [use]
+      exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
 theorem tell (x : MemberCtx.Accumulation) {a : FootAccess SitePlace} (h : CellTold cells a) :
     CellTold cells (x.tell a) := by
-  have kept : (x.tell a).use.cell? = a.use.cell? ∧ (x.tell a).place = a.place := by
-    unfold MemberCtx.Accumulation.tell
-    split
-    · rename_i use
-      split
-      · rename_i same
-        rw [use]
-        refine ⟨?_, rfl⟩
-        dsimp only
-        split <;> rfl
-      · exact ⟨rfl, rfl⟩
-    · rename_i use
-      split
-      · rw [use]
-        exact ⟨rfl, rfl⟩
-      · exact ⟨rfl, rfl⟩
-    · exact ⟨rfl, rfl⟩
   intro i hi
-  rw [kept.1] at hi
-  rw [kept.2]
+  rw [(tell_kept x a).1] at hi
+  rw [(tell_kept x a).2]
   exact h i hi
 
 theorem told (x : MemberCtx.Accumulation) {l : List (FootAccess SitePlace)} (h : CellsTold cells l) :
@@ -185,52 +244,26 @@ theorem told (x : MemberCtx.Accumulation) {l : List (FootAccess SitePlace)} (h :
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
   exact tell x (h b hb)
 
-theorem treeAccesses : ∀ (fuel : Nat) (t : Tree), CellsTold c.cells (c.treeAccesses p fuel t)
-  | 0, t => by
-    unfold MemberCtx.treeAccesses
-    exact unresolved
-  | _ + 1, .leaf _ => by
-    unfold MemberCtx.treeAccesses
-    exact nil
-  | fuel + 1, .node prod kids => by
-    have visit : ∀ ks : List Tree,
-        CellsTold c.cells (ks.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) := fun ks =>
-      flatMap fun k _ => by
-        split
-        · exact nil
-        · exact treeAccesses fuel k
-    unfold MemberCtx.treeAccesses
-    dsimp only
-    repeat' first
-      | with_reducible exact nil
-      | with_reducible exact unresolved
-      | with_reducible exact visit _
-      | with_reducible exact unplaced _
-      | with_reducible exact placeAccess c p _ _
-      | with_reducible exact throughRead c p _
-      | with_reducible exact borrowAccess c p _
-      | with_reducible exact calleeRow c p _ _
-      | with_reducible exact dependencyReads c p _ _
-      | with_reducible exact declares c p _
-      | with_reducible refine append ?_ ?_
-      | with_reducible refine kindsAt fun k => ?_
-      | with_reducible refine told _ ?_
-      | split
-
-theorem accesses : CellsTold c.cells c.accesses := by
-  unfold MemberCtx.accesses
-  refine flatMap fun p _ => ?_
+theorem statementAccesses : CellsTold c.cells (c.statementAccesses p) := by
+  unfold MemberCtx.statementAccesses
   split
-  · exact treeAccesses c p _ _
-  · exact unresolved
+  · dsimp only
+    split
+    · exact told _ (EachAccess.treeAccesses p (holds c) _ _)
+    · exact EachAccess.treeAccesses p (holds c) _ _
+  · exact EachAccess.unresolved (holds c)
+
+theorem accesses : CellsTold c.cells c.accesses :=
+  EachAccess.flatMap (K := CellTold c.cells) (l := c.member.positions c.f) (f := c.statementAccesses)
+    fun p _ => statementAccesses c p
 
 theorem unseen : CellsTold c.cells c.unseen := by
   unfold MemberCtx.unseen
   split
-  · exact nil
+  · exact EachAccess.nil
   · split
-    · exact map fun _ => access c rfl _
-    · exact nil
+    · exact EachAccess.map fun _ => access c rfl _
+    · exact EachAccess.nil
 
 end CellsTold
 
@@ -240,7 +273,7 @@ theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {oute
     {cells : List String} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells = some x) :
     CellsTold cells x.1.accesses := by
   have view : CellsTold cells (MemberCtx.of prm src f outer m cells).view.accesses :=
-    CellsTold.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells))
+    EachAccess.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells))
       (CellsTold.unseen (MemberCtx.of prm src f outer m cells))
   unfold memberOf at h
   dsimp only at h

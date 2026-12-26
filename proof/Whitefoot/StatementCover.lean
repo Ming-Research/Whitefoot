@@ -28,16 +28,6 @@ namespace Kernel
 
 /-! ## What the reading tells of a statement -/
 
-/-- The accesses told of the member's statement at a position, those of the
-statements it nests apart. -/
-def MemberCtx.statementAccesses (x : MemberCtx) (p : SPos) : List (FootAccess SitePlace) :=
-  match x.stmt? p with
-  | some s => x.treeAccesses p ((s.tokens.length + 1) * 128) s
-  | none => [unresolvedWrite]
-
-theorem MemberCtx.accesses_byStatement (x : MemberCtx) :
-    x.accesses = (x.member.positions x.f).flatMap x.statementAccesses := rfl
-
 /-- The reading of the member whose region is `region` in the function `fn`, as
 the view of its site has it. -/
 def SiteCode.memberCtx? (c : SiteCode) (fn : String) (region : SPos) : Option MemberCtx :=
@@ -64,11 +54,12 @@ def SourceSite.regions (s : SourceSite) : List SPos :=
 /-- The accesses told of the statement at a point of a member. The step that
 launches a site inside the member reads the references its members name, and its
 join combines what they accumulated, so those steps are of all the site's
-statements. -/
+statements. Of a point at which no statement of the member stands, as the one an
+iteration returns from, nothing is told. -/
 def SiteCode.tells (c : SiteCode) (x : MemberCtx) (pt : SourcePt) : List (FootAccess SitePlace) :=
   match c.launching? pt with
-  | some s => ((fnPositions x.f).filter fun p => s.regions.any (·.isPrefixOf p)).flatMap x.statementAccesses
-  | none => x.statementAccesses pt.pos
+  | some s => ((x.member.positions x.f).filter fun p => s.regions.any (·.isPrefixOf p)).flatMap x.statementAccesses
+  | none => if (x.member.positions x.f).contains pt.pos then x.statementAccesses pt.pos else []
 
 /-! ## The statement being executed -/
 
