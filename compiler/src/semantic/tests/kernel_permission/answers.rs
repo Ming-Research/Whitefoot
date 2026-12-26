@@ -184,3 +184,105 @@ fn storage_ends_are_apart_where_the_state_shows_it() {
     }
     assert_eq!(found(SWAPPED_SIBLINGS, "take").first(), Some(&false));
 }
+
+/// [PAR-1, OWN-7] the same of two storage ends. Only a fact that an earlier
+/// member of a layer overlapped too establishes places the released range below
+/// the one borrowed: the header invariant of the loop around the run, a call
+/// before the borrow in a run inside the second statement, and one between the
+/// two in their own run. So the two meet; not where a test or a requirement
+/// says the same.
+#[test]
+fn a_storage_end_is_apart_by_no_fact_of_a_member_before() {
+    let (helpers, _) = IGNORED_OWNING_RANGE.split_once("fn pair(").expect("the calls are declared first");
+    let source = |pair: &str| {
+        format!(
+            r#"{helpers}enum Arm {{
+  Active();
+  Inactive();
+}}
+
+fn check(a: &Bool) -> result: Arm pure {{
+  return Arm::Active();
+}}
+
+fn confirm(middle: u64, low: u64) -> result: unit pure contract {{
+  ensures middle <= low;
+}} {{
+  loop @spin {{
+    if middle <= low {{
+      return unit;
+    }}
+  }}
+}}
+
+{pair}{MAIN}"#
+        )
+    };
+    let around = r#"fn pair(values: &[Box<u64>], seen: &[u64], count: u64) -> result: unit reads(seen), writes(values) contract {
+  requires count <= 1000000_u64;
+  requires count <= seen^.len;
+} {
+  for (
+    j in 0_u64..count,
+    invariant forall small(x in 0_u64..j): seen^[x] < 4_u64
+  ) {
+    if 0_u64 < j {
+      let before = j - 1_u64;
+      let at = seen^[before];
+      if at < 8_u64 {
+        let base = j * 8_u64;
+        let middle = base + at;
+        let low = base + 4_u64;
+        let high = base + 8_u64;
+        if high <= values^.len {
+          replace(values: &values^[base..middle]);
+          ignore(values: &values^[low..high]);
+        }
+      }
+    }
+    let near = seen^[j];
+    if near >= 4_u64 {
+      loop @spin {
+        let idle = 0_u64;
+      }
+    }
+  }
+  return unit;
+}
+"#;
+    let straight = |rest: &str| {
+        format!(
+            "fn pair(values: &[Box<u64>], middle: u64, low: u64, count: u64, x: Bool) -> result: unit writes(values) contract {{\n  requires middle <= count;\n  requires low <= count;\n  requires count <= values^.len;\n}} {{\n  replace(values: &values^[0_u64..middle]);\n{rest}  return unit;\n}}\n"
+        )
+    };
+    let inside = straight(
+        "  match check(a: &x) {\n    Active() => {\n      confirm(middle: middle, low: low);\n      ignore(values: &values^[low..count]);\n    }\n    Inactive() => {\n    }\n  }\n",
+    );
+    let own = straight("  confirm(middle: middle, low: low);\n  ignore(values: &values^[low..count]);\n");
+    let test = ("if at < 8_u64 {", "if at < 4_u64 {");
+    let requirement = ("  requires middle <= count;\n", "  requires middle <= count;\n  requires middle <= low;\n");
+    let mut found = Vec::new();
+    for (layer, pair, (fact, given), second, loops, runs) in [
+        ("around", around, test, "ignore", 1, 1),
+        ("inside", &inside, requirement, "check", 0, 2),
+        ("own", &own, requirement, "ignore", 0, 1),
+    ] {
+        assert_eq!(pair.matches(fact).count(), 1, "{layer}");
+        for pair in [pair, &pair.replace(fact, given)] {
+            let (outcome, groups) = judged(&source(pair));
+            assert_eq!(outcome, "accepted", "{layer}");
+            let functions = concrete_of(groups);
+            let shown = report(&functions, "pair");
+            let (_, permissions) = function(&functions, "pair");
+            let granted = permissions.loops.iter().filter(|counted| kind(&counted.verdict) == "granted").count();
+            let calls = |run: &&Vec<_>| permissions.storage.iter().any(|pair| run.contains(&pair.first));
+            assert_eq!((granted, permissions.runs.iter().filter(calls).count()), (loops, runs), "{layer}: {:?}\n{shown}", permissions.runs);
+            assert_eq!(permissions.unplaced, 0, "{layer}");
+            let boundary = permissions.storage.iter().find(|pair| pair.first_name == "replace" && pair.second_name == second);
+            let boundary = boundary.unwrap_or_else(|| panic!("{layer}: {:?}\n{shown}", permissions.storage));
+            found.push((layer, boundary.conflict.is_some()));
+        }
+    }
+    let expected = ["around", "inside", "own"].map(|layer| [(layer, true), (layer, false)]).concat();
+    assert_eq!(found, expected);
+}
