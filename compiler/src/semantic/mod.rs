@@ -46,7 +46,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work};
+pub(crate) use check::{DraftKept, contract_questions, draft_decisions, judged_bindings, take_expansion_work};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,

@@ -6,19 +6,21 @@
 //! requirement of the supplied function is owed at the call, and each
 //! postcondition of the formal is owed at the exit, where the supplied
 //! function's postconditions hold and every place its row does not write has
-//! its entry value.
+//! its entry value, each after the bounds of the subscripts it reads.
 //!
 //! No pair of the call's effects is compared here: each call through the
 //! formal compares every path the formal names [EFF-5], which cover those the
-//! supplied function's contract reads [FN-4]. What the formal's own clauses
-//! read is judged at the formal's declaration.
+//! supplied function's contract reads [FN-4]. What the formal's requirements
+//! read is judged at the formal's declaration, which has their entry state and
+//! no exit.
 //!
 //! The active rules judge the binding by [`super::contracts`] instead.
 
 use std::sync::PoisonError;
 
 use super::contracts::InterfaceContracts;
-use crate::RuleSet;
+use crate::diagnostic_repairs::DESCRIBED_OPEN;
+use crate::{NodePath, RuleSet};
 use crate::semantic::analysis_form::self_call::judge_supplied;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken};
 use crate::semantic::check::contradictory_contracts::declared_parameters;
@@ -51,42 +53,41 @@ pub(in crate::semantic::check) struct Bound {
     supplied: FunctionId,
 }
 
+impl Bound {
+    pub(super) fn of(formal: &FunctionSignature, supplied: &FunctionSignature) -> Result<Self, CheckStop> {
+        Ok(Self {
+            formal: formal.formal_parameter.ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            substitution: formal.substitution.clone(),
+            supplied: supplied.id,
+        })
+    }
+}
+
 impl TypeContext<'_> {
-    /// The contract of `formal` at the function `actual` supplied for it in
-    /// the unit's table, whose clauses are `formed`. Under the draft's rules `actual` is judged to meet it
-    /// first, and a failure is rejected at `node`, the binding entry or the
-    /// written argument. `written` are the formal's clauses as the active
-    /// formation has them.
+    /// Keeps `formed`, the contract of `formal` at the function `actual`
+    /// supplied for it, in the unit's table. Under the draft's rules `actual`
+    /// is judged to meet it first, and a failure is rejected at `node`, the
+    /// binding entry or the written argument. `written` are the formal's
+    /// clauses as the active formation has them.
     pub(super) fn bound_contract(
-        &mut self,
+        &self,
         formal: &FunctionSignature,
         actual: &FunctionSignature,
         node: NodeId,
         formed: DeclaredContract,
         written: &InterfaceContracts,
     ) -> Result<FormalContractId, CheckStop> {
-        let bound = Bound {
-            formal: formal.formal_parameter.ok_or(SemanticCompilerFailure::InvalidResolution)?,
-            substitution: formal.substitution.clone(),
-            supplied: actual.id,
-        };
-        if let Some(id) = self.bound_contracts.get(&bound) {
-            return Ok(*id);
-        }
         if self.declarations.rule_set() == RuleSet::Draft {
             if !holds(&formed, written) {
                 return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
             }
             self.judge_binding(formal, actual, node, formed.clone())?;
         }
-        let id = self
-            .contracts
+        self.contracts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .add_formal(formed)
-            .ok_or(SemanticCompilerFailure::CounterOverflow)?;
-        self.bound_contracts.insert(bound, id);
-        Ok(id)
+            .ok_or_else(|| SemanticCompilerFailure::CounterOverflow.into())
     }
 
     fn judge_binding(
@@ -105,6 +106,7 @@ impl TypeContext<'_> {
             .beside_invariants_of(&unit)
         };
         let callees = [self.callee_of(actual)?, self.callee_of(formal)?];
+        let supplied = self.supplied_definition(actual)?;
         let declared = CheckedFunction {
             id: DECLARED,
             parameters: declared_parameters(formal),
@@ -113,7 +115,7 @@ impl TypeContext<'_> {
         };
         let names = CheckerNames::new(self, &[], &[]);
         // An argument of the call is the parameter it passes on.
-        let node_text = |path: &crate::NodePath| {
+        let node_text = |path: &NodePath| {
             declared
                 .parameters
                 .iter()
@@ -137,11 +139,11 @@ impl TypeContext<'_> {
             names: SourceNames {
                 node: &node_text,
                 #[cfg(test)]
-                location: &|_: &crate::NodePath| None,
+                location: &|_: &NodePath| None,
                 taken: &|_: FunctionId| Taken::default(),
                 function: &function,
                 module: &module,
-                supplied: &|_: FunctionId| false,
+                supplied: &|id: FunctionId| supplied && id == SUPPLIED,
                 judged_at_template: &|_: FunctionId| false,
                 const_generics: &const_generics,
             },
@@ -184,9 +186,9 @@ impl TypeContext<'_> {
             .iter()
             .chain(&sources.unrecorded)
             .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
-            // The formal's own reads are judged at its declaration, and the
-            // supplied function's at its own, where its requirements written
-            // before hold, each of which is owed here.
+            // What a requirement reads is judged at its declaration, the
+            // formal's or the supplied function's, where the requirements
+            // written before it hold, each of which is owed here.
             .filter(|drafted| {
                 !matches!(
                     drafted.kind,
@@ -201,28 +203,54 @@ impl TypeContext<'_> {
         let Some(failed) = failed else {
             return Ok(());
         };
-        let place = match failed.kind {
-            DraftKind::MovedRequirement | DraftKind::RangeRequirement => RelationPlace::Requirement,
-            DraftKind::MovedPostcondition | DraftKind::MovedPostconditionReads | DraftKind::RangePostcondition => {
-                RelationPlace::Postcondition
-            }
-            _ => return unjudged(),
-        };
         let missing = SemanticCompilerFailure::ObligationContract;
         let by = failed.owed.as_ref().ok_or(missing)?;
         let payload = failed.answer.payload.as_ref().ok_or(missing)?;
-        let clause = match place {
-            RelationPlace::Requirement => self.requires_clause(&by.clause)?,
-            _ => by.clause.clone(),
-        };
-        let written = self.declarations.quoted(&clause);
-        let instance = payload.obligation.clone();
-        let mechanical_fix = match failed.kind {
-            DraftKind::MovedPostconditionReads => repairs::unbounded_bound_read(&instance, &formal.name, &written),
-            _ if place == RelationPlace::Requirement => {
-                repairs::unmet_supplied_requirement(&instance, &formal.name, &actual.name, &written)
+        // The relation as the clause writes it, where the judged body's own
+        // words for a value would name what neither contract does.
+        let named = |text: &str, clause: &NodePath| {
+            if text.contains(DESCRIBED_OPEN) {
+                self.stated(clause)
+            } else {
+                text.to_owned()
             }
-            _ => repairs::unmet_formal_promise(&instance, &formal.name, &actual.name, &written),
+        };
+        let (place, clause, instance, mechanical_fix) = match failed.kind {
+            DraftKind::MovedRequirement | DraftKind::RangeRequirement => {
+                let clause = self.requires_clause(&by.clause)?;
+                let instance = named(&payload.obligation, &clause);
+                let repair = repairs::unmet_supplied_requirement(
+                    (instance == payload.obligation).then_some(instance.as_str()),
+                    &formal.name,
+                    &actual.name,
+                    &self.declarations.quoted(&clause),
+                );
+                (RelationPlace::Requirement, clause, instance, repair)
+            }
+            DraftKind::MovedPostcondition | DraftKind::RangePostcondition => (
+                RelationPlace::Postcondition,
+                by.clause.clone(),
+                self.stated(&by.clause),
+                repairs::unmet_formal_promise(&formal.name, &actual.name, &self.declarations.quoted(&by.clause)),
+            ),
+            DraftKind::MovedPostconditionReads => (
+                RelationPlace::Postcondition,
+                by.clause.clone(),
+                payload.obligation.clone(),
+                repairs::unbounded_bound_read(
+                    &payload.obligation,
+                    &formal.name,
+                    &actual.name,
+                    &self.declarations.quoted(&by.clause),
+                ),
+            ),
+            // The body owes a carried invariant as any call and exit do; each
+            // function gives those of what it hands back and writes [CALL-6].
+            _ => return unjudged(),
+        };
+        let atom = match &payload.first_not_derived {
+            Some(atom) if !atom.contains(DESCRIBED_OPEN) => atom.clone(),
+            _ => instance.clone(),
         };
         self.declarations.issue_node(
             SemanticRule::Rel6,
@@ -230,12 +258,38 @@ impl TypeContext<'_> {
             SemanticIssueKind::UndischargedRelation {
                 place,
                 clause: self.declarations.node_location(&clause)?,
-                atom: payload.first_not_derived.clone().unwrap_or_else(|| instance.clone()),
+                atom,
                 instance,
                 disposition: crate::semantic::check::draft_acceptance::derived(payload),
                 mechanical_fix,
             },
         )
+    }
+
+    /// The relation the `requires` or `ensures` clause at `clause` states, as
+    /// written, without its keyword and its route.
+    fn stated(&self, clause: &NodePath) -> String {
+        let text = self.declarations.tree.path_spelling(clause).unwrap_or_default();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = text.strip_prefix("requires ").or_else(|| text.strip_prefix("ensures ")).unwrap_or(&text);
+        let text = text.strip_suffix(';').unwrap_or(text);
+        // A route ends at the first `:` outside its pattern's parentheses.
+        let route = text.strip_prefix("when ").and_then(|routed| {
+            let mut depth = 0_u32;
+            routed.char_indices().find_map(|(at, character)| match character {
+                '(' => {
+                    depth += 1;
+                    None
+                }
+                ')' => {
+                    depth = depth.saturating_sub(1);
+                    None
+                }
+                ':' if depth == 0 => Some(&routed[at + 1..]),
+                _ => None,
+            })
+        });
+        route.unwrap_or(text).trim().to_owned()
     }
 }
 

@@ -32,6 +32,7 @@ use super::super::super::postcondition::{
     NormalizedRelation, ParameterDenotation, PostconditionConstantOrigin, PostconditionPlaceRoot,
     RelationDatum, RelationTemplate,
 };
+use super::supplied::Bound;
 use super::super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::super::type_invariants::{substitute_expanded, substitute_relation};
 use super::super::{CheckStop, Checker, ControlCounters, FunctionSignature};
@@ -268,13 +269,17 @@ impl<'unit> Checker<'_, 'unit> {
             )
             .collect();
         let held = formal.checked_held_parameters()?;
-        let formal = if self.keeps_contracts() {
-            Some(self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?)
+        let kept = if self.keeps_contracts() {
+            let bound = Bound::of(formal, actual)?;
+            Some(match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
+                Some(kept) => kept,
+                None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
+            })
         } else {
             None
         };
         Ok(CheckedCallContract {
-            formal,
+            formal: kept,
             held_parameters: held,
             requirements: formal_contracts
                 .requires
