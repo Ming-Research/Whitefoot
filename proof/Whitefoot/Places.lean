@@ -230,6 +230,41 @@ def known : Loc Ty → RPlace Ty
 
 end Loc
 
+/-- The descriptor words that say which places a step selects from a storage,
+beside its captured values: `head` and `cap` where the type's subscript reads
+them, and for a window part; `cap`, the element total, for the selector `all`;
+and the boundaries of a run for one of its segments [REF-4]. The length a
+measure step names, as a location's last step, is with a run's element total,
+which only a write of the whole storage changes. A step's own read of `len`,
+a part's or a page's, is not one of these: the draft attributes that read to
+the path that names it. -/
+def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
+  | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
+  | .part _ _ => [Layout.head, Layout.cap]
+  | .segAll _ => [Layout.cap]
+  | .segment _ _ => [Layout.bounds]
+  | .measure w => if last && w == Layout.len then [Layout.cap] else []
+  | _ => []
+
+/-- The words the steps read, each as the steps before the one that reads it
+followed by the word. -/
+def positionSteps (tc : TypeCells Ty) (s : List (StepR Ty)) : List (List (StepR Ty)) :=
+  (List.range s.length).flatMap fun k =>
+    match s[k]? with
+    | some x => (x.positionWords tc (k + 1 == s.length)).map fun w => s.take k ++ [.measure w]
+    | none => []
+
+/-- The descriptor words that say which places a location selects
+(`StepR.positionWords`), as locations: of a path, those of its steps; of a
+cover, those of its anchor and those its suffix reads below the target. An
+access at a location reads them first [EXEC-5], and a row that names the
+location by a position says nothing of them [EFF-2]. -/
+def Loc.positionReads (tc : TypeCells Ty) : Loc Ty → List (Loc Ty)
+  | .path p => (positionSteps tc p.steps).map fun s => .path { p with steps := s }
+  | .cover a t suf measured =>
+    ((positionSteps tc a.steps).map fun s => .path { a with steps := s }) ++
+      (positionSteps tc suf).map fun s => .cover a t s measured
+
 /-- Whether a step names a measure: a storage's descriptor word. -/
 def StepR.isMeasure : StepR Ty → Bool
   | .measure _ => true
@@ -1036,6 +1071,14 @@ theorem Sel.places_reach {x : Sel} {q : Place} (h : q ∈ x.places) : q ∈ x.re
   | elems b es =>
     have mem : q ∈ es := h
     by_cases k : b.keyed = true <;> simp [Sel.reach, k, mem]
+
+/-- What an access through a selection may lie under: a write under a place it
+selects, and a read also under the numbers of a map, where the length of
+selected entries is (`Sel.reach`). No program writes a length [TYPE-2]. -/
+def Sel.accessed (write : Bool) : Sel → List Place :=
+  match write with
+  | true => Sel.places
+  | false => Sel.reach
 
 /-- Whether a place lies under a selection: under one of its places, or, for
 selected entries of a map, under one of the map's lengths, where the length of

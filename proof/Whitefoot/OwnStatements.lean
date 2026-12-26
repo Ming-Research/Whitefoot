@@ -121,6 +121,18 @@ reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
 
+/-- Whether activation `act` names the whole state of object `o` in store `s` by
+one of `binders`, the bindings of its own atomic statements [SHARE-2]. -/
+def OpensState (binders : List String) (s : Store) (act : ActId) (o : ObjId) : Prop :=
+  ∃ x ∈ binders, ∃ ks, s.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)
+
+/-- A place activation `act` reaches only through a reference its caller passed
+it: one of another activation's storage, or of the state of an object that none
+of its own atomic statements names. A caller passes a reference into a state it
+has open, so an effect row speaks of both [EFF-2]. -/
+def PassedIn (binders : List String) (s : Store) (act : ActId) (q : Place) : Prop :=
+  OutsideActivation act q ∨ ∃ o, q.root = .state o ∧ ¬ OpensState binders s act o
+
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList

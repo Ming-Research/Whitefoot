@@ -942,17 +942,18 @@ theorem keys_param {d : RowContext C P Ty} {pre post : List (Ev Ty)} {y : String
     unfold resolve
     simp [root]
   have ok := here _ direct
-  unfold underRow at ok
   have hr : (Loc.path keys).root = .refParam z := root
-  rw [hr] at ok
-  obtain ⟨entry, he, covers⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp ok).2
-  simp only [entryCovers, Bool.and_eq_true, beq_iff_eq] at covers
+  obtain ⟨entry, he, named⟩ : ∃ entry ∈ d.b.row, entry.path.param = z := by
+    rcases underRow_param ok hr with ⟨entry, he, covers⟩ | ⟨_, _, _, entry, he, covers⟩
+    all_goals
+      simp only [entryCovers, Bool.and_eq_true, beq_iff_eq] at covers
+      exact ⟨entry, he, covers.1.1.1⟩
   have rows : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
   have param := List.all_eq_true.mp (List.all_eq_true.mp rows d.b (List.mem_of_getElem? d.body)) entry he
   obtain ⟨x, hx, eq⟩ := List.any_eq_true.mp param
   simp only [Bool.and_eq_true, beq_iff_eq] at eq
-  exact ⟨x, hx, eq.1.trans covers.1.1.1⟩
+  exact ⟨x, hx, eq.1.trans named⟩
 
 /-- The key sets the record of a formation names are held at the boundary
 before its event. -/

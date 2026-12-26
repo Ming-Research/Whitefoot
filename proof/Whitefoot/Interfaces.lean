@@ -187,6 +187,15 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
+
 /-- The places a read through path `a` may lie under: those it selects, and
 for selected entries of a map the map's lengths, where the number of them is
 (`Sel.reach`). No program writes a length [TYPE-2]. -/
@@ -349,7 +358,10 @@ the Control cells of the construct table give [GRAM-13] (a statement's
 normal successor is the entry of its next sibling statement, or its block's
 normal exit when none follows; a block's entry reaches its first statement,
 or its normal exit when it holds none; the body's normal exit has none); and
-each node's contribution by the Declared effect cells. The edges are
+each node's contribution by the Declared effect cells. A node that forms a
+reference through a subscript of a ring contributes a read of the place it names
+[REF-1], and one that forms `&s^.all` or a segment's reference the read of the
+length it captures [REF-4]. The edges are
 structural: no constant evaluation, proof or backend reachability removes
 one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities

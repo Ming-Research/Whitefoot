@@ -45,6 +45,7 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .field n => n.toNat?.map .field
   | .payload v n => v.toNat?.bind fun k => n.toNat?.map (.payload k)
   | .measure "len" => some (.measure Layout.len)
+  | .measure "cap" => some (.measure Layout.cap)
   | .measure _ => none
   | .part w => some (.part t w)
   | .index i => (positionSym i).map (.index t)
@@ -52,16 +53,31 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .page k => (positionSym k).map (.page t)
   | .below _ _ => none
 
+/-- `stepIn`, an index into a run of segments selecting a segment [REF-4] and
+the position `keys` of a map the entries the key set `keys` selects, at the
+symbol 9 [PRE-1]. -/
+def stepOf (tc : TypeCells T) (t : T) (s : RStep) : Option (StepR T) :=
+  match s, tc.segmented t with
+  | .index "keys", _ => if tc.keyed t then some (.keys 9) else none
+  | .index i, true => (positionSym i).map (.segment t)
+  | s, _ => stepIn t s
+
 /-- The resolved steps of a place of type `t`, each of a type that has it. -/
 def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | _, [] => some []
   | t, s :: rest =>
-    (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
+    (stepOf tc t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
+
+/-- The type of a path's root, an open state's the one its statement's binding
+declares [SHARE-2]. -/
+def rootIn (tc : TypeCells T) (b : Body T) : SRoot → Option T
+  | .state x => (b.decl? x).map (·.1)
+  | root => b.placeTy tc ⟨root, []⟩
 
 /-- The location a path of a body names. `crossed` lists the loop-header
 summaries that stand for a reference to a measure (`Loc.cover`). -/
 def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (p : CodePath) : Option (Loc T) :=
-  (b.placeTy tc ⟨p.root, []⟩).bind fun t =>
+  (rootIn tc b p.root).bind fun t =>
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
