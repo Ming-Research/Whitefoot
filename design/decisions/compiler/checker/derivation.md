@@ -47,6 +47,7 @@ A join bounds the first 512 integers and lengths in a value, its fields, `Box` c
 - rejected: an agent proposed bounds by values that earlier joins made; the owner rejected it, because work grew 6.04 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed bounding, with no ceiling, only the integers and lengths the function reads later; the overseer rejected it for the owner, because what a join records would depend on the code after it, a computation that the rules, the checker and the Lean model would each need.
 - rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed always bounding the length of a range the arms choose; the architect rejected it for the owner, because no surveyed program is refused for it, one written invariant gives the bound, and each such join would prove more bounds.
 
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.

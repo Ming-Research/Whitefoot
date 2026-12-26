@@ -1950,6 +1950,10 @@ pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that 
 /// of its reference arguments names [SHARE-2].
 pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
 
+/// [REF-2, OP-12] a later argument of an in-place update uses a reference
+/// into the target the update took first.
+pub(super) const USE_AFTER_UPDATE_TAKE: &str = "bind the value this argument reads with `let` before the update and pass that binding, or use a reference to storage the update does not take";
+
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
     if unnamed_positions {
@@ -2050,6 +2054,9 @@ pub(in crate::semantic) fn certificate_repair(
             step,
         } => format!(
             "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
+        ),
+        Alternative::BindBodyProduct { multiplicity } => format!(
+            "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
         ),
         Alternative::AddStep { clause } => format!(
             "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"

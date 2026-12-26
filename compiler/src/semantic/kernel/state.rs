@@ -187,10 +187,10 @@ pub(crate) struct State<'f> {
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
-    /// The same of the key sets those references follow, and the nodes of the
-    /// key sets each reference value asked for follows [SHARE-2].
+    /// The same of the key sets those references follow, and those
+    /// each reference value asked for follows [SHARE-2].
     key_set_descriptions: Option<targets::Descriptions>,
-    key_set_nodes: HashMap<ValueId, Option<Vec<PlaceId>>>,
+    key_sets: HashMap<ValueId, Option<targets::KeySets>>,
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
@@ -212,6 +212,9 @@ pub(crate) struct State<'f> {
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Arc<Fact>)>>,
+    /// The measures relations read, each with the point and the measure that
+    /// bounds it there [`State::first_bounded`].
+    bounded: HashSet<(Point, ValueId, ValueId)>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -324,7 +327,7 @@ impl<'f> State<'f> {
             loop_written: HashMap::new(),
             descriptions: None,
             key_set_descriptions: None,
-            key_set_nodes: HashMap::new(),
+            key_sets: HashMap::new(),
             #[cfg(test)]
             description_rounds: 0,
             #[cfg(test)]
@@ -335,6 +338,7 @@ impl<'f> State<'f> {
             cache: facts::Cache::default(),
             conditions: Rc::default(),
             added: vec![Vec::new(); blocks],
+            bounded: HashSet::new(),
             bridges: vec![Vec::new(); blocks],
             formed_within: None,
             edge_added: HashMap::new(),

@@ -40,12 +40,14 @@
 #                       directory with all their products: leaves out only what
 #                       is left to the last machine. A module of PLAN that Lake
 #                       found up to date has no new trace, and is not left out.
+#                       Prints `U S F` alone, F with those counted.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
-#                       from and writes `key`, `restore_keys` and `kept` to
-#                       $GITHUB_OUTPUT. `kept` says whether the cache holds a
+#                       from and writes `key`, `restore_keys`, `kept` and `cost`
+#                       to $GITHUB_OUTPUT. `kept` says whether the cache holds a
 #                       build of these sources: full, partial-S (failed ones
 #                       only, of which the most complete left S seconds
-#                       unfinished) or none.
+#                       unfinished) or none. `cost` is the seconds of work left
+#                       after the first entry, empty where that is not known.
 #   split KEY MACHINES SECONDS
 #                       Divides the build that starts from the entry KEY, or from
 #                       nothing where KEY is empty, over at most MACHINES machines
@@ -55,6 +57,10 @@
 #                       the seconds each is estimated to take. The lists are empty
 #                       where the whole build is estimated to take less than
 #                       SECONDS or has no estimate: one machine then builds it.
+#                       The key of a failed build names at most the roots of
+#                       what it did not finish, and a long list not at all: where
+#                       that build is restored, its record of the sources gives
+#                       the modules to make.
 #   keep LOGS CONFIG USE KEPT MATCHED
 #                       After the check, writes `passed` and the `key` to save
 #                       the directory under, which is empty where it is not to be
@@ -321,33 +327,40 @@ sub estimate {
     return (undef, $rebuild_score, $full_score, $processors, scalar keys %interval);
 }
 
+# The sources the directory's build was made from, by path, or undef where it
+# has no valid record.
+sub read_record {
+    my %kept;
+    open my $in, '<', $record or return undef;
+    while (my $line = <$in>) {
+        $line =~ /^([0-9a-f]{40}) (.+)$/ or return undef;
+        $kept{$2} = $1;
+    }
+    return \%kept;
+}
+
+sub changed_since {
+    my ($kept) = @_;
+    return grep { !defined $kept->{$_} || $kept->{$_} ne $sha{$_} } keys %sha;
+}
+
 sub classify {
     my ($plan) = @_;
     read_sources();
     # A build from nothing builds every module, so nothing is kept. A restored
     # directory lacks the time of a module its build did not finish.
-    my %kept;
+    my $kept = {};
     my %interval = kept_intervals();
     %interval = (%interval, stamp_intervals()) if $mode eq 'classify';
-    my $known = 1;
-    if ($mode eq 'cold') {
-        $known = %interval;
-    } elsif (open my $in, '<', $record) {
-        while (my $line = <$in>) {
-            $known = 0, last unless $line =~ /^([0-9a-f]{40}) (.+)$/;
-            $kept{$2} = $1;
-        }
-    } else {
-        $known = 0;
-    }
+    $kept = read_record() if $mode eq 'classify';
     my %weight = weights(%interval);
-    unless ($known) {
+    unless ($mode eq 'cold' ? %interval : defined $kept) {
         write_times($plan, %weight);
         print "unknown\n";
         return;
     }
     read_imports();
-    my @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;
+    my @changed = changed_since($kept);
     my %rebuilt = with_importers(@changed);
     write_times($plan, map { $_ => $weight{$_} } keys %rebuilt);
 
@@ -540,6 +553,7 @@ sub choose {
     my $have_main = system("git rev-parse --verify --quiet $main > /dev/null") == 0;
     my ($entries, $failure) = list_entries($config, $use);
     my (@keys, $kept);
+    my $cost = '';
     if (defined $failure) {
         print "The kept builds could not be listed: $failure.\n";
         $kept = 'none';
@@ -590,9 +604,10 @@ sub choose {
             print "No kept build is of these sources' history or main's; the build starts from nothing.\n";
         }
         @keys = map { $_->{key} } @starts;
+        $cost = sprintf '%.0f', $starts[0]{cost} / 1000 if @starts;
     }
     printf "The start was chosen in %.1f s.\n", Time::HiRes::time() - $began;
-    write_outputs(key => $keys[0] // '', restore_keys => join("\n", @keys[1 .. $#keys]), kept => $kept);
+    write_outputs(key => $keys[0] // '', restore_keys => join("\n", @keys[1 .. $#keys]), kept => $kept, cost => $cost);
 }
 
 # The modules that only the last machine builds, whatever a part builds: all but
@@ -698,7 +713,7 @@ sub joined {
     my %planned = read_plan($plan);
     my @left = grep { $last{$_} } keys %planned;
     write_record(grep { !($last{$_} && exists $planned{$_}) } keys %sha);
-    printf "%d %.0f\n", scalar @left, sum0(@planned{@left}) / 1000;
+    printf "%d %.0f %d\n", scalar @left, sum0(@planned{@left}) / 1000, keys(%planned) - @left;
 }
 
 sub split_build {
@@ -710,9 +725,14 @@ sub split_build {
     read_imports();
     my @changed = keys %sha;
     if ($key ne '') {
-        my ($tree) = $key =~ /-([0-9a-f]{40,64})\z/ or die "the key $key names no tree\n";
-        my ($checked) = git_lines('rev-parse', 'HEAD:proof');
-        @changed = grep { exists $sha{$_} } $tree eq $checked ? () : changed_files($tree, $checked);
+        my ($tree, $unfinished) = $key =~ /-([0-9a-f]{40,64})(-partial-[0-9]+(?:-[0-9a-f.]+)?)?\z/ or die "the key $key names no tree\n";
+        my $kept = defined $unfinished ? read_record() : undef;
+        if (defined $kept) {
+            @changed = changed_since($kept);
+        } else {
+            my ($checked) = git_lines('rev-parse', 'HEAD:proof');
+            @changed = grep { exists $sha{$_} } $tree eq $checked ? () : changed_files($tree, $checked);
+        }
     }
     my %rebuilt = with_importers(@changed);
     my %interval = kept_intervals();
