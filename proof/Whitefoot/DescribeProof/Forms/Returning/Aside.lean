@@ -101,10 +101,10 @@ theorem declare_aside {st : State σ} {a b : ArrivalAt σ} {y root x ver : Strin
   | cons _ _ _ _ _ _ _ _ here done_ =>
     cases done_
     refine taken_one fun v holds covers => ?_
-    obtain ⟨batch, fresh, p, place, put, entry, took, others, constants, placement, typed, _⟩ := here v holds covers
+    obtain ⟨batch, fresh, p, place, put, entry, took, others, constants, placement, typed, _, whole⟩ := here v holds covers
     rw [at_] at place
     cases place
-    refine ⟨batch, fresh, _, at_, put, entry, took, others, constants, placement, typed, ?_⟩
+    refine ⟨batch, fresh, _, at_, put, entry, took, others, constants, placement, typed, ?_, whole⟩
     have content := value v holds covers
     rw [← evalAll_supply v st batch fresh] at content
     unfold historyAfter

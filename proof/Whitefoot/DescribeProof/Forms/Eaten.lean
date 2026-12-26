@@ -250,7 +250,7 @@ theorem declare_keeps {st : State σ} {y root x ver : String} {r : String × Str
 theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : String} {a b : ArrivalAt σ}
     {v : SValuation} (taken : ActTaken σ st v a b (.write root place .consumed ver)) :
     Comes st a (st.perform (.write root place .consumed ver)) b := by
-  obtain ⟨p, h, _, _, gives, put, ⟨_, placed, _⟩, _, _, _, after⟩ := taken
+  obtain ⟨p, h, _, _, gives, put, ⟨_, placed, _⟩, _, _, _, after, _⟩ := taken
   have gives : h = none := gives
   subst gives
   intro r mem q at_ held got refers
