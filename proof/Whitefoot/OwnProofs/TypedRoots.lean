@@ -16,7 +16,7 @@ import Whitefoot.OwnProofs.TypedHandles
 
 `Typed R H m` says that every handle machine `m` holds at a place with a type
 names an object the list `H` has at that type: below the bindings the frames
-declare and the arguments prepared for a self-tail call, below the state of an
+declare, below the state of an
 object of `H`, and in the result of a strand still to be joined, at the type of
 the binding that receives it; and that a statement binding is declared with the
 type `H` has of the object it names. The type is that of the state the
@@ -36,11 +36,10 @@ open HandleMoves StrandJoins StatementBindings HandleCount Strands
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P}
   {H H' : List (ObjId × Ty)} {hist : Option (List (ObjId × Ty))} {xs : List (Strand P)} {s t : Store}
 
-/-- Function `fn` gives binding `x` of its activations type `t`: an own-mode
-binding it declares, or the temporary of an argument of its self-tail call. -/
+/-- Function `fn` gives binding `x` of its activations type `t`: it declares
+the binding, in own mode. -/
 def Named (R : Realized C P Ty) (fn : Nat) (x : String) (t : Ty) : Prop :=
-  (∃ b, R.prog[fn]? = some b ∧ b.decl? x = some (t, .own)) ∨
-    ∃ i, x = tempName "arg" i ∧ (paramTys R.prog fn)[i]? = some t
+  ∃ b, R.prog[fn]? = some b ∧ b.decl? x = some (t, .own)
 
 /-- The types of the roots of the strands `xs`: of a frame's binding, what its
 function gives it, and of an object's state, the type `H` has of it. -/
@@ -175,22 +174,15 @@ theorem Linked.back {y y' : Strand P} (mode : awaited y'.mode = [])
 
 /-! ## The types a function gives its bindings -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A declared binding has the type of its declaration alone. -/
-theorem Named.decl {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {b : Body Ty} {x : String} {t t' : Ty}
+theorem Named.decl {fn : Nat} {b : Body Ty} {x : String} {t t' : Ty}
     {mode : BindMode} (body : R.prog[fn]? = some b) (here : b.decl? x = some (t', mode)) (named : Named R fn x t) :
     t = t' ∧ mode = .own := by
-  rcases named with ⟨b', body', decl⟩ | ⟨i, rfl, _⟩
-  · obtain rfl := Option.some.inj (body.symm.trans body')
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans decl))
-    exact ⟨rfl, rfl⟩
-  · obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
-    have user := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b (List.mem_of_getElem? body))).2
-    obtain ⟨p, mem, _⟩ := Option.map_eq_some_iff.mp here
-    have mem : tempName "arg" i ∈ (b.params ++ b.locals).map Prod.fst :=
-      List.mem_map.mpr ⟨p, List.mem_of_find?_eq_some mem, by simpa using List.find?_some mem⟩
-    have user := List.all_eq_true.mp user _ (List.mem_append_left _ (List.mem_append_left _ mem))
-    rw [Creation.argument_machine] at user
-    cases user
+  obtain ⟨b', body', decl⟩ := named
+  obtain rfl := Option.some.inj (body.symm.trans body')
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans decl))
+  exact ⟨rfl, rfl⟩
 
 /-- What a binding of a frame of the machine has after the step is what its
 function gives it. -/
@@ -233,8 +225,8 @@ further handle or of a begun statement, at the state type of the handle it was
 read from. -/
 def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × Ty)
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
-  | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
-    handlesPassed tc prog f args
+  | .call f _ _ _ false, .call _ args _ _ | .call f _ _ _ true, .tail _ args _ | .update _ f _ _, .call _ args _ _
+  | .start f _ _, .start _ args _ _ _ => handlesPassed tc prog f args
   | .ret _ _, .ret vs => (b.results.zip vs).flatMap fun (t, v) => typedHandles tc t v
   | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
     (((b.placeTy tc h).bind tc.state).map (o, ·)).toList
@@ -267,7 +259,7 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
     have same : x' = x := same
     subst same
     have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) (List.mem_of_getElem? param)
-    obtain ⟨rfl, _⟩ := named.decl reach body decl
+    obtain ⟨rfl, _⟩ := named.decl body decl
     intro o u held
     refine handed _ (List.mem_flatMap.mpr ⟨(t, x', v), List.mem_iff_getElem?.mpr ⟨i, ?_⟩, held⟩)
     rw [List.getElem?_zip_eq_some]
@@ -275,12 +267,11 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
   · -- past the parameters a call binds the entry targets, whose names no declaration has
     rw [List.getElem?_append_right (Nat.le_of_not_lt less), List.getElem?_map] at name
     obtain ⟨p, _, rfl⟩ := Option.map_eq_some_iff.mp name
-    rcases named with ⟨b', body', decl⟩ | ⟨k, eq, _⟩
-    · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
-      have user := Creation.declared_name formed body' decl
-      rw [Creation.entry_machine] at user
-      cases user
-    · exact absurd eq (entry_ne_argument _ _)
+    obtain ⟨b', body', decl⟩ := named
+    obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
+    have user := Creation.declared_name formed body' decl
+    rw [Creation.entry_machine] at user
+    cases user
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The arguments bound in a new activation keep `says`. -/

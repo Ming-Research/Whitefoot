@@ -242,17 +242,16 @@ theorem left_over {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn 
 program names. -/
 theorem Taken.unnamed {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) {t : Ty}
     (named : Named R fn "%spawn-result" t) : False := by
-  rcases named with ⟨b', body, decl⟩ | ⟨i, eq, _⟩
-  · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := T.reach.1
-    have user := Creation.declared_name formed body decl
-    have machine : machineName "%spawn-result" = true := by
-      first
-        | decide
-        | rfl
-        | simp [machineName]
-    rw [machine] at user
-    cases user
-  · exact ReleaseOwners.discarded_ne_arg i eq
+  obtain ⟨b', body, decl⟩ := named
+  obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := T.reach.1
+  have user := Creation.declared_name formed body decl
+  have machine : machineName "%spawn-result" = true := by
+    first
+      | decide
+      | rfl
+      | simp [machineName]
+  rw [machine] at user
+  cases user
 
 /-- A returned value holds only handles of the list, at the type of the result
 its function returns it for. -/
@@ -261,7 +260,7 @@ theorem Taken.returned {v : Owned} (T : Taken R m st f callers u evs (.ret r) M1
     (at_ : r[i]? = some v) : GoodHeld R.tc H t (.owned v) := by
   obtain ⟨_, _, _, last⟩ := T.row.rf.edge
   intro o u held
-  refine T.handed H eq _ last (o, u) ?_
+  refine T.handed H eq _ (List.mem_of_getLast? last) (o, u) ?_
   show (o, u) ∈ (b.results.zip r).flatMap fun (t, v) => typedHandles R.tc t v
   exact List.mem_flatMap.mpr
     ⟨(t, v), List.mem_iff_getElem?.mpr ⟨i, List.getElem?_zip_eq_some.mpr ⟨result, at_⟩⟩, held⟩
@@ -274,7 +273,7 @@ theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret r) M1 fn j b
     (root : TypedRoot R H m₂.strands (.binding a x) t) : GoodHeld R.tc H t (.owned v) := by
   obtain ⟨z, hz, link⟩ := link
   obtain ⟨g, hg, rfl, fn', k, b', t', point, body, decl, fits⟩ := linked_fits T.reach T.nodup T.row.hmem hz link to
-  rw [((root_named T.reach back.names.1 hz hg point root).decl T.reach body decl).1]
+  rw [((root_named T.reach back.names.1 hz hg point root).decl body decl).1]
   obtain ⟨fn₀, b₀, last, body₀, result⟩ := fits.1 T.going
   have own : lastFn R.nodeOf st.frames = some fn := by
     rw [T.row.hfr]
@@ -337,7 +336,7 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
         obtain ⟨b', body', decl⟩ := Option.bind_eq_some_iff.mp decl
         obtain ⟨⟨fn', k'⟩, point', body'⟩ := Option.bind_eq_some_iff.mp body'
         obtain ⟨rfl, _⟩ :=
-          (root_named T.reach back.names.1 T.row.hmem (waits k hk) point' root).decl T.reach body' decl
+          (root_named T.reach back.names.1 T.row.hmem (waits k hk) point' root).decl body' decl
         exact ⟨t₁, typeUnder_walk (fun w hw => by rw [at_] at hw ⊢; exact (kept k hk x).trans hw) under, good⟩
       · cases rooted
     · cases rooted
@@ -441,7 +440,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
           have hg : g ∈ st.frames := by
             rw [T.row.hfr]
             exact List.mem_cons_of_mem _ List.mem_cons_self
-          have same := ((root_named T.reach back.names.1 T.row.hmem hg point root).decl T.reach body decl).1
+          have same := ((root_named T.reach back.names.1 T.row.hmem hg point root).decl body decl).1
           exact ⟨T', by simp [RowKept.walk, Place.binding], by rw [same]; exact good H eq⟩
         · have one : b.results = [t₀] := by
             have typed := (callsTyped_at T.reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)

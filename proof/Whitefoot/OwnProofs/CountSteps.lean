@@ -685,14 +685,14 @@ theorem row_taken (keeps : RowsKeepHandles R) (starts : StartsWalkTheirType R) (
       exact absurd there (Nat.lt_irrefl _)
   refine ⟨fn, j, b, node, reach, run, count, reached_joins starts reach, running, res, row,
     row_moves reach run keeps count running frames res fun _ => typed, fresh_, ?_, fun H' eq => ?_,
-    fun H' eq e last p mem => ?_⟩
+    fun H' eq e there p mem => ?_⟩
   rotate_left
   · obtain ⟨_, _, H, _, grows⟩ := listed H' eq
     exact ⟨H, grows⟩
   · obtain ⟨rows, plain, H, before, grows⟩ := listed H' eq
     have once := fun o t t' h h' => grows.once o t t' (grows.keeps _ h) (grows.keeps _ h')
     exact grows.keeps _ ((row_typed rows plain reach run count.registry once (count.typed H before) running res).2 fn j
-      b node e rf.point rf.body rf.hn last p mem)
+      b node e rf.point rf.body rf.hn there p mem)
   obtain ⟨new, added, _⟩ := ExitSeparate.afterRow_new m st.id store evs (ExitHistory.recording reach)
   rw [added]
   simp

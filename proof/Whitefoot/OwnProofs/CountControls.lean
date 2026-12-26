@@ -43,7 +43,7 @@ structure Taken (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame
   objects : ∀ o ob, (o, ob) ∈ M1.objects → o.2 < (m.counts o.1).creations
   trace : m.trace.toList <+: M1.trace.toList
   grows : ∀ H', hist' = some H' → ∃ H, Grows R H H' m st.id
-  handed : ∀ H', hist' = some H' → ∀ e, node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H'
+  handed : ∀ H', hist' = some H' → ∀ e ∈ node.evs, ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H'
 
 namespace Taken
 
@@ -236,8 +236,8 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
       simp only [Bool.and_eq_true] at typed
       obtain ⟨⟨_, some_⟩, kind⟩ := typed
       obtain ⟨ty, state⟩ := Option.isSome_iff_exists.mp some_
-      rw [(named.decl T.reach T.row.rf.body decl).1]
-      refine goodHeld_handle ((further_state kind).trans state) (T.handed H eq _ last _ ?_)
+      rw [(named.decl T.row.rf.body decl).1]
+      refine goodHeld_handle ((further_state kind).trans state) (T.handed H eq _ (List.mem_of_getLast? last) _ ?_)
       show (o, ty) ∈ (((b.placeTy R.tc h).bind R.tc.state).map (o, ·)).toList
       simp [place, state]
     · cases typed
@@ -262,7 +262,7 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     split at typed
     · rename_i tx mode decl
       simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      rw [(named.decl T.reach T.row.rf.body decl).1]
+      rw [(named.decl T.row.rf.body decl).1]
       exact typed.2.1
     · cases typed
   simp only [applyControl] at hss
@@ -281,7 +281,7 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
       (creation_visits T.reach T.running T.res) (says_root fun H eq t mem => by
         obtain ⟨_, grows⟩ := T.grows H eq
         obtain rfl := grows.once _ _ _ mem (grows.made _ _ made_)
-        exact fun o u held => T.handed H eq _ last (o, u) held))
+        exact fun o u held => T.handed H eq _ (List.mem_of_getLast? last) (o, u) held))
     have before : Moves st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=

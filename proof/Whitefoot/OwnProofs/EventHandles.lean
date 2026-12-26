@@ -97,15 +97,12 @@ end Found
 variable {d : RowContext C P Ty} {H : List (ObjId × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
   {prior : List RowEvent}
 
-/-- A name the body does not declare, and no argument's temporary, has no
-type. -/
-theorem no_name {y : String} (none_ : d.b.decl? y = none) (ne : ∀ i, y ≠ tempName "arg" i) {T : Ty} :
-    ¬ Named d.R d.fn y T := by
-  rintro (⟨b, body, decl⟩ | ⟨i, eq, _⟩)
-  · obtain rfl := Option.some.inj (d.body.symm.trans body)
-    rw [none_] at decl
-    cases decl
-  · exact ne i eq
+/-- A name the body does not declare has no type. -/
+theorem no_name {y : String} (none_ : d.b.decl? y = none) {T : Ty} : ¬ Named d.R d.fn y T := by
+  rintro ⟨b, body, decl⟩
+  obtain rfl := Option.some.inj (d.body.symm.trans body)
+  rw [none_] at decl
+  cases decl
 
 /-- No operand of the event is a literal that holds a handle. -/
 theorem lit_bare (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true) {v : Owned}
@@ -226,13 +223,13 @@ theorem ref_takes {y : String} {sa : SAccess Ty} (locs : sa.locs = [bindingLoc y
     (ref : ∃ t, d.b.decl? y = some (t, .ref)) {h : Held} : Takes d H pre sa h := by
   refine .inr (.inl ⟨y, locs, fun T named => ?_⟩)
   obtain ⟨t, hd⟩ := ref
-  cases (named.decl d.runs d.body hd).2
+  cases (named.decl d.body hd).2
 
 /-- A temporary the body does not declare, and no argument's, takes any
 value. -/
 theorem temp_takes {y : String} {sa : SAccess Ty} (locs : sa.locs = [bindingLoc y]) (none_ : d.b.decl? y = none)
-    (ne : ∀ i, y ≠ tempName "arg" i) {h : Held} : Takes d H pre sa h :=
-  .inr (.inl ⟨y, locs, fun _ named => absurd named (no_name none_ ne)⟩)
+    {h : Held} : Takes d H pre sa h :=
+  .inr (.inl ⟨y, locs, fun _ named => absurd named (no_name none_)⟩)
 
 /-! ## A source -/
 
@@ -285,7 +282,7 @@ theorem init_kept {x : String} {src : Src Ty} (S : Here d pre (.init x src) post
   obtain ⟨_, rfl⟩ := at_one hw
   obtain ⟨t, hd⟩ := RowEditEvents.isOwn_decl ((RowEditEvents.ev_facts d S.split).own x (List.mem_singleton.mpr rfl))
   refine .inr (.inl ⟨x, rfl, fun T named => ?_⟩)
-  obtain rfl := (named.decl d.runs d.body hd).1
+  obtain rfl := (named.decl d.body hd).1
   have st := S.typed
   have hd' : d.b.decl? x = some (T, .own) := hd
   simp only [evTyped, hd'] at st
@@ -363,7 +360,6 @@ theorem assign_kept {p : RPlace Ty} {src : Src Ty} (S : Here d pre (.assign p sr
     simp only [evWrites, hj, List.cons_append, List.nil_append] at hw
     rcases at_two hi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact temp_takes rfl ((RowEditEvents.ev_facts d S.split).machine _ (WholeNames.machineName_tempName _ _))
-        (ReleaseOwners.apart_from_parameters (.inr (.inl ⟨_, rfl⟩))).2
     · rcases at_two hw with ⟨no, _⟩ | ⟨_, rfl⟩
       · cases no
       · rw [Nat.add_assoc] at at_
@@ -509,7 +505,7 @@ theorem pop_kept {p : RPlace Ty} {dest : String} (S : Here d pre (.pop p dest) p
   · rcases at_two hw' with ⟨no, _⟩ | ⟨_, rfl⟩
     · cases no
     · refine .inr (.inl ⟨dest, rfl, fun T named => ?_⟩)
-      obtain rfl := (named.decl d.runs d.body hdest).1
+      obtain rfl := (named.decl d.body hdest).1
       simp only [Written.leaves, Bool.and_eq_true, beq_iff_eq] at lv
       refine founds.right 3 _ rfl _ T h rfl (OccupiedSlots.append_type ty elemT) ?_
       rw [lv.2, size]
@@ -546,7 +542,6 @@ theorem arm_kept (S : Here d pre e post s prior) (typed : Typed d.R H d.m)
   · rw [List.getElem?_append_right (by simpa using less), List.getElem?_map] at hi
     obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.mp hi
     exact temp_takes rfl ((RowEditEvents.ev_facts d S.split).machine _ (WholeNames.machineName_coverName _ _))
-      (ReleaseOwners.apart_from_parameters (.inr (.inr ⟨_, _, rfl⟩))).2
   rw [List.getElem?_append_left (by simpa using less), List.getElem?_map] at hi hw
   obtain ⟨⟨x, k⟩, hx, rfl⟩ := Option.map_eq_some_iff.mp hi
   rw [hx] at hw
@@ -573,61 +568,15 @@ theorem arm_kept (S : Here d pre e post s prior) (typed : Typed d.R H d.m)
       obtain ⟨t, hd, holds⟩ := arm_good arm hT ⟨m, fit⟩ (fun n eq => variant n o eq op)
         (List.mem_of_getElem? hx) good
       refine .inr (.inl ⟨x, rfl, fun U named => ?_⟩)
-      obtain rfl := (named.decl d.runs d.body hd).1
+      obtain rfl := (named.decl d.body hd).1
       rw [op] at part
       obtain ⟨w, at_, eq⟩ := Option.map_eq_some_iff.mp (show (o.at? [k]).map Held.owned = some h from part.symm)
       subst eq
       exact holds w at_
 
-/-! ## A self-tail call -/
-
-theorem tail_kept {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String}
-    (S : Here d pre (.call fn args writes dest true) post s prior) (typed : Typed d.R H d.m)
-    (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s)
-    (kept : (Handed d.toRowRun pre (.call fn args writes dest true)).all
-      (FoundBy d.toRowRun pre (.call fn args writes dest true)).contains = true)
-    {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.call fn args writes dest true]) u prior') :
-    Sound d.toRowRun H u := by
-  have inside := RowTail.call_accesses (kw := d.widths) d.context (d.captures pre).input pre.length fn args writes dest
-  have same : fn = d.fn := by
-    have st := S.typed
-    simp only [evTyped] at st
-    split at st
-    · simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or, beq_iff_eq] at st
-      exact st.1.2
-    · cases st
-  have size := congrArg List.length inside
-  rw [List.length_append, List.length_map, List.length_range] at size
-  refine (event_sound S typed once sound inside (RowOwners.noWrites_args _ _ args)
-    (fun sa h => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp h; rfl) kept
-    (fun _ handed i sa w h hi _ _ at_ => ?_) cut').1
-  rw [List.getElem?_map] at hi
-  obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.mp hi
-  obtain ⟨less, eq⟩ := List.getElem?_eq_some_iff.mp hj
-  rw [List.length_range] at less
-  rw [List.getElem_range] at eq
-  subst eq
-  refine .inr (.inl ⟨tempName "arg" i, rfl, fun T named => ?_⟩)
-  rcases named with ⟨b, body, decl⟩ | ⟨k, eq, par⟩
-  · obtain rfl := Option.some.inj (d.body.symm.trans body)
-    exact absurd decl (machine_none (WholeNames.machineName_tempName _ _))
-  obtain rfl := ReleaseOwners.arg_inj eq
-  intro o q mem
-  refine handed (o, q) (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr less, ?_⟩)
-  have at' : leftAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses +
-      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length -
-        args.length + i) = some h := by
-    rw [← at_, size]
-    congr 1
-    omega
-  subst same
-  simp only [par, at']
-  exact mem
-
 /-! ## Every event -/
 
-/-- An event of a node that begins no statement and transfers nothing keeps the
-store sound. -/
+/-- An event of a node that begins no statement keeps the store sound. -/
 theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true)
     (typed : Typed d.R H d.m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s)
     (kept : (Handed d.toRowRun pre e).all (FoundBy d.toRowRun pre e).contains = true)
@@ -668,10 +617,6 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
         (simp only [evAccesses, hc, Bool.false_eq_true, ↓reduceIte, List.append_assoc, List.map_nil] <;> rfl)
     · cases hc : l.consumes <;>
         (simp only [evWrites, hc, Bool.false_eq_true, ↓reduceIte, List.map_nil] <;> rfl)
-  | call fn args writes dest tail =>
-    cases tail with
-    | true => exact tail_kept S typed once sound kept cut'
-    | false => exact (event_quiet S typed once sound rfl kept cut').1
   | formRef r p =>
     refine (event_sound S typed once sound
       (L := resolveAccesses d.widths d.context (d.captures pre).input p) (W := [bindWrite r]) rfl
@@ -714,9 +659,6 @@ theorem event_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandl
     exact ref_takes rfl (refs b.1 (List.mem_map_of_mem hb))
   | atomicBegin x h g =>
     have no := List.any_eq_false.mp S.before.noBegin _ S.mem
-    exact (no rfl).elim
-  | transfer fn n =>
-    have no := List.any_eq_false.mp d.ordinary _ S.mem
     exact (no rfl).elim
   | _ => exact (event_quiet S typed once sound rfl kept cut').1
 
