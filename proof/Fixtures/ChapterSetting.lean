@@ -178,6 +178,33 @@ def paged : Owned := storage 5 8 0 []
   [some [0, 1, 2, 3], some [4], some [], none]
 #guard rows slotsT window (.page "i") (at_ 0) == none
 
+/-! ## What a state derives of two measures of one value
+
+A cell's bound by a constant capacity is a fact of each state. Its relation to
+another measure of the value is not yet: `limit` marks an obligation the draft
+derives [TYPE-12, STATE-2] and this setting does not
+(`research/investigations/spec-redesign/LEAN-L8/1880.md`). -/
+
+def measureOf (m : String) : Term := .measure (.name "w") m
+def number (z : Int) : Term := .lit 64 false z
+/-- The entry of a function of `w` and `i` that requires `r`. -/
+def entered (t : Ty) (r : Rel) : State σ :=
+  stateAtEntry σ
+    { fn := "f", params := [("w", .owned t, false), ("i", .owned Ty.u64, false)], ctx := {},
+      contract := { params := ["w", "i"], result := "result", requires := [.rel r], ensures := [] } }
+def derived (st : State σ) (r : Rel) : Bool :=
+  st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
+def limit (st : State σ) (r : Rel) : Bool := st.WellFormed && !derived st r
+
+def below (t : Ty) : State σ := entered t (.cmp .lt (.name "i") (measureOf "len"))
+def nonempty : State σ := entered pagedT (.cmp .le (number 1) (measureOf "len"))
+
+#guard derived (below slotsT) (.cmp .lt (.name "i") (measureOf "len"))
+#guard derived (below (Ty.prelude "Slots" [Ty.u8] [.lit 4])) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard limit (below slotsT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived nonempty (.cmp .le (number 0) (measureOf "pages.len"))
+#guard limit nonempty (.cmp .le (number 1) (measureOf "pages.len"))
+
 /-! ## A struct and an enum -/
 
 def pairT : Ty := ownTy "Pair"

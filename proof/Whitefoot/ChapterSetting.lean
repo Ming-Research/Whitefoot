@@ -28,8 +28,9 @@ input of `ChapterInput` that another part fills. It mentions no program.
   that is none of its type too, and a length bears on a subscript only by
   whether it admits the offset. In a value of the type the measure is the word itself, since
   `typed` admits no other word (`MeasureCell.admits`). The facts name the
-  measure alone: a law reads a fact in a frame that need not give the value
-  its type, where another measure of the value has no reading.
+  measure alone, and not all the cell states: the law `measures` speaks of any
+  value in any frame that holds it, where another measure of the value may have
+  no reading. `LEAN-L8/1880.md` lists the facts left out.
 * **Layout.** The words a lookup reads are fixed by the type (`layoutWords`),
   and each lookup reads no others.
 * **History.** The digest of the trace (`ValidityDigest`), which answers as
@@ -140,7 +141,9 @@ def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) 
   | _ => n
 
 /-- What a measure's cell states of its value in every state, for a type with
-a constant capacity (`MeasureCell.bounded`). -/
+a constant capacity (`MeasureCell.bounded`). What `MeasureCell.Bounds` states
+beside another measure of the value, a runtime capacity or the length of a
+page count, is left out (`LEAN-L8/1880.md`). -/
 def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
   | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
   | .lenExact | .headBounded =>

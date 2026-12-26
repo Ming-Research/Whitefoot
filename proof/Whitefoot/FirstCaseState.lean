@@ -36,13 +36,6 @@ namespace Kernel
 
 /-! ## The setting -/
 
-/-- An integer type's least and greatest value. -/
-def mtRange : MT → Option (Int × Int)
-  | .owned (.int bits signed) =>
-    if signed then some (-((2 : Int) ^ (bits - 1)), (2 : Int) ^ (bits - 1) - 1)
-    else some (0, (2 : Int) ^ bits - 1)
-  | _ => none
-
 /-- The type of `std::process::ExitStatus`. -/
 def exitStatusTy : Ty := .named (.host "std::process::ExitStatus") [] [] []
 
@@ -52,7 +45,7 @@ its type's width, signedness and range, a `Bool`, `unit`, a handle of a
 def mtTyped : Owned → MT → Bool
   | .int b s z, .owned (.int t u) =>
     b == t && s == u &&
-      match mtRange (MT.owned (.int t u)) with
+      match MT.range (MT.owned (.int t u)) with
       | some (lo, hi) => decide (lo ≤ z) && decide (z ≤ hi)
       | none => false
   | .agg false k .nil, .owned t => t == Ty.bool && decide (k ≤ 1)
@@ -121,7 +114,7 @@ def firstCaseStateSetting : StateSetting :=
     truth := MT.owned Ty.bool
     rangeBinding := ValidityDigest.range
     typed := mtTyped
-    range := mtRange
+    range := MT.range
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
