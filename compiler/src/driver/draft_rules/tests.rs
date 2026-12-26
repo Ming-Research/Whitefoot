@@ -11,10 +11,13 @@ mod carried_limit_corners;
 mod carried_positions;
 mod certificates;
 mod changed_places;
+mod computed_values;
 mod condition_corners;
 mod conditions;
 mod constants;
+mod contract_check_corners;
 mod contract_subscript_corners;
+mod contradictory_contracts;
 mod corners;
 mod effect_order;
 mod expansion;
@@ -22,11 +25,16 @@ mod given_and_ranged;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
+mod library;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clause_corners;
+mod moved_clauses;
 mod misplaced_types;
 mod measures;
+mod nested_definitions;
+mod nested_invariants;
 mod nested_map_key_sets;
 mod nested_subscripts;
 mod node_forms;
@@ -37,6 +45,9 @@ mod range_clauses;
 mod refusals;
 mod relation_subscripts;
 mod requirement_subscripts;
+mod result_names;
+mod ring_element_corners;
+mod ring_elements;
 mod self_containment;
 mod sources;
 mod truth_values;
@@ -1080,14 +1091,15 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 }
 
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
-/// the complement of their equality, so the relation forms and the draft's
-/// rules give the active checker's rejection of it.
+/// the complement of their equality, so the relation forms, where the active
+/// formation refuses it.
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
-    let (failure, _) = rejected(source, RuleSet::Draft);
+    let (failure, _) = rejected(source, RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+    assert_accepted(source, RuleSet::Draft);
 }
 
 /// [REL-3] a generic function's relation is formed at its symbolic instance,

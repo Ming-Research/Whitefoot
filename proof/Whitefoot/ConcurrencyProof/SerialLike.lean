@@ -261,6 +261,11 @@ theorem setCounts (x : StrandId) (v : Counts) : Like Z K G L S (m.setCounts x v)
   · rw [StepWalk.counts_setCounts_other m v e, StepWalk.counts_setCounts_other n v e]
     exact h.counts o
 
+theorem noteLaunch (x : StrandId) (site : Nat) (pt : P) :
+    Like Z K G L S (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
+  ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, h.history, h.roots, h.live, h.strands,
+    h.gone, h.members, h.level, h.here⟩
+
 theorem noteClaims (xs : List Access) : Like Z K G L S (m.noteClaims xs) (n.noteClaims xs) := by
   unfold Machine.noteClaims
   induction xs generalizing m n with

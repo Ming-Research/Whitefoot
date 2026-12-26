@@ -1,0 +1,11 @@
+struct Below<T> {
+  value: T;
+  v: u64;
+  invariant small(b): b.v <= 9_u64;
+}
+
+const it: Below<u8> = Below<u8>(value: 1_u8, v: 9_u64);
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

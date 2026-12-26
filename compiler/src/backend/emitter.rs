@@ -506,7 +506,7 @@ fn emit_module(
     owner_scopes.emit_definitions(&mut text);
     text.text("\n");
     emit_nominal_declarations(&mut text, program, target)?;
-    constants::emit_global_constants(&mut text, program)?;
+    constants::emit_global_constants(&mut text, program, target)?;
     wait_sites::emit_wait_sites(&mut text, program);
     // An allocation this host refuses is the heap twin of an exhausted stack,
     // and it gets the same treatment: one record naming the resource class,

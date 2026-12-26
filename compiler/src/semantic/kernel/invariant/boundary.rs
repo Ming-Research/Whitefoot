@@ -299,7 +299,6 @@ fn formed(
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
         relation: Some(owed.carried.invariant.node.clone()),
-        drafts: Vec::new(),
         stated: None,
     }))
 }
@@ -688,7 +687,7 @@ fn closed_state(
 /// The carried invariants that hold after `call`, whose result is `result`:
 /// its postconditions, or, where the build supplies the callee's definition,
 /// only those of the state a close hands back.
-fn given_after(
+pub(crate) fn given_after(
     walk: &Walk<'_>,
     state: &State<'_>,
     call: &IrAnalysisCall,
