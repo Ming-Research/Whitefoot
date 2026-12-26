@@ -18,7 +18,7 @@ namespace SiteSteps
 
 open ReadyArrivalsProof SitePlaces Others
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- Two arrivals whose records have one entry store, one opened list and one
 list of edges taken read alike in the activation, whatever their frames. -/
@@ -41,7 +41,7 @@ theorem reading_kept {m m' : Machine SourcePt} {prior prior' : List (Machine Sou
 
 /-- The record of an activation that executes a row next has its point. -/
 theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: before)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (ex : Execution (R.started src start received) env (m :: before)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     {r : ArrivalRecord SourcePt} (record : recordOf R src (m :: before) s f.readAct = some r) : r.last = f.point := by
   obtain ⟨made, earlier, g, ⟨sub, there, _, last⟩, point, _⟩ :=
     left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
@@ -59,7 +59,7 @@ theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
 /-- An arrival at a point of the statement the activation stood at, where no
 join is, by a step from a point that opens no state, keeps what its activation's record holds. -/
 theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
     (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
@@ -96,8 +96,8 @@ theorem step_arrival {m m0 : Machine SourcePt} {before : List (Machine SourcePt)
   exact mem
 
 /-- A start's arrival is at no member's point. -/
-theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.code src) env)
-    (ex : Execution (R.code src) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
+theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.started src start received) env)
+    (ex : Execution (R.started src start received) env [m]) (none_ : NoneTaken m) {a : StepArrival SourcePt}
     (mem : a ∈ arrivalsAt (fromStart [m]) ([m].length - 1)) : a.frame.point.callAct? = none := by
   have reach := newest_reached ex
   have mem : a ∈ startArrivals m := by
@@ -110,7 +110,7 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.c
   | none => rfl
   | some act =>
     obtain ⟨f, below, eq, _⟩ := (MemberStacks.parts stack).1 act called
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src start received) := ex
     rw [start] at hst
     obtain rfl := List.mem_singleton.mp hst
     have only := (List.cons.inj frames).2
@@ -119,11 +119,11 @@ theorem start_plain {m : Machine SourcePt} (known : MemberStacks.SourceRows (R.c
 
 /-- `SiteStepsTake.launches`: a site's launch leaves the activation that
 reached it where it was. -/
-theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code src) env)
-    (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last)
+theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.started src start received) env)
+    (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last)
     (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m)
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (launch : Reader.Launches (m :: prior) s f) :
     ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
       SPt.of f0.point = SPt.of f.point ∧
@@ -271,8 +271,7 @@ theorem launches (reads : R.Reads src) (known : MemberStacks.SourceRows (R.code 
       obtain rfl := ready_frame ready0 there
       obtain ⟨z, store, events, entry', dest, next', rel, running, ran⟩ := ran
       obtain rfl : x = z := Option.some.inj (at_.running.symm.trans running)
-      rw [at_.row] at ran
-      cases ran
+      cases at_.row.symm.trans ran
     · exact shorter
 
 end SiteSteps

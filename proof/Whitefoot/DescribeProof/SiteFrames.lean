@@ -156,7 +156,7 @@ private theorem Stack.launch {s : SourceSite} (hs : Made c s) {act : ActId} {x :
         exact ⟨_, _, rfl, .member s before ps q hs rfl split_ next⟩
 
 /-- The rows an execution runs keep `Called`. -/
-private theorem keeps {env : Env} (known : SourceRows c env) : Keeps (Called c) c env where
+private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b env) : Keeps (Called b.code) b env where
   same := by
     intro g g' below act point h
     refine ⟨fun a called => ?_, fun a called => ?_⟩
@@ -165,7 +165,7 @@ private theorem keeps {env : Env} (known : SourceRows c env) : Keeps (Called c) 
     · rw [point] at called
       obtain ⟨under, undiscarded⟩ := h.2 a called
       exact ⟨by rw [act]; exact under, by rw [point]; exact undiscarded⟩
-  entry := called_free (uncalled_of_plain c.entry_caller)
+  entry := called_free (uncalled_of_plain b.code.entry_caller)
   rows := by
     intro m s st f callers store events ctl running fr home stands row
     cases caller : f.point.callAct? with
@@ -196,7 +196,7 @@ private theorem keeps {env : Env} (known : SourceRows c env) : Keeps (Called c) 
             exact .starter site g' target hsite hfn final hg follows same_ point
         · refine ⟨by rw [same]; exact (stands.2 act caller).under, fun returns => ?_⟩
           rw [point] at returns ⊢
-          have returns : (if (c.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
+          have returns : (if (b.code.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
               then discardPhase else memberReturnPhase) = memberReturnPhase := returns
           refine ⟨g, callee, ?_⟩
           split at returns
@@ -210,23 +210,24 @@ abbrev Good (c : SiteCode) (m : Machine SourcePt) : Prop := GoodFor (Called c) m
 
 /-- Every machine an execution reaches without a site's permission taken is
 `Good`. -/
-theorem good {env : Env} {m : Machine SourcePt} (known : SourceRows c env)
-    (reach : Reaches c env (Machine.start c) m) : NoneTaken m → Good c m := goodFor (keeps known) reach
+theorem good {b : Started SiteCode} {env : Env} {m : Machine SourcePt} (known : SourceRows b env)
+    (reach : Reaches b env (Machine.start b) m) : NoneTaken m → Good b.code m := goodFor (keeps known) reach
 
 end MemberStacks
 
 /-- A machine of an execution that takes no site's permission is one
 `SiteFrames` describes. Of the premises it takes only what the execution's rows
 are (`SourceRows`). -/
-theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (known : MemberStacks.SourceRows (R.code src) env)
-    (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
+theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (known : MemberStacks.SourceRows (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
   (MemberStacks.good known
     (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
     fun _ => MemberStacks.Stack.stand
 
 theorem siteFramesStand : SiteFramesStand := by
-  intro R _ _ src env premises free m prior sofar
+  intro R _ _ src env _ _ premises free m prior sofar
   exact siteFrames_reached (sourceRows premises free) sofar.execution sofar.inOrder
 
 end DescribeProof

@@ -247,9 +247,9 @@ theorem Machine.asStatements_ids (c : SiteCode) (m : Machine SourcePt) :
     rfl
 
 /-- An execution starts outside any member. -/
-theorem Machine.start_callsOnly (c : SiteCode) : (Machine.start c : Machine SourcePt).CallsOnly c := by
-  have entry : (Code.entry c : SourcePt).caller = none ∧ (Code.entry c : SourcePt).phase = 0 := by
-    show c.base.source.entryPt.caller = none ∧ c.base.source.entryPt.phase = 0
+theorem Machine.start_callsOnly (b : Started SiteCode) : (Machine.start b : Machine SourcePt).CallsOnly b.code := by
+  have entry : (Code.entry b.code : SourcePt).caller = none ∧ (Code.entry b.code : SourcePt).phase = 0 := by
+    show b.code.base.source.entryPt.caller = none ∧ b.code.base.source.entryPt.phase = 0
     unfold Source.entryPt
     split
     · unfold entryOf entryWith
@@ -259,7 +259,7 @@ theorem Machine.start_callsOnly (c : SiteCode) : (Machine.start c : Machine Sour
   obtain rfl := List.mem_singleton.mp hst
   obtain rfl := List.mem_singleton.mp hf
   refine ⟨.inl entry.1, ?_⟩
-  show c.between (Code.entry c) = false
+  show b.code.between (Code.entry b.code) = false
   simp only [SiteCode.between, entry.1, entry.2]
   rfl
 

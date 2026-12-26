@@ -742,8 +742,10 @@ def refusedFor (source what : String) (names : List String) (view : Machine Sour
     -- The arrivals read here have no history, in which the block's end would end
     -- the reference, so no reading leads out of the block; the launch and what
     -- follows it are led to.
-    (if unled endedOutside Machine.asSource == [([5], false)] && unled endedInside Machine.asSource == [([2, 0, 4], false)]
-      then [] else [s!"after an ended block: {unled endedOutside Machine.asSource}, {unled endedInside Machine.asSource}"]) ++
+    (if unled endedOutside Machine.asSource == [([5], false)] &&
+        unled endedInside Machine.asSource == [([2, 0, 4], false)]
+      then [] else [s!"after an ended block: {unled endedOutside Machine.asSource}, " ++
+        s!"{unled endedInside Machine.asSource}"]) ++
     ([(endedOutside, [5]), (endedInside, [2, 0, 4])].filterMap fun (source, p) =>
       let scoped := exchanging fun w own n =>
         if w.outer.any fun e => e.1 == n || entryName e.1 == n then w.home own n else own

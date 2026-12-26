@@ -29,7 +29,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## The way to an arrival is a run -/
 
@@ -140,7 +140,7 @@ theorem kept_way {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known
 machine stood at, or at a continuation there, and that point is the start's or
 in its reach. -/
 theorem way_begins {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {start : SPt}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} {start : SPt}
     (from_ : R.StartsFrom src prior s f start) {n : Machine SourcePt} {later : List (Machine SourcePt)}
     {g : Frame SourcePt} {args : List (String × Held)} {acts : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (row : R.StartRow src (m :: prior) s f.readAct n later g args acts info)
@@ -175,7 +175,7 @@ theorem way_begins {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 is a run's, whose versions follow the store, whose hidden slots hold what it
 names, and which keeps the arguments of the calls the activation started. -/
 theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) (known : CodeKnown R src) (reads : ReadsThere R src m prior)
+    (ex : Execution (R.started src start received) env (m :: prior)) (known : CodeKnown R src) (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f)
     (since : ∀ t ends, R.Moment src m prior s f t ends → ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
@@ -214,18 +214,18 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-- What the pieces say of one machine of an execution, and that a reference
 valid there was valid at the moment the way to an arrival reads. -/
-structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   others : OthersKeep R src env m prior
-  rows : RowsTake R src env m prior
-  objects : R.ObjectStatesHold src env (m :: prior)
+  rows : RowsTake R src env start m prior
+  objects : R.ObjectStatesHold src env start (m :: prior)
   reads : ReadsThere R src m prior
-  enters : EntersAndReturns R src env m prior
+  enters : EntersAndReturns R src env start m prior
   joins : JoinsTake R src m prior
   since : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ t ends, R.Moment src m prior s f t ends →
     ∀ a, R.ValidIn src f.readAct t ends (SPt.of f.point) a →
       R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f)
-  sites : SiteStepsTake R src env m prior
+  sites : SiteStepsTake R src env start m prior
 
 /-- An arrival is a site's launch or an arrival of its activation. -/
 theorem launches_or_arrives {ms : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
@@ -238,13 +238,14 @@ theorem launches_or_arrives {ms : List (Machine SourcePt)} {s : StrandId} {f : F
 /-- A strand that executes a row next at the newest machine has the record it
 had before the last step, or began a site's members, or arrived. -/
 theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) :
     (∃ m0 before, prior = m0 :: before ∧ Ready m0 s f ∧ m.strand? s = m0.strand? s) ∨
       Reader.Launches (m :: prior) s f ∨ Reader.Arrives (m :: prior) s f := by
   cases prior with
   | nil =>
     refine .inr ?_
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src start received) := ex
     obtain ⟨_, st, hs, _, _, _, rest, hf⟩ := ready
     obtain ⟨a, ha, here⟩ := startArrivals_of hs hf
     have zero : (fromStart [m])[0]? = some m := by simp [fromStart]
@@ -253,7 +254,8 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     rw [arrivalsAt_zero zero]
     exact ha
   | cons m0 before =>
-    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+        Execution (R.started src start received) env (m0 :: before) := ex
     obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
     have at0 := fromStart_last m0 before
     by_cases same : m.strand? s = m0.strand? s
@@ -272,18 +274,18 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-- The newest machine is described where every one before it is. -/
 theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
-    (so : DescribedSoFar (R := R) src env m prior) (pieces : PiecesAt R src env m prior) :
-    R.Described src env (m :: prior) := by
+    (so : DescribedSoFar (R := R) src env start received m prior) (pieces : PiecesAt R src env start m prior) :
+    R.Described src env start (m :: prior) := by
   refine ⟨fun s f ready => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | launch | arrives
-  · have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
+  · have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0
     obtain ⟨settles, valid, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
     subst eq
     exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) ready rfl settles
       valid took, keeps follow, held slots, started_same same started⟩
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
-    have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
+    have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f0 ready0
     obtain ⟨settles, valid, took, follows, held, starts⟩ := keeps inputs traced
     rw [act, point] at traced valid
@@ -331,24 +333,26 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
 /-- Every machine of an execution that takes no group's permission and whose
 members are calls is described, by induction on the execution. -/
 theorem all_described (known : CodeKnown R src)
-    (pieces : ∀ m prior, DescribedSoFar (R := R) src env m prior → PiecesAt R src env m prior) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.code src) env (m :: prior) →
-      NoneTaken m → (∀ n ∈ m :: prior, n.CallsOnly (R.code src)) → R.DescribedBefore src env (m :: prior)
+    (pieces : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior) :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+      Execution (R.started src start received) env (m :: prior) →
+      NoneTaken m → (∀ n ∈ m :: prior, n.CallsOnly (R.code src)) → R.DescribedBefore src env start (m :: prior)
   | [], m, ex, none_, calls => by
-    have before : R.DescribedBefore src env [] := by
+    have before : R.DescribedBefore src env start [] := by
       intro ms suffix_
       rw [List.suffix_nil.mp suffix_]
       exact True.intro
-    have so : DescribedSoFar (R := R) src env m [] := ⟨ex, none_, calls, before⟩
+    have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, none_, calls, before⟩
     intro ms suffix_
     rcases List.suffix_cons_iff.mp suffix_ with rfl | shorter
     · exact newest_described known so (pieces m [] so)
     · exact before ms shorter
   | m0 :: rest, m, ex, none_, calls => by
-    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: rest) := ex
+    have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+        Execution (R.started src start received) env (m0 :: rest) := ex
     have before := all_described known pieces rest m0 ex'.2 (noneTaken_before ex none_)
       fun n hn => calls n (List.mem_cons_of_mem _ hn)
-    have so : DescribedSoFar (R := R) src env m (m0 :: rest) := ⟨ex, none_, calls, before⟩
+    have so : DescribedSoFar (R := R) src env start received m (m0 :: rest) := ⟨ex, none_, calls, before⟩
     intro ms suffix_
     rcases List.suffix_cons_iff.mp suffix_ with rfl | shorter
     · exact newest_described known so (pieces m (m0 :: rest) so)
@@ -362,7 +366,7 @@ theorem asStatements_calls {c : SiteCode} {ms : List (Machine SourcePt)} (calls 
 /-- What is described of an execution whose members are calls is described of it
 as the source's statements have it. -/
 theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly (R.code src))
-    (h : R.Described src env ms) : R.DescribedAsSource src env ms := by
+    (h : R.Described src env start ms) : R.DescribedAsSource src env start ms := by
   cases ms with
   | nil => exact True.intro
   | cons m prior =>
@@ -377,16 +381,18 @@ theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.C
 as the source's statements have it: by the pieces while its members are calls,
 and from where one is not by what each kind of step gives. -/
 theorem all_viewed (known : CodeKnown R src)
-    (pieces : ∀ m prior, DescribedSoFar (R := R) src env m prior → PiecesAt R src env m prior)
-    (viewed : ∀ m prior, ViewedSoFar (R := R) src env m prior →
+    (pieces : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior)
+    (viewed : ∀ m prior, ViewedSoFar (R := R) src env start received m prior →
       (∀ s f, Ready (m.asStatements (R.code src)) s f →
         R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f) ∧
-      R.ObjectStatesHold src env (m :: prior)) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.code src) env (m :: prior) →
-      NoneTaken m → ∀ ms, ms <:+ m :: prior → R.DescribedAsSource src env ms := by
-  have newest : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.code src) env (m :: prior) →
-      NoneTaken m → (∀ ms, ms <:+ prior → R.DescribedAsSource src env ms) →
-        ∀ ms, ms <:+ m :: prior → R.DescribedAsSource src env ms := by
+      R.ObjectStatesHold src env start (m :: prior)) :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+      Execution (R.started src start received) env (m :: prior) →
+      NoneTaken m → ∀ ms, ms <:+ m :: prior → R.DescribedAsSource src env start ms := by
+  have newest : ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+      Execution (R.started src start received) env (m :: prior) →
+      NoneTaken m → (∀ ms, ms <:+ prior → R.DescribedAsSource src env start ms) →
+        ∀ ms, ms <:+ m :: prior → R.DescribedAsSource src env start ms := by
     intro prior m ex none_ before ms suffix_
     by_cases calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src)
     · exact asSource_calls (fun n hn => calls n (suffix_.subset hn))
@@ -412,8 +418,8 @@ theorem all_viewed (known : CodeKnown R src)
 /-- Where every machine of an execution is described as the source's statements
 have it, each strand that executes a row of the source next is reached by a
 symbolic run. -/
-theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
-    (all : ∀ ms', ms' <:+ ms → R.DescribedAsSource src env ms') :
+theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (all : ∀ ms', ms' <:+ ms → R.DescribedAsSource src env start ms') :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
       (ms.map (Machine.asStatements (R.code src))) := by
@@ -432,7 +438,7 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
     rw [Machine.asStatements_ids]
     exact strandIds_nodup (execution_reaches ex _ _ there)
   have ready : Ready (m.asStatements (R.code src)) s f := (readyOf_iff ids).mp ready
-  have described : R.DescribedAsSource src env (m :: prior) := all _ ⟨front, split_.symm⟩
+  have described : R.DescribedAsSource src env start (m :: prior) := all _ ⟨front, split_.symm⟩
   obtain ⟨inputs, traced, _⟩ := described.1 s f ready
   refine ⟨inputs, ?_⟩
   have whole : fromStart (ms.map (Machine.asStatements (R.code src))) =
@@ -460,29 +466,30 @@ open DescribeProof in
 group's permission. -/
 theorem piecesDescribe : PiecesDescribe := by
   intro covered formed typed rows objects reads defined enters joins others started parts sites launched looped inner
-    R w permits src env h
+    R w permits src env start received h
   have formed_ := formed R src h.accepts h.reads
   have known := codeKnown covered formed started h
-  have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
-      PiecesAt R src env m prior := fun free m prior so =>
-    { others := others covered formed R w permits src env h free m prior so
-      rows := rows covered formed typed others R w permits src env h free m prior so
-      objects := objects covered formed typed others rows R w permits src env h free m prior so
-      reads := reads covered formed R w permits src env h free m prior so
-      enters := enters covered formed typed others rows reads R w permits src env h free m prior so
-      joins := joins covered formed typed others rows R w permits src env h free m prior so
+  have pieces : RaceFreeRuns (R.started src start received) env → ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
+      PiecesAt R src env start m prior := fun free m prior so =>
+    { others := others covered formed R w permits src env start received h free m prior so
+      rows := rows covered formed typed others R w permits src env start received h free m prior so
+      objects := objects covered formed typed others rows R w permits src env start received h free m prior so
+      reads := reads covered formed R w permits src env start received h free m prior so
+      enters := enters covered formed typed others rows reads R w permits src env start received h free m prior so
+      joins := joins covered formed typed others rows R w permits src env start received h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from h free so.execution ready arrives moment valid
-      sites := sites formed parts R w permits src env h free m prior so }
-  have viewed : RaceFreeRuns (R.code src) env → ∀ m prior, ViewedSoFar (R := R) src env m prior →
+      sites := sites formed parts R w permits src env start received h free m prior so }
+  have viewed : RaceFreeRuns (R.started src start received) env →
+      ∀ m prior, ViewedSoFar (R := R) src env start received m prior →
       (∀ s f, Ready (m.asStatements (R.code src)) s f →
         R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f) ∧
-      R.ObjectStatesHold src env (m :: prior) := fun free m prior so => by
-    have rest := inner formed parts R w permits src env h free m prior so
+      R.ObjectStatesHold src env start (m :: prior) := fun free m prior so => by
+    have rest := inner formed parts R w permits src env start received h free m prior so
     refine ⟨fun s f ready => ?_, rest.objects⟩
     by_cases launch : Reader.StepFrom m prior s (R.code src).launchesRun
-    · exact launched formed R w permits src env h free m prior so s f ready launch
+    · exact launched formed R w permits src env start received h free m prior so s f ready launch
     · by_cases loop : Reader.StepFrom m prior s (R.code src).loopStep
-      · exact looped formed parts R w permits src env h free m prior so s f ready loop
+      · exact looped formed parts R w permits src env start received h free m prior so s f ready loop
       · exact rest.strands s f ready launch loop
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
@@ -490,16 +497,19 @@ theorem piecesDescribe : PiecesDescribe := by
   · intro free m prior ex none_ _ s why stuck owner
     by_cases calls : ∀ n ∈ m :: prior, n.CallsOnly (R.code src)
     · have all := all_described known (pieces free) prior m ex none_ calls
-      have so : DescribedSoFar (R := R) src env m prior :=
+      have so : DescribedSoFar (R := R) src env start received m prior :=
         ⟨ex, none_, calls, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
       exact defined covered formed R src h.accepts h.reads h.laws h.sound
-        ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why stuck owner)
+        ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why
+          ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
     · have members : ∃ n ∈ m :: prior, ¬ n.CallsOnly (R.code src) := by
         simpa only [Classical.not_forall, Classical.not_imp, exists_prop] using calls
       have all := all_viewed known (pieces free) (viewed free) prior m ex none_
-      have so : ViewedSoFar (R := R) src env m prior :=
+      have so : ViewedSoFar (R := R) src env start received m prior :=
         ⟨ex, none_, members, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
       exact defined covered formed R src h.accepts h.reads h.laws h.sound
-        ((inner formed parts R w permits src env h free m prior so).stops (all _ (List.suffix_refl _)) s why stuck owner)
+        ((inner formed parts R w permits src env start received h free m prior so).stops
+          (all _ (List.suffix_refl _)) s why
+          ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
 
 end Kernel

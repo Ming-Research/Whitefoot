@@ -208,7 +208,7 @@ def _root_.Kernel.Control.Leads (F G : SourcePt → Prop) : Control SourcePt →
 
 /-- The rows an execution of the code runs keep `K`, which is of a frame's
 activation and point alone. -/
-structure Keeps (c : SiteCode) (env : Env) : Prop where
+structure Keeps (c : Started SiteCode) (env : Env) : Prop where
   same : ∀ {g g' : Frame SourcePt} {below : List (Frame SourcePt)}, g'.act = g.act → g'.point = g.point →
     K g below → K g' below
   entry : BeginsAny K (Code.entry c)
@@ -221,7 +221,7 @@ structure Keeps (c : SiteCode) (env : Env) : Prop where
           ∀ d g, g.act = f.act → g.point = next → Stacked K callers →
             Stacked K (ReplayEffects.orderedFrames f.origin d ms ++ g :: callers)
 
-variable {K} {c : SiteCode}
+variable {K} {c : Started SiteCode}
 
 theorem Stacked.suffix {fs gs : List (Frame SourcePt)} (h : fs <:+ gs) (stack : Stacked K gs) : Stacked K fs := by
   obtain ⟨pre, rfl⟩ := h
@@ -925,11 +925,12 @@ private theorem Leaves.good {env : Env} {a : Machine SourcePt} {s : StrandId} {s
       obtain ⟨p, frames⟩ := begun.frames
       exact (all' t z hz).owner (t, 0) (by rw [heldOf, frames]; exact List.mem_cons_self)
 
-private theorem start_good (c : SiteCode) (entry : BeginsAny K (Code.entry c)) : GoodFor K (Machine.start c) := by
+private theorem start_good (c : Started SiteCode) (entry : BeginsAny K (Code.entry c)) :
+    GoodFor K (Machine.start c) := by
   refine ⟨fun st hst => ?_, fun t ht o ho => ?_, fun _ hw => by cases hw⟩
   · obtain rfl := List.mem_singleton.mp hst
     refine ⟨fun act ha => ?_, homed_cons rfl (fun _ mem => by cases mem), ⟨entry _ _ rfl, True.intro⟩, True.intro⟩
-    rw [List.mem_singleton.mp ha]
+    rw [show act = (Code.entryStart (P := SourcePt) c).act from List.mem_singleton.mp ha]
     exact runs_self _ _
   · obtain rfl : o = t := List.mem_singleton.mp ho
     obtain ⟨z, hz⟩ := ht

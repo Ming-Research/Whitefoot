@@ -385,45 +385,47 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 variable {ty : SourceTyping} {env : Env}
 
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
-theorem linked_keeps (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) : Keeps (Linked c) c env where
+theorem linked_keeps {b : Started SiteCode}
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
+    (texts : ReaderTexts b.code.base.params b.code.base.source) :
+    Keeps (Linked b.code) b env where
   same := by
     intro g g' below _ point h fn p base some_
     rw [point] at some_
     exact h fn p base some_
-  entry := linked_free (memberOf_plain c.entry_caller)
+  entry := linked_free (memberOf_plain b.code.entry_caller)
   rows := by
     intro m s st f callers store events ctl running fr home linked row
-    have settle := siteCode_rowsSettle accepts formed (sitesFollow_of_formed formed) texts
-    have good : c.Good f.point := by
+    have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts
+    have good : b.code.Good f.point := by
       obtain ⟨reach, _, found, _, _, _, frames⟩ := running
       exact (SourceStops.settled settle reach st (List.mem_of_find?_eq_some found)).1 f
         (by rw [frames]; exact List.mem_cons_self)
-    have settled : ctl.Settled c.Good := (settle.rows f.point f.act good).exec row
-    cases site : c.siteAt f.point with
+    have settled : ctl.Settled b.code.Good := (settle.rows f.point f.act good).exec row
+    cases site : b.code.siteAt f.point with
     | some s' =>
-      have at_ : (Code.rowAt c f.point f.act : Row SourcePt) =
-          siteRow c.base.params c.base.source s' f.point f.act := by
-        show c.rowAt f.point f.act = _
+      have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
+          siteRow b.code.base.params b.code.base.source s' f.point f.act := by
+        show b.code.rowAt f.point f.act = _
         simp only [SiteCode.rowAt, site]
       rw [at_] at row
       exact own_execRow_finishes st.reach (launch_keeps site) row callers linked
     | none =>
       have straight : ctl.Straight := by
-        rcases c.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
+        rcases b.code.rowAt_straight f.point f.act with straight | ⟨_, launched, _⟩
         · exact own_execRow_finishes st.reach straight row
         · rw [site] at launched
           cases launched
       refine .inl ?_
       cases role : f.point.caller with
       | none =>
-        have at_ : (Code.rowAt c f.point f.act : Row SourcePt) = c.plainRow f.point f.act := by
-          show c.rowAt f.point f.act = _
+        have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = b.code.plainRow f.point f.act := by
+          show b.code.rowAt f.point f.act = _
           simp only [SiteCode.rowAt, site, role]
         rw [at_] at row
         have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
           rows_stand accepts texts (good_steady good role) fn info rows) f.act).exec row
-        have free : ∀ q, Bare c q → BeginsAny (Linked c) q := fun q bare => linked_free (memberOf_bare bare)
+        have free : ∀ q, Bare b.code q → BeginsAny (Linked b.code) q := fun q bare => linked_free (memberOf_bare bare)
         exact leads_of_settled ends straight free fun q bare _ _ _ g _ point => free q bare g _ point
       | some r =>
         cases r with
@@ -443,20 +445,21 @@ theorem linked_keeps (accepts : sourceRejections c.base.params c.base.source ty 
           have here : f.point.memberOf = some (w.fn, w.region, w.base) := by
             simp only [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, role, Option.map_some]
           by_cases on : f.point.phase = memberReturnPhase
-          · have at_ : (Code.rowAt c f.point f.act : Row SourcePt) = .finish (.ret []) := by
-              show c.rowAt f.point f.act = _
+          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) = .finish (.ret []) := by
+              show b.code.rowAt f.point f.act = _
               simp only [SiteCode.rowAt, site, role, placed, on, beq_self_eq_true, ↓reduceIte]
             rw [at_] at row
             cases row
             exact True.intro
-          · have at_ : (Code.rowAt c f.point f.act : Row SourcePt) =
-                w.row f.act (c.plainRow { f.point with caller := none } f.act) := by
-              show c.rowAt f.point f.act = _
+          · have at_ : (Code.rowAt b f.point f.act : Row SourcePt) =
+                w.row f.act (b.code.plainRow { f.point with caller := none } f.act) := by
+              show b.code.rowAt f.point f.act = _
               have on : (f.point.phase == memberReturnPhase) = false := by simpa using on
               simp only [SiteCode.rowAt, site, role, placed, on, Bool.false_eq_true, ↓reduceIte]
             rw [at_] at row
-            obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare c)) (out := RowFine)
-              (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare c)) (fun src h => ⟨src, rfl, h⟩)
+            obtain ⟨src, eq, from_⟩ := (w.row_ends f.act (K := Control.Settled (Bare b.code)) (out := RowFine)
+              (K' := fun ctl => ∃ src, ctl = w.control f.act src ∧ src.Settled (Bare b.code))
+              (fun src h => ⟨src, rfl, h⟩)
               (by decide +kernel) (plainRow_ends (pt := { f.point with caller := none }) texts rfl
                 (good_stands (pt := f.point) accepts texts good (.inr ⟨⟨w, role⟩, on⟩)) f.act)).exec row
             subst eq
@@ -503,15 +506,15 @@ private theorem linked_callers {c : SiteCode} : ∀ {fs : List (Frame SourcePt)}
 
 /-- Every machine an execution of an accepted source's code reaches without a
 site's permission taken holds of its strands' frames what `MemberFrames` says. -/
-theorem memberFrames_reached {ty : SourceTyping} {env : Env} {m : Machine SourcePt} {c : SiteCode}
-    (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) (reach : Reaches c env (Machine.start c) m)
-    (none_ : NoneTaken m) : MemberFrames c m := by
+theorem memberFrames_reached {ty : SourceTyping} {env : Env} {m : Machine SourcePt} {b : Started SiteCode}
+    (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
+    (texts : ReaderTexts b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
+    (none_ : NoneTaken m) : MemberFrames b.code m := by
   have good := goodFor (linked_keeps accepts formed texts) reach none_
   refine ⟨good.siteFrames fun _ => linked_callers, fun st hst above g below eq fn p base some_ => ?_,
     fun st hst above g below eq fn p base some_ => ?_⟩
   all_goals
-    have stack : Stacked (Linked c) (g :: below) := (good.stands st hst).stack.suffix ⟨above, eq.symm⟩
+    have stack : Stacked (Linked b.code) (g :: below) := (good.stands st hst).stack.suffix ⟨above, eq.symm⟩
   · exact linked_base stack some_
   · exact stack.1 fn p base some_
 
