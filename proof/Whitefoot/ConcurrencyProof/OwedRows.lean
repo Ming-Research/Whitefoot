@@ -225,6 +225,7 @@ theorem next (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (fn : src.fn? n.fn =
     cases fn'
     exact fits
 
+omit C in
 theorem goes_whole (fn : src.fn? n.fn = some f) (plain : n.caller = none) (g : Goes f.body pt.pos (n.pos, n.phase))
     (whole : startsWhole f.body = true) : (sourceOwing src).whole n :=
   ⟨plain, g.runs.2.2, g.runs.1, g.runs.2.1, f, fn, whole⟩
@@ -581,7 +582,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
           { fn := pt.fn, pos := (stmtContinuation info f pt.pos a).1.1,
             phase := (stmtContinuation info f pt.pos a).1.2 } := by
     intro prod c rest r kids start a h
-    exact ⟨resumed a h, C.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
+    exact ⟨resumed a h, Stands.goes_whole C.fn rfl (continues (after h).1) (whole_start C.at' C.carried prod kids start)⟩
   clear edge_ tests completing next_
   simp only [stmtRow]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
@@ -806,28 +807,22 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (C : Stands 
   rcases phases with begins | five | six
   · -- The start, at phase 0 or in the second row.
     rcases callee with ⟨⟨g, as⟩, spawn⟩ | none_
-    · have row : stmtRow (fun q _ => q) prm src info pt act f pi =
-          withArgs prm src act pi.scope pi.fuel as fun args =>
-            match ownedAll (args.map (·.2)) with
-            | none => .outside "a starting call's argument that is a reference"
-            | some _ =>
-              match pi.next.map fun q : Arrival => ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt) with
-              | some r =>
-                .finish (.start (entryWith g).1 args (some (Place.binding act (binderName y.text pt.pos))) r none)
-              | none => .outside whyNormalExit := by
-        rcases begins with h | h <;>
-          simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn,
-            no0, no11, Bool.false_eq_true, Option.isNone_some, ↓reduceIte] <;>
-          rfl
-      rw [row, name, next_]
-      apply RowFinishes.of_withArgs
-      intro args
-      split
-      · exact .outside _
-      · split
-        · rename_i r resume
-          exact .finish _ (starts_binding (ps := (entryWith g).2) C begins start (spawnOf_fn spawn) rfl resume)
-        · exact .outside _
+    · have starts : ∀ args r, (followingWith f.body pt.pos).map (fun q : Arrival =>
+          ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) = some r →
+          RowFinishes (Onward src pt0 act)
+            (.finish (.start (entryWith g).1 args (some (Place.binding act (binderName x pt.pos))) r none)) :=
+        fun _ _ resume =>
+          .finish _ (starts_binding (ps := (entryWith g).2) C begins start (spawnOf_fn spawn) rfl resume)
+      rcases begins with h | h <;>
+        simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn,
+          no0, no11, name, next_, Bool.false_eq_true, Option.isNone_some, ↓reduceIte] <;>
+        (apply RowFinishes.of_withArgs
+         intro args
+         split
+         · exact .outside _
+         · split
+           · exact starts _ _ (by assumption)
+           · exact .outside _)
     · have spawn : spawnOf prm src e = none := by simp [spawnOf, call, resolveCall, Tree.kids, none_]
       have row : stmtRow (fun q _ => q) prm src info pt act f pi = .outside "a call with no callee" := by
         rcases begins with h | h <;>
