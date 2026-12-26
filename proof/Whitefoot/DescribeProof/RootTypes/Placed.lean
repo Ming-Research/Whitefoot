@@ -95,7 +95,7 @@ theorem round_counts {f : SourceFn} (c : FnCode σ) (gone : List (SPt × String)
   unfold FnCode.joinRound at hx
   dsimp only at hx
   obtain ⟨⟨H, info⟩, hy, rfl⟩ := List.mem_map.1 hx
-  exact h _ hy
+  exact h (H, info) hy
 
 theorem rounds_count {f : SourceFn} (c : FnCode σ) (gone : List (SPt × String)) :
     ∀ (n : Nat) (hs hs' : List (SPt × HeaderInfo)), AllCount f hs → c.rounds gone n hs = some hs' → AllCount f hs'
