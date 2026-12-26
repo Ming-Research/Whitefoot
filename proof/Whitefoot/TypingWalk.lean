@@ -877,7 +877,7 @@ def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt with
   | none => sourceWalk x tc code.base.params code.base.source pt act
   | some _ =>
-    if pt.caller.isSome && pt.phase != memberReturnPhase then memberWalk x tc code.base.params code.base.source pt
+    if pt.caller.isSome && !pt.returnsMember then memberWalk x tc code.base.params code.base.source pt
     else pure ()
 
 /-- The walk of the guard of the atomic statement at a point

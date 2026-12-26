@@ -558,7 +558,7 @@ theorem refersWhole?_content {v : SValuation} {T : String → Option σ.Ty} :
           subst hr
           have hx' : nodeContent σ v (contentsOf σ v T ns) T ⟨name, .val (.ref [t]), ty⟩ = some h :=
             filter_content hx
-          dsimp only [nodeContent] at hx'
+          dsimp only [nodeContent, RefTarget.given] at hx'
           split at hx'
           · rename_i t' found
             have ht : t' = t := by simpa using List.mem_of_find?_eq_some found
