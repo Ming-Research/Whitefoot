@@ -23,7 +23,7 @@ def guardedBy (seen : List PathAccess) : Both where
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
         nd [.init "flag" (.leaf (lit (bool true)))] [2],
-        nd [.call 1 [.own (mv (B "c")), .ref (B "flag")] [] none false] [3],
+        nd [.call 1 [.own (mv (B "c")), .ref (B "flag")] [] [] false] [3],
         nd [.scopeExit [["c", "flag"]]] [4],
         nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own), ("on", "bool", .ref)], locals := [("v", "u64", .ref)],

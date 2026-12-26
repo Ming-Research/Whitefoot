@@ -33,12 +33,12 @@ variable {σ : StateSetting}
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
   | .word _ => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
-  | .elements => true
+  | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
     measureOk σ t m ws how = true := by
   cases how with
-  | elements => rfl
+  | elements | entries => rfl
   | constant n =>
     refine Bool.and_eq_true_iff.mpr ⟨h.1, List.all_eq_true.mpr fun w _ => ?_⟩
     cases ht : σ.typed w t with

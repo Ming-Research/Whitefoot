@@ -820,8 +820,8 @@ def atSite (m : Machine P) (o : StrandId) : Machine P :=
 
 theorem taken_shape (taken : env.overlap f.origin (m.counts f.origin).sites = true) :
     applyControl env m st f callers (.overlap members cells next) accs eff =
-      .next ((startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells st.reach 0
-          members).1.setStrand
+      .next (((startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells st.reach 0
+          members).1.noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
         { st with mode := .joining (startMembers (atSite m f.origin) st.id f.origin (m.counts f.origin).sites cells
           st.reach 0 members).2 cells next }) eff := by
   unfold applyControl
@@ -834,9 +834,9 @@ def bindings (fs : List (Frame P)) (members : List (P × List (String × Held)))
 
 theorem inOrder_shape (no : ¬ env.overlap f.origin (m.counts f.origin).sites = true) :
     applyControl env m st f callers (.overlap members cells next) accs eff =
-      .next (((inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).1.emit st.id
+      .next ((((inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).1.emit st.id
           (bindings (inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).2
-            members)).setStrand
+            members)).noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
         { st with frames := (inOrderMembers (atSite m f.origin) f.origin (m.counts f.origin).sites 0 members).2 ++
           { f with point := next } :: callers }) eff := by
   unfold applyControl
@@ -908,6 +908,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
         (low := (m.counts f.origin).started) (site := ((afterRow m st.id t evs).counts f.origin).sites)
         (cells := cells) (r := st.reach) members (k := 0) p (.inl rfl) low (fun _ hz => .inr hz)
         (fun z hz mem => fresh _ (fresh_absent im hz).2 mem)
+      have q := q.noteLaunch f.origin ((afterRow m st.id t evs).counts f.origin).sites f.point
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
           mode := .joining (startMembers (atSite (afterRow m st.id t evs) f.origin) st.id f.origin
@@ -939,6 +940,7 @@ theorem repeats_overlap [Code C P] {c : C} {t : Store} {evs : List RowEvent}
           exact mem))
       have q := q.emit (y := st.id) (.inl rfl) (bindings (inOrderMembers (atSite (afterRow m st.id t evs) f.origin)
         f.origin ((afterRow m st.id t evs).counts f.origin).sites 0 members).2 members)
+      have q := q.noteLaunch f.origin ((afterRow m st.id t evs).counts f.origin).sites f.point
       refine ⟨_, _, _, added, ?_, q.setStrand { st with
           steps := st.steps + 1
           frames := (inOrderMembers (atSite (afterRow m st.id t evs) f.origin) f.origin

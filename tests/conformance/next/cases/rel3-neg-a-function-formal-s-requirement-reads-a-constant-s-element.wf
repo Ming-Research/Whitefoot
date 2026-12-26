@@ -1,0 +1,11 @@
+const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];
+
+fn drive<fn build(n: u64) -> r: u64 pure contract {
+  requires table[n] <= 5_u64;
+}>(n: u64) -> r: u64 pure {
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

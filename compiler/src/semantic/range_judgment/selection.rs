@@ -361,9 +361,11 @@ impl Selection<'_> {
                     self.statements(body);
                 }
                 CheckedStatement::Proof(proof) => {
-                    let admitted = self.affine(&proof.target);
-                    // The obligation's site is the statement, not its target.
-                    self.goal(&proof.node_path, GoalKind::SourceProof, admitted);
+                    if let Some(target) = &proof.target {
+                        let admitted = self.affine(target);
+                        // The obligation's site is the statement, not its target.
+                        self.goal(&proof.node_path, GoalKind::SourceProof, admitted);
+                    }
                     for written_use in &proof.uses {
                         if let CheckedProofUseSource::Relation(relation) = &written_use.source {
                             self.affine(relation);
@@ -742,7 +744,7 @@ mod tests {
             node_path: target.node_path.clone(),
             declaration: crate::DeclarationId::from_index(0).unwrap(),
             name: "target".to_owned(),
-            target,
+            target: Some(target),
             uses: vec![CheckedProofUse {
                 node_path: site,
                 multiplicity: CheckedProofMultiplicity::Literal(1),

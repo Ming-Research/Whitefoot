@@ -4,7 +4,8 @@
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
 //! a shared map's key names [OP-4]; forming a reference to a segment or to
-//! `all` reads the length it captures [REF-4], and naming a reference reads
+//! `all` reads the length it captures [REF-4], and one through a subscript
+//! of a ring reads the place it names [REF-1]; naming a reference reads
 //! each key set it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5]
 //! and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
@@ -16,6 +17,7 @@ use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
+use crate::semantic::entailment::Entries;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;
@@ -91,8 +93,8 @@ impl State<'_> {
             .all(|arm| matches!(self.places.last(arm), Some((_, Step::Measure(_)))))
     }
 
-    /// The accesses of the instruction at `point`, each subscript its value
-    /// class; none for an instruction outside the analysis phase.
+    /// The accesses of the instruction at `point`, each subscript the
+    /// value it captures; none for an instruction outside the analysis phase.
     pub(crate) fn accesses(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.accesses_with(point, Subscripts::Classes)
     }
@@ -105,7 +107,7 @@ impl State<'_> {
         Ok(accesses)
     }
 
-    /// [`Self::noted_accesses`], each subscript its value class.
+    /// [`Self::noted_accesses`], each subscript the value it captures.
     #[cfg(test)]
     pub(crate) fn every_access(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.noted_accesses(point, Subscripts::Classes)
@@ -151,10 +153,15 @@ impl State<'_> {
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], only
-            // what selects it and the length a segment reference captures.
-            IrAnalysisInstruction::Borrow { place, .. } => {
-                self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+            // Forming a reference reads what selects its referent and the
+            // length a segment reference captures [REF-4], and the referent
+            // where a ring's `head` decides its slot [REF-1].
+            IrAnalysisInstruction::Borrow { place, reads_place, .. } => {
+                if *reads_place {
+                    self.place_accesses(AccessKind::Read, *place, point, subscripts, &[], &mut accesses)?;
+                } else {
+                    self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+                }
                 self.captured_length(*place, point, subscripts, &mut accesses)?;
             }
             // A compiler-derived release is no access of the construct table
@@ -442,7 +449,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        let known = call.formal_effects.is_none() && call.arguments.len() == callee.parameter_declarations.len();
+        let known = call.arguments.len() == callee.parameter_declarations.len();
         for (position, argument) in call.arguments.iter().enumerate() {
             let Some(reference) = &argument.reference else {
                 continue;
@@ -463,11 +470,10 @@ impl State<'_> {
                 }
                 continue;
             }
-            match &callee.parameter_reads {
-                Some(reads) => {
-                    let entries = reads.get(position).map_or(&[][..], Vec::as_slice);
+            match call.row(callee, position, Entries::Reads) {
+                Some(entries) => {
                     if !entries.is_empty() {
-                        self.row_accesses(AccessKind::Read, call, position, entries, subscripts, accesses)?;
+                        self.row_accesses(AccessKind::Read, call, position, &entries, subscripts, accesses)?;
                     }
                 }
                 None => accesses.push(unknown(AccessKind::Read)),
@@ -475,8 +481,8 @@ impl State<'_> {
             if !reference.written {
                 continue;
             }
-            let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
-            let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
+            let entries = call.row(callee, position, Entries::Writes).unwrap_or_default();
+            let reached = self.row_accesses(AccessKind::Write, call, position, &entries, subscripts, accesses)?;
             let unnamed = self.unnamed_roots(&reached, &reference.roots);
             if !unnamed.is_empty() {
                 accesses.push(Access {
@@ -624,10 +630,9 @@ impl State<'_> {
             .callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        Ok(callee
-            .parameter_writes
-            .get(position)
-            .map_or(&[][..], Vec::as_slice)
+        Ok(call
+            .row(callee, position, Entries::Writes)
+            .unwrap_or_default()
             .iter()
             .map(|entry| substitute(call, &callee.parameter_declarations, entry))
             .collect())

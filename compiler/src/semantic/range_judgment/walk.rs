@@ -928,7 +928,7 @@ impl<'program> Walker<'program> {
                 Some(state)
             }
             CheckedStatement::Proof(proof) => {
-                let (literals, reads) = self.affine_with_provenance(&mut state, &proof.target);
+                let target = proof.target.as_ref().map(|target| self.affine_with_provenance(&mut state, target));
                 // Written premises also form measure places with their own
                 // OP-4 records, independently of the certificate's target.
                 for written_use in &proof.uses {
@@ -938,6 +938,10 @@ impl<'program> Walker<'program> {
                         self.ordinary_relation_places(&mut state, relation);
                     }
                 }
+                // The new checker alone judges a proof with no target here.
+                let Some((literals, reads)) = target else {
+                    return Some(state);
+                };
                 let written = self.written_instances(&state, &proof.uses);
                 self.ordinary_goal_with_reads(
                     &state,

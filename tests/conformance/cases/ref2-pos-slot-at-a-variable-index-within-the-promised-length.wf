@@ -1,0 +1,101 @@
+struct Pick {
+  at: u64;
+  other: u64;
+}
+
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn through_a_range(outer: &Slots<Slots<u64, 4>, 3>, at: u64) -> result: u64 writes(outer) {
+  if outer^.len < 2_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..2_u64];
+  if 2_u64 <= at {
+    return 0_u64;
+  }
+  if part^[at].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[at][0_u64];
+  trim(window: &part^[at]);
+  return kept^;
+}
+
+fn through_a_page(outer: &Paged<Slots<u64, 4>>, at: u64) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  if outer^.pages.len == 0_u64 {
+    return 0_u64;
+  }
+  let page = &outer^.pages[0_u64];
+  if page^.len <= at {
+    return 0_u64;
+  }
+  if page^[at].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &page^[at][0_u64];
+  trim(window: &page^[at]);
+  return kept^;
+}
+
+fn through_a_segment(outer: &Segments<Slots<u64, 4>>, at: u64) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let one = &outer^[0_u64];
+  if one^.len <= at {
+    return 0_u64;
+  }
+  if one^[at].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &one^[at][0_u64];
+  trim(window: &one^[at]);
+  return kept^;
+}
+
+fn through_all(outer: &Segments<Slots<u64, 4>>, at: u64) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &outer^.all;
+  if all^.len <= at {
+    return 0_u64;
+  }
+  if all^[at].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[at][0_u64];
+  trim(window: &all^[at]);
+  return kept^;
+}
+
+fn through_a_field_index(outer: &Slots<Slots<u64, 4>, 3>, pick: Pick) -> result: u64 writes(outer) {
+  if outer^.len < 2_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..2_u64];
+  if 2_u64 <= pick.at {
+    return 0_u64;
+  }
+  if part^[pick.at].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[pick.at][0_u64];
+  trim(window: &part^[pick.at]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

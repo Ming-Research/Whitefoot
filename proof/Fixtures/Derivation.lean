@@ -322,6 +322,71 @@ def headerKeeps (changed : List ChangedShape) (path : List Step) : Bool :=
   headerKeeps [{ above := some [some 0], path := [some 1] }] p
 #guard !headerKeeps [{ above := some [], path := [] }] []
 
+-- A version kept but at the subscripts in a range, as a write through a range
+-- leaves one, read where `facts` place the subscript, atom 2; atom 3 is a
+-- bound of the range.
+def rangeKeeps (changed : List ChangedShape) (facts : List Lit) (path : List Step := [.sub (v 2)]) : Bool :=
+  let p := headerRead changed path
+  outcome { p with facts := p.facts ++ facts.map ([], ·) } == some .proved
+def changedIn (lo : Affine) (hi : Option Affine) : ChangedShape :=
+  { path := [none], ranges := [{ position := 0, lo := lo, hi := hi }] }
+
+-- Below the range, at its end and above; not at its first or its last.
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .lt (v 2) 2]
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .gt (v 2) 5]
+#guard !rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 2]
+#guard !rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 4]
+#guard !rangeKeeps [changedIn 2 (some 5)] []
+-- An empty range changes nothing, wherever the subscript is.
+#guard rangeKeeps [changedIn (v 3) (some (v 3))] []
+-- Two ranges: between them, and in the second.
+#guard rangeKeeps [changedIn 0 (some 2), changedIn 5 (some 7)] [ofCmp .ge (v 2) 2, ofCmp .lt (v 2) 5]
+#guard !rangeKeeps [changedIn 0 (some 2), changedIn 5 (some 7)] [ofCmp .eq (v 2) 6]
+-- From a bound up: below it, at it and past it.
+#guard rangeKeeps [changedIn (v 3) none] [ofCmp .lt (v 2) (v 3)]
+#guard !rangeKeeps [changedIn (v 3) none] [ofCmp .eq (v 2) (v 3)]
+#guard !rangeKeeps [changedIn (v 3) none] [ofCmp .gt (v 2) (v 3)]
+-- A place no range bounds changes the read whatever else covers it, and a
+-- measure of the root is no element.
+#guard !rangeKeeps [changedIn 2 (some 5), { path := [none] }] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [changedIn 0 none] [] [.sel 0]
+-- A range below an outer subscript bounds the inner one alone.
+#guard rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 2) 2] [.sub (v 3), .sub (v 2)]
+#guard !rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 3) 2] [.sub (v 3), .sub (v 2)]
+
+-- Version 2, atom 4 its read, holds 1 and is put at one of the places 2 to 4:
+-- an integer there is 1 or the 6 it was, and one elsewhere is 6.
+def putKeeps (hi : Int) (facts : List Lit) : Bool :=
+  let p := headerRead [] [.sub (v 2)]
+  let one : Problem :=
+    { p with
+      facts := p.facts ++ ([], .eq (v 4 - 1)) :: facts.map ([], ·)
+      reads := p.reads ++ [⟨4, 2, []⟩]
+      vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], 1⟩))]
+      goal := .rel (.le (v 1 - Affine.ofConst hi))
+      next := 5 }
+  outcome one == some .proved
+#guard putKeeps 6 []
+#guard !putKeeps 5 []
+#guard !putKeeps 1 [ofCmp .eq (v 2) 3]
+
+-- Another integer of that place is the old one, 5 beside the read, so the place
+-- holds what it held, and not the 1 put.
+def putWhole (depth : Nat) : Problem :=
+  let p := headerRead [] [.sub (v 2)]
+  { p with
+    facts := p.facts ++ [([], .eq (v 4 - 1)), ([], .eq (v 5 - 1)), ([], .eq (v 6 - 5))]
+    reads := p.reads ++ [⟨4, 2, []⟩, ⟨5, 2, [.sel 0]⟩, ⟨6, 1, [.sub (v 2), .sel 0]⟩]
+    vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], depth⟩))]
+    goal := .rel (.eq (v 1 - 6))
+    next := 7 }
+#guard outcome (putWhole 1) == some .proved
+-- Where the value is put a step lower the other integer is of another place.
+#guard outcome (putWhole 2) != some .proved
+
 /-! ## Computed truth values -/
 
 /-- The truth value with the tag `t` is `True`, whose number is 0. -/
@@ -896,5 +961,42 @@ def problems : List (String × Problem) :=
 /-- info: [] -/
 #guard_msgs in
 #eval (problems.filter (fun np => !decide np.2.WellFormed)).map (·.1)
+
+/-! ## The parts of an equality [REL-1, DER-2] -/
+
+/-- The equality of two values of a type, the left value's reads the atoms
+below 100000 and the right's the ones above. -/
+def equal (s : EqShape) (l r : Nat) : Lit :=
+  let key := fun (path : List Step) => path.foldl (fun n st => match st with
+    | .sel m => n * 10 + m + 1
+    | .sub e => n * 1000 + e.const.toNat) 1
+  valueEq (s.parts 7 (fun p => l + key p) (fun p => r + key p) [])
+
+/-- An array of integers. -/
+def ints (n : Nat) : EqShape := .array (some n) .int
+
+-- 512 parts are compared one by one, and one more, or a length the instance
+-- does not fix, as one atom, which is the same atom in either order.
+#guard (ints 512).listed == 512 && (ints 513).listed == 1 && (EqShape.array none .int).listed == 1
+#guard equal (ints 513) 0 100000 == .dom 7 [v 1, v 100001] true
+#guard equal (ints 513) 100000 0 == equal (ints 513) 0 100000
+#guard equal (ints 513) 5 5 == .le 0
+-- An array whose elements have no parts states nothing.
+#guard (EqShape.array none .empty).listed == 0 && equal (.array none .empty) 0 100000 == .le 0
+-- Of nested arrays the outermost long one is the atom, and a field beside it
+-- is compared by itself.
+#guard (EqShape.array (some 100) (ints 100)).listed == 1
+#guard (EqShape.array (some 2) (ints 600)).listed == 1
+#guard equal (.field 0 .int (.field 1 (ints 4097) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.dom 7 [v 12, v 100012] true)
+-- 4096 listed parts are under the ceiling, and one more over it.
+def nestedShape : Nat → EqShape
+  | 0 => .field 0 .int (.field 1 .int .empty)
+  | n + 1 => .field 0 (nestedShape n) (.field 1 (nestedShape n) .empty)
+#guard (nestedShape 11).listed == 4096 && !(nestedShape 11).overCeiling
+#guard (EqShape.field 2 .int (nestedShape 11)).overCeiling
+-- A payload's part is compared where the value holds the variant.
+#guard equal (.field 0 .int (.payload 0 1 (.field 1 .int .empty) .empty)) 0 100000 ==
+  .band (.eq (v 11 - v 100011)) (.bor (.ne (v 11 - k 1)) (.eq (v 12 - v 100012)))
 
 end DerProbe

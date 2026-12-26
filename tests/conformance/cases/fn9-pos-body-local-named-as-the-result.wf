@@ -1,0 +1,16 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn next(value: u8) -> total: u8 pure contract {
+  requires value < 255_u8;
+  ensures total == value + 1_u8;
+} {
+  doc "The body binds the result's spelling, which only the contract sees [FN-9, TYPE-6].";
+  let total = value + 1_u8;
+  return total;
+}
+
+fn main() -> status: ExitStatus pure {
+  let code = next(value: 0_u8);
+  return exit_status(code: code);
+}

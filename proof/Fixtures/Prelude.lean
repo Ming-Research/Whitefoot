@@ -12,6 +12,15 @@ open Kernel
 private def u8 := Ty.int 8 false
 private def slots := Ty.prelude "Slots" [u8] [.lit 2]
 
+/-- Of the types, `footprint` reads the invariants they carry; the prelude's
+types carry none. -/
+local instance : TypeSys Ty where
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 #guard Prelude.functions.length == 47
 #guard Prelude.functions.all fun f => f.block.isSome
 #guard (Prelude.readFunctions ["fn f() -> result: unit pure; extra"]).isNone
@@ -46,7 +55,7 @@ private def flagIs (b : Bool) (name : String) :=
   b.supplied && !fn.host && fn.body.isNone &&
   b.params.map (·.mode) == [.rangeRef, .owned] &&
   b.results == [Ty.prelude "Box" [Ty.prelude "Segments" [u8]]] &&
-  b.row == [⟨.reads, "lengths", []⟩] &&
+  b.row == [{ cat := .reads, root := "lengths", steps := [] }] &&
   match b.ensures[2]?.map RelClause.stated with
   | some (.range c) =>
     c.name == "filled" && c.binders.map (·.var) == ["d", "k"] && c.concl.length == 1
@@ -56,7 +65,8 @@ private def flagIs (b : Bool) (name : String) :=
 #guard (Prelude.instanceOf "array_filled" [Ty.prelude "Shared" [u8]] [.lit 2]).isNone
 #guard (Prelude.direct "clear" [slots] []).any fun fn =>
   let b := fn.boundary
-  b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
+  b.row == [{ cat := .writes, root := "window", steps := [.part .filled] },
+    { cat := .writes, root := "window", steps := [.measure "len"] }] &&
   match b.ensures[1]?.map RelClause.stated with
   | some (.rel (.cmp .eq (.measure (.deref (.name "window")) "cap")
       (.measure (.deref (.entry (.name "window"))) "cap"))) => true
@@ -123,8 +133,8 @@ private def requiresFull (cap : Nat) : Option Bool := do
   let app ← Prelude.specializationOf "slots_into_array" [Ty.u64] [.lit cap]
   let [.holds .requirement 0 (.rel r) none] := owedAtCall app.contract [.name "values"] | none
   let formal : Contract := { params := ["items"], result := "out", requires := [], ensures := [] }
-  let [.entails [] (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n)))] :=
-    bindingOwed formal app.contract (fun _ => false) | none
+  let ([.holds .requirement 0 (.rel (.cmp .eq (.measure (.name "items") "len") (.lit 64 false n))) none], []) :=
+    bindingOwed formal app.contract | none
   guard (n == Int.ofNat cap)
   guard (owedAtExit app.contract ⟨none⟩ app.fn.boundary.supplied (fun _ => none)).isEmpty
   evalRel RelProbe.setting RelProbe.fr r

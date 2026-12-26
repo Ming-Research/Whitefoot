@@ -93,7 +93,8 @@ theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll 
 
 /-- The fixture's types. `record` is a record that supplies every step but
 an unknown descendant, each of which selects another such record, the type of
-the probes' reference parameters, whose rows name steps of every kind. -/
+the probes' reference parameters, whose rows name steps of every kind. The
+last six carry invariants (`FTy.invariants`). -/
 inductive FTy where
   | u8
   | u64
@@ -102,13 +103,33 @@ inductive FTy where
   | errB
   | result (ok err : FTy)
   | record
+  | mark
+  | marks
+  | holder
+  | headed
+  | cursor
+  | capped
   deriving DecidableEq, Repr
 
+/-- The invariants the fixture's types carry: `mark` declares
+`m.value == 0` of its value `m`; `marks`, a run of `mark`, carries it of each
+element, and `holder` of its field `first`; `headed` declares `m.items[0].value == 0`; `cursor` declares
+`m.items[m.at].value == 0`; and `capped` declares `m.items[limit].value == 0`,
+`limit` a constant. -/
+def FTy.invariants : FTy → List (Lifted FTy)
+  | .mark => [⟨[], .mark, 0, declared (.name "m")⟩]
+  | .marks => [⟨[(0, .index .mark)], .mark, 0, declared (.name "m")⟩]
+  | .holder => [⟨[(0, .field "first" .mark)], .mark, 0, declared (.name "m")⟩]
+  | .headed => [⟨[], .headed, 0, declared (.index (.field (.name "m") "items") (.lit 64 false 0))⟩]
+  | .cursor => [⟨[], .cursor, 0, declared (.index (.field (.name "m") "items") (.field (.name "m") "at"))⟩]
+  | .capped => [⟨[], .capped, 0, declared (.index (.field (.name "m") "items") (.name "limit"))⟩]
+  | _ => []
+where
+  /-- The invariant `value == 0` of a part of `m`. -/
+  declared (part : Term) : TypeInvariant :=
+    .rel "zero" "m" (.cmp .eq (.field part "value") (.lit 64 false 0))
+
 instance : TypeSys FTy where
-  values t v :=
-    match t, v with
-    | .u8, .int _ _ i => 0 ≤ i ∧ i ≤ 255
-    | _, _ => True
   intRange t :=
     match t with
     | .u8 => some (0, 255)
@@ -128,6 +149,7 @@ instance : TypeSys FTy where
     | _, .below _ _ => none
     | .record, _ => some .record
     | _, _ => none
+  invariantReads t param requirement := t.invariants.flatMap (Lifted.reads ["limit"] param requirement)
 
 /-- A fixture contract clause: the places it reads through reference
 parameters. -/
@@ -153,6 +175,7 @@ def callCells : TypeCells FTy where
   segmented _ := false
   handle _ := false
   primitive _ := false
+  scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .u64
 
@@ -161,7 +184,8 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi", "at", "c^.at", "x.at", "y.at", "0u64",
+    "(k + 1u64)", "limit", "(i + 1u64)", "(j + 1u64)"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -260,13 +284,13 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 
 /-- What the probes below read of part L3's types: each step by `l3Step`
 over the prelude's and the host modules' declarations; the decoded range of
-`u8`. They read no value, enum or success-or-failure type of these types. -/
+`u8`. They read no enum or success-or-failure type of these types. -/
 instance l3Types : TypeSys Kernel.Ty where
-  values _ _ := True
   intRange t := if t == Ty.u8 then some (0, 255) else none
   variants _ := none
   resultParts _ := none
   step := l3Step (Inventory.of [])
+  invariantReads _ _ _ := []
 
 /-- A parameter of part L3's type `t`, a reference unless `mode` says
 otherwise. -/
@@ -302,6 +326,94 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .reads "r" [.measure "len"]] == none
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef, l3Param "i" Ty.u64 .owned]
   [ent .reads "r" [.index "i"]] == none
+
+/-! ### Entries no function performs
+
+A part of a window and a page lie by the window's length, so a row names both,
+and a write entry names no measure but a window's length [EFF-1]. No
+conformance case states these; the draft's rows are those of
+`compiler/src/driver/draft_rules/tests/row_lengths.rs`. -/
+
+/-- `Segments<u8>` and `Paged<u8>`, and a window of windows. -/
+def segmentsU8 : Kernel.Ty := .named (.prelude "Segments") [Ty.u8] [] []
+def pagedU8 : Kernel.Ty := .named (.prelude "Paged") [Ty.u8] [] []
+def ringU8x4 : Kernel.Ty := .named (.prelude "Ring") [Ty.u8] [.lit 4] []
+def slotsOfSlots : Kernel.Ty := .named (.prelude "Slots") [slotsU8x4] [.lit 4] []
+
+/-- An entry that writes the page count `pages.len` of the place `steps`. -/
+def pageCountOf (cat : Cat) (root : String) (steps : List RStep := []) : Entry :=
+  { cat, root, steps := steps ++ [.measure "len"], pageCount := true }
+
+/-- EFF-1 of a row over the reference parameter `w` of type `t` and the value
+parameter `i`. -/
+def rowOver (t : Kernel.Ty) (row : EffRow) : Option Eff1Fail :=
+  eff1Check [l3Param "w" t, l3Param "i" Ty.u64 .owned] row
+
+def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part .free]
+
+-- Condition 8: each part, and a page, without the length, read or written.
+#guard windowParts.all fun s => rowOver slotsU8x4 [ent .reads "w" [s]] == some ⟨0, .lengthMissing 0⟩ &&
+  rowOver slotsU8x4 [ent .writes "w" [s]] == some ⟨0, .lengthMissing 0⟩
+#guard [Cat.reads, .writes].all fun c => rowOver pagedU8 [ent c "w" [.page "i"]] == some ⟨0, .lengthMissing 0⟩
+-- Beside the length read, beside the length written, and beside an entry whose
+-- path is the window's.
+#guard windowParts.all fun s => rowOver slotsU8x4 [ent .reads "w" [.measure "len"], ent .writes "w" [s]] == none
+#guard rowOver pagedU8 [ent .reads "w" [.measure "len"], ent .writes "w" [.page "i"]] == none
+#guard rowOver slotsU8x4 [ent .writes "w" [.part .filled], ent .writes "w" [.measure "len"]] == none
+#guard rowOver slotsU8x4 [ent .reads "w" [], ent .writes "w" [.part .last]] == none
+-- The capacity is no length, and the length of another parameter is another
+-- window's.
+#guard rowOver slotsU8x4 [ent .reads "w" [.measure "cap"], ent .writes "w" [.part .next]] ==
+  some ⟨1, .lengthMissing 0⟩
+#guard eff1Check [l3Param "w" slotsU8x4, l3Param "v" slotsU8x4]
+  [ent .reads "v" [.measure "len"], ent .writes "w" [.part .last]] == some ⟨1, .lengthMissing 0⟩
+-- A part inside a part lies by two lengths, and the row names both, or the
+-- place that holds the inner window and the outer length.
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.part .last, .measure "len"]] ==
+  some ⟨0, .lengthMissing 0⟩
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .lengthMissing 1⟩
+#guard rowOver slotsOfSlots [ent .writes "w" [.part .last, .part .last], ent .writes "w" [.part .last, .measure "len"],
+  ent .writes "w" [.measure "len"]] == none
+-- An element is found by its position, and a run of them by its ends.
+#guard rowOver slotsU8x4 [ent .writes "w" [.index "i"]] == none && rowOver slotsU8x4 [ent .reads "w" [.range "i" "i"]] == none
+
+-- Condition 5: a window's length is written, and no other measure.
+#guard [slotsU8x4, ringU8x4, pagedU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == none
+#guard rowOver slotsU8x4 [ent .writes "w" [.measure "cap"]] == some ⟨0, .measureNotWritable⟩
+#guard rowOver ringU8x4 [ent .writes "w" [.measure "head"], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+#guard [arrayU8x4, segmentsU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == some ⟨0, .measureNotWritable⟩
+#guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .writes "r" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+-- The length of a page changes only with its window's.
+#guard rowOver pagedU8 [ent .writes "w" [.measure "len"], ent .writes "w" [.page "i", .measure "len"]] ==
+  some ⟨1, .measureNotWritable⟩
+-- Each of them is read.
+#guard rowOver segmentsU8 [ent .reads "w" [.measure "len"]] == none && rowOver slotsU8x4 [ent .reads "w" [.measure "cap"]] == none
+
+-- The page count names the length that bounds a page [OP-15]. It is supplied
+-- where pages are, and no entry writes it.
+#guard rowOver pagedU8 [pageCountOf .reads "w", ent .writes "w" [.page "i"]] == none
+#guard rowOver slotsU8x4 [pageCountOf .reads "w"] == some ⟨0, .stepNotSupplied 0⟩
+#guard rowOver pagedU8 [ent .reads "w" [.measure "pages.len"]] == some ⟨0, .stepNotSupplied 0⟩
+#guard rowOver pagedU8 [pageCountOf .writes "w"] == some ⟨0, .measureNotWritable⟩
+#guard (pageCountOf .reads "w").text == "w.pages.len" && (pageCountOf .reads "w" [.field "kept"]).text == "w.kept.pages.len"
+-- It and the length are one path in two spellings, so one repeats the other
+-- and a written length covers it.
+#guard rowOver pagedU8 [ent .reads "w" [.measure "len"], pageCountOf .reads "w"] == some ⟨1, .repeated⟩
+#guard rowOver pagedU8 [pageCountOf .reads "w", ent .writes "w" [.measure "len"]] == some ⟨0, .covered 1⟩
+
+-- The conditions' order: the canonical order before a measure that is not
+-- writable, that before a repeated path, and a covered entry before a length
+-- that is missing at an earlier one.
+#guard rowOver slotsU8x4 [ent .writes "w" [.measure "len"], ent .writes "w" [.measure "cap"]] == some ⟨1, .notCanonical⟩
+#guard rowOver arrayU8x4 [ent .writes "w" [.measure "len"], ent .writes "w" [.measure "len"]] ==
+  some ⟨0, .measureNotWritable⟩
+#guard rowOver slotsU8x4 [ent .reads "w" [.part .last], ent .writes "w" [.index "i"], ent .writes "w" [.index "i"]] ==
+  some ⟨2, .repeated⟩
+#guard rowOver slotsU8x4 [ent .reads "w" [.part .last], ent .reads "w" [.index "i"], ent .writes "w" [.index "i"]] ==
+  some ⟨1, .covered 2⟩
 
 -- EFF-2: eff2-pos-read-exhibited-by-write, one write exhibits writes(p.left)
 -- and the covering reads(p).
@@ -393,10 +505,10 @@ private def writesOwn (set : CodePath) : Option Eff5Fail :=
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "k") ⟨["k"], true, false, false⟩] == [.field "items"]
+    .position (.index "k") ⟨[.name "k"], true, false, false⟩] == [.field "items"]
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
 #guard keepOrWiden [.plain (.field "items"),
-    .position (.index "i") ⟨["c"], false, true, false⟩] == [.field "items", .index "c"]
+    .position (.index "i") ⟨[.name "c"], false, true, false⟩] == [.field "items", .index "c"]
 
 /-! ### Two places of different roots, judged by the caller's row and contract
 
@@ -463,7 +575,7 @@ def outerCall (r e : Bool) : Option (L6Fail FTy) :=
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
   { callee := "helper", args := [par "a", par "b"] }).isSome
--- `RowApartSound`'s base, at the entry node (`EntryReferentsApart`): each
+-- `RowApartSound`'s base, at the entry node (`entry_apart`): each
 -- cover covers itself, OWN-7's judgment finding its resolution one place with
 -- itself, so `rowApart` holds of the bare paths of a `writes` entry and of a
 -- read at another parameter.
@@ -586,7 +698,7 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- a requirement is a footprint read through `b`, its position kept and
 -- standing for the value `k` the call supplies for `i`.
 #guard relReq.reads ==
-  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨["i"], false, true, true⟩]⟩, ⟨"i", []⟩]
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[.name "i"], false, true, true⟩]⟩, ⟨"i", []⟩]
 #guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
@@ -601,6 +713,148 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- widens.
 #guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items"]]
+
+/-- `requires c^.items[c^.at].value == 0`: a position whose value is read
+through the reference parameter `c`. -/
+def relOwnIndex : RelClause :=
+  RelClause.ofRequires emptyBlock []
+    (.rel (.cmp .eq
+      (.field (.index (.field (.deref (.name "c")) "items") (.field (.deref (.name "c")) "at")) "value")
+      (.lit 64 false 0)))
+
+/-- `h(c: &x, other: &x.items[j])`, where `h` requires `relOwnIndex` and
+writes `other.value`, at a caller that has proved the pairs `facts`
+distinct. `held` are the paths of the first argument. -/
+def ownIndexCall (facts : List (String × String)) (held : List CodePath := [loc "x"]) : Option Eff5Fail :=
+  eff5Check (overlapAt facts)
+    (⟨[refP "c", refP "other"], [], [ent .writes "other" [.field "value"]], false, [relOwnIndex], [], false⟩ :
+      Boundary FTy RelClause)
+    { callee := "h", args := [.ref held, .ref [loc "x" [.field "items", .index "j"]]] }
+
+-- EFF-5: a kept position stands for its value at the call. The callee's
+-- `c^.at` is the caller's `x.at`, whatever the caller calls `c`.
+#guard (ownIndexCall []).isSome
+#guard (ownIndexCall [("j", "c^.at"), ("c^.at", "j")]).isSome
+#guard (ownIndexCall [("j", "x.at"), ("x.at", "j")]).isNone
+-- An argument of two paths reads each at that path's own value.
+#guard (ownIndexCall [("j", "x.at"), ("x.at", "j")] [loc "y", loc "x"]).isNone
+#guard (ownIndexCall [("j", "y.at"), ("y.at", "j")] [loc "y", loc "x"]).isSome
+
+/-- `ensures b.items[i + 1] == 0`, whose position is formed by arithmetic
+from a by-value parameter and a literal. -/
+def relNext : RelClause :=
+  RelClause.ofEnsures emptyBlock ["i"] ["r"]
+    { route := none, body := .rel (.cmp .eq (itemAt (.add (.name "i") (.lit 64 false 1))) (.lit 64 false 0)) }
+
+-- The names inside a kept position's arithmetic take the call's values too.
+#guard (footprint (relCallee [] [relNext]) (relArgs "x" "y")).map (·.access.path) ==
+  [loc "y" [.field "items", .index "(k + 1u64)"]]
+
+/-! ### The invariants a parameter's type carries [EFF-5, INV-2, REL-3] -/
+
+/-- A callee with no written contract that writes `value` through its second
+parameter. -/
+def besideInvariant (first second : FTy) (writes : EffRow := [ent .writes "other" [.field "value"]])
+    (supplied : Bool := false) (results : List FTy := []) : Boundary FTy Clause :=
+  { bnd [refP "part" first, refP "other" second] writes (results := results) with supplied }
+
+/-- EFF-5's judgment of a call of it with one path for each argument, at a
+caller that has proved the pairs `facts` distinct. -/
+def besideCall (callee : Boundary FTy Clause) (first second : CodePath) (facts : List (String × String) := []) :
+    Bool :=
+  (eff5Check (overlapAt facts) callee { callee := "helper", args := [.ref [first], .ref [second]] }).isNone
+
+-- `helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`: each element of
+-- `part` carries an invariant that reads its `value`. The bound position
+-- widens, so the call is refused, and accepted for an element of another
+-- array or a `part` whose elements carry none.
+#guard !besideCall (besideInvariant .marks .mark) (loc "x" [.range "a" "b"]) (loc "x" [.index "c"])
+#guard besideCall (besideInvariant .marks .mark) (loc "x" [.range "a" "b"]) (loc "y" [.index "c"])
+#guard besideCall (besideInvariant .record .mark) (loc "x" [.range "a" "b"]) (loc "x" [.index "c"])
+-- The invariant a parameter's own type declares, which reads `value` alone.
+#guard !besideCall (besideInvariant .mark .mark) (loc "x") (loc "x")
+#guard besideCall (besideInvariant .mark .record [ent .writes "other" [.field "count"]]) (loc "x") (loc "x")
+-- The invariant of a part of the referent reads `first.value`, and nothing
+-- of another part.
+#guard !besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "first"])
+#guard besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "left"])
+-- What a result's type carries is read through no reference parameter.
+#guard besideCall (besideInvariant .record .record (results := [.mark])) (loc "x") (loc "x")
+#guard (footprint (besideInvariant .record .record (results := [.mark, .marks])) [par "a", par "b"]).isEmpty
+
+-- A literal position is kept, so an element at another position is apart.
+#guard !besideCall (besideInvariant .headed .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+#guard besideCall (besideInvariant .headed .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("0u64", "j"), ("j", "0u64")]
+-- A position that reads a field, `items[at].value`, is kept as a
+-- requirement's. Where the callee writes the parameter its return leaves
+-- another `at`, and the postcondition's position widens, unless the build
+-- supplies the callee and it gives no such postcondition.
+private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .writes "other" [.field "value"]]
+#guard besideCall (besideInvariant .cursor .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("x.at", "j"), ("j", "x.at")]
+#guard !besideCall (besideInvariant .cursor .mark) (loc "x") (loc "x" [.field "items", .index "j"])
+#guard !besideCall (besideInvariant .cursor .mark cursorWrites) (loc "x") (loc "x" [.field "items", .index "j"])
+  [("x.at", "j"), ("j", "x.at")]
+#guard besideCall (besideInvariant .cursor .mark cursorWrites (supplied := true)) (loc "x")
+  (loc "x" [.field "items", .index "j"]) [("x.at", "j"), ("j", "x.at")]
+
+-- What the reads of a carried invariant are: the element's subscript is a
+-- bound variable, and the field's a value read through the parameter.
+#guard FTy.marks.invariants.flatMap (Lifted.reads [] "part" true) ==
+  [⟨"part", [.position (.index "#0") ⟨[.name "#0"], true, true, false⟩, .plain (.field "value")]⟩]
+#guard FTy.cursor.invariants.flatMap (Lifted.reads [] "part" false) ==
+  [⟨"part", [.plain (.field "items"),
+      .position (.index "part^.at") ⟨[.field (.deref (.name "part")) "at"], false, false, false⟩,
+      .plain (.field "value")]⟩,
+    ⟨"part", [.plain (.field "at")]⟩]
+
+/-- `helper(part: &capped, limit, other)`, which writes `other.value` and
+names its second parameter as the type of `part` names a constant. -/
+def besideConstant (mode : PassMode) : Boundary FTy Clause :=
+  bnd [refP "part" .capped, { name := "limit", mode, type := .record }, refP "other"]
+    [ent .writes "other" [.field "value"]]
+
+-- The constant is the declaring type's, so a call replaces it by no argument.
+-- The value `k` passed for `limit` is not the invariant's position: `j` apart
+-- from `k` alone leaves the call refused, and `j` apart from the constant
+-- lets it pass.
+#guard (footprint (besideConstant .owned) [.ref [loc "x"], .byValue false none [] "k", .ref [loc "y"]]).map
+    (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
+private def constantCall (facts : List (String × String)) : Bool :=
+  (eff5Check (overlapAt facts) (besideConstant .owned)
+    { callee := "helper",
+      args := [.ref [loc "x"], .byValue false none [] "k", .ref [loc "x" [.field "items", .index "j"]]] }).isNone
+#guard !constantCall [("j", "k"), ("k", "j")]
+#guard constantCall [("j", "limit"), ("limit", "j")]
+-- A reference parameter of that name is not read through either, nor is the
+-- carrying parameter itself where it has the constant's name.
+#guard (footprint (besideConstant .ref) [par "a", par "b", par "c"]).map (·.arg) == [0]
+#guard (footprint (bnd [refP "limit" .capped] []) [.ref [loc "x"]]).map (·.access.path) ==
+  [loc "x" [.field "items", .index "limit", .field "value"]]
+
+/-- `outer(part, other)`, which writes `other.value`, names `part` in neither
+its row nor a contract, and passes both on to `helper`. -/
+def outer : Boundary FTy Clause := besideInvariant .marks .mark
+
+-- STATE-6 and FN-4: `outer`'s callers compared what `part`'s type invariant
+-- reads with `other.value`, so `helper`'s own reads are apart from its write.
+#guard (callCheck (calleesOf [("helper", outer)]) outer (overlapAt []) 0
+  { callee := "helper", args := [par "part", par "other"] }).isNone
+#guard (callCheck (calleesOf [("helper", outer)]) outer (overlapAt []) 0
+  { callee := "helper", args := [par "other", par "other"] }).isSome
+-- An `outer` whose `part` carries no invariant gives its callers nothing to
+-- compare there.
+#guard (callCheck (calleesOf [("helper", outer)]) (besideInvariant .record .mark) (overlapAt []) 0
+  { callee := "helper", args := [par "part", par "other"] }).isSome
+-- `outer`'s row alone does not hold the two apart, so it is outside
+-- `RowAloneSeparates`.
+#guard rowApart outer (overlapAt []) ⟨.refParam "part", [.index .u64 (symIx "i"), .field (nameIx "value")]⟩
+  ⟨.refParam "other", [.field (nameIx "value")]⟩
+#guard !coversApart outer.rowCovers outer (overlapAt [])
+  ⟨.refParam "part", [.index .u64 (symIx "i"), .field (nameIx "value")]⟩
+  ⟨.refParam "other", [.field (nameIx "value")]⟩
 
 /-- `requires b.len <= 4`. -/
 def relLen : RelClause :=

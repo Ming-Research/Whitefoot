@@ -329,7 +329,11 @@ private theorem localCheck {xs ys : List DeclView} (perm : xs.Perm ys)
   | none =>
     simp only [c2.mp e]
     split
-    · exact fun h => h
+    · split
+      · exact fun h => h
+      split
+      · intro h; contradiction
+      next hx => simp [empty hx]
     split
     · exact fun h => h
     split

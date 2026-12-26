@@ -2,20 +2,21 @@
 //! ordinary typed FN-8/FN-9/RANGE-1 clauses and TYPE-11 templates; no body,
 //! runtime effect, reference invalidation or caller fact depends on these.
 
+use super::relation_shadow::Shadow;
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::{RelationPlace, SemanticUnsupported, UnsupportedSemanticFeature};
 use crate::semantic::kernel::invariant::limit::CarriedSet;
 use crate::semantic::kernel::invariant::{Subject, carried_reads, positions};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step, Version};
-use crate::semantic::kernel::sources::contracts::read_reads;
+use crate::semantic::kernel::relation::{Formed, Linear, Read, Root, Selected, Step, Version};
+use crate::semantic::kernel::sources::contracts::{clause_reads, read_reads};
 use crate::semantic::kernel::state::Types;
 use crate::semantic::kernel::state::facts::relation_keys;
-use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, MovedClause};
-use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep};
+use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, IntegerType, MovedClause};
+use crate::semantic::places::{CaptureId, CapturedTerm, CapturedValue, PlaceStep, ResolvedPlace};
 use crate::semantic::range_facts::{
-    CheckedRangeClause, CheckedRangePlace, CheckedRangeProjection, CheckedRangeRoot,
+    CheckedRangeClause, CheckedRangePlace, CheckedRangeProjection, CheckedRangeRoot, CheckedRangeShape,
     CheckedRangeStep, CheckedRangeTerm,
 };
 
@@ -92,7 +93,20 @@ impl Checker<'_, '_> {
         // range clauses). Give it a separate frame, restoring the caller's
         // scratch on every result, including a source or capability failure.
         let saved = std::mem::take(self.body);
-        let result = self.form_contract_read_footprint(check_context, signature);
+        let own = self
+            .types
+            .signatures
+            .get(signature.id.0 as usize)
+            .is_some_and(|own| own.node == signature.node);
+        let result = if own {
+            self.form_contract_read_footprint(check_context, signature)
+        } else {
+            // The contract of a formal, which a call through it judges by.
+            self.formed_apart(signature, |checker, signature| {
+                checker.form_contract_read_footprint(check_context, signature)
+            })
+            .map(|(reads, _)| reads)
+        };
         *self.body = saved;
         result
     }
@@ -165,7 +179,7 @@ impl Checker<'_, '_> {
             .filter(|_| !unsupplied_window)
         {
             let mut moved = Vec::new();
-            let checked = self.check_requires_moving(
+            let checked = self.check_requires(
                 context,
                 block,
                 &mut bindings.clone(),
@@ -190,7 +204,7 @@ impl Checker<'_, '_> {
                 );
             }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
-            for postcondition in self.check_range_postconditions(context, &selectors, &bindings)? {
+            for postcondition in self.check_range_postconditions(context, &selectors, &bindings, &mut moved)? {
                 collect_range_clause(
                     &postcondition.clause,
                     signature,
@@ -206,22 +220,21 @@ impl Checker<'_, '_> {
             {
                 // The new checker's sources read a callee's postconditions
                 // at a call checked before the callee's body: its relation
-                // is kept in the unit's contract table here, with no record
-                // and no rejection, which the body's own check gives.
-                let _ = self.shadow_postcondition(context, &selector, &bindings);
+                // is kept in the unit's contract table here, with no record,
+                // and with no rejection where the active formation expands it,
+                // which the body's own check gives.
+                let shadow = self.shadow_postcondition(context, &selector, &bindings).map(Shadow::unrecorded);
                 let expanded = self.expand_postcondition_clause(
                     context,
                     &selector,
                     &mut bindings.clone(),
                     &mut counters,
                 );
-                if let Some((expression, _)) = self.unless_moved(
-                    Some(&mut moved),
-                    signature.id,
-                    RelationPlace::Postcondition,
-                    &selector.block,
-                    expanded,
-                )? {
+                let settled = match expanded {
+                    Ok(expanded) => Some(expanded),
+                    refused => self.postcondition_outcome(context, &selector, &bindings, (shadow, refused), &mut moved)?,
+                };
+                if let Some((expression, _)) = settled {
                     collect_expanded(&expression, signature, ClauseState::Exit, &mut reads);
                 }
             }
@@ -355,14 +368,21 @@ impl Checker<'_, '_> {
             RelationPlace::Postcondition => ClauseState::Exit,
             _ => ClauseState::Entry,
         };
-        let mut keys = Vec::new();
-        relation_keys(&clause.relation, &mut keys);
-        for subscript in &clause.subscripts {
-            keys.extend(subscript.offset.terms.iter().map(|(read, _)| read.clone()));
-        }
         let mut formed = Vec::new();
-        for key in &keys {
-            read_reads(key, &mut formed);
+        match &clause.relation {
+            Formed::Plain(relation) => {
+                let mut keys = Vec::new();
+                relation_keys(relation, &mut keys);
+                for key in &keys {
+                    read_reads(key, &mut formed);
+                }
+            }
+            Formed::Forall(clause) => formed = clause_reads(clause),
+        }
+        for subscript in &clause.subscripts {
+            for (read, _) in &subscript.offset.terms {
+                read_reads(read, &mut formed);
+            }
         }
         // A subscript's base is selected from and not itself read, so it adds
         // only what its own subscripts read.
@@ -390,7 +410,7 @@ impl Checker<'_, '_> {
                 Selected::Value(parameter.ty)
             };
             let stated = self.stated_steps(signature, state, referent, steps)?;
-            let stop = (!stated.whole).then(|| clause.stop.clone());
+            let stop = (!stated.whole && !stated.widened).then(|| clause.stop.clone());
             add_stopped_read(signature, ordinal, stated.steps, stop, reads);
         }
         Ok(())
@@ -503,7 +523,8 @@ impl Checker<'_, '_> {
     /// The position `offset` selects, where the footprint states it with its
     /// value at the call: a literal, a const generic or a value parameter, and
     /// in a requirement, which reads the state at the call, an integer below a
-    /// parameter that no subscript selects.
+    /// parameter, or a measure there, at positions stated in the same way. A
+    /// sum of reads, a payload and a position below a page are not stated.
     fn stated_position(
         &self,
         signature: &FunctionSignature,
@@ -535,7 +556,7 @@ impl Checker<'_, '_> {
             .parameters
             .get(ordinal as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let steps = match (parameter.mode, read.steps.as_slice()) {
+        let (selected, steps) = match (parameter.mode, read.steps.as_slice()) {
             (CheckedMode::Own, []) => {
                 return Ok(Some(ContractReadStep::Row(if page {
                     CheckedEffectStep::Page(parameter.declaration)
@@ -543,15 +564,22 @@ impl Checker<'_, '_> {
                     CheckedEffectStep::Index(parameter.declaration)
                 })));
             }
-            (CheckedMode::Own, steps) | (CheckedMode::Reference, [Step::Referent, steps @ ..]) => steps,
+            (CheckedMode::Own, steps) | (CheckedMode::Reference, [Step::Referent, steps @ ..]) => {
+                (Selected::Value(parameter.ty), steps)
+            }
+            (mode, [Step::Referent, steps @ ..]) if mode.is_range() => (Selected::Run(parameter.ty), steps),
             _ => return Ok(None),
         };
         if state.widens_position(false, false) {
             return Ok(None);
         }
-        let stated = self.stated_steps(signature, state, Selected::Value(parameter.ty), steps)?;
+        let stated = self.stated_steps(signature, state, selected, steps)?;
         let Some(Selected::Value(ty @ CheckedType::Integer(_))) = stated.selected else {
-            return Ok(None);
+            let measured = stated.whole
+                && matches!(stated.steps.last(), Some(ContractReadStep::Row(CheckedEffectStep::Measure(_))));
+            return Ok((measured && !page)
+                .then(|| self.computed_position(signature, ordinal, &stated.steps, IntegerType::U64))
+                .flatten());
         };
         let mut path = Vec::with_capacity(stated.steps.len());
         for step in &stated.steps {
@@ -562,7 +590,14 @@ impl Checker<'_, '_> {
                     variant: *variant,
                     field: *field,
                 },
-                _ => return Ok(None),
+                _ => {
+                    let CheckedType::Integer(integer) = ty else {
+                        return Ok(None);
+                    };
+                    return Ok((!page)
+                        .then(|| self.computed_position(signature, ordinal, &stated.steps, integer))
+                        .flatten());
+                }
             });
         }
         let place = self.types.captured_places.intern_formal(path);
@@ -571,6 +606,139 @@ impl Checker<'_, '_> {
         } else {
             GoalProjection::FormalPlaceSubscript { ordinal, place, ty }
         })))
+    }
+}
+
+impl Checker<'_, '_> {
+    /// The position given by the integer of type `element` that `steps` select
+    /// below the parameter `ordinal`, in the form a range clause's positions
+    /// have.
+    fn computed_position(
+        &self,
+        signature: &FunctionSignature,
+        ordinal: u32,
+        steps: &[ContractReadStep],
+        element: IntegerType,
+    ) -> Option<ContractReadStep> {
+        let below = |ordinal: u32| CheckedRangePlace {
+            root: CheckedRangeRoot::Binding(BindingId(ordinal)),
+            path: if signature.parameters[ordinal as usize].mode.is_reference() {
+                vec![CheckedRangeStep::Referent]
+            } else {
+                Vec::new()
+            },
+            fixed_length: None,
+        };
+        let selected = |place, indices, projection, element| CheckedRangeTerm::Read {
+            place,
+            shape: CheckedRangeShape::Run,
+            indices,
+            projection,
+            element,
+            implicit_indices: Vec::new(),
+            guarded_from: None,
+        };
+        let mut indices = Vec::new();
+        let mut projection = Vec::with_capacity(steps.len());
+        for step in steps {
+            let index = match step {
+                ContractReadStep::Row(CheckedEffectStep::Field(field)) => {
+                    projection.push(CheckedRangeProjection::Field(*field));
+                    continue;
+                }
+                ContractReadStep::Row(CheckedEffectStep::Deref) => {
+                    projection.push(CheckedRangeProjection::BoxContent);
+                    continue;
+                }
+                ContractReadStep::Row(CheckedEffectStep::Measure(measure)) => {
+                    projection.push(CheckedRangeProjection::Measure(*measure));
+                    continue;
+                }
+                ContractReadStep::Row(CheckedEffectStep::Index(declaration)) => {
+                    let parameter = signature.parameters.iter().position(|one| one.declaration == *declaration)?;
+                    CheckedRangeTerm::Value(CheckedRangeRoot::Binding(BindingId(u32::try_from(parameter).ok()?)))
+                }
+                ContractReadStep::Captured(PlaceStep::Index(at)) => match at.term {
+                    CapturedTerm::Literal(value) => CheckedRangeTerm::Constant(i128::from(value)),
+                    CapturedTerm::Const(declaration) => CheckedRangeTerm::ConstGeneric {
+                        declaration,
+                        ty: IntegerType::U64,
+                    },
+                    _ => return None,
+                },
+                ContractReadStep::Projected(GoalProjection::FormalPlaceSubscript {
+                    ordinal,
+                    place,
+                    ty: CheckedType::Integer(element),
+                }) => {
+                    let path = self
+                        .types
+                        .captured_places
+                        .formal(*place)
+                        .into_iter()
+                        .map(|step| match step {
+                            PlaceStep::Field(field) => Some(CheckedRangeProjection::Field(field)),
+                            PlaceStep::Deref => Some(CheckedRangeProjection::BoxContent),
+                            _ => None,
+                        })
+                        .collect::<Option<Vec<_>>>()?;
+                    selected(below(*ordinal), Vec::new(), path, *element)
+                }
+                ContractReadStep::Computed(term, definitions) if definitions.is_empty() => term.clone(),
+                _ => return None,
+            };
+            projection.push(CheckedRangeProjection::Index(u32::try_from(indices.len()).ok()?));
+            indices.push(index);
+        }
+        Some(ContractReadStep::Computed(
+            selected(below(ordinal), indices, projection, element),
+            Vec::new(),
+        ))
+    }
+
+    /// The value the position `term` holds, a place of `signature`'s own
+    /// parameters, whose bindings are their ordinals: what a rejection spells
+    /// it by. `None` for a position no one place holds.
+    pub(super) fn position_place(&self, term: &CheckedRangeTerm) -> Option<CapturedValue> {
+        let term = match term {
+            CheckedRangeTerm::Constant(value) => CapturedTerm::Literal(u64::try_from(*value).ok()?),
+            CheckedRangeTerm::ConstGeneric { declaration, .. } => CapturedTerm::Const(*declaration),
+            CheckedRangeTerm::Value(CheckedRangeRoot::Binding(binding)) => CapturedTerm::Binding(*binding),
+            CheckedRangeTerm::Read { place, indices, projection, .. }
+                if place.path.iter().all(|step| *step == CheckedRangeStep::Referent) =>
+            {
+                let CheckedRangeRoot::Binding(binding) = place.root else {
+                    return None;
+                };
+                // The subscripts the projection does not number come first.
+                let numbered = projection.iter().filter(|step| matches!(step, CheckedRangeProjection::Index(_))).count();
+                let mut path = indices
+                    .iter()
+                    .take(indices.len().checked_sub(numbered)?)
+                    .map(|index| self.position_place(index).map(PlaceStep::Index))
+                    .collect::<Option<Vec<_>>>()?;
+                for step in projection {
+                    path.push(match step {
+                        CheckedRangeProjection::Field(field) => PlaceStep::Field(*field),
+                        CheckedRangeProjection::BoxContent => PlaceStep::Deref,
+                        CheckedRangeProjection::Measure(measure) => PlaceStep::Measure(*measure),
+                        CheckedRangeProjection::Payload { variant, field, .. } => PlaceStep::Payload {
+                            variant: *variant,
+                            field: *field,
+                        },
+                        CheckedRangeProjection::Index(index) => {
+                            PlaceStep::Index(self.position_place(indices.get(*index as usize)?)?)
+                        }
+                        CheckedRangeProjection::Tag(_) | CheckedRangeProjection::WholeElement => return None,
+                    });
+                }
+                let mut read = ResolvedPlace::binding(binding);
+                read.path = path;
+                CapturedTerm::Place(self.types.captured_places.intern(read))
+            }
+            _ => return None,
+        };
+        Some(CapturedValue::new(CaptureId::ValueDetermined, term))
     }
 }
 

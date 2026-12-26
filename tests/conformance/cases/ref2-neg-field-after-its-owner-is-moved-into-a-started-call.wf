@@ -1,0 +1,20 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn spend_later(value: Cell) -> result: u64 pure waits {
+  return value.n;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure waits {
+  doc "REF-2, WAIT-3: The argument of a started call moves the owner.";
+  let w = move start;
+  let r = &w.n;
+  let got = spawn spend_later(value: move w);
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

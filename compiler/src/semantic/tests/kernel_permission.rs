@@ -8,7 +8,7 @@
 //! finishes. A test reads the concrete inventory's functions, the group the
 //! active checker's verdicts and the source spellings went to.
 
-use crate::SemanticOutcome;
+use crate::{RuleSet, SemanticOutcome};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionKind};
 use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
@@ -32,10 +32,11 @@ use crate::semantic::kernel::permission::{
 use crate::semantic::kernel::state::loops::Iterations;
 use crate::semantic::kernel::state::recording::Recording as States;
 
-use super::with_semantics;
+use super::{with_semantics, with_semantics_under};
 
 mod accumulated;
 mod alone;
+mod answers;
 mod compared_reads;
 mod endless;
 mod enumerated;
@@ -44,6 +45,8 @@ mod layered;
 mod lengths;
 mod rebound;
 mod resting;
+mod ring_element_corners;
+mod ring_elements;
 mod run_lengths;
 mod segments;
 mod shared;
@@ -53,11 +56,15 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 
 /// The checker's outcome on `source`, and every inventory's judged functions.
 fn judged(source: &str) -> (String, Vec<GroupRecord>) {
+    judged_under(source, RuleSet::Active)
+}
+
+fn judged_under(source: &str, rule_set: RuleSet) -> (String, Vec<GroupRecord>) {
     // The unit's contract table is filled, as the corpus fills it, for the
     // certificates judged in a state the fact sources have been run over.
     let _contracts = Relations::contracts_only();
     let recording = Recording::start();
-    let outcome = with_semantics(source.as_bytes(), |outcome| match outcome {
+    let outcome = with_semantics_under(source.as_bytes(), rule_set, |outcome| match outcome {
         SemanticOutcome::Complete(_) => "accepted".to_owned(),
         other => format!("{other:?}"),
     });

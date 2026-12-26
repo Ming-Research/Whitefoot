@@ -12,10 +12,10 @@ is `EntriesApartAt`.
 namespace Kernel
 namespace ViewsProof
 
-variable {T K : Type} [DecidableEq T] [ContractReads K] {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
-  {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {tc : TypeCells T}
+  {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- The entry of chapter 7's row over a place that one of chapter 9's
 covers. -/
 theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -61,23 +61,19 @@ theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} 
         rw [place]
         exact (List.take_prefix _ _).trans (steps ▸ List.take_prefix _ _)
 
-/-- A function's covers with its contract left out are its row's. -/
+omit [TypeSys T] [ContractReads K] in
+/-- A path of a function's row that covers a place is an entry's. -/
 theorem row_covers {self : Boundary T K} {o : OverlapAt T} {r : RPlace T} {write : Bool}
-    (h : ((comparedCovers ({ self with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
-      (!write || w) && o.covers c r) = true) :
+    (h : (self.rowCovers.any fun (w, c) => (!write || w) && o.covers c r) = true) :
     ∃ e ∈ self.row, (write = true → e.cat = .writes) ∧ o.covers ⟨.refParam e.root, e.steps⟩ r = true := by
   obtain ⟨⟨w, c⟩, hc, says⟩ := List.any_eq_true.mp h
   obtain ⟨kind, covers⟩ := Bool.and_eq_true_iff.mp says
-  unfold comparedCovers at hc
-  rcases List.mem_append.mp hc with row | foot
-  · obtain ⟨e, he, eq⟩ := List.mem_map.mp row
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    refine ⟨e, he, ?_, covers⟩
-    intro write'
-    rw [write', Bool.not_true, Bool.false_or] at kind
-    exact beq_iff_eq.mp kind
-  · obtain ⟨x, hx, _⟩ := List.mem_map.mp foot
-    simp [selfFootprint, footprint] at hx
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp hc
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  refine ⟨e, he, ?_, covers⟩
+  intro write'
+  rw [write', Bool.not_true, Bool.false_or] at kind
+  exact beq_iff_eq.mp kind
 
 /-- The part of `RealizesProgram` about an answer that two places are apart,
 from the row and what the entries select. -/
@@ -96,7 +92,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
   have row := alone f listed (vm.node fn j) p q (by rw [name]; exact says)
   rw [name] at row
   have over : ∀ {r : RPlace T} {write : Bool} {x : String}, r.root = .refParam x →
-      ((comparedCovers ({ f.boundary with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
+      (f.boundary.rowCovers.any fun (w, c) =>
         (!write || w) && (states (vm.name fn) (vm.node fn j)).covers c r) = true →
       ∃ e ∈ b.row, (write = true → e.cat = .writes) ∧
         ∀ w, (w = true → e.cat = .writes) → entryCovers tc (pr fn j) x w r e = true := by
@@ -107,14 +103,14 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       rw [root] at root'
       exact (SRoot.refParam.inj root').symm
     exact ⟨y, hy, fun h => cat' (cat h), fun w hw => entry_covers (param.trans eq) hw root steps⟩
-  unfold rowApart at row
+  unfold coversApart at row
   dsimp only at row
   obtain ⟨resolved, row⟩ := Bool.and_eq_true_iff.mp row
   unfold apartGround
   dsimp only
   refine Bool.and_eq_true_iff.mpr ⟨resolved, ?_⟩
-  have opened : ∀ x s, besideOpened ({ f.boundary with requires := [], ensures := [] } : Boundary T K)
-      (states (vm.name fn) (vm.node fn j)) ⟨.refParam x, []⟩ ⟨.state s, []⟩ = true → (b.isRefParam x && b.atomicBinders.contains s) = true := by
+  have opened : ∀ x s, besideOpened f.boundary (states (vm.name fn) (vm.node fn j))
+      ⟨.refParam x, []⟩ ⟨.state s, []⟩ = true → (b.isRefParam x && b.atomicBinders.contains s) = true := by
     intro x s h
     unfold besideOpened at h
     dsimp only at h

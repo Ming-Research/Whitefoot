@@ -181,14 +181,14 @@ endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
   .read (v a (entryName "buf")) fun hb =>
     match hb with
-    | .range _ es _ =>
+    | .range ⟨_, false⟩ es _ =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
         .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
     | _ => .outside "buf holds no range reference"
 
 def loopCode : Rows := Rows.ofFns [[
   fun a => .write (v a "s") (.owned (Owned.agg false 0 (Parts.ofList (List.replicate 4 (some (u8 0))))))
-    (.write (v a (entryName "buf")) (.range (v a "s") (elemsOf a))
+    (.write (v a (entryName "buf")) (.range (v a "s").run (elemsOf a))
       (.write (v a "lo") (u64v 0) (.write (v a "hi") (u64v 2) (.finish (.goto (0, 1)))))),
   fillRow,
   fun a => .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
@@ -269,11 +269,11 @@ theorem fill_subst :
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
-    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b es ks)) :
+    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b.run es ks)) :
     (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
-  have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
-    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es ks) := h
+  have hr : rootSel st act (.refParam "buf") = some (.elems b.run es) := by
+    have h' : st.root? (.binding act (entryName "buf")) = some (.range b.run es ks) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
@@ -284,7 +284,7 @@ theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (e
 
 /-- Node 1's host call writes the places of `buf[lo..hi]` at its step. -/
 theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Place} {hl hh : Held}
-    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es ks))
+    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b.run es ks))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
       (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by
@@ -312,10 +312,14 @@ theorem fill_step {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame P
   | owned o => exact (exec_outside hx).elim
   | ref q => exact (exec_outside hx).elim
   | range b es =>
-    obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
-    obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
-    obtain rfl := exec_finish hx
-    exact fill_realized hgb hgl hgh
+    obtain ⟨b, keyed⟩ := b
+    cases keyed with
+    | true => exact (exec_outside hx).elim
+    | false =>
+      obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
+      obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
+      obtain rfl := exec_finish hx
+      exact fill_realized hgb hgl hgh
 
 example : RealizesCalls loopCode envL progL realL := by
   refine realizesCalls_of loopCode envL progL realL layoutL (fun _ => rfl)
@@ -328,8 +332,12 @@ example : RealizesCalls loopCode envL progL realL := by
       (RowEnds.read _ _ fun hb => by
         cases hb with
         | range b es =>
-          exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
-            RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
+          obtain ⟨b, keyed⟩ := b
+          cases keyed with
+          | true => exact RowEnds.outside _ (by unfold L6Stuck; decide)
+          | false =>
+            exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
+              RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
         | owned o => exact RowEnds.outside _ (by unfold L6Stuck; decide)
         | ref q => exact RowEnds.outside _ (by unfold L6Stuck; decide))
   · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl
@@ -344,7 +352,7 @@ example : RealizesCalls loopCode envL progL realL := by
       RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ => RowEnds.write _ _ _ (RowEnds.write _ _ _
         (RowEnds.finish _ (by exact trivial))))
   · exact dest_site fnL_main rfl (dest_rows fun _ _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
+      RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end)
 
 /-! ## An update call through a reference parameter [OP-12]
 
@@ -403,16 +411,16 @@ theorem fnU_upd : progU.fn? "upd" = some updU := by
 theorem fnU_g : progU.fn? "g" = some gU := by
   first | rfl | (simp [Prog.fn?, List.find?, progU, mainU, updU, gU, srcFn, exitFn, hostFn]; done)
 
-/-- The places of `p^.count` are the `count` field of `p`'s referent. -/
+/-- The places of a field of `p^` are that field of `p`'s referent. -/
 theorem places_field (val : Valuation) (st : Store) (act : ActId) (q : Place)
-    {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) :
-    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ = [q.below [nameIx "count"]] := by
+    {ks : List Place} (h : st.get? (v act (entryName "p")) = some (.ref q ks)) {f : String} :
+    (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field f]⟩ = [q.below [nameIx f]] := by
   have hr : rootSel st act (.refParam "p") = some (.one q) := by
     have h' : st.root? (.binding act (entryName "p")) = some (.ref q ks) := h
     simp only [rootSel, h']
-  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field "count"]⟩ =
+  have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "p", [.field f]⟩ =
       (((rootSel st act (.refParam "p")).bind fun sel =>
-        selStep callCells val st sel (.field (nameIx "count"))).map Sel.places).getD [] :=
+        selStep callCells val st sel (.field (nameIx f))).map Sel.places).getD [] :=
     rfl
   rw [e, hr]
   rfl
@@ -441,29 +449,38 @@ theorem upd_realized {m : Machine Pt} {fr : Frame Pt} {q : Place}
   rw [places_field _ _ _ _ hg]
   exact List.mem_singleton_self _
 
-/-- `main`'s call passes `x`'s place to `p`. -/
-theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
-    RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
-      [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] := by
-  refine ⟨by show updSite.args.length ≤ 2; decide, ?_⟩
-  intro k paths h hk hh
+/-- A call with one reference argument, of one path, binds its value to the
+callee's parameter and to the parameter's entry target. -/
+theorem refArgs_one {prog : Prog FTy Clause} {places : CodePath → List Place} {site : CallSite} {a : CodePath}
+    {h : Held} {p : String} {g : Fn FTy Clause} (args : site.args = [.ref [a]])
+    (found : prog.fn? site.callee = some g) (params : g.boundary.params = [refP p])
+    (named : h.targets = some (places a)) : RefArgsRealized prog places site [(p, h), (entryName p, h)] := by
+  refine ⟨by rw [args]; exact Nat.le_succ 1, ?_⟩
+  intro k paths x hk hh
+  rw [args] at hk
   cases k with
   | zero =>
-    have e1 : (some (CallArg.ref [loc "x"]) : Option CallArg) = some (.ref paths) := hk
-    have e2 : (some (Held.ref (v fr.act "x")) : Option Held) = some h := hh
+    have e1 : (some (CallArg.ref [a]) : Option CallArg) = some (.ref paths) := hk
+    have e2 : (some h : Option Held) = some x := hh
     cases e1
     cases e2
-    refine ⟨⟨loc "x", List.mem_singleton_self _, rfl⟩, ?_⟩
-    intro g p hg hp
-    have hg' : progU.fn? "upd" = some g := hg
-    rw [fnU_upd] at hg'
-    cases hg'
-    have e3 : (some (refP "p") : Option (BoundaryParam FTy)) = some p := hp
+    refine ⟨⟨a, List.mem_singleton_self _, named⟩, ?_⟩
+    intro g' q hg hp
+    rw [found] at hg
+    cases hg
+    rw [params] at hp
+    have e3 : (some (refP p) : Option (BoundaryParam FTy)) = some q := hp
     cases e3
     exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
   | succ k =>
     have e1 : (none : Option CallArg) = some (.ref paths) := hk
     cases e1
+
+/-- `main`'s call passes `x`'s place to `p`. -/
+theorem upd_arg (m : Machine Pt) (fr : Frame Pt) :
+    RefArgsRealized progU (realU.placesAt m fr "main" 1) updSite
+      [("p", .ref (v fr.act "x")), (entryName "p", .ref (v fr.act "x"))] :=
+  refArgs_one rfl fnU_upd rfl rfl
 
 example : DestinationsRealized updCode {} progU realU := by
   refine destinations_by_site updCode {} progU realU layoutU (fun _ => rfl)
@@ -474,7 +491,7 @@ example : DestinationsRealized updCode {} progU realU := by
       obtain rfl := exec_finish hx
       exact And.intro (resultsTo_nil fun _ hd => by cases hd) (upd_arg m fr)
   · exact dest_site fnU_main rfl (dest_rows fun _ _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
+      RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end)
   · exact dest_site fnU_upd rfl fun m _ st fr _ _ _ hrun hx => by
       have hred : st.reach.redirect = [] :=
         noCopies_of_run (n := 16) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.2.1

@@ -175,7 +175,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     set b = b +wrap 7_u8;
   }
   let total = s.inner.len;
-  if total == 20_u64 {
+  let total_probe = opaque_u64(value: total);
+  if total_probe == 20_u64 {
   } else {
     return exit_status(code: 1_u8);
   }
@@ -204,7 +205,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     place_back(window: &observed.inner, value: byte);
   }
   let stored = observed.inner.len;
-  if stored == 6_u64 {
+  let stored_probe = opaque_u64(value: stored);
+  if stored_probe == 6_u64 {
   } else {
     return exit_status(code: 1_u8);
   }
@@ -227,4 +229,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     }
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

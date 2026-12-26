@@ -107,6 +107,9 @@ pub(crate) struct Problem {
     pub(crate) conditions: Vec<Condition>,
     /// Each named combination's truth value, with the choices that define it.
     pub(crate) named: Vec<(AtomId, Vec<usize>)>,
+    /// Whether a literal stands for a value equality of more parts than a
+    /// problem holds atoms, which counts as that many [DER-2].
+    pub(crate) unlisted: bool,
 }
 
 /// What the decision found of a problem.
@@ -214,7 +217,7 @@ impl<'p> Branch<'p> {
         let mut new = Vec::new();
         for (literals, tags) in sets {
             for literal in *literals {
-                self.reached.extend(literal.atoms());
+                self.reached.extend(literal.names());
                 if self.known.get(literal).is_none() {
                     Rc::make_mut(&mut self.known).own.insert(literal.clone(), tags.clone());
                     new.push((literal, tags));
@@ -273,13 +276,17 @@ impl<'p> Branch<'p> {
     /// `None` where they are consistent, which a point at which `more` is
     /// true, or one moved to where it is, shows without the theory step.
     fn refutes(&mut self, more: &[Literal], work: &mut Work) -> Option<Tags> {
-        if self.points.iter().flatten().any(|point| point.holds_all(more)) {
+        // An equality can make two domain atoms one, which no point's literals
+        // show, so a point answers one only where it tells them apart.
+        let equates = more.iter().any(|literal| literal.rel == Rel::Eq);
+        let apart = |point: &Point| !equates || self.held.tells_domains_apart(point);
+        if self.points.iter().flatten().any(|point| point.holds_all(more) && apart(point)) {
             return None;
         }
         if !more.iter().any(|literal| matches!(literal.rel, Rel::Domain { .. })) {
             let wanted = more.iter().collect::<Vec<_>>();
             let mut points = self.points.iter().flatten().rev();
-            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted)) {
+            if let Some(point) = points.find_map(|point| self.held.moved(point.as_ref().clone(), &wanted).filter(apart)) {
                 self.keep(Rc::new(point));
                 return None;
             }
@@ -482,16 +489,16 @@ impl<'p> Run<'p> {
             .iter()
             .filter(|given| given.reaches || matches!(given.literal.rel, Rel::Ne | Rel::Excluded(_) | Rel::Included(_)))
         {
-            reached.extend(given.literal.atoms());
+            reached.extend(given.literal.names());
         }
         for rule in problem.rules.iter().filter(|rule| rule.unconditional()) {
             for literal in rule.guards.iter().chain(&rule.conclusions) {
-                reached.extend(literal.atoms());
+                reached.extend(literal.names());
             }
         }
         for choice in problem.choices.iter().filter(|choice| choice.join.is_none()) {
             for literal in choice.alternatives.iter().flatten() {
-                reached.extend(literal.atoms());
+                reached.extend(literal.names());
             }
         }
         let none = Tags::default();
@@ -572,7 +579,8 @@ impl<'p> Run<'p> {
         if let Some((holds, tags)) = branch.truth(literal) {
             return Some(Answer { holds, tags, new: false });
         }
-        // Only a domain atom or its negation among the literals decides it.
+        // Only a domain atom among the literals that is it or its negation
+        // over the solutions decides it.
         if matches!(literal.rel, Rel::Domain { .. }) {
             return None;
         }
@@ -743,7 +751,7 @@ impl<'p> Run<'p> {
                 branch.live[index] = Some(because);
                 // It is an open item from here on.
                 for literal in rule.guards.iter().chain(&rule.conclusions) {
-                    branch.reached.extend(literal.atoms());
+                    branch.reached.extend(literal.names());
                 }
             }
             let mut because = branch.live[index].clone().unwrap_or_default();

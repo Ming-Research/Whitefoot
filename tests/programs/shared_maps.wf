@@ -63,7 +63,7 @@ fn watch_sums(store: Shared<Totals>, store_map: Shared<ConcurrentHashMap<u64>>, 
   return unit;
 }
 
-fn bump_together(store: &Shared<Totals>, store_map: &Shared<ConcurrentHashMap<u64>>, mismatches: &Shared<u64>) -> result: unit reads(store), reads(mismatches), reads(store_map) waits {
+fn bump_together(store: &Shared<Totals>, store_map: &Shared<ConcurrentHashMap<u64>>, mismatches: &Shared<u64>) -> result: unit reads(store), reads(store_map), reads(mismatches) waits {
   for @start (index in 0_u64..8_u64) {
     let handle = shared_share::<Totals>(shared: store);
     let handle_map = shared_share::<ConcurrentHashMap<u64>>(shared: store_map);
