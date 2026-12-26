@@ -75,7 +75,7 @@ def valid (d : ValidityDigest) (r : Root) : Bool := d.any fun x => x.root == r &
 
 /-- The base, the ordered elements and the selecting key sets of the last range
 bound to a root. -/
-def range (d : ValidityDigest) (r : Root) : Option (Place × List Place × List Place) := do
+def range (d : ValidityDigest) (r : Root) : Option (RunBase × List Place × List Place) := do
   let x ← d.find? (·.root == r)
   let b ← x.support.base
   return (b, x.targets, x.support.selectors)

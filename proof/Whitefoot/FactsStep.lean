@@ -142,7 +142,7 @@ section Proofs
 open ReadyArrivalsProof
 
 section
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
 
 theorem recordsAfter_succ :
     ∀ (rest : List (Machine P)) (w : ArrivalState P) (m : Machine P) (j : Nat) {x y : Machine P}
@@ -233,7 +233,7 @@ theorem readyCheck_covers {F : FactsSpec σ} {records : ArrivalState SourcePt} {
 /-- Where every execution is covered, so is every ready strand of every
 machine of each, read from some records. -/
 theorem covered_of_execution {C P C' P' : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] [Code C' P']
-    [BEq P'] {sym : C} {code : C'} {env : Env} {derives : State σ → Obligation → Bool}
+    [BEq P'] [PointReading P'] {sym : C} {code : C'} {env : Env} {derives : State σ → Obligation → Bool}
     {hist : Array Event → σ.History} {joinOf : P' → Option String} {preds : P' → List P'} {opens : P' → List (String × String)}
     {referent : String → Option String} {pointOf : P' → P}
     (cov : CoveredRuns σ sym code env derives hist joinOf preds opens referent pointOf) {ms : List (Machine P')}

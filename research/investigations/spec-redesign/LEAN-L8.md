@@ -184,11 +184,13 @@ read premise of `DerivesSound`.
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
   (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. For the executions that reach no parallel
-  group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
-  induction on the execution from the open statements of five pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, and
-  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts. The premises at an
+  every real entry and return. For the executions that take no parallel
+  group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  induction on the execution from the open statements of six pieces, which
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
+  parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
+  piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
   from the open statements of #1992 to #1995
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
@@ -3154,10 +3156,78 @@ acceptance derived them (`typeInvariantRejections`).
   reports no step and `lake exe runs` fails (the same run, on `02b7aca37`);
   with the check as merged it passes (run 50800855008).
 
-**Members.** An overlap site's members have no symbolic code yet. They
-share their starter's bindings, so their reads may need a finer comparison
-than a root's whole place: the paths a reference parameter's row reads.
-That would change only `coverPlaces` and `UntouchedKeepsCovered`.
+**Members.** The machine gives each member of an overlap site an activation of
+its own, run in order or overlapped. The language has no such layer: a member
+is a statement of the activation that reached the site. So a member's entry is
+read as that activation's arrival at the statement, and its return as the point
+after the statement's call, which the symbolic code has already
+(`PointReading`, `SPt.of`); the record of its arrivals is that activation's
+(`recordKey`). The second member goes on from what the first left. A member's
+entry runs the statement's own row (`SiteCode.member_row`). The steps that only
+a site makes are `SiteStepsTaken` (#2024, open).
+
+Members run in order add one fact to what other sources leave alone: whose
+activations a strand's frames read. A strand runs its own origin and that of
+each member it began in order, no other strand runs one of them, and the
+activation that reached a site waits below its members on the same stack
+(`SiteFramesStand`, #2024, open). `OthersAndAtomic` is proved once from it, for
+every execution in which no site's permission is taken (#2021). Two statements,
+one of the executions that reach no site and one of the others, were not kept:
+a machine keeps its members, so the first says nothing of any machine after a
+site, and the second would have proved it all again.
+
+Each field of the pieces is read at the three points a site adds. "As the
+statement" means that the point, the activation and the state read are those of
+the plain statement, so the field asks what it asks of a program with no site.
+
+| Field | The machine before the launch | A member's entry | A member's return |
+| --- | --- | --- | --- |
+| `RowsTake.calls`, `ExpressionsTake.calls` (`CallsTake`) | left out (`Control.evaluatesArguments`): the row ends in `.overlap` and evaluates no argument, so what the field asks of an executed call would be false | holds as the statement: the row is the statement's but for its resume point and the places of the results a statement releases, of which a member receives none (`SiteCode.member_row`) | says nothing: the point after a call is no point that makes one |
+| `FormsTake.arrives` | as the statement: the strand arrived there by an ordinary step | the first member's is no arrival (`Reader.Launches`). A later one's last point is a member's return, which is left out: `SiteStepsTake.returns` says it | says nothing: the last point, the member's entry, makes a call |
+| `FormsTake.ends` | says nothing: the row returns nothing, and the point makes a call | says nothing: the row calls | left out: its row returns, and ends no activation of the source |
+| `FormsTake.stops` | says nothing: the row evaluates no operation, and a site that cannot begin stops for a reason `StuckOwners.lean` gives to the contexts | as the statement: the same operations are evaluated, in the activation that reached the site | says nothing: the row evaluates nothing |
+| `ExpressionsTake.values`, `.places`, `.guards`; `WritesTake` | as the statement: they speak of a walk or a write from an arrival part of the way along the statement's edge, of the type its value's name gets (`TypedAfter`), and of the validity it leaves in the activation the statement belongs to (`ValidOn`), and not of the row | the same | they speak of the edge after the call, whose acts only leave scopes: of no expression and no write that has acts, and of a place's name as at the end of any statement, while the edge has it in use (`PlaceAt.InUse`) |
+| `StepsTakeEdges.goes`, `.enters` | says nothing: the point makes a call | the same | says nothing: the strand goes on in another activation of the machine, and it waits at no guard |
+| `ArrivalsReached` and `StepsTakeEdges.ends` | as `FormsTake.arrives` and `.ends`, whose parts they are | the same | left out, as those are |
+| `EntersAndReturns.enters` | as the statement | says nothing: the activation has arrived before | the same |
+| `EntersAndReturns.returns` | as the statement | says nothing: the first is no arrival, and a later one's last point makes no call | holds: the last point is the member's entry, and the arrival is the call's continuation, so the way passes no transfer (`Reader.StepWay.here`) |
+| `InPlaceCallDescribed.returns` | concludes that the row that made the call evaluated its arguments, which is false of this row: the activation leaves by it for the member's entry, which is no arrival (`Reader.Launches`), so no arrival follows it at once | as the statement | says nothing: the point makes no call |
+| `Reader.SlotsHold`, in each field that gives it | as the statement | the slots are those of the activation that reached the site, at the statement's point | says nothing but where the statement's edge leaves a slot for a later row, and an expression statement leaves none |
+| `EntersAndReturns.ends` | says nothing: the row returns nothing | the same | says nothing: the point makes no call |
+| `ReturnedReferencesValid` | says nothing: the row returns nothing | the same | left out: the return ends no function, and what a postcondition reads at the function's end can be without a value there |
+| `Reader.StartedHold`, in each field that gives it | as the statement | as the statement: the starts and the points in their reach are those of the activation that reached the site, and a member starts no call whose result a binding takes (`siteMember`) | as at the point after the statement's call, which stands in the same statement |
+| `ReadsThere.entry`, `.returns` | they name no frame, but activations and symbolic points | the same | the same |
+| `ReadsThere.enters`, `.goesOn`, `.invariants`; `JoinsTake.enters`, `.goesOn` | as the statement: the way there passes what lies before it | the first is no arrival; between two members of a site lies no header and no invariant (`runLength`) | says nothing: the way ends at the continuation, which no transfer reaches |
+| `JoinsTake.took` | as the statement | a join is asked of the machine's own point, and a member's takes none, so the record is unchanged | the same |
+| `JoinsTake.apart` | names no machine | the same | the same |
+| `SelectsReferences` | as the statement | the same: it speaks of a run that stands in the activation that reached the site | the same |
+| `SiteStepsTake.launches` | says nothing: it speaks of the machine after | the first member's: the reading is the one before, the hidden slots hold what they did, and no call is started | says nothing |
+| `SiteStepsTake.returns` | says nothing, but where another site ended just before | a later member's: reached from the point after the call before it | says nothing: the last point is an entry |
+
+After the last member the arrival at the point the site goes on at has a
+member's return as its last point: `FormsTake.arrives` leaves it out,
+`SiteStepsTake.returns` says it, and the headers, invariants and joins on that
+way are those of the last statement's edge, of which `ReadsThere` and
+`JoinsTake` speak from the point after the call.
+
+`Fixtures/OverlapStates.lean` checks each step of four programs run in order
+against the acts of the symbolic code, and at every machine the row condition
+of `CallsTake` and `SiteFrames`.
+
+No iterations of a loop run as members in the model's code. `siteRow`
+(`SourceSites.lean`) alone makes the control `.overlap`, over a `SourceSite`,
+whose members are the adjacent call statements of one block; no row of the
+construct table (`sourceRowWith`, `Rows.lean`), a loop's among them, makes one. So a loop [PAR-2] runs as any other loop, whose
+states the symbolic code has, and needs no form of its own here.
+
+What an overlapped member's arrival reads is not settled. It has the bindings
+of the activation that reached the site, but its strand is its own, and its
+strand's record begins at the launch: it lacks that activation's store at entry
+and the edges its joins took. A referent of a rebound parameter, or a state
+that rests on an earlier join, is misread there. It is to be settled with what
+SAFE-2 says of overlapped members (#893). Their reads may also need a finer
+comparison than a root's whole place: the paths a reference parameter's row
+reads. That would change only `coverPlaces` and `UntouchedKeepsCovered`.
 
 ### The atomic statement and the scope end
 

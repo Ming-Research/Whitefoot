@@ -69,7 +69,7 @@ theorem unprojected_not_lawful : ¬ StateLaws unprojected := by
 
 /-- The trace of an entry that receives a reference and a range. -/
 def received : Array Event :=
-  ((bindEvents act0 [("r", .ref (pl "x") []), ("s", .range (pl "x") [pl "x"] []), ("n", .owned (u 1))]).map
+  ((bindEvents act0 [("r", .ref (pl "x") []), ("s", .range (pl "x").run [pl "x"] []), ("n", .owned (u 1))]).map
     fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray
 
 #guard refValid received (.binding act0 "r") && refValid received (.binding act0 "s")

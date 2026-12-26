@@ -441,7 +441,7 @@ call's arguments. -/
 theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine SourcePt) : LaunchValuesCovered c env J V den m := by
   intro _ _ _ _ _ _ _ _ _ _ entry arg _ _ _ _ _ row _ at_ given shared
-  obtain ⟨_, _, _, _, _, _, entries, _⟩ := SiteCode.launch_row row
+  obtain ⟨_, _, _, _, _, entries, _⟩ := SiteCode.launch_row row
   obtain ⟨_, _, made⟩ := SourceCopies.mapM_ok_mem entries entry (List.mem_of_getElem? at_)
   obtain ⟨_, isRef⟩ := siteMember_refs made arg given
   rw [isRef] at shared
