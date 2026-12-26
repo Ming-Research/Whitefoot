@@ -272,15 +272,15 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
 
 end Reading
 
-/-! ## The slots of a member's row -/
+/-! ## The slots of a row that takes none -/
 
 open FirstReads in
-/-- A row at a statement's first phase, which is no return, lists no slot of an
-earlier row where it does not begin by taking a call's result. -/
+/-- A row at a phase no value of the statement is kept to, but for a call's
+result, lists no slot of an earlier row where it does not begin by taking
+that result. -/
 theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
-    {pt : SourcePt} {act : ActId} (phase : pt.phase = 0)
-    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row)
-    (kind : ∀ f s, source.fn? pt.fn = some f → stmtAt f.body pt.pos = some s → s.stmt.prod ≠ "return_stmt") :
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
     hiddenSlots prm source c row pt act = [] := by
   unfold hiddenSlots
   dsimp only
@@ -291,15 +291,17 @@ theorem no_slots {σ : StateSetting} {prm : RowParams} {source : Source} {c : Sr
           [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
       | _ => []) = [] := by
     cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
-  refine List.append_eq_nil_iff.mpr ⟨List.append_eq_nil_iff.mpr ⟨first, ?_⟩, ?_⟩
-  · exact ite_eq_right (by simp [phase])
+  have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by
+    simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
+    omega
+  refine List.append_eq_nil_iff.mpr ⟨List.append_eq_nil_iff.mpr ⟨first, ite_eq_right kept⟩, ?_⟩
+  split
   · split
-    · rename_i f s found
-      obtain ⟨g, hg, h⟩ := Option.bind_eq_some_iff.mp found
-      obtain ⟨s0, hs0, eq⟩ := Option.map_eq_some_iff.mp h
-      cases eq
-      exact ite_eq_right (by simpa using kind _ _ hg hs0)
+    · have made : (pt.phase - 20) / 2 = 0 := by omega
+      rw [ite_eq_right (show ¬ pt.phase = 17 by omega), made]
+      rfl
     · rfl
+  · rfl
 
 end SitePlaces
 end DescribeProof

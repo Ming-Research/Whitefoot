@@ -1,5 +1,6 @@
 import Whitefoot.SourceNames
 import Whitefoot.SourceArguments
+import Whitefoot.SourceStarts
 import Whitefoot.SyntaxProof.Compose
 import Whitefoot.DescribeProof.Others
 
@@ -16,6 +17,9 @@ a row lists no slot, as a site's own row does (`member_begins`).
   declarations a record derives (`reads_unhashed`).
 - `Begins` says of a row's first access that its root satisfies a condition,
   which the rows that evaluate operands keep (`begins_call`).
+- The row of a point control comes to from another statement, or of a call
+  statement's edge, takes no result either (`Fresh`, `fresh_begins`): only a
+  later row of the statement that made a call takes it.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the source's rows.
@@ -292,15 +296,23 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | (apply atom; intro _ _)
           | split
 
-private theorem begins_atoms {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
+private theorem begins_atoms_at {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
     (hs : ScopeAt N act scope) {fuel : Nat} : ∀ {ns : List Tree} {k : List Held → Row P},
-    (∀ vs, Begins N (k vs)) → Begins N (withAtoms prm src act scope fuel ns k)
+    (∀ vs, (∀ h ∈ vs, At N h) → Begins N (k vs)) → Begins N (withAtoms prm src act scope fuel ns k)
   | [], k, hk => by
     rw [withAtoms]
-    exact hk []
+    exact hk [] fun _ h => by cases h
   | n :: ns, k, hk => by
     rw [withAtoms]
-    exact (begins_operands prm src act hs fuel).1 n _ fun v _ => begins_atoms hs fun vs => hk (v :: vs)
+    refine (begins_operands prm src act hs fuel).1 n _ fun v hv => begins_atoms_at hs fun vs hvs => hk (v :: vs) ?_
+    intro h mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact hv
+    · exact hvs h mem
+
+private theorem begins_atoms {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
+    (hs : ScopeAt N act scope) {fuel : Nat} {ns : List Tree} {k : List Held → Row P} (hk : ∀ vs, Begins N (k vs)) :
+    Begins N (withAtoms prm src act scope fuel ns k) := begins_atoms_at hs fun vs _ => hk vs
 
 /-- The row of a call begins at a binding in scope, or makes no access. -/
 theorem begins_call {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {act : ActId}
@@ -347,6 +359,381 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
           · exact begins_call scope
           · exact begins_outside _
       · exact begins_outside _
+
+/-! ## The row at a point control comes to -/
+
+section Parts
+
+variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {act : ActId}
+  {scope : List (String × String)} {fuel : Nat}
+
+private theorem begins_finish (c : Control P) : Begins N (.finish c) := True.intro
+
+private theorem begins_write (p : Place) (v : Held) (next : Row P) : Begins N (.write p v next) := True.intro
+
+private theorem begins_read {p : Place} {k : Held → Row P} (h : N p.root) : Begins N (.read p k) := h
+
+private theorem begins_consume {p : Place} {k : Held → Row P} {mark : Bool} (h : N p.root) :
+    Begins N (.consume p k mark) := h
+
+private theorem begins_ite {c : Prop} [Decidable c] {a b : Row P} (yes : Begins N a) (no : Begins N b) :
+    Begins N (if c then a else b) := by
+  split
+  · exact yes
+  · exact no
+
+private theorem begins_atom (hs : ScopeAt N act scope) {n : Tree} {k : Held → Row P}
+    (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withAtom prm src act scope fuel n k) :=
+  (begins_operands prm src act hs fuel).1 n k hk
+
+private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : Place → Row P}
+    (hk : ∀ q : Place, N q.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
+  (begins_operands prm src act hs fuel).2.1 n k hk
+
+private theorem begins_args (hs : ScopeAt N act scope) {as : List (String × Tree)}
+    {k : List (String × Held) → Row P} (hk : ∀ args, Begins N (k args)) :
+    Begins N (withArgs prm src act scope fuel as k) := begins_atoms hs fun _ => hk _
+
+private theorem begins_result {r : Except String Owned} {k : Held → Row P} (hk : ∀ h, Begins N (k h)) :
+    Begins N (fromResult r k) := by
+  cases r with
+  | ok v => exact hk (.owned v)
+  | error why => exact begins_outside why
+
+private theorem begins_exchange {a b : Place} {next : Row P} (h : N a.root) : Begins N (Row.exchange a b next) := h
+
+private theorem begins_expr (hs : ScopeAt N act scope) {e : Tree} {k : Held → Row P} (hk : ∀ h, Begins N (k h)) :
+    Begins N (withExpr prm src act scope fuel e k) := by
+  simp only [withExpr]
+  repeat' first
+    | exact begins_outside _
+    | exact hk _
+    | exact begins_atom hs fun h _ => hk h
+    | exact begins_result hk
+    | (with_reducible refine begins_exchange ?_
+       exact at_ref (values _ List.mem_cons_self))
+    | (refine begins_atoms_at hs ?_; intro _ values)
+    | split
+
+private theorem begins_exprs (hs : ScopeAt N act scope) {es : List Tree} {k : List Held → Row P}
+    (hk : ∀ vs, Begins N (k vs)) : Begins N (withExprs prm src act scope fuel es k) := by
+  induction es generalizing k with
+  | nil =>
+    rw [withExprs]
+    exact hk []
+  | cons e es ih =>
+    rw [withExprs]
+    exact begins_expr hs fun h => ih fun vs => hk (h :: vs)
+
+private theorem begins_writes {ps : List (Place × Held)} {next : Row P} (h : Begins N next) :
+    Begins N (writeAll ps next) := by
+  cases ps with
+  | nil => exact h
+  | cons p ps => exact True.intro
+
+private theorem begins_passed {ps : List (String × PassMode)} {hs : List Held} {k : List (String × Held) → Row P}
+    (hk : ∀ args, Begins N (k args)) : Begins N (withPassed ps hs k) := by
+  unfold withPassed
+  split
+  · exact hk _
+  · exact begins_outside _
+
+private theorem begins_enter {t : CallTarget} {hs : List Held} {dest : Place} {resume : Option P} :
+    Begins N (enterTarget mk t hs dest resume) := by
+  unfold enterTarget
+  refine begins_passed fun args => ?_
+  repeat' first
+    | exact begins_outside _
+    | exact begins_finish _
+    | dsimp only
+    | split
+
+private theorem begins_target (hs : ScopeAt N act scope) {t : CallTarget} {as : List Tree} {dest : Place}
+    {resume : Option P} : Begins N (targetRow mk prm src act scope fuel t as dest resume) :=
+  begins_atoms hs fun _ => begins_enter
+
+private theorem begins_startTarget (hs : ScopeAt N act scope) {t : CallTarget} {as : List Tree} {dest : Option Place}
+    {resume : Option P} : Begins N (startTargetRow mk prm src act scope fuel t as dest resume) := by
+  unfold startTargetRow
+  refine begins_atoms hs fun _ => begins_passed fun _ => ?_
+  repeat' first
+    | exact begins_outside _
+    | exact begins_finish _
+    | split
+
+private theorem begins_updated (hs : ScopeAt N act scope) {place : Tree} {moves : Bool}
+    {enter : Place → Held → Row P} : Begins N (takeUpdated prm src act scope fuel place moves enter) := by
+  unfold takeUpdated
+  refine begins_place hs fun q hq => ?_
+  split
+  · exact begins_consume hq
+  · exact begins_read hq
+
+private theorem begins_update (hs : ScopeAt N act scope) {u : UpdateCall} {resume : Option P} :
+    Begins N (updateRow mk prm src act scope fuel u resume) := begins_updated hs
+
+private theorem begins_targetUpdate (hs : ScopeAt N act scope) {u : TargetUpdate} {resume : Option P} :
+    Begins N (targetUpdateRow mk prm src act scope fuel u resume) := begins_updated hs
+
+private theorem begins_tail (hs : ScopeAt N act scope) {info : PosLookup} {pt : SourcePt} {f : SourceFn}
+    {as : List Tree} : Begins N (tailRow mk prm src info pt act scope fuel f as) :=
+  begins_atoms hs fun _ => begins_passed fun _ => begins_finish _
+
+private theorem begins_apply {op : ObjectOp} {h : Held} (at_ : At N h) {dest : Place} {next : P} :
+    Begins N (op.apply h dest next) := by
+  unfold ObjectOp.apply
+  split
+  · exact begins_finish _
+  · exact begins_outside _
+  · exact begins_read (at_ref at_)
+  · exact begins_outside _
+
+private theorem begins_edge {info : PosLookup} {f : SourceFn} {pos : SPos} {ph : Nat} {established : List String}
+    {target : Option Arrival} {first : List (Place × (Owned → List ObjId))} {own : List String} :
+    Begins N (edge mk prm info f act pos ph established target first own) := by
+  unfold edge
+  repeat' first
+    | exact begins_outside _
+    | exact begins_finish _
+    | dsimp only
+    | split
+
+private theorem begins_propagate {outcome : Owned → Except String (Bool × Owned)} {onOk : Owned → Row P}
+    {onErr : Held → Row P} (ok : ∀ x, Begins N (onOk x)) (err : ∀ h, Begins N (onErr h)) (h : Held) :
+    Begins N (propagateCont outcome onOk onErr h) := by
+  cases h with
+  | owned v =>
+    simp only [propagateCont]
+    split
+    · exact ok _
+    · exact err _
+    · exact begins_outside _
+  | ref _ => exact begins_outside _
+  | range _ _ => exact begins_outside _
+
+private theorem begins_holdAll (hs : ScopeAt N act scope) {pos : SPos} {held : List (String × Tree)} {next : Row P}
+    (h : Begins N next) : Begins N (holdAll prm src act scope fuel pos held next) := by
+  cases held with
+  | nil => exact h
+  | cons e held =>
+    obtain ⟨x, a⟩ := e
+    simp only [holdAll]
+    exact begins_atom hs fun _ _ => begins_write _ _ _
+
+private theorem begins_hold {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {m : PartMove} {second : Nat} :
+    Begins N (holdRow mk prm src pt act pi m second) := by
+  unfold holdRow
+  split
+  · exact begins_outside _
+  · exact begins_holdAll hs (begins_finish _)
+
+private theorem begins_list {pi : PosInfo} (hs : ScopeAt N act pi.scope) {pt : SourcePt} {es : List Tree} {i : Nat} :
+    Begins N (listRow mk prm src pt act pi es i false) := by
+  unfold listRow
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  repeat' first
+    | exact begins_outside _
+    | exact begins_hold hs
+    | with_reducible exact begins_call hs
+    | with_reducible exact begins_target hs
+    | (with_reducible refine begins_atom hs ?_; intro _ at_; exact begins_apply at_)
+    | (with_reducible refine begins_expr hs ?_; intro _; exact begins_write _ _ _)
+    | split
+
+end Parts
+
+/-- A row that takes a held result stands at no point a proof excludes. -/
+private theorem begins_never {p : Place} {copy : Option Bool} {k : Held → Row P} (no : False) :
+    Begins N (takeOne p copy k) := no.elim
+
+private theorem begins_neverHeld {ps : List (Place × Option Bool)} {k : List Held → Row P} (no : False) :
+    Begins N (takeHeld ps k) := no.elim
+
+/-- The phase of a statement at which control comes to it from another, or, of
+a call statement that moves no part, at which its edge is taken: its first, the
+join of a call it started, the end of an atomic statement's block, an empty
+loop body's own point, and a counted loop's update. -/
+def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
+  phase = 0 ∨ phase = 5 ∨ phase = 7 ∨ (phase = 1 ∧ pi.stmt.prod = "loop_stmt") ∨
+    (phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧ partMove? pi.scope pi.stmt = none) ∨
+      (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+
+/-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
+private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
+  phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
+    (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+
+/-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
+local macro "elsewhere " h:term : tactic => `(tactic|
+  (exfalso
+   rcases $h with fine | ⟨fine, fine' | fine'⟩ | ⟨fine, fine'⟩ <;> first | omega | (simp_all; done)))
+
+section Statement
+
+variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {act : ActId}
+
+set_option maxHeartbeats 8000000 in
+private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine : Evaluates pt.phase pi)
+    (hs : ScopeAt N act pi.scope)
+    (counter : N (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root) :
+    Begins N (stmtRow mk prm src posInfo pt act f pi) := by
+  simp only [stmtRow]
+  refine begins_ite begins_edge ?_
+  repeat' first
+    | with_reducible exact begins_outside _
+    | with_reducible exact begins_finish _
+    | with_reducible exact begins_write _ _ _
+    | with_reducible exact begins_edge
+    | with_reducible exact begins_call hs
+    | with_reducible exact begins_target hs
+    | with_reducible exact begins_startTarget hs
+    | with_reducible exact begins_update hs
+    | with_reducible exact begins_targetUpdate hs
+    | with_reducible exact begins_tail hs
+    | with_reducible exact begins_apply (by assumption)
+    | (with_reducible refine begins_never ?_
+       elsewhere fine)
+    | (with_reducible refine begins_neverHeld ?_
+       elsewhere fine)
+    | (with_reducible refine begins_read ?_
+       first
+         | assumption
+         | elsewhere fine)
+    | (with_reducible refine begins_consume ?_
+       assumption)
+    | with_reducible refine begins_writes ?_
+    | (with_reducible refine begins_propagate ?_ ?_ _ <;> intro _)
+    | (with_reducible refine begins_args hs ?_; intro _)
+    | (with_reducible refine begins_place hs ?_; intro _ _)
+    | (with_reducible refine begins_atom hs ?_; intro _ _)
+    | (with_reducible refine begins_expr hs ?_; intro _)
+    | (with_reducible refine begins_exprs hs ?_; intro _)
+    | dsimp only
+    | split
+
+/-- The row at a join point and at an atomic statement's end evaluates
+nothing. -/
+private theorem joins_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine : pt.phase = 5 ∨ pt.phase = 7) :
+    Begins N (stmtRow mk prm src posInfo pt act f pi) := by
+  simp only [stmtRow]
+  refine begins_ite begins_edge ?_
+  split
+  all_goals first
+    | with_reducible exact begins_finish _
+    | (exfalso
+       rcases fine with fine | fine <;> first | omega | (simp_all; done))
+    | (split
+       · exact begins_finish _
+       · exact begins_outside _)
+
+end Statement
+
+private theorem stage_first {prm : RowParams} {src : Source} {caller : String} {s : Tree} {es : List Tree} {i : Nat}
+    {second : Bool} (h : listStage? prm src caller s 0 = some (es, i, second)) : second = false := by
+  unfold listStage? at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; rfl)
+
+private theorem stage_none {prm : RowParams} {src : Source} {caller : String} {s : Tree} {phase : Nat}
+    (some_ : phase ≠ 0) (early : phase < 20) : listStage? prm src caller s phase = none := by
+  unfold listStage?
+  dsimp only
+  repeat' split
+  all_goals first
+    | rfl
+    | omega
+
+/-- The row at a point control comes to (`Fresh`) begins at no hidden binding
+of its activation. -/
+theorem fresh_begins {prm : RowParams} {src : Source} (names : ∀ f ∈ src.fns, FnNamesOf Unhashed f) {pt : SourcePt}
+    (plain : pt.caller = none)
+    (fresh : ∀ f pi, src.fn? pt.fn = some f → posInfo f pt.pos = some pi → Fresh pt.phase pi) (act : ActId) :
+    Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (sourceRowOf prm src posInfo pt act) := by
+  unfold sourceRowOf
+  cases hf : src.fn? pt.fn with
+  | none =>
+    simp only [sourceRowWith, plain, hf]
+    exact begins_outside _
+  | some f =>
+    cases hi : posInfo f pt.pos with
+    | none =>
+      simp only [sourceRowWith, plain, hf, hi]
+      exact begins_outside _
+    | some pi =>
+      have fine := fresh f pi hf hi
+      have own := names f (List.mem_of_find?_eq_some hf)
+      obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.mp hi
+      have scope : ScopeAt (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) act pi.scope := by
+        intro y r found_ same
+        cases same
+        rw [← eq] at found_
+        exact hidden_hashed "result" pt.pos ((SourceNames.scopeAt own pt.pos).lookup found_)
+      have counter : (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root ≠
+          .binding act (hiddenName "result" pt.pos) := by
+        intro same
+        have same : Root.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0])) =
+          .binding act (hiddenName "result" pt.pos) := same
+        injection same with _ same
+        have clean : pi.stmt.Every Unhashed := by
+          rw [← eq]
+          exact SourceNames.stmt (SourceNames.stmtAt own.body at_)
+        refine hidden_hashed "result" pt.pos ?_
+        rw [← same]
+        refine BinderClosed.binder ?_ _
+        cases binds : bindsIn pi.stmt 0 with
+        | nil => exact (by decide +kernel : "".toList.head? ≠ some '#')
+        | cons x xs => exact SourceNames.bindsIn clean 0 x (by rw [binds]; exact List.mem_cons_self)
+      by_cases zero : pt.phase = 0
+      · cases stage : listStage? prm src pt.fn pi.stmt pt.phase with
+        | some found =>
+          obtain ⟨es, i, second⟩ := found
+          simp only [sourceRowWith, plain, hf, hi, stage]
+          rw [zero] at stage
+          rw [stage_first stage]
+          exact begins_list scope
+        | none =>
+          cases moves : partMove? pi.scope pi.stmt with
+          | none =>
+            simp only [sourceRowWith, plain, hf, hi, stage, moves]
+            exact stmt_begins (.inl zero) scope counter
+          | some m =>
+            simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left zero]
+            exact begins_hold scope
+      · have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
+          refine stage_none zero ?_
+          rcases fine with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
+        have two : (pt.phase = 5 ∨ pt.phase = 7) ∨ (Evaluates pt.phase pi ∧ partMove? pi.scope pi.stmt = none) := by
+          have bare : ∀ p, pi.stmt.prod = p → (p = "loop_stmt" ∨ p = "for_stmt") →
+              partMove? pi.scope pi.stmt = none := by
+            intro p is kind
+            cases moves : partMove? pi.scope pi.stmt with
+            | none => rfl
+            | some m =>
+              refine absurd ?_ (SourceStarts.moved_rows moves)
+              rcases kind with rfl | rfl <;> simp [rowExprs, is]
+          rcases fine with h | h | h | ⟨h, is⟩ | ⟨h, is, whole⟩ | ⟨h, is⟩
+          · exact absurd h zero
+          · exact .inl (.inl h)
+          · exact .inl (.inr h)
+          · exact .inr ⟨.inr (.inl ⟨h, .inl is⟩), bare _ is (.inl rfl)⟩
+          · exact .inr ⟨.inr (.inl ⟨h, .inr is⟩), whole⟩
+          · exact .inr ⟨.inr (.inr ⟨h, is⟩), bare _ is (.inr rfl)⟩
+        rcases two with ends | ⟨evaluates, moves⟩
+        · cases moves : partMove? pi.scope pi.stmt with
+          | none =>
+            simp only [sourceRowWith, plain, hf, hi, stage, moves]
+            exact joins_begins ends
+          | some m =>
+            have other : pt.phase ≠ afterPartMove := by
+              have : afterPartMove = 11 := rfl
+              omega
+            simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero, ite_eq_right other]
+            exact joins_begins ends
+        · simp only [sourceRowWith, plain, hf, hi, stage, moves]
+          exact stmt_begins evaluates scope counter
 
 end FirstReads
 end DescribeProof

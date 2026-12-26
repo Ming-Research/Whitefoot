@@ -1332,6 +1332,9 @@ import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
+import Whitefoot.DescribeProof.SiteTargets
+import Whitefoot.DescribeProof.SiteOnward
+import Whitefoot.DescribeProof.SiteReturns
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Since

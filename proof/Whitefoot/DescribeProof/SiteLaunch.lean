@@ -217,7 +217,8 @@ private theorem inOrder_acts (o : StrandId) (site : Nat) : ∀ (es : List (Sourc
     · exact ⟨_, rfl⟩
     · exact inOrder_acts o site rest _ (i + 1) g mem
 
-private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e : List Effect}
+private theorem launch_own (known : SourceRows c)
+    (points : ∀ st ∈ a.strands, ∀ f ∈ st.frames, c.Good f.point) {e : List Effect}
     (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n) (good : Good c a) (hs : a.strand? s = some x) :
     Low s x n ∨ ∃ f0 callers site fn ms next, LaunchStep c env a n s x f0 callers site fn ms next := by
   obtain ⟨live, ⟨st, hs', active⟩, room⟩ := stepStrand_next_shape h
@@ -282,13 +283,14 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
           cases caller : f.point.caller with
           | some act =>
             left
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, _⟩
+            rcases member_row known caller row with rfl | ⟨entry, args, g, rfl, plain, _⟩
             · exact low_returned h id fr strands hs
             · simp only [applyControl] at h
               cases h
               exact low_set id (.inr ⟨_, _, rfl, plain⟩)
           | none =>
-            rcases plain_row texts caller row with
+            rcases plain_row known (points x (List.mem_of_find?_eq_some hs) f (by rw [fr]; exact List.mem_cons_self))
+              caller row with
               ⟨settled, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, at_, gives⟩
             · exact .inl (low_control h id fr rfl strands hs settled straight)
             · right
@@ -378,14 +380,14 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
 
 /-- An arrival at a member's entry above more frames than the strand had is the
 launch of its site. -/
-theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : Reaches c env (Machine.start c) a)
+theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start c) a)
     {src : StepSource} (step : stepAt c env a src = some n) (none_ : NoneTaken n) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals a n) (enter : arr.how = .enter) (member : arr.frame.point.caller.isSome = true) :
     ∃ x f0 callers site fn ms next, LaunchStep c env a n arr.strand x f0 callers site fn ms next := by
   have reach' := reach.tail step
   have noneBefore : NoneTaken a := fun w hw => none_ w (members_of_reaches reach ((Reaches.refl a).tail step) hw)
-  have was := good texts reach noneBefore
-  have now := good texts reach' none_
+  have was := good known reach noneBefore
+  have now := good known reach' none_
   obtain ⟨act, called⟩ := Option.isSome_iff_exists.mp member
   obtain ⟨live, y, hy, id, _, _, mode, rest, frames⟩ := mem_stepArrivals mem
   have found : n.strand? arr.strand = some y := by
@@ -495,7 +497,7 @@ theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : R
     simp only [stepBy, next] at by_
     split at by_
     · cases by_
-      rcases launch_own texts next none_ was hx with low | ⟨f0, callers, site, fn, ms, next', launch⟩
+      rcases launch_own known (known.reached reach) next none_ was hx with low | ⟨f0, callers, site, fn, ms, next', launch⟩
       · rcases low y found with no | ⟨g, rest', eq, plain⟩
         · omega
         · rw [frames] at eq

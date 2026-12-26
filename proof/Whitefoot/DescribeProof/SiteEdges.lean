@@ -87,6 +87,20 @@ theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
   refine gives_bind (Q := fun x => Rootless x.1) (fun x found => call_rootless (info := x.2) found) fun ⟨_, _⟩ h => ?_
   exact gives_bind (gives_any _) fun _ _ => gives_some h
 
+/-- The release of a call statement's results makes no act but the ends of
+scopes. -/
+theorem release_closed {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
+    {s : Tree} {rd : ActReads σ} {fuel : Nat} (phase : pt.phase = 3) (kind : s.prod = "expr_stmt") :
+    ∀ e ∈ stmtEdges prm sp src f pt s rd fuel, Closed e.acts := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at phase
+  subst phase
+  have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
+  have at_ : (leavePhase 0 ≤ 3) = False := eq_false (by decide)
+  intro e he
+  simp only [stmtEdges, at_, test, kind, Option.getD_none, ↓reduceIte] at he
+  exact mkEdge_closed closed_nil e he
+
 /-- No edge from an expression statement's first phase opens a state. -/
 theorem stmtEdges_closed {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn} {pt : SourcePt}
     {s : Tree} {rd : ActReads σ} {fuel : Nat} (phase : pt.phase = 0) (kind : s.prod = "expr_stmt") :
@@ -265,9 +279,10 @@ private theorem keyed_same {α β : Type} {k : α → β} : ∀ {l : List α}, (
       · exact absurd (List.mem_map.2 ⟨a, ha', same⟩) nd.1
       · exact keyed_same nd.2 ha' hb' same
 
-/-- The row at a member's statement opens no state. -/
+/-- Neither the row at a member's statement nor the release of its results opens
+a state. -/
 theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s : SourceSite} {f : SourceFn}
-    {pt : SourcePt} {s0 : Tree} (fn : (R.source src).fn? pt.fn = some f) (phase : pt.phase = 0)
+    {pt : SourcePt} {s0 : Tree} (fn : (R.source src).fn? pt.fn = some f) (phase : pt.phase = 0 ∨ pt.phase = 3)
     (member : MemberStatement (R.params src) (R.source src) s f pt.pos s0) : (R.symbolic src).opens pt = [] := by
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have named : f.name = pt.fn := by
@@ -297,7 +312,11 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
     have listed : listStage? (R.params src) (R.source src) f.name s0.stmt pt.phase = none := by
       simp [listStage?, member.kind]
     simp only [symEdgesOf, member.at_, listed, member.whole] at he
-    exact some_ (by simp [opens_closed (stmtEdges_closed phase member.kind e he)])
+    have closed : Closed e.acts := by
+      rcases phase with phase | phase
+      · exact stmtEdges_closed phase member.kind e he
+      · exact release_closed phase member.kind e he
+    exact some_ (by simp [opens_closed closed])
 
 /-- No join is at a member's point. -/
 theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
