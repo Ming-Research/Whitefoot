@@ -110,7 +110,7 @@ theorem dest_called {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : Nod
     {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place} (hd : ctl.pendingDest = [q]) :
     (∃ y, q = Place.binding act y) ∨ ∃ entry args resume, ctl = .call entry args [q] resume := by
-  rcases dest_shape hc (by rw [hd]; exact List.mem_singleton_self q) with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, hl, _⟩
+  rcases dest_shape hc (by rw [hd]; exact List.mem_singleton_self q) with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, hl, -⟩
   · exact .inl ⟨y, eq⟩
   cases ctl
   case call entry args dests resume =>
