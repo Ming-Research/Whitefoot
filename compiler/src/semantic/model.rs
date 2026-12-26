@@ -295,6 +295,9 @@ pub(crate) enum CheckedProofUseSource {
     Named(DeclarationId),
     Relation(CheckedAffineRelation),
     Range(super::range_facts::CheckedRangeUse),
+    /// A premise the active formation refuses, which the new checker alone
+    /// judges, from the certificate as written.
+    Moved,
 }
 
 /// One erased source-written local invariant. Every `use` and the target are
@@ -309,17 +312,21 @@ pub(crate) struct CheckedSourceProof {
     pub(crate) node_path: NodePath,
     pub(crate) declaration: DeclarationId,
     pub(crate) name: String,
-    pub(crate) target: CheckedAffineRelation,
+    /// `None` where the active formation refuses the target, which the new
+    /// checker alone judges then.
+    pub(crate) target: Option<CheckedAffineRelation>,
     pub(crate) uses: Vec<CheckedProofUse>,
 }
 
 impl CheckedSourceProof {
-    /// Whether its target or a relation one of its steps writes reads a
-    /// measure the flow has no value for.
-    pub(crate) fn reads_a_computed_place(&self) -> bool {
-        self.target.reads_a_computed_place()
-            || self.uses.iter().any(|step| {
-                matches!(&step.source, CheckedProofUseSource::Relation(relation) if relation.reads_a_computed_place())
+    /// Whether the flow has no value for its target or for a relation one of
+    /// its steps writes, which the new checker alone judges then.
+    pub(crate) fn has_no_value(&self) -> bool {
+        self.target.as_ref().is_none_or(CheckedAffineRelation::reads_a_computed_place)
+            || self.uses.iter().any(|step| match &step.source {
+                CheckedProofUseSource::Relation(relation) => relation.reads_a_computed_place(),
+                CheckedProofUseSource::Moved => true,
+                CheckedProofUseSource::Named(_) | CheckedProofUseSource::Range(_) => false,
             })
     }
 }
@@ -1059,6 +1066,14 @@ pub(crate) enum CheckedValue {
         ty: CheckedType,
         fields: Vec<CheckedValue>,
     },
+    /// One enum constant value under the draft's rules [CONST-2]: the variant
+    /// its declaration constructs, by its tag, and that variant's payload in
+    /// declared order. A `Bool` is a [`Self::Bool`].
+    Enum {
+        ty: CheckedType,
+        variant: u32,
+        fields: Vec<CheckedValue>,
+    },
 }
 
 impl CheckedValue {
@@ -1071,7 +1086,7 @@ impl CheckedValue {
             Self::ConstGeneric { ty, .. } => CheckedType::Integer(*ty),
             Self::NumericIdentity { ty, .. } => *ty,
             Self::Array { ty, .. } => *ty,
-            Self::Struct { ty, .. } => *ty,
+            Self::Struct { ty, .. } | Self::Enum { ty, .. } => *ty,
         }
     }
 }
@@ -3306,21 +3321,22 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
-/// A clause of a function's contract, or a local invariant of its body, the
-/// active formation stops at as a form it does not implement and the draft's
-/// formation forms, under the draft's rules. The active checker judges it nowhere, so only the new checker's
-/// answers may accept a program that depends on it.
+/// A clause of a function's contract, or an invariant of its body, that the
+/// active formation refuses or stops at and the draft's formation forms, under
+/// the draft's rules. The active checker judges it nowhere, so only the new
+/// checker's answers may accept a program that depends on it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MovedClause {
     pub(crate) place: super::RelationPlace,
     /// The node its contract is kept under: a requirement's expression, a
-    /// postcondition's block, or a local invariant.
+    /// postcondition's block, or an invariant.
     pub(crate) node: NodePath,
-    pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
+    pub(crate) relation: super::kernel::relation::Formed<super::kernel::relation::Read>,
     /// Each subscript the relation's reads form.
     pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
-    /// The active formation's stop, which a function that keeps the active
-    /// verdict reports.
+    /// What a function that keeps the active verdict reports: the active
+    /// formation's stop, or where it refused the clause that the new checker
+    /// does not judge the function.
     pub(crate) stop: super::SemanticUnsupported,
 }
 
@@ -3382,7 +3398,7 @@ pub(crate) struct CheckedFunction {
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
     /// The clauses among neither list, `requires` before `ensures`, and then
-    /// the body's local invariants whose record only the new checker answers,
+    /// the body's invariants only the new checker judges,
     /// each in source order; none under the active rules.
     pub(crate) moved_clauses: Vec<MovedClause>,
     /// The active formation's stop at the first contract definition it does

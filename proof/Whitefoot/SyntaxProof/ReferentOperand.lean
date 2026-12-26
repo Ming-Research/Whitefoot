@@ -118,6 +118,26 @@ private theorem counting {k : Held → Row P} {l : Held → Row Q} (h : Held) :
   · exact doneAt _
   · apply outside; decide
 
+private theorem entriesLength {g : Place → List Place → Row P} {g' : Place → List Place → Row Q}
+    {k : α → Row P} {l : α → Row Q} (next : ∀ q ks, Through R keep k l (g q ks) (g' q ks)) (h : Held) :
+    Through R keep k l (withEntriesLength g h) (withEntriesLength g' h) := by
+  simp only [withEntriesLength]
+  split
+  · exact next _ _
+  · apply outside; decide
+
+private theorem measured_last {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
+    (found : measured? prm src p = some (b, how)) : ∃ step, namedLast? p = some (b, step) := by
+  unfold measured? at found
+  cases last : namedLast? p with
+  | none => rw [last] at found; cases found
+  | some last' =>
+    obtain ⟨b', step⟩ := last'
+    rw [last] at found
+    simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
+    obtain ⟨_, _, same, _⟩ := found
+    exact ⟨step, by rw [same]⟩
+
 /-- The induction follows the mutual walks over atoms, places, steps and runs
 together. Only a move consumes. Subscripts and range steps recurse through
 their offsets. -/
@@ -150,9 +170,9 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               (match namedLast? p with
               | some (b, _) =>
                 placeKeepsStore n b &&
-                  (match runBorrow? b with
-                  | some run => runKeepsStore n run
-                  | none =>
+                  ((match runBorrow? b with
+                    | some run => runKeepsStore n run
+                    | none => true) &&
                     match referentHolder? b with
                     | some holder => placeKeepsStore n holder
                     | none => true)
@@ -168,6 +188,11 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
               | none => .outside "a length of a place that is no run"
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+            | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q k)
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
@@ -179,27 +204,26 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q (withCount l)
               | none => .outside "a length of a place that is no run"
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p l)
+            | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q l) := by
       rcases found : measured? prm src p with _ | ⟨b, cell⟩
       · exact via (place p _ _ fun h => (ok h).1) fun _ => reading fun v => doneAt v
       have base (h : keep = true) : placeKeepsStore n b = true ∧
           (match runBorrow? b with
           | some run => runKeepsStore n run
-          | none =>
-            match referentHolder? b with
-            | some holder => placeKeepsStore n holder
-            | none => true) = true := by
+          | none => true) = true ∧
+          (match referentHolder? b with
+          | some holder => placeKeepsStore n holder
+          | none => true) = true := by
         have kept := (ok h).2
-        unfold measured? at found
-        cases last : namedLast? p with
-        | none => rw [last] at found; cases found
-        | some last' =>
-          obtain ⟨b', step⟩ := last'
-          rw [last] at found kept
-          simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
-          obtain ⟨_, _, same, _⟩ := found
-          subst same
-          exact Bool.and_eq_true_iff.mp kept
+        obtain ⟨step, last⟩ := measured_last found
+        rw [last] at kept
+        have parts := Bool.and_eq_true_iff.mp kept
+        exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
       cases cell with
       | constant m =>
         exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
@@ -209,14 +233,21 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         dsimp only
         cases run : runBorrow? b with
         | some r =>
-          exact via (runOf r _ _ fun h => by simpa only [run] using (base h).2) fun h => counting h
+          exact via (runOf r _ _ fun h => by simpa only [run] using (base h).2.1) fun h => counting h
         | none =>
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact via (place holder _ _ fun h => by simpa only [run, holds] using (base h).2)
+            exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
               fun _ => reading fun h => counting h
           | none => apply outside; decide
+      | entries =>
+        dsimp only
+        cases holds : referentHolder? b with
+        | some holder =>
+          exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
+            fun _ => reading fun h => entriesLength (fun _ _ => reading fun v => doneAt v) h
+        | none => apply outside; decide
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k l safe
       rw [withAtom, withAtom]
@@ -233,10 +264,34 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
       · rename_i x p kids
         cases found : runBorrow? p with
         | none =>
-          refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
-            (fun q => doneAt (Held.ref q))
-          intro h
-          simpa only [atomKeepsStore, kids, found] using safe h
+          have keeps (h : keep = true) : placeKeepsStore n p = true ∧
+              (match namedLast? p with
+              | some (b, _) =>
+                match referentHolder? b with
+                | some holder => placeKeepsStore n holder
+                | none => true
+              | none => true) = true := by
+            have ok := safe h
+            simp only [atomKeepsStore, kids, found] at ok
+            exact Bool.and_eq_true_iff.mp ok
+          have whole := via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) fun h => (keeps h).1)
+            (fun q => doneAt (k := k) (l := l) (Held.ref q))
+          dsimp only
+          rcases cell : measured? prm src p with _ | ⟨b, how⟩
+          · exact whole
+          cases how with
+          | constant | elements | word => exact whole
+          | entries =>
+            dsimp only
+            cases holds : referentHolder? b with
+            | none => apply outside; decide
+            | some holder =>
+              refine via (place holder _ _ fun h => ?_)
+                fun _ => reading fun h => entriesLength (fun q ks => doneAt (Held.ref q ks)) h
+              obtain ⟨step, last⟩ := measured_last cell
+              have kept := (keeps h).2
+              rw [last] at kept
+              simpa only [holds] using kept
         | some r =>
           exact runOf r k l fun h => by simpa only [atomKeepsStore, kids, found] using safe h
       · refine plain _ k l fun h => ?_
@@ -385,7 +440,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         unfold runBorrow?
         rw [step]
         rfl
-      cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
+      have unmeasured : measured? prm src suffix = none := by
+        unfold measured? namedLast?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, unmeasured, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
       cases suffix with

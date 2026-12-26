@@ -103,7 +103,7 @@ theorem append_more (t : History) (s a : StrandId) (xs ys : List EvKind) :
 
 variable {o : ObjId} {u v : Store} {t : History} {s a : StrandId}
 
-def Away (o : ObjId) (ts : List Place) (b : Option Place) : Prop :=
+def Away (o : ObjId) (ts : List Place) (b : Option RunBase) : Prop :=
   (∀ q ∈ ts, q.root ≠ .state o) ∧ ∀ q, b = some q → q.root ≠ .state o
 
 structure Tracked (o : ObjId) (u : Store) (t : History) : Prop where
@@ -135,9 +135,9 @@ theorem tracked_unused
     (logged : ∀ r x ts, u.root? r = some x → x.targets = some ts →
       ∃ i, lastBind t r = some (i, ts, x.support)) : ∃ o, Tracked o u t := by
   obtain ⟨o, free⟩ := exists_unused (u.roots.flatMap fun z =>
-    rootObjects z.1 ++ (z.2.targets.getD [] ++ z.2.base.toList).flatMap fun q => rootObjects q.root)
+    rootObjects z.1 ++ (z.2.targets.getD [] ++ z.2.basePlace.toList).flatMap fun q => rootObjects q.root)
   have away : ∀ z ∈ u.roots, ∀ r : Root,
-      (r = z.1 ∨ ∃ q ∈ z.2.targets.getD [] ++ z.2.base.toList, r = q.root) → r ≠ .state o := by
+      (r = z.1 ∨ ∃ q ∈ z.2.targets.getD [] ++ z.2.basePlace.toList, r = q.root) → r ≠ .state o := by
     intro z hz r named eq
     apply free
     refine List.mem_flatMap.mpr ⟨z, hz, ?_⟩
@@ -149,7 +149,7 @@ theorem tracked_unused
     | none => rfl
     | some x => exact (away _ (ov_root?_mem hr) _ (.inl rfl) rfl).elim
   · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_left _ (by simpa [ht] using hq), rfl⟩)
-  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q, List.mem_append_right _ (by simp [hq]), rfl⟩)
+  · exact away (r, x) (ov_root?_mem hr) _ (.inr ⟨q.toPlace, List.mem_append_right _ (by simp [hq]), rfl⟩)
 
 theorem Tracked.push (h : Tracked o u t) (e : Event)
     (quiet : ∀ r ts b, e.kind ≠ .refBind r ts b) : Tracked o u (t.push e) := by
@@ -247,7 +247,7 @@ open Joins
 
 variable {tc : TypeCells Ty} {val : Valuation} {act : ActId} {b : Body Ty} {prog : OwnProgram Ty}
   {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {node : Node Ty} {c : Ctx Ty}
-  {input : AState Ty} {ts : List Place} {base : Option Place}
+  {input : AState Ty} {ts : List Place} {base : Option RunBase}
 
 def OffState (r : SRoot) : Prop := ∀ x, r ≠ .state x
 
@@ -298,20 +298,22 @@ variable {pred : Root → Prop} {sel : Option Sel}
 
 theorem RootsAt.none : RootsAt pred none := by
   rintro q (⟨p, hp, _⟩ | ⟨es, he⟩)
-  · exact (ov_mem_none hp).elim
+  · exact (ov_cell_none hp).elim
   · cases he
 
 theorem RootsAt.one {p : Place} (h : pred p.root) : RootsAt pred (some (.one p)) := by
   rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
-  · rw [(ov_covers_iff.mp hc).1, ov_mem_one.mp hx]
+  · rw [(ov_covers_iff.mp hc).1, ov_cell_one.mp hx]
     exact h
   · cases he
 
-theorem RootsAt.elems {p : Place} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
+theorem RootsAt.elems {p : RunBase} (hb : pred p.root) (hs : ∀ x ∈ ts, pred x.root) :
     RootsAt pred (some (.elems p ts)) := by
   rintro q (⟨x, hx, hc⟩ | ⟨es, he⟩)
   · rw [(ov_covers_iff.mp hc).1]
-    exact hs x hx
+    rcases ov_cell_elems.mp hx with hx | ⟨_, n, rfl⟩
+    · exact hs x hx
+    · exact hb
   · cases he
     exact hb
 
@@ -474,10 +476,10 @@ theorem creation_trace {walk : Owned → List ObjId} {x : Owned} {holding : List
 def Untouched (o : ObjId) (act : ActId) (name : String) (r : Root) : Prop :=
   r ≠ .state o ∧ r ≠ .binding act name
 
-def Apart (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option Place) : Prop :=
+def Apart (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Untouched o act name q.root) ∧ ∀ q, base = some q → Untouched o act name q.root
 
-def Protected (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option Place) : Prop :=
+def Protected (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option RunBase) : Prop :=
   Apart o act name ts base ∨ (ts = [Place.binding act name] ∧ base = none)
 
 theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
@@ -494,12 +496,13 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
     rcases ht q hq with ne | eq
     · simp [invalidates, machineRel, Ne.symm ne]
     · simp [invalidates, machineRel, eq]
-  · change (base.toList ++ ks).any (rangePathEnds (.write d)) = false
+  · change (base.toList.map (·.toPlace) ++ ks).any (rangePathEnds (.write d)) = false
     apply List.any_eq_false.mpr
     intro q hq
     have diff : q.root ≠ d.root := by
       rcases List.mem_append.mp hq with h | h
-      · exact hr q (by simpa using h)
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+        exact hr b (Option.mem_toList.mp hb)
       · exact hk q h
     simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
 
@@ -630,7 +633,7 @@ theorem select_step {step : StepR Ty} (hs : RootsAt (Untouched o act name) sel) 
     cases y with
     | elems => cases step <;> rfl
     | one q =>
-      have hq := hs q (.inl ⟨q, ov_mem_one.mpr rfl, ov_covers_refl q⟩)
+      have hq : Untouched o act name q.root := hs q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl q)))
       have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
       cases step <;> simp only [selStep, h.get hq, hd]
 
@@ -671,7 +674,7 @@ theorem bounded {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .
       rw [he] at roots
       cases z with
       | elems => rfl
-      | one q => exact h.word (roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)) _
+      | one q => exact h.word (roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))) _
   cases p.steps[n]? with
   | none => rfl
   | some step =>
@@ -685,7 +688,7 @@ theorem bounded {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .
         cases z with
         | elems => rfl
         | one q =>
-          have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+          have hq : Untouched o act name q.root := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
           simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 theorem shaped {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
@@ -709,7 +712,7 @@ theorem shaped {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .b
       cases sel with
       | elems => cases step <;> rfl
       | one q =>
-        have hq := roots q (.inl ⟨_, ov_mem_one.mpr rfl, ov_covers_refl _⟩)
+        have hq : Untouched o act name q.root := roots q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)))
         have hd : descriptor v q = descriptor u q := by simp only [descriptor, h.word hq]
         cases step <;> simp only [Sel.stepShaped, Sel.lenShaped, hd, h.get hq]
 
@@ -723,7 +726,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
     obtain ⟨rfl, rfl⟩ := he hn
     have hg := (encloses_of_selects (Bool.and_eq_true_iff.mp hl).1).1 _ List.mem_cons_self
     have empty : l.known.steps = [] := by
-      obtain ⟨q, hq, hc⟩ := hg
+      obtain ⟨q, hq, hc⟩ := hg.reach
       have hp : q.path = [] := by simpa [Place.binding] using (ov_covers_iff.mp hc).2.length_le
       cases eq : l.known.steps with
       | nil => rfl
@@ -738,10 +741,10 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
     refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
     cases l <;> simp only [Loc.known] at hn empty <;>
       simp [locHolds, locSelects, Sel.matchesCapture, concretizesB, Loc.boundedAt, Loc.known,
-        concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, ov_covers_refl]
+        concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, Sel.holds, ov_covers_refl]
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
-  refine ⟨?_, .inl ⟨fun q hq => roots q (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
+  refine ⟨?_, .inl ⟨fun q hq => roots q.run (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
   have boundedEq : l.boundedAt tc val v act = l.boundedAt tc val u act := by
     unfold Loc.boundedAt
     rw [h.bounded (p := l.known) hs hn hr, h.shaped (p := l.known) hs hn hr]

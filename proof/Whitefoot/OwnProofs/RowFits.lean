@@ -149,7 +149,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           exact sameRoot (q := c) cover
         rcases Bool.or_eq_true_iff.mp typedX with typedX | word
         · exact (no_slots eq address el (CallFill.address_of_typed fixed typedX)).elim
-        · exact (word_slots eq word).elim
+        · exact (word_slots fixed eq address el word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
       · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
@@ -190,33 +190,37 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     rw [constant_value d.toRowWhole root]
     exact fit
   have nc : ∀ c, z.root ≠ .constant c := fun c root => const ⟨c, root⟩
-  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain rfl := wordTyped_ty word
   obtain ⟨v, value, leaf⟩ := word_head_same law fit open'
   have chain := final_chain respects
   by_cases above : ∃ e ∈ rowHoles d.m.store d.b d.f.act [], e.covers z = true
   · obtain ⟨e, mem, cover⟩ := above
     obtain ⟨t, fitE, typedE⟩ := entry_end d mem
     have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
-    obtain ⟨c, i, T, rfl, lt, start⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
-    have base : RowEdit.storageAt d.R.tc d.store (startTy d.toRowContext) c = some T := (chain.storage (l := []) kept).trans start
+    obtain ⟨c, ws, T, rfl, path, start⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
+    obtain ⟨i, rest, eq, _⟩ := wordPath_head path
+    have shorter : c.path.length < (c.below ws).path.length := by
+      rw [eq]
+      exact below_lt
+    have addressC : RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext) c = some T :=
+      (chain.part (i := i) (l := rest) (by rw [← eq]; exact kept)).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
-    rcases cover_one cover with over | rfl
-    · have addressC := (RowEdit.storage_facts base).1
-      have holds : ∀ q : Place, q.covers c = true → d.store.holds q = true := by
+    rcases RowEdit.word_over path addressC (placed_position ncE typedE) cover with over | rfl
+    · have holds : ∀ q : Place, q.covers c = true → d.store.holds q = true := by
         intro q up
-        have upper := ov_covers_trans up (ov_covers_below c [i])
-        rw [chain.above kept upper (Nat.lt_of_le_of_lt (ov_covers_iff.mp up).2.length_le below_lt)]
+        have upper := ov_covers_trans up (ov_covers_below c ws)
+        rw [chain.above kept upper (Nat.lt_of_le_of_lt (ov_covers_iff.mp up).2.length_le shorter)]
         obtain ⟨root, l, path⟩ := ov_covers_iff.mp upper
         apply holds_of_below (r := l)
         rw [← EntryOccupancy.place_below root path.symm]
         simp [Store.holds, value]
-      exact word_fit law base lt (project law fitE (address_of_placed ncE typedE addressC over) addressC over
+      exact word_fit law path (project law fitE (address_of_placed ncE typedE addressC over) addressC over
         (fun n _ => holds _ (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩)) (.inl (holds c (ov_covers_refl c))))
     · rcases Bool.or_eq_true_iff.mp typedE with typed | wordE
       · have address := CallFill.address_of_typed ncE typed
-        rw [RowEdit.component_untyped i base] at address
+        rw [RowEdit.word_untyped path addressC] at address
         cases address
-      · obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp wordE
+      · obtain rfl := wordTyped_ty wordE
         exact fitE
   · have value' := chain.leaf kept (fun a mem => Bool.eq_false_iff.mpr fun cover => above ⟨a, under a mem, cover⟩)
       value leaf

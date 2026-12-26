@@ -181,14 +181,14 @@ endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
   .read (v a (entryName "buf")) fun hb =>
     match hb with
-    | .range _ es _ =>
+    | .range ⟨_, false⟩ es _ =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
         .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
     | _ => .outside "buf holds no range reference"
 
 def loopCode : Rows := Rows.ofFns [[
   fun a => .write (v a "s") (.owned (Owned.agg false 0 (Parts.ofList (List.replicate 4 (some (u8 0))))))
-    (.write (v a (entryName "buf")) (.range (v a "s") (elemsOf a))
+    (.write (v a (entryName "buf")) (.range (v a "s").run (elemsOf a))
       (.write (v a "lo") (u64v 0) (.write (v a "hi") (u64v 2) (.finish (.goto (0, 1)))))),
   fillRow,
   fun a => .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
@@ -269,11 +269,11 @@ theorem fill_subst :
 /-- The places of `buf[lo..hi]` are the referent's elements from `lo` up to
 `hi` at the step. -/
 theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (es : List Place)
-    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b es ks)) :
+    {ks : List Place} (h : st.get? (v act (entryName "buf")) = some (.range b.run es ks)) :
     (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (es.drop (val (symIx "lo"))).take (val (symIx "hi") - val (symIx "lo")) := by
-  have hr : rootSel st act (.refParam "buf") = some (.elems b es) := by
-    have h' : st.root? (.binding act (entryName "buf")) = some (.range b es ks) := h
+  have hr : rootSel st act (.refParam "buf") = some (.elems b.run es) := by
+    have h' : st.root? (.binding act (entryName "buf")) = some (.range b.run es ks) := h
     simp only [rootSel, h']
   have e : (overlapAt []).places val st act (fun _ => none) ⟨.refParam "buf", [.range "lo" "hi"]⟩ =
       (((rootSel st act (.refParam "buf")).bind fun sel =>
@@ -284,7 +284,7 @@ theorem places_range (val : Valuation) (st : Store) (act : ActId) (b : Place) (e
 
 /-- Node 1's host call writes the places of `buf[lo..hi]` at its step. -/
 theorem fill_realized {m : Machine Pt} {fr : Frame Pt} {b : Place} {es : List Place} {hl hh : Held}
-    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b es ks))
+    {ks : List Place} (hgb : m.store.get? (v fr.act (entryName "buf")) = some (.range b.run es ks))
     (hgl : m.store.get? (v fr.act "lo") = some hl) (hgh : m.store.get? (v fr.act "hi") = some hh) :
     CallControlRealized progL (realL.placesAt m fr "main" 1) fr.act (.call fillSite 1) []
       (.host "fill" [] false (v fr.act "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2)) := by
@@ -312,10 +312,14 @@ theorem fill_step {m : Machine Pt} {s : StrandId} {st : Strand Pt} {fr : Frame P
   | owned o => exact (exec_outside hx).elim
   | ref q => exact (exec_outside hx).elim
   | range b es =>
-    obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
-    obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
-    obtain rfl := exec_finish hx
-    exact fill_realized hgb hgl hgh
+    obtain ⟨b, keyed⟩ := b
+    cases keyed with
+    | true => exact (exec_outside hx).elim
+    | false =>
+      obtain ⟨hl, _, hgl, hx⟩ := exec_read hred hx
+      obtain ⟨hh, _, hgh, hx⟩ := exec_read hred hx
+      obtain rfl := exec_finish hx
+      exact fill_realized hgb hgl hgh
 
 example : RealizesCalls loopCode envL progL realL := by
   refine realizesCalls_of loopCode envL progL realL layoutL (fun _ => rfl)
@@ -328,8 +332,12 @@ example : RealizesCalls loopCode envL progL realL := by
       (RowEnds.read _ _ fun hb => by
         cases hb with
         | range b es =>
-          exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
-            RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
+          obtain ⟨b, keyed⟩ := b
+          cases keyed with
+          | true => exact RowEnds.outside _ (by unfold L6Stuck; decide)
+          | false =>
+            exact RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ =>
+              RowEnds.finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
         | owned o => exact RowEnds.outside _ (by unfold L6Stuck; decide)
         | ref q => exact RowEnds.outside _ (by unfold L6Stuck; decide))
   · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl

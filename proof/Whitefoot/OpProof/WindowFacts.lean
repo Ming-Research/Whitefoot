@@ -1,4 +1,5 @@
 import Whitefoot.OpProof.Common
+import Whitefoot.Sparse
 
 /-!
 # The proofs of part L5: the facts of the window rows
@@ -207,20 +208,25 @@ theorem setAt_one_agg {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Option 
   obtain ⟨ps', hs, he⟩ := map_some h
   exact ⟨ps', hs, he.symm⟩
 
-/-- A descriptor word can only be installed in an ordinary aggregate.
-A sparse slot accepts exactly an entry or a vacancy. -/
-theorem setAt_word {w w' : Owned} {i : Nat} {n : Int} (h : w.setAt [i] (some (.int 64 false n)) = some w') :
-    ∃ hp tg ps ps', w = .agg hp tg ps ∧ ps.set? i (some (.int 64 false n)) = some ps' ∧
-      w' = .agg hp tg ps' := by
+/-- A write of one part leaves its content there and every other part as it was. -/
+theorem setAt_one {w w' : Owned} {i : Nat} {x : Option Owned} (h : w.setAt [i] x = some w') :
+    w'.at? [i] = x ∧ ∀ j, j ≠ i → w'.at? [j] = w.at? [j] := by
   cases w
   case agg hp tg ps =>
-    obtain ⟨ps', hs, he⟩ := setAt_one_agg h
-    exact ⟨hp, tg, ps, ps', rfl, hs, he⟩
-  case keyed s => cases h
-  all_goals
-    first
-    | (simp [Owned.setAt] at h; done)
-    | (unfold Owned.setAt at h; simp at h)
+    obtain ⟨ps', hs, rfl⟩ := setAt_one_agg h
+    constructor
+    · rw [Owned.at?, get?_set?_self ps i x ps' hs]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, get?_set?_ne ps i x ps' j hs ne]
+  case keyed s =>
+    obtain ⟨s', rfl, same⟩ := Sparse.set_spec (s := s) (i := i) (w := x) h
+    constructor
+    · rw [Owned.at?, same, ite_eq_left rfl]
+      cases x <;> rfl
+    · intro j ne
+      simp only [Owned.at?, same, ite_eq_right ne]
+  all_goals simp [Owned.setAt] at h
 
 theorem at?_one_of {hp : Bool} {tg : Nat} {ps : Parts} {i : Nat} {x : Owned}
     (h : ps.get? i = some (some x)) : (Owned.agg hp tg ps).at? [i] = some x := by
@@ -501,34 +507,24 @@ theorem machine_store {ring : Bool} {w w' : Owned} {v : View}
         | exact ⟨heap, tag, ps, rfl, h4''⟩
         | exact ⟨heap, tag, ps, hs, h4''⟩
       all_goals simp [hs] at h4''
-  obtain ⟨hp, tg, ps0, ps1, rfl, hs1, rfl⟩ := setAt_word h1'
-  obtain ⟨ps2, hs2, rfl⟩ := setAt_one_agg h2'
+  obtain ⟨a1, _⟩ := setAt_one h1'
+  obtain ⟨a2, b2⟩ := setAt_one h2'
+  obtain ⟨heap, tag, _, _, h5⟩ := h4'
+  obtain ⟨a4, b4⟩ := setAt_one h5
   cases ring with
   | true =>
-    have h3' : (Owned.agg hp tg ps2).setAt [2] (some (u64V v.head)) = some w3 := h3
-    obtain ⟨ps3, hs3, rfl⟩ := setAt_one_agg h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun _ => at?_one_of ?_, heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps3 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 0 hs3 (by decide),
-        get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps3 3 _ ps4 1 hs4 (by decide), get?_set?_ne ps2 2 _ ps3 1 hs3 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · rw [get?_set?_ne ps3 3 _ ps4 2 hs4 (by decide)]
-      exact get?_set?_self ps2 2 _ ps3 hs3
-    · exact get?_set?_self ps3 3 _ ps4 hs4
+    have h3' : w2.setAt [2] (some (u64V v.head)) = some w3 := h3
+    obtain ⟨a3, b3⟩ := setAt_one h3'
+    refine ⟨?_, ?_, fun _ => ?_, heap, tag, a4⟩
+    · rw [b4 0 (by decide), b3 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), b3 1 (by decide), a2]
+    · rw [b4 2 (by decide), a3]
   | false =>
-    have h3' : some (Owned.agg hp tg ps2) = some w3 := h3
+    have h3' : some w2 = some w3 := h3
     obtain rfl := Option.some.inj h3'
-    obtain ⟨heap, tag, _, _, h5⟩ := h4'
-    obtain ⟨ps4, hs4, rfl⟩ := setAt_one_agg h5
-    refine ⟨at?_one_of ?_, at?_one_of ?_, fun hr => absurd hr (by decide), heap, tag, at?_one_of ?_⟩
-    · rw [get?_set?_ne ps2 3 _ ps4 0 hs4 (by decide), get?_set?_ne ps1 1 _ ps2 0 hs2 (by decide)]
-      exact get?_set?_self ps0 0 _ ps1 hs1
-    · rw [get?_set?_ne ps2 3 _ ps4 1 hs4 (by decide)]
-      exact get?_set?_self ps1 1 _ ps2 hs2
-    · exact get?_set?_self ps2 3 _ ps4 hs4
+    refine ⟨?_, ?_, fun hr => absurd hr (by decide), heap, tag, a4⟩
+    · rw [b4 0 (by decide), b2 0 (by decide), a1]
+    · rw [b4 1 (by decide), a2]
 
 end WinFacts
 

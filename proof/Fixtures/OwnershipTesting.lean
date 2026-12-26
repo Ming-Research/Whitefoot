@@ -752,7 +752,7 @@ def rangeCall (hi : Nat) : Lowered :=
 
 def changedRanges : List Lowered :=
   [changePassedRef (rangeCall 0) 4 (fun
-      | .range b [] ks => .range (b.below [Layout.slots]) [] ks
+      | .range b [] ks => .range (b.below [Layout.slots]).run [] ks
       | h => h),
     changePassedRef (rangeCall 2) 4 (fun
       | .range b [x, _] ks => .range b [x, x] ks
@@ -796,6 +796,7 @@ def table (moving : Bool) : TypeCells T :=
     elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
     subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }
     handle := fun _ => false
+    keySet := fun _ => false
     segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => extent moving }
 
@@ -828,7 +829,7 @@ def program : Lowered :=
   let call : Row Pt → Row Pt := fun
     | .read r _ => .read r fun
       | .ref q _ =>
-        let args := bindingsOf (some writer) [.range q [q.below [Layout.slots, 0]]]
+        let args := bindingsOf (some writer) [.range q.run [q.below [Layout.slots, 0]]]
         .read (q.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
       | _ => .outside "the cursor holds no place"
     | _ => .outside "the call did not read its cursor"
@@ -1014,7 +1015,7 @@ def twoSegments (second : Nat) : Lowered :=
       | .ref x => .read (x.below [Layout.bounds]) fun _ => .read r fun
         | .ref y =>
           let args := bindingsOf (some cb)
-            [.range x [x.below [Layout.slots, 0]], .range y [y.below [Layout.slots, second]]]
+            [.range x.run [x.below [Layout.slots, 0]], .range y.run [y.below [Layout.slots, second]]]
           .read (y.below [Layout.bounds]) fun _ => .finish (.call (1, 0) args [] (0, 5))
         | _ => .outside "the second argument did not read a reference"
       | _ => .outside "the first argument did not read a reference"
@@ -1295,7 +1296,7 @@ def waitingArgumentKinds : Option (List Bool) := do
   let base := Place.binding outer.act "w"
   let without := (m.store.setRoot (.binding g.act (tempName "arg" 1)) none).setRoot
     (.binding g.act (tempName "arg" 2)) none
-  let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base [])]
+  let values : List (Option Held) := [none, some (.owned (u 7)), some (.ref base), some (.range base.run [])]
   return values.map fun h =>
     let store := without.setRoot (.binding g.act (tempName "arg" 2)) h
     waitsHeld cells interveningRead.prog interveningRead.pr store 1 g.point.2 g.act 2 f.act f.dests
@@ -1464,8 +1465,8 @@ def reversedOrder : Option (List Bool) := do
   let changed := fun name h =>
     olderFramesOutside (m.store.setRoot (.binding g.act name) (some h)) f [g, outer]
   return [olderFramesOutside m.store f [g, outer], olderFramesOutside m.store g [outer],
-    changed "r" (.ref young), changed (entryName "p") (.range young []),
-    changed (tempName "arg" 0) (.range localPlace [young]),
+    changed "r" (.ref young), changed (entryName "p") (.range young.run []),
+    changed (tempName "arg" 0) (.range localPlace.run [young]),
     olderFramesOutside m.store { f with dests := [young] } [g, outer],
     olderFramesOutside m.store f [g, { outer with dests := [young] }],
     olderFramesOutside m.store f [{ g with act := f.act }, outer]]

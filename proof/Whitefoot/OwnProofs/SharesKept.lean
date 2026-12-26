@@ -169,7 +169,7 @@ theorem arg_moved {x : String} {t : Ty} {z : Sel} (agree : rt' (selRoot z) = rt 
     RowTail.placed_congr (s := u) (u := s) (by cases z <;> exact same)]
 
 /-- A witness selects a place or, where its range is empty, has a base. -/
-theorem some_target (hw : w.Witness tc val act G s rt b h) : ∃ q, q ∈ w.targets ∨ w.held.base = some q := by
+theorem some_target (hw : w.Witness tc val act G s rt b h) : ∃ q, q ∈ w.targets ∨ w.held.basePlace = some q := by
   have targets := hw.1.2.1
   cases hh : w.held with
   | owned v => rw [hh] at targets; cases targets
@@ -258,8 +258,8 @@ theorem reads_refs (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Reso
 what it selects, where the activation's references are kept. -/
 theorem witness_kept (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
     (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true) (refs : RefsKept s u act)
-    (same : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → u.root? q.root = s.root? q.root)
-    (types : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → rt' q.root = rt q.root) :
+    (same : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → u.root? q.root = s.root? q.root)
+    (types : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → rt' q.root = rt q.root) :
     w.Witness tc val act G u rt' b h := by
   obtain ⟨z, start⟩ := start_known hw resolved wf
   exact witness_on hw resolved suffix wf same types
@@ -474,9 +474,11 @@ theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h)
   obtain ⟨⟨w, hw⟩, keys⟩ := shared
   obtain ⟨resolved, suffix⟩ := paths w.loc hw.1.2.2.1
   obtain ⟨t, z, _, sel, typed⟩ := qualified_placed hw.1.2.2.2.2.1
-  have points : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ExitHistory.Selects w.targets w.held.base q.root :=
-    fun q hq => hq.elim (fun mem => .inl ⟨q, mem, rfl⟩) fun eq => .inr ⟨q, eq, rfl⟩
-  have named : ∀ q, (q ∈ w.targets ∨ w.held.base = some q) → ExitHistory.RootPoints s act h.name q.root :=
+  have points : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → ExitHistory.Selects w.targets w.held.base q.root :=
+    fun q hq => hq.elim (fun mem => .inl ⟨q, mem, rfl⟩) fun eq =>
+      have ⟨b, hb, same⟩ := Option.map_eq_some_iff.mp eq
+      .inr ⟨b, hb, congrArg Place.root same⟩
+  have named : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → ExitHistory.RootPoints s act h.name q.root :=
     fun q hq => ⟨w.held, w.targets, hw.1.1, hw.1.2.1, .inl (points q hq)⟩
   refine ⟨⟨w, witness_kept hw resolved suffix wf refs (fun q hq => same _ (named q hq))
     fun q hq => types _ (named q hq) (selects_typed hw.1.2.1 sel typed (points q hq))⟩, ?_⟩

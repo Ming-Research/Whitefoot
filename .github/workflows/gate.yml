@@ -123,6 +123,11 @@ on:
         # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
+      kind:
+        description: The kind of run the engine asks for (check, precheck or ahead); a run by hand is a check
+        type: string
+        required: false
+        default: check
 
 permissions:
   actions: read

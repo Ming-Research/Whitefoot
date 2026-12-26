@@ -475,7 +475,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have pending := h.pendingCall hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
@@ -542,10 +542,10 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have all : R.AllAgree m := h.2.1
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
     row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.entryUpdateSlot all selected he cut pend)
     (ctx.holderUpdateSlot all selected he cut pend)
   have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
-    ctx.updateNotConstant all he cut good shared ok pend sel matched root
+    ctx.updateNotConstant all pend root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
@@ -587,7 +587,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
+    (fun u => updateEntryApart C P Ty R u) hst pushed rfl rfl sub bind params call tr hag
     (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
     (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=

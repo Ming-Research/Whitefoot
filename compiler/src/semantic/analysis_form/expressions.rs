@@ -532,7 +532,8 @@ impl Builder<'_> {
             CheckedValue::ConstGeneric { .. }
             | CheckedValue::NumericIdentity { .. }
             | CheckedValue::Array { .. }
-            | CheckedValue::Struct { .. } => None,
+            | CheckedValue::Struct { .. }
+            | CheckedValue::Enum { .. } => None,
         };
         match constant {
             Some(constant) => self.shared(value.ty(), node, IrOperation::Constant(constant)),
