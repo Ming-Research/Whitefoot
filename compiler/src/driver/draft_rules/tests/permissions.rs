@@ -425,3 +425,19 @@ fn a_cycle_that_carries_another_cell_leaves_an_accumulation_in_either_order() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// [PAR-4] a chain of calls that carries the cell back to where it started is
+/// no accumulation, whichever of its functions is asked about first: here
+/// `both` hands the cell it adds to on to `pass`, which hands it to `both`.
+#[test]
+fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
+    for (both_loop_first, both_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let source = mutual_callees(both_loop_first, both_first)
+            .replace("pass(cell: other, by: less);", "pass(cell: one, by: less);\n    set other^ = less;");
+        let record = judged(&source, "count");
+        let shown = report(&record);
+        let permissions = record.permissions.as_ref().unwrap_or_else(|_| panic!("{shown}"));
+        assert_eq!(permissions.loops.len(), 2, "{shown}");
+        assert!(!permissions.loops.iter().any(|counted| matches!(counted.verdict, Verdict::Granted)), "{shown}");
+    }
+}
