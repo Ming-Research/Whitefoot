@@ -24,14 +24,14 @@ def Child (tc : TypeCells Ty) (t u : Ty) : Prop :=
 /-- A type and those of its parts, at every depth. -/
 inductive PartType (tc : TypeCells Ty) : Ty → Ty → Prop
   | here (t : Ty) : PartType tc t t
-  | below {t u v : Ty} : Child tc t u → PartType tc u v → PartType tc t v
+  | part {t u v : Ty} : Child tc t u → PartType tc u v → PartType tc t v
 
 /-- No part of a type is a reference's run or a view of a map's entries. -/
 def Placeable (I : ChapterInput) (t : Ty) : Prop :=
   ∀ u, PartType I.cells t u → partMode u = some (.owned u) ∧ I.cells.entryView u = none
 
 theorem Placeable.child {t u : Ty} (ok : Placeable I t) (step : Child I.cells t u) : Placeable I u :=
-  fun v part => ok v (.below step part)
+  fun v part => ok v (.part step part)
 
 open Classical in
 /-- Chapter 7's type for a type of the setting, where it is one of a value. -/
@@ -198,7 +198,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
           simpa using this
         have distinct := (L.fieldNames id d found).2 var (Decl.mem_variantsByTag (List.mem_of_getElem? held))
         have fieldIdx := StateProof.indexIn_getElem _ distinct i inside
-        refine .payload _ _ _ i _ names ?_ rfl idx
+        refine .payload _ ((var.fields.map (·.name))[i]'inside) _ i _ names ?_ rfl idx
         show I.payloadField _ _ _ = _
         unfold payloadField
         rw [tagged_]
