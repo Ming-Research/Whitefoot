@@ -850,7 +850,7 @@ theorem strand_step (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle
     · exact (Option.some.inj taken).symm
     · cases taken
   rw [eq] at homes ⊢
-  exact (step keeps bare exits starts reach run count listed homes hu).imp committed id
+  exact (step (m₂ := u) keeps bare exits starts reach run count listed homes hu).imp committed id
 
 /-- A machine that has not ended, each before it reached, holds its handles at
 the types of the creations on each path to it. -/

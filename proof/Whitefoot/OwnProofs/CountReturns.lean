@@ -672,7 +672,8 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       (fun _ _ h => h)
     · show _ + (r.flatMap Owned.handles).count o + 0 = _ + 0 + (r.flatMap Owned.handles).count o
       omega
-    · exact ⟨StatementBindings.back_congr back.names strands.symm store.symm, fun edge => edge.back T.trace,
+    · exact ⟨StatementBindings.back_congr back.names strands.symm store.symm,
+        fun x hx => back.homes x (strands ▸ hx), fun edge => edge.back T.trace,
         fun y hy ne owes a ha eq => store ▸ back.stays y hy ne owes a ha eq, fun H eq =>
           ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
             (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
