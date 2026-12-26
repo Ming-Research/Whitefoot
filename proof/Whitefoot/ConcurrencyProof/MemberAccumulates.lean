@@ -45,7 +45,7 @@ theorem constant_of_binary {prm : RowParams} {src : Source} {e : Tree} {z : Stri
   unfold constant?
   split at h
   · rename_i kids
-    rw [kids]
+    simp only [kids]
   · rename_i kids
     rw [kids]
     rfl
