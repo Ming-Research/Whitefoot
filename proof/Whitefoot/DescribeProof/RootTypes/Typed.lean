@@ -330,7 +330,8 @@ structure WalkReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   lits : rd.litTy = sp.litTy
   measure : rd.measure = measured? prm src
   atoms : HeldAtoms m.held
-  same : ∀ x a, m.held.lookup x = some a → sp.exprTy f q (atomExpr a) = sp.exprTy f q (atomExpr (heldAtom a))
+  same : ∀ x a, m.held.lookup x = some a → (q, atomExpr a) ∈ typedExprs f →
+    sp.exprTy f q (atomExpr a) = sp.exprTy f q (atomExpr (heldAtom a))
 
 /-- The type of a name of a walk: a held value's, or its binding's. -/
 def nameTy (sp : SourceStateParams σ) (f : SourceFn) (q : SPos) (m : PartMove) (rootTy : String → Option σ.Ty)
@@ -531,7 +532,8 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
         refine source ?_
         rw [written_unheld hw held, written_one (p := "place") _ (by decide) (by decide), written_base]
       | some a =>
-        rw [written_held hw held, w.same x a held]
+        rw [written_held hw held] at mem ⊢
+        rw [w.same x a held mem]
         have base : nameTy sp f q m rootTy t.text = sp.exprTy f q (atomExpr (heldAtom a)) := by
           unfold nameTy
           rw [name, held] <;> rfl

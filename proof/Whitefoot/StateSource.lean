@@ -620,7 +620,7 @@ refers to, with the payload step below it an arm's binder takes. A `let`
 borrows a place or copies another reference, which is then the place that
 one refers to; an arm's binder refers to a payload of the place its `match`
 selects through a reference [REF-1, OWN-13]. -/
-private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) : Option (SPos × Tree × SPath) :=
+def referenceSource (f : SourceFn) (positions : List SPos) (r : String) : Option (SPos × Tree × SPath) :=
   positions.findSome? fun pos => do
     let s := (← stmtAt f.body pos).stmt
     let ofLet : Option (SPos × Tree × SPath) := do
@@ -643,7 +643,7 @@ private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) 
 
 /-- An assignment to a reference variable can change its target.
 A write through it changes only the contents [REF-1, STATE-3]. -/
-private def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
+def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
   positions.any fun pos =>
     match stmtAt f.body pos with
     | some s =>
@@ -670,36 +670,38 @@ def staticRefs (f : SourceFn) (pos : SPos) : List (String × String) :=
         else []
       | none => []
 
-/-- The place the reference binding `r` refers to at a position. Each
-reference is formed from a strictly earlier one, so there are at most as many
-links as statements, then a parameter or an atomic binding. It is known only
-if every reference on the way is stable. -/
+/-- The place the reference binding `r` refers to at a position, over at most
+`n` references, each formed from a strictly earlier one. It is known only if
+every reference on the way is stable. -/
+def referentWithin (f : SourceFn) (positions : List SPos) : Nat → SPos → String → Option ReferentPlace
+  | 0, _, _ => none
+  | n + 1, atPos, r => do
+    guard !(rebindsRoot f positions r)
+    match (staticRefs f atPos).lookup r with
+    | some root => return { root }
+    | none =>
+      let (formed, p, payload) ← referenceSource f positions r
+      let .node "pbase" [.leaf y] :: steps := p.kids | none
+      let base ← (scopeAt f formed).lookup y.text
+      let (above, below) : ReferentPlace × List Tree ← match steps with
+        | s :: rest =>
+          if isReferentStep s then (referentWithin f positions n formed base).map (·, rest)
+          else some ({ root := base }, steps)
+        | [] => some ({ root := base }, [])
+      let (ranges, selected) := below.partition fun s => hasNode s.kids "range_tail"
+      let path ← wildPath selected
+      -- Only a borrow that ends in a range step refers to the elements; a
+      -- subscript after one selects an element [OP-4, REF-4].
+      let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
+      return { above with
+        path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty,
+        elements := payload.isEmpty && (ends || (below.isEmpty && above.elements)) }
+
+/-- The place the reference binding `r` refers to at a position. There are at
+most as many references on the way as statements, then a parameter or an
+atomic binding. -/
 def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
-  let positions := fnPositions f
-  let rec resolve : Nat → SPos → String → Option ReferentPlace
-    | 0, _, _ => none
-    | n + 1, atPos, r => do
-      guard !(rebindsRoot f positions r)
-      match (staticRefs f atPos).lookup r with
-      | some root => return { root }
-      | none =>
-        let (formed, p, payload) ← referenceSource f positions r
-        let .node "pbase" [.leaf y] :: steps := p.kids | none
-        let base ← (scopeAt f formed).lookup y.text
-        let (above, below) : ReferentPlace × List Tree ← match steps with
-          | s :: rest =>
-            if isReferentStep s then (resolve n formed base).map (·, rest)
-            else some ({ root := base }, steps)
-          | [] => some ({ root := base }, [])
-        let (ranges, selected) := below.partition fun s => hasNode s.kids "range_tail"
-        let path ← wildPath selected
-        -- Only a borrow that ends in a range step refers to the elements; a
-        -- subscript after one selects an element [OP-4, REF-4].
-        let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
-        return { above with
-          path := above.path ++ path ++ payload, run := above.run || !ranges.isEmpty,
-          elements := payload.isEmpty && (ends || (below.isEmpty && above.elements)) }
-  resolve (positions.length + 1) pos r
+  referentWithin f (fnPositions f) ((fnPositions f).length + 1) pos r
 
 /-- The root the reference binding `r` refers to at a position, where it
 refers to the whole of one: a path below the reference is then the same path

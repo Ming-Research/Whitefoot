@@ -665,17 +665,22 @@ section Reading
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {bound : List (String × Owned)}
 
-/-- The statements of a function are of a tree a record derives. -/
-theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
-    ∀ s ∈ f.body, Each Derived s := by
-  obtain ⟨d, hd, _, rfl⟩ := reads.functions f hf
+/-- A function is read from a declaration of a tree a record derives. -/
+theorem decl_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
+    ∃ d, readFn d = f ∧ Each Derived d := by
+  obtain ⟨d, hd, _, read⟩ := reads.functions f hf
   obtain ⟨kind, bs, tree, toks, judged, item, hi, hdi⟩ := reads.derived d hd
   obtain ⟨all, flat, derived⟩ := judgeRecord_derived judged
   obtain ⟨shape, same⟩ := (recognitionExact kind.start toks).1 (start_isSome kind) tree derived
   have shaped : ∀ t ∈ Tree.tokensList [tree], t.shaped = true := fun t ht => by
     rw [show Tree.tokensList [tree] = tree.tokens ++ [] from rfl, List.append_nil, same, ← flat] at ht
     exact (judged_tokens lexShaped all t ht).1
-  have fit := ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi
+  exact ⟨d, read, ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi⟩
+
+/-- The statements of a function are of a tree a record derives. -/
+theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
+    ∀ s ∈ f.body, Each Derived s := by
+  obtain ⟨d, rfl, fit⟩ := decl_derived reads hf
   intro s hs
   have hs := (List.mem_filter.1 hs).1
   cases e : bracedBlocks d.kids with
