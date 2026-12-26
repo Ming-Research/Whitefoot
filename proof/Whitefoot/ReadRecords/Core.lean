@@ -16,7 +16,7 @@ A site is the byte span of a node, from its first token to its last [DIAG-1].
 
 namespace Kernel.ReadRecords
 
-open Modules (FileId Site Use Role Path Root WTok ArgumentSites)
+open Modules (FileId Site Use Role WTok ArgumentSites)
 
 /-- A form of the source that the record view does not hold. A program with
 one gets no verdict: the entry refuses acceptance and is no rejection. -/
@@ -86,8 +86,9 @@ structure Met where
   deriving Repr, Inhabited
 
 instance : Append Met :=
-  ⟨fun a b => { uses := a.uses ++ b.uses, names := a.names ++ b.names, unread := a.unread ++ b.unread,
-             roots := a.roots ++ b.roots }⟩
+  ⟨fun a b =>
+    { uses := a.uses ++ b.uses, names := a.names ++ b.names,
+      unread := a.unread ++ b.unread, roots := a.roots ++ b.roots }⟩
 
 def Met.join (ms : List Met) : Met :=
   { uses := ms.flatMap (·.uses), names := ms.flatMap (·.names), unread := ms.flatMap (·.unread),
@@ -143,13 +144,13 @@ def missing {α : Type} (w : Where) (n : Tree) : Got (Option α) := (none, unrea
 /-! ## Paths -/
 
 /-- A path from its root's token and the names after it. -/
-def rootedPath (root : Tok) (names : List Tok) : Path :=
+def rootedPath (root : Tok) (names : List Tok) : Modules.Path :=
   ⟨if root.text == "pkg" then .pkg else if root.text == "std" then .std else .ident root.text,
     names.map (·.text)⟩
 
 /-- The path its name tokens spell, the `::` between them left out: one name
 is written alone, and the first of several is the root. -/
-def pathOf : List Tok → Path
+def pathOf : List Tok → Modules.Path
   | [] => ⟨.here, []⟩
   | [t] => ⟨.here, [t.text]⟩
   | t :: ts => rootedPath t ts
@@ -159,7 +160,7 @@ def pathNames (ts : List Tok) : List Tok := ts.filter (·.text != "::")
 
 /-- The name and the use a written path makes in a domain. A name written
 alone makes no use: the record's own scope resolves it where it is written. -/
-def pathUse (w : Where) (dom : Modules.Domain) (q : Path) (site : Site) : Met :=
+def pathUse (w : Where) (dom : Modules.Domain) (q : Modules.Path) (site : Site) : Met :=
   let u : Use := { kind := .path dom q, role := w.role, site }
   { uses := if q.single?.isSome then [] else [u], names := [u] }
 

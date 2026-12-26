@@ -3009,7 +3009,7 @@ private theorem groupChecks {g : Generic} {r dst} (clean : groupFaults sc sc.d =
     · contradiction
     · rename_i h
       simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Bool.not_eq_true] at h
-      exact ⟨Classical.byContradiction h.1.1, h.2⟩
+      exact ⟨Classical.byContradiction h.1.1.2, h.2⟩
 
 theorem binderLengths {gs : List Generic} {bs : List String}
     (legal : ∀ g ∈ gs, g.kind = "" ∨ g.kind = "const")

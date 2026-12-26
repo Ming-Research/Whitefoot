@@ -11,7 +11,7 @@ arguments again, so the two are read together.
 
 namespace Kernel.ReadRecords
 
-open Modules (Site Use Role Path WTok ArgumentSites CTerm ConstW TyW)
+open Modules (Site Use Role WTok ArgumentSites CTerm ConstW TyW)
 
 /-! ## Const arguments [CONST-1] -/
 

@@ -7,22 +7,22 @@ import Whitefoot.Modules.Graph
 
 namespace Kernel.ReadRecords
 
-open Modules (FileId Site Path Binding Row EntryDecl GraphRecord)
+open Modules (FileId EntryDecl GraphRecord)
 
 /-- A `module_path`: its root and the names below it. -/
-def modulePath (n : Tree) : Path :=
+def modulePath (n : Tree) : Modules.Path :=
   match pathNames (leaves n) with
   | root :: names => rootedPath root names
   | [] => ⟨.here, []⟩
 
 /-- A `package_decl`. -/
-def readPackage (w : Where) (n : Tree) : Got (Option Binding) :=
+def readPackage (w : Where) (n : Tree) : Got (Option Modules.Binding) :=
   match leaf? n .ident, (leaf? n .string).bind stringText with
   | some x, some s => (some { name := x.text, location := s, site := nodeSpan w.file n }, {})
   | _, _ => missing w n
 
 /-- A `module_row`, at the path it registers [MOD-1]. -/
-def readRowOf (w : Where) (n : Tree) : Got (Option Row) :=
+def readRowOf (w : Where) (n : Tree) : Got (Option Modules.Row) :=
   match children n "module_path" with
   | p :: deps =>
     (some { path := modulePath p, deps := deps.map fun d => (modulePath d, nodeSpan w.file d),

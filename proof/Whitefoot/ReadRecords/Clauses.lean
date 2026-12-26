@@ -11,7 +11,7 @@ otherwise. Everything else a clause writes is itself.
 
 namespace Kernel.ReadRecords
 
-open Modules (Path STok)
+open Modules (STok)
 
 /-- The names a clause may use as binders, by the domain of the position. -/
 structure Binders where

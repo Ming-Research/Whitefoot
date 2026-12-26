@@ -13,7 +13,7 @@ gives nothing here, and its own judgment refuses it.
 
 namespace Kernel.ReadRecords
 
-open Modules (FileId DirId ModId GraphRecord RecordView)
+open Modules (FileId ModId)
 
 /-- The tree of a record's bytes, when they derive. -/
 def treeOf (kind : RecordKind) (bs : Bytes) : Option Tree :=
