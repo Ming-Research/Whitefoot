@@ -372,8 +372,8 @@ program execution.
   asked for, Lean's rejection of the code in one of the eight ends the check
   without that job. A waiting work's
   check before its turn builds on one machine, to leave runners to the lots.
-  A fast one estimated at 600 s or more builds on six while machines are free
-  and few others are divided, and its job `proof` joins the products and judges
+  A fast one estimated at 600 s or more builds on six or three, by the jobs the
+  runs of `fast.yml` hold, and its job `proof` joins the products and judges
   it.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
