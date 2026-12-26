@@ -656,9 +656,17 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     all_goals first
       | (cases h; done)
       | (cases h
-         refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)))
-           (hst.replaced fr rfl rfl rfl rfl hk ?_ hst.mode)
-         exact (dropsOf_append _ _).trans (congrArg (· ++ [f.act]) (released _ _)))
+         refine set (keep hm ?_) ?_
+         · exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)
+         · refine hst.replaced (g := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
+               origin := f.origin }) fr ?_ ?_ ?_ ?_ ?_ ?_ ?_
+           · rfl
+           · rfl
+           · rfl
+           · rfl
+           · exact hk
+           · exact (dropsOf_append _ _).trans (congrArg (· ++ [f.act]) (released _ _))
+           · exact hst.mode)
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -728,15 +736,22 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
     · split at h
       · cases h
       · cases h
-        exact set (keep hm ((Machine.emit_strands _ _ _).trans rfl)) (hst.fewer rfl all (old_drops rfl) hk)
+        refine set (keep hm ?_) ?_
+        · exact (Machine.emit_strands _ _ _).trans rfl
+        · refine hst.fewer ?_ all (old_drops ?_) ?_
+          · rfl
+          · rfl
+          · exact hk
     · split at h
       · cases h
       · rename_i wrote
         split at h
         · rename_i stored
           cases h
-          exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
-            ((Machine.emit_strands _ _ _).trans rfl)))) (hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode)
+          refine set (keep hm ?_) ?_
+          · exact (lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+              ((Machine.emit_strands _ _ _).trans rfl))
+          · exact hst.top fr rfl rfl rfl rfl (.plain hk rest) rfl hst.mode
         · cases h
   | input => exact hk.elim
   | endExecution fn args status =>
@@ -1168,7 +1183,9 @@ theorem good (texts : ReaderTexts c.base.params c.base.source) {env : Env}
     rw [eq] at mode
     refine Leaves.good before_ step rfl (by intro no; cases no) was
       (.same (Machine.members_of_kept (produce_kept made)) ?_)
-    exact keep (set (keep was.stands strands) (stands.fewer rfl (List.suffix_refl _) (old_drops rfl) mode)) same
+    have waits : Stands c a.originsRun { z with mode := .host k dest writes next (some v) } :=
+      ⟨stands.owned, stands.homed, stands.stack, mode⟩
+    exact keep (set (keep was.stands strands) waits) same
   | strand s =>
     have by_ : stepBy c env a s = some n := step
     obtain ⟨n', e, next⟩ := stepBy_next by_

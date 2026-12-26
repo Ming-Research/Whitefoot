@@ -862,7 +862,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       ⟨two, headed.known _ member, headed.roots _ member, fun k hk x hx => (headed.params k hk x hx).2.2 _ member⟩
       rooted (fun n mem => ?_) (fun r ver mem formal apart => ?_) covers follows kept own cover
       fun r d ver formal written inPart mem value =>
-        follow r d ver formal written inPart mem b u w covers follows kept value cover
+        follow r d ver formal written inPart mem a' u w covers follows kept value cover
     · rw [← Bounds.nodes_same_eq laws _ _ nodes] at mem
       exact List.mem_of_mem_drop mem
     · have one := List.all_eq_true.1 unwritten (r, ver) mem
