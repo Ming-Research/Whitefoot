@@ -78,7 +78,6 @@ theorem stage_opens (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     exact does_outside fun owner => absurd owner normalExit_apart
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
-    (match_arms premises.reads h.mem h.stands)
   obtain ⟨is, from_⟩ := stage_phase stage
   have stages : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       listEdges (R.params src) (R.stateParams src) (R.source src) fn f.point

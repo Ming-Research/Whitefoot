@@ -443,7 +443,6 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     exact does_outside fun owner => absurd owner normalExit_apart
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
-    (match_arms premises.reads h.mem h.stands)
   have holds : Code.rowAt (R.code src) f.point f.act =
       holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move afterPartMove := by
     rw [row, ← h.own]
@@ -580,7 +579,6 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     exact does_outside fun owner => absurd owner normalExit_apart
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
-    (match_arms premises.reads h.mem h.stands)
   obtain ⟨is, from_⟩ := stage_phase stage
   have holds : Code.rowAt (R.code src) f.point f.act =
       holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move (20 + 2 * i + 1) := by
