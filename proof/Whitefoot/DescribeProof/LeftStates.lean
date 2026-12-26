@@ -30,12 +30,19 @@ theorem walkActs_mem (a : Act σ) (post : List (Act σ)) : ∀ (pre : List (Act 
   | [], _ => List.mem_cons_self
   | x :: pre, st => List.mem_cons_of_mem _ (walkActs_mem a post pre (st.perform x))
 
+/-- The root of a statement's object is one acceptance judges where it leaves. -/
+theorem atomic_root {c : SrcCode σ} {derives : State σ → Obligation → Bool} {p : SPt} {st : Option (State σ)}
+    {acts : List (Act σ)} {root ver site : String} {ty : σ.Ty} (transfer : (p, st, acts) ∈ c.transfers derives)
+    (mem : .atomic root ver ty site ∈ acts) : (p.fn, root) ∈ c.atomicRoots derives :=
+  List.mem_flatMap.2 ⟨_, transfer, List.mem_filterMap.2 ⟨_, mem, rfl⟩⟩
+
 /-- Where an edge leaves an atomic statement's block, acceptance judged the
-state's type of the root's value, read there. -/
+invariants of the root's type of its value, read there. -/
 theorem left_judged {c : SrcCode σ} {derives : State σ → Obligation → Bool}
-    (h : typeInvariantRejections c derives = []) {p : SPt} {st : State σ} {pre post : List (Act σ)} {root : String}
-    (transfer : (p, some st, pre ++ .leave root :: post) ∈ c.transfers derives) {ty : σ.Ty}
-    (typed : c.atomicRoots.lookup (p.fn, root) = some ty) (carries : σ.carries ty ≠ []) :
+    (h : typeInvariantRejections c derives = []) {p : SPt} {st : State σ} {pre post : List (Act σ)} {root ver : String}
+    (transfer : (p, some st, pre ++ .leave root :: post) ∈ c.transfers derives)
+    (atomic : (p.fn, root) ∈ c.atomicRoots derives) (at_ : (st.applyAll pre).rootVer root = some ver) {ty : σ.Ty}
+    (type : (st.applyAll pre).tyOf ver = some ty) (carries : σ.carries ty ≠ []) :
     judgeCarried derives ((st.applyAll pre).perform (.read (stateName (st.applyAll pre)) root [])) ty
       (stateName (st.applyAll pre)) = [] := by
   unfold typeInvariantRejections at h
@@ -46,14 +53,13 @@ theorem left_judged {c : SrcCode σ} {derives : State σ → Obligation → Bool
   unfold refusedAt at here
   have faults := List.map_eq_nil_iff.1 here
   have one := List.flatMap_eq_nil_iff.1 faults _ (walkActs_mem _ post pre st)
-  have some_ : (some ty).filter (fun ty => !(σ.carries ty).isEmpty) = some ty := by
-    refine Option.filter_eq_some_iff.2 ⟨rfl, ?_⟩
-    cases e : σ.carries ty with
-    | nil => exact absurd e carries
-    | cons _ _ => rfl
   dsimp only at one
-  rw [typed, some_] at one
+  rw [ite_eq_left (List.contains_iff_mem.2 atomic)] at one
+  have one := List.flatMap_eq_nil_iff.1 one root (List.mem_singleton.2 rfl)
+  unfold judgeLeft at one
+  rw [at_, Option.bind_some, type] at one
   dsimp only at one
+  rw [ite_eq_right (by simpa using carries)] at one
   split at one
   · exact one
   · cases one
