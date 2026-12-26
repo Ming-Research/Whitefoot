@@ -1,0 +1,756 @@
+import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.Returning.Packing
+import Whitefoot.DescribeProof.Forms.Returning.Single
+
+/-!
+# A propagation (part L8, #2124)
+
+Once a propagation has its operand's value, its row binds a success's payload
+and goes on, or returns the failure [ERR-3]. The two edges of its point put the
+value into a binding that only the acts have, `%outcome`, and read the payload
+there (`outcome_read`). `settles` says that the row goes on, or ends the
+activation, by the edge of the value's variant, from any point where it has the
+value, and `propagates` that a propagation whose operand enters no function
+does so from its start.
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.Formed StateProof StateProof.Growing
+
+/-! ## The acts of the two edges -/
+
+section Edges
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
+  {name : String} {pos : SPos} {caller : Option ActId} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
+
+/-- The binding only the acts have. -/
+abbrev outcomeName (pos : SPos) : String := binderName "%outcome" pos
+
+/-- What the edge of a success does with the outcome `v`: its payload, read
+while the binding `%outcome` holds the outcome, is bound to `x`. -/
+def succeeding (pos : SPos) (phase : Nat) (x v : String) : List (Act σ) :=
+  [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}",
+    .declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}",
+    .read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"],
+    .declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}",
+    .leave (outcomeName pos)]
+
+/-- The type a function returns and its failure's tag, where it has one. -/
+def failureOf (sp : SourceStateParams σ) (fn : SourceFn) : Option (σ.Ty × Nat) := do
+  let ty ← (sp.declared fn.name).map (·.resultTy)
+  let k ← indexIn "Err" (← σ.variants ty)
+  return (ty, k)
+
+/-- What the edge of a failure does with the outcome `v`: its payload makes the
+value the function returns. -/
+def failing (pos : SPos) (phase : Nat) (failure : Option (σ.Ty × Nat)) (v : String) : List (Act σ) :=
+  .arm v [.variant "Ok", .variant "Err"] 1 s!"{pos}.{phase} {"failure"}" ::
+    match failure with
+    | some (ty, k) =>
+      [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"failed outcome"}",
+        .read s!"{pos}.{phase} {"error"}" (outcomeName pos) [.payload "Err" "error"], .leave (outcomeName pos),
+        .construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] ty]
+    | none => []
+
+/-- The value a propagation returns: the failure it passes on. -/
+def failedExit (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) : Option SymExit :=
+  (failureOf sp fn).map fun (_, k) => { value := s!"{pos}.0 {"failed"}", info := .propagated k }
+
+theorem failureOf_some {ty : σ.Ty} {k : Nat} (result : (sp.declared fn.name).map (·.resultTy) = some ty)
+    (tag : (σ.variants ty).bind (indexIn "Err") = some k) : failureOf sp fn = some (ty, k) := by
+  obtain ⟨vs, variants, index⟩ := Option.bind_eq_some_iff.1 tag
+  unfold failureOf
+  rw [result]
+  show (σ.variants ty >>= fun vs => indexIn "Err" vs >>= fun k => pure (ty, k)) = _
+  rw [variants]
+  show (indexIn "Err" vs >>= fun k => pure (ty, k)) = _
+  rw [index]
+  rfl
+
+theorem propagating_edges (kind : s.prod = "let_stmt") (form : formOf s = none) (noValue : valueForm? s = none)
+    (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (declared : declaredCall? prm sp src e = none) {acts : List (Act σ)} {v : String}
+    (gives : exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {"value"}" e = some (acts, v)) :
+    stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
+      mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) (acts ++ succeeding pos 0 x v) none [] ++
+        returningEdges prm src fn ⟨name, pos, 0, caller⟩ s (failedExit sp fn pos)
+          (acts ++ failing pos 0 (failureOf sp fn) v) 1 := by
+  have test : testKind? s = none := by simp [testKind?, noValue, kind]
+  have twelve : (12 == 4) = false := rfl
+  have nine : (9 == 4) = false := rfl
+  have four : (4 == 4) = true := rfl
+  have other : ("let_stmt" == "return_stmt") = false := by decide +kernel
+  unfold returningEdges
+  by_cases atomic : (atomicAround fn.body pos).isSome = true
+  · simp only [stmtEdges, early0, test, kind, form, passed, binds, declared, gives, leavesVia, atomic, twelve,
+      Option.getD_none, Option.any_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+    all_goals rfl
+  · by_cases joins : startsWhole fn.body = true
+    · simp only [stmtEdges, early0, test, kind, form, passed, binds, declared, gives, leavesVia, atomic, joins, nine,
+        Option.getD_none, Option.any_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons,
+        List.flatMap_cons, List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+      all_goals rfl
+    · by_cases owes : (prm.release ⟨name, pos, 0, caller⟩ ([], 0) (returnScope posInfo fn s pos 0
+          (takenAt prm src fn.name fn.body s pos 0))).isEmpty = true
+      · simp only [stmtEdges, early0, test, kind, form, passed, binds, declared, gives, leavesVia, atomic, joins, owes,
+          other, Option.getD_none, Option.any_none, Option.toList_none, Option.isSome_some, List.map_nil,
+          List.isEmpty_nil, List.flatMap_cons, List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+        all_goals rfl
+      · simp only [stmtEdges, early0, test, kind, form, passed, binds, declared, gives, leavesVia, atomic, joins, owes,
+          four, Option.getD_none, Option.any_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons,
+          List.flatMap_cons, List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+        all_goals rfl
+
+/-- What the row does once it has the outcome `h`: it binds a success's payload
+to `x` and goes on at `next`, or returns a failure. -/
+def settling (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree) (x : String)
+    (next : Option Arrival) (h : Held) : Row SourcePt :=
+  propagateCont (prm.outcome src)
+    (fun w => .write (Place.binding act (binderName x pt.pos)) (.owned w)
+      ((if pt.phase == 1 then
+          edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (takenNames prm src pt.fn s pt.pos)
+        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) next))
+    (fun h => returningRow prm src fn pt act s [h]) h
+
+theorem propagating_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "let_stmt")
+    (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
+    (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs : Tree}
+    (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)
+    (right : (k :: .leaf x :: rest).find? (·.prod == "propagate_let_rhs") = some rhs)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (call : callOf prm src e = none)
+    (object : objectOf prm src e = none) (library : instanceOf? prm src name none e = none) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withExpr prm src act pi.scope pi.fuel e fun h =>
+        settling prm src fn ⟨name, pos, 0, caller⟩ act pi.stmt x.text pi.next h := by
+  have first : (0 == 1) = false := rfl
+  unfold settling returningRow
+  first
+    | (simp only [stmtRow, early0, kind, form, noValue, kids, ordinary, right, expr, call, object, library, first,
+        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; done)
+    | (simp only [stmtRow, early0, kind, form, noValue, kids, ordinary, right, expr, call, object, library, first,
+        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; rfl)
+
+end Edges
+
+/-! ## The state after the acts of a failure -/
+
+section Roots
+
+variable {σ : StateSetting} {st : State σ}
+
+/-- The acts of a failure leave the names of the roots as they were: the
+binding they had leaves. -/
+theorem failed_roots (laws : StateLaws σ) (wf : st.WellFormed = true) {o v ver site pay failed : String}
+    {pats : List ArmPattern} {i k : Nat} {path : SPath} {fields : List (SStep × String)} {ty : σ.Ty}
+    (formed : st.actsFormed [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
+      .construct failed k fields ty] = true) (y : String) :
+    HasRoot (st.applyAll [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
+      .construct failed k fields ty]) y ↔ y ≠ o ∧ HasRoot st y := by
+  unfold State.actsFormed at formed
+  obtain ⟨arms, formed⟩ := Bool.and_eq_true_iff.1 formed
+  unfold State.actsFormed at formed
+  obtain ⟨declares, formed⟩ := Bool.and_eq_true_iff.1 formed
+  unfold State.actsFormed at formed
+  obtain ⟨reads, formed⟩ := Bool.and_eq_true_iff.1 formed
+  have wf1 := (ValueActs.perform_wf transfersExtend laws wf arms).2
+  have wf2 := (ValueActs.perform_wf transfersExtend laws wf1 declares).2
+  have one : (st.perform (.arm v pats i site)).roots = st.roots := by
+    obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats i site).shape
+    show (st.arm v pats i site).roots = _
+    rw [shape]
+  have three := (Extend.perform_quietWF laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots
+  have five : ∀ S : State σ, (S.perform (.construct failed k fields ty)).roots = S.roots := fun S =>
+    StateProof.addValue_roots _ _ _ _
+  have four : ∀ S : State σ, (S.perform (.leave o)).roots = S.roots.filter (·.1 != o) := fun _ => rfl
+  show HasRoot (((((st.perform (.arm v pats i site)).perform (.declare o o v ver)).perform (.read pay o path)).perform
+    (.leave o)).perform (.construct failed k fields ty)) y ↔ _
+  unfold HasRoot
+  rw [five, four, three]
+  constructor
+  · rintro ⟨r, mem, is⟩
+    obtain ⟨mem, ne⟩ := List.mem_filter.1 mem
+    have ne : r.1 ≠ o := bne_iff_ne.1 ne
+    rcases declare_roots _ _ _ _ _ r mem with new | old
+    · exact absurd new ne
+    · exact ⟨is ▸ ne, r, by rw [← one]; exact old, is⟩
+  · rintro ⟨ne, r, mem, is⟩
+    obtain ⟨r', mem', is'⟩ := act_root laws (Extend.wellFormed_iff.1 wf1) declares rfl
+      (show HasRoot (st.perform (.arm v pats i site)) y from ⟨r, by rw [one]; exact mem, is⟩)
+    exact ⟨r', List.mem_filter.2 ⟨mem', bne_iff_ne.2 fun same => ne (is'.symm.trans same)⟩, is'⟩
+
+end Roots
+
+section Stores
+
+/-- The binding of an arrival's store that only the acts have is one more where
+the row's store may differ. -/
+theorem beside_set {act : ActId} {aside : List String} {s t : Store} (h : Beside act aside s t) (o : String)
+    (w : Option Held) : Beside act (o :: aside) (s.setRoot (.binding act o) w) t := by
+  refine ⟨fun r off => ?_, fun n x off => ?_⟩
+  · rw [Store.root?_setRoot_other _ _ (off o List.mem_cons_self)]
+    exact h.root r fun x mem => off x (List.mem_cons_of_mem _ mem)
+  · have acts : (s.setRoot (.binding act o) w).acts = s.acts := by cases w <;> rfl
+    rw [acts]
+    exact h.act n x fun y mem => off y (List.mem_cons_of_mem _ mem)
+
+/-- A write after which the row goes nowhere. -/
+theorem does_write_outside {P : Type} {r : StrandReach} {Post : Store → List RowEvent → Control P → Prop} {Site : Prop}
+    {p : Place} {h : Held} {why : String} {t : Store} {acc : List RowEvent}
+    (apart : stuckOwner why ≠ some .operations) : Does r Post Site (.write p h (.outside why)) t acc := by
+  have unowned : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → Site := by
+    intro why eq owner
+    rw [← eq, ownership_owns.2.2.2] at owner
+    cases owner
+  cases hd : ({ kind := .write, place := p.redirectBy r.redirect } : Access).defined t r.writeHolding with
+  | false =>
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, hd] at eq
+    · cases eq
+    · exact unowned why (RowResult.stuck.inj eq)
+  | true =>
+    cases hp : t.put (p.redirectBy r.redirect) (some h) with
+    | none =>
+      refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, hd, hp] at eq
+      · cases eq
+      · exact unowned why (RowResult.stuck.inj eq)
+    | some store =>
+      refine ⟨fun t' events c eq => ?_, fun why' eq owner => ?_⟩ <;> simp only [execRow, hd, hp] at eq
+      · cases eq
+      · rw [← RowResult.stuck.inj eq] at owner
+        exact absurd owner apart
+
+end Stores
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn}
+  {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
+  {phase : Nat} {acc : List RowEvent} {s0 : Tree}
+
+/-! ## A binding written from beside the arrival's store -/
+
+/-- The write of a binding a declaration makes, where the row's store `t`
+differs from the arrival's at the bindings `aside`, none of which holds a
+reference in it. -/
+theorem does_declare {stmt : Tree} {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) {x root v ver : String}
+    {aside : List String} {t : Store} {w : Owned} {next : Row SourcePt}
+    (along : Along R src m prior s f st0 inputs done a held)
+    (edge : OnEdge R src f st0 (done ++ [.declare x root v ver]))
+    (at_ : a.place root = some (Place.binding f.readAct root))
+    (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
+      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.write (Place.binding f.readAct root) (.owned w) next) t acc)
+    (beside : Beside f.readAct aside a.store t)
+    (vacant : ∀ y ∈ aside, ∀ h, t.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    (rest : ∀ b out t' acc', Along R src m prior s f st0 inputs (done ++ [.declare x root v ver]) b out →
+      Beside f.readAct aside b.store t' → b.place = a.place →
+      ValidAs m s f.readAct acc' (st0.applyAll (done ++ [.declare x root v ver])) b →
+      Does strand.reach Post (R.SiteReached src) next t' acc') :
+    Does strand.reach Post (R.SiteReached src) (.write (Place.binding f.readAct root) (.owned w) next) t acc := by
+  have same : (Place.binding f.readAct root).redirectBy strand.reach.redirect = Place.binding f.readAct root := by
+    rw [row.plain]
+    rfl
+  have unowned : ∀ why, whyWriteUndefined = why → stuckOwner why = some .operations → R.SiteReached src := by
+    intro why eq owner
+    rw [← eq, ownership_owns.2.2.2] at owner
+    cases owner
+  cases hd : ({ kind := .write, place := Place.binding f.readAct root } : Access).defined t
+      strand.reach.writeHolding with
+  | false =>
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd] at eq
+    · cases eq
+    · exact unowned why (RowResult.stuck.inj eq)
+  | true =>
+    have hp : t.put (Place.binding f.readAct root) (some (.owned w)) =
+        some (t.setRoot (.binding f.readAct root) (some (.owned w))) := rfl
+    have move : RowAdvance strand.reach (.write (Place.binding f.readAct root) (.owned w) next) t
+        { kind := .write, place := Place.binding f.readAct root }
+        (RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root } (Place.binding f.readAct root)
+          (.owned w)) next (t.setRoot (.binding f.readAct root) (some (.owned w))) := .write (by rw [same]) hd hp
+    have quiet : (Act.declare x root v ver : Act (R.setting src)).writes = true → False := fun no => by cases no
+    obtain ⟨b, out, taken, store, placed, left⟩ := row.writes.takes s f strand row.ready row.at_
+      (.declare x root v ver) (st0.applyAll done) a held acc (along.inRow valid.validWith edge) trivial
+      (Place.binding f.readAct root) (some (.owned w)) (a.store.setRoot (.binding f.readAct root) (some (.owned w)))
+      (fun u holds covers => ⟨at_, (value u holds covers).symm⟩) (fun no => (quiet no).elim) rfl
+    have beside' := sameOn_setRoot beside (.binding f.readAct root) (some (.owned w))
+    have keeps : KeepsReferences ((st0.applyAll done).perform (.declare x root v ver)) f.readAct
+        (t.setRoot (.binding f.readAct root) (some (.owned w)))
+        (a.store.setRoot (.binding f.readAct root) (some (.owned w))) := by
+      intro r _ h got refers
+      by_cases inside : r.1 ∈ aside
+      · exfalso
+        by_cases is : Root.binding f.readAct r.1 = .binding f.readAct root
+        · rw [is, Store.root?_setRoot_self] at got
+          cases got
+          simp [Held.targets] at refers
+        · rw [Store.root?_setRoot_other _ _ is] at got
+          rw [vacant r.1 inside h got] at refers
+          cases refers
+      · refine (beside'.root (.binding f.readAct r.1) fun y mem is => ?_).symm.trans got
+        rw [(Root.binding.inj is).2] at inside
+        exact inside mem
+    have valid' := left _ _ (Or.inl ⟨_, _, _, _, path, move, by simp, rfl⟩) keeps
+    have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
+      (Place.binding f.readAct root) (.owned w)) (along.step taken) (by rw [store]; exact beside') placed
+      (by rw [State.applyAll_append]; exact valid'.2.1 valid)
+    refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
+    · exact rest.1 t' events c eq
+    · exact rest.2 why eq
+
+/-! ## The edges of a failure -/
+
+/-- An edge a return takes passes no statement on its way, so its acts are on
+an edge of the point whichever roots they let leave. -/
+theorem returning_onEdge_any {k : Nat} {exit : Option SymExit}
+    (listed : ∀ e ∈ returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k,
+      EdgeListed R src f st0 e)
+    (some_ : returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k ≠ []) :
+    OnEdge R src f st0 done := by
+  obtain ⟨e, mem⟩ := List.exists_mem_of_ne_nil _ some_
+  have through : ∀ (q : SPos × Nat) (r : Arrival),
+      r ∈ ((some (q, []) : Option Arrival).map (throughCompletion fn.body pos phase)).toList → r.2 = [] := by
+    intro q r mem
+    obtain rfl := List.mem_singleton.1 mem
+    unfold throughCompletion
+    split <;> rfl
+  have begins : e.passed = [] ∧ ∃ more, e.acts = done ++ more := by
+    unfold returningEdges at mem
+    split at mem
+    · obtain ⟨⟨⟨_, _⟩, _⟩, there, rfl⟩ := List.mem_map.1 mem
+      exact ⟨through _ _ there, _, rfl⟩
+    · split at mem
+      · obtain ⟨⟨⟨_, _⟩, _⟩, there, rfl⟩ := List.mem_map.1 mem
+        exact ⟨through _ _ there, _, rfl⟩
+      · split at mem
+        · obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
+          exact ⟨rfl, [], (List.append_nil _).symm⟩
+        · obtain ⟨⟨⟨_, _⟩, _⟩, there, rfl⟩ := List.mem_map.1 mem
+          exact ⟨through _ _ there, _, List.append_assoc _ _ _⟩
+  obtain ⟨passed, more, acts⟩ := begins
+  obtain ⟨acts', starts, there⟩ := listed e mem
+  rw [starts.2 passed, acts] at there
+  exact ⟨more, there⟩
+
+/-- A return with a value has an edge. -/
+theorem returningEdges_some {σ : StateSetting} {prm : RowParams} {src : Source} {pt : SourcePt} {stmt : Tree}
+    {exit : SymExit} {acts : List (Act σ)} {k : Nat} :
+    returningEdges prm src fn pt stmt (some exit) acts k ≠ [] := by
+  unfold returningEdges mkEdge
+  repeat' split
+  all_goals exact List.cons_ne_nil _ _
+
+/-- The acts of an edge that begin with `acts`, none of which lets a root
+leave, are on an edge of the point. -/
+theorem onEdge_begins {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
+    {acts more : List (Act (R.setting src))} {owns : List (String × String)}
+    (listed : ∀ e ∈ mkEdge fn pt established k target (acts ++ more) none owns, EdgeListed R src f st0 e)
+    (some_ : mkEdge fn pt established k target (acts ++ more) none owns ≠ [])
+    (plain : DescribeProof.Formed.Plain acts) : OnEdge R src f st0 acts := by
+  unfold mkEdge at listed some_
+  cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
+  | none =>
+    rw [h] at some_
+    exact absurd rfl some_
+  | some q =>
+    rw [h] at listed
+    obtain ⟨acts', begins, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨after, eq⟩ := begins.1 acts _ (List.append_assoc _ _ _) plain
+    exact ⟨after, eq ▸ mem⟩
+
+/-- The binding only the acts have leaves, and what was read from it makes a
+value. -/
+theorem outcome_failed {stmt : Tree} (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    {o pay failed : String} {k : Nat} {step : SStep} {ty : (R.setting src).Ty} {y : Owned}
+    (edge : OnEdge R src f st0 (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]))
+    (along : Along R src m prior s f st0 inputs done a held)
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (typed : (R.setting src).typed (.agg false k (Parts.ofList [some y])) ty = true)
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon pay) = some (.owned y)) :
+    ∃ out, Along R src m prior s f st0 inputs (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) a out ∧
+      ∀ w, out w →
+        contentIn (evalAll (R.setting src) w
+            (st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])))
+          ((st0.applyAll (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty])).canon failed) =
+            some (.owned (.agg false k (Parts.ofList [some y]))) := by
+  have formed : st0.actsFormed (done ++ [.leave o] ++ [.construct failed k [(step, pay)] ty]) = true := by
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  obtain ⟨before, constructs⟩ := formed
+  have before' := before
+  rw [actsFormed_append, Bool.and_eq_true] at before'
+  have wf := acts_wellFormed row.laws row.wellFormed before'.1
+  have wf' := acts_wellFormed row.laws row.wellFormed before
+  unfold State.actsFormed at constructs
+  have constructs := (Bool.and_eq_true_iff.1 constructs).1
+  have left := leave_aside at_ spares held
+  have along1 := along.step left
+  have value1 : ∀ w, FromAct (st0.applyAll done) (.leave o) a a held w →
+      CoversUnder (R.setting src) (st0.applyAll (done ++ [.leave o])) a w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.leave o])))
+          ((st0.applyAll (done ++ [.leave o])).canon pay) = some (.owned y) := by
+    rw [State.applyAll_append]
+    refine FormsProof.value_kept row.laws left wf before'.2 (fun act mem => ?_) value
+    rw [List.mem_singleton.1 mem]
+    rfl
+  obtain ⟨taken, content⟩ := construct_taken (a := a) (prior := FromAct (st0.applyAll done) (.leave o) a a held)
+    (ws := [y]) row.laws wf' constructs typed fun w holds covers => by
+      have here := contentValue_of (value1 w holds covers)
+      simp only [List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, here] <;> rfl
+  refine ⟨_, along1.step taken, fun w from_ => ?_⟩
+  rw [State.applyAll_append (st := st0) (xs := done ++ [.leave o])]
+  exact content w from_
+
+/-! ## The row once it has the outcome -/
+
+theorem forwarded_apart : stuckOwner whyForwarded ≠ some .operations := by decide +kernel
+
+/-- **A propagation that has its outcome goes on, or ends the activation, by
+the edge of the outcome's variant.** The acts `done` gave the outcome `w` the
+name `v`, and the row holds it, its store `t` differing from the arrival's at
+most at the binding it took the outcome from.
+
+- `read`: the variants the row and the setting read are the same [ERR-3].
+- `spares`: the state's references are apart from the binding `%outcome`, which
+  the state has not (`unset`) and no statement has in scope (`late`).
+- `vacant`: the row's store holds no reference at it or where the outcome was
+  taken from, whose names the bound name is not (`fresh`). -/
+theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos phase s0)
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
+    (low : phase = 0 ∨ phase = 1 ∨ phase = 17) {x v : String}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
+      mkEdge fn ⟨name, pos, phase, none⟩ [] 0 pi.next (done ++ succeeding pos phase x v) none [] ++
+        returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt
+          (failedExit (R.stateParams src) fn pos) (done ++ failing pos phase (failureOf (R.stateParams src) fn) v) 1)
+    (rootless : Rootless done) (edge : OnEdge R src f st0 done)
+    (along : Along R src m prior s f st0 inputs done a held) {aside : List String} {t : Store} {w : Owned}
+    (among : ∀ y ∈ aside, y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos)
+    (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (settling (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt x pi.next (.owned w)) t acc)
+    (beside : Beside f.readAct aside a.store t) (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    {ty : (R.setting src).Ty} (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
+    (value : ∀ u, held u → CoversUnder (R.setting src) (st0.applyAll done) a u →
+      contentIn (evalAll (R.setting src) u (st0.applyAll done)) ((st0.applyAll done).canon v) = some (.owned w))
+    (read : OutcomeRead (R.setting src) (R.params src) (R.source src) ty
+      (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
+    (spares : Spares (st0.applyAll done) f.readAct a (outcomeName pos))
+    (unset : ¬ HasRoot (st0.applyAll done) (outcomeName pos))
+    (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
+    (vacant : ∀ y ∈ outcomeName pos :: aside, ∀ h, t.root? (.binding f.readAct y) = some h → h.targets.isNone = true)
+    (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
+      y ≠ binderName x pos ∧ y ≠ outcomeName pos) :
+    Does strand.reach
+      (Reached R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
+      (R.SiteReached src)
+      (settling (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt x pi.next (.owned w)) t
+      acc := by
+  have at_ : a.place (outcomeName pos) = some (Place.binding f.readAct (outcomeName pos)) :=
+    (row.places along edge rootless _).trans (reading_place (binder_own _ _))
+  have listed := row.listed
+  rw [edges] at listed ⊢
+  obtain ⟨vs, tag, parts, variants, rfl, ⟨index, i, y, payload, part, goes⟩ |
+    ⟨index, i, y, result, k, payload, part, isResult, tagged, _, failedTyped, goes⟩⟩ := read
+  · -- A success is bound, and the row goes on.
+    obtain ⟨⟨i, el⟩, payload, rfl⟩ := Option.map_eq_some_iff.1 payload
+    have is : settling (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt x pi.next
+        (.owned (.agg false tag parts)) = .write (Place.binding f.readAct (binderName x pos)) (.owned y)
+          ((if phase == 1 then
+              edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase
+                (takenNames (R.params src) (R.source src) name pi.stmt pos)
+            else edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next) := by
+      simp only [settling, propagateCont, goes]
+    rw [is] at path ⊢
+    obtain ⟨hidden, isHidden⟩ : ∃ hidden : List String, (if phase == 1 then
+        takenNames (R.params src) (R.source src) name pi.stmt pos else []) = hidden := ⟨_, rfl⟩
+    have ofTaken : ∀ z ∈ hidden, z ∈ takenNames (R.params src) (R.source src) name pi.stmt pos := by
+      intro z mem
+      rw [← isHidden] at mem
+      split at mem
+      · exact mem
+      · cases mem
+    have jumps : (if phase == 1 then
+          edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase
+            (takenNames (R.params src) (R.source src) name pi.stmt pos)
+        else edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase []) pi.next =
+        edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ []) pi.next := by
+      rw [← isHidden, List.append_nil]
+      split <;> rfl
+    rw [jumps] at path ⊢
+    cases next : pi.next with
+    | none =>
+      have nowhere : edge (fun (q : SourcePt) _ => q) (R.params src) posInfo fn f.readAct pos phase (hidden ++ [])
+          none = .outside whyNormalExit := rfl
+      rw [nowhere]
+      exact does_write_outside normalExit_apart
+    | some q =>
+      rw [next] at path listed
+      -- The acts up to the binding's declaration, and the leaving after it.
+      have split_ : done ++ succeeding pos phase x v =
+          (done ++ [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
+            [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}"] ++
+            [.read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"]] ++
+            [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"]) ++
+              [outcomeName pos].map Act.leave := by
+        simp only [succeeding, List.map_cons, List.map_nil, List.append_assoc, List.cons_append, List.nil_append]
+      have within : Within (done ++ [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
+          [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}"] ++
+          [.read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"]] ++
+          [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"]) :=
+        within_append (within_append (within_append (within_append rootless.within (within_one rfl)) (within_one rfl))
+          (within_one rfl)) (within_one rfl)
+      rw [split_] at listed ⊢
+      have edge4 := onEdge_begins (pt := ⟨name, pos, phase, none⟩) (established := []) (k := 0) (target := some q)
+        (more := [outcomeName pos].map Act.leave) (owns := [])
+        (fun e mem => listed e (List.mem_append_left _ mem)) (List.cons_ne_nil _ _)
+        within.plain
+      obtain ⟨b, out, along1, placed, store, past, _, says⟩ := outcome_read row.atReads h.history (heap := false)
+        edge4.before along rfl typed variants index payload part value at_ spares valid
+      have beside1 : Beside f.readAct (outcomeName pos :: aside) b.store t := by
+        rw [store]
+        exact beside_set beside _ _
+      have own : b.place (binderName x pos) = some (Place.binding f.readAct (binderName x pos)) := by
+        rw [placed]
+        exact (row.places along edge rootless _).trans (reading_place (binder_own _ _))
+      refine does_declare row.atReads along1 edge4 own says path beside1 vacant
+        (valid_of_trace h.history past f.readAct _).1 fun c out' t' acc' along2 beside2 placed2 valid2 => ?_
+      -- No binding the outcome was taken from is a root after these acts.
+      have off : ∀ z ∈ takenNames (R.params src) (R.source src) name pi.stmt pos, ∀ r ∈
+          (st0.applyAll (done ++ [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}"] ++
+            [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}"] ++
+            [.read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"]] ++
+            [.declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}"])).roots,
+          r.1 ≠ z := by
+        intro z mem r there same
+        obtain ⟨u, isU⟩ := kept_hidden (List.mem_append_right (slotNames fn pos) mem)
+        have step : ∀ (xs : List (Act (R.setting src))) (act : Act (R.setting src)),
+            st0.applyAll (xs ++ [act]) = (st0.applyAll xs).perform act := fun xs act => by
+          rw [State.applyAll_append]
+          rfl
+        rw [step] at there
+        rcases declare_roots _ _ _ _ _ r there with new | there
+        · exact (fresh z mem).1 (same.symm.trans new)
+        rw [State.applyAll_append] at there
+        have notConst : ∀ c, r.1 ≠ State.constRootName c := fun c is =>
+          constant_hidden c u pos (is.symm.trans (same.trans isU))
+        rcases rootless_roots (rootless_one rfl) _ r there with ⟨r1, there, is1⟩ | ⟨c, is⟩
+        · rw [step] at there
+          rcases declare_roots _ _ _ _ _ r1 there with new | there
+          · exact (fresh z mem).2 (same.symm.trans (is1.symm.trans new))
+          rw [State.applyAll_append] at there
+          rcases rootless_roots (rootless_one rfl) _ r1 there with ⟨r2, there, is2⟩ | ⟨c, is⟩
+          · exact h.absent rootless z (List.mem_append_right _ mem) ⟨r2, there, is2.trans (is1.trans same)⟩
+          · exact notConst c (is1.symm.trans is)
+        · exact notConst c is
+      refine Does.weaken ?_ fun _ _ _ went => .inl went
+      refine does_edge (pt := ⟨name, pos, phase, none⟩) (k := 0) (owns := []) (hidden := hidden) (established := [])
+        (extra := [outcomeName pos]) (first := []) (aside := outcomeName pos :: aside) row.named rfl row.released
+        (fun z mem r there => off z (ofTaken z mem) r there) (fun _ h => by cases h)
+        (fun q ph z mem => (row.bindings q ph z mem).1)
+        (fun z mem => by rw [List.mem_singleton.1 mem]; exact binder_own _ _) within
+        (fun r => by rw [placed2, placed]; exact row.places along edge rootless r) along2
+        ⟨by rw [List.append_nil]; exact valid2, beside2, fun z mem => ?_⟩
+        fun e mem => List.mem_append_left _ mem
+      rcases List.mem_cons.1 mem with is | mem
+      · exact .inl ⟨⟨pos, .inr (.inl is)⟩, List.mem_singleton.2 is⟩
+      · exact .inr (off z (among z mem))
+  · -- A failure is returned.
+    obtain ⟨⟨i, el⟩, payload, rfl⟩ := Option.map_eq_some_iff.1 payload
+    have failure := failureOf_some (sp := R.stateParams src) (fn := fn) isResult tagged
+    have exits : failedExit (R.stateParams src) fn pos =
+        some { value := s!"{pos}.0 {"failed"}", info := .propagated k } := by
+      unfold failedExit
+      rw [failure]
+      rfl
+    have is : settling (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt x pi.next
+        (.owned (.agg false tag parts)) = returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩
+          f.readAct pi.stmt [.owned (.agg false k (Parts.ofList [some y]))] := by
+      simp only [settling, propagateCont, goes]
+    rw [is] at path ⊢
+    have split_ : done ++ failing pos phase (some (result, k)) v =
+        done ++ [.arm v [.variant "Ok", .variant "Err"] 1 s!"{pos}.{phase} {"failure"}"] ++
+          [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"failed outcome"}"] ++
+          [.read s!"{pos}.{phase} {"error"}" (outcomeName pos) [.payload "Err" "error"]] ++
+          [.leave (outcomeName pos)] ++
+          [.construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] result] := by
+      simp only [failing, List.append_assoc, List.cons_append, List.nil_append]
+    have whole : done ++ failing pos phase (some (result, k)) v = done ++
+        [.arm v [.variant "Ok", .variant "Err"] 1 s!"{pos}.{phase} {"failure"}",
+          .declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"failed outcome"}",
+          .read s!"{pos}.{phase} {"error"}" (outcomeName pos) [.payload "Err" "error"], .leave (outcomeName pos),
+          .construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] result] := rfl
+    rw [failure, exits] at listed ⊢
+    have edge5 : OnEdge R src f st0 (done ++ failing pos phase (some (result, k)) v) :=
+      returning_onEdge_any (fun e mem => listed e (List.mem_append_right _ mem)) returningEdges_some
+    have formed : st0.actsFormed (done ++ failing pos phase (some (result, k)) v) = true := by
+      obtain ⟨after, there⟩ := edge5
+      exact row.formed _ after there
+    rw [whole, actsFormed_append, Bool.and_eq_true] at formed
+    have wf := acts_wellFormed row.laws row.wellFormed formed.1
+    have roots : ∀ z, HasRoot (st0.applyAll (done ++ failing pos phase (some (result, k)) v)) z ↔
+        z ≠ outcomeName pos ∧ HasRoot (st0.applyAll done) z := fun z => by
+      rw [whole, State.applyAll_append]
+      exact failed_roots row.laws wf formed.2 z
+    have edge5' := edge5
+    rw [split_] at edge5'
+    obtain ⟨b, out, along1, placed, store, past, spares1, says⟩ := outcome_read row.atReads h.history (heap := false)
+      edge5'.before.before along rfl typed variants index payload part value at_ spares valid
+    obtain ⟨out', along2, failed⟩ := outcome_failed row.atReads edge5' along1 (by rw [placed]; exact at_) spares1
+      failedTyped says
+    rw [← split_] at along2 failed
+    have back := valid_of_trace h.history past f.readAct
+      (st0.applyAll (done ++ failing pos phase (some (result, k)) v))
+    have stayed : ∀ act ∈ done ++ failing pos phase (some (result, k)) v,
+        (∀ root, act = .leave root → root = outcomeName pos) ∧ opening act = false ∧
+          ∀ z, placed act = some z → z = outcomeName pos := by
+      intro act mem
+      rcases List.mem_append.1 mem with mem | mem
+      · refine ⟨fun root is => ?_, rootless.within.unopened act mem, fun z is => ?_⟩
+        · rw [is] at mem
+          exact (rootless.within.leaves mem).elim
+        · exact absurd is (unplaced rootless z act mem)
+      · simp only [failing, List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl | rfl | rfl | rfl
+        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => by cases is, rfl, fun _ is => (Option.some.inj is).symm⟩
+        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => by cases is; rfl, rfl, fun _ is => by cases is⟩
+        · exact ⟨fun _ is => by cases is, rfl, fun _ is => by cases is⟩
+    refine returning_does (k := 1) (aside := outcomeName pos ::
+        (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
+      h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each
+      (by rw [h.listed, edges, failure, exits]) listed (fun e mem => List.mem_append_right _ mem) returningEdges_some
+      ⟨edge5, fun root mem fn' _ pos' => ?_, fun act mem => (stayed act mem).2.1, fun r => ?_,
+        fun start sig begins same z param => ?_⟩
+      (fun z mem => List.mem_cons_of_mem _ (List.mem_append_left _ mem)) h.apart (fun z mem has => ?_)
+      (h.outer _ fun z mem => ?_) h.names
+      (fun z mem has => h.stays done edge rootless z mem ((roots z).1 has).2) h.owned along2 path ?_ back.1 back.2
+      fun z rs isExit same u holds _ => ?_
+    · rw [(stayed _ mem).1 root rfl]
+      exact late fn' pos'
+    · rw [placed]
+      exact row.places along edge rootless r
+    · have ne : z ≠ outcomeName pos := fun is => by
+        have there := acts_root row.laws done row.wellFormed (by
+          obtain ⟨after, there⟩ := edge
+          exact row.formed _ after there) (rootless_stays rootless) (h.params start sig begins same z param)
+        exact unset (is ▸ there)
+      refine ⟨fun act mem is => ne ((stayed act mem).2.2 z is), (roots z).2 ⟨ne, ?_⟩⟩
+      exact acts_root row.laws done row.wellFormed (by
+        obtain ⟨after, there⟩ := edge
+        exact row.formed _ after there) (rootless_stays rootless) (h.params start sig begins same z param)
+    · obtain ⟨ne, has⟩ := (roots z).1 has
+      rcases List.mem_append.1 mem with mem | mem
+      · rcases List.mem_cons.1 mem with is | mem
+        · exact ne is
+        · exact h.absent rootless z mem has
+      · exact h.absent rootless z (List.mem_append_right _ mem) has
+    · rcases List.mem_cons.1 mem with is | mem
+      · exact .inr is
+      · exact .inl (kept_hidden mem)
+    · rw [store]
+      exact sameOn_fewer (beside_set beside _ _) fun r off z mem => off z ((List.mem_cons.1 mem).elim
+        (fun is => is ▸ List.mem_cons_self) fun mem => List.mem_cons_of_mem _ (List.mem_append_right _ (among z mem)))
+    · obtain rfl := Option.some.inj isExit
+      have values : rs = [.agg false k (Parts.ofList [some y])] :=
+        (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1
+          (same.symm : rs.map Held.owned = [Owned.agg false k (Parts.ofList [some y])].map Held.owned)
+      rw [values]
+      exact failed u holds
+
+/-! ## A propagation whose operand enters no function -/
+
+/-- **A propagation of an expression evaluated where it stands.**
+
+- `fits`: the value evaluated is of the type the reading gives the expression.
+- `read`: what the row and the setting read of a value of that type is the same
+  [ERR-3].
+- `spares`, `unset`, `late`, `vacant`: nothing refers to the binding only the
+  acts have, and neither the state nor the row's store has it. -/
+theorem propagates (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
+    (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)
+    {k : Tree} {x : Tok} {rest : List Tree} (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs e : Tree}
+    (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)
+    (right : (k :: .leaf x :: rest).find? (·.prod == "propagate_let_rhs") = some rhs)
+    (expr : rhs.kids.find? (·.prod == "expr") = some e) (binds : bindsAfter pi.stmt = [x.text])
+    (inside : (f.point.pos, written e) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) e = none)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
+    (object : objectOf (R.params src) (R.source src) e = none)
+    {ty : (R.setting src).Ty} (type : rd.exprTy e = some ty)
+    (fits : ∀ (acts : List (Act (R.setting src))) (v : String) (b : ArrivalAt (R.setting src)) (out : SValuation → Prop)
+      (h : Held), exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
+        s!"{pos}.{0} {"value"}" e = some (acts, v) → Along R src m prior s f st0 inputs acts b out →
+      (∀ u, out u → CoversUnder (R.setting src) (st0.applyAll acts) b u →
+        contentIn (evalAll (R.setting src) u (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some h) →
+      ∀ w, h = .owned w → (R.setting src).typed w ty = true)
+    (read : ∀ w, (R.setting src).typed w ty = true → OutcomeRead (R.setting src) (R.params src) (R.source src) ty
+      (((R.stateParams src).declared fn.name).map (·.resultTy)) w)
+    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
+      Spares (st0.applyAll acts) f.readAct b (outcomeName pos))
+    (unset : ∀ acts, OnEdge R src f st0 acts → Rootless acts → ¬ HasRoot (st0.applyAll acts) (outcomeName pos))
+    (late : ∀ fn' pos', outcomeName pos ∉ rootsBefore fn' pos')
+    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
+      ∀ h, t.root? (.binding f.readAct (outcomeName pos)) = some h → h.targets.isNone = true)
+    (fresh : ∀ y ∈ takenNames (R.params src) (R.source src) name pi.stmt pos,
+      y ≠ binderName x.text pos ∧ y ≠ outcomeName pos)
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
+    Does strand.reach
+      (Reached R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, none⟩ pi.stmt rd fuel))
+      (R.SiteReached src)
+      (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, none⟩ f.readAct fn pi) a.store
+      acc := by
+  have next : pi.next = followingWith fn.body pos := row.next
+  have passed : propagated? pi.stmt = some e := by
+    unfold propagated?
+    rw [kids, right]
+    exact expr
+  cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
+      s!"{pos}.{0} {"value"}" e with
+  | none =>
+    have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
+    refine absurd ?_ row.some_
+    simp only [stmtEdges, early0, test, kind, form, passed, declared, gives, Option.getD_none, Option.any_none,
+      Bool.false_eq_true, ↓reduceIte]
+  | some found =>
+    obtain ⟨acts, v⟩ := found
+    have edges := propagating_edges (fn := fn) (name := name) (caller := none) kind form noValue passed binds declared
+      gives
+    rw [← next] at edges
+    have rootless := expr_rootless gives
+    -- One of the two edges begins with the evaluation's acts.
+    have edge : OnEdge R src f st0 acts := by
+      have listed := row.listed
+      have some_ := row.some_
+      rw [edges] at listed some_
+      by_cases goes : mkEdge fn ⟨name, pos, 0, none⟩ [] 0 pi.next (acts ++ succeeding pos 0 x.text v) none [] = []
+      · rw [goes, List.nil_append] at some_
+        exact (returning_onEdge_any (fun e mem => listed e (List.mem_append_right _ mem)) some_).before
+      · exact onEdge_begins (fun e mem => listed e (List.mem_append_left _ mem)) goes rootless.plain
+    have stood := begun.stood
+    rw [propagating_row kind form noValue kids ordinary right expr call object (no_instance gives name none),
+      row.scope, row.fuels] at stood ⊢
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood ?_
+    intro o b out acc along _ stood says
+    have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads e inside _ acts v
+      gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
+    cases o with
+    | owned w =>
+      exact settles h row (.inl rfl) edges rootless edge along (aside := []) (fun _ mem => by cases mem) stood.path
+        (.refl _) stood.valid typed says (read w (fits acts v b out _ gives along says w rfl))
+        (spares acts b out edge rootless along) (unset acts edge rootless) late
+        (fun y mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood.path) fresh
+    | _ => exact does_outside fun owner => absurd owner forwarded_apart
+
+end FormsProof
+
+end Kernel

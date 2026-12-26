@@ -166,15 +166,15 @@ def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt
         (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
           (takenAt prm src pt.fn fn.body s pt.pos pt.phase))) { pt with phase := 4 }))
 
-/-- The edge of the same point, whose acts begin with `acts`. -/
+/-- The edge `k` of the same point, whose acts begin with `acts`. -/
 def returningEdges {σ : StateSetting} (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (s : Tree)
-    (exit : Option SymExit) (acts : List (Act σ)) : List (SymEdge σ) :=
-  if (atomicAround fn.body pt.pos).isSome then mkEdge fn pt [] 0 (some ((pt.pos, 12), [])) acts none []
-  else if startsWhole fn.body then mkEdge fn pt [] 0 (some ((pt.pos, 9), [])) acts none []
+    (exit : Option SymExit) (acts : List (Act σ)) (k : Nat := 0) : List (SymEdge σ) :=
+  if (atomicAround fn.body pt.pos).isSome then mkEdge fn pt [] k (some ((pt.pos, 12), [])) acts none []
+  else if startsWhole fn.body then mkEdge fn pt [] k (some ((pt.pos, 9), [])) acts none []
   else if (prm.release pt ([], 0) (returnScope posInfo fn s pt.pos pt.phase
       (takenAt prm src fn.name fn.body s pt.pos pt.phase))).isEmpty then
-    exit.toList.map fun x => { src := pt, k := 0, dst := pt, passed := [], acts, call := none, exit := some x }
-  else mkEdge fn pt [] 0 (some ((pt.pos, 4), [])) (acts ++ releasingActs prm fn pt s) none []
+    exit.toList.map fun x => { src := pt, k, dst := pt, passed := [], acts, call := none, exit := some x }
+  else mkEdge fn pt [] k (some ((pt.pos, 4), [])) (acts ++ releasingActs prm fn pt s) none []
 
 theorem count_apart :
     stuckOwner "a return of another number of values than its function declares" ≠ some .operations := by
@@ -275,10 +275,18 @@ theorem ended_along (h : Here R src m prior s f strand fn s0 st0 inputs) (laws :
     refine one.trans (Eq.trans ?_ (history _ _).1.symm)
     rw [afterRow_events]
 
+/-- An edge of some is one of all. -/
+theorem went_among {r : StrandReach} {es es' : List (SymEdge (R.setting src))} (among : ∀ e ∈ es, e ∈ es') {t : Store}
+    {events : List RowEvent} {c : Control SourcePt} (went : Went R src m prior s f st0 inputs r es t events c) :
+    Went R src m prior s f st0 inputs r es' t events c := by
+  obtain ⟨e, mem, rest⟩ := went
+  exact ⟨e, among e mem, rest⟩
+
 /-- **A return that has its values goes on, or ends, as an edge of its point
 does.** The acts `done` made the values, and `exit` names the one value the
 activation returns.
 
+- `es`, `edges`: the edges of the point, those of a return among them.
 - `made`: what the acts are to the rest of the row.
 - `apart`, `off`: no reference selects a place of the bindings the row keeps
   the values in or took them from, and the state has none of them.
@@ -293,11 +301,11 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod = "return_stmt" ∨ s0.stmt.prod = "let_stmt")
     (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ [])
     (low : phase = 0 ∨ phase = 1 ∨ phase = 17) (each : ReleasesEach (R.params src))
-    (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
-      stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel)
-    {exit : Option SymExit}
-    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel =
-      returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done)
+    {exit : Option SymExit} {k : Nat} {es : List (SymEdge (R.setting src))}
+    (listed : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point = es)
+    (given : ∀ e ∈ es, EdgeListed R src f st0 e)
+    (edges : ∀ e ∈ returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k, e ∈ es)
+    (some_ : returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k ≠ [])
     (made : Made R src m prior s f st0 done a) {aside : List String} (kept_ : ∀ x ∈ slotNames fn pos, x ∈ aside)
     (apart : Unselected m strand.reach (Code.rowAt (R.code src) f.point f.act) f.readAct
       (slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos))
@@ -318,9 +326,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         contentIn (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) =
           some (.owned (packResults rs))) :
     Does strand.reach
-      (Reached R src m prior s f st0 inputs strand.reach
-        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt rd fuel))
-      (R.SiteReached src)
+      (Reached R src m prior s f st0 inputs strand.reach es) (R.SiteReached src)
       (returningRow (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ f.readAct pi.stmt hs) t acc := by
   have named : name = fn.name := row.named
   have low' : ¬ leavePhase 0 ≤ phase := by
@@ -330,13 +336,12 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rcases kind with kind | kind <;> rw [kind] <;> decide
   have block : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
     rcases kind with kind | kind <;> rw [kind] <;> decide
-  have some_ := row.some_
-  have mine := row.listed
+  have mine : ∀ e ∈ returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k,
+      EdgeListed R src f st0 e := fun e mem => given e (edges e mem)
   have places := made.places
   have formed : st0.actsFormed done = true := by
     obtain ⟨after, there⟩ := made.edge
     exact row.formed done after there
-  rw [edges] at some_ mine
   -- The bindings the values are kept in.
   have kept : ((List.range fn.results.length).map (returnedSlot f.readAct pos)).zip hs =
       (((List.range fn.results.length).zip hs).map fun q => (hiddenName s!"ret{q.1}" pos, q.2)).map
@@ -360,7 +365,9 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       RowLeaves m s f.readAct (acc ++ more) t2 (st0.applyAll done) a [] aside [] :=
     fun t2 more beside valid => ⟨by rw [List.append_nil]; exact valid, total beside, fun x mem => .inr fun r there is =>
       off x (List.mem_append_left _ mem) ⟨r, there, is⟩⟩
-  rw [edges]
+  refine Does.weaken (Post := Reached R src m prior s f st0 inputs strand.reach
+    (returningEdges (R.params src) (R.source src) fn ⟨name, pos, phase, none⟩ pi.stmt exit done k)) ?_
+    fun _ _ _ went => went.imp (went_among edges) id
   unfold returningEdges at some_ mine ⊢
   revert path
   unfold returningRow
@@ -387,7 +394,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [jumps] at path ⊢
     refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside same => ?_
     refine Does.weaken ?_ fun _ _ _ went => .inl went
-    refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := 0) (owns := []) (hidden := hidden) (established := [])
+    refine does_edge_past (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem y there is => ?_)
       (fun _ h => by cases h)
       (fun q ph x mem => (row.bindings q ph x mem).1) (fun _ h => by cases h) made.early made.unopened places along
@@ -453,7 +460,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
         rw [gives] at mine
         obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
             src := ⟨name, pos, phase, none⟩
-            k := 0
+            k
             dst := ⟨name, pos, phase, none⟩
             passed := []
             acts := done
@@ -461,14 +468,15 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
             exit := some x } := ⟨_, rfl⟩
         have mem : e ∈ (some x).toList.map fun x => ({
             src := ⟨name, pos, phase, none⟩
-            k := 0
+            k
             dst := ⟨name, pos, phase, none⟩
             passed := []
             acts := done
             call := none
             exit := some x } : SymEdge (R.setting src)) := List.mem_singleton.2 isE
         have mem' : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point := by
-          rw [listed, edges]
+          rw [listed]
+          refine edges e ?_
           unfold returningEdges
           try dsimp only
           rw [ite_eq_right atomic, ite_eq_right joins, ← named, isSlots, split_,
@@ -507,7 +515,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     rw [isScope] at names stays
     obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
         src := ⟨name, pos, phase, none⟩
-        k := 0
+        k
         dst := { fn := name, pos, phase := 4 }
         passed := []
         acts := done ++ rs.map fun r => Act.write r [] .consumed (ver r)

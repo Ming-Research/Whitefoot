@@ -1411,6 +1411,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Several
 import Whitefoot.DescribeProof.Forms.Returning.Aside
+import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating

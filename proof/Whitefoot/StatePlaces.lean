@@ -170,18 +170,20 @@ def destructuredPath (s : Tree) : List String :=
   | _ :: n :: _ => calleePath (n.tokens.length * 4 + 8) n
   | _ => []
 
-/-- What a propagation passes on of a value of a type: a success's payload,
-and a failure whose value is the one a construction of the failure's payload
-makes at the function's result type [ERR-3]. -/
+/-- What a propagation passes on of a value of a type, which is a success or a
+failure: a success's payload, and a failure whose value is the one a
+construction of the failure's payload makes at the function's result type, of
+which type it is [ERR-3]. -/
 def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (result : Option σ.Ty) (w : Owned) :
     Prop :=
   ∃ (vs : List String) (tag : Nat) (parts : Parts), σ.variants t = some vs ∧ w = .agg false tag parts ∧
-    (indexIn "Ok" vs = some tag → ∃ k y, (σ.payloadField t "Ok" "value").map (·.1) = some k ∧
-      parts.get? k = some (some y) ∧ prm.outcome src w = .ok (true, y)) ∧
-    (indexIn "Err" vs = some tag → ∃ k y r failure, (σ.payloadField t "Err" "error").map (·.1) = some k ∧
+    ((indexIn "Ok" vs = some tag ∧ ∃ k y, (σ.payloadField t "Ok" "value").map (·.1) = some k ∧
+      parts.get? k = some (some y) ∧ prm.outcome src w = .ok (true, y)) ∨
+    (indexIn "Err" vs = some tag ∧ ∃ k y r failure, (σ.payloadField t "Err" "error").map (·.1) = some k ∧
       parts.get? k = some (some y) ∧ result = some r ∧ (σ.variants r).bind (indexIn "Err") = some failure ∧
       (σ.payloadField r "Err" "error").map (·.1) = some 0 ∧
-      prm.outcome src w = .ok (false, .agg false failure (Parts.ofList [some y])))
+      σ.typed (.agg false failure (Parts.ofList [some y])) r = true ∧
+      prm.outcome src w = .ok (false, .agg false failure (Parts.ofList [some y]))))
 
 /-! ## The condition -/
 

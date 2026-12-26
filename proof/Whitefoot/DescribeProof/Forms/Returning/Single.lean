@@ -238,7 +238,8 @@ theorem Returns.does (h : Returns R src m prior s f st0 inputs strand fn pi rd f
       takenNames (R.params src) (R.source src) name pi.stmt pos,
       x ∈ slotNames fn pos ++ takenNames (R.params src) (R.source src) name pi.stmt pos := fun x mem =>
     (List.mem_append.1 mem).elim id (List.mem_append_right _)
-  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed edges
+  exact returning_does h.here row h.accepts h.reads h.history h.stands h.kind h.arms low h.each h.listed row.listed
+    (fun e mem => by rw [edges]; exact mem) (by rw [← edges]; exact row.some_)
     (.rootless row.laws row.wellFormed row.formed edge rootless along h.params)
     (fun x mem => List.mem_append_left _ mem) h.apart (fun x mem => h.absent rootless x (twice x mem))
     (h.outer _ fun x mem => .inl (kept_hidden mem)) h.names (h.stays done edge rootless) h.owned along stood.path
