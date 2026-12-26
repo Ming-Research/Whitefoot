@@ -163,19 +163,19 @@ theorem waiting_run (so : DescribedSoFar (R := R) src env m prior) (others : Oth
       R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src made earlier s f)
         (R.reading src m prior s f) ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src made earlier s f) inputs ∧
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       R.StartedHold src (m :: prior) s f inputs := by
   obtain ⟨made, earlier, x, f', callers', store, evs, sub, ready, found, ran, eq, idle⟩ :=
     waited prior m so.execution st seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
   obtain ⟨inputs, traced, follows, _, started⟩ := (so.before _ sub).1 s f ready
-  obtain ⟨settles, valid, took⟩ :=
+  obtain ⟨settles, valid, took, followed⟩ :=
     others.waits made earlier sub s f o header seen next st callers ready look owes mode frames idle inputs traced
   obtain ⟨more, longer⟩ := sub.trans (List.suffix_cons m prior)
   refine ⟨made, earlier, x, store, evs, inputs, sub, ready, found, ran,
     ⟨made, earlier, sub, ready, fun n later within => idle n later (within.trans (List.suffix_cons _ _)), traced⟩,
-    ⟨_, ?_, .inr ⟨f, rfl, rfl, rfl, took, settles, valid⟩⟩, settles, follows,
+    ⟨_, ?_, .inr ⟨f, rfl, rfl, rfl, took, settles, valid⟩⟩, settles, followed follows,
     started_waiting sub ready found ran idle started⟩
   rw [← longer]
   exact traced_later traced more

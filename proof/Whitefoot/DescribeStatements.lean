@@ -1091,7 +1091,8 @@ def AcceptedCodeFormed : Prop :=
   makes no reference of its roots valid (`ValidFrom`), the versions still follow
   the store, and the hidden slots still hold what the run names.
 - `waits`: so do the steps while a strand waits at the guard of an atomic
-  statement, since the machine at which its row began.
+  statement, since the machine at which its row began. Its next row is in the
+  block, so nothing is said of hidden slots.
 - `apart`: no root of a state reads under the state of an object that a
   strand executing or waiting there does not hold, so an atomic statement's
   state gets a root of its own (`AtomicPlacement`).
@@ -1120,7 +1121,9 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
           (R.reading src m prior s f) ∧
         R.ValidFrom src f.readAct (SPt.of f.point) (R.reading src m0 before s f) (R.reading src m prior s f) ∧
-        (R.reading src m prior s f).took = (R.reading src m0 before s f).took
+        (R.reading src m prior s f).took = (R.reading src m0 before s f).took ∧
+        (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)
   apart : ∀ s f st callers o, m.strand? s = some st → st.frames = f :: callers → o ∉ st.holding →
     ∀ state, R.stateAt src (SPt.of f.point) = some state →
       storeRootApart state (R.reading src m prior s f) (.state o) = true
