@@ -99,7 +99,7 @@ theorem binder_position {x y : String} {p q : SPos} (hp : p ≠ []) (hq : q ≠ 
 
 /-! ## The edges of a binding statement of a starting call -/
 
-open Formed SourceStarts
+open _root_.Kernel.DescribeProof.Formed SourceStarts
 
 section Function
 

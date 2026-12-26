@@ -69,8 +69,8 @@ theorem move_facing {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c ne
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact on f List.mem_cons_self _ ends _ (List.mem_singleton.2 rfl) (h f List.mem_cons_self own)
       · exact h g (List.mem_cons_of_mem _ mem) own
-  | @ret f fs _ _ =>
-    have h : Facing T act (f :: fs) := h
+  | @ret f _ _ _ =>
+    have h : Facing T act (f :: _) := h
     exact fun g mem => h g (List.mem_cons_of_mem _ mem)
   | @tail f fs _ _ _ _ _ begun =>
     have h : Facing T act (f :: fs) := h
