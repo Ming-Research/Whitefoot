@@ -188,8 +188,8 @@ theorem exists_of_value {t : Store} {p : Place} {h : Held} (root : t.rootExists 
       unfold Store.get? at got
       dsimp only at got
       split at got
-      · rename_i none_ _
-        cases none_
+      · rename_i empty
+        exact absurd empty (List.cons_ne_nil _ _)
       · obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.1 got
         cases no
       · cases got
@@ -301,8 +301,8 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
       | some h =>
         have move : RowAdvance r (.read p f) s { kind := .read, place := p.redirectBy r.redirect }
             [.access { kind := .read, place := p.redirectBy r.redirect } none] (f h) s := .read rfl hd hg
-        have apart := clear _ _ _ _ _ _ _ .entry move (fun no => nomatch no)
-        have hd' := holed.defined (fun no => nomatch no) apart hd
+        have apart := clear _ _ _ _ _ _ _ .entry move (by simp)
+        have hd' := holed.defined (by simp) apart hd
         have hg' : t.get? (p.redirectBy r.redirect) = some h := (holed.same _ apart).symm.trans hg
         exact Paired.step (prefix_one move) (by simp only [execRow, hd, hg]) (by simp only [execRow, hd', hg']) holed
           clear ⟨fun _ none_ => none_, fun e mem => ⟨_, _, List.mem_singleton.1 mem, .inl rfl⟩⟩ (rest h)
@@ -322,8 +322,8 @@ theorem Paired.operands : OperandRelation (Paired r taken k mark) where
               { kind := .consume, place := p.redirectBy r.redirect, updateTarget := m }
               [.access { kind := .consume, place := p.redirectBy r.redirect, updateTarget := m }
                 (if m then some h else none)] (f h) s1 := .consume rfl hd hg hp
-          have apart := clear _ _ _ _ _ _ _ .entry move (fun no => nomatch no)
-          have hd' := holed.defined (fun no => nomatch no) apart hd
+          have apart := clear _ _ _ _ _ _ _ .entry move (by simp)
+          have hd' := holed.defined (by simp) apart hd
           have hg' : t.get? (p.redirectBy r.redirect) = some h := (holed.same _ apart).symm.trans hg
           obtain ⟨t1, hp'⟩ := FirstAccess.put_none (s := t) (q := p.redirectBy r.redirect) (by simp [Store.holds, hg'])
           exact Paired.step (prefix_one move) (by simp only [execRow, hd, hg, hp])
@@ -431,8 +431,8 @@ theorem root_of_reference {t : Store} {q : Place} {h : Held} (got : t.get? q = s
     unfold Store.get? at got
     dsimp only at got
     split at got
-    · rename_i none_ _
-      cases none_
+    · rename_i empty
+      exact absurd empty (List.cons_ne_nil _ _)
     · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 got
       cases refers
     · cases got
@@ -521,7 +521,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
       { kind := .consume, place := p.redirectBy strand.reach.redirect }
       [.access { kind := .consume, place := p.redirectBy strand.reach.redirect } none] (k (.owned v)) s1 :=
     .consume rfl hd hg hp
-  have away := h.clear apart _ _ _ _ _ _ _ .entry move (fun no => nomatch no)
+  have away := h.clear apart _ _ _ _ _ _ _ .entry move (by simp)
   have quiet : ∀ o, OtherSteps.Unbinding
       (⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, o, false⟩ : Event) :=
     fun _ _ _ _ no => nomatch no
@@ -563,8 +563,11 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
           | some ts =>
             obtain ⟨i, _, last, _⟩ := logged _ _ _ (h.reference got refers) targets
             exact ⟨i, last⟩
-        rw [rowTrace_push recording, valid_after_change last (ev := .consume (p.redirectBy strand.reach.redirect))
-          (by simp [invEvOf, RowEvent.toEvKind]) (quiet _) rfl, old, ends]
+        rw [rowTrace_push recording]
+        show Kernel.refValid ((rowTrace m s acc).push
+          ⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, m.originOf s, false⟩) q.root = true
+        rw [valid_after_change last (ev := .consume (p.redirectBy strand.reach.redirect))
+          (by simp [invEvOf]) (quiet _) rfl, old, ends]
         rfl
     · exact .inr ⟨x, List.mem_cons_of_mem _ inside, ended⟩
 

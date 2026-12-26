@@ -13,8 +13,9 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Fixtures.TakingProbe Whitefoot.DescribeProof.Forms.Holes
-        Whitefoot.DescribeProof.Forms.Simple Whitefoot.DescribeProof.Rows
+        Fixtures.ArrivalMoments Fixtures.EdgesTaken Whitefoot.DescribeProof.Forms.Holes
+        Whitefoot.DescribeProof.Forms.Simple Whitefoot.DescribeProof.Rows Whitefoot.DescribeProof.Since
+        Whitefoot.ConcurrencyProof.StatementStops Whitefoot.ConcurrencyProof.JoinsOwed
     steps:
       - uses: actions/checkout@v7
         with:

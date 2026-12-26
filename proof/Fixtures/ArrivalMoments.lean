@@ -36,6 +36,9 @@ conditional's arm with one alone, and a loop gone round. Neither tells an
 arrival that has a binding elsewhere, where the edge binds it and leaves it on
 one way: what tells it is where the binding is placed
 (`Reader.bindingsPlaced`), which a fifth run shows.
+
+Three last runs take parts of owners, in a row that goes on to use what it took:
+a call given parts of two owners, a returned list, and an in-place update.
 -/
 
 namespace ArrivalMoments
@@ -646,7 +649,7 @@ def earlierRound : List Earlier :=
 A call given parts of two owners, a returned list whose first expression is a
 part and whose second makes a handle, and an in-place update. The edge writes
 each owner whose part is taken as consumed, and the update's target when the
-call returns. Without that act the arrival is told from the moment. -/
+call returns. -/
 
 /-- The acts without those that end a whole owner. -/
 def unended {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
@@ -665,5 +668,30 @@ def gaveUpSteps := stepsOf handling gaveUp
 def updatedSteps := stepsOf DeclaredPlaces.params updated
 
 def takingSteps := [twoPartedSteps, gaveUpSteps, updatedSteps]
+
+#guard takingSteps.map (·.length) == [12, 12, 8]
+#guard takingSteps.flatMap (failing (·.moment)) == []
+#guard takingSteps.flatMap (failing (·.held)) == []
+#guard takingSteps.flatMap (failing (·.placed)) == []
+#guard takingSteps.all fun steps => (okSteps steps).all fun s => s.made && s.back && s.missed.all (!·)
+#guard takingSteps.all fun steps => (leavingOf steps).all (·.all (·.1))
+-- The row leaves the release of the rest of each owner it took a part of. It
+-- owes both of the call's, in the order of the edge's acts, and the returned
+-- list's one, by its seventh step.
+#guard releasesOf twoPartedSteps == [{ placed := true, partWay := [(true, true), (true, false)] }]
+#guard releasesOf (gaveUpSteps.take 7) == [{ placed := true, partWay := [(true, true)] }]
+#guard failing (·.row) twoPartedSteps == ["main [6] 0 to [6] 11"]
+#guard failing (·.row) gaveUpSteps == ["give_up [3] 0 to [3] 21"]
+-- Without the ends of the owners, an owner still has what the machine released,
+-- and the reference into it is still valid.
+#guard failing (·.held) (stepsOf sparing twoParted (change := unended)) == ["main [6] 0 to [6] 11"]
+#guard failing (·.moment) (stepsOf sparing twoParted (change := unended)) == ["main [6] 0 to [6] 11"]
+#guard failing (·.held) (stepsOf handling gaveUp (change := unended)) == ["give_up [3] 0 to [3] 21"]
+#guard failing (·.moment) (stepsOf handling gaveUp (change := unended)) == ["give_up [3] 0 to [3] 21"]
+-- The in-place update takes a part whose owner stays, and the write after the
+-- call fills it. Without that write the store alone tells the arrival.
+#guard failing (·.held) (stepsOf DeclaredPlaces.params updated (change := unwritten)) ==
+  ["main [3] 0 to [4] 0", "main [3] 0 to [4] 0, call 0"]
+#guard failing (·.moment) (stepsOf DeclaredPlaces.params updated (change := unwritten)) == []
 
 end ArrivalMoments

@@ -9,7 +9,8 @@ each step from a point that is asked for the check takes the acts of the edge
 and decides each clause of that statement. The steps are those at which the
 machine changes a place no act names: a hidden slot is taken or filled, a
 displaced value is kept for its release, an object or a context is made, a
-release is owed.
+release is owed. The last two programs take a value whose parts the row goes on
+to bind, and go round a loop.
 
 As in `StatementInstances.lean`, the acts are taken under the valuation of one
 arrival, which has the values of the names they make from the activation's next
@@ -224,6 +225,24 @@ def unmade {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
     | .own _ _ => false
     | _ => true
 
+def listed (from_ to_ : Nat) (full : List String) : Step :=
+  { from_ := ([3], from_), to_ := ([3], to_), full, owed := 0, covered := true, places := true, state := true
+    versions := true, slots := true }
+
+-- Each stage leaves its value in the slot of its place in the list, beside
+-- those of the stages before it. The first has a plain value, and the second
+-- makes a handle.
+#guard stepsOf handling gaveUp "give_up" [3] 21 == [some (listed 21 22 ["#list0"])]
+#guard stepsOf handling gaveUp "give_up" [3] 22 == [some (listed 22 17 ["#list0", "#list1"])]
+-- Another value in the slot a stage fills is refused, by the last clause alone,
+-- and so is the edge that does not make the handle.
+#guard stepsOf handling gaveUp "give_up" [3] 21 (store := other "#list0") ==
+  [some { listed 21 22 ["#list0"] with slots := false }]
+#guard stepsOf handling gaveUp "give_up" [3] 22 (store := other "#list1") ==
+  [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
+#guard stepsOf handling gaveUp "give_up" [3] 22 (acts := unmade) ==
+  [some { listed 22 17 ["#list0", "#list1"] with slots := false }]
+
 /-! ## A match that takes its value, and a loop gone round -/
 
 /-- A match that moves its scrutinee, whose arm takes the payloads. -/
@@ -239,5 +258,33 @@ def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
   acts.filter fun
     | .write _ _ .consumed _ => false
     | _ => true
+
+def taken : Step := plain ([2], 0) ([2, 1, 0], 0)
+
+-- The row takes the scrutinee and binds its payloads.
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 == [some taken]
+-- The edge that leaves the scrutinee its value is refused, and so is another
+-- value of a payload.
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 (acts := unconsumed) ==
+  [some { taken with state := false, versions := false }]
+#guard stepsOf DeclaredPlaces.params matched "main" [2] 0 (store := other (binderName "n" [2, 1])) ==
+  [some { taken with state := false, versions := false }]
+
+/-- The steps from the loop's points of phases 0, 2 and 3. -/
+def round (acts : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id) (store : ActId → Store → Store := fun _ => id) :
+    List (List (Option Step)) :=
+  [0, 2, 3].map fun phase => stepsOf DeclaredPlaces.params counted "main" [1] phase acts store
+
+-- It is entered, goes into its body twice and out once, and ends two rounds.
+#guard round == [[some (plain ([1], 0) ([1], 2))],
+  [some (plain ([1], 2) ([1, 0, 0], 0)), some (plain ([1], 2) ([1, 0, 0], 0)), some (plain ([1], 2) ([1], 21))],
+  List.replicate 2 (some (plain ([1], 3) ([1], 2)))]
+-- A round whose edge does not write the counter is refused, and so is each step
+-- with another value of a binding that stays.
+#guard (round (acts := unwritten))[2]? ==
+  some (List.replicate 2 (some { plain ([1], 3) ([1], 2) with state := false, versions := false }))
+#guard (round (store := other (binderName "k" [0]))).all (·.all fun
+  | some s => !s.state && !s.versions && s.covered && s.places && s.slots
+  | none => false)
 
 end EdgesTaken
