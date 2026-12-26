@@ -1,23 +1,19 @@
-//! Programs of the redesigned language that hold concurrent hash maps as
-//! ordinary values, `tests/programs/next/`, compiled under the draft's rules.
-//! Each returns 0, or a status that names what failed, as its `main`
+//! Programs that hold concurrent hash maps as ordinary values. Each returns 0, or a status that names what failed, as its `main`
 //! describes. A program runs with the sequential lowering and with
 //! every permitted overlap handed out, since a map must gain no permission by
 //! being a value.
 
 use whitefoot::OverlapLowering;
 
-use super::support::{build_program, compile_draft_program};
+use super::support::{build_program, compile_program_lowered};
 
 const LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::On];
 
 /// The lowerings a program that compares heap readings exactly runs with.
-/// With every permitted overlap handed out the readings differ whether or not
-/// a map is a value: `tests/programs/memory_statistics.wf` then ends with 1
-/// under the active rules too.
+/// With every permitted overlap handed out the readings differ.
 const HEAP_LOWERINGS: [OverlapLowering; 2] = [OverlapLowering::Off, OverlapLowering::OnWithCallGrain];
 
-/// Runs `next/<name>` `rounds` times on each of `drivers`, in both lowerings,
+/// Runs `name` `rounds` times on each of `drivers`, in both lowerings,
 /// and requires status 0 and nothing on standard error.
 fn runs(name: &str, drivers: &[&str], rounds: usize) {
     runs_lowered(name, LOWERINGS, drivers, rounds);
@@ -25,7 +21,7 @@ fn runs(name: &str, drivers: &[&str], rounds: usize) {
 
 fn runs_lowered(name: &str, lowerings: [OverlapLowering; 2], drivers: &[&str], rounds: usize) {
     for lowering in lowerings {
-        let program = build_program(&compile_draft_program(name, lowering));
+        let program = build_program(&compile_program_lowered(name, lowering));
         for &drivers in drivers {
             for round in 0..rounds {
                 let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
@@ -99,7 +95,7 @@ fn a_cancellation_beside_a_state_with_maps_is_held_with_its_parts() {
 #[test]
 fn a_statement_beside_a_cancellation_keeps_every_part_on_every_way_out() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("cancellation_beside_parts.wf", lowering));
+        let program = build_program(&compile_program_lowered("cancellation_beside_parts.wf", lowering));
         for drivers in ["1", "4"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);
@@ -109,24 +105,61 @@ fn a_statement_beside_a_cancellation_keeps_every_part_on_every_way_out() {
     }
 }
 
-/// [SHARE-1, SHARE-2, SHARE-3] entry statements, statements over a key set and
-/// whole-map counts of one state agree on every sum.
+/// [SHARE-1, SHARE-2, SHARE-3] eight contexts adding to the entries under
+/// eight keys of a state's map, and to the state's total in the same
+/// statement, while two others hold all eight entries through a key set and
+/// compare their sum with the total, reach the counts every order of their
+/// statements gives, on one driver and on four. An entry not locked alone
+/// loses increments (status 2), a statement that took its entries and the
+/// total apart lets a reader see the sum and the total disagree (status 5),
+/// and a count that did not hold the map whole miscounts (status 1).
 #[test]
-fn maps_of_a_state_keep_every_update() {
+fn a_map_of_a_state_keeps_every_update() {
     runs("shared_maps.wf", &["1", "4"], 2);
+}
+
+/// Four contexts cover every logging/timing combination. Only the three
+/// held writers advance metadata, while all four preserve their entry updates
+/// and publish a sequence exactly on held writes. This checks the program's
+/// results; lock timing itself is not observable from these final counts.
+#[test]
+fn conditional_metadata_keeps_only_held_commits() {
     runs("lock_on_use.wf", &["1", "4"], 2);
+}
+
+/// GET-like payload updates keep every increment on hits and never insert misses.
+#[test]
+fn map_payload_updates_preserve_absence() {
     runs("map_payload_updates.wf", &["1", "4"], 2);
+}
+
+/// [SHARE-1, SHARE-2] a shared map whose values are unit serves as a set of
+/// byte-string keys: four contexts mark, unmark and test their own rows, then
+/// a count, a scan and a clear see exactly the marked keys, on one driver and
+/// on four. The entry's presence tag of `Option<unit>` is the only state the
+/// runtime keeps, so a tag read at the wrong offset, width or empty value
+/// would report a wrong membership (status 1 or 5), count (2), scan length
+/// (3), scanned keys (4) or clear (6, 7).
+#[test]
+fn a_map_of_unit_values_holds_a_set_of_keys() {
     runs("unit_set.wf", &["1", "4"], 2);
 }
 
-/// A read-only hold of a whole map opens at its release.
+/// A value read under a read-only whole-map hold must not lock its cell:
+/// that hold's release only opens the map gate. The old lowering left the
+/// first read's cell locked and the second read spun forever, so the shared
+/// program harness's deadline fails this case even with one context/driver.
 #[test]
 fn whole_map_value_reads_release_before_the_next_statement() {
     runs("map_value_reads.wf", &["1"], 1);
 }
 
-/// [SHARE-3] a guard that missed a write to the map or the flag it reads would
-/// wait for ever.
+/// [SHARE-3] guards that read entries of a map: four pairs pass values
+/// through one entry each, a sender waiting for its entry to be empty and a
+/// taker for it to hold a value, and two contexts wait on a guard reading an
+/// entry and the state's closed flag together, on one driver and on four. A
+/// guard that missed a write to the map it read would wait for ever, and a
+/// value passed twice or lost leaves the total wrong (status 1).
 #[test]
 fn guards_on_map_entries_wake_on_every_write() {
     runs("map_watch.wf", &["1", "4"], 2);
@@ -140,18 +173,49 @@ fn guards_wake_on_writes_below_an_entry_of_a_map_held_whole() {
     runs("map_payload_wakes.wf", &["1", "4"], 2);
 }
 
-/// [SHARE-1, SHARE-3] a map swapped or exchanged whole while other statements
-/// lock its entries keeps the entries' sum equal to the state's total.
+/// [SHARE-1, SHARE-3] a shared map exchanged with
+/// another while other statements lock its entries one key at a time keeps
+/// its entries' sum equal to the state's total, on one driver and on four. A
+/// statement that locked the table it read before the replacement would add
+/// to entries detached from the held map (status 1 or 3), and a hold whose
+/// entries an exchange moved away still locked would leave the next
+/// statement on those keys waiting for ever
+/// (compiler/waiting-contexts/state-locks).
 #[test]
 fn a_map_swapped_whole_keeps_its_identity() {
     runs("map_resets.wf", &["1", "4"], 2);
 }
 
 /// [SHARE-1, PRE-2] a map's nodes, cells and drained storage are in the heap
-/// reading, and a release of its reserve lowers the reading by what it gives.
+/// reading, as are boxes, grown cells and key set storage.
 #[test]
-fn the_heap_reading_tracks_maps_and_their_reserve() {
+fn the_heap_reading_tracks_boxes_grown_cells_maps_and_key_sets() {
+    // PRE-1: release returns a nonempty boxed window and its boxed element,
+    // an empty window (whose header STOR-1 does not count), and a struct
+    // owning two cells to the baseline.
+    // STOR-1: status 15 catches counted empty headers, zero growth or
+    // wrong growth extents (48 bytes for u64, 16 for zero-byte elements);
+    // status 16 catches release imbalance after those owners leave scope.
+    // PRE-2: the map's two waves distinguish newly carved and reused nodes.
+    // A presized table avoids moves masking node deltas: on the unfixed
+    // runtime insertion contributes zero bytes and exits with status 8.
+    // Status 9 independently catches missing host-mapped cell accounting;
+    // 11 catches retained free nodes, and 14 catches drain/drop imbalance.
+    // SHARE-1: key_set_bytes includes unused capacity, insertion and scan
+    // growth, and answers exactly the bytes explicit release returns. The
+    // prior compiler refuses that operation; omitting growth from its answer
+    // yields 29 or 33, and retaining a released grant yields 40 or 42.
     runs_lowered("memory_statistics.wf", HEAP_LOWERINGS, &["1"], 1);
+}
+
+/// A steady map's reserve goes on request: the release answers the bytes
+/// the heap reading falls by, exactly, for a small map whose reserve is a
+/// pool block larger than its cells, for a larger pooled one, and for one
+/// whose cells are mapped from the host; a second release answers nothing,
+/// and every entry stays [SHARE-1, PRE-2]. Exit codes 11 to 15, 21 to 25
+/// and 31 to 35 name the failing check of each map.
+#[test]
+fn releasing_a_map_reserve_lowers_the_heap_reading_by_its_bytes() {
     runs_lowered("map_release_reserve.wf", HEAP_LOWERINGS, &["1"], 1);
 }
 
@@ -183,22 +247,11 @@ fn entries_keep_values_of_every_layout() {
 /// split, and its fold is the sequential one on every worker count.
 #[test]
 fn a_split_read_fold_over_a_map_keeps_its_sum() {
-    let program = build_program(&compile_draft_program("map_read_fold.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered("map_read_fold.wf", OverlapLowering::On));
     for workers in ["1", "4"] {
         let output = program.run_with_workers(Some(workers));
         assert_eq!(output.status.code(), Some(0), "workers {workers}: {output:?}");
     }
-}
-
-/// [SHARE-3] `meta_commit_overlap.wf` where the table and the metadata are the
-/// parts of one state, by the criterion of the active program's test.
-#[test]
-fn statements_on_different_keys_compute_together_until_the_metadata_part() {
-    let build = |name| build_program(&compile_draft_program(name, OverlapLowering::Off));
-    super::parallel::assert_overlap_until_the_meta_commit(
-        &build("meta_commit_overlap.wf"),
-        &build("meta_commit_held.wf"),
-    );
 }
 
 /// [REF-2] a reference to an absent entry stays valid while other entries of
@@ -250,7 +303,7 @@ fn a_clear_after_a_statement_was_left_releases_at_once() {
 #[test]
 fn reads_of_an_owned_map_agree_on_every_worker_count() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("map_owned_reads.wf", lowering));
+        let program = build_program(&compile_program_lowered("map_owned_reads.wf", lowering));
         for workers in ["1", "4"] {
             for round in 0..3 {
                 let output = program.run_with_workers(Some(workers));
@@ -269,7 +322,7 @@ fn reads_of_an_owned_map_agree_on_every_worker_count() {
 #[test]
 fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("map_key_set_fold.wf", lowering));
+        let program = build_program(&compile_program_lowered("map_key_set_fold.wf", lowering));
         for workers in ["1", "4"] {
             let output = program.run_with_workers(Some(workers));
             assert_eq!(output.status.code(), Some(0), "{lowering:?}, workers {workers}: {output:?}");
@@ -282,7 +335,7 @@ fn a_fold_over_key_set_entries_of_an_owned_map_keeps_its_sum() {
 /// splits is split here however little it does.
 #[test]
 fn a_loop_that_makes_entries_in_each_round_keeps_them_all() {
-    let program = build_program(&compile_draft_program("map_loop_writes.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered("map_loop_writes.wf", OverlapLowering::On));
     let output = program.run_with_settings(Some("4"), &[("WF_SPLIT_WORK", "1")]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
@@ -291,7 +344,7 @@ fn a_loop_that_makes_entries_in_each_round_keeps_them_all() {
 /// another worker, are all released, and only after the statement.
 #[test]
 fn values_cleared_by_two_workers_are_released_after_the_statement() {
-    let program = build_program(&compile_draft_program("map_clears_together.wf", OverlapLowering::On));
+    let program = build_program(&compile_program_lowered("map_clears_together.wf", OverlapLowering::On));
     for workers in ["1", "4"] {
         for round in 0..3 {
             let output = program.run_with_workers(Some(workers));
@@ -313,7 +366,7 @@ fn entries_of_a_map_in_a_range_are_made_where_they_are_written() {
 #[test]
 fn a_whole_map_read_beside_a_selection_counts_the_entries_before_it() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("map_reads_beside_selection.wf", lowering));
+        let program = build_program(&compile_program_lowered("map_reads_beside_selection.wf", lowering));
         let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", "2")];
         let output = program.run_with_settings(Some("4"), &settings);
         assert_eq!(output.status.code(), Some(0), "{lowering:?}: {output:?}");
@@ -327,7 +380,7 @@ fn a_whole_map_read_beside_a_selection_counts_the_entries_before_it() {
 #[test]
 fn split_reads_in_a_statement_see_no_write_half_done() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("map_split_reads_held.wf", lowering));
+        let program = build_program(&compile_program_lowered("map_split_reads_held.wf", lowering));
         for drivers in ["1", "2"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);
@@ -342,7 +395,7 @@ fn split_reads_in_a_statement_see_no_write_half_done() {
 #[test]
 fn split_writes_in_a_branch_of_a_statement_wake_what_waits_for_them() {
     for lowering in LOWERINGS {
-        let program = build_program(&compile_draft_program("map_split_writes_held.wf", lowering));
+        let program = build_program(&compile_program_lowered("map_split_writes_held.wf", lowering));
         for drivers in ["1", "2"] {
             let settings = [("WF_SPLIT_WORK", "1"), ("WF_DRIVERS", drivers)];
             let output = program.run_with_settings(Some("4"), &settings);

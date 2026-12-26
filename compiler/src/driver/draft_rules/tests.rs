@@ -557,7 +557,7 @@ fn draft_rules_place_a_map_as_an_ordinary_value() {
     // of a shared state, a local, an Option payload, a Box, another map's
     // entry and a frozen object. The active rules stop it at its first
     // `map_new`.
-    let every_position = include_str!("../../../../tests/programs/next/map_values.wf");
+    let every_position = include_str!("../../../../tests/programs/map_values.wf");
     assert_accepted(every_position, RuleSet::Draft);
     let (failure, at) = rejected(every_position, RuleSet::Active);
     assert_eq!(failure.kind_name(), Some("UnresolvedUse"), "{failure}");

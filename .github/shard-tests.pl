@@ -65,7 +65,6 @@ my @corpus_readers = qw(
     driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
 );
 my @repair_readers = qw(
-    driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs
     driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs
     driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
     driver::pinned_repairs::every_relation_reason_has_a_repair_pair

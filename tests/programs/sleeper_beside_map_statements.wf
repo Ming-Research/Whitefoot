@@ -22,8 +22,8 @@ fn restate(map: Shared<ConcurrentHashMap<u64>>, at: u64, stop: DecisionCell, clo
   let open = Open();
   loop @run {
     for @batch (turn in 0_u64..1024_u64) {
-      atomic slot = &map[key] {
-        set slot^ = Some<u64>(value: turn);
+      atomic t = &map {
+        set t^[key] = Some<u64>(value: turn);
       }
     }
     let verdict = decision_cell_read(cell: &stop);

@@ -56,7 +56,7 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
 /// lost from a count.
 #[test]
 fn a_cancellation_locked_before_an_objects_parts_keeps_them_on_every_way_out() {
-    let source = include_str!("../../../../tests/programs/next/cancellation_beside_parts.wf");
+    let source = include_str!("../../../../tests/programs/cancellation_beside_parts.wf");
     let interface = "public fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits doc \"Runs the program.\";\n";
     for overlap in [OverlapLowering::Off, OverlapLowering::On] {
         let text = compile_in_a_late_module(source, interface, overlap);

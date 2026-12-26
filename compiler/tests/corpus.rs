@@ -36,7 +36,7 @@ mod programs {
     mod cache_slots;
     mod containers;
     #[cfg(unix)]
-    mod draft_maps;
+    mod maps;
     mod driver_count;
     #[cfg(unix)]
     mod contexts;
