@@ -262,12 +262,12 @@ def controls : List (String × Bool) := [
   ("in order the elements are the sums before each iteration", elementsAre {} [10, 11, 12, 13]),
   ("taken they are the copies' first values", elementsAre taking [0, 0, 0, 0]),
   ("a member that copies an unmarked cell stops", stopsAt copyBesideMark [1] (.mark (.int 64 false 7)) [1, 0, 0]),
-  ("a member that subtracts from the identity stops", 
+  ("a member that subtracts from the identity stops",
     stopsAt unreadDifference [2] (byRow "+wrap") [2, 0, 0] (run := true))]
 
 def problems : List String :=
   accepted.filterMap Accepted.problem ++ refused.filterMap Refused.problem ++
-    (if SiteCertificates.outcome certified == [("PAR-3", false)] then []
+    (if SiteCertificates.outcome certified == [("PAR-3: write sum, write sum", false)] then []
       else [s!"a call in a certified loop: {SiteCertificates.outcome certified}"]) ++
     controls.filterMap fun (what, ok) => if ok then none else some s!"not so: {what}"
 
