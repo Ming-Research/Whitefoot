@@ -57,6 +57,17 @@ def allowed : List (String × List String × List String × List String) := [
     "let k = i +wrap 1_u64;" :: guarded "k", []),
   ("a remainder's element below every write [OP-17]", [],
     ["if i < 32_u64 {", "  let k = i % 4_u64;", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("the opposite order by a wrapping difference that does not wrap [OP-17]", [],
+    ["if i < 64_u64 {", "  let k = 63_u64 -wrap i;", "  set a^[k] = i;", "}"], []),
+  ("a multiple by a wrapping product above every write [OP-17]", [],
+    ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"], []),
+  ("an element below every write by the lesser of two values [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = imin(i, 3_u64);", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("an element below every write by a shift [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = ishr(i, 3_u32);", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("a difference of a quotient's bound by a value from before the loop", [], ["if i < 32_u64 {", "  if h < 64_u64 {",
+    "    let seen = a^[h];", "  }", "}", "if i > 63_u64 {", "  let k = i -wrap 64_u64;", "  if k > h {"] ++
+    (guarded "k").map ("    " ++ ·) ++ ["  }", "}"], ["  let h = words / 2_u64;"]),
   ("a whole row written by an inner loop", SiteCertificates.row,
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
@@ -72,6 +83,10 @@ def overlapping : List (String × List String) := [
   ("two neighbours", ["if i < 63_u64 {", "  let k = i + 1_u64;", "  set a^[i] = i;", "  set a^[k] = i;", "}"]),
   ("half the binder", ["let k = i / 2_u64;"] ++ guarded "k"),
   ("the binder's parity", ["let k = i % 2_u64;"] ++ guarded "k"),
+  ("a wrapping product that wraps", ["let k = i *wrap 9223372036854775808_u64;"] ++ guarded "k"),
+  ("a saturating difference", ["let k = i -sat 5_u64;"] ++ guarded "k"),
+  ("the lesser of the binder and a constant", ["let k = imin(i, 3_u64);"] ++ guarded "k"),
+  ("a wrapping sum and its operand", ["let k = i +wrap 1_u64;"] ++ guarded "k" ++ guarded "i"),
   ("an inner binder's element", ["for (j in 0_u64..3_u64) {", "  set a^[j] = i;", "}"]),
   ("an offset one branch moves", ["let k = 0_u64;", "if i == 1_u64 {", "  set k = 1_u64;", "}", "set a^[k] = i;"]),
   ("an offset captured before it changes",
@@ -105,6 +120,8 @@ def certificates : List String :=
 
 /-- Which verdicts were given, for the log. -/
 def verdictsGiven : List String :=
+  (overlapping.map fun (what, body) => s!"overlapping, {what}: {match verdictOf (fill [] body helpers) with
+      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}") ++
   allowed.map fun (what, steps, body, first) =>
     s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
       | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
@@ -166,6 +183,10 @@ def runs : List Program := [
       ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3, array "b" 3,
         "  both(a: &a, b: &b);", "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [0, 1, 2]), ("b", [1], cells [7, 7, 7])] },
+  { name := "the next element by a wrapping sum",
+    source := mainOf (array "a" 4 ::
+      times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]),
+    watch := [("a", [0], cells [0, 0, 1, 2])] },
   { name := "a loop that ends the block of a branch",
     source := mainOf [array "a" 2, "  let x = 0_u64;", "  if x == 0_u64 {", "    set x = 3_u64;",
       "    for (i in 0_u64..2_u64) {", "      set a[i] = 8_u64;", "    }", "  }"],
@@ -182,7 +203,7 @@ def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
 
 /-- A site each of `runs` has to have, in their order. -/
 def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), ([1], .loop), ([1, 0, 1], .run), ([1], .loop),
-  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([2, 0, 1], .loop), ([1], .run),
+  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([1], .loop), ([2, 0, 1], .loop), ([1], .run),
   ([0], .run)]
 
 /-- Iterations that declare a reference. The rows release no reference
