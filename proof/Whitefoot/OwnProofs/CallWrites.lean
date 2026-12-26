@@ -183,7 +183,7 @@ theorem Ongoing.At.parts (at' : w.At m) (found : m.strand? w.call.strand = some 
 
 /-- Of a stack whose frames `below` wait under the callee, the running frame is
 the callee's or a later one, and `below` waits under it. -/
-private theorem front_order {above below rest : List (Frame P)} {g f : Frame P}
+theorem front_order {above below rest : List (Frame P)} {g f : Frame P}
     (cut : f :: rest = above ++ g :: below)
     (order : (f :: rest).Pairwise fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :
     (∀ x ∈ below, x ∈ rest) ∧ f.act.1 = g.act.1 ∧ g.act.2 ≤ f.act.2 ∧ (f.act = g.act → above = [] ∧ f = g) := by
