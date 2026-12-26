@@ -2433,10 +2433,18 @@ impl<'unit> DeclarationInventory<'unit> {
         caret: NodeId,
     ) -> Result<(), CheckStop> {
         use crate::syntax::views::PlaceSuffix;
-        let place = self
+        // The steps inside an entry former apply before those after it
+        // [MSR-3].
+        let mut place = self
             .tree
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        if self.tree.production(place)? == Production::Pbase {
+            place = self
+                .tree
+                .parent(place)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        }
         let suffixes = self.tree.children_with(place, Production::Psuffix)?;
         let position = suffixes
             .iter()
@@ -2464,8 +2472,9 @@ impl<'unit> DeclarationInventory<'unit> {
                 .tree
                 .first_child_with(place, Production::Pbase)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let run = format!("{}^", self.tree.source_spelling(pbase)?);
-            super::super::repairs::writer_references::run_in_relation(&run)
+            super::super::repairs::writer_references::run_in_relation(
+                &super::super::repairs::writer_references::referent(&self.tree.source_spelling(pbase)?),
+            )
         } else {
             super::super::repairs::RUN_READ_WHOLE.to_owned()
         };

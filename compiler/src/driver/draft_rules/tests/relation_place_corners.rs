@@ -101,6 +101,35 @@ fn a_run_read_whole_at_entry_is_rejected_at_the_run() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [MSR-3, TYPE-7] a comparison the active rules read too, and a definition a
+/// postcondition reads, name the read's place and where its `^` goes.
+#[test]
+fn a_read_at_entry_names_where_its_referent_step_goes() {
+    let probe = |clauses: &str| {
+        format!(
+            "fn probe(xs: &[u64], m: u64) -> r: unit writes(xs) contract {{\n{clauses}}} {{\n  set xs^[0_u64] = m;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let need = "  requires 4_u64 <= xs^.len;\n";
+    let compared = |read: &str| probe(&format!("{need}  ensures {read} == {read};\n"));
+    let defined = |read: &str| probe(&format!("  define old = iand({read}, 3_u64);\n{need}  ensures old <= 3_u64;\n"));
+    let mut wrong = Vec::new();
+    for (name, source, right) in [
+        ("compared", compared("entry(xs.len)"), compared("entry(xs^.len)")),
+        ("defined", defined("entry(xs.len)"), defined("entry(xs^.len)")),
+    ] {
+        let found = text(&source);
+        if !found.contains("[TYPE-7]") || field(&found, "mechanical_fix") != Some("write `entry(xs^.len)`") {
+            wrong.push(format!("{name}: {found}"));
+        }
+        let applied = text(&right);
+        if applied != "accepted" {
+            wrong.push(format!("{name}, repaired: {applied}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 const PRODUCT: &str = "write the sum as one product by a constant";
 const PARAMETER: &str = "take it as a parameter of its own";
 const TRUTH: &str = "take it as a `Bool` parameter";
@@ -181,6 +210,7 @@ fn the_part_over_the_limit_chooses_the_repair() {
 fn the_root_of_an_invariants_read_is_looked_up_for_its_relation() {
     let header = |invariant: &str| body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant {invariant}\n  ) {{\n  }}\n"));
     let local = |relation: &str| body(&format!("  invariant low: {relation};\n"));
+    let carried = |relation: &str| format!("struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {relation};\n}}\n{MAIN}");
     let mut wrong = Vec::new();
     for (name, source, place) in [
         ("a side", local("missing <= 9_u64"), "LocalInvariant"),
@@ -190,6 +220,9 @@ fn the_root_of_an_invariants_read_is_looked_up_for_its_relation() {
         ("a header's side", header("low: missing <= 9_u64"), "LoopHeaderInvariant"),
         ("a header's operand", header("low: iand(missing, 3_u64) <= 9_u64"), "LoopHeaderInvariant"),
         ("a header's range end", header("forall low(q in 0_u64..missing): i <= 9_u64"), "LoopHeaderInvariant"),
+        ("a subscript", local("xs^[missing] <= 9_u64"), "LocalInvariant"),
+        ("a type invariant's side", carried("missing <= span.high"), "TypeInvariant"),
+        ("a type invariant's operand", carried("iand(missing, 3_u64) <= span.high"), "TypeInvariant"),
         ("a header's conclusion", header("forall low(q in 0_u64..4_u64): missing <= 9_u64"), "LoopHeaderInvariant"),
     ] {
         let found = text(&source);
@@ -214,6 +247,7 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
     for (name, source, rule) in [
         ("a call of a function", step("same(x: i) <= j"), "PRF-1"),
         ("a missing root", step("missing <= j"), "PRF-1"),
+        ("a missing root of an operand", step("iand(missing, 3_u64) <= j"), "PRF-1"),
     ] {
         let found = text(&source);
         if !found.contains(&format!("[{rule}]")) {

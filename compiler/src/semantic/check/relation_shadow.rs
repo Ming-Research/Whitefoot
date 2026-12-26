@@ -73,7 +73,8 @@ pub(super) struct Shadow {
     /// The rejection of the place [TYPE-7] rejects, which the draft defines
     /// before [REL-5] and which is the one such rule the formation finds
     /// itself. It stands for an active rejection of how the relation is
-    /// written, whose own reason may be of a form the draft admits.
+    /// written, whose own reason may be of a form the draft admits, and for
+    /// an active one of [TYPE-7], which may name a step of the place.
     preceded: Option<CheckStop>,
     /// Whether the relation is refused at a concrete instance of its generic
     /// declaration, where it states nothing [REL-3].
@@ -212,7 +213,11 @@ impl Shadow {
         }
         match (self.draft, self.preceded, active) {
             (Some(draft), _, active) if !draft.yields_to(&active) => Err(draft.stop),
-            (_, Some(stop), Err(CheckStop::Issue(issue))) if issue.unformed.is_some() => Err(stop),
+            (_, Some(stop), Err(CheckStop::Issue(issue)))
+                if issue.unformed.is_some() || issue.rule == SemanticRule::Type7 =>
+            {
+                Err(stop)
+            }
             (_, _, active) => active,
         }
     }
@@ -692,10 +697,18 @@ impl Checker<'_, '_> {
         let CheckStop::Issue(issue) = stop else {
             return None;
         };
-        issue.unformed?;
-        if let Some(FormationFailure::Preceded { node, whole, .. }) = &failures[0] {
-            return Some(self.implicit_read(node, *whole));
+        // A read at entry is refused in a requirement for the entry former
+        // [MSR-3], so what it lacks shows in a postcondition.
+        if issue.unformed.is_some() || matches!(issue.rule, SemanticRule::Type7 | SemanticRule::Msr3) {
+            let read_whole = failures.iter().find_map(|failure| match failure {
+                Some(FormationFailure::Preceded { node, whole, .. }) => Some(self.implicit_read(node, *whole)),
+                _ => None,
+            });
+            if read_whole.is_some() {
+                return read_whole;
+            }
         }
+        issue.unformed?;
         // How a definition of too many nodes is made smaller is chosen where
         // a clause names it.
         let refused = |failure: &Option<FormationFailure>| {
@@ -1013,7 +1026,7 @@ impl Checker<'_, '_> {
                 mechanical_fix: writer_references::dereference_before(&name, steps),
             },
             ReadWhole::RangeReference => SemanticIssueKind::MissingDereference {
-                mechanical_fix: writer_references::run_in_relation(&format!("{name}^")),
+                mechanical_fix: writer_references::run_in_relation(&writer_references::referent(&name)),
             },
             ReadWhole::Run => SemanticIssueKind::RangeReferentUse {
                 mechanical_fix: writer_references::run_in_relation(&written),

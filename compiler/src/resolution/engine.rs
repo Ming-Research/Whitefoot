@@ -1032,28 +1032,43 @@ fn function_binding_attribution(
     }
 }
 
-/// The draft's [REL-5] condition 1 names the place of the invariant whose
-/// read's root the lookup does not find.
+/// The draft's [REL-5] condition 1 judges the lookup of the root of an
+/// invariant's read, wherever in the relation the read stands, and names the
+/// invariant's place; a step's formation is its certificate's [PRF-1].
 fn invariant_read_attribution(
     topology: &FinalizedTopology,
     roles: &[ClassifiedRole],
     issue: ResolutionIssue,
 ) -> ResolutionIssue {
-    if issue.rule != super::ResolutionRule::Rel5 {
+    let Some(role) = roles.iter().find(|role| {
+        role.origin == issue.origin
+            && matches!(
+                role.kind,
+                RawRoleKind::LexicalUse(LexicalUseRole::PlaceBase | LexicalUseRole::InvariantValue)
+            )
+    }) else {
         return issue;
+    };
+    let mut at = Some(role.owner);
+    while let Some(record) = at.and_then(|node| topology.node(node)) {
+        match record.production {
+            Production::ProofUse => {
+                return ResolutionIssue { rule: super::ResolutionRule::Prf1, ..issue };
+            }
+            Production::HeaderInvariant | Production::InvariantStmt | Production::TypeInvariant => {
+                return ResolutionIssue {
+                    rule: super::ResolutionRule::Rel5,
+                    unformed: Some(crate::semantic::Unformed {
+                        place: crate::semantic::Unformed::place(record.production),
+                        condition: 1,
+                    }),
+                    ..issue
+                };
+            }
+            _ => at = record.parent,
+        }
     }
-    let mut at = roles.iter().find(|role| role.origin == issue.origin).map(|role| role.owner);
-    let mut place = None;
-    while let Some(record) = at.and_then(|node| topology.node(node))
-        && place.is_none()
-    {
-        place = crate::semantic::Unformed::place(record.production);
-        at = record.parent;
-    }
-    ResolutionIssue {
-        unformed: Some(crate::semantic::Unformed { place, condition: 1 }),
-        ..issue
-    }
+    issue
 }
 
 #[allow(clippy::too_many_arguments)]
