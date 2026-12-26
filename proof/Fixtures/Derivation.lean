@@ -322,6 +322,71 @@ def headerKeeps (changed : List ChangedShape) (path : List Step) : Bool :=
   headerKeeps [{ above := some [some 0], path := [some 1] }] p
 #guard !headerKeeps [{ above := some [], path := [] }] []
 
+-- A version kept but at the subscripts in a range, as a write through a range
+-- leaves one, read where `facts` place the subscript, atom 2; atom 3 is a
+-- bound of the range.
+def rangeKeeps (changed : List ChangedShape) (facts : List Lit) (path : List Step := [.sub (v 2)]) : Bool :=
+  let p := headerRead changed path
+  outcome { p with facts := p.facts ++ facts.map ([], ·) } == some .proved
+def changedIn (lo : Affine) (hi : Option Affine) : ChangedShape :=
+  { path := [none], ranges := [{ position := 0, lo := lo, hi := hi }] }
+
+-- Below the range, at its end and above; not at its first or its last.
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .lt (v 2) 2]
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [changedIn 2 (some 5)] [ofCmp .gt (v 2) 5]
+#guard !rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 2]
+#guard !rangeKeeps [changedIn 2 (some 5)] [ofCmp .eq (v 2) 4]
+#guard !rangeKeeps [changedIn 2 (some 5)] []
+-- An empty range changes nothing, wherever the subscript is.
+#guard rangeKeeps [changedIn (v 3) (some (v 3))] []
+-- Two ranges: between them, and in the second.
+#guard rangeKeeps [changedIn 0 (some 2), changedIn 5 (some 7)] [ofCmp .ge (v 2) 2, ofCmp .lt (v 2) 5]
+#guard !rangeKeeps [changedIn 0 (some 2), changedIn 5 (some 7)] [ofCmp .eq (v 2) 6]
+-- From a bound up: below it, at it and past it.
+#guard rangeKeeps [changedIn (v 3) none] [ofCmp .lt (v 2) (v 3)]
+#guard !rangeKeeps [changedIn (v 3) none] [ofCmp .eq (v 2) (v 3)]
+#guard !rangeKeeps [changedIn (v 3) none] [ofCmp .gt (v 2) (v 3)]
+-- A place no range bounds changes the read whatever else covers it, and a
+-- measure of the root is no element.
+#guard !rangeKeeps [changedIn 2 (some 5), { path := [none] }] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [changedIn 0 none] [] [.sel 0]
+-- A range below an outer subscript bounds the inner one alone.
+#guard rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 2) 2] [.sub (v 3), .sub (v 2)]
+#guard !rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 3) 2] [.sub (v 3), .sub (v 2)]
+
+-- Version 2, atom 4 its read, holds 1 and is put at one of the places 2 to 4:
+-- an integer there is 1 or the 6 it was, and one elsewhere is 6.
+def putKeeps (hi : Int) (facts : List Lit) : Bool :=
+  let p := headerRead [] [.sub (v 2)]
+  let one : Problem :=
+    { p with
+      facts := p.facts ++ ([], .eq (v 4 - 1)) :: facts.map ([], ·)
+      reads := p.reads ++ [⟨4, 2, []⟩]
+      vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], 1⟩))]
+      goal := .rel (.le (v 1 - Affine.ofConst hi))
+      next := 5 }
+  outcome one == some .proved
+#guard putKeeps 6 []
+#guard !putKeeps 5 []
+#guard !putKeeps 1 [ofCmp .eq (v 2) 3]
+
+-- Another integer of that place is the old one, 5 beside the read, so the place
+-- holds what it held, and not the 1 put.
+def putWhole (depth : Nat) : Problem :=
+  let p := headerRead [] [.sub (v 2)]
+  { p with
+    facts := p.facts ++ [([], .eq (v 4 - 1)), ([], .eq (v 5 - 1)), ([], .eq (v 6 - 5))]
+    reads := p.reads ++ [⟨4, 2, []⟩, ⟨5, 2, [.sel 0]⟩, ⟨6, 1, [.sub (v 2), .sel 0]⟩]
+    vers := [(1, .kept 0 [changedIn 2 (some 5)] (some ⟨2, [], depth⟩))]
+    goal := .rel (.eq (v 1 - 6))
+    next := 7 }
+#guard outcome (putWhole 1) == some .proved
+-- Where the value is put a step lower the other integer is of another place.
+#guard outcome (putWhole 2) != some .proved
+
 /-! ## Computed truth values -/
 
 /-- The truth value with the tag `t` is `True`, whose number is 0. -/
