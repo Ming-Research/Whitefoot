@@ -4,15 +4,15 @@ import Fixtures.EdgesTaken
 # The upper endpoint of a counted loop
 
 The row of a counted loop keeps the lower endpoint's value in its hidden
-binding before it evaluates the upper endpoint, as [GRAM-13] orders the two.
-The edge of the statement reads both endpoints before it declares either
-binding. So where the row comes to the walk of the upper endpoint, its store
-has a complete value that the arrival's lacks, and the condition
-`ExpressionsTake.values` puts on a walk (`KeepsComplete`) fails there: no proof
-of the statement's form can use that walk (#2025).
+binding before it evaluates the upper endpoint. [GRAM-13] evaluates both and
+then copies their values, and so does the statement's edge. Where the row comes
+to the walk of the upper endpoint, its store therefore has a complete value
+that the arrival's lacks, and the condition `ExpressionsTake.values` puts on a
+walk (`KeepsComplete`) fails there: no proof of the statement's form can use
+that walk (#2025).
 
-The guards say what the two are now. Once the edge declares each binding where
-the row writes it, `lacking` is empty.
+The guard says what the two are now. Once the row evaluates both endpoints
+before it writes, the first store it leaves is after both walks.
 -/
 
 namespace CountedEndpoints
