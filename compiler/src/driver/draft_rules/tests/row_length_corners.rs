@@ -245,7 +245,7 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
 
 /// [DIAG-5] in every small row that writes a measure it may not, the entry the
 /// repair writes meets the conditions: what may still fail is another entry's
-/// own fault. Where the repair only deletes, a write covers the change.
+/// own fault, and not that the new entry covers it. Where the repair only deletes, a write covers the change.
 #[test]
 fn no_small_rows_repair_writes_a_refused_entry() {
     let rows = small_rows()
@@ -273,7 +273,7 @@ fn no_small_rows_repair_writes_a_refused_entry() {
             .collect::<Vec<Entry<'_>>>();
         match answer(&entries) {
             None => valid.push(repaired),
-            Some((entry, _)) if row.contains(&entry) => {}
+            Some((entry, words)) if row.contains(&entry) && words != "covering" => {}
             Some((entry, words)) => wrong.push(format!("{}, repaired as {repaired}: {} for `{words}`", row_of(row), spelled(entry))),
         }
     }
