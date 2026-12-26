@@ -259,7 +259,7 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
           cases caller : f.point.caller with
           | some act =>
             left
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain⟩
+            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, _⟩
             · exact low_returned h id fr strands hs
             · simp only [applyControl] at h
               cases h

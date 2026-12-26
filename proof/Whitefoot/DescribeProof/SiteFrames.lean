@@ -185,16 +185,30 @@ inductive Below (c : SiteCode) (act : ActId) (pt : SourcePt) (f : Frame SourcePt
                   phase := (stmtContinuation posInfo g pt.pos target).1.2 } →
       Below c act pt f
 
-/-- Below each member's frame of a stack stands what `Below` says. -/
+/-- The frame `g` of a member of a site the activation `act` reached: its
+origin is one below that activation's, and where it returns past its
+statement's call, and not where the statement releases its results, it called a
+function whose results no statement releases. -/
+structure MemberFrame (c : SiteCode) (act : ActId) (g : Frame SourcePt) : Prop where
+  under : ∃ k, g.act.1 = act.1 ++ [k]
+  undiscarded : g.point.phase = memberReturnPhase →
+    ∃ h, c.MemberCallee g.point h ∧ c.base.params.discarded { fn := g.point.fn, pos := g.point.pos } h = none
+
+/-- Below each member's frame of a stack stands what `Below` says, and the
+frame is a member's (`MemberFrame`). -/
 def Stack (c : SiteCode) : List (Frame SourcePt) → Prop
   | [] => True
-  | g :: below => (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧
-      Stack c below
+  | g :: below => ((∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧
+      ∀ act, g.point.caller = some act → MemberFrame c act g) ∧ Stack c below
 
 variable {c : SiteCode}
 
 theorem parts {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) :
-    (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧ Stack c below := h
+    (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧ Stack c below :=
+  ⟨h.1.1, h.2⟩
+
+theorem member_frame {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) {act : ActId}
+    (called : g.point.caller = some act) : MemberFrame c act g := h.1.2 act called
 
 /-- The activation a member's frame is read in is of a frame below it. -/
 private theorem Stack.caller : ∀ {below : List (Frame SourcePt)} {g : Frame SourcePt} {act : ActId},
@@ -225,7 +239,9 @@ private theorem Stack.stand : ∀ {fs : List (Frame SourcePt)}, Stack c fs → K
 
 private theorem Stack.plain {g : Frame SourcePt} {below : List (Frame SourcePt)} (none_ : g.point.caller = none)
     (stack : Stack c below) : Stack c (g :: below) :=
-  ⟨fun act called => (by rw [none_] at called; cases called), stack⟩
+  ⟨⟨fun act called => (by rw [none_] at called; cases called),
+    fun act called => (by rw [none_] at called; cases called)⟩,
+    stack⟩
 
 private theorem Stack.suffix {fs gs : List (Frame SourcePt)} (h : fs <:+ gs) (stack : Stack c gs) : Stack c fs := by
   obtain ⟨pre, rfl⟩ := h
@@ -241,7 +257,7 @@ private theorem Stack.launch {s : SourceSite} (hs : s ∈ c.sites) {act : ActId}
     (follows : followingWith g.body last = some target) (same : x.act = act)
     (point : x.point = { fn := s.fn, pos := (stmtContinuation posInfo g last target).1.1,
                          phase := (stmtContinuation posInfo g last target).1.2 })
-    (stack : Stack c (x :: callers)) (o : StrandId) :
+    (stack : Stack c (x :: callers)) {o : StrandId} (home : act.1 = o) :
     ∀ (ps before : List SPos) (es : List (SourcePt × List (String × Held))) (d : Nat),
       s.positions = before ++ ps → es.map Prod.fst = ps.map (s.entry act) →
       Stack c (ReplayEffects.orderedFrames o d es ++ x :: callers)
@@ -254,8 +270,17 @@ private theorem Stack.launch {s : SourceSite} (hs : s ∈ c.sites) {act : ActId}
     have points : e = s.entry act p ∧ es.map Prod.fst = ps.map (s.entry act) := by
       rw [List.map_cons, List.map_cons] at points
       exact List.cons.inj points
-    refine ⟨?_, Stack.launch hs fn final follows same point stack o ps (before ++ [p]) es (d + 1)
+    refine ⟨⟨?_, fun a called => ⟨⟨d, ?_⟩, fun returns => ?_⟩⟩,
+      Stack.launch hs fn final follows same point stack home ps (before ++ [p]) es (d + 1)
       (by rw [split_, List.append_assoc]; rfl) points.2⟩
+    rotate_left
+    · have entry : e.caller = some a := called
+      rw [points.1] at entry
+      have entry : act = a := Option.some.inj entry
+      rw [← entry, home]
+    · have returns : e.phase = memberReturnPhase := returns
+      rw [points.1] at returns
+      cases returns
     intro a called
     have entry : e.caller = some a := called
     rw [points.1] at entry
@@ -357,7 +382,7 @@ theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : Sourc
     {events : List RowEvent} {ctl : Control SourcePt}
     (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     ctl = .ret [] ∨ ∃ entry args g, ctl = .call entry args [] (memberReturn c.base.params g pt.fn pt.pos caller) ∧
-      entry.caller = none := by
+      entry.caller = none ∧ c.MemberCallee pt g := by
   cases site : c.siteAt pt with
   | none =>
     have row : (Code.rowAt c pt act : Row SourcePt) = .outside "a member entry without its site" := by
@@ -379,8 +404,8 @@ theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : Sourc
         have at_ := List.find?_some site
         simp only [member, returns, Option.isSome_some, ↓reduceIte, Bool.or_false, Bool.and_eq_true, beq_iff_eq] at at_
         exact at_.2.1
-      obtain ⟨g, entry, args, dests, next, rfl, plain⟩ := c.member_execRow member phase run
-      refine .inr ⟨entry, args, g, rfl, ?_⟩
+      obtain ⟨g, entry, args, dests, next, rfl, callee, plain⟩ := c.member_execRow member phase run
+      refine .inr ⟨entry, args, g, rfl, ?_, callee⟩
       have none_ : (PointReading.statement pt).caller = none := by
         simp [PointReading.statement, member]
       have ends := (RowReasons.sourceRowWith_ends (mk := fun q _ => q) (G := fun q : SourcePt => q.caller = none) texts
@@ -723,7 +748,8 @@ private theorem inOrder_leaves {a u v : Machine SourcePt} {s : StrandId} {x : St
   have plain : next.caller = none := by rw [gives.next_]
   obtain ⟨news, grown, all, frames, back⟩ := inOrder_records f.origin k ms u 0
   have chain_ := Stack.launch gives.site (x := { f with point := next }) (callers := callers) gives.fn gives.final
-    gives.follows rfl gives.next_ (.plain plain (hst.rest fr)) f.origin site.positions [] ms
+    gives.follows rfl gives.next_ (.plain plain (hst.rest fr))
+    (hst.homed f (by rw [fr]; exact List.mem_cons_self)) site.positions [] ms
     (u.counts f.origin).started rfl gives.points
   rw [← ReplayEffects.inOrder_frames f.origin k ms u 0] at chain_
   have homes : ∀ y ∈ (inOrderMembers u f.origin k 0 ms).2, y.act.1 = y.origin :=
@@ -850,7 +876,7 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             · exact launched h members (keep ha strands) hs rfl (foundId hs : st.id = s) ⟨st, (strand?_same strands s).trans hs⟩
                 hst' fr gives none_
           | some act =>
-            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain⟩
+            rcases member_row texts caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
             · refine .same (quiet ?_ h) (returned h (keep ha strands) hst' fr)
               rintro ⟨_, _, _, eq⟩
               cases eq
@@ -859,7 +885,17 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
                 cases eq
               · have stack := hst.stack
                 rw [fr] at stack
-                refine ⟨fun act' called_ => ?_, (parts stack).2⟩
+                refine ⟨⟨fun act' called_ => ?_, fun act' called_ => ⟨?_, fun returns => ⟨g, callee, ?_⟩⟩⟩, (parts stack).2⟩
+                rotate_left
+                · have eq : act = act' := Option.some.inj called_
+                  subst eq
+                  exact (member_frame stack caller).under
+                · have returns : (if (c.base.params.discarded { fn := f.point.fn, pos := f.point.pos } g).isSome = true
+                      then discardPhase else memberReturnPhase) = memberReturnPhase := returns
+                  split at returns
+                  · cases returns
+                  · rename_i no
+                    exact Option.not_isSome_iff_eq_none.mp no
                 have eq : act = act' := Option.some.inj called_
                 subst eq
                 obtain ⟨x, rest, eq, under⟩ := (parts stack).1 act caller

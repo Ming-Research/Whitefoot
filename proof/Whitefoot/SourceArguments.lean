@@ -202,6 +202,11 @@ private theorem allMembers (hs : s ∈ c.sites) (hf : c.base.source.fn? s.fn = s
       · exact agree
       · exact rest q h
 
+/-- The statement of the member at `pt` calls the function `g`. -/
+def MemberCallee (c : SiteCode) (pt : SourcePt) (g : SourceFn) : Prop :=
+  ∃ f s call rest args, c.base.source.fn? pt.fn = some f ∧ stmtAt f.body pt.pos = some s ∧
+    s.stmt.kids = call :: rest ∧ callOf c.base.params c.base.source (.node "expr" [call]) = some (g, args)
+
 /-- At a member's entry the row is that of the member's statement, run in the
 caller's activation: the same failure, or the same events, store and call, but
 for the point the call resumes at and the places it gives its results, since a
@@ -212,13 +217,14 @@ and no fact of how the frame was launched. -/
 theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
     (entry : pt.phase = 0) (act : ActId) :
     (∃ why, Code.rowAt c pt act = .outside why) ∨
-      ∃ g : SourceFn, SameOperands (memberReturn c.base.params g pt.fn pt.pos caller)
+      ∃ g : SourceFn, c.MemberCallee pt g ∧ SameOperands (memberReturn c.base.params g pt.fn pt.pos caller)
         (Code.rowAt c.base (PointReading.statement pt) caller) (Code.rowAt c pt act) := by
   obtain ⟨fn, pos, phase, who⟩ := pt
   dsimp only at member entry
   subst member
   subst entry
-  change (∃ why, c.rowAt _ act = .outside why) ∨ ∃ g : SourceFn, SameOperands (memberReturn c.base.params g fn pos caller)
+  change (∃ why, c.rowAt _ act = .outside why) ∨ ∃ g : SourceFn,
+    c.MemberCallee { fn, pos, phase := 0, caller := some caller } g ∧ SameOperands (memberReturn c.base.params g fn pos caller)
     (sourceRowOf c.base.params c.base.source posInfo { fn, pos } caller) (c.rowAt _ act)
   cases site : c.siteAt { fn, pos, phase := 0, caller := some caller } with
   | none =>
@@ -249,7 +255,11 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
                   simp [memberCallRow, hf, hi, kind, moves, kids, hc]⟩
               | some found =>
                 obtain ⟨g, args⟩ := found
-                refine .inr ⟨g, ?_⟩
+                obtain ⟨s0, at_, eq⟩ := Option.map_eq_some_iff.1 hi
+                have own : s0.stmt.kids = call :: rest := by
+                  rw [← eq] at kids
+                  exact kids
+                refine .inr ⟨g, ⟨f, s0, call, rest, args, hf, at_, own, hc⟩, ?_⟩
                 have called : memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller }
                     caller = callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
                       (pi.next.map fun _ => memberReturn c.base.params g fn pos caller) := by
@@ -271,16 +281,16 @@ theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member :
     (entry : pt.phase = 0) {act : ActId} {r : StrandReach} {before after : Store} {acc events : List RowEvent}
     {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before acc = .ok after events ctl) :
     ∃ g to_ args dests next, ctl = .call to_ args [] (memberReturn c.base.params g pt.fn pt.pos caller) ∧
-      execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
+      c.MemberCallee pt g ∧ execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
         .ok after events (.call to_ args dests next) := by
-  rcases c.member_row member entry act with ⟨why, outside⟩ | ⟨g, same⟩
+  rcases c.member_row member entry act with ⟨why, outside⟩ | ⟨g, callee, same⟩
   · rw [outside] at run
     cases run
   · have agrees := same r before acc
     rw [run] at agrees
     generalize execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc = result at agrees ⊢
     cases agrees with
-    | call _ _ to_ args dests next => exact ⟨g, to_, args, dests, next, rfl, rfl⟩
+    | call _ _ to_ args dests next => exact ⟨g, to_, args, dests, next, rfl, callee, rfl⟩
 
 end SiteCode
 
