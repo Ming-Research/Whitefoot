@@ -357,7 +357,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]
-    exact (view.pendingPosition_frames (R := R) older dest t).trans position
+    exact (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) older dest t).trans position
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that pushes a frame is an ordinary call or an update. -/

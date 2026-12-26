@@ -253,7 +253,7 @@ theorem RowAccess.end_store {d : RowRun C P Ty} (x : RowAccess d)
 /-- The control of an atomic begin names the state it waits for and the binder holds a
 reference to it. -/
 theorem atomic_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 node.evs store act ctl = true) {x : String}
     {h : RPlace Ty} {g : List (RPlace Ty)} (hl : node.evs = [.atomicBegin x h g]) :

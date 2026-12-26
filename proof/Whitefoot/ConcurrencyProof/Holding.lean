@@ -455,8 +455,8 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro a m n y r acts i cells h ok own
     obtain ⟨x, hsx, rfl⟩ := own
     exact h.keep (OwnStep.reduceCells_strands _ ok)
-      (reducesLog (W := Source s a) ok (fun cl _ admitted => .held hsx (.of_admitted admitted))
-        fun act _ j => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
+      (reducesLog (W := Source s a) ok (fun _ _ _ _ _ admitted => .held hsx (.of_admitted admitted))
+        fun act _ j path => .held hsx fun o e => by simp [copyPlace, Place.binding] at e).1
   results := by
     intro a m n y r ids h ok own
     obtain ⟨x, hsx, rfl⟩ := own
@@ -493,7 +493,7 @@ theorem receives_reached [Code C P] {c : C} {env : Env} {m : Machine P}
   refine reaches_invariant (fun m : Machine P => ∀ t ∈ m.strands, Receives t) ?_
     (fun a b src _ good step => ?_) reach
   · intro t ht o d hq
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     cases hq
   · exact (StepWalk.source (writesWalk c env src.concerns) (writesHost src.concerns)
