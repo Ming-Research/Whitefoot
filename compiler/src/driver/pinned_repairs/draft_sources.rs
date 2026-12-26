@@ -285,7 +285,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -316,7 +316,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `r.head`, replace this entry with `writes(r)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `r`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -347,7 +347,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `c.inner.cap`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -386,7 +386,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `s.cells.inner.cap`, replace this entry with `writes(s.cells)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `s.cells`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -430,7 +430,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `w.last.items.cap`, replace this entry with `writes(w.last.items)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `w.last.items`, and also name `w.len`, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -501,7 +501,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `p.pages.len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len` or for `p.pages.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -535,7 +535,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
         ],
         repaired: &[
@@ -567,7 +567,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `c.inner[i].len`, replace this entry with `writes(c)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `c`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -599,7 +599,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: if the function changes `p.pages[k].len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
@@ -633,7 +633,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "EFF-1",
         sentences: &[
             "]: InvalidEffectRow\n",
-            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  reason: a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is\n",
             "\n  mechanical_fix: delete this entry: another `writes` entry of the row covers the change\n",
         ],
         repaired: &[

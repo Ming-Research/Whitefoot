@@ -186,11 +186,12 @@ def Entry.unsupplied {T : Type} [TypeSys T] (t : T) (e : Entry) : Option Nat :=
       some (e.steps.length - 1)
     else none
 
--- spec EFF-1 79c9f1893e116b10
+-- spec EFF-1 210666242a71097c
 /-- Whether entry `e`, over a parameter of type `t`, is a write entry that
 names a measure other than the `len` of a window. A type that supplies `len`
-and `cap` is a window [WIN-1]. The page count is no such `len`, and changes only
-with it, though its path names the length's word. -/
+and `cap` is a window [WIN-1]. The page count and the length of a page are no such
+`len`, and change only with it, though a path to the page count names the length's
+word. -/
 def Entry.writesOtherMeasure {T : Type} [TypeSys T] (t : T) (e : Entry) : Bool :=
   e.cat == .writes && match e.steps.getLast? with
     | some (.measure m) => e.pageCount || !(m == "len" && e.lastBaseSupplies t (.measure "cap"))

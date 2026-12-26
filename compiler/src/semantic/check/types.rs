@@ -53,7 +53,7 @@ const EFF1_ENTRY_ORDER_FIX: &str = "reorder the entries: every `reads` entry bef
 const EFF1_REPEATED_PATH: &str =
     "a row lists each path at most once per category, and this entry repeats one";
 const EFF1_REPEATED_PATH_FIX: &str = "delete the repeated entry";
-const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is";
+const EFF1_WRITTEN_MEASURE: &str = "a write entry names no measure but the `len` of a window, with which its page count and the length of a page change; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity or the length of a segment is";
 const EFF1_UNNAMED_LENGTH: &str = "a row that names a part or a page of a window also names that window's length, in either category, or the window itself, since an operation that reaches the part observes the length";
 const EFF1_NON_PARAMETER_ROOT: &str = "every effect path is rooted at one reference parameter of the same callable, and this root is not one";
 const EFF1_NON_PARAMETER_ROOT_FIX: &str = "root the path at a parameter of this function; a local, a result binder, a region, and an unrelated declaration are never effect roots";
@@ -106,11 +106,15 @@ struct RowWindow {
 enum EndMeasure {
     WindowLength,
     PageCount,
+    /// The length of one page, which changes only with its window's.
+    PageLength,
     /// Fixed when the storage is allocated: a capacity, or the length of an
     /// array or of segments.
     Allocated,
-    /// Changed in the value that has it: a ring's head, or a key set's
-    /// measures.
+    /// The length of one segment, fixed when all of them are allocated.
+    SegmentLength,
+    /// Changed in the value that has it, if at all: a ring's head, a key
+    /// set's measures, or the length of a range.
     Other,
 }
 
@@ -2561,30 +2565,40 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<T, CheckStop> {
         // The entry a function that changes the measure writes in its place.
         // The canonical order puts every entry at or above it before this one.
-        let (steps, instead) = if measure == EndMeasure::PageCount {
-            let window = text
-                .strip_suffix(".pages.len")
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            (path.steps.as_slice(), format!("{window}.len"))
-        } else {
-            let (_, holder) = path
-                .steps
-                .split_last()
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let (holder_text, _) = text
-                .rsplit_once('.')
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            match (measure, holder.split_last()) {
-                // The content of a `Box` gets another such measure only with
-                // another allocation, which writes the `Box` [OP-10].
-                (EndMeasure::Allocated, Some((CheckedEffectStep::Deref, cell))) => (
-                    cell,
-                    holder_text
-                        .strip_suffix(".inner")
-                        .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?
-                        .to_owned(),
-                ),
-                _ => (holder, holder_text.to_owned()),
+        let invalid = SemanticCompilerFailure::InvalidCanonicalTree;
+        let (_, holder) = path.steps.split_last().ok_or(invalid)?;
+        let (holder_text, _) = text.rsplit_once('.').ok_or(invalid)?;
+        let (steps, instead) = match measure {
+            EndMeasure::PageCount | EndMeasure::PageLength => {
+                let window = if measure == EndMeasure::PageLength {
+                    holder.split_last().ok_or(invalid)?.1
+                } else {
+                    holder
+                };
+                let (window_text, _) = text.rsplit_once(".pages").ok_or(invalid)?;
+                let mut steps = window.to_vec();
+                steps.push(CheckedEffectStep::Measure(CheckedMeasure::Length));
+                (steps, format!("{window_text}.len"))
+            }
+            EndMeasure::Allocated | EndMeasure::SegmentLength => {
+                let (storage, storage_text) = if measure == EndMeasure::SegmentLength {
+                    let (_, segments) = holder.split_last().ok_or(invalid)?;
+                    (segments, holder_text.rsplit_once('[').ok_or(invalid)?.0)
+                } else {
+                    (holder, holder_text)
+                };
+                match storage.split_last() {
+                    // The content of a `Box` gets another such measure only
+                    // with another allocation, which writes the `Box` [OP-10].
+                    Some((CheckedEffectStep::Deref, cell)) => (
+                        cell.to_vec(),
+                        storage_text.strip_suffix(".inner").ok_or(invalid)?.to_owned(),
+                    ),
+                    _ => (holder.to_vec(), holder_text.to_owned()),
+                }
+            }
+            EndMeasure::WindowLength | EndMeasure::Other => {
+                (holder.to_vec(), holder_text.to_owned())
             }
         };
         let written = before.iter().any(|entry| {
@@ -2595,7 +2609,9 @@ impl<'unit> TypeContext<'unit> {
         let unnamed = windows
             .iter()
             .filter(|window| {
-                window.path.steps.len() < steps.len() && !names_length(before, &window.path)
+                let at = window.path.steps.len();
+                steps.get(at).is_some_and(|step| path.steps.get(at) == Some(step))
+                    && !names_length(before, &window.path)
             })
             .map(|window| window.text.as_str())
             .collect::<Vec<_>>();
@@ -2890,9 +2906,22 @@ impl<'unit> TypeContext<'unit> {
                     measure = Some(EndMeasure::WindowLength);
                 }
                 CheckedEffectStep::Measure(named) => {
-                    let of_value = named == CheckedMeasure::Head
-                        || matches!(ty, SelectedPlaceType::Value(CheckedType::KeySet));
-                    measure = Some(if of_value { EndMeasure::Other } else { EndMeasure::Allocated });
+                    measure = Some(match (ty, path.steps.last()) {
+                        (SelectedPlaceType::Range(_), Some(CheckedEffectStep::Page(_))) => {
+                            EndMeasure::PageLength
+                        }
+                        // An index step that selects a run selects a segment.
+                        (SelectedPlaceType::Range(_), Some(CheckedEffectStep::Index(_))) => {
+                            EndMeasure::SegmentLength
+                        }
+                        (
+                            SelectedPlaceType::Range(_)
+                            | SelectedPlaceType::Value(CheckedType::KeySet),
+                            _,
+                        ) => EndMeasure::Other,
+                        _ if named == CheckedMeasure::Head => EndMeasure::Other,
+                        _ => EndMeasure::Allocated,
+                    });
                 }
                 _ => {}
             }
