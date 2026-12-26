@@ -58,6 +58,8 @@ fn9-pos-affine-parameter-bound: arrivals 9; contents by entry 11; contents by bi
 
 fn9-pos-affine-unit-parameter-coefficient: arrivals 10; contents by entry 11; contents by binding 2; contents by write 1; contents by call 8; facts from a value's type 71; facts from an application of an operation table row 3; facts from a branch's condition 1; facts from a call 9
 
+fn9-pos-body-local-named-as-the-result: arrivals 4; contents by entry 2; contents by binding 1; contents by call 1; facts from a value's type 14; facts from an application of an operation table row 1; facts from a function's entry 2; facts from a call 1
+
 fn9-pos-direct-set-receiver: arrivals 1
 
 fn9-pos-result-beside-function: arrivals 6; contents by entry 2; contents by call 5; facts from a value's type 25; facts from a branch's condition 1; facts from a call 3
