@@ -806,7 +806,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       rcases o.2 with around | ⟨_, _, at'⟩
       · exact around.1
       · exact at'
-    unfold AtomicAt prodAt at at'
+    unfold AtomicAt Formed.prodAt at at'
     rw [stands, Option.map_some] at at'
     exact Option.some.inj at'
   -- The object is the one the activation last began the statement on.
@@ -845,7 +845,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     refine opened_inside h covered free later.length later n (Nat.le_refl _) soN describedN s g ready fn b t x target
       H.fn_ stands kind targets_ ?_
     rcases o'.2 with around | ⟨eq, seven, _⟩
-    · exact .inl (around.inBlock H.stands)
+    · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
   have fmem : f ∈ y.frames := by
     rw [frames]
