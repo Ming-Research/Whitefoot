@@ -898,7 +898,7 @@ def headerWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
   | some pi =>
     match atomicGuard? pi.stmt with
     | some g => do
-      let bound := (atomicTargets pi.stmt).map fun t => (t.1, binderName t.1 (pt.pos ++ [0]))
+      let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
       let κ ← Walk.expr x tc prm src (bound ++ pi.scope) pi.fuel g
       if κ = .value x.truth then pure () else .outside "a guard that is no Bool"
     | none => pure ()

@@ -2114,10 +2114,11 @@ def atomicChoice (prm : RowParams) (src : Source) (pt : SourcePt) : Nat → Exce
 
 /-- The header depends on the statement and activation. Reading the handles
 determines the target and the objects beside it independently of this test.
-The guard may name each of the statement's bindings [SHARE-2]. -/
+The guard is read in the scope of the statement's block, so it may name each
+of the statement's bindings [SHARE-2]. -/
 def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (readOnly : Bool) : Atomic :=
-  let bound := (atomicTargets pi.stmt).map fun t => (t.1, binderName t.1 (pt.pos ++ [0]))
+  let bound := boundIn pi.stmt 0 (pt.pos ++ [0])
   let test : Test := match atomicGuard? pi.stmt with
     | some g =>
       rowTest (withExpr prm src act (bound ++ pi.scope) pi.fuel g fun h =>
