@@ -429,6 +429,44 @@ fn a_requirement_s_unproved_read_is_rejected_at_its_declaration() {
     ]);
 }
 
+/// [REL-4] a read of a payload is defined where the value holds the variant
+/// it selects, and a relation owes that in each place it stands, before its
+/// own instance: each comparison here is true of every `u64`, so nothing but
+/// the selection can fail.
+#[test]
+fn a_payload_a_relation_reads_owes_its_variant() {
+    let pick = |items: String| format!("enum Pick {{\n  Low(v: u64);\n  High(v: u64);\n}}\n\n{items}");
+    let need = |clauses: &str| pick(unit_fn("need", "s: Pick", clauses, ""));
+    let returned = |variant: &str| {
+        pick(format!("fn probe(n: u64) -> r: Pick pure contract {{\n  ensures r.Low.v >= 0_u64;\n}} {{\n  return Pick::{variant}(v: n);\n}}\n"))
+    };
+    let held = "  requires s is Low;\n";
+    let body = |clauses: &str, body: &str| pick(unit_fn("probe", "s: Pick", clauses, body));
+    let local = "  invariant any: s.Low.v >= 0_u64;\n";
+    let header = "  let x = 0_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant any: s.Low.v >= 0_u64\n  ) {\n    set x = i;\n  }\n";
+    let read = Some(("REL-6", ".Low.v"));
+    hold(&[
+        ("requirement of a held variant", need(&format!("{held}  requires s.Low.v >= 0_u64;\n")), None),
+        ("requirement", need("  requires s.Low.v >= 0_u64;\n"), read),
+        ("requirement of the other variant", need("  requires s is High;\n  requires s.Low.v >= 0_u64;\n"), read),
+        ("postcondition of a held variant", returned("Low"), None),
+        ("postcondition", returned("High"), read),
+        ("local invariant of a held variant", body(held, local), None),
+        ("local invariant", body("", local), read),
+        ("header invariant of a held variant", body(held, header), None),
+        ("header invariant", body("", header), read),
+    ]);
+    // A certificate's step owes the same [PRF-1]; the multiplied step keeps
+    // the certificate from being redundant.
+    let step = "use (s.Low.v <= 8_u64);";
+    let source = program(&pick(format!(
+        "fn probe(s: Pick, p: u64, k: u64, j: u64, n: u64) -> r: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n}} {{\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base + j < span {{\n    use n times (p < k);\n    use (j < n);\n    {step}\n  }}\n  return 0_u64;\n}}\n"
+    )));
+    let (failure, at) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert!(step.contains(at) && failure.to_string().contains("s is Low"), "{at}: {failure}");
+}
+
 /// [PRF-1] the step over a box's content, which the active formation refuses,
 /// forms in the new one, and the certificate is rejected as redundant by the
 /// new checker rather than for its form.

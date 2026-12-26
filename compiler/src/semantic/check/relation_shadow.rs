@@ -38,7 +38,7 @@ use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Untyped,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{
@@ -722,6 +722,7 @@ impl Checker<'_, '_> {
             reads: text.reads.clone(),
             names: text.names.clone(),
             subscripts: text.subscripts.clone(),
+            payloads: text.payloads.clone(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -971,13 +972,13 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// recorded nowhere, and what its text keeps: a certificate step's
     /// comparison [PRF-1].
     pub(super) fn form_in(
         &self,
         site: RelationSite<'_>,
         node: NodeId,
-    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+    ) -> (Result<Formed<Read>, FormationFailure>, WrittenText) {
         let mut text = WrittenText::default();
         let environment = Environment {
             types: &*self.types,
@@ -985,7 +986,7 @@ impl Checker<'_, '_> {
             met: None,
         };
         let formed = form_with_text(node, &environment, &mut text);
-        (formed, text.subscripts)
+        (formed, text)
     }
 
     /// A certificate step's comparison at `node`, its operator as written

@@ -226,6 +226,8 @@ pub(crate) struct WrittenText {
     pub(crate) names: Vec<(String, Meaning)>,
     /// Each subscript the relation's reads form, its `define`s' included.
     pub(crate) subscripts: Vec<Subscript>,
+    /// Each payload selection the relation's reads write, the same.
+    pub(crate) payloads: Vec<PayloadRead>,
 }
 
 /// One subscript of a relation's read, which owes its bound [REL-4] even
@@ -239,6 +241,60 @@ pub(crate) struct Subscript {
     pub(crate) base_text: String,
     pub(crate) offset: Linear<Read>,
     pub(crate) offset_text: String,
+}
+
+/// One payload selection of a relation's read, which owes that the value it
+/// selects from holds its variant [REL-4], even where the relation states
+/// nothing of the read's value.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PayloadRead {
+    /// The suffix that writes it.
+    pub(crate) node: NodePath,
+    /// The read it selects from, and that read's text.
+    pub(crate) base: Read,
+    pub(crate) base_text: String,
+    /// The number and the name of the variant.
+    pub(crate) variant: u32,
+    pub(crate) name: String,
+    /// How many of the relation's subscripts are read before it.
+    after: usize,
+}
+
+impl PayloadRead {
+    /// That the value holds the variant.
+    pub(crate) fn held(&self) -> Relation<Read> {
+        compare(
+            &Sum::term(projected(self.base.clone(), Step::Tag)),
+            Written::Equal,
+            &Sum::constant(Num::from(i128::from(self.variant))),
+        )
+    }
+
+    /// The same as written.
+    pub(crate) fn text(&self) -> String {
+        format!("{} is {}", self.base_text, self.name)
+    }
+}
+
+/// One selection a relation's read makes, which owes that it is defined.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Selection<'r> {
+    Subscript(&'r Subscript),
+    Payload(&'r PayloadRead),
+}
+
+/// The selections of a relation's reads, in the order they are owed [REL-4].
+pub(crate) fn selections<'r>(subscripts: &'r [Subscript], payloads: &'r [PayloadRead]) -> Vec<Selection<'r>> {
+    let mut found = Vec::with_capacity(subscripts.len() + payloads.len());
+    let mut payloads = payloads.iter().peekable();
+    for (position, subscript) in subscripts.iter().enumerate() {
+        while let Some(payload) = payloads.next_if(|payload| payload.after <= position) {
+            found.push(Selection::Payload(payload));
+        }
+        found.push(Selection::Subscript(subscript));
+    }
+    found.extend(payloads.map(Selection::Payload));
+    found
 }
 
 /// Forms the relation written at `node`: a `clause_expr`, a `range_clause`,
@@ -267,6 +323,7 @@ pub(crate) fn form_with_text(
         reads: former.reads,
         names: former.names,
         subscripts: former.subscripts,
+        payloads: former.payloads,
     };
     Ok(formed)
 }
@@ -543,6 +600,7 @@ struct Former<'env> {
     reads: Vec<(Read, String)>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
+    payloads: Vec<PayloadRead>,
     /// The expression nodes formed so far of the relation or the part of a
     /// range clause being formed, where they are limited [REL-2].
     nodes: Option<usize>,
@@ -569,6 +627,7 @@ impl<'env> Former<'env> {
             reads: Vec::new(),
             names: Vec::new(),
             subscripts: Vec::new(),
+            payloads: Vec::new(),
             nodes: env.limits_nodes().then_some(0),
         }
     }
@@ -1319,6 +1378,7 @@ impl Former<'_> {
         let read_checks = std::mem::take(&mut self.read_checks);
         let variants = std::mem::take(&mut self.variants);
         let subscripts = std::mem::take(&mut self.subscripts);
+        let payloads = std::mem::take(&mut self.payloads);
         let nodes = self.nodes.take();
         self.in_operand = true;
         let formed = written.iter().map(|atom| self.atom(*atom)).collect();
@@ -1327,6 +1387,7 @@ impl Former<'_> {
         self.read_checks = read_checks;
         self.variants = variants;
         self.subscripts = subscripts;
+        self.payloads = payloads;
         self.nodes = nodes;
         formed
     }
@@ -1742,6 +1803,7 @@ impl Former<'_> {
                     if self.in_range_relation {
                         self.variants.require(read.clone(), variant);
                     }
+                    self.note_payload(pbase, &suffixes[..position], suffix, &read, variant)?;
                     read.steps.push(Step::Payload { variant, field });
                     selected = Selected::Value(ty);
                 }
@@ -1825,6 +1887,43 @@ impl Former<'_> {
         Ok(())
     }
 
+    /// Keeps the payload selection `suffix` of `base`, as
+    /// [`Self::note_subscript`] keeps a subscript.
+    fn note_payload(
+        &mut self,
+        pbase: NodeId,
+        prefix: &[NodeId],
+        suffix: NodeId,
+        base: &Read,
+        variant: u32,
+    ) -> Formation<()> {
+        let node = self.tree().path(suffix)?.clone();
+        if self.payloads.iter().any(|payload| payload.node == node && payload.base == *base) {
+            return Ok(());
+        }
+        self.payloads.push(PayloadRead {
+            node,
+            base: base.clone(),
+            base_text: self.selected_text(pbase, prefix)?,
+            variant,
+            name: self.variant_name(suffix)?,
+            after: self.subscripts.len(),
+        });
+        Ok(())
+    }
+
+    /// The variant the payload selection `suffix` names.
+    fn variant_name(&self, suffix: NodeId) -> Formation<String> {
+        let tree = self.tree();
+        let PlaceSuffix::Member(member) = tree.place_suffix(suffix)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        Ok(std::str::from_utf8(tree.token_bytes(token)?)
+            .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
+            .to_owned())
+    }
+
     /// The text of the place `pbase` with the suffixes `prefix`.
     fn selected_text(&self, pbase: NodeId, prefix: &[NodeId]) -> Formation<String> {
         let mut text = self.tree().source_spelling(pbase)?;
@@ -1844,12 +1943,7 @@ impl Former<'_> {
         let base = self.selected_text(pbase, prefix)?;
         let name = match tree.place_suffix(suffix)? {
             PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
-            PlaceSuffix::Member(member) => {
-                let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
-                std::str::from_utf8(tree.token_bytes(token)?)
-                    .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
-                    .to_owned()
-            }
+            PlaceSuffix::Member(_) => self.variant_name(suffix)?,
             _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         };
         let checks = self.read_checks.as_mut().expect("collecting read obligations");

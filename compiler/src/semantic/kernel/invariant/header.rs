@@ -33,8 +33,8 @@ use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
 use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
-use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, relation_bounds};
-use super::super::relation::{DomainSide, Root, Subscript, Version, Written};
+use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, selection_goal};
+use super::super::relation::{DomainSide, Root, Selection, Version, Written};
 
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
@@ -58,7 +58,7 @@ pub(crate) struct Member<'c> {
     site: &'c NodePath,
     contract: &'c Contract,
     relation: &'c FormedRelation<Read>,
-    bounds: Vec<(Option<u32>, &'c Subscript)>,
+    bounds: Vec<(Option<u32>, Selection<'c>)>,
 }
 
 /// The inputs of one batch are the cleaned-up, unmerged predecessors
@@ -102,7 +102,7 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
                     relation,
                     bounds: owed_reads(function, contract, RelationPlace::LoopHeaderInvariant, &entry.site)
                         .into_iter()
-                        .map(|(record, subscript)| (Some(record), subscript))
+                        .map(|(record, subscript)| (Some(record), Selection::Subscript(subscript)))
                         .collect(),
                 }),
             },
@@ -126,7 +126,7 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
                     // A range clause's reads owe nothing beside its own claim
                     // [REL-4].
                     bounds: match relation {
-                        FormedRelation::Plain(_) => contract.subscripts.iter().map(|subscript| (None, subscript)).collect(),
+                        FormedRelation::Plain(_) => contract.selections().into_iter().map(|selection| (None, selection)).collect(),
                         FormedRelation::Forall(_) => Vec::new(),
                     },
                 }),
@@ -275,9 +275,9 @@ fn judge_input(
     let mut proved = Vec::with_capacity(members.len());
     for member in members {
         let mut bounded = true;
-        for (record, subscript) in &member.bounds {
+        for (record, selection) in &member.bounds {
             let place = RelationPlace::LoopHeaderInvariant;
-            let formed = relation_bounds(walk, state, &binder, place, member.contract, subscript, &assuming)?;
+            let formed = selection_goal(walk, state, &binder, place, member.contract, *selection, &assuming)?;
             let Some(record) = record else {
                 bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedHeaderReads, (member.site, formed))?;
                 continue;

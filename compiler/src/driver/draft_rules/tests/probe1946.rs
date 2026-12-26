@@ -44,7 +44,8 @@ fn forms() {
         ("unchanged", include_str!("../../../../../tests/conformance/cases/range1-neg-unchanged-ordinary-relation.wf")),
         ("product", include_str!("../../../../../tests/conformance/cases/range2-neg-ordinary-variable-product.wf")),
     ] {
-        let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
+        let (verdict, mut made) = decisions(|| judge(source, RuleSet::Draft));
+        made.retain(|(function, _)| matches!(function.as_str(), "invalid" | "main" | "probe"));
         println!("PROBE {name} {:?} {made:?}", verdict.map_err(|failure| failure.to_string().replace('\n', " | ")));
     }
 }

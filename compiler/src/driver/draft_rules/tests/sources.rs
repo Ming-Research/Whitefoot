@@ -822,10 +822,10 @@ struct Two {
         assert!(failure.to_string().contains(instance), "{ty}: {failure}");
         // Each change the repair names, carried out: `holds` above writes
         // values that satisfy the invariant, and here no struct states it.
-        assert!(
-            failure.to_string().contains("write values that satisfy it, or declare the constant with a struct that states no such invariant"),
-            "{ty}: {failure}"
-        );
+        // The closed derivation has no counterexample to a range clause.
+        let values = if ty == "Filled" { "write values it follows from" } else { "write values that satisfy it" };
+        let repair = format!("{values}, or declare the constant with a struct that states no such invariant");
+        assert!(failure.to_string().contains(&repair), "{ty}: {failure}");
         let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
         assert_accepted(&format!("{plain}\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
     }

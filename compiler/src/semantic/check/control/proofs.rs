@@ -388,10 +388,11 @@ impl<'unit> Checker<'_, 'unit> {
         let written = if decimal {
             WrittenPremise::Retired(Retired::DecimalMultiplicity)
         } else if comparison {
-            let (formed, subscripts) = self.form_in(site, premise);
+            let (formed, text) = self.form_in(site, premise);
             WrittenPremise::Comparison {
                 formed,
-                subscripts,
+                subscripts: text.subscripts,
+                payloads: text.payloads,
                 shape: self.written_comparison_in(site, premise),
             }
         } else if multiplied {

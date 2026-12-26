@@ -2850,7 +2850,9 @@ impl<'unit> TypeContext<'unit> {
             .values()
             .find(|local| local.binding == binding)
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if !self.is_copy_type(check_context, local.ty)? {
+        // [FN-8] a definition produces an own copy value, so none binds a
+        // reference.
+        if local.mode != CheckedMode::Own || !self.is_copy_type(check_context, local.ty)? {
             return self.declarations.invalid_clause(clause, entry);
         }
         Ok(())
