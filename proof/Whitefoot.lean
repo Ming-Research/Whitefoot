@@ -1453,7 +1453,6 @@ import Whitefoot.DescribeProof.Forms.Returning.Direct
 import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Several
-import Whitefoot.DescribeProof.Forms.Returning.Aside
 import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Lists
@@ -1461,7 +1460,8 @@ import Whitefoot.DescribeProof.Forms.Returning.Stages
 import Whitefoot.DescribeProof.Forms.Returning.Scope
 import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk
 import Whitefoot.DescribeProof.Forms.Returning.ScopeNames
-import Whitefoot.DescribeProof.Forms.Returning.ScopeJoins
+import Whitefoot.DescribeProof.Forms.Returning.ScopeRows
+import Whitefoot.DescribeProof.Forms.Returning.ScopeFrom
 import Whitefoot.DescribeProof.Forms.Returning.ScopeStates
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
