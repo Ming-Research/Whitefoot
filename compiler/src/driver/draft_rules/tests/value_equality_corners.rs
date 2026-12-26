@@ -127,7 +127,8 @@ fn a_difference_of_long_arrays_is_the_negation() {
     let calls = "if a == b { same(x: b, y: a); } else { differ(x: b, y: a); }";
     hold(vec![
         ("both arms", program("", calls), Accept),
-        ("the arms exchanged", program("", &calls.replace("a == b", "a != b")), Reject("REL-6", "same(x: b, y: a)")),
+        ("the equality where they differ", program("", "if a != b { same(x: b, y: a); }"), Reject("REL-6", "same(x: b, y: a)")),
+        ("the difference where they are equal", program("", "if a == b { differ(x: b, y: a); }"), Reject("REL-6", "differ(x: b, y: a)")),
         ("required in the other order", program("requires b != a;", "differ(x: a, y: b);"), Accept),
         ("one value twice", program("", "let c = a; differ(x: a, y: c);"), Reject("REL-6", "differ(x: a, y: c)")),
         ("a named test", program("", "let known = a == b; if known { same(x: a, y: b); }"), Accept),
@@ -174,13 +175,21 @@ fn a_type_and_a_result_state_a_long_equality() {
 }
 
 /// [REL-1, RANGE-1] a range clause relates long elements whole, by `==`, by
-/// `!=` and in a guard, at the elements of its range alone.
+/// `!=` and in a guard, at the elements of its range alone. For a concrete
+/// length the active checker's range walk judges a clause owed at a call for
+/// every integer of an element, so the elements owed have a length no instance
+/// fixes.
 #[test]
 fn a_range_clause_relates_long_elements() {
     let ty = "Array<u8, 600>";
+    let owed = |given: &str| {
+        let over = |name: &str, clause: &str, body: &str| {
+            format!("fn {name}<const n: u64>(a: Array<Array<u8, n>, 4>, b: Array<Array<u8, n>, 4>) -> r: unit pure contract {{ {clause} }} {{ {body} return unit; }}\n\n")
+        };
+        over("each", "requires forall alike(k in 0_u64..3_u64): a[k] == b[k];", "") + &over("probe", given, "each::<n>(a: a, b: b);")
+    };
     let program = |requires: &str, body: &str| {
         relate(ty)
-            + &format!("fn each(a: Array<{ty}, 4>, b: Array<{ty}, 4>) -> r: unit pure contract {{ requires forall alike(k in 0_u64..3_u64): a[k] == b[k]; }} {{ return unit; }}\n\n")
             + &probe(&format!("a: Array<{ty}, 4>, b: Array<{ty}, 4>, c: Array<u64, 4>"), requires, body)
     };
     let alike = "requires forall alike(k in 0_u64..3_u64): b[k] == a[k];";
@@ -189,13 +198,13 @@ fn a_range_clause_relates_long_elements() {
     hold(vec![
         ("used", program(alike, "same(x: a[2_u64], y: b[2_u64]);"), Accept),
         ("used outside its range", program(alike, "same(x: a[3_u64], y: b[3_u64]);"), Reject("REL-6", "same(x: a[3_u64], y: b[3_u64])")),
-        ("owed", program(alike, "each(a: a, b: b);"), Accept),
-        ("owed over more", program(&alike.replace("3_u64", "2_u64"), "each(a: a, b: b);"), Reject("REL-6", "each(a: a, b: b)")),
+        ("owed", owed(alike), Accept),
+        ("owed over more", owed(&alike.replace("3_u64", "2_u64")), Reject("REL-6", "each::<n>(a: a, b: b)")),
         ("different", program(unlike, "differ(x: b[1_u64], y: a[1_u64]);"), Accept),
         ("different, the equality owed", program(unlike, "same(x: a[1_u64], y: b[1_u64]);"), Reject("REL-6", "same(x: a[1_u64], y: b[1_u64])")),
-        ("a guard that holds", program(guarded, "if a[1_u64] != b[1_u64] { invariant low: c[1_u64] <= 3_u64; }"), Accept),
-        ("a guard not known", program(guarded, "invariant low: c[1_u64] <= 3_u64;"), Reject("REL-6", "")),
-        ("a guard that fails", program(guarded, "if a[1_u64] == b[1_u64] { invariant low: c[1_u64] <= 3_u64; }"), Reject("REL-6", "")),
+        ("a guard that holds", program(guarded, "if a[1_u64] != b[1_u64] { invariant kept: c[1_u64] <= 3_u64; }"), Accept),
+        ("a guard not known", program(guarded, "invariant kept: c[1_u64] <= 3_u64;"), Reject("REL-6", "")),
+        ("a guard that fails", program(guarded, "if a[1_u64] == b[1_u64] { invariant kept: c[1_u64] <= 3_u64; }"), Reject("REL-6", "")),
     ]);
 }
 
@@ -207,7 +216,7 @@ fn a_range_clause_is_guarded_by_a_difference_of_payloads() {
         probe(
             "a: Array<Option<u32>, 4>, b: Array<Option<u32>, 4>, c: Array<u64, 4>",
             "requires forall low(k in 0_u64..4_u64) when a[k] != b[k]: c[k] <= 3_u64;",
-            &format!("if {test} {{ invariant low: c[1_u64] <= 3_u64; }}"),
+            &format!("if {test} {{ invariant kept: c[1_u64] <= 3_u64; }}"),
         )
     };
     hold(vec![

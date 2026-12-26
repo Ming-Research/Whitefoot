@@ -115,12 +115,12 @@ fn a_signed_product_owes_both_ends() {
 /// and follows from the relation and from the intervals as the operation does.
 #[test]
 fn the_domain_atom_of_a_product_by_a_const_generic() {
-    let body = |body: &str| format!("fn probe<const n: u64>(x: u64) -> r: u64 pure {{ {body} return 0_u64; }}\n");
+    let body = |body: &str| format!("fn probe<const n: u64>(x: u64) -> r: u64 pure {{ {body} }}\n");
     let owed = |given: &str| passed("u64", "n *defined x", given);
     hold(vec![
-        ("tested", body("if n *defined x { let product = n * x; return product; }"), Accept),
+        ("tested", body("if n *defined x { let product = n * x; return product; } return 0_u64;"), Accept),
         ("not tested", body("let product = n * x; return product;"), Reject("OP-17", "n * x")),
-        ("tested of another", body("if n *defined n { let product = n * x; return product; }"), Reject("OP-17", "n * x")),
+        ("tested of another", body("if n *defined n { let product = n * x; return product; } return 0_u64;"), Reject("OP-17", "n * x")),
         ("from the relation", owed("n * x <= 100_u64"), Accept),
         ("from the intervals", owed("n <= 100_u64; requires x <= 100_u64"), Accept),
         ("from nothing", owed(""), Reject("REL-6", CALL)),
@@ -160,15 +160,16 @@ fn a_range_clause_owes_a_product_at_each_index() {
     ]);
 }
 
-/// [CONST-1, REL-2, OP-17] a length that is a quotient is one value, which a
-/// product keeps as a factor, and is no other quotient.
+/// [CONST-1, REL-1, OP-17] a length that is a quotient is one value and is no
+/// other quotient: the tested domain is of the operands in their order.
 #[test]
-fn a_quotient_length_is_a_factor() {
-    let program = |requires: &str| {
-        format!("fn probe<const n: u64>(a: Array<u8, n / 2>, b: Array<u8, n / 3>, x: u64) -> r: u64 pure contract {{ requires {requires}; }} {{ let product = a.len * x; return product; }}\n")
+fn a_quotient_length_is_one_value() {
+    let program = |tested: &str| {
+        format!("fn probe<const n: u64>(a: Array<u8, n / 2>, b: Array<u8, n / 3>, x: u64) -> r: u64 pure {{ if {tested} {{ let product = a.len * x; return product; }} return 0_u64; }}\n")
     };
     hold(vec![
-        ("its own", program("x * a.len <= 100_u64"), Accept),
-        ("the other", program("x * b.len <= 100_u64"), Reject("OP-17", "a.len * x")),
+        ("its own", program("a.len *defined x"), Accept),
+        ("its own, the operands exchanged", program("x *defined a.len"), Reject("OP-17", "a.len * x")),
+        ("the other", program("b.len *defined x"), Reject("OP-17", "a.len * x")),
     ]);
 }
