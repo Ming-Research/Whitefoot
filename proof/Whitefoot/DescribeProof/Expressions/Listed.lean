@@ -194,7 +194,7 @@ end Positions
 theorem source_position {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     {e : SymEdge σ} (h : e ∈ (Formed.fnPoints f).flatMap (symEdgesOf prm sp src f)) : e.src.pos ∈ fnPositions f := by
   obtain ⟨pt, mem, he⟩ := List.mem_flatMap.1 h
-  have same : e.src = pt := ((Formed.symEdges_fine (f := f) (pt := pt) prm sp src).2 e he).1
+  have same : e.src = pt := ((Formed.symEdges_fine (f := f) (pt := pt) prm sp src).2.1 e he).1
   obtain ⟨pos, here, at'⟩ := List.mem_flatMap.1 mem
   obtain ⟨phase, _, rfl⟩ := List.mem_map.1 at'
   rw [same]

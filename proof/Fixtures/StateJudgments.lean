@@ -119,8 +119,8 @@ def resliced (hi : Nat) : String :=
      "return 0_u64;"]
 
 /-- A subscript through the reference of a run, whose length the judgment
-asks as the value the reference carries. Both are literals, for the reason
-of `resliced`. `between` stands between the run and the subscript. -/
+asks as the value the reference carries. `between` stands between the run and
+the subscript. -/
 def throughRun (sig : String) (between : List String) (i : Nat) : String :=
   fnProgram sig [] (["let part = &v^[1_u64..3_u64];"] ++ between ++ [s!"return part^[{i}_u64];"])
 
@@ -156,6 +156,8 @@ def functions : List Judged :=
      text := throughRun runPartWritten ["set v^[0_u64] = 1_u64;"] 1 }] ++
   withAndWithout "a subscript through a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
     ["requires i <= 1_u64"] ["return v^[i];"] { subscript := 1 } (always := ["requires v^.len >= 2_u64"]) ++
+  withAndWithout "a subscript below the length of a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
+    ["requires i < v^.len"] ["return v^[i];"] { subscript := 1 } ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]

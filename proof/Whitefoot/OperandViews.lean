@@ -42,7 +42,7 @@ structure OperandView (st V : State σ) (bs : List (String × String)) : Prop wh
   known : V.known = st.known
   names : ∃ M, V.names = M ++ st.names ∧ ∀ q ∈ M, st.rootVer q.2 = none ∧ q.1 ∈ bs.map (·.1)
   roots : ∀ rr ∈ V.roots, rr ∈ st.roots ∨
-    (st.rootVer rr.1 = none ∧ rr.1 ∉ st.nodeRoots ∧ rr.1 ∉ st.names.map (·.2))
+    (st.rootVer rr.1 = none ∧ rr.1 ∉ st.nodeRoots ∧ rr.1 ∉ st.names.map (·.2) ∧ rr.1 ∈ V.names.map (·.2))
   kept : ∀ k, (st.rootVer k).isSome = true → V.rootVer k = st.rootVer k
   bound : ∀ b ∈ bs, ∃ r ver ty, V.names.lookup b.1 = some r ∧ V.rootVer r = some ver ∧
     (⟨ver, .ver (.value b.2), ty⟩ : SNode σ) ∈ V.nodes ∧ V.tyOf b.2 = some ty

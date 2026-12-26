@@ -244,12 +244,19 @@ theorem bindOperandViews : BindOperandViews := by
     · intro rr hrr'
       change rr ∈ (r, w) :: U.roots.filter (·.1 != r) at hrr'
       rcases List.mem_cons.1 hrr' with rfl | hrr'
-      · refine .inr ⟨hstr, fun hc => hr3 ?_, fun hc => hr2 ?_⟩
+      · refine .inr ⟨hstr, fun hc => hr3 ?_, fun hc => hr2 ?_, ?_⟩
         · obtain ⟨N, hN, _⟩ := h.nodes
           exact nodeRoots_mono (grow_sub hN) hc
         · rw [← hnames, hM, List.map_append]
           exact List.mem_append_right _ hc
-      · exact h1.roots rr (List.mem_filter.1 hrr').1
+        · show r ∈ ((r, r) :: V.names).map (·.2)
+          exact List.mem_cons_self
+      · rcases h1.roots rr (List.mem_filter.1 hrr').1 with h4 | ⟨h4, h5, h6, h7⟩
+        · exact .inl h4
+        · refine .inr ⟨h4, h5, h6, ?_⟩
+          rw [hnames] at h7
+          show rr.1 ∈ ((r, r) :: V.names).map (·.2)
+          exact List.mem_cons_of_mem _ h7
     · intro k hk
       have hne : k ≠ r := fun e => by rw [e, hstr] at hk; cases hk
       show (U.setRoot r w).rootVer k = _
@@ -436,7 +443,7 @@ theorem viewsDescribe : ViewsDescribe := by
     · rw [h.lookup_old hx] at h1
       cases hr : st.rootVer r with
       | none =>
-        rcases h.roots (r, ver) (mem_of_lookup _ h2) with hm | ⟨_, _, hn⟩
+        rcases h.roots (r, ver) (mem_of_lookup _ h2) with hm | ⟨_, _, hn, _⟩
         · have h4 : (st.rootVer r).isSome = true := lookup_isSome_of_mem hm
           rw [hr] at h4
           cases h4
@@ -456,6 +463,31 @@ theorem viewsDescribe : ViewsDescribe := by
     rw [h.facts] at hf
     exact oldFacts_view (T := V) (v := v) (v' := viewValuation st V v) hw h.distinct hsub hcnV hcont (fun _ => rfl)
       hcov.2.2.2.2 fact hf hcond
+
+/-- What a sound derivation asks of a state and a frame it describes, beside
+the reads of the obligation: a state's formal referents have places, and the
+frame's stores hold the named constants as the setting folds them. -/
+structure FrameDescribed (σ : StateSetting) (V : State σ) (f : RelFrame σ.toRelSetting) (u : SValuation) : Prop where
+  models : ModelsUnder σ V f u
+  formals : ∀ r ∈ V.roots, (V.formal? r.1).isSome = true → (u.place r.1).isSome = true
+  constants : ConstantsInStore σ.toRelSetting f
+
+/-- The formal referents of a view are those of its state, which have places. -/
+theorem OperandView.formals {st V : State σ} {bs : List (String × String)} (h : OperandView st V bs)
+    {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v) :
+    ∀ r ∈ V.roots, (V.formal? r.1).isSome = true → ((viewValuation st V v).place r.1).isSome = true := by
+  intro r hr hf
+  rcases h.roots r hr with hm | ⟨_, _, _, hn⟩
+  · obtain ⟨_, hplace, _, hrs, _⟩ := hc
+    obtain ⟨p, hp, _⟩ := hrs r hm
+    have hs : (st.rootVer r.1).isSome = true := lookup_isSome_of_mem hm
+    have e : (viewValuation st V v).place r.1 = some p := by
+      rw [view_place (fun h' => by rw [Option.isNone_iff_eq_none.1 h'.2] at hs; cases hs), hplace]
+      exact hp
+    simp [e]
+  · obtain ⟨q, hq, e⟩ := List.mem_map.1 hn
+    have named : V.names.any (·.2 == r.1) = true := List.any_eq_true.2 ⟨q, hq, by simpa using e⟩
+    simp [State.formal?, named] at hf
 
 /-! ## What the terms of a view read -/
 
@@ -504,12 +536,13 @@ theorem OperandView.lookup_kept {st V : State σ} {bs : List (String × String)}
   · exact absurd (beq_iff_eq.1 hc ▸ List.mem_map.2 ⟨b, hb, rfl⟩) hx
 
 /-- What the terms of a view read of a value that has a content: that value,
-and each read they make reaches it. -/
+and each read they make reaches it, through no reference. -/
 structure TermHolds (σ : StateSetting) (f : RelFrame σ.toRelSetting) (t : Term) (w : Owned) (ty : σ.Ty) : Prop where
   value : evalVal σ.toRelSetting f t = some (Val.ofOwned w)
   type : typeOf σ.toRelSetting f.tyOf t = some ty ∨
     ∃ b s z, w = .int b s z ∧ typeOf σ.toRelSetting f.tyOf t = some (σ.int b s)
   reads : ∀ u ∈ t.reads, readHolds σ.toRelSetting f u = true
+  uses : ∀ u ∈ t.readUses [], u.selection = none ∧ u.available σ f
 
 theorem lit_content {st V : State σ} {bs : List (String × String)} (h : OperandView st V bs) {v : SValuation}
     {x : String} {w0 : Owned} {ty : σ.Ty} (hn : (⟨x, .val (.lit w0), ty⟩ : SNode σ) ∈ V.nodes) {hd : Held}
@@ -527,31 +560,49 @@ theorem ReadsValue.holds {st V : State σ} {bs : List (String × String)} (h : O
   rcases hr with ⟨n, rfl, hb⟩ | ⟨b, s, z, u, rfl, hn⟩
   · have hl := h.lookup_bound (a := a) (root := root) hb hc ht
     have hbd : (viewFrame σ st V v a root bs).bound = [] := rfl
-    refine ⟨?_, .inl ?_, ?_⟩
+    refine ⟨?_, .inl ?_, ?_, ?_⟩
     · simp [evalVal, hbd, hl]
     · simp [typeOf, RelFrame.tyOf, hbd, hl]
     · intro u hu
       have e : u = .name n := by simpa [Term.reads, Term.norm, Term.normAt, Term.formedReads] using hu
       subst e
       simp [readHolds, readAt, hbd, hl]
+    · intro u hu
+      have e : u = ⟨[], n, .name n, none⟩ := by
+        simpa [Term.readUses, Term.norm, Term.normAt, Term.usesIn] using hu
+      subst e
+      have here : readHolds σ.toRelSetting (viewFrame σ st V v a root bs) (.name n) = true ∧
+          ∀ e, (viewFrame σ st V v a root bs).lookup n = some e → σ.referent e.ty = none →
+            ∃ w, e.held = .owned w := by
+        refine ⟨by simp [readHolds, readAt, hbd, hl], fun e he _ => ?_⟩
+        rw [hl] at he
+        cases he
+        exact ⟨w, rfl⟩
+      exact ⟨rfl, here⟩
   · have e := lit_content h hn hc
     cases e
-    refine ⟨by simp [evalVal, Val.ofOwned], .inr ⟨b, s, z, rfl, by simp [typeOf]⟩, ?_⟩
-    intro u hu
-    simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at hu
+    refine ⟨by simp [evalVal, Val.ofOwned], .inr ⟨b, s, z, rfl, by simp [typeOf]⟩, ?_, ?_⟩
+    · intro u hu
+      simp [Term.reads, Term.norm, Term.normAt, Term.formedReads] at hu
+    · intro u hu
+      simp [Term.readUses, Term.norm, Term.normAt, Term.usesIn] at hu
 
 /-! ## What a derived relation says of the operands -/
 
 /-- A relation a sound derivation gives in a state holds in a frame the state
-describes in which its reads reach what the frame holds. -/
+describes in which its reads reach what the frame holds, through no
+reference. -/
 theorem derived_holds {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives) {V : State σ}
-    {f : RelFrame σ.toRelSetting} {u : SValuation} (hm : ModelsUnder σ V f u) {r : Rel}
-    (hd : derives V (.entails [] (.rel r)) = true) (hr : ∀ t ∈ r.reads, readHolds σ.toRelSetting f t = true) :
+    {f : RelFrame σ.toRelSetting} {u : SValuation} (hm : FrameDescribed σ V f u) {r : Rel}
+    (hd : derives V (.entails [] (.rel r)) = true) (hr : ∀ t ∈ r.reads, readHolds σ.toRelSetting f t = true)
+    (hs : ∀ w ∈ r.readUses [], w.selection = none ∧ w.available σ f) :
     evalRel σ.toRelSetting f r = some true := by
-  have h := sound V _ f hd ⟨u, hm⟩ (by
+  have h := sound V _ f u hd hm.models (by
     refine List.all_eq_true.2 fun t ht => hr t ?_
     have h1 : t ∈ rootReadsOf [] r.reads := by simpa [Obligation.rootReads, Stated.rootReads] using ht
-    exact (List.mem_filter.1 h1).1)
+    exact (List.mem_filter.1 h1).1) ⟨hm.formals, fun w hw => by
+      have here := hs w (by simpa [Obligation.readUses, Stated.readUses] using hw)
+      exact ⟨here.2, fun _ sel => by rw [here.1] at sel; cases sel⟩⟩ hm.constants
   have h1 : (∀ p ∈ ([] : List Stated), Holds σ.toRelSetting f p) → Holds σ.toRelSetting f (.rel r) := h
   exact h1 (fun _ hp => by cases hp)
 
@@ -566,14 +617,18 @@ theorem askRel_nil {derives : State σ → Obligation → Bool} {V : State σ} {
 /-- A comparison of two operands a judgment does not refuse holds of their
 values. -/
 theorem asked_cmp {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives) {V : State σ}
-    {f : RelFrame σ.toRelSetting} {u : SValuation} (hm : ModelsUnder σ V f u) {op : Cmp} {s t : Term}
+    {f : RelFrame σ.toRelSetting} {u : SValuation} (hm : FrameDescribed σ V f u) {op : Cmp} {s t : Term}
     {b b' : Nat} {g g' : Bool} {x y : Int} {ty ty' : σ.Ty} (hs : TermHolds σ f s (.int b g x) ty)
     (ht : TermHolds σ f t (.int b' g' y) ty') (h : askRel derives V (.cmp op s t) = []) : op.eval x y = true := by
   have h1 := derived_holds sound hm (askRel_nil h) (by
     intro t' ht'
     rcases List.mem_append.1 (show t' ∈ s.reads ++ t.reads from ht') with h' | h'
     · exact hs.reads _ h'
-    · exact ht.reads _ h')
+    · exact ht.reads _ h') (by
+    intro w hw
+    rcases List.mem_append.1 (show w ∈ s.readUses [] ++ t.readUses [] from hw) with h' | h'
+    · exact hs.uses _ h'
+    · exact ht.uses _ h')
   have h2 : evalVal σ.toRelSetting f s = some (.int x) := hs.value
   have h3 : evalVal σ.toRelSetting f t = some (.int y) := ht.value
   simpa [evalRel, h2, h3] using h1

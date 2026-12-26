@@ -20,6 +20,24 @@ def Coded (R : Reader) (src : SourceProgram) (e : SymEdge (R.setting src)) : Pro
   ∃ acts, Begins e acts ∧
     (SPt.of e.src, R.stateAt src (SPt.of e.src), acts) ∈ (R.symbolic src).transfers (R.derives src)
 
+theorem part_nexts (R : Reader) (src : SourceProgram) (f : SourceFn) : ∃ settled,
+    (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
+      (partOf R src f).arrivals =
+        (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals ∧
+      (partOf R src f).nexts = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts := by
+  unfold partOf settledFn
+  dsimp only
+  split
+  · exact ⟨[], rfl, rfl, rfl⟩
+  · split
+    · exact ⟨_, rfl, rfl, rfl⟩
+    · exact ⟨[], rfl, rfl, rfl⟩
+
+theorem symbolic_nexts (R : Reader) (src : SourceProgram) :
+    (R.symbolic src).nexts = (R.source src).fns.flatMap fun f => (partOf R src f).nexts := by
+  change ((R.source src).fns.map (partOf R src)).flatMap (·.nexts) = _
+  rw [List.flatMap_map]
+
 /-- A point of the code's table belongs to the part of the function it
 names. -/
 theorem in_part (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {x}
@@ -42,7 +60,7 @@ theorem live_into (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn}
     ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f,
       ∃ i, (SPt.of e.dst, i) ∈ (partOf R src f).table := by
   intro e he
-  obtain ⟨settled, sig, entry, _, arrivals, _⟩ := part_built R src reads f hf
+  obtain ⟨settled, sig, entry, _, arrivals⟩ := part_built R src reads f hf
   obtain ⟨a, ha, eq⟩ := buildFn_arrivals _ _ _ f settled entry e he
   obtain ⟨st, state⟩ := entered_stated R src accepts (m := e.dst) (.inr (List.mem_map.2 ⟨a, by
     rw [symbolic_arrivals]
@@ -55,7 +73,8 @@ theorem edge_coded (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
     {e : SymEdge (R.setting src)}
     (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
       e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) : Coded R src e := by
-  obtain ⟨settled, sig, entry, table, _, nexts⟩ := part_built R src reads f hf
+  obtain ⟨settled, table, _, nexts⟩ := part_nexts R src f
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
   suffices ∃ acts, Begins e acts ∧ Listed (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table
       (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts (SPt.of e.src, acts) by
     obtain ⟨acts, begins, listed⟩ := this

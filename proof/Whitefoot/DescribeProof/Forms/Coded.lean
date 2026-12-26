@@ -191,6 +191,13 @@ section Function
 variable (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
   (settled : List (SPt × HeaderInfo))
 
+theorem buildFn_nexts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    (buildFn prm sp src f settled).nexts =
+      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1) := by
+  unfold buildFn
+  rw [entry]
+  rfl
+
 theorem live_at {e : SymEdge σ} (h : e ∈ liveEdges prm sp src f) :
     e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none := by
   have mem := (List.mem_filter.1 h).1

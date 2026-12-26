@@ -48,9 +48,12 @@ theorem reference_not_placed (at_ : acc.place = Place.binding act r) (untyped : 
 
 /-- A read of a reference variable's binding that matches a read of the
 resolution of `p` is of a variable the resolution goes through, or of the
-binding a subscript of `p` is captured from. -/
+binding a subscript of `p` is captured from. The binding holds something, as
+where the read is defined: a key's byte may be read at a place that holds
+nothing (`keyHeld`). -/
 theorem reference_named {kw : KeyWidths} {dests : List Place}
     (at_ : acc.place = Place.binding act r) (untyped : rt (.binding act r) = none) (read : acc.kind = .read)
+    (there : s.get? (Place.binding act r) ≠ none)
     (value : ∀ v, s.get? (Place.binding act r) ≠ some (.owned v))
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
@@ -148,7 +151,7 @@ theorem reference_named {kw : KeyWidths} {dests : List Place}
               | elems b es =>
                 simp only [fresh] at held
                 cases get : s.get? (Place.binding act r) with
-                | none => simp [get] at held
+                | none => exact (there get).elim
                 | some h =>
                   cases h with
                   | owned v => exact (value v get).elim

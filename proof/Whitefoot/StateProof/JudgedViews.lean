@@ -77,10 +77,66 @@ theorem lookup_key {β : Type} {x : String} : ∀ {m : List (String × β)}, x �
 
 /-! ## The reads of a relation over named terms -/
 
-theorem Term.over_reads (m : List (String × Term)) : ∀ (t : Term), t.overNames (m.map (·.1)) = true →
-    ∀ u ∈ (t.substMany m).reads, ∃ p ∈ m, u ∈ p.2.reads
-  | .lit _ _ _, _, u, hu => by
-    simp [Term.substMany, Term.reads, Term.norm, Term.normAt, Term.formedReads] at hu
+/-- A list of the parts of terms and relations, such as their reads, that an
+arithmetic term, a comparison and a query's operands have from their own
+parts. -/
+structure PartsOf (α : Type) where
+  term : Term → List α
+  terms : Terms → List α
+  rel : Rel → List α
+  lit : ∀ b s z, term (.lit b s z) = []
+  add : ∀ a b, term (.add a b) = term a ++ term b
+  sub : ∀ a b, term (.sub a b) = term a ++ term b
+  mul : ∀ a b, term (.mul a b) = term a ++ term b
+  nil : terms .nil = []
+  cons : ∀ t ts, terms (.cons t ts) = term t ++ terms ts
+  cmp : ∀ op a b, rel (.cmp op a b) = term a ++ term b
+  defined : ∀ q a b, rel (.defined q a b) = term a ++ term b
+  truth2 : ∀ op a b, rel (.truth2 op a b) = rel a ++ rel b
+  query : ∀ q tys ts, rel (.bare (.row q tys ts)) = terms ts
+
+/-- The reads of terms and relations. -/
+def readParts : PartsOf Term where
+  term := Term.reads
+  terms ts := Terms.formedReads (Terms.normAt ts)
+  rel := Rel.reads
+  lit _ _ _ := rfl
+  add _ _ := rfl
+  sub _ _ := rfl
+  mul _ _ := rfl
+  nil := rfl
+  cons _ _ := rfl
+  cmp _ _ _ := rfl
+  defined _ _ _ := rfl
+  truth2 _ _ _ := rfl
+  query _ _ _ := rfl
+
+/-- What they read through (`ReadUse`). -/
+def useParts : PartsOf ReadUse where
+  term := Term.readUses []
+  terms ts := Terms.usesIn [] (Terms.normAt ts)
+  rel := Rel.readUses []
+  lit _ _ _ := rfl
+  add _ _ := rfl
+  sub _ _ := rfl
+  mul _ _ := rfl
+  nil := rfl
+  cons _ _ := rfl
+  cmp _ _ _ := rfl
+  defined _ _ _ := rfl
+  truth2 _ _ _ := rfl
+  query _ _ _ := rfl
+
+theorem PartsOf.append {α β : Type} {m : List β} {f : β → List α} {l r : List α}
+    (hl : ∀ u ∈ l, ∃ p ∈ m, u ∈ f p) (hr : ∀ u ∈ r, ∃ p ∈ m, u ∈ f p) : ∀ u ∈ l ++ r, ∃ p ∈ m, u ∈ f p :=
+  fun u hu => (List.mem_append.1 hu).elim (hl u) (hr u)
+
+theorem PartsOf.over_term {α : Type} (P : PartsOf α) (m : List (String × Term)) : ∀ (t : Term),
+    t.overNames (m.map (·.1)) = true → ∀ u ∈ P.term (t.substMany m), ∃ p ∈ m, u ∈ P.term p.2
+  | .lit b s z, _, u, hu => by
+    have e : (Term.lit b s z).substMany m = .lit b s z := by simp only [Term.substMany]
+    rw [e, P.lit] at hu
+    cases hu
   | .name x, h, u, hu => by
     obtain ⟨t, h1, h2⟩ := lookup_key (m := m) (x := x) (by simpa [Term.overNames] using h)
     have e : (Term.name x).substMany m = t := by simp only [Term.substMany, h1]
@@ -88,19 +144,16 @@ theorem Term.over_reads (m : List (String × Term)) : ∀ (t : Term), t.overName
     exact ⟨_, h2, hu⟩
   | .add a b, h, u, hu => by
     simp only [Term.overNames, Bool.and_eq_true] at h
-    rcases List.mem_append.1 (show u ∈ (a.substMany m).reads ++ (b.substMany m).reads from hu) with hu | hu
-    · exact Term.over_reads m a h.1 u hu
-    · exact Term.over_reads m b h.2 u hu
+    rw [show (Term.add a b).substMany m = .add (a.substMany m) (b.substMany m) from rfl, P.add] at hu
+    exact PartsOf.append (P.over_term m a h.1) (P.over_term m b h.2) u hu
   | .sub a b, h, u, hu => by
     simp only [Term.overNames, Bool.and_eq_true] at h
-    rcases List.mem_append.1 (show u ∈ (a.substMany m).reads ++ (b.substMany m).reads from hu) with hu | hu
-    · exact Term.over_reads m a h.1 u hu
-    · exact Term.over_reads m b h.2 u hu
+    rw [show (Term.sub a b).substMany m = .sub (a.substMany m) (b.substMany m) from rfl, P.sub] at hu
+    exact PartsOf.append (P.over_term m a h.1) (P.over_term m b h.2) u hu
   | .mul a b, h, u, hu => by
     simp only [Term.overNames, Bool.and_eq_true] at h
-    rcases List.mem_append.1 (show u ∈ (a.substMany m).reads ++ (b.substMany m).reads from hu) with hu | hu
-    · exact Term.over_reads m a h.1 u hu
-    · exact Term.over_reads m b h.2 u hu
+    rw [show (Term.mul a b).substMany m = .mul (a.substMany m) (b.substMany m) from rfl, P.mul] at hu
+    exact PartsOf.append (P.over_term m a h.1) (P.over_term m b h.2) u hu
   | .entry _, h, _, _ => by simp [Term.overNames] at h
   | .field _ _, h, _, _ => by simp [Term.overNames] at h
   | .payload _ _ _, h, _, _ => by simp [Term.overNames] at h
@@ -109,22 +162,20 @@ theorem Term.over_reads (m : List (String × Term)) : ∀ (t : Term), t.overName
   | .measure _ _, h, _, _ => by simp [Term.overNames] at h
   | .row _ _ _, h, _, _ => by simp [Term.overNames] at h
 
-theorem Rel.over_reads (m : List (String × Term)) : ∀ (r : Rel), r.overNames (m.map (·.1)) = true →
-    ∀ u ∈ (r.substMany m).reads, ∃ p ∈ m, u ∈ p.2.reads := by
+theorem PartsOf.over_rel {α : Type} (P : PartsOf α) (m : List (String × Term)) : ∀ (r : Rel),
+    r.overNames (m.map (·.1)) = true → ∀ u ∈ P.rel (r.substMany m), ∃ p ∈ m, u ∈ P.term p.2 := by
   intro r
   induction r with
   | cmp op a b =>
     intro h u hu
     simp only [Rel.overNames, Bool.and_eq_true] at h
-    rcases List.mem_append.1 (show u ∈ (a.substMany m).reads ++ (b.substMany m).reads from hu) with hu | hu
-    · exact Term.over_reads m a h.1 u hu
-    · exact Term.over_reads m b h.2 u hu
+    rw [show (Rel.cmp op a b).substMany m = .cmp op (a.substMany m) (b.substMany m) from rfl, P.cmp] at hu
+    exact PartsOf.append (P.over_term m a h.1) (P.over_term m b h.2) u hu
   | truth2 op p q ihp ihq =>
     intro h u hu
     simp only [Rel.overNames, Bool.and_eq_true] at h
-    rcases List.mem_append.1 (show u ∈ (p.substMany m).reads ++ (q.substMany m).reads from hu) with hu | hu
-    · exact ihp h.1 u hu
-    · exact ihq h.2 u hu
+    rw [show (Rel.truth2 op p q).substMany m = .truth2 op (p.substMany m) (q.substMany m) from rfl, P.truth2] at hu
+    exact PartsOf.append (ihp h.1) (ihq h.2) u hu
   | _ => intro h; simp [Rel.overNames] at h
 
 /-! ## Views the judgments make -/
@@ -150,20 +201,23 @@ def boundRoot (x : String) : Root := .binding ([], 0) x
 /-- A view describes its frame where what it binds are values of their
 types. -/
 theorem view_models (hl : StateLaws σ) {st V : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
-    {v : SValuation} (hc : CoversUnder σ st a v) {bs : List (String × String)} (h : OperandView st V bs)
-    (typed : BoundTyped σ st V v bs) (root : String → Root) :
-    ModelsUnder σ V (viewFrame σ st V v a root bs) (viewValuation st V v) :=
-  (viewsDescribe σ st V bs a v root hl hw hc h typed).1
+    {v : SValuation} (hc : CoversUnder σ st a v) (folds : StoresFold a) {bs : List (String × String)}
+    (h : OperandView st V bs) (typed : BoundTyped σ st V v bs) (root : String → Root) :
+    FrameDescribed σ V (viewFrame σ st V v a root bs) (viewValuation st V v) :=
+  ⟨(viewsDescribe σ st V bs a v root hl hw hc h typed).1, h.formals hc, constantsInStore_stores folds rfl rfl⟩
 
 /-- What a derivation gives in a view holds in the view's frame, where the
-frame holds what it reads. -/
+frame holds what it reads, and each reference it reads through points where the
+view records. -/
 theorem view_derives (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st V : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    {bs : List (String × String)} (h : OperandView st V bs) (typed : BoundTyped σ st V v bs)
+    (folds : StoresFold a) {bs : List (String × String)} (h : OperandView st V bs) (typed : BoundTyped σ st V v bs)
     (root : String → Root) {o : Obligation} (hd : derives V o = true)
-    (hr : frameReads σ (viewFrame σ st V v a root bs) o.rootReads = true) :
+    (hr : frameReads σ (viewFrame σ st V v a root bs) o.rootReads = true)
+    (hs : FrameSources σ V (viewValuation st V v) (viewFrame σ st V v a root bs) o.readUses) :
     ObligationHolds σ.toRelSetting (viewFrame σ st V v a root bs) o :=
-  sound V o _ hd ⟨_, view_models hl hw hc h typed root⟩ hr
+  have d := view_models hl hw hc folds h typed root
+  sound V o _ _ hd d.models hr hs d.constants
 
 theorem firstRefused_nil {derives : State σ → Obligation → Bool} {asked : Obligation → State σ}
     {os : List Obligation} (h : firstRefused derives asked os = []) : ∀ o ∈ os, derives (asked o) o = true := by
@@ -351,7 +405,7 @@ theorem length_content {st V : State σ} {bs : List (String × String)} (hw : st
 values. -/
 theorem asked_two (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    {op : Cmp} {x y root ver root' ver' : String} {b b' : Nat} {g g' : Bool} {m n : Int}
+    (folds : StoresFold a) {op : Cmp} {x y root ver root' ver' : String} {b b' : Nat} {g g' : Bool} {m n : Int}
     (hx : OperandHolds σ st v x (.owned (.int b g m))) (hy : OperandHolds σ st v y (.owned (.int b' g' n)))
     (h1 : MadeName root) (h2 : MadeName ver) (h3 : MadeName root') (h4 : MadeName ver')
     (h : askRel derives ((st.bindOperand root ver x).1.bindOperand root' ver' y).1
@@ -382,7 +436,7 @@ theorem asked_two (hl : StateLaws σ) {derives : State σ → Obligation → Boo
       rw [cy] at hct; rw [hty] at ht
       cases hct; cases ht
       exact typy
-  exact asked_cmp sound (view_models hl hw hc hV2 typed boundRoot)
+  exact asked_cmp sound (view_models hl hw hc folds hV2 typed boundRoot)
     ((r1.mono g2).holds hV2 cx htx) (r2.holds hV2 cy hty) h
 
 /-- A comparison of an operand with the length of a run, asked in a view of
@@ -392,7 +446,7 @@ theorem asked_length (hl : StateLaws σ) {derives : State σ → Obligation → 
     (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
       typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    {op : Cmp} {ref x root ver : String} {b : Place} {es ks : List Place} {z : Int}
+    (folds : StoresFold a) {op : Cmp} {ref x root ver : String} {b : Place} {es ks : List Place} {z : Int}
     (hr : contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks))
     (hx : OperandHolds σ st v x (.owned (.int 64 false z))) (hle : (es.length : Int) ≤ z)
     (h1 : MadeName root) (h2 : MadeName ver) {r : State σ × Term}
@@ -437,7 +491,7 @@ theorem asked_length (hl : StateLaws σ) {derives : State σ → Obligation → 
       rw [cx] at hct; rw [htx] at ht
       cases hct; cases ht
       exact typx
-  exact asked_cmp sound (view_models hl hw hc hV3 typed boundRoot)
+  exact asked_cmp sound (view_models hl hw hc folds hV3 typed boundRoot)
     (r3.holds hV3 cx htx) ((r2.mono g3).holds hV3 cn tn) h
 
 /-! ### Operations -/
@@ -539,30 +593,34 @@ theorem occurrence_reads {ownTy : σ.Ty → Option Ty}
     · cases he
   · exact map_eq_of_zip (hlen'.trans hlen) vals
 
-theorem operands_reads : ∀ (operands : List Term) (u : Term),
-    u ∈ Terms.formedReads (Terms.normAt (operands.foldr Terms.cons .nil)) → ∃ t ∈ operands, u ∈ t.reads
-  | [], u, h => by simp [Terms.normAt, Terms.formedReads] at h
+theorem PartsOf.of_operands {α : Type} (P : PartsOf α) : ∀ (operands : List Term) (u : α),
+    u ∈ P.terms (operands.foldr Terms.cons .nil) → ∃ t ∈ operands, u ∈ P.term t
+  | [], u, h => by
+    rw [List.foldr_nil, P.nil] at h
+    cases h
   | t :: operands, u, h => by
-    have h' : u ∈ t.reads ++ Terms.formedReads (Terms.normAt (operands.foldr Terms.cons .nil)) := h
-    rcases List.mem_append.1 h' with h' | h'
-    · exact ⟨t, List.mem_cons_self, h'⟩
-    · obtain ⟨s, hs, hu⟩ := operands_reads operands u h'
+    rw [List.foldr_cons, P.cons] at h
+    rcases List.mem_append.1 h with h | h
+    · exact ⟨t, List.mem_cons_self, h⟩
+    · obtain ⟨s, hs, hu⟩ := P.of_operands operands u h
       exact ⟨s, List.mem_cons_of_mem _ hs, hu⟩
 
 /-- A domain atom reads what its operands read. -/
-theorem domainAtom_reads {row : ScalarRow} {occ : Occurrence} {operands : List Term} {r : Rel}
-    (h : domainAtom row occ operands = some r) : ∀ u ∈ r.reads, ∃ t ∈ operands, u ∈ t.reads := by
+theorem PartsOf.of_domainAtom {α : Type} (P : PartsOf α) {row : ScalarRow} {occ : Occurrence} {operands : List Term}
+    {r : Rel} (h : domainAtom row occ operands = some r) : ∀ u ∈ P.rel r, ∃ t ∈ operands, u ∈ P.term t := by
   unfold domainAtom at h
   obtain ⟨p, _, hr⟩ := Option.map_eq_some_iff.1 h
   intro u hu
   split at hr
   · rename_i s t _
     subst hr
-    rcases List.mem_append.1 (show u ∈ s.reads ++ t.reads from hu) with hu | hu
+    rw [P.defined] at hu
+    rcases List.mem_append.1 hu with hu | hu
     · exact ⟨s, by simp, hu⟩
     · exact ⟨t, by simp, hu⟩
   · subst hr
-    exact operands_reads _ u hu
+    rw [P.query] at hu
+    exact P.of_operands _ u hu
 
 /-- An occurrence OP-17's judgment does not refuse is not outside its Domain
 at the values its operands hold. -/
@@ -571,8 +629,9 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
     (ints : ∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
       σ.typed w t = true → ∃ z, w = .int bits signed z)
     (queries : QueriesRead σ.toRelSetting ownTy) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
-    {v : SValuation} (hc : CoversUnder σ st a v) {r : String} {args : List String} {inv : Inventory}
-    {bounds : List Bound} {occ : Occurrence} (reading : sp.rowReading st r args = some (.occurrence inv bounds occ))
+    {v : SValuation} (hc : CoversUnder σ st a v) (folds : StoresFold a) {r : String} {args : List String}
+    {inv : Inventory} {bounds : List Bound} {occ : Occurrence}
+    (reading : sp.rowReading st r args = some (.occurrence inv bounds occ))
     (read : readOccurrence ownTy st r args = some occ) {ws : List Owned} (hlen : args.length = ws.length)
     (holds : ∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w))
     (h : judgeRowAct sp derives st r args = []) : occ.op.domainAt occ.targs ws ≠ some false := by
@@ -612,7 +671,7 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
       rw [cx] at hct; rw [hty] at ht
       cases hct; cases ht
       exact typ
-    have models := view_models hl hw hc hV typed boundRoot
+    have models := view_models hl hw hc folds hV typed boundRoot
     have reads := occurrence_reads ints hw read hlen holds (f := viewFrame σ st V v a boundRoot bs) len
       fun t w htw => (each t w htw).elim fun _ e => e.2.value
     have termReads : ∀ t ∈ operands, ∀ u ∈ t.reads,
@@ -622,6 +681,13 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
       obtain ⟨w, hwi⟩ := get_of_length (len.trans hlen) hi
       obtain ⟨_, _, th⟩ := each t w (zip_mem hi hwi)
       exact th.reads u hu
+    have termUses : ∀ t ∈ operands, ∀ u ∈ t.readUses [],
+        u.selection = none ∧ u.available σ (viewFrame σ st V v a boundRoot bs) := by
+      intro t ht u hu
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 ht
+      obtain ⟨w, hwi⟩ := get_of_length (len.trans hlen) hi
+      obtain ⟨_, _, th⟩ := each t w (zip_mem hi hwi)
+      exact th.uses u hu
     have accept : judgeOp17 inv bounds
         (fun r => if derives V (.entails [] (.rel (r.substMany (operandNames operands)))) = true then .derived
           else .unproved)
@@ -631,20 +697,23 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
         exact hv
       · cases h
     refine judged_domain reads hsel (fun r hover hd => ?_) (fun hf => ?_) accept
-    · refine derived_holds sound models ?_ fun u hu => ?_
+    · refine derived_holds sound models ?_ (fun u hu => ?_) fun u hu => ?_
       · split at hd
         · assumption
         · cases hd
-      · obtain ⟨p, hp, hu⟩ := Rel.over_reads (operandNames operands) r hover u hu
+      · obtain ⟨p, hp, hu⟩ := readParts.over_rel (operandNames operands) r hover u hu
         obtain ⟨⟨t, i⟩, hti, rfl⟩ := List.mem_map.1 hp
         exact termReads t (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hti)) u hu
+      · obtain ⟨p, hp, hu⟩ := useParts.over_rel (operandNames operands) r hover u hu
+        obtain ⟨⟨t, i⟩, hti, rfl⟩ := List.mem_map.1 hp
+        exact termUses t (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hti)) u hu
     · obtain ⟨atom, hatom, hd⟩ := (Option.any_eq_true _ _).1 hf
       obtain ⟨r0, hr0, hadm⟩ := List.exists_of_findSome?_eq_some hsel
       obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 hadm
       have er : r0 = row := congrArg Prod.fst e
       subst er
       refine domainAtom_holds queries reads (fun tm w htw T hT b s hb => ?_) hr0 hatom
-        (derived_holds sound models hd fun u hu => ?_)
+        (derived_holds sound models hd (fun u hu => ?_) fun u hu => ?_)
       · obtain ⟨ty, typ, th⟩ := each tm w htw
         rcases th.type with ht | ⟨b', s', z, rfl, ht⟩
         · rw [ht] at hT
@@ -655,8 +724,10 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
           rw [queries.ints] at hb
           cases hb
           exact ⟨z, rfl⟩
-      · obtain ⟨t, ht, hu⟩ := domainAtom_reads hatom u hu
+      · obtain ⟨t, ht, hu⟩ := readParts.of_domainAtom hatom u hu
         exact termReads t ht u hu
+      · obtain ⟨t, ht, hu⟩ := useParts.of_domainAtom hatom u hu
+        exact termUses t ht u hu
 
 /-! ### Calls and type invariants -/
 
@@ -742,7 +813,7 @@ bound reference is read at the machine root `root` gives it. What a clause
 reads is taken as there. -/
 theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    (info : CallInfo σ) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
+    (folds : StoresFold a) (info : CallInfo σ) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
       ∃ h, OperandHolds σ st v y h) (root : String → Root)
     (h : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
       (info.owed (callArgView st info).2) = none) :
@@ -751,10 +822,12 @@ theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation �
         ReadsValue (callArgView st info).1 bs t (st.canon y)) ∧
       ∀ o ∈ info.owed (callArgView st info).2,
         frameReads σ (viewFrame σ st (callArgView st info).1 v a root bs) o.rootReads = true →
+          FrameSources σ (callArgView st info).1 (viewValuation st (callArgView st info).1 v)
+            (viewFrame σ st (callArgView st info).1 v a root bs) o.readUses →
           ObligationHolds σ.toRelSetting (viewFrame σ st (callArgView st info).1 v a root bs) o := by
   obtain ⟨bs, hV, only, _, reads⟩ := callArgView_views hw info fun x hx y hy =>
     (passed x hx y hy).elim fun _ e => has_of_content e.1
-  refine ⟨bs, hV, reads, fun o ho hr => ?_⟩
+  refine ⟨bs, hV, reads, fun o ho hr hs => ?_⟩
   have typed : BoundTyped σ st (callArgView st info).1 v bs := by
     intro b hb c t hct ht
     obtain ⟨x, hx, y, hy, e⟩ := only b hb
@@ -768,14 +841,14 @@ theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation �
     unfold rejectAt firstUnderived at h
     have h1 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) o ho
     simpa [stateDerivation] using h1
-  exact view_derives hl sound hw hc hV typed root hd hr
+  exact view_derives hl sound hw hc folds hV typed root hd hr hs
 
 /-- The type invariants `judgeCarried` does not refuse of a value hold of it,
 in the frame of the view that binds it. What a clause reads is taken as
 there. -/
 theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
-    {ty : σ.Ty} {x : String} {c : Held} (hx : OperandHolds σ st v x c) (root : String → Root)
+    (folds : StoresFold a) {ty : σ.Ty} {x : String} {c : Held} (hx : OperandHolds σ st v x c) (root : String → Root)
     (h : judgeCarried derives st ty x = []) :
     ∃ bs, OperandView st (st.bindOperand "the value" "the value's version" x).1 bs ∧
       ReadsValue (st.bindOperand "the value" "the value's version" x).1 bs
@@ -784,13 +857,16 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
         let clause := (σ.carriedClause k).2.substMany
           [((σ.carriedClause k).1, (st.bindOperand "the value" "the value's version" x).2)]
         let f := viewFrame σ st (st.bindOperand "the value" "the value's version" x).1 v a root bs
-        frameReads σ f clause.rootReads = true → Holds σ.toRelSetting f clause := by
+        frameReads σ f clause.rootReads = true →
+          FrameSources σ (st.bindOperand "the value" "the value's version" x).1
+            (viewValuation st (st.bindOperand "the value" "the value's version" x).1 v) f clause.readUses →
+          Holds σ.toRelSetting f clause := by
   have hV0 := OperandView.refl (σ := σ) hw
   obtain ⟨_, hhx, _⟩ := holds_in_view hw hV0 hx
   obtain ⟨bs, hV, g, read⟩ := bindOperandViews σ st st [] "the value" "the value's version" x hV0
     (madeName_of (by decide)) (madeName_of (by decide)) hhx
   refine ⟨bs, hV, read, ?_⟩
-  intro k hk clause f hr
+  intro k hk clause f hr hs
   obtain ⟨cx, _, tx, htx, _, typx⟩ := holds_in_view hw hV hx
   have typed : BoundTyped σ st (st.bindOperand "the value" "the value's version" x).1 v bs := by
     intro e he c t hct ht
@@ -809,6 +885,6 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
   have h' : firstRefused derives (fun _ => (st.bindOperand "the value" "the value's version" x).1)
       ((σ.carries ty).zipIdx.map asked) = [] := h
   have hd := firstRefused_nil h' (asked (k, i)) (List.mem_map.2 ⟨(k, i), hz, rfl⟩)
-  exact view_derives hl sound hw hc hV typed root hd hr
+  exact view_derives hl sound hw hc folds hV typed root hd hr hs
 
 end Kernel
