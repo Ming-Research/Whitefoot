@@ -222,6 +222,7 @@ import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
+import Fixtures.HeaderInputsTesting
 import Fixtures.JoinPartBounds
 import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
