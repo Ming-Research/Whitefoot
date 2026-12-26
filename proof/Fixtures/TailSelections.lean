@@ -72,7 +72,7 @@ def moveBetween (k : ArgKind) : Lowered :=
       locals := [("a", k.localTy, .own), ("b", k.localTy, .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (k.value 1))), .init "b" (.leaf (lit (k.value 2)))] [1],
-        nd [.call 1 [k.arg "a", .own (lit (boxed (u 7))), k.arg "b", .own (lit (bool true))] [] none false] [2],
+        nd [.call 1 [k.arg "a", .own (lit (boxed (u 7))), k.arg "b", .own (lit (bool true))] [] [] false] [2],
         nd [.scopeExit [["a", "b"]]] [3],
         nd [retStatus 0] []] },
     { params := [("p", t, .ref), ("bx", "Box<u64>", .own), ("q", t, .ref), ("more", "bool", .own)],
@@ -83,7 +83,7 @@ def moveBetween (k : ArgKind) : Lowered :=
         nd [.formRef "s" (via "q")] [4],
         nd [.formRef "s" (via "p")] [4],
         nd [.formRef "r" (via "s"),
-          .call 1 [.ref (via "r"), .own (mv (B "bx")), .ref (via "q"), .own (lit (bool false))] [] none true,
+          .call 1 [.ref (via "r"), .own (mv (B "bx")), .ref (via "q"), .own (lit (bool false))] [] [] true,
           .scopeExit [["p", "bx", "q", "r", "s", "more"]]] [5],
         nd [.transfer 1 4] [],
         nd [.scopeExit [["p", "bx", "q", "more"]]] [7],

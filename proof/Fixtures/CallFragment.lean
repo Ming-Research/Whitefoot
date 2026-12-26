@@ -186,6 +186,7 @@ instance : TypeSys Whitefoot.Ty where
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- The fragment has no contract that reads through a reference. -/
 instance : ContractReads Unit where
