@@ -178,7 +178,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#),
         ],
     },
-    // A postcondition.
+    // A postcondition: `b == a` is owed, and an equality of two whole values is
+    // spelled in one order.
     RepairPair {
         name: "draft-equality-ensured.wf",
         rejected: wide!(r#"fn probe(a: Wide, b: Wide) -> r: Wide pure contract {
@@ -197,7 +198,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "REL-6",
         sentences: &[
             "\n  disposition: OverAtoms\n",
-            "\n  mechanical_fix: in place of `b == a`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `b == a`, call one written for this type\n",
+            "\n  mechanical_fix: in place of `a == b`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `a == b`, call one written for this type\n",
         ],
         repaired: &[
             wide!(r#"fn probe(a: Wide, b: Wide) -> r: Wide pure contract {
