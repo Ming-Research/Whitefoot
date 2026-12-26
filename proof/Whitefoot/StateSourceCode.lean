@@ -146,6 +146,7 @@ structure Arrive (σ : StateSetting) where
   reads : List (ReadSite σ) := []
   afterHeader : List (ReadSite σ) := []
 
+-- spec PRF-1 653094dd6b4bb89c
 /-- The arrival with the header it passes: the header's relations read in
 the state at the end of the incoming edge, before the header's own values
 change, and the local invariants after the header. A counted loop's
@@ -453,12 +454,10 @@ def headerOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (
     else none
   | none => none
 
-/-- The steps of the separation certificate of the loop whose header a chain
-ends at, where it has one [PAR-3]. -/
-def separationSteps {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) :
-    Option (SPos × List Passed) → List ProofUse
-  | some (q, _) => ((sp.separation f q).map (·.steps)).getD []
-  | none => []
+/-- The steps of the separation certificate of the loop `q` whose header a chain
+ends at, where there is one and it has a certificate [PAR-3]. -/
+def separationSteps {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (q : Option SPos) : List ProofUse :=
+  ((q.bind (sp.separation f)).map (·.steps)).getD []
 
 /-- The parts of one function's symbolic code. -/
 structure FnCode (σ : StateSetting) where
@@ -604,7 +603,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let arrives : List ((SourcePt × SourcePt) × Arrive σ) := chains.map fun (e, vs, last, hdr) =>
       let hr := hdr.bind fun (q, _) => headers.lookup q
       let a : Arrive σ := { e.arrive (joinOf e) with reads := localReads vs }
-      ((e.src, e.dst), a.withHeader last (separationSteps sp f hdr) hr)
+      ((e.src, e.dst), a.withHeader last (separationSteps sp f (hdr.map (·.1))) hr)
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1) ++ exits.flatMap (·.1),

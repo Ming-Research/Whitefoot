@@ -88,6 +88,9 @@ def x := binderName "x" [0]
 def y := binderName "y" [1]
 def r := binderName "r" [2]
 def i := binderName "i" [4, 0]
+/-- The loop's endpoints, each in a binding of its own. -/
+def lower := hiddenName "lower" [4]
+def upper := hiddenName "upper" [4]
 
 def ps : List (SPos × Nat) :=
   [([0], 0), ([1], 0), ([2], 0), ([3], 0), ([4], 0), ([4], 2), ([4, 0, 0], 0), ([4], 3), ([4], leavePhase 1),
@@ -110,17 +113,17 @@ def body (e : Event) (stands : At) : Lowered :=
   let evs := fun (here : At) => if stands = here then [e.ev] else []
   { prog := [{
     locals := [(x, e.ty, .own), (y, "u64", .own), (r, "u64", .ref), (i, "u64", .own), ("c", "bool", .own),
-      ("q", e.ty, .own)],
+      ("q", e.ty, .own), (lower, "u64", .own), (upper, "u64", .own)],
     nodes := [
       nd [.init x e.value] [1],
       nd [.init y (.leaf (lit (u 2))), .init "c" (.leaf (lit (bool false)))] [2],
       nd [.formRef r (at_ x [.field 1])] [3],
       nd (evs .before) [4],
-      nd [.init i (.leaf (lit (u 0)))] [5],
+      nd [.init lower (.leaf (lit (u 0))), .init upper (.leaf (lit (u 2))), .init i (.leaf (lit (u 0)))] [5],
       nd [.branch (B "c")] [6, 8] none (some i),
       nd (evs .inside) [7],
       nd [] [] (some 5),
-      nd [.scopeExit [[i]]] [9],
+      nd [.scopeExit [[i, upper, lower]]] [9],
       nd (evs .after) [10],
       nd [] [11],
       nd [.scopeExit [if e = .move ∧ stands ≠ .inside then [x, y, r, "c", "q"] else [x, y, r, "c"]]] [12],
@@ -145,7 +148,12 @@ def comparedOwner : Steps := { written := ["use (x.mark <= x.mark);"], reads := 
 
 def Steps.places (s : Steps) : List (RPlace T) := s.reads.map fun (b, through) => if through then via b else B b
 
-/-- The reads listed at the loop's head, and after the node that evaluates its
+/-- What the loop itself reads at its header, its endpoints and its counter
+[STATE-5]. -/
+def own : List (RPlace T) := [B lower, B upper, B i]
+def ownAtHead : List (Nat × ClauseRead T) := own.map fun p => (5, { place := p })
+
+/-- The steps' reads listed at the loop's head, and after the node that evaluates its
 endpoints. -/
 def Steps.atHead (s : Steps) : List (Nat × ClauseRead T) := s.places.map fun p => (5, { place := p })
 def Steps.afterEndpoints (L : Lowered) (s : Steps) : List (Nat × ClauseRead T) :=
@@ -153,24 +161,28 @@ def Steps.afterEndpoints (L : Lowered) (s : Steps) : List (Nat × ClauseRead T) 
 
 def entering : String := "[4].0>[4].2"
 def goingRound : String := "[4].3>[4].2"
+def ownAskedOn (edge : String) : List Asked := [lower, upper, i].map fun b => (edge, 0, b, false)
 
 /-- The premise asks for each read on the edge that enters the loop and on the
 one that goes round to it. -/
 def Steps.askedOn (s : Steps) (edge : String) : List Asked := s.reads.map fun (b, through) => (edge, 0, b, through)
 
-/-- What the certificate of a program asks for beyond the body's list. -/
+/-- What a program asks for beyond the body's list, which has `reads` and the
+loop's own. -/
 def missing (e : Event) (stands : At) (s : Steps) (reads : List (Nat × ClauseRead T)) : Option (List Asked) :=
   (DeclaredPlaces.treeOf (text e stands s.written)).map fun tree =>
-    unlisted (codeOf tree) (readSource tree).fns (points "main" ps) (withReads (body e stands) reads).prog
+    unlisted (codeOf tree) (readSource tree).fns (points "main" ps) (withReads (body e stands) (reads ++ ownAtHead)).prog
 
-/-- What is wrong with a program whose rejections, with the reads at the head,
-are to be `expected`. -/
+/-- What is wrong with a program whose rejections, with the steps' reads at the
+head, are to be `expected`. -/
 def wrong (e : Event) (stands : At) (s : Steps) (expected : List (String × Nat)) : List String :=
   let L := body e stands
-  differencesOf (text e stands s.written) "main" ps L s.atHead (s.askedOn entering ++ s.askedOn goingRound) ++
-  -- The listing is what refuses: with nothing listed each body is accepted.
-  (if ok L then [] else [s!"refused with nothing listed: {rules L}"]) ++
-  (let found := rules (withReads L s.atHead)
+  differencesOf (text e stands s.written) "main" ps L (s.atHead ++ ownAtHead)
+    ([entering, goingRound].flatMap fun edge => s.askedOn edge ++ ownAskedOn edge) ++
+  -- The steps' reads are what refuses: without them each body is accepted.
+  (let L := withReads L ownAtHead
+   if ok L then [] else [s!"refused without the steps' reads: {rules L}"]) ++
+  (let found := rules (withReads L (s.atHead ++ ownAtHead))
    if found == expected then [] else [s!"rejections {found} in place of {expected}"]) ++
   -- After the endpoints the reads are judged on the entering edge alone.
   match missing e stands s (s.afterEndpoints L) with

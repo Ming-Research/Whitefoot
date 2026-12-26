@@ -9,8 +9,8 @@ live [OWN-17] and a reference it goes through is valid [REF-2]. It takes the
 reads from the body (`Node.reads`), since a relation is erased and no event of
 a row stands for it. `InvariantReadsListed` says that the body lists each read
 the symbolic code makes for an invariant, the steps of a local invariant's
-certificate included [PRF-1], at a position of the node that the relation is
-judged at, and each read a counted loop makes of its endpoints and its counter
+certificate and of a loop's separation certificate included [PRF-1], at a
+position of the node that the relation is judged at, and each read a counted loop makes of its endpoints and its counter
 where it comes to its header. What a body lists beyond them can refuse a program and
 admits none.
 
@@ -128,6 +128,8 @@ the steps of their certificates read, and what a loop reads at its header
 beside them (`HeaderRead`), at the same position. `nodeOf` gives a machine
 point its node.
 
+- The steps of a loop's separation certificate are read with the loop's
+  invariants, on each edge that comes to its header.
 - A relation an edge passes is listed at the node the edge goes to, judged
   before its events, or at the node it comes from, judged after them. The first
   is where a loop's invariants and one before a statement are judged, and the
