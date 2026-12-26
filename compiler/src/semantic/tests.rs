@@ -272,7 +272,7 @@ fn with_resolved_semantics_inputs<ResultValue>(
     // which takes the callback as a trait object and is compiled once.
     let mut run = Some(run);
     let mut result = None;
-    run_resolved_semantics(inputs, crate::RuleSet::Active, &mut |resolved, outcome| {
+    run_resolved_semantics(inputs, crate::RuleSet::Draft, &mut |resolved, outcome| {
         let run = run.take().expect("the semantic test callback runs once");
         result = Some(run(resolved, outcome));
     });

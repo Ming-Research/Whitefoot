@@ -86,7 +86,7 @@ fn identifier_arm_admits_named_consts_alone() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("non-const arm must fail lexical lookup: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Gram12);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
         });
     }
 }

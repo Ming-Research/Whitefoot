@@ -696,14 +696,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// [TYPE-9] the concrete argument's complete spelling owns a placement refusal.
 #[test]
 fn a_restricted_type_argument_is_refused_at_its_argument() {
-    let source = br#"fn take(run: Option<Slots<u64>>) -> result: unit pure {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
+    let source = include_bytes!(
+        "../../../../tests/conformance/cases/type9-neg-runtime-capacity-type-argument-value.wf"
+    );
     super::with_semantics(source, |outcome| {
         let crate::SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("a runtime-capacity argument must be refused: {outcome:?}");
@@ -716,7 +711,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let coordinate = issue.location().coordinate();
         let start = usize::try_from(coordinate.start().value()).expect("source offset");
         let end = usize::try_from(coordinate.end().value()).expect("source offset");
-        assert_eq!(&source[start..end], b"Slots<u64>");
+        assert_eq!(&source[start..end], b"Slots<u8>");
     });
     assert_accepts(include_bytes!(
         "../../../../tests/conformance/cases/type9-pos-runtime-capacity-type-argument-reference.wf"

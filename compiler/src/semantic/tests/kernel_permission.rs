@@ -56,7 +56,7 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 
 /// The checker's outcome on `source`, and every inventory's judged functions.
 fn judged(source: &str) -> (String, Vec<GroupRecord>) {
-    judged_under(source, RuleSet::Active)
+    judged_under(source, RuleSet::Draft)
 }
 
 fn judged_under(source: &str, rule_set: RuleSet) -> (String, Vec<GroupRecord>) {

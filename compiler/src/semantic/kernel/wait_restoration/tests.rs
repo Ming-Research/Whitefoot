@@ -366,7 +366,21 @@ fn a_frozen_value_supplies_the_initial_fact_as_a_scalar_field_does() {
 
 #[test]
 fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
-    let source = include_str!("../../../../../tests/conformance/cases/eff5-pos-contract-atomic-disjoint-fields.wf");
+    let source = "fn caller() -> result: unit pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let ready = shared_new::<Bool>(value: False());
+  atomic work = &ready, state = &stop when work^ {
+    set work^ = state^.fired;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
     let forms = forms(source, &["caller"]);
     let [form] = forms.as_slice() else { panic!("one caller") };
     let sites = wait_sites(&form.form, &form.function).expect("the caller's wait sites");

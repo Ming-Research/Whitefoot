@@ -2747,7 +2747,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected contract-definition inventory issue, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName { spelling, .. } if spelling == "cvt"
@@ -2898,7 +2898,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "contract-definition inventory must beat an unavailable type argument: {outcome:?}"
             );
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 }
 
@@ -2922,7 +2922,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "contract-definition inventory must beat an unavailable const argument: {outcome:?}"
             );
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 }
 
