@@ -14,9 +14,9 @@ observation down to the place, `measure_known` compares the measures there, and
 
 namespace Kernel
 
-namespace FormsProof
+namespace StateProof
 
-open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds
+open Growing
 
 variable {σ : StateSetting}
 
@@ -417,8 +417,6 @@ theorem measureKnown_canonical {st : State σ} {root m : String} {path : SPath}
   | none => rfl
   | some d => simp only [rows, long, names]
 
-/-! ## The version and the store -/
-
 /-- Where two contents are observed alike along a path that ends at a measure, the path
 leads to one place in both, and the values there have one measure. -/
 theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : String} {path : SPath}
@@ -437,6 +435,16 @@ theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : 
   have alike := measure_observed alike
   rw [Option.bind_some, Option.bind_some, value] at alike
   exact ⟨V, x, there, walkV, partV, alike.symm⟩
+
+end StateProof
+
+namespace FormsProof
+
+open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend StateProof.Bounds
+
+variable {σ : StateSetting}
+
+/-! ## The version and the store -/
 
 /-- What the version of a parameter's referent has at a place whose measure the state
 knows: a value of the place's type with the measure of what the store has there. `base_`
@@ -512,7 +520,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         | range _ _ => simp at captureOf
         | owned _ => cases captureOf
       obtain ⟨W, r, ty', stored, _, walk, part⟩ := selected_ref selected owned
-      have is_ : ty' = ty := Option.some.inj ((walk_type walk).symm.trans
+      have is_ : ty' = ty := Option.some.inj ((Writes.walk_type walk).symm.trans
         ((pathTy_canonical st.canon path base).trans pathType))
       subst is_
       obtain ⟨V, x, there, walkV, partV, same⟩ : ∃ V x, contentValue (evalAll σ v st) ver = some V ∧
@@ -556,7 +564,7 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
         have pathType := (pathTy_canonical st.canon path base).trans pathType
         rw [path_] at pathType
         simp only [pathTy, element, Option.bind_some] at pathType
-        exact Option.some.inj ((walk_type walk).symm.trans pathType)
+        exact Option.some.inj ((Writes.walk_type walk).symm.trans pathType)
       subst is_
       have first : (projectRange a.store es).at? [n.toNat] = some c := by
         rw [projectRange_get, slot]
