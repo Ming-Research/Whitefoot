@@ -59,6 +59,15 @@ def calleeAt (read : Tree → Got (List STok)) (w : Where) (b : Binders) (argume
   let own := parts.pack.isNone && parts.names.length == 1 && parts.names.all fun t => b.callables.contains t.text
   (calleeTokens b parts (rs.flatMap (·.1)), (if own then {} else parts.lookup w argument) ++ Met.join (rs.map (·.2)))
 
+/-- A `function_arg`: `fn`, its callee and its explicit arguments. -/
+def argumentAt (read : Tree → Got (List STok)) (w : Where) (b : Binders) (n : Tree) : Got (List STok) :=
+  match n.kids with
+  | _ :: c :: rest =>
+    let c := calleeAt read w b true c
+    let rs := rest.map read
+    (.lit "fn" :: c.1 ++ rs.flatMap (·.1), c.2 ++ Met.join (rs.map (·.2)))
+  | _ => ([], unreadNode w n)
+
 /-- The tokens of a node of a relation, with the uses its paths make. Every
 production is read here: one with no arm of its own writes its tokens and its
 children's in order. -/
@@ -87,12 +96,7 @@ def clauseAt : Nat → Where → Binders → Tree → Got (List STok)
     else if p == "callee" then
       calleeAt (clauseAt fuel w b) w b false n
     else if p == "function_arg" then
-      match kids with
-      | _ :: c :: rest =>
-        let c := calleeAt (clauseAt fuel w b) w b true c
-        let args := below rest
-        (.lit "fn" :: c.1 ++ args.1, c.2 ++ args.2)
-      | _ => ([], unreadNode w n)
+      argumentAt (clauseAt fuel w b) w b n
     else if p == "type_path" then
       let names := pathNames (leaves n)
       ([.path (pathOf names)], pathUse w .typeName (pathOf names) (nodeSpan w.file n))

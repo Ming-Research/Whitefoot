@@ -297,6 +297,7 @@ theorem clauseAt_ok : ∀ (fuel : Nat) (w : Where) (b : Binders) (n : Tree), ((�
       have rest := clause_join (f := w.file) (rs := b2.map (clauseAt fuel w b)) fun x hx => by
         obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
         exact sub k (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
+      unfold argumentAt
       refine ⟨c.1.append rest.fine, fun r hr => ?_⟩
       obtain ⟨hc, hb⟩ := within_append.mp hr
       exact paths_append (.lit "fn" :: _) _ none (c.2 r hc) (rest.paths r hb)
