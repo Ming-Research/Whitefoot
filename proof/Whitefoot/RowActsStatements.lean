@@ -31,9 +31,11 @@ statement's form, so no part but `FormsTakeActs` speaks of forms.
 
 A walk is said of the expressions and places that the reading types, each at
 the position it types them at (`typedExprs`, `Walked`): the steps of a place
-and the type of a value have no other source. The statements a row executes
-have no others. A proof clause's are not executed, and a guard's are typed
-inside its block.
+and the type of a value have no other source. A proof clause's are not
+executed, and a guard's are typed inside its block. A place with no steps
+needs no such source, so `Walked` admits every one whose name is in scope,
+those that no row evaluates among them. That the acts name the storage the
+walk finds is said only while the place is in use (`PlaceAt.InUse`).
 -/
 
 namespace Kernel
@@ -95,6 +97,16 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p
 
+/-- The state and the acts still to come on the edge have the place in use. A
+place reached through no reference has its root in the state, and a place with
+steps is one that a later act goes to, or to a part of it. Without the first,
+a name whose binding has left the state, as at the end of an edge that leaves
+its block, would have to be found there. Without the second, so would a
+payload of a value that an act has replaced by one of another variant. -/
+def PlaceAt.InUse (q : PlaceAt) (st : State σ) (later : List (Act σ)) : Prop :=
+  (q.through = none → ∀ r, q.root = some r → (st.rootVer r).isSome = true) ∧
+    (q.path = [] ∨ ∃ act ∈ later, ∃ p ∈ q.paths, ∃ more, act.place? = some ⟨p.base, p.path ++ more⟩)
+
 /-- What the walks of a statement read names by, as `symEdgesOf` gives it to
 the edges: the statement's own trees and the reads of the point; the trees
 over held values, where the statement or the expression its stage evaluates
@@ -127,7 +139,8 @@ def rowReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : S
 The rows walk such places that the source does not write: the held value a
 destructuring takes apart, and the place an exchange's or an update's operand
 refers to where the operand is a reference variable. Its walk reads at most
-that reference, so it takes nothing of the reading's types. -/
+that reference, so it takes nothing of the reading's types. Any name in scope
+is such a place, whether or not the statement mentions it. -/
 def barePlace (p : Tree) : Bool :=
   match p.kids with
   | [.node "pbase" [.leaf _]] => true
@@ -249,7 +262,8 @@ row that gives its result, the arrival has the validity its events leave
   `exprActs` gives it has. However the walk ends, the acts give that name a
   node of the type the reading gives the expression (`TypedAfter`), which is
   what a condition, a scrutinee, an argument and an operation are formed by.
-- `places`: a place, found where the store has one there.
+- `places`: a place, found where the store has one there and the edge still
+  uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
 - `guards`: the guard of an atomic statement, tested under the object it
   takes, in the store the acts before it leave. They begin at the machine that
   tests it, whose row has bound the statement's reference already: the act
@@ -279,13 +293,14 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ p, p.prod = "place" → Walked fn q w p → ∀ name acts at_, placeActs rd name fuel p = some (acts, at_) →
-    ∀ st a held acc, InRow R src m prior s f acc acts st a held →
+    ∀ later st a held acc, InRow R src m prior s f acc (acts ++ later) st a held →
     (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (withPlace (R.params src) (R.source src) f.act rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.act rd.names fuel p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.act acc events st a (st.applyAll acts) a1)
-        (fun a1 v place => a1.store.placeExists place = true → at_.Is (st.applyAll acts) a1 v place) at_.paths fin
+        (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
+          at_.Is (st.applyAll acts) a1 v place) at_.paths fin
   guards : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →

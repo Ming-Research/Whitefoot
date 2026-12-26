@@ -267,13 +267,14 @@ theorem does_expr (expressions : ExpressionsTake R src env m prior) (ready : Rea
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A place of the statement, found: its acts are taken, and it is the storage
-they name where the store has one there. The act after them uses it. -/
+they name where the store has one there and the acts `later`, which follow on
+the edge, use it. The act after them does. -/
 theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
     (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
     (gives : placeActs rd name fuel p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
-    (edge : OnEdge R src f st0 (done ++ acts))
+    {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
     {k : Place → Row SourcePt}
@@ -282,15 +283,17 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
-        b.store.placeExists h = true → q.Is (st0.applyAll (done ++ acts)) b v h) →
+        b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
+          q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.act rd.names fuel p k)
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.act rd.names fuel p a.store
-  obtain ⟨value, stop⟩ := walked along edge uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads p place inside name acts q gives _ a held
-      acc (along.inRow stood.valid.validWith edge) ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
+  obtain ⟨value, stop⟩ := walked along edge.before uses
+    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads p place inside name acts q gives later _ a
+      held acc (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
+      ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq
   subst eq

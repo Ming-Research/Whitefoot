@@ -18,6 +18,9 @@ statements.
 - `Outside`: the places a row evaluates outside an expression are all among
   those the statements speak of: written ones as typed trees, and those the
   rows build as bare places (`barePlace`).
+- `Left`: a name whose binding an edge has left is a bare place, so the
+  statements speak of its walk. They say where it is only while it is in use
+  (`PlaceAt.InUse`), and here it is not.
 - `Roots`: the roots of the states of both whole programs, and of programs
   that move a part and match through a reference, have the source's types
   after every prefix of the acts of every edge (`SourceRootsTyped`).
@@ -148,6 +151,58 @@ def program (body : List String) : String := DeclaredPlaces.program (choiceDecl 
   (places s.stmt).map fun p => typed f [0] (placeExpr p)) == some [true]
 
 end Outside
+
+namespace Left
+
+def text : String := DeclaredPlaces.program "" ["  loop {", "    let x = 1_u64;", "    continue;", "  }"]
+
+/-- For the place `x` at the `continue`, over each edge from there: whether it
+is a bare place whose walk takes no act and is reached through no reference,
+and whether the state has its root before the acts of the edge and after. -/
+def roots : Option (List (Bool × Bool × Bool)) := do
+  let tree ← DeclaredPlaces.treeOf text
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let (pos, _) ← (statementsOf f).find? fun x => x.2.stmt.prod == "continue_stmt"
+  let (_, rd, fuel, _, _) ← (rowReads DeclaredPlaces.params (DeclaredPlaces.declaredParams tree none) src f
+    { fn := f.name, pos, phase := 0 }).head?
+  let x ← tree.tokens.find? (·.text == "x")
+  let p := Tree.node "place" [.node "pbase" [.leaf x]]
+  let (acts, q) ← placeActs rd "x" fuel p
+  let root ← q.root
+  return ((DeclaredPlaces.symOf tree).transfers srcDerives).filterMap fun (at_, st, edge) =>
+    if at_.fn == f.name && at_.pos == pos then
+      st.map fun st => (barePlace p && acts.isEmpty && q.through.isNone, (st.rootVer root).isSome,
+        ((st.applyAll edge).rootVer root).isSome)
+    else none
+
+#guard roots == some [(true, true, false)]
+
+variable {σ : StateSetting} {q : PlaceAt} {r : String} {st : State σ}
+
+/-- No storage is the place there, though the store may still have it. Said of
+every bare place, `ExpressionsTake.places` would be false of `x`. -/
+theorem nowhere (named : q.root = some r) (gone : st.rootVer r = none) (a : ArrivalAt σ) (v : SValuation) (p : Place) :
+    ¬ q.Is st a v p := by
+  intro is
+  have found := is.1 r named
+  cases place : v.place r <;> simp [placeUnder, placeAtPath, place, gone] at found
+
+/-- The statement leaves it out. -/
+theorem unused (named : q.root = some r) (own : q.through = none) (gone : st.rootVer r = none) (later : List (Act σ)) :
+    ¬ q.InUse st later := by
+  intro used
+  have there := used.1 own r named
+  simp [gone] at there
+
+/-- It also leaves out a place with steps after the last act that goes to it. -/
+theorem passed (steps : q.path ≠ []) : ¬ q.InUse st [] := by
+  intro used
+  rcases used.2 with none_ | ⟨_, mem, _⟩
+  · exact steps none_
+  · cases mem
+
+end Left
 
 /-! ## The types of a state's roots -/
 

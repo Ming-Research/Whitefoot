@@ -53,6 +53,35 @@ theorem writing_written {q : PlaceAt} {x ver : String} {act : Act σ} (writes : 
       subst writes
       exact ⟨is.1 r root, by simp [WriteGives, value]⟩
 
+/-- A place that the next act writes is in use: forming the act asks that its
+root is in the state. -/
+theorem writing_inUse {q : PlaceAt} {x ver : String} {act : Act σ} (writes : q.writing x ver = some act) {st : State σ}
+    (formed : act.formedIn st = true) : q.InUse st [act] := by
+  cases through : q.through with
+  | some ref =>
+    simp only [PlaceAt.writing, through, Option.some.injEq] at writes
+    subst writes
+    exact ⟨fun own => by rw [through] at own; cases own,
+      .inr ⟨_, List.mem_singleton.2 rfl, ⟨.through ref, q.path⟩, by simp [PlaceAt.paths, through], [],
+        by simp [Act.place?]⟩⟩
+  | none =>
+    cases root : q.root with
+    | none => simp [PlaceAt.writing, through, root] at writes
+    | some r =>
+      simp only [PlaceAt.writing, through, root, Option.map_some, Option.some.injEq] at writes
+      subst writes
+      refine ⟨fun _ r' same => ?_, .inr ⟨_, List.mem_singleton.2 rfl, ⟨.root r, q.path⟩,
+        by simp [PlaceAt.paths, root], [], by simp [Act.place?]⟩⟩
+      rw [root] at same
+      cases same
+      have typed : st.capturePath r q.path = true := by
+        cases there : st.capturePath r q.path with
+        | true => rfl
+        | false => simp [Act.formedIn, there] at formed
+      cases now : st.rootVer r with
+      | some _ => rfl
+      | none => simp [State.capturePath, State.versionType, now] at typed
+
 end Place
 
 section Writing
@@ -101,12 +130,16 @@ theorem does_target (row : AtRow R src env m prior s f st0 strand fn pt pi rd fu
         obtain ⟨after, mem⟩ := edge.before
         exact row.formed _ after mem
       rw [actsFormed_append, Bool.and_eq_true] at formed
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside place found along edge.before
+      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside place found along edge
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
       · refine rest h' act (done ++ as) b out acc along' stood (List.append_assoc _ _ _) fun there w holds covers => ?_
-        refine writing_written writes (is w holds covers there) ?_
+        have used : act.formedIn (st0.applyAll (done ++ as)) = true := by
+          have last := formed.2
+          simp only [State.actsFormed, Bool.and_true] at last
+          exact last
+        refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
         rw [State.applyAll_append] at covers ⊢
         exact rootless_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
           (place_rootless found) value w holds covers
