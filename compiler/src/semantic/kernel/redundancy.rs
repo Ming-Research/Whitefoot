@@ -170,9 +170,9 @@ pub(crate) enum Deletion<S> {
     /// branch: the kept branch's statements before its delivery go before
     /// the binding, which takes the delivered datum [GIVE-1].
     ResolveValueIf { link: S, keep: bool },
-    /// Deletes a local invariant's certificate, its steps and braces
-    /// [PRF-1].
-    RemoveUseBlock { invariant: S },
+    /// Deletes the steps of a certificate [PRF-1]: of a local invariant, with
+    /// their braces, or of an `apart` clause, which keeps its own.
+    RemoveUseBlock { target: S },
     /// Deletes an entry of a definition's effect row, and the same entry of
     /// the row of the declaration that corresponds to it [EFF-1, EFF-2,
     /// MOD-7].
@@ -193,9 +193,7 @@ impl<S> Repair<S> {
             deletion: match self.deletion {
                 Deletion::RemoveTest { link, keep } => Deletion::RemoveTest { link: site(link), keep },
                 Deletion::ResolveValueIf { link, keep } => Deletion::ResolveValueIf { link: site(link), keep },
-                Deletion::RemoveUseBlock { invariant } => Deletion::RemoveUseBlock {
-                    invariant: site(invariant),
-                },
+                Deletion::RemoveUseBlock { target } => Deletion::RemoveUseBlock { target: site(target) },
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
@@ -307,14 +305,7 @@ pub(crate) fn certificate(
             site: invariant.clone(),
             decided: Decided::Target,
             deciding_facts: Vec::new(),
-            repair: Repair {
-                deletion: Deletion::RemoveUseBlock {
-                    invariant: invariant.clone(),
-                },
-                then_unreachable: Vec::new(),
-                changes: Vec::new(),
-                one_a_round: false,
-            },
+            repair: steps_deletion(invariant.clone()),
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
             condition: CertificateCondition::Formation | CertificateCondition::Multiplicity { .. },
@@ -325,6 +316,16 @@ pub(crate) fn certificate(
         Certificate::Unsupported { .. } | Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
             Posed::Judged(None)
         }
+    }
+}
+
+/// [PRF-1] the repair of a redundant certificate: the deletion of its steps.
+pub(crate) fn steps_deletion<S>(target: S) -> Repair<S> {
+    Repair {
+        deletion: Deletion::RemoveUseBlock { target },
+        then_unreachable: Vec::new(),
+        changes: Vec::new(),
+        one_a_round: false,
     }
 }
 

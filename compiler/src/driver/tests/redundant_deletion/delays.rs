@@ -6,7 +6,7 @@
 //! nothing else [DIAG-3], and a block's end joins its bound started strands
 //! and then releases its bindings [WAIT-3, STOR-3].
 
-use super::{Judgment, Outcome, SourceInput, canonical, checker_unit, decided, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
+use super::{Judgment, RedundantDeletion, SourceInput, canonical, checker_unit, decided, delete_redundant, limits, one, pin_decided, program, span_of, text, with_main};
 use crate::diagnostic_repairs::redundant::redundant_fix;
 use crate::semantic::kernel::redundancy::Change;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
@@ -32,7 +32,7 @@ pub(super) fn listed(name: &str, items: &str, test: &str) {
 
 /// Runs the request with the new checker's redundancy judgment of every
 /// function at once [DIAG-3].
-pub(super) fn request_all(name: &str, source: &str) -> Outcome {
+pub(super) fn request_all(name: &str, source: &str) -> RedundantDeletion {
     delete_redundant(&[SourceInput::new(name, source.as_bytes())], limits(), &mut |current| {
         let judged = judge_unit(|| {
             let _ = program(current);

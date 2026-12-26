@@ -1,17 +1,6 @@
-//! [DIAG-3] The request that deletes redundant source, driven by judges that
-//! stand in for the new checker until it reports redundant rejections, and
-//! the pins of the redundant repairs [DIAG-5] with the sources their words
-//! direct.
-//!
-//! The active judge reads the active checker's one rejection: a decided
-//! condition [OP-5], a redundant `use` block [PRF-1], or a covered or
-//! unexhibited effect-row entry [EFF-1, EFF-2] becomes the repair the new
-//! checker gives, its unreachable statements read from the kernel's
-//! structure of the function; any other rejection stops the request. Its
-//! limit: the active checker reports one rejection per check, so a round
-//! deletes one form, and a rejection that is not redundant and that the
-//! active checker ranks after a redundant one stops the request a round
-//! later. The new checker removes the limit when it supplies the judgment.
+//! [DIAG-3] The request that deletes redundant source, by the checker's own
+//! judgment, and the pins of the redundant repairs [DIAG-5] with the sources
+//! their words direct.
 //!
 //! Each expected output is written by hand from its rejected source.
 
@@ -19,8 +8,11 @@ use std::path::PathBuf;
 
 use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
-use crate::driver::redundant_deletion::{Carried, Judgment, Outcome, Span, apply, delete_redundant};
-use crate::driver::{CompilationFailure, canonical_syntax, check_under};
+use crate::driver::redundant_deletion::{Carried, Judgment, Span, apply, delete_redundant, judgment};
+use crate::driver::{
+    CompilationFailure, RedundantDeletion, canonical_syntax, check_under, delete_redundant_in_program,
+    delete_redundant_sources,
+};
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::Alternative;
 use crate::semantic::kernel::derive::Shortcuts;
@@ -141,92 +133,6 @@ fn test_repair(inputs: &[SourceInput<'_>], check: Check<'_>, site: Span, keep: b
     panic!("a condition at {site:?}")
 }
 
-/// The nodes of `productions` whose extent holds `at` in the source
-/// `source`, innermost first.
-fn enclosing(inputs: &[SourceInput<'_>], source: usize, at: usize, productions: &[Production]) -> Vec<(Span, Vec<u8>)> {
-    let mut found = syntax_nodes(inputs, source)
-        .into_iter()
-        .filter(|(production, span, _)| productions.contains(production) && span.start <= at && at <= span.end)
-        .map(|(_, span, bytes)| (span, bytes))
-        .collect::<Vec<_>>();
-    found.reverse();
-    found
-}
-
-/// The quoted texts of the list field `label` of a rejection's payload.
-fn listed(failure: &CompilationFailure, label: &str) -> Vec<String> {
-    let detail = failure.detail();
-    let Some(line) = detail.lines().find_map(|line| line.trim().strip_prefix(&format!("{label}: "))) else {
-        return Vec::new();
-    };
-    line.split('"').skip(1).step_by(2).map(str::to_owned).collect()
-}
-
-/// The repairs the active checker's rejection of `inputs` stands for, or
-/// the rejection itself where it is not redundant.
-fn active(inputs: &[SourceInput<'_>], check: Check<'_>) -> Judgment {
-    let Err(failure) = check(inputs) else {
-        return Judgment {
-            redundant: Vec::new(),
-            other: None,
-        };
-    };
-    let redundant = redundant_repairs(inputs, check, &failure);
-    if redundant.is_empty() {
-        Judgment {
-            redundant,
-            other: Some(failure),
-        }
-    } else {
-        Judgment { redundant, other: None }
-    }
-}
-
-fn redundant_repairs(inputs: &[SourceInput<'_>], check: Check<'_>, failure: &CompilationFailure) -> Vec<Repair<Span>> {
-    let (Some(coordinate), Some(location)) = (failure.source_coordinate(), failure.location()) else {
-        return Vec::new();
-    };
-    // A module program's check numbers the sources of each module's check on
-    // their own, so the rejected source is found by its path.
-    let Some(source) = inputs.iter().position(|input| input.display_path() == location.path()) else {
-        return Vec::new();
-    };
-    let site = Span {
-        source,
-        start: coordinate.start().value() as usize,
-        end: coordinate.end().value() as usize,
-    };
-    match (failure.rule_id(), failure.kind_name()) {
-        (Some("OP-5"), Some("RedundantCondition")) => {
-            vec![test_repair(inputs, check, site, failure.detail().contains("decided: True"))]
-        }
-        (Some("PRF-1"), Some("UndischargedSourceProof")) if failure.detail().contains("RedundantUseBlock") => {
-            let found = enclosing(inputs, site.source, site.start, &[Production::InvariantStmt]);
-            vec![entry_like(Deletion::RemoveUseBlock { invariant: found[0].0 })]
-        }
-        (Some("EFF-1"), Some("SubsumedEffectEntry")) => {
-            let found = enclosing(inputs, site.source, site.start, &[Production::Effect]);
-            vec![entry_deletion(found[0].0, Some(String::new())).repair]
-        }
-        (Some("EFF-2"), Some("EffectMismatch")) if listed(failure, "missing").is_empty() => {
-            // The rejection is at the function's own row, so an entry of a
-            // function parameter's row [GRAM-2] is not among its entries.
-            let extra = listed(failure, "extra");
-            syntax_nodes(inputs, site.source)
-                .into_iter()
-                .filter(|(production, span, bytes)| {
-                    *production == Production::Effect
-                        && site.start <= span.start
-                        && span.end <= site.end
-                        && extra.iter().any(|entry| entry.as_bytes() == bytes.as_slice())
-                })
-                .map(|(_, span, _)| entry_deletion(span, None).repair)
-                .collect()
-        }
-        _ => Vec::new(),
-    }
-}
-
 fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     Repair {
         deletion,
@@ -236,13 +142,13 @@ fn entry_like(deletion: Deletion<Span>) -> Repair<Span> {
     }
 }
 
-/// Runs the request with the active judge.
-fn request(inputs: &[SourceInput<'_>], check: Check<'_>) -> Outcome {
-    delete_redundant(inputs, limits(), &mut |current| active(current, check)).expect("the request runs")
+/// Runs the request over a module program.
+fn request(graph: &crate::ModuleGraph, inputs: &[SourceInput<'_>]) -> RedundantDeletion {
+    delete_redundant_in_program(graph, inputs, limits()).expect("the request runs")
 }
 
-fn one(name: &str, bytes: &[u8]) -> Outcome {
-    request(&[SourceInput::new(name, bytes)], &program)
+fn one(name: &str, bytes: &[u8]) -> RedundantDeletion {
+    delete_redundant_sources(&[SourceInput::new(name, bytes)], limits()).expect("the request runs")
 }
 
 fn case(id: &str) -> Vec<u8> {
@@ -256,7 +162,7 @@ fn text(bytes: &[u8]) -> &str {
 
 /// The statement an unreachable-statement rejection that stopped the
 /// request names, read from the written source at its coordinate.
-fn unreachable_at(outcome: &Outcome) -> Option<String> {
+fn unreachable_at(outcome: &RedundantDeletion) -> Option<String> {
     let rejection = outcome.rejection.as_ref()?;
     if rejection.kind_name() != Some("UnreachableStatement") {
         return None;
@@ -324,7 +230,7 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         let invariant = node_at(&inputs, 0, invariant, Production::InvariantStmt);
         let applied = apply(
             &inputs,
-            &[entry_like(Deletion::RemoveUseBlock { invariant })],
+            &[entry_like(Deletion::RemoveUseBlock { target: invariant })],
             Carried::Deletion,
             limits(),
         )
@@ -386,7 +292,7 @@ fn a_kept_return_leaves_its_continuation_listed() {
                 redundant: vec![repair],
                 other: None,
             },
-            None => active(current, &program),
+            None => judgment(current, program(current).err()),
         })
         .expect("the request runs");
         assert_eq!(outcome.rounds, 1, "{id}");
@@ -520,8 +426,7 @@ fn an_unexhibited_entry_goes_from_both_rows() {
         .iter()
         .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
         .collect::<Vec<_>>();
-    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
-    let outcome = request(&inputs, &check);
+    let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
     for (index, source) in sources.iter().enumerate() {
@@ -556,8 +461,7 @@ fn a_covered_entry_goes_from_both_rows() {
         .iter()
         .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
         .collect::<Vec<_>>();
-    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
-    let outcome = request(&inputs, &check);
+    let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
     for (index, source) in sources.iter().enumerate() {
@@ -606,6 +510,37 @@ fn a_rejection_before_any_deletion_writes_nothing() {
     assert_eq!(rejection.kind(), CompilationFailureKind::Source);
     assert_ne!(rejection.rule_id(), Some("OP-5"));
     assert_eq!(outcome.sources[0], source.as_bytes());
+}
+
+/// [DIAG-3] nor does one that a later function's body earns, however many
+/// redundant ones come before it.
+#[test]
+fn a_rejection_after_a_redundant_one_writes_nothing() {
+    let source = with_main(
+        "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  if x < 9_u64 {\n    return x;\n  }\n  return 0_u64;\n}\n\nfn double(x: u64) -> result: u64 pure {\n  return x + x;\n}\n",
+    );
+    let first = program(&[SourceInput::new("later.wf", source.as_bytes())]).expect_err("a rejection");
+    assert_eq!(first.rule_id(), Some("OP-5"), "{first}");
+    let outcome = one("later.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 0);
+    let rejection = outcome.rejection.expect("a rejection");
+    assert_eq!(rejection.rule_id(), Some("OP-17"), "{rejection}");
+    assert_eq!(outcome.sources[0], source.as_bytes());
+}
+
+/// [DIAG-3, PRF-1] the steps of an `apart` clause that needs none go, and the
+/// clause stays.
+#[test]
+fn a_redundant_apart_certificate_is_deleted() {
+    let with = |steps: &str| {
+        with_main(&format!(
+            "fn number(a: &Array<u64, 8>) -> result: unit writes(a) {{\n  for (\n    k in 0_u64..8_u64,\n    apart(i, j) {{\n{steps}    }}\n  ) {{\n    set a^[k] = k;\n  }}\n  return unit;\n}}\n"
+        ))
+    };
+    let outcome = one("apart.wf", with("      use (i < j);\n").as_bytes());
+    assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
+    assert_eq!(outcome.rounds, 1);
+    assert_eq!(text(&outcome.sources[0]), with(""));
 }
 
 /// [DIAG-3] a `let` only the deleted test read is listed and kept.
@@ -890,7 +825,7 @@ fn the_redundant_row_entry_repairs_are_pinned() {
     ] {
         let bytes = case(id);
         let inputs = [SourceInput::new("case.wf", &bytes)];
-        let judgment = active(&inputs, &program);
+        let judgment = judgment(&inputs, program(&inputs).err());
         let [repair] = judgment.redundant.as_slice() else {
             panic!("{id}: one redundant rejection");
         };
@@ -924,7 +859,7 @@ fn canonical(source: &str) -> String {
 /// after checking that the active checker rejects them first under `rule`
 /// and accepts `expected`, so a failure below is the request's: the request
 /// writes `expected` and stops with no rejection.
-fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> Outcome {
+fn deletes_to(name: &str, items: &str, rule: &str, expected: &str) -> RedundantDeletion {
     let source = canonical(&with_main(items));
     let expected = canonical(&with_main(expected));
     let first = program(&[SourceInput::new(name, source.as_bytes())]).expect_err("the source is rejected");
@@ -1049,10 +984,9 @@ fn an_interface_member_of_the_same_name_keeps_its_row() {
     }
     let (graph, sources) = program_with("member", "reads(p), reads(q)");
     let inputs = inputs_of(&sources);
-    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
-    let first = check(&inputs).expect_err("the program is rejected");
+    let first = crate::check_module_program(&graph, &inputs, limits()).expect_err("the program is rejected");
     assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
-    let outcome = request(&inputs, &check);
+    let outcome = request(&graph, &inputs);
     for (index, source) in sources.iter().enumerate() {
         let path = &source.logical_path;
         let written = text(&outcome.sources[index]);
@@ -1188,10 +1122,9 @@ fn a_function_parameter_s_row_keeps_its_entry() {
     }
     let (graph, sources) = program_with("parameter", "reads(p), reads(q)");
     let inputs = inputs_of(&sources);
-    let check = |inputs: &[SourceInput<'_>]| crate::check_module_program(&graph, inputs, limits());
-    let first = check(&inputs).expect_err("the program is rejected");
+    let first = crate::check_module_program(&graph, &inputs, limits()).expect_err("the program is rejected");
     assert_eq!(first.rule_id(), Some("EFF-2"), "{first}");
-    let outcome = request(&inputs, &check);
+    let outcome = request(&graph, &inputs);
     assert_eq!(outcome.rounds, 1);
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
     for (index, source) in sources.iter().enumerate() {
@@ -1251,9 +1184,7 @@ fn a_refuted_first_link_of_a_value_chain_leaves_the_next_link_bound() {
 /// `let` its deletions leave with no read (the item's requirement that the
 /// `let`s the deletion leaves redundant are listed for a reader), so `first`'s
 /// `a` is listed, though a `let` of the same spelling that was unread before
-/// the round is gone after it. The round's two repairs are given as the new
-/// checker gives every redundant rejection of the unit at once [DIAG-3];
-/// later rounds are the active checker's.
+/// the round is gone after it.
 #[test]
 fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spelling() {
     let source = canonical(&with_main(
@@ -1267,28 +1198,8 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     if let Err(failure) = program(&[SourceInput::new("lets.wf", expected.as_bytes())]) {
         panic!("the active checker rejects the expected source: {failure}");
     }
-    let inputs = [SourceInput::new("lets.wf", source.as_bytes())];
-    let kept = node_at(&inputs, 0, "if x < a", Production::IfStmt);
-    let refuted = node_at(&inputs, 0, "if x >= 9_u64", Production::IfStmt);
-    let mut round = 0;
-    let outcome = delete_redundant(&inputs, limits(), &mut |current| {
-        round += 1;
-        if round == 1 {
-            Judgment {
-                redundant: vec![
-                    entry_like(Deletion::RemoveTest { link: kept, keep: true }),
-                    entry_like(Deletion::RemoveTest {
-                        link: refuted,
-                        keep: false,
-                    }),
-                ],
-                other: None,
-            }
-        } else {
-            active(current, &program)
-        }
-    })
-    .expect("the request runs");
+    let outcome = one("lets.wf", source.as_bytes());
+    assert_eq!(outcome.rounds, 1, "one judgment gives the rejection of each function");
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
     assert_eq!(text(&outcome.sources[0]), expected);
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));

@@ -23,7 +23,7 @@ use crate::semantic::overlap::storage::{LedgerSource, prepare_storage_ledger};
 use crate::semantic::overlap::{Permitted, ProgramOverlap};
 use crate::semantic::permission_ledger::LedgerLine;
 use crate::NodePath;
-use crate::semantic::SemanticCompilerFailure;
+use crate::semantic::{SemanticCompilerFailure, SemanticIssue};
 
 /// How much of a statement the permission report spells.
 const SPELLED: usize = 60;
@@ -105,7 +105,7 @@ impl Checker<'_, '_> {
                     .then(left_rank.cmp(right_rank))
                     .then(left_issue.rule.definition_rank().cmp(&right_issue.rule.definition_rank()))
             });
-            if let Some((_, _, issue)) = rejections.into_iter().next() {
+            if let Some(issue) = SemanticIssue::first_of(rejections.into_iter().map(|(_, _, issue)| issue)) {
                 return Err(CheckStop::Issue(issue));
             }
         }
@@ -153,14 +153,24 @@ impl Checker<'_, '_> {
         if !self.reject_entailment {
             return Ok(None);
         }
+        let mut rejections = Vec::new();
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
                 .filter(|checked| checked.function.declaration == *declaration)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            self.types.draft_verdict(&checked.function)?;
+            match self.types.draft_verdict(&checked.function) {
+                Ok(()) => {}
+                Err(CheckStop::Issue(issue)) => rejections.push(issue),
+                // A stop after a rejection is not reached.
+                Err(_) if !rejections.is_empty() => break,
+                Err(stop) => return Err(stop),
+            }
         }
-        Ok(None)
+        match SemanticIssue::first_of(rejections) {
+            Some(issue) => Err(CheckStop::Issue(issue)),
+            None => Ok(None),
+        }
     }
 
     /// Runs the new checker over the body and the contract of each function

@@ -838,6 +838,10 @@ macro_rules! report_field {
     ($fields:ident, $field:ident, source) => {
         $fields.field(stringify!($field), &Relation($field))
     };
+    // The repair's deletion, whose words the payload's fix already gives.
+    ($fields:ident, $field:ident, unprinted) => {
+        let _ = $field;
+    };
     ($fields:ident, $field:ident, separation) => {
         $fields.field(stringify!($field), &Separation($field))
     };
@@ -1368,7 +1372,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
     InvalidPredicateCondition;
-    RedundantCondition { residual, decided, disposition, facts, mechanical_fix };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix, repair: unprinted };
     InvalidConditionalForm { mechanical_fix };
     UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
     UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };

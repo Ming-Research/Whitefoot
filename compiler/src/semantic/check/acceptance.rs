@@ -224,8 +224,10 @@ impl<'unit> DeclarationInventory<'unit> {
                 disposition: None,
                 facts: outcome.facts.clone(),
                 mechanical_fix: format!("{repair}{facts}"),
+                repair: None,
             },
             request: None,
+            further: Vec::new(),
         })
     }
     fn undischarged_loop_invariant(
@@ -284,6 +286,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     },
                 },
                 request: None,
+                further: Vec::new(),
             });
         }
         let incoming_edge = if outcome.proof.base {
@@ -316,6 +319,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 mechanical_fix,
             },
             request: None,
+            further: Vec::new(),
         })
     }
     fn undischarged_source_proof(
@@ -353,6 +357,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     mechanical_fix,
                 },
                 request: None,
+                further: Vec::new(),
             });
         }
         if !outcome.certificate_written {
@@ -375,6 +380,7 @@ impl<'unit> DeclarationInventory<'unit> {
                     mechanical_fix: repairs::local_invariant(repair, &outcome.name),
                 },
                 request: None,
+                further: Vec::new(),
             });
         }
         let failure_obligation = |failure| match failure {
@@ -450,6 +456,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 mechanical_fix: mechanical_fix.to_owned(),
             },
             request: None,
+            further: Vec::new(),
         })
     }
 }
@@ -922,6 +929,7 @@ impl<'unit> TypeContext<'unit> {
             location,
             kind,
             request: None,
+            further: Vec::new(),
         })
     }
     fn undischarged_call_requirement(
@@ -974,6 +982,7 @@ impl<'unit> TypeContext<'unit> {
                     disposition: static_disposition,
                 },
                 request: None,
+                further: Vec::new(),
             });
         }
         let requires_clause = self.declarations.node_location(&outcome.requires_clause)?;
@@ -1012,6 +1021,7 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix,
                 },
                 request: None,
+                further: Vec::new(),
             });
         }
         let signature = self
@@ -1067,6 +1077,7 @@ impl<'unit> TypeContext<'unit> {
                 },
             )),
             request: None,
+            further: Vec::new(),
         })
     }
     /// [REF-1, DIAG-1] read existing capture provenance only after the
@@ -1133,6 +1144,7 @@ impl<'unit> TypeContext<'unit> {
                 mechanical_fix: repairs::NO_SELECTED_EXIT,
             },
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -1233,6 +1245,7 @@ impl<'unit> TypeContext<'unit> {
                 },
             )),
             request: None,
+            further: Vec::new(),
         })
     }
     /// [FN-9] the functions whose `ensures` a writer can add to: every one

@@ -296,6 +296,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 location: SemanticLocation::SourceNode(path.clone(), coordinate),
                 kind,
                 request: None,
+                further: Vec::new(),
             }),
             _ => CheckStop::Compiler(SemanticCompilerFailure::InvalidCanonicalTree),
         }
@@ -321,6 +322,7 @@ impl<'unit> DeclarationInventory<'unit> {
             location: SemanticLocation::SourceNode(path, coordinate),
             kind,
             request: None,
+            further: Vec::new(),
         }))
     }
     /// One node a rejection payload names, with its complete source extent,

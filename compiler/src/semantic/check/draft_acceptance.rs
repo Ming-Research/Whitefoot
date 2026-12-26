@@ -481,8 +481,10 @@ impl TypeContext<'_> {
                 disposition: Some(disposition),
                 facts: decided.facts.clone(),
                 mechanical_fix,
+                repair: Some(Box::new(repair.clone())),
             },
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -544,6 +546,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -647,6 +650,7 @@ impl TypeContext<'_> {
             location: self.declarations.node_location(&record.site)?,
             kind,
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -778,6 +782,7 @@ impl TypeContext<'_> {
                 mechanical_fix: repair,
             },
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -814,6 +819,7 @@ impl TypeContext<'_> {
                     .join("; or "),
             },
             request: None,
+            further: Vec::new(),
         })
     }
 
@@ -868,6 +874,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            further: Vec::new(),
         })
     }
 

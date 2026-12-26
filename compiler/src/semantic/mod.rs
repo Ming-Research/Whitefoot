@@ -1313,6 +1313,9 @@ pub enum SemanticIssueKind {
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.
         mechanical_fix: String,
+        /// The deletion that repair directs, which the request that deletes
+        /// redundant source carries out [DIAG-3].
+        repair: Option<Box<kernel::redundancy::Repair<NodePath>>>,
     },
     /// A conditional was written in a form GRAM-6 does not admit for its
     /// class: a Bool-scrutinee `match`, an empty `else`, or an `else` block
@@ -1997,9 +2000,21 @@ pub struct SemanticIssue {
     /// template's source, which owns the failure, and this names the
     /// requester [FN-2, MOD-8].
     pub(crate) request: Option<crate::SyntaxCoordinate>,
+    /// The rejection of each other function the same judgment rejects, in the
+    /// order they are reported in. A check reports the first alone; the request
+    /// that deletes redundant source reads every one [DIAG-3].
+    pub(crate) further: Vec<SemanticIssue>,
 }
 
 impl SemanticIssue {
+    /// The first of `issues`, holding the others.
+    pub(crate) fn first_of(issues: impl IntoIterator<Item = Box<Self>>) -> Option<Box<Self>> {
+        let mut issues = issues.into_iter();
+        let mut first = issues.next()?;
+        first.further = issues.map(|issue| *issue).collect();
+        Some(first)
+    }
+
     /// Returns the exact numbered rule established by this rejection.
     #[must_use]
     pub const fn rule_id(&self) -> &'static str {

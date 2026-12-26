@@ -1598,6 +1598,7 @@ impl<'unit> Checker<'_, 'unit> {
             location: SemanticLocation::SourceNode(origin.node().clone(), origin.coordinate()),
             kind,
             request: None,
+            further: Vec::new(),
         }))
     }
 }

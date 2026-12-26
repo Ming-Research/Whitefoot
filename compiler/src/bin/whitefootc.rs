@@ -17,8 +17,8 @@ use whitefoot::{
     ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, OverlapLowering,
     RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
     SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
-    build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_with_cache, compile_for_emission, content_digest, discover_module_sources, entry_verdict,
+    RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
+    check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
     form_module_program_graph, format_module_program, module_program_identity, module_verdict,
     prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
     resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
@@ -42,7 +42,7 @@ use whitefoot::{
 };
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
-[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
+[--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format | --delete-redundant] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
 
 // The compiler walks typed source and lowering trees recursively. Windows
 // gives the process's primary thread a 1 MiB stack by default, which is small
@@ -345,6 +345,15 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
                 })?;
             return rewrite_formatted_files(&files);
         }
+        if options.delete_redundant {
+            let (graph, sources) = read_module_program(graph)?;
+            let inputs = module_inputs(&sources);
+            let destinations = resolve_format_destinations(sources.iter().map(|source| Path::new(&source.display_path)))?;
+            let deletion =
+                delete_redundant_in_program(&graph, &inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            let originals = sources.iter().map(|source| source.bytes.clone()).collect();
+            return finish_deletion(deletion, originals, &destinations);
+        }
         let Some((module, program)) =
             run_module_program(&options, graph, cache.as_ref(), &mut report)?
         else {
@@ -352,7 +361,7 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         };
         return finish(&options, &module, program, cache.as_ref(), &mut report);
     }
-    let destinations = if options.format {
+    let destinations = if options.format || options.delete_redundant {
         Some(resolve_format_destinations(
             options.sources.iter().map(PathBuf::as_path),
         )?)
@@ -373,6 +382,10 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
         .map(|((logical, display), bytes)| SourceInput::from_host_path(logical, display, bytes))
         .collect();
     if let Some(destinations) = destinations {
+        if options.delete_redundant {
+            let deletion = delete_redundant_sources(&inputs, CompilerLimits::default()).map_err(Stop::Compilation)?;
+            return finish_deletion(deletion, bytes, &destinations);
+        }
         let rendered = canonical_format(&inputs, FormatGrammar::Program, CompilerLimits::default())
             .map_err(Stop::Compilation)?;
         let files = rendered
@@ -435,6 +448,41 @@ fn run(arguments: &[String]) -> Result<(), Stop> {
     finish(&options, &module, program, cache.as_ref(), &mut report)
 }
 
+/// Writes the sources a deletion request changed, lists what it leaves to a
+/// person, and fails the invocation with the rejection that stopped it, if one
+/// did [DIAG-3].
+fn finish_deletion(
+    deletion: RedundantDeletion,
+    originals: Vec<Vec<u8>>,
+    destinations: &[PathBuf],
+) -> Result<(), Stop> {
+    let files = deletion
+        .sources
+        .into_iter()
+        .zip(destinations.iter().zip(originals))
+        .map(|(bytes, (path, original))| FormattedFile { path: path.clone(), original, bytes })
+        .collect::<Vec<_>>();
+    rewrite_formatted_destinations(&files, destinations)?;
+    for statement in &deletion.unreachable {
+        println!("unreachable after a deletion, delete it: {statement}");
+    }
+    match &deletion.unread {
+        Some(names) => {
+            for name in names {
+                println!("no longer read after a deletion: {name}");
+            }
+        }
+        None => println!("the bindings no longer read after a deletion could not be listed"),
+    }
+    for test in &deletion.undeleted {
+        println!("decided, rewrite it by its repair: {test}");
+    }
+    match deletion.rejection {
+        Some(rejection) => Err(Stop::Compilation(rejection)),
+        None => Ok(()),
+    }
+}
+
 /// A sibling temporary file owned until it is renamed over its source.
 /// Dropping removes an uncommitted temporary unless retained for recovery.
 struct StagedFormat {
@@ -485,7 +533,7 @@ fn resolve_format_destinations<'path>(
         })?;
         if let Some(first) = seen.insert(destination.clone(), path) {
             return Err(Stop::invocation(format!(
-                "--format names the same file more than once: {} and {} resolve to {}",
+                "the same file is named more than once: {} and {} resolve to {}",
                 first.display(),
                 path.display(),
                 destination.display()
@@ -1817,6 +1865,8 @@ struct Options {
     check: bool,
     /// Rewrite only the canonical rendering, without semantic checking.
     format: bool,
+    /// Delete redundant source in place [DIAG-3].
+    delete_redundant: bool,
     /// The module program's graph file [MOD-1], instead of source records.
     graph: Option<PathBuf>,
     /// The graph entry to build [MOD-9].
@@ -1869,6 +1919,7 @@ impl Options {
         let mut lock_ledger = false;
         let mut check = false;
         let mut format = false;
+        let mut delete_redundant = false;
         let mut graph = None;
         let mut entry = None;
         let mut function = None;
@@ -1959,6 +2010,7 @@ impl Options {
                 }
                 "--check" => check = true,
                 "--format" => format = true,
+                "--delete-redundant" => delete_redundant = true,
                 "--check-modules" => check_modules = true,
                 "--report" => report = true,
                 "--render-interface" | "--compare-interface" => {
@@ -2055,7 +2107,10 @@ impl Options {
             }
             cursor += 1;
         }
-        if format {
+        if format && delete_redundant {
+            return Err("--format is incompatible with --delete-redundant".to_owned());
+        }
+        if format || delete_redundant {
             let incompatible = [
                 (emit_llvm, "--emit-llvm"),
                 (check, "--check"),
@@ -2085,7 +2140,8 @@ impl Options {
                 (against.is_some(), "--against"),
             ];
             if let Some((_, option)) = incompatible.iter().find(|(present, _)| *present) {
-                return Err(format!("--format is incompatible with {option}"));
+                let rewriting = if format { "--format" } else { "--delete-redundant" };
+                return Err(format!("{rewriting} is incompatible with {option}"));
             }
         }
         if graph.is_some() != sources.is_empty() {
@@ -2233,6 +2289,7 @@ impl Options {
             lock_ledger,
             check,
             format,
+            delete_redundant,
             graph,
             entry,
             function,
@@ -2443,6 +2500,39 @@ mod tests {
             b"const answer: u64 = 7_u64;\n\nfn kept(flag: Bool) -> result: Bool pure contract {\n  requires flag is True;\n} {\n  return flag;\n}\n\nfn main() -> result: u64 pure {\n  return answer;\n}\n"
         );
         run_sources("--check", &[&source]).expect("the rewritten program is accepted");
+    }
+
+    /// [DIAG-3] the request writes a deletion in place, writes nothing where
+    /// another rejection comes first, and does both over a module program.
+    #[test]
+    fn redundant_source_is_deleted_in_place() {
+        const DECIDED: &str = "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  if x < 9_u64 {\n    set y = 1_u64;\n  }\n  return y;\n}\n";
+        const DELETED: &str = "fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} {\n  let y = x;\n  set y = 1_u64;\n  return y;\n}\n";
+        const UNPROVED: &str = "\nfn double(x: u64) -> result: u64 pure {\n  return x + x;\n}\n";
+        let directory = FormatDirectory::new();
+        let source = directory.write("choose.wf", DECIDED.as_bytes());
+        run_sources("--delete-redundant", &[&source]).expect("the test is deleted");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), DELETED);
+        run_sources("--check", &[&source]).expect("the result is accepted");
+
+        let both = format!("{DECIDED}{UNPROVED}");
+        std::fs::write(&source, &both).unwrap();
+        let stopped = run_sources("--delete-redundant", &[&source])
+            .expect_err("an unproved operation stops the request")
+            .render(DiagnosticFormat::Text);
+        assert!(stopped.contains("OP-17"), "{stopped}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), both);
+
+        let graph = directory.write("modules.wfg", b"pkg: [];\n");
+        directory.write("module.wfm", b"public fn choose(x: u64) -> result: u64 pure contract {\n  requires x < 8_u64;\n} doc \"Gives one.\";\n");
+        std::fs::write(&source, DECIDED).unwrap();
+        super::run(&[
+            "--graph".to_owned(),
+            graph.to_string_lossy().into_owned(),
+            "--delete-redundant".to_owned(),
+        ])
+        .expect("the test is deleted from the module");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), DELETED);
     }
 
     #[test]
@@ -2704,7 +2794,7 @@ mod tests {
             ));
             let diagnostic = failure.render(DiagnosticFormat::Text);
             assert!(
-                diagnostic.contains("--format names the same file more than once"),
+                diagnostic.contains("the same file is named more than once"),
                 "{diagnostic}"
             );
             assert_eq!(std::fs::read(&source).unwrap(), original);
@@ -2728,7 +2818,7 @@ mod tests {
             .expect_err("even unchanged module-program records need distinct destinations")
             .render(DiagnosticFormat::Text);
         assert!(
-            failure.contains("--format names the same file more than once"),
+            failure.contains("the same file is named more than once"),
             "{failure}"
         );
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
@@ -2959,18 +3049,22 @@ mod tests {
             ("--compare-interface", Some("pkg")),
             ("--against", Some("old/modules.wfg")),
         ];
-        for &(option, value) in incompatible {
-            let mut arguments = vec!["--graph", "modules.wfg", "--format", option];
-            arguments.extend(value);
-            let error = parse(&arguments)
-                .err()
-                .expect("a competing mode is refused");
-            assert!(
-                error.contains("--format is incompatible with"),
-                "{arguments:?}: {error}"
-            );
-            assert!(error.contains(option), "{arguments:?}: {error}");
+        for mode in ["--format", "--delete-redundant"] {
+            for &(option, value) in incompatible {
+                let mut arguments = vec!["--graph", "modules.wfg", mode, option];
+                arguments.extend(value);
+                let error = parse(&arguments)
+                    .err()
+                    .expect("a competing mode is refused");
+                assert!(
+                    error.contains(&format!("{mode} is incompatible with")),
+                    "{arguments:?}: {error}"
+                );
+                assert!(error.contains(option), "{arguments:?}: {error}");
+            }
         }
+        let error = parse(&["--format", "--delete-redundant", "value.wf"]).err().expect("two rewriting modes");
+        assert!(error.contains("--delete-redundant"), "{error}");
     }
 
     /// The ordinary linked library uses one platform link set independent of

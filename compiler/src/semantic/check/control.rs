@@ -337,6 +337,7 @@ impl<'unit> Checker<'_, 'unit> {
                         ),
                         kind: SemanticIssueKind::ReturnMismatch,
                         request: None,
+                        further: Vec::new(),
                     }));
                 }
                 let drops =

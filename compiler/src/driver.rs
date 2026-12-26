@@ -42,6 +42,7 @@ pub use draft_rules::{
     check_module_program_using, check_module_under, check_under, check_using,
     compile_with_overlap_under,
 };
+pub use redundant_deletion::{RedundantDeletion, delete_redundant_in_program, delete_redundant_sources};
 pub use packages::{
     FormattedFile, ModuleProgramFailure, form_module_program_graph,
     form_module_program_graph_under, format_module_program,
@@ -230,6 +231,9 @@ pub struct CompilationFailure {
     record: Box<Record>,
     coordinate: Option<crate::SyntaxCoordinate>,
     additional: Vec<Self>,
+    /// What the request that deletes redundant source reads of a semantic
+    /// rejection [DIAG-3].
+    redundant: Option<Box<redundant_deletion::Found>>,
 }
 
 /// One source rejection's structured evidence, retained in recorded verdicts.
@@ -339,6 +343,7 @@ impl CompilationFailure {
             record: Box::new(Record::opaque(&detail)),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -544,6 +549,7 @@ impl CompilationFailure {
             )),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -563,6 +569,7 @@ impl CompilationFailure {
             record: Box::new(Record::placed(issue, bundle, at)),
             coordinate: None,
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -577,6 +584,7 @@ impl CompilationFailure {
             record: Box::new(Record::located(unsupported, bundle, coordinate, Anchor::Start)),
             coordinate: Some(coordinate),
             additional: Vec::new(),
+            redundant: None,
         }
     }
 
@@ -608,6 +616,7 @@ impl CompilationFailure {
                 record,
                 coordinate: Some(coordinate),
                 additional: Vec::new(),
+                redundant: None,
             }
         } else {
             Self {
@@ -617,8 +626,27 @@ impl CompilationFailure {
                 record,
                 coordinate: Some(coordinate),
                 additional: Vec::new(),
+                redundant: None,
             }
         }
+    }
+
+    /// The semantic rejection `issue` of `resolved`, with the deletions that
+    /// repair it and the further rejections of the same judgment [DIAG-3].
+    fn semantic(issue: &crate::semantic::SemanticIssue, resolved: &ResolvedSyntaxUnit, bundle: &SourceBundle) -> Self {
+        let mut failure = Self::at_source(
+            CompilationStage::Semantics,
+            issue.rule_id(),
+            issue,
+            bundle,
+            issue.location().coordinate(),
+            Anchor::Start,
+        );
+        failure.redundant = Some(Box::new(redundant_deletion::Found {
+            repairs: redundant_deletion::repairs(issue, resolved.syntax(), bundle),
+            further: issue.further.iter().map(|issue| Self::semantic(issue, resolved, bundle)).collect(),
+        }));
+        failure
     }
 
     /// Returns the stage of the first reported rejection.
@@ -3627,14 +3655,7 @@ where
             // line of the file the caller named, so it is printed the same
             // way a syntax rejection's is. A rejection in a concrete
             // instance also names the call that requested it [FN-2, MOD-8].
-            return Err(CompilationFailure::at_source(
-                CompilationStage::Semantics,
-                issue.rule_id(),
-                &issue,
-                &bundle,
-                issue.location().coordinate(),
-                Anchor::Start,
-            ));
+            return Err(CompilationFailure::semantic(&issue, &resolved, &bundle));
         }
         SemanticOutcome::ResolutionIssue { issue, .. } => {
             return Err(CompilationFailure::at_source(
