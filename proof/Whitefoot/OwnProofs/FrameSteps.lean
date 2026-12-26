@@ -1635,9 +1635,8 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
       have hk := kept_same (StackOrder.atomic_store hend hs hc hex hp mode step) q
       suffices All T m.store m.trace n.strands from this.keep hk
       simp only [Ready, mode, hfr, resume] at ready
-      have alone := (reached_strands reach.1 reach.2.2.1).held_alone hs mode
       simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte,
-        atomicStep, alone] at step
+        atomicStep] at step
       repeat' split at step
       all_goals first
         | (cases step; done)

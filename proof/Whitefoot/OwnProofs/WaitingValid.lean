@@ -469,8 +469,7 @@ theorem waits_from (h : R.StepFrom m s st m') (mem : y ∈ m'.strands) (waits : 
       rw [now] at e
       cases e
     · obtain ⟨X, strands, _, _, _, _, _, _, kind⟩ :=
-        atomic_strands live found going supplied pending atomic stack
-          ((reached_strands reach.1 reach.2.2.1).held_alone found atomic) taken
+        atomic_strands live found going supplied pending atomic stack taken
       rcases kind with ⟨_, still, seen'', now⟩ | ⟨_, now, _⟩
       · rw [strands] at there
         rcases mem_setL there with ⟨rfl, _⟩ | ⟨old, _⟩

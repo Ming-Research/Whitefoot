@@ -185,7 +185,7 @@ theorem closed_stack {store : Store} :
   | cons f rest ih =>
     intro hold g hg
     obtain ⟨fn, j, b, hn, hb, c⟩ := HoldingChanges.stackHolding_cons hold
-    rcases c with ⟨nat, tail⟩ | ⟨_, lab, tail⟩ | ⟨x, o, _, _, eq, _⟩
+    rcases c with ⟨nat, tail⟩ | ⟨_, lab, tail⟩ | ⟨x, _, _, names, _⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · intro fn' j' b' x' hn' hb'
         rw [hn] at hn'
@@ -204,7 +204,8 @@ theorem closed_stack {store : Store} :
         rw [lab]
         simp
       · exact ih tail g hg
-    · cases eq
+    · obtain ⟨_, bad, _⟩ := HoldingChanges.holds_target names
+      cases bad
 
 /-- What the run keeps at a frame, read at its point. -/
 def Tracked (R : Realized C P Ty) (u : Store) (t : History) (h : List ObjId) (g : Frame P)

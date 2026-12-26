@@ -1196,7 +1196,7 @@ theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd :
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   obtain ⟨st', hstr, hid, _, hcase⟩ :=
-    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
+    atomic_out hend hs hc hx hp hm hfr h
   refine still_keys (st := st) old mem hstr hid (by rw [store]; exact .refl)
     (fun _ _ _ _ _ _ => .of_eq store) fun held => ?_
   rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩

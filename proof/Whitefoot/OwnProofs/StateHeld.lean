@@ -208,7 +208,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
     rw [d.body] at hb
     cases hb
-    rcases c with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, _, _, below⟩
+    rcases c with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, below⟩
     · rw [atomic] at plain
       cases plain
     · have both : some (some x) = some none := label.symm.trans shut

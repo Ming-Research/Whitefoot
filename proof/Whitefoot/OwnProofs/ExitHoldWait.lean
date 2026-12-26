@@ -96,9 +96,9 @@ theorem atomic_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : 
     have bound : ∀ y, y ∈ b.statementBinders x ↔ BeginAt R g y := fun y =>
       (Body.statementBinders_begun nd (List.mem_of_getElem? hnode) (Ev.mem_of_getLast? hlast)).trans
         ⟨fun mem => ⟨fn, j, b, node, hn1, hb, hnode, _, hlast, mem⟩, beginAt_mem hn1 hb hnode hlast⟩
-    have named : NamesAll m.store g.act (b.statementBinders x) (hd.held o) := by
-      obtain ⟨names, all⟩ := hinv.wr st hmem o hd seen next g rest hm hfr
-      refine ⟨fun y hy => names y ((bound y).mp hy), fun i mem => ?_⟩
+    have named : NamesAll m.store g.act x (b.statementBinders x) (hd.held o) := by
+      obtain ⟨target, names, all⟩ := hinv.wr st hmem o hd seen next g rest hm hfr
+      refine ⟨⟨o, rfl, target x hbeg⟩, fun y hy => names y ((bound y).mp hy), fun i mem => ?_⟩
       obtain ⟨y, begins, root⟩ := all i mem
       exact ⟨y, (bound y).mpr begins, root⟩
     have sh0 := hinv.sh st hmem

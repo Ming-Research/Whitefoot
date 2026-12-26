@@ -38,9 +38,11 @@ omit [Code C P] [DecidableEq Ty] in
 theorem pr_iff {a : ActId} {x : String} : Pr R m a x ↔ ∃ y ∈ m.strands, PrS R y a x := Iff.rfl
 
 /-- A strand waiting at a statement's begin: the statement's bindings already
-reference its objects, and each of its objects is one's. -/
+reference its objects, the target's its target, and each of its objects is
+one's. -/
 def WRs (R : Realized C P Ty) (store : Store) (y : Strand P) : Prop :=
   ∀ o hd seen next g rest, y.mode = .atomic o hd seen next → y.frames = g :: rest →
+    (∀ x, BeginTarget R g x → store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩)) ∧
     (∀ x, BeginAt R g x → ∃ i ∈ hd.held o, store.root? (.binding g.act x) = some (.ref ⟨.state i, []⟩)) ∧
     ∀ i ∈ hd.held o, ∃ x, BeginAt R g x ∧ store.root? (.binding g.act x) = some (.ref ⟨.state i, []⟩)
 
@@ -75,8 +77,8 @@ theorem WRs.congr {store store' : Store} {y y' : Strand P} (h : WRs R store y) (
   have frames₀ : y.frames = g :: rest := hf.symm.trans frames
   have at_ : ∀ x, BeginAt R g x → store'.root? (.binding g.act x) = store.root? (.binding g.act x) :=
     fun x begins => same g x ⟨⟨o, hd, seen₀, next, mode₀⟩, rest, frames₀, begins⟩
-  obtain ⟨names, named⟩ := h o hd seen₀ next g rest mode₀ frames₀
-  refine ⟨fun x begins => ?_, fun i mem => ?_⟩
+  obtain ⟨target, names, named⟩ := h o hd seen₀ next g rest mode₀ frames₀
+  refine ⟨fun x begins => (at_ x begins.begins).trans (target x begins), fun x begins => ?_, fun i mem => ?_⟩
   · obtain ⟨i, mem, root⟩ := names x begins
     exact ⟨i, mem, (at_ x begins).trans root⟩
   · obtain ⟨x, begins, root⟩ := named i mem
@@ -108,7 +110,7 @@ theorem sh_open_root {store : Store} :
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
       rw [h2] at h2'
       obtain rfl := Option.some.inj h2'
-      obtain ⟨o, _, hroot⟩ := ((sh_cons_open h1 h2 ha hl).mp h).1.1 x mem
+      obtain ⟨o, _, hroot⟩ := ((sh_cons_open h1 h2 ha hl).mp h).1.each x mem
       exact ⟨o, hroot⟩
     · cases ha : b.hasAtomic with
       | false => exact sh_open_root rest objs ((sh_cons_plain h1 h2 ha).mp h) g hg' x hopen
@@ -128,7 +130,7 @@ theorem pr_ref (hinv : HoldInv R m) {a : ActId} {x : String} (h : Pr R m a x) :
   obtain ⟨y, hy, g, hg, rfl, hp⟩ := h
   rcases hp with ho | ⟨⟨o, hd, seen, next, hm⟩, rest, hfr, hb⟩
   · exact sh_open_root y.frames y.holding (hinv.sh y hy) g hg x ho
-  · obtain ⟨i, _, root⟩ := (hinv.wr y hy o hd seen next g rest hm hfr).1 x hb
+  · obtain ⟨i, _, root⟩ := (hinv.wr y hy o hd seen next g rest hm hfr).2.1 x hb
     exact ⟨i, root⟩
 
 /-- The frame of an open or awaited binding is the frame of its activation. -/

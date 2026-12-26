@@ -2115,8 +2115,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
       rw [h2]
       exact stacks_set rfl old (stk'.top hfr hfr' rfl rfl rfl hres)
     · obtain ⟨st', h2, _, _, _, _, _, hres, hcase⟩ :=
-        Strands.atomic_strands hend hs hc hex hp hmode hfr
-          ((reached_strands h.1 h.2.2.1).held_alone hs hmode) hu
+        Strands.atomic_strands hend hs hc hex hp hmode hfr hu
       refine ⟨by rw [atomic_store hend hs hc hex hp hmode hu]; exact inv.1, ?_⟩
       rw [h2]
       rcases hcase with ⟨_, hf', _⟩ | ⟨_, _, hf'⟩

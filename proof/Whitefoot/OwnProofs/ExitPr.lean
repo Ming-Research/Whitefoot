@@ -154,7 +154,7 @@ theorem sh_cons_open {store : Store} {f : Frame P} {rest : List (Frame P)} {objs
     (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
     (hl : (b.opensOnEntry[j]?).bind id = some (some x)) :
     stackHolding R store (f :: rest) objs ↔
-      NamesAll store f.act (b.statementBinders x) objs ∧ stackHolding R store rest [] := by
+      NamesAll store f.act x (b.statementBinders x) objs ∧ stackHolding R store rest [] := by
   simp only [stackHolding]
   constructor
   · rintro ⟨fn', j', b', h1', h2', h3⟩
@@ -186,14 +186,16 @@ theorem sh_cons_unlabelled {store : Store} {f : Frame P} {rest : List (Frame P)}
   exact h3
 
 /-- Bindings that hold what they held name what they named. -/
-theorem NamesAll.congr {store store' : Store} {act : ActId} {ys : List String} {objs : List ObjId}
-    (h : NamesAll store act ys objs)
+theorem _root_.Kernel.ExitFacts.NamesAll.congr {store store' : Store} {act : ActId} {x : String} {ys : List String}
+    {objs : List ObjId} (h : NamesAll store act x ys objs) (here : x ∈ ys)
     (same : ∀ y ∈ ys, store'.root? (.binding act y) = store.root? (.binding act y)) :
-    NamesAll store' act ys objs := by
-  refine ⟨fun y hy => ?_, fun o ho => ?_⟩
-  · obtain ⟨o, ho, root⟩ := h.1 y hy
+    NamesAll store' act x ys objs := by
+  refine ⟨?_, fun y hy => ?_, fun o ho => ?_⟩
+  · obtain ⟨o, first, root⟩ := h.target
+    exact ⟨o, first, (same x here).trans root⟩
+  · obtain ⟨o, ho, root⟩ := h.each y hy
     exact ⟨o, ho, (same y hy).trans root⟩
-  · obtain ⟨y, hy, root⟩ := h.2 o ho
+  · obtain ⟨y, hy, root⟩ := h.all o ho
     exact ⟨y, hy, (same y hy).trans root⟩
 
 omit [Code C P] [DecidableEq Ty] in
@@ -223,7 +225,7 @@ theorem sh_congr {store store' : Store} :
           exact sh_congr rest objs hrest h
         | some x =>
           rw [sh_cons_open h1 h2 ha hl] at h ⊢
-          exact ⟨h.1.congr fun y hy => hs f List.mem_cons_self y ⟨fn, j, b, h1, h2, ha, x, hl, hy⟩,
+          exact ⟨h.1.congr (b.target_binder x) fun y hy => hs f List.mem_cons_self y ⟨fn, j, b, h1, h2, ha, x, hl, hy⟩,
             sh_congr rest [] hrest h.2⟩
 
 omit [Code C P] [DecidableEq Ty] in
@@ -302,7 +304,7 @@ theorem sh_take {store : Store} {f f' : Frame P} {rest : List (Frame P)} {objs :
     (h1' : R.nodeOf f'.point = some (fn, k)) (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
     (hlab : (b.opensOnEntry[j]?).bind id = some none)
     (hlab' : (b.opensOnEntry[k]?).bind id = some (some x)) (hact : f'.act = f.act)
-    (named : NamesAll store f.act (b.statementBinders x) objs)
+    (named : NamesAll store f.act x (b.statementBinders x) objs)
     (h : stackHolding R store (f :: rest) []) : stackHolding R store (f' :: rest) objs :=
   (sh_cons_open h1' h2 ha hlab').mpr ⟨by rw [hact]; exact named, (sh_cons_closed h1 h2 ha hlab).mp h⟩
 

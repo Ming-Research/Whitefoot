@@ -198,7 +198,7 @@ private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits
   obtain ⟨fn₁, j₁, b₁, hn₁, hb₁, state⟩ := HoldingChanges.stackHolding_cons holding
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans hn₁))
   obtain rfl := Option.some.inj (rf.body.symm.trans hb₁)
-  rcases state with ⟨none, _⟩ | ⟨atomic, lab, _⟩ | ⟨y, o, _, lab, _⟩
+  rcases state with ⟨none, _⟩ | ⟨atomic, lab, _⟩ | ⟨y, _, lab, _⟩
   · exact label_closed none k x label
   · obtain ⟨out, ho⟩ := StateLanding.closed_out rf.closed rf.hn lab
     obtain rfl := Node.openAfter_plain plain.1 plain.2 ho
@@ -235,7 +235,7 @@ private theorem closed_empty {store : Store} {objs : List ObjId} :
     intro h closed
     have below := fun x hx => closed x (List.mem_cons_of_mem _ hx)
     obtain ⟨fn, j, b, hn, hb, state⟩ := HoldingChanges.stackHolding_cons h
-    rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, _, lab, _⟩
+    rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨x, _, lab, _⟩
     · exact ih tail below
     · exact ih tail below
     · exact absurd lab (closed g List.mem_cons_self fn j b x hn hb)
@@ -405,7 +405,7 @@ theorem beginsUnheld_of_waits (waiting : ∃ waits, WaitsFormed waits R.prog) (r
   obtain ⟨fn', j', b', point, body, state⟩ := HoldingChanges.stackHolding_cons holding
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans point))
   obtain rfl := Option.some.inj (rf.body.symm.trans body)
-  rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨y, _, _, lab, _⟩
+  rcases state with ⟨_, tail⟩ | ⟨_, _, tail⟩ | ⟨y, _, lab, _⟩
   · exact closed_empty callers tail closed
   · exact closed_empty callers tail closed
   · exact absurd rfl ((rf.quiet y lab _ mem).1 x h gd)

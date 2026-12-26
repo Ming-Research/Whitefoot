@@ -327,8 +327,7 @@ theorem strand_closed (headers : HeadersMatchTheirStatements R) (reach : R.Reach
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin
       exact closed_set hstr old (closed_head own hfr frames only (writable_back hn1 hn2 hb
         ((hinv.wl st mem).1 ids next g rest hmode hfr fn j k b hn1 hn2 hb)))
-    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
-        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+    · obtain ⟨st', hstr, _, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
       rcases hcase with ⟨_, frames, _, _, only⟩ | ⟨_, _, frames, words, free, only⟩
       · exact closed_set hstr old (closed_sub own (fun g hg => by rw [← frames]; exact hg) only)
       · refine closed_set hstr old fun read => ?_

@@ -409,15 +409,19 @@ theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
   rw [d.body] at hb
   cases hb
-  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, o, _, hl, _⟩
+  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
   · rw [atomic] at hA
     cases hA
   · exact ⟨none, hl⟩
   · exact ⟨some x, hl⟩
 
+theorem begun_binder (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {x : String} (hx : x ∈ e.begun) :
+    x ∈ d.b.atomicBinders :=
+  Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, he, hx⟩
+
 theorem begin_binder (d : RowWhole C P Ty) {x : String} {p : RPlace Ty} {g : AtomicHead Ty}
     (he : Ev.atomicBegin x p g ∈ d.node.evs) : x ∈ d.b.atomicBinders :=
-  List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
+  begun_binder d he (Ev.target_begun x p g)
 
 /-- A statement's binding is bound by no source of the body. -/
 theorem binder_unbound (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {x : String}

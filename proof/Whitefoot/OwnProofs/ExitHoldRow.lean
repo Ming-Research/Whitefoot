@@ -35,8 +35,7 @@ theorem begin_ctl {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P →
     {o : ObjId} {hd : Atomic} {n : P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :
     ∃ x h g, evs.getLast? = some (Ev.atomicBegin x h g) ∧
-      store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) ∧
-      NamesAll store act (Ev.atomicBegin x h g).begun (hd.held o) := by
+      NamesAll store act x (Ev.atomicBegin x h g).begun (hd.held o) := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
@@ -53,7 +52,7 @@ theorem begin_ctl {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P →
         have both := List.all_eq_true.mp zips _ mem
         simp only [Bool.and_eq_true, beq_iff_eq] at both
         exact both.1
-      refine ⟨x, h, g, rfl, root, fun y hy => ?_, fun i hi => ?_⟩
+      refine ⟨x, h, g, rfl, ⟨o, rfl, root⟩, fun y hy => ?_, fun i hi => ?_⟩
       · rcases Ev.mem_begun.mp hy with rfl | ⟨q, mem⟩
         · exact ⟨o, hd.target_mem_held o, root⟩
         · obtain ⟨i, hi, both⟩ := zip_of_left len mem
@@ -104,8 +103,7 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
   quiet : ∀ x, (b.opensOnEntry[j]?).bind id = some (some x) → ∀ e ∈ node.evs, Guards.Quiet e
   opens : ∀ o hd n, ctl = .atomicBegin o hd n → ∃ x h gd,
     node.evs.getLast? = some (Ev.atomicBegin x h gd) ∧
-      u.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧
-      NamesAll u f.act (Ev.atomicBegin x h gd).begun (hd.held o)
+      NamesAll u f.act x (Ev.atomicBegin x h gd).begun (hd.held o)
   closed : b.atomicsClosed = true
   edges : b.edgesFormed = true
   call : ∀ entry args dests resume, ctl = .call entry args dests resume →
@@ -795,7 +793,7 @@ theorem atomicBegin_inv {o : ObjId} {hd : Atomic} {n : P} {K : Machine P → Pro
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq hst)
   obtain ⟨⟨k, hk, hedge⟩, _⟩ := S.rf.edge
-  obtain ⟨xb, hb0, gd, hlast, _, named⟩ := S.rf.opens o hd n rfl
+  obtain ⟨xb, hb0, gd, hlast, named⟩ := S.rf.opens o hd n rfl
   have sh0 := hinv.sh st S.hmem
   rw [S.hfr] at sh0
   have ha : b.hasAtomic = true := hasAtomic_of_begin S.rf.hn hlast
@@ -812,9 +810,14 @@ theorem atomicBegin_inv {o : ObjId} {hd : Atomic} {n : P} {K : Machine P → Pro
     have hm2 : Mode.atomic o hd [] n = Mode.atomic o' hd' seen next := hmode'.symm.trans hm
     have hh2 := List.cons.inj (hfr'.symm.trans hfr2)
     rw [← (Mode.atomic.inj hm2).1, ← (Mode.atomic.inj hm2).2.1, ← hh2.1, hst]
-    refine ⟨fun x hB => named.1 x (beginAt_mem S.rf.point S.rf.body S.rf.hn hlast hB), fun i mem => ?_⟩
-    obtain ⟨x, bound, root⟩ := named.2 i mem
-    exact ⟨x, ⟨fn, j, b, node, S.rf.point, S.rf.body, S.rf.hn, _, hlast, bound⟩, root⟩
+    refine ⟨fun x hB => ?_, fun x hB => named.each x (beginAt_mem S.rf.point S.rf.body S.rf.hn hlast hB), fun i mem => ?_⟩
+    rotate_left
+    · obtain ⟨x, bound, root⟩ := named.all i mem
+      exact ⟨x, ⟨fn, j, b, node, S.rf.point, S.rf.body, S.rf.hn, _, hlast, bound⟩, root⟩
+    · obtain ⟨o'', first, root⟩ := named.target
+      obtain rfl : o = o'' := Option.some.inj first
+      rw [beginTarget_eq S.rf.point S.rf.body S.rf.hn hlast hB]
+      exact root
   have wl' : WLs R st' := by
     refine ⟨?_, ?_⟩
     · intro ids next g rest hm
