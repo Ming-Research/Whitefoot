@@ -1382,10 +1382,7 @@ private theorem inv_start [Code C P] (c : C)
       fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
       fun _ => ⟨List.all_eq_true.mpr fun q hq => (older q (.inl hq)).2,
         List.all_eq_true.mpr fun q hq => (older q (.inr hq)).2⟩⟩
-    exact List.mem_append_left _ (by
-      show b ∈ v.base.toList
-      rw [show v.base = some b from hb]
-      exact List.mem_singleton_self _)
+    exact List.mem_append_left _ (List.mem_map.mpr ⟨b, Option.mem_toList.mpr hb, rfl⟩)
   · intro x hx
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx

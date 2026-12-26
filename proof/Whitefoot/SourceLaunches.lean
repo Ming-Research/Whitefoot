@@ -212,10 +212,12 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c c.MemberPoint :=
 theorem firstFramesMakeNoTail {Q : Type} (c : Started SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
     FirstFramesMakeNoTail c env views := by
   intro _ _ _ _ _ _ m₀ st f callers s' accs ctl y k passed there _ _ frames row tail member act
+  have rows : RowsKeepFirst c c.code.MemberPoint :=
+    ⟨(siteCode_rowsKeepFirst c.code).begins, (siteCode_rowsKeepFirst c.code).stays⟩
   have own : c.code.MemberPoint f.point :=
-    (firstFrames (siteCode_rowsKeepFirst c.code) passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
+    (firstFrames rows passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
       ⟨by rw [act], k, by rw [act]; exact member⟩
-  have stays := own_execRow_finishes st.reach ((siteCode_rowsKeepFirst c.code).stays f.point f.act own) row
+  have stays := own_execRow_finishes st.reach (rows.stays f.point f.act own) row
   cases ctl <;> first | exact (stays : False).elim | (cases tail; done)
 
 private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
