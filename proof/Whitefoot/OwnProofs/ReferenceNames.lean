@@ -378,7 +378,7 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays
-  call reach run _ res _ _ hN _ := by
+  call reach run _ res _ _ hN _ _ := by
     rw [hN]
     exact call_names reach run res
   start reach run _ res _ _ hN _ := by

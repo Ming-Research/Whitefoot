@@ -531,7 +531,7 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
       | exact ⟨kept, kept⟩
       | exact True.intro
       | exact False.elim lands
-  call {m s st f callers u es entry n args dests N} reach run stack res input _ _ passed := by
+  call {m s st f callers u es entry n args dests N} reach run stack res input _ _ passed _ := by
     intro o named
     have origin := (row_leaves H reach run stack res).calls entry args dests n rfl o (by
       rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
@@ -702,7 +702,7 @@ theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowW
       ((row_leaves H d.reached d.running frames d.ran).names o (.inl ⟨x, k, ts, support, last, sel⟩))
   refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun i x t param =>
     ⟨fun _ held ts get ht => ?_, fun held ts get ht => uses_held fun o sel => ?_⟩⟩
-  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
+  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, ⟨here, _⟩, _⟩
     · exact named o entry
     · exact here
   · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.ran _ held ts get ht

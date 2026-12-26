@@ -60,7 +60,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
     cases ht
   landing reach run _ res _ input := lands (row_landing reach run res input).1
-  call reach run _ res input _ hN _ := by
+  call reach run _ res input _ hN _ _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach passed

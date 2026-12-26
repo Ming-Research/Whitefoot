@@ -232,7 +232,7 @@ def tracking (frames : R.ReachableFrames) (form : transfersFollowTailCalls R.pro
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ _ := by
     refine ⟨by rw [hN, PlaceFrame.bind_acts]; exact List.mem_cons_self, fun fn j b pt hb moves => ?_⟩
     obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run res
     obtain ⟨fn', _, at_, _⟩ := rf.call entry args dests n rfl

@@ -90,7 +90,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call reach run stack res input _ _ _ := calls reach run stack res input
+  call reach run stack res input _ _ _ _ := calls reach run stack res input
   start _ _ _ _ _ _ _ _ := empty _
 
 /-- A tracked fact at a running frame. -/

@@ -121,7 +121,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case host => exact to edge.2
     case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ _ := by
     rw [hN]
     rintro fn j b pt hb y hy ⟨r, point⟩
     exfalso

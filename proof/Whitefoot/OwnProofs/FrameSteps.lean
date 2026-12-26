@@ -698,6 +698,7 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
     R.result m st f = .ok u es (.call entry args dests n) → At m.store m.trace st.holding f callers →
     R.ReachedWith K N → N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args →
     Passed N.trace (f.origin, (m.counts f.origin).acts) args →
+    (∀ x ∈ f :: callers, Quiet x.act (m.afterRow s u es).trace N.trace) →
     At N.store N.trace st.holding
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
       ({ f with point := n } :: callers)
@@ -979,6 +980,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     (enter : ∀ entry args dests p (N : Machine P), ctl = .call entry args dests p → R.ReachedWith K N →
       N.store = bindArgs m.store (f.origin, (m.counts f.origin).acts) args →
       Passed N.trace (f.origin, (m.counts f.origin).acts) args →
+      (∀ x ∈ f :: fs, Quiet x.act m.trace N.trace) →
       T.At N.store N.trace st.holding
         { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
         ({ f with point := p } :: fs))
@@ -1029,6 +1031,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       bind_passed (by rfl) st.id _ args [] (by simp) uncalled
     have new := enter entry args dests p _ rfl after (by
       rw [commit_store, installed, counts_store, Machine.emit_store]) passed
+      (fun x hx => bind_quiet (by rfl) st.id _ args [] (by simp) (fresh x hx))
     rw [commit_store, installed, counts_store, Machine.emit_store] at new
     let g : Frame P :=
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
@@ -1558,12 +1561,12 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     refine fun name => (row_quiet reach run res st.id ?_ name).trans (old name)
     intro eq
     exact origin_ne_child f.origin _ (origin.trans (id.symm.trans (congrArg Prod.fst eq).symm))
-  · intro entry args dests p N eq reachN hN passed
+  · intro entry args dests p N eq reachN hN passed quiet
     subst eq
     rw [count]
     rw [hstore, count] at hN
     rw [count] at passed
-    exact T.call (st := st) reach run stack res input reachN hN passed
+    exact T.call (st := st) reach run stack res input reachN hN passed quiet
   · intro entry args dest p walk N eq reachN hN passed
     subst eq
     rw [count]
