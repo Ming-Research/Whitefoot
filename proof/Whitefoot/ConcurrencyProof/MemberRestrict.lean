@@ -596,6 +596,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   reduce := fun h ok _ => h.reduceAll ok
   results := fun h ok _ => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  note := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 /-- `Progress` is closed under what the host's steps compose. -/
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where

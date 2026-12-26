@@ -850,7 +850,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
     results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
-    commit := fun h => ⟨w.commit h.1, h.2⟩ }
+    commit := fun h => ⟨w.commit h.1, h.2⟩
+    note := fun h => ⟨w.note h.1, h.2⟩ }
 
 /-- The host marks the source of events but preserves their kinds. -/
 theorem Safe.mark (h : Safe m) (pre : a.trace.toList <+: m.trace.toList) :

@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
 import Whitefoot.Modules.Composition
@@ -103,12 +104,13 @@ structure Reader where
   Request : Type
   instances : Modules.InstanceChecks Request
   suppliedDecl : Modules.DeclRef → Bool
-  /-- Chapter 12: the typing its views read, and the judges and views of the
-  overlap sites. -/
+  /-- Chapter 12: the typing its views read, the judges of the overlap sites,
+  and the view of the site launched at each point of the code. An execution
+  reads a launch's view at the point it is made from (`viewsAt`). -/
   typing : SourceProgram → SourceTyping
   OverlapPlace : Type
   judges : SourceProgram → Judges OverlapPlace
-  views : SourceProgram → Views OverlapPlace
+  views : SourceProgram → SourcePt → SiteView OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
   code and the judgments of its states read of typing, calls, relations and
@@ -498,7 +500,8 @@ one.
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
   of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
   `StopOwner.unmodeled`.
-- `choice`: the compiler overlaps only what the judgment permits [PAR-1].
+- `choice`: at each launch an execution reaches, the compiler overlaps only
+  what the judgment permits of the place it is made from [PAR-1].
 
 What else the trusted base holds correct, the rest of the compiler and the
 runtime, the allocator, the operating system and the target machine, is that
@@ -522,7 +525,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
   definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
     (R.startOf src start)
-  choice : PermittedChoice (R.judges src) (R.views src) env
+  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
 
 /-! ## The three statements -/
 
