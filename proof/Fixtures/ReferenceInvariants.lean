@@ -45,14 +45,15 @@ the entering state alone, so its formation asks that each next input has it
 too, with each node of that state (`HeaderInfo.keptBy`). -/
 
 /-- What the loop's header answers of each of its next inputs, changed by
-`change`. -/
-private def kept (body : String) (change : ∀ {σ : StateSetting}, State σ → State σ) : Option (List Bool) :=
+`change`, where the entering state is changed by `enter`. -/
+private def kept (body : String) (change : ∀ {σ : StateSetting}, State σ → State σ)
+    (enter : ∀ {σ : StateSetting}, State σ → State σ := fun st => st) : Option (List Bool) :=
   (treeOf (looping 1 body)).map fun tree =>
     let c := symOf tree
     c.table.flatMap fun (q, i) => match i with
       | .header e acts h => (SymCode.nextInputs c q).map fun (p, back) =>
         (stateAt c srcDerives e).any fun entering => (stateAt c srcDerives p).any fun st =>
-          h.keptBy (entering.applyAll acts) (change (st.applyAll back))
+          h.keptBy (enter (entering.applyAll acts)) (change (st.applyAll back))
       | _ => []
 
 /-- The state without the node of `x`'s version. -/
@@ -64,9 +65,17 @@ private def withoutNode {σ : StateSetting} (st : State σ) : State σ :=
 private def otherVersion {σ : StateSetting} (st : State σ) : State σ :=
   { st with roots := st.roots.map fun (r, ver) => if some r == st.names.lookup "x" then (r, "another") else (r, ver) }
 
+/-- The state without a version for `a`, which `x` points at. -/
+private def withoutTarget {σ : StateSetting} (st : State σ) : State σ :=
+  { st with roots := st.roots.filter fun (r, _) => some r != st.names.lookup "a" }
+
 #guard kept "let t = 1_u64;" (fun st => st) == some [true]
 #guard kept "let t = 1_u64;" withoutNode == some [false]
 #guard kept "let t = 1_u64;" otherVersion == some [false]
+-- A root the reference points at that the loop is entered without is one of the
+-- body, which has left scope at the next input.
+#guard kept "let t = 1_u64;" (fun st => st) (enter := withoutTarget) == some [false]
+#guard kept "let t = 1_u64;" withoutTarget (enter := withoutTarget) == some [true]
 -- A reference the body binds again has a summary at the header, whatever its
 -- version is at the next input.
 #guard kept "set x = &a;" (fun st => st) == some [true]

@@ -558,6 +558,7 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
       ((unformedAt sites).map fun r =>
         let why := match r.fault with
           | .unformed f => s!"condition {f.condition}, {f.form}"
+          | .shadowing x => s!"the bound variable {x} shadows a name in scope"
           | _ => "it has no state"
         s!"{r.point.fn} at {r.point.pos}: {why}",
         sites.foldl (fun n (_, _, _, ss) => n + ss.length) 0) }

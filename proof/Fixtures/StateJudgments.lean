@@ -125,6 +125,13 @@ def resliced (hi : Nat) : String :=
     | .slice .. => true
     | _ => false
 
+/-- A loop whose invariant binds the variable `x`, in a function with a
+parameter `k`. -/
+def counted (x : String) : String :=
+  fnProgram "count(k: u64) -> r: u64 pure" []
+    ["for (", "  i in 0_u64..2_u64,", s!"  invariant forall low({x} in 0_u64..2_u64): {x} <= 2_u64", ") {",
+     "  let t = 1_u64;", "}", "return k;"]
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
@@ -166,7 +173,10 @@ def functions : List Judged :=
    { what := "a loop's invariant on its counter and a parameter",
      text := fnProgram "reset(p: &u64) -> r: u64 writes(p)" ["requires p^ <= 3_u64"]
       ["for (", "  i in 0_u64..2_u64,", "  invariant low: i <= 2_u64,", "  invariant kept: p^ <= 3_u64", ") {", "  set p^ = 1_u64;", "}",
-       "return 0_u64;"] }] ++
+       "return 0_u64;"] },
+   -- A bound variable may not have the name of a binding in scope [TYPE-6].
+   { what := "a bound variable with a parameter's name", refused := { formation := 1 }, text := counted "k" },
+   { what := "a bound variable with a name of its own", text := counted "j" }] ++
   -- A requirement after the read does not define it [REL-4].
   [{ what := "a requirement's read before its bound", refused := { entry := 1 },
      text := fnProgram u64s ["requires v^[i] <= 3_u64", "requires i <= 3_u64"] ["return 0_u64;"] }]

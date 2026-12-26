@@ -36,6 +36,7 @@ inductive SiteFault where
   | operation (verdict : Verdict)
   | obligation (o : Obligation)
   | unformed (failure : Failure)
+  | shadowing (name : String)
 
 /-- A refusal at a point of the symbolic code. -/
 structure SiteRejection where
@@ -429,17 +430,28 @@ def SrcCode.invariantSites (c : SrcCode σ) (derives : State σ → Obligation �
     | .invariant p acts inv _ => some (q, .localInvariant, (states p).map (·.applyAll acts), [.rel inv.rel])
     | _ => none
 
+/-- The bound variables of a relation that have the name of a binding in scope
+or of a named constant, which TYPE-6 refuses as shadowing. So a name the
+relation reads outside a variable's scope is none of its variables. -/
+def State.shadowed (st : State σ) (s : Stated) : List String :=
+  match s with
+  | .rel _ => []
+  | .range c => (c.binders.map (·.var)).filter fun x =>
+      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).isSome || (σ.constant x).isSome
+
 -- spec REL-5 4471771a61086c4a
 -- spec MSR-3 40c25f7548a22d8f
 /-- The relations of a list of sites that are not formed at their place
-[REL-5]. The former `entry(..)` is a postcondition's alone [MSR-3], so no
-invariant reads a parameter at the function's entry through it. -/
+[REL-5], and the bound variables that shadow a name there [TYPE-6]. The former
+`entry(..)` is a postcondition's alone [MSR-3], so no invariant reads a
+parameter at the function's entry through it. -/
 def unformedAt (sites : List (SPt × PlaceKind × Option (State σ) × List Stated)) : List SiteRejection :=
   sites.flatMap fun (q, k, st, ss) =>
     refusedAt q (match st with
       | none => [.noState]
-      | some st => ss.filterMap fun s =>
-        (statedFailure σ.toRelSetting (st.placeCtx s) k s).map SiteFault.unformed)
+      | some st => ss.flatMap fun s =>
+        ((statedFailure σ.toRelSetting (st.placeCtx s) k s).map SiteFault.unformed).toList ++
+          (st.shadowed s).map SiteFault.shadowing)
 
 /-- The invariants of a symbolic code whose relation is not formed where it is
 written, a loop header's and an invariant statement's. No other judgment
