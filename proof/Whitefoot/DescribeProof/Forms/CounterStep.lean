@@ -138,8 +138,10 @@ theorem row_after (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
       exact parts.1.1
     obtain ⟨m, ys, found⟩ := applyRow_found laws wf fresh r args ty
     have eq : m.name = (st.perform (.row name r args ty)).canon name := found.called
-    rw [← eq, ← found.type]
-    exact tyOf_of_mem (wf_parts (perform_wf transfersExtend laws wf formed).2).1 found.mem
+    have typed := tyOf_of_mem (wf_parts (perform_wf transfersExtend laws wf formed).2).1 found.mem
+    rw [found.type] at typed
+    rw [← eq]
+    exact typed
 
 /-- A read of a whole root, a literal and a row leave the roots, their names and
 the nodes as they were. -/
@@ -222,7 +224,7 @@ theorem for_next_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
       rcases mem with rfl | rfl | rfl | rfl <;> rfl
     have edge4 : OnEdge R src f st0 ([.read n1 root [], .lit n2 (.int 64 false 1) ty,
         .row n3 (rowKeyOf "+" []) [n1, n2] ty] ++ [.write root [] (.value n3) n4]) :=
-      onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
+      onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (fun none_ => row.some_ (edges.trans none_))
         rootless.plain
     have edge3 := edge4.before
     have formed3 : st0.actsFormed [.read n1 root [], .lit n2 (.int 64 false 1) ty,
@@ -247,7 +249,7 @@ theorem for_next_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
       exact reading_place own
     revert stood
     rw [edges]
-    simp only [stmtRow, early3, kind, binds, BEq.rfl, List.headD_cons, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
+    simp only [stmtRow, early3, kind, binds, List.headD_cons, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte]
     rw [hroot]
     intro stood
     refine does_read row.plain stood fun h acc1 got stood => ?_

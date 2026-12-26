@@ -768,14 +768,14 @@ theorem formRange_wf {st : State σ} (w : WF st) {name length root : String} {pa
     refine formRun_wf w hn hlen hne (fun u hu => ?_) he
     rw [List.mem_singleton.1 hu]
     refine ⟨has_of_isVer (root_isVer w hv), subscripts_has hsub, fun y hy => ?_⟩
-    have hy' : y ∈ ((selector.canonical st.canon).operands ++ (none : Option String).toList) ++ choiceReads none := hy
+    have hy' : y ∈ ((selector.canonical st.canon).operands ++ (st.projectionOf root).toList) ++ choiceReads none := hy
     rcases List.mem_append.1 hy' with hy' | hy'
     · rcases List.mem_append.1 hy' with hy' | hy'
       · rw [capture_operands] at hy'
         obtain ⟨x, hx, hxy⟩ := List.mem_map.1 hy'
         rw [← hxy]
         exact has_of_isVal (List.all_eq_true.1 hops x hx)
-      · cases hy'
+      · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 hy'))
     · cases hy'
 
 theorem slice_wf {st : State σ} (w : WF st) {name length ref lo hi : String} {mode : RangeMode}
