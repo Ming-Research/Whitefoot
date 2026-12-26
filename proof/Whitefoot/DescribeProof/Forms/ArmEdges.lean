@@ -238,19 +238,22 @@ section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
+/-- What the edge of the arm `a`, the `k`th, adds after the acts of the
+scrutinee, and the roots it establishes. -/
+def armStep (s : Tree) (pos : SPos) (nm : String → String) (after : List (Act σ)) (v : String)
+    (m : Option (Matched σ)) (pats : List ArmPattern) (x : Tree × Nat) : Option (List (Act σ) × List String) :=
+  match m, armBinders x.1 with
+  | none, _ :: _ => none
+  | none, [] => some (.arm v pats x.2 (nm s!"arm {x.2}") :: after, [])
+  | some m, _ => (bindPayloads m (fun tag => nm s!"arm {x.2} {tag}") (pos ++ [x.2]) x.1 after).map fun binds =>
+    (.arm v pats x.2 (nm s!"arm {x.2}") :: binds, (boundIn s x.2 (pos ++ [x.2])).map (·.2))
+
 /-- What each arm's edge adds once the scrutinee's value `v` is in the state,
 with the roots it establishes, as `stmtEdges` makes them. -/
 def armedSteps (prm : RowParams) (src : Source) (s : Tree) (pos : SPos) (nm : String → String) (after : List (Act σ))
     (v : String) (m : Option (Matched σ)) : List (List (Act σ) × List String) :=
   (((armsOf s).mapM (patternOf prm src)).bind fun pats =>
-    (armsOf s).zipIdx.mapM fun (a, k) =>
-      let blk := pos ++ [k]
-      let fact : Act σ := .arm v pats k (nm s!"arm {k}")
-      match m, armBinders a with
-      | none, _ :: _ => none
-      | none, [] => some (fact :: after, [])
-      | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a after).map fun binds =>
-        (fact :: binds, (boundIn s k blk).map (·.2))).getD []
+    (armsOf s).zipIdx.mapM (armStep s pos nm after v m pats)).getD []
 
 /-- The edges of a match, each with the acts `acts` before what its arm adds.
 At phase 1 the names `taken` leave with the statement's slot. -/
@@ -344,21 +347,12 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
     exact absurd is.symm some_
   | some pats =>
     rw [patterns, Option.bind_some] at is
-    cases all_ : (armsOf s).zipIdx.mapM fun (a, k) =>
-        let blk := pos ++ [k]
-        let fact : Act σ := .arm v pats k (nm s!"arm {k}")
-        match m, armBinders a with
-        | none, _ :: _ => none
-        | none, [] => some (fact :: after, [])
-        | some m, _ => (bindPayloads m (fun tag => nm s!"arm {k} {tag}") blk a after).map fun binds =>
-          (fact :: binds, (boundIn s k blk).map (·.2)) with
+    cases all_ : (armsOf s).zipIdx.mapM (armStep s pos nm after v m pats) with
     | none =>
-      have is : Option.getD none [] = l := by rw [← all_]; exact is
+      rw [all_] at is
       exact absurd is.symm some_
     | some l' =>
-      have is : l' = l := by
-        have is : Option.getD (some l') [] = l := by rw [← all_]; exact is
-        exact is
+      rw [all_, Option.getD_some] at is
       subst is
       have index : ∀ k, (armsOf s).zipIdx[k]? = ((armsOf s)[k]?).map fun a => (a, k) := by simp
       refine ⟨pats, rfl, fun k a at_ => ?_, fun k x at_ => ?_⟩
@@ -369,6 +363,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
         obtain ⟨a', found, eq⟩ := Option.map_eq_some_iff.1 there
         cases eq
         obtain ⟨p, _, pattern⟩ := (mapM_at patterns k).1 a found
+        unfold armStep at gives
         dsimp only at gives
         split at gives
         · cases gives
