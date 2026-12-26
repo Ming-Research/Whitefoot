@@ -659,7 +659,8 @@ def through : St :=
     .read "vy" "y" [], .through "vr" [.field "lo"] (.value "vy") "W", .read "new lo" "s" [.field "lo"],
     .read "new hi" "s" [.field "hi"]]
 
-#guard through.oneValue 8 "old hi" "new hi" && through.canon "old hi" == through.canon "new hi"
+-- A join looks for a field by its version, so the state keeps both names.
+#guard through.oneValue 8 "old hi" "new hi" && through.canon "old hi" != through.canon "new hi"
 #guard !through.oneValue 8 "old lo" "new lo" && !through.oneValue 8 "new lo" "vy"
 #guard through.WellFormed
 

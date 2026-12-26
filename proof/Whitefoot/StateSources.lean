@@ -53,18 +53,26 @@ def olderAt (st : State σ) (ver : String) (path : SPath) (ty : σ.Ty) : Option 
       | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
       | _ => false).map (·.name)
 
+/-- Whether a join finds the read of a path at a type by the version and the
+path it names [STATE-4]: a part of the version along fields alone
+(`partsOfVer`), or a value that has a measure (`measuresOfVer`). -/
+def joinReads (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
+  path.all (fun | .field _ => true | _ => false) || !(σ.partMeasures ty).isEmpty
+
 -- spec STATE-3 640c6c82b4ebf8f5
 /-- `olderAt`, through the writes whose case the steps alone settle
 [STATE-3]: along a path a write leaves, the older version's; at or below the
 place it wrote, the written value, or the read the written value is, along
 the rest of the path. A write of a call's row, one through an element of a
-run and the parts of a value written to a whole root are not followed, so a
-state may keep two names for a value that `State.oneValue` says is one. -/
+run and the parts of a value written to a whole root are not followed, nor
+is any write for a read that a join looks for by its version and path
+(`joinReads`), whose bounds would be lost under the older name. So a state
+may keep two names for a value that `State.oneValue` says is one. -/
 def olderRead (st : State σ) (ty : σ.Ty) : Nat → String → SPath → Option String
   | 0, ver, path => st.olderAt ver path ty
   | n + 1, ver, path =>
     st.olderAt ver path ty <|>
-      if path.isEmpty then none
+      if joinReads σ ty path then none
       else match st.unwritten ver path with
         | some old => st.olderRead ty n old path
         | none =>

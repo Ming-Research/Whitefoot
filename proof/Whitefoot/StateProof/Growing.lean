@@ -702,7 +702,7 @@ theorem olderRead_stop {st : State σ} {ver : String} {k : Ver} {nm : String} {t
   cases st.nodes.length with
   | zero => rfl
   | succ n =>
-    show (st.olderAt ver path ty <|> if path.isEmpty then none else
+    show (st.olderAt ver path ty <|> if State.joinReads σ ty path then none else
       match st.unwritten ver path with
       | some old => st.olderRead ty n old path
       | none => match st.writtenAt ver path with
@@ -715,7 +715,7 @@ theorem olderRead_stop {st : State σ} {ver : String} {k : Ver} {nm : String} {t
               | _ => none
           | _ => none) = _
     rw [h1, h2]
-    cases path.isEmpty <;> cases st.olderAt ver path ty <;> rfl
+    cases State.joinReads σ ty path <;> cases st.olderAt ver path ty <;> rfl
 
 /-! ### The value a read of a version is
 
