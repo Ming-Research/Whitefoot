@@ -21,9 +21,10 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits
   {rd : ActReads (R.setting src)} {fuel : Nat} {name : String} {k : Held → Row SourcePt}
   {acts : List (Act (R.setting src))} {x : String} {E : Prop} {prior : List (Machine SourcePt)}
 
-/-- An evaluated atom's value: its name stands for it. -/
+/-- An evaluated atom's value: its name stands for it, and it is one of the name's
+type. -/
 def NameSays (R : Reader) (src : SourceProgram) (x : String) : Says R src Held := fun st _ v h =>
-  contentIn (evalAll (R.setting src) v st) (st.canon x) = some h
+  contentIn (evalAll (R.setting src) v st) (st.canon x) = some h ∧ ValueTyped st v x
 
 theorem literal_evaluated (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true) {n : Tree} {t : Tok}
     (kids : n.kids = [.leaf t]) (typed : ∀ v ty, literalValue t = .ok v → rd.litTy v = some ty →
@@ -279,7 +280,7 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
         (.write r [] .consumed (x ++ " consumed")) ∧
         WriteStands (st.perform (.read x r [])) v a (.write r [] .consumed (x ++ " consumed")) := by
     intro v _ covers
-    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl⟩
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl, by simp⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer
       rw [kept.roots]
@@ -304,7 +305,7 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
   · unfold ValidAs at as ⊢
     rw [kept.roots]
     exact as
-  · refine FormsProof.rootless_kept h.laws taken' wf' ?_ (fun act mem => ?_) fun v o _ => holds v o
+  · refine FormsProof.valued_kept h.laws taken' wf' ?_ (fun act mem => ?_) fun v o _ => holds v o
     · simp [State.actsFormed, consumes]
     · rw [List.mem_singleton] at mem
       subst mem
