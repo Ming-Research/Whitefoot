@@ -7,8 +7,9 @@
 //! value, an equality solved with the others. The set is contradictory when
 //! the equalities have no integer solution, a disequality's two sides agree
 //! at every solution, an excluded expression is fixed to a member of its set
-//! (or an included one outside it), two domain atoms of one row and opposite
-//! polarities have operands that agree at every solution, or the
+//! (or an included one outside it), one expression is excluded from a set and
+//! included in it, two domain atoms of one row and opposite polarities have
+//! operands that agree at every solution, or the
 //! inequalities, each tightened over the integers as it is written and made
 //! strict where its end value is excluded, have no rational solution:
 //! Fourier-Motzkin elimination, in any order, tightening nothing it derives.
@@ -340,6 +341,7 @@ impl Theory<'_> {
         let mut domains: Vec<(&DomainOf, bool, Tags)> = Vec::new();
         let mut inequalities = Vec::new();
         let mut exclusions = Exclusions::default();
+        let mut inclusions = Vec::new();
         for unit in units {
             let (lin, used) = solved.substituted(&unit.literal.lin);
             let mut why = unit.tags.clone();
@@ -362,6 +364,7 @@ impl Theory<'_> {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
                         return Some(why);
                     }
+                    inclusions.push((lin, set, why));
                 }
                 Rel::Domain { atom, positive } => {
                     for (other, held, other_why) in &domains {
@@ -374,6 +377,12 @@ impl Theory<'_> {
                     domains.push((atom, *positive, why));
                 }
                 Rel::Le => inequalities.push((tightened(lin), why)),
+            }
+        }
+        for (lin, set, why) in &mut inclusions {
+            if let Some(other) = exclusions.denies(lin, set) {
+                why.union(other);
+                return Some(why.clone());
             }
         }
         exclusions.strengthen(&mut inequalities);
@@ -393,6 +402,7 @@ impl Theory<'_> {
         let mut domains: Vec<(&DomainOf, bool)> = Vec::new();
         let mut inequalities = Vec::new();
         let mut exclusions = Exclusions::default();
+        let mut inclusions = Vec::new();
         for unit in units {
             let (lin, _) = solved.substituted(&unit.literal.lin);
             match &unit.literal.rel {
@@ -413,6 +423,7 @@ impl Theory<'_> {
                     if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
                         return None;
                     }
+                    inclusions.push((lin, set));
                 }
                 Rel::Domain { atom, positive } => {
                     if domains.iter().any(|(other, held)| held != positive && solved.one(atom, other).is_some()) {
@@ -422,6 +433,9 @@ impl Theory<'_> {
                 }
                 Rel::Le => inequalities.push((tightened(lin), Tags::default())),
             }
+        }
+        if inclusions.iter().any(|(lin, set)| exclusions.denies(lin, set).is_some()) {
+            return None;
         }
         exclusions.strengthen(&mut inequalities);
         // The form over the free atoms: k + g * m, m with coprime
@@ -499,6 +513,19 @@ impl<'u> Exclusions<'u> {
             set,
             why,
         });
+    }
+
+    /// The trials an exclusion of `set`, whole, from an expression that is
+    /// `lin` at every solution rests on, or `None` where there is none: with
+    /// it, that `lin` is a member of `set` is contradictory.
+    fn denies(&self, lin: &Lin, set: &[Num]) -> Option<&Tags> {
+        let (direction, flipped) = direction(lin);
+        let divisor = if flipped { lin.divisor().neg() } else { lin.divisor() };
+        self.0
+            .get(&direction)?
+            .iter()
+            .find(|exclusion| exclusion.divisor == divisor && exclusion.constant == lin.constant && exclusion.set == set)
+            .map(|exclusion| &exclusion.why)
     }
 
     /// Each tightened bound `e <= 0` made `e + 1 <= 0` while the value `e`

@@ -1,15 +1,17 @@
 import Whitefoot.CopyNames
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ReadyArrivalsProof
 
 /-!
 # No strand's row names a member's copy
 
-Where every row of a code is plain (`RowPlain`), no reference the machine
-holds in its store or as a context's result ever selects a member's copy, and
-no strand is at a host call, whose outcome is the environment's
-(`Machine.Plain`). So each row an execution runs is defined as its check
-against the copies' names is (`copyNamesApart_of_plainRows`).
+Where every row of a code is plain (`RowPlain`) and the host supplies values
+and no references, which `RowsStayLocalIn` says of an execution's steps
+[HOST-3], no reference the machine holds in its store, as a context's result or
+as a host call's outcome ever selects a member's copy (`Machine.Plain`). So
+each row an execution runs is defined as its check against the copies' names
+is (`copyNamesApart_of_plainRows`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -19,12 +21,13 @@ namespace Kernel
 
 variable {C P : Type}
 
-def Mode.NoHost : Mode P → Prop
-  | .host _ _ _ _ _ => False
+/-- An outcome the host has produced for a waiting call selects no copy. -/
+def Mode.PlainOutcome : Mode P → Prop
+  | .host _ _ _ _ (some v) => v.Plain
   | _ => True
 
-/-- A strand whose result selects no copy, and which is at no host call. -/
-def Strand.Plain (st : Strand P) : Prop := (∀ h, st.result = some h → h.Plain) ∧ st.mode.NoHost
+/-- A strand whose result, and whose host call's outcome, select no copy. -/
+def Strand.Plain (st : Strand P) : Prop := (∀ h, st.result = some h → h.Plain) ∧ st.mode.PlainOutcome
 
 structure Machine.Plain (m : Machine P) : Prop where
   store : StorePlain m.store
@@ -149,9 +152,30 @@ private theorem ended (h : m.Plain) (s : StrandId) (act : ActId) : (m.lastReturn
   · exact h.store
   · exact h.store.drops [act]
 
+/-- A value that selects no target selects no place. -/
+private theorem value_plain {h : Held} (none : h.targets.isNone = true) : h.Plain := by
+  cases h with
+  | owned v => exact owned_plain v
+  | ref _ _ => cases none
+  | range _ _ _ => cases none
+
+private theorem supplied {env : Env} {o : StrandId} {k : Nat} {writes : List Place} {reached : Place → Place}
+    (h : env.inputs.hostValues o k writes = true) : (env.inputs.hostOutcome o k).Plain ∧
+      ∀ v, (∃ p, (p, v) ∈ (writes.map reached).zip (env.inputs.hostWrites o k)) → v.Plain := by
+  unfold Inputs.hostValues at h
+  obtain ⟨outcome, given⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨value_plain outcome, ?_⟩
+  rintro v ⟨p, mem⟩
+  rw [List.zip_map_left] at mem
+  obtain ⟨⟨q, w⟩, hw, eq⟩ := List.mem_map.mp mem
+  cases eq
+  exact value_plain (List.all_eq_true.mp given _ hw)
+
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next n e)
-    (hm : m.Plain) (hst : st.Plain) (out : ctl.outsideCopies = true) (inputs : ctl.readsInputs = false) :
+    (hm : m.Plain) (hst : st.Plain) (out : ctl.outsideCopies = true) (inputs : ctl.takesInput = false)
+    (given : ∀ fn args dest writes next, ctl = .host fn args false dest writes next →
+      env.inputs.hostValues f.origin (m.counts f.origin).hostCalls writes = true) :
     n.Plain := by
   have pass := passed out
   obtain ⟨result, mode⟩ := hst
@@ -272,7 +296,30 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       exact set (still hm (OwnStep.complete_strands _ (by assumption)) (.ofComplete (by assumption)))
         ⟨result, mode⟩
     · cases h
-  | host => cases inputs
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        refine set ?_ ⟨result, True.intro⟩
+        exact emit (counted hm _ _) _ _
+    · rename_i now
+      have now : waits = false := by simpa using now
+      subst now
+      obtain ⟨outcome, values⟩ := supplied (reached := st.reached) (given _ _ _ _ _ rfl)
+      split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          refine set (quiet (quiet (emit (counted hm _ _) _ _) (writePairs_strands wrote) (.ofPairs wrote) values)
+            (lifecycleWrite_strands stored) (.ofWrite stored) ?_) ⟨result, mode⟩
+          intro v e
+          subst e
+          exact outcome
+        · cases h
   | input => cases inputs
   | endExecution fn args status dest =>
     simp only [applyControl] at h
@@ -316,22 +363,36 @@ private theorem joined {r : StrandReach} {y : StrandId} {ids : List StrandId} (h
 variable [Code C P] {c : C} {env : Env}
 
 private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : StrandId} {e : List Effect}
+    (given : ∀ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store) (evs : List RowEvent)
+      (ctl : Control P), st ∈ m.strands → st.id = s → st.mode = .run → st.pending = [] → st.frames = f :: callers →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' evs ctl →
+      ctl.receivesValue env m f.origin = true)
     (h : stepStrand c env m s = .next n e) (hm : m.Plain) : n.Plain := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Plain := hm.strands st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · exact owed h hm hst
-  · split at h
-    · simp only [rowStep] at h
+  · rename_i owes
+    split at h
+    · rename_i run
+      simp only [rowStep] at h
       split at h
       · cases h
       · rename_i f callers eq
         split at h
         · cases h
         · rename_i store evs ctl row
+          have received := given st f callers store evs ctl (List.mem_of_find?_eq_some hs)
+            (by simpa using List.find?_some hs) run owes eq row
           obtain ⟨_, plain, out, inputs⟩ := (rows f.point f.act).checked _ _ _ _ _ hm.store row
-          refine control h ?_ hst out inputs
+          refine control h ?_ hst out inputs ?_
+          rotate_left
+          · rintro fn args dest writes next rfl
+            have count := FrameSample.afterRow_counts m st.id store evs f.origin
+            unfold FrameSample.afterRow at count
+            rw [count]
+            exact received
           refine remade hm ?_ ?_
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]
@@ -350,11 +411,25 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
             exact remade (after _ _) rfl ((after _ _).store.drops _)
           · cases h
         · cases h
-    · rename_i eq
-      have mode := hst.2
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next produced eq
+      cases produced with
+      | none => cases h
+      | some v =>
+        have plain : v.Plain := by
+          have mode := hst.2
+          have eq : st.mode = .host k dest writes next (some v) := eq
+          rw [eq] at mode
+          exact mode
+        try dsimp only at h
+        split at h
+        · rename_i stored
+          cases h
+          refine set (quiet (emit hm _ _) (lifecycleWrite_strands stored) (.ofWrite stored) ?_)
+            (goto ⟨hst.1, True.intro⟩)
+          intro w e
+          subst e
+          exact plain
+        · cases h
     · simp only [atomicStep] at h
       repeat' split at h
       all_goals first
@@ -366,16 +441,32 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
         | (cases h
            exact set hm ⟨hst.1, True.intro⟩)
 
-private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm : m.Plain) : n.Plain := by
+private theorem produced {s : StrandId}
+    (given : ∀ (st : Strand P) k dest writes next, m.strand? s = some st → st.mode = .host k dest writes next none →
+      env.inputs.hostValues st.origin k writes = true)
+    (h : produceStep env m s = some n) (hm : m.Plain) : n.Plain := by
   unfold produceStep at h
   split at h
   · cases h
   · rename_i st hs
-    have mode := (hm.strands st (List.mem_of_find?_eq_some hs)).2
+    have result := (hm.strands st (List.mem_of_find?_eq_some hs)).1
     split at h
-    · rename_i eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next eq
+      obtain ⟨outcome, values⟩ := supplied (reached := st.reached) (given st _ _ _ _ hs eq)
+      split at h
+      · dsimp only at h
+        split at h
+        · rename_i made
+          cases h
+          obtain ⟨u, wrote, rfl⟩ := produce_writes made
+          have wide : u.Plain := quiet (emit hm _ _) (writePairs_strands wrote) (.ofPairs wrote) values
+          have marked : (u.markHost m.trace.size).Plain := keep (n := u.markHost m.trace.size) wide rfl rfl
+          refine keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+            (set marked ?_) rfl rfl
+          exact ⟨result, outcome⟩
+        · cases h
+      · cases h
     · cases h
 
 private theorem start : (Machine.start c : Machine P).Plain := by
@@ -389,11 +480,14 @@ private theorem start : (Machine.start c : Machine P).Plain := by
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
 
-/-- Every reached machine is plain. -/
-theorem plain (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reaches c env (Machine.start c) m) :
-    m.Plain := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) Machine.Plain start ?_ reach
-  intro m n src _ hm step
+/-- Every machine an execution whose steps stay local passes through is
+plain. -/
+theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+    (passed : PassesThrough c env z m) : m.Plain := by
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
+    (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start) ?_ passed.1 passed.2
+  intro m n src here hm step rest
+  have hm := hm (.step _ _ _ src step rest)
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -404,25 +498,37 @@ theorem plain (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reach
   | host s =>
     simp only [stepAt] at step
     split at step
-    · exact produced step hm
+    · rename_i may
+      refine produced (fun st k dest writes next hs mode => ?_) step hm
+      have id : st.id = s := by simpa using List.find?_some hs
+      subst id
+      refine stays.2.1 m n st k dest writes next here ?_ rest hs mode
+      simp only [stepAt, may, ↓reduceIte]
+      exact step
     · cases step
   | strand s =>
     have step : stepBy c env m s = some n := step
+    have given : ∀ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store) (evs : List RowEvent)
+        (ctl : Control P), st ∈ m.strands → st.id = s → st.mode = .run → st.pending = [] →
+        st.frames = f :: callers → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' evs ctl →
+        ctl.receivesValue env m f.origin = true := by
+      rintro st f callers s' evs ctl hst rfl mode owes frames row
+      exact (stays.1 m st f callers s' evs ctl ⟨here, n, step, rest⟩ hst mode owes frames row).1
     obtain ⟨n', e, next⟩ := stepBy_next step
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows next hm) rfl rfl
+      exact keep (own rows given next hm) rfl rfl
     · cases step
 
 end CopiesUnnamed
 
-/-- Where every row of a code is plain, no row a strand runs names a member's
-copy. -/
-theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {m : Machine P}
-    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reaches c env (Machine.start c) m) (y : StrandId) :
-    CopyNamesApart c m y := by
+/-- Where every row of a code is plain, and the steps of an execution stay
+local, no row a strand runs on its way names a member's copy. -/
+theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {z m : Machine P}
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+    (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
   intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain rows reach).store run).1
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain rows stays passed).store run).1
 
 end Kernel
