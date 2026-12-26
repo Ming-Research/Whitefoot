@@ -350,7 +350,9 @@ supplies and no host module declares is one of its points; and each row at
 one of those ends in a control that no node kind owns, that is no overlapped
 run and whose continuations are its points, or returns one value for each
 declared result, and is not defined only for a reason chapter 9's judgments
-do not exclude. -/
+do not exclude. The guard of an atomic statement a definition begins is part
+of the condition (`ownedByNoKind`): its test, which the machine evaluates at a
+later step, is not defined only for such a reason either. -/
 def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) : Prop :=
   (∀ pt : P, l.supplied pt ≠ none → l.site pt = none) ∧
   ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
