@@ -314,7 +314,7 @@ open ArgumentRuns ViewsFixture in
 /-- Appends, then takes the element back: `w.last` then names the slot
 `w.next` named at the launch. -/
 def appendThenTake : Case :=
-  onWindow (window 4 8 6) [writesLen, writesNext, writesLast] [appends (par "w") ++ takes (par "w")]
+  onWindow (window 4 8 6) [writesLast, writesLen, writesNext] [appends (par "w") ++ takes (par "w")]
     [into "w" fun w => appendTo w (numbers w fun n h c => .consume (slot w ((h + n - 1) % c)) fun _ =>
       .write (lenOfWindow w) (.owned (u (n - 1))) (goTo (1, 1)))]
 

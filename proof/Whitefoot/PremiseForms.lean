@@ -71,9 +71,10 @@ def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) :
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
-/-- `AccessCovered` decided: the access is of the member's own storage, or no
-member of its site owns the root and the member's view has a non-private
-access that covers it, a write for a write. -/
+/-- `AccessCovered` decided where the view's places have no words
+(`SitesOf.denotes`): the access is of the member's own storage, or no member
+of its site owns the root and the member's view has a non-private access
+whose place covers it, a write for a write. -/
 def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>
