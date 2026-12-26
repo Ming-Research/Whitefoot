@@ -262,6 +262,7 @@ import Fixtures.SafetyControls
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
+import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.StateReadings

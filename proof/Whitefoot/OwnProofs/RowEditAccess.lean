@@ -78,6 +78,43 @@ private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
       exact first
     · exact later y tail
 
+omit [DecidableEq Ty] in
+private theorem find_map_names (f : Holder Ty → Holder Ty) (names : ∀ h, (f h).name = h.name) (x : String)
+    (hs : List (Holder Ty)) : (hs.map f).find? (·.name == x) = (hs.find? (·.name == x)).map f := by
+  induction hs with
+  | nil => rfl
+  | cons h hs ih =>
+    simp only [List.map_cons, List.find?_cons, names]
+    cases h.name == x
+    · exact ih
+    · rfl
+
+/-- A holder valid after the locations `ls` were taken was valid before, and
+none of them may be at or above one of its locations. -/
+theorem takes_survive (c : Ctx Ty) (why : String) (x : String) (ls : List (Loc Ty)) : ∀ (a : AState Ty) (g : Holder Ty),
+    (ls.foldl (fun s l => s.invalidate c (.consume l) why) a).holders.find? (·.name == x) = some g → g.invalid = none →
+    a.holders.find? (·.name == x) = some g ∧
+      ∀ l ∈ ls, ∀ t ∈ g.targets, mayPrefixOrSelf c.tc c.proves l t = false := by
+  induction ls with
+  | nil => exact fun a g found _ => ⟨found, by simp⟩
+  | cons l ls ih =>
+    intro a g found valid
+    obtain ⟨first, rest⟩ := ih (a.invalidate c (.consume l) why) g found valid
+    have hit := (invalidate_survives c a (.consume l) why g valid (List.mem_of_find?_eq_some first)).2
+    refine ⟨?_, fun m hm t ht => ?_⟩
+    · have mapped : (a.holders.map fun h =>
+          if h.invalid.isNone && h.endedBy c (.consume l) then { h with invalid := some why } else h).find?
+            (·.name == x) = some g := first
+      rw [find_map_names _ (fun h => by split <;> rfl)] at mapped
+      obtain ⟨old, before, eq⟩ := Option.map_eq_some_iff.mp mapped
+      split at eq
+      · subst eq
+        cases valid
+      · exact eq ▸ before
+    · rcases List.mem_cons.mp hm with rfl | hm
+      · exact hit t ht
+      · exact rest m hm t ht
+
 theorem write_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     (h : Holder Ty) (valid : h.invalid = none) (kept : h ∈ (writeEffect c a p).holders) :
     h ∈ a.holders ∧ (((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →

@@ -21,6 +21,7 @@ from, each a fact of one step the execution took, over any code:
   places its accesses reach, and of the values it is given, whether they hold
   a handle of a shared object [PAR-1]. `HandleViewsFaithful` asks them of the
   views and places `MemberFacts` has at the machine reached.
+  `SourceHandles.lean` gives both of a source's code.
 
 `ConcurrencyProof/HandlesFaithful.lean` proves `HandlesFaithful` from them.
 `research/investigations/spec-redesign/S5-PREMISES.md` names what gives each.
@@ -143,8 +144,10 @@ def ViewsTellHandles (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Den
 where the row that launches a taken site hands one to a member, the row
 consumed it at a place that a write of the member's view covers, outside the
 member's own storage and not one the member defines, and `holdsHandle` is
-true there. The member's statement has the consumption of its arguments
-[PAR-1], and the machine makes it in the launching row. -/
+true there. It speaks of codes whose launching row hands over values. A
+source's hands over references alone, and the member's own row consumes its
+call's arguments [PAR-1], so the premise holds of every source's code
+(`siteCode_launchValuesCovered`, `SourceHandles.lean`). -/
 def LaunchValuesCovered (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
