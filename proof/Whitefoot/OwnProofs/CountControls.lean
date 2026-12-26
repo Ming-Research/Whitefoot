@@ -743,12 +743,13 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
-    ⟨fun _ h => (nomatch h), fun a i link => .inl (T.linked (congrArg awaited T.row.hmode)
-      (fun g hg => by
+    ⟨fun _ h => (nomatch h), fun a i link => .inl (by
+      refine T.linked ?_ ?_ a i link
+      · exact congrArg awaited T.row.hmode
+      · intro g hg
         rcases List.mem_cons.mp hg with rfl | hg
         · exact .inr (.inl rfl)
-        · exact (List.mem_cons.mp hg).elim (fun h => .inr (.inr (by rw [h]; exact ⟨rfl, fun _ h => h⟩))) .inl)
-      a i link)⟩ (fun _ _ _ h => .inl h)
+        · exact (List.mem_cons.mp hg).elim (fun h => .inr (.inr (by rw [h]; exact ⟨rfl, fun _ h => h⟩))) .inl)⟩ (fun _ _ _ h => .inl h)
   · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
     simp [Control.carriedHandles]
