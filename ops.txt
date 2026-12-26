@@ -1,0 +1,7 @@
+import Fixtures.KeptProbeDefs
+namespace KeptFactsCornersTesting.Clauses2
+open Kernel RelProbe StateProbe
+open DerivedObligations (le lt ge at_)
+open DerivedObligationsTesting (eq lo hi all small ite derived limit)
+open KeptFactsTesting (defined call)
+open Chains (flags iff acts)

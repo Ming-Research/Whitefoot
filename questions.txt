@@ -1,0 +1,99 @@
+19	derived (beside 1 (base [sorted h])) (sorted h)
+20	derived (beside 2 (base [sorted h])) (sorted h)
+21	derived (beside 4 (base [sorted h])) (sorted h)
+22	!derived (beside 2 (base [sorted h])) (sorted h .lt)
+23	!derived (beside 1 (base [sorted l])) (sorted l)
+24	!derived (beside 2 (base [sorted l])) (sorted l)
+25	derived (beside 2 (base [sorted h .ne])) (sorted h .ne)
+26	derived (beside 2 (base [sorted h, .rel (lt (n "j") (n "i"))])) (.rel (le (h (n "j")) (h (n "i"))))
+27	!derived (beside 2 (base [sorted h, .rel (lt (n "j") (n "i"))])) (.rel (lt (h (n "j")) (h (n "i"))))
+33	derived (beside 1 (base [inside, inverse])) inverse
+34	derived (beside 2 (base [inside, inverse])) inverse
+35	derived (beside 1 (base [inside, inverse])) (back)
+36	derived (beside 2 (base [inside, inverse])) (back)
+37	!derived (beside 2 (base [inside, inverse])) (back .lt)
+38	!derived (beside 2 (base [inside])) inverse
+41	derived (beside 1 (base [inside, inverse])) distinct
+42	derived (beside 2 (base [inside, inverse])) distinct
+43	!derived (beside 2 (base [inside])) distinct
+45	ObligationProblem.derives (beside 1 (base [inside])) (owed (h (h (n "k"))))
+46	ObligationProblem.derives (beside 2 (base [inside])) (owed (h (h (n "k"))))
+47	!ObligationProblem.derives (beside 2 (base [])) (owed (h (h (n "k"))))
+52	derived (secret 1 (base [ifLo 3])) (ifLo 3)
+53	derived (secret 3 (base [ifLo 3])) (ifLo 3)
+54	!derived (secret 3 (base [ifLo 3])) (ifLo 4)
+56	derived (beside 1 (base [ifLo 3])) (ifLo 3)
+57	derived ((base [ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (ifLo 3)
+59	!derived (beside 1 (base [ifHigh])) ifHigh
+60	!derived (beside 2 (base [ifHigh])) ifHigh
+62	derived (beside 1 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
+63	derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
+64	derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (eachW (le (l (n "k")) (lit 9)))
+65	!derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 4)
+66	!derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (eachW (le (l (n "k")) (lit 5)))
+71	derived (hiOnce (beside 1 (base [bound]))) (except h 5)
+72	derived (hiOnce (beside 2 (base [bound]))) (except h 5)
+73	derived (beside 2 (hiOnce (base [bound]))) (except h 5)
+74	derived (beside 2 (hiOnce (base [bound]))) (Elements.every hi 9)
+75	!derived (beside 2 (hiOnce (base [bound]))) bound
+76	!derived (hiOnce (beside 2 (base [bound]))) bound
+77	!derived ((beside 2 (base [bound])).applyAll [.read "vj0" "us" [.index "vi"], .write "ws" [.index "vi"] (.value "vj0") "e6"]) bound
+83	derived (loop' "L" "lo" [] (beside 2 (base [bound]))) bound
+84	derived (beside 2 (loop' "L" "lo" [] (beside 1 (base [bound])))) bound
+85	!derived (beside 2 (loop' "L" "hi" [] (beside 1 (base [bound])))) bound
+86	derived (beside 2 (loop' "L" "hi" [Elements.every hi 7] (beside 1 (base [bound])))) (Elements.every hi 7)
+87	!derived (beside 2 (loop' "L" "hi" [Elements.every hi 7] (beside 1 (base [bound])))) bound
+88	derived (loop' "L" "lo" [] (beside 2 (base [inside, inverse]))) inverse
+89	derived (loop' "L" "lo" [] (beside 2 (base [sorted h]))) (sorted h)
+94	derived (copyOf "ws" "t" (base [bound])) (hU "t" 5)
+95	derived (copyOf "ws" "t" (beside 2 (base [bound]))) (hU "t" 5)
+96	derived (times 2 "t" [.index "vi", .field "lo"] (copyOf "ws" "t" (beside 1 (base [bound])))) (hU "t" 5)
+97	!derived (times 2 "t" [.index "vi", .field "hi"] (copyOf "ws" "t" (beside 1 (base [bound])))) (hU "t" 5)
+98	derived (times 2 "t" [.index "vi", .field "hi"] (copyOf "ws" "t" (beside 1 (base [bound])))) bound
+101	derived (copyOf "ws" "t" (base [inside, inverse])) (mixed "t" "ws")
+102	derived (copyOf "ws" "t" (base [inside, inverse])) (mixed "ws" "t")
+103	derived (copyOf "ws" "t" (base [inside, inverse])) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+104	derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (mixed "t" "t")
+105	derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+106	!derived (copyOf "ws" "t" (beside 2 (base [inside]))) (mixed "t" "t")
+110	derived lowerCopy (pair_ .le)
+111	!derived lowerCopy (pair_ .eq)
+112	derived (times 2 "t" [.index "vi", .field "lo"] (copyOf "ws" "t" (beside 2 (base [])))) (pair_ .eq)
+119	derived (grid 1) (cellHi 5)
+120	derived (grid 2) (cellHi 5)
+121	!derived (grid 2) (cellHi 4)
+123	derived (rowOf 0) (hU "t" 5)
+124	derived (rowOf 1) (hU "t" 5)
+125	derived (rowOf 2) (hU "t" 5)
+126	!derived (rowOf 2) (hU "t" 4)
+131	derived (paid 1 "t") (pays 5)
+132	derived (paid 2 "t") (pays 5)
+133	!derived (paid 2 "t") (pays 4)
+134	!derived (paid 2 "c") (pays 5)
+135	derived (paid 2 "c") (pays 9)
+141	derived (either [bound, hU "us" 5]) (viaR 5)
+142	derived (beside 1 (either [bound, hU "us" 5])) (viaR 5)
+143	derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+144	!derived (beside 2 (either [bound, hU "us" 6])) (viaR 5)
+145	derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
+153	derived (param 1 pw) (Forwarded.every hi 5)
+154	derived (param 2 pw) (Forwarded.every hi 5)
+155	derived (param 2 pc) (Forwarded.every hi 5)
+156	!derived (param 2 pc) (Forwarded.every hi 4)
+157	derived (param 0 pw) (same hi)
+158	derived (param 1 pw) (same hi)
+159	derived (param 2 pw) (same hi)
+160	derived (param 2 pc) (same hi)
+161	!derived (param 2 pw) (same lo)
+162	!derived (param 1 pw) (same lo)
+166	derived (beside 1 (base [least])) least
+167	derived (beside 2 (base [least])) least
+168	!derived (beside 2 (base [least])) (eachW (lt (h (n "i")) (h (n "k"))))
+170	derived (beside 2 (base [least0])) least0
+171	derived (beside 2 (base [least0])) (.rel (le (h (lit 0)) (h (n "i"))))
+172	!derived (beside 2 (base [least0])) (.rel (lt (h (lit 0)) (h (n "i"))))
+174	!derived (beside 2 (base [rel2 .lt])) (rel2 .lt)
+175	derived (secret 2 (base [rel2 .lt])) (rel2 .lt)
+177	derived (beside 1 (base [shifted])) shifted
+178	derived (beside 2 (base [shifted])) shifted
+179	!derived (beside 2 (base [shifted])) (shifted .lt)

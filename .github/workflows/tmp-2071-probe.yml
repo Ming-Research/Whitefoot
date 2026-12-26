@@ -1,0 +1,43 @@
+name: tmp-2071-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { shard: [0, 1, 2] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version > /dev/null
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: none-${{ github.sha }}
+          restore-keys: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        run: |
+          timeout 1200 lake build +Fixtures.KeptProbeDefs > "$RUNNER_TEMP/build.txt" 2>&1 || { grep -v '^✔' "$RUNNER_TEMP/build.txt" | cut -c1-600 | grep -v '•' | tail -80; exit 1; }
+          tail -2 "$RUNNER_TEMP/build.txt"
+          printf 'import Fixtures.KeptProbeDefs\n' > Fixtures/Warm.lean
+          lake lean Fixtures/Warm.lean > /dev/null
+      - name: Ask
+        working-directory: proof
+        run: |
+          cat > "$RUNNER_TEMP/one.sh" <<'S'
+          n=$1; f=Fixtures/Q$n.lean
+          { cat ../ops.txt; printf '#eval timed "%s" (fun _ => %s)\nend KeptFactsCornersTesting.Clauses2\n' "$n" "$(awk -F'\t' -v n=$n '$1==n{print $2}' ../questions.txt)"; } > $f
+          timeout 75 lake lean $f > "$RUNNER_TEMP/q$n.txt" 2>&1 || echo "T $n STOPPED $?" >> "$RUNNER_TEMP/q$n.txt"
+          grep -E 'T [0-9]+ |error|^  ' "$RUNNER_TEMP/q$n.txt" | cut -c1-300
+          S
+          awk 'NR%3==${{ matrix.shard }}{print $1}' ../questions.txt | xargs -P 4 -n 1 bash "$RUNNER_TEMP/one.sh"
