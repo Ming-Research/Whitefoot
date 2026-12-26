@@ -402,11 +402,15 @@ end
 /-- The first row of a statement that moves a part, `holdRow`: each held
 atom's value, named by the binding that holds it from there on, a moved part
 read where it stands; then the end of each owner, which leaves its root
-without a value once what is left of it is released [WIN-3, STATE-3]. -/
+without a value once what is left of it is released [WIN-3, STATE-3]. A move of
+a measure has none: a measure is a `u64`, and a value whose type may be copied
+is not moved [OP-15, OWN-16], while the row would take the place's last step for
+a field of its base. -/
 def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos) (m : PartMove) (nm : String → String) :
     Option (List (Act σ)) := do
   let holds ← m.held.mapM fun (x, a) => do
     let taken := if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a
+    guard !((movedPart? a).isSome && taken.kids.any fun p => (rd.measure p).isSome)
     let (acts, v) ← atomActs rd (nm x) fuel taken
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")
