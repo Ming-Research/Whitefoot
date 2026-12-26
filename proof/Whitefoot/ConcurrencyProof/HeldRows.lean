@@ -329,7 +329,7 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
     · exact .inr e
     · by_cases e' : q = .binding own y
       · rw [e']
-        exact .inl (by simp only [differs, Temps.put, if_neg ne, ↓reduceIte, Option.isSome_some, Bool.or_true])
+        exact .inl (by simp only [differs, Temps.put, ite_eq_right ne, ↓reduceIte, Option.isSome_some, Bool.or_true])
       · exact .inl (by simpa [differs, Temps.put, e, e'] using hq)
   have different : differs cells ((temps.put (.binding own y) (some before)).put (.binding act x) kind)
         (.binding act x) = true ∨
@@ -339,7 +339,7 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
     | some k => exact .inl (by simp [differs, Temps.put])
     | none => exact .inr ⟨by simp [differs, Temps.put, noCell], fun i => value i base⟩
   obtain ⟨rfl, stores, each⟩ := gives.displace owned base at_ old varied free first now wider
-    (by simp only [differs, Temps.put, if_neg ne, ↓reduceIte, Option.isSome_some, Bool.or_true]) different
+    (by simp only [differs, Temps.put, ite_eq_right ne, ↓reduceIte, Option.isSome_some, Bool.or_true]) different
   refine h.assign base raw found run idle frames goes row (fun i => (each i).1) (fun i => (each i).2.1)
     (fun i => (each i).2.2.1) ?_
   -- The place that keeps the displaced value first, and then the temporary.
@@ -361,8 +361,8 @@ theorem Kept.toTempOver (h : Kept cells temps start m n) (laws : cells.Lawful) {
   refine moved.toTemp noCell value' (fun i => (each i).2.2.2.1) fun i q hq other => ?_
   by_cases e : q = .binding own y
   · subst e
-    exact (each i).2.2.2.2.1.trans (if_pos rfl).symm
-  · exact ((each i).2.2.2.2.2 q (by simpa [differs, Temps.put, e] using hq) other).trans (if_neg e).symm
+    exact (each i).2.2.2.2.1.trans (ite_eq_left rfl).symm
+  · exact ((each i).2.2.2.2.2 q (by simpa [differs, Temps.put, e] using hq) other).trans (ite_eq_right e).symm
 
 /-- The write of a mark's constant. -/
 theorem Kept.toMark (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es)

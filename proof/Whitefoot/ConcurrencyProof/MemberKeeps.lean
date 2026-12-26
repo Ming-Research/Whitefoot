@@ -29,7 +29,10 @@ theorem starts_of_binary {prm : RowParams} {src : Source} {caller : String} {e :
   · rename_i kids
     simp only [kids, and_self]
   · rename_i kids
-    simp only [kids, and_self]
+    simp only [kids]
+    first
+      | exact ⟨rfl, rfl⟩
+      | (constructor <;> (repeat' split) <;> first | rfl | simp_all)
   · rename_i kids
     split at h
     · rename_i call _ _
@@ -113,7 +116,7 @@ theorem end_ (h : LetPoint c w pt f pi x e) :
     ∃ ctl, Transfers ctl ∧ ∀ v, w.row act (.write (.binding act (binderName x.text pt.pos)) v
       (edge (fun q _ => q) c.marking.base.params posInfo f act pt.pos pt.phase [] pi.next [])) =
         .write (.binding act (binderName x.text pt.pos)) (w.held act v) (.finish ctl) := by
-  rcases h.last (act := act) (.owned (.agg false "" .nil)) with dead | ⟨ctl, goes, eq⟩
+  rcases h.last (act := act) (.owned (.agg false 0 .nil)) with dead | ⟨ctl, goes, eq⟩
   · refine .inl fun v => ?_
     rw [MemberAt.row] at dead ⊢
     exact dead

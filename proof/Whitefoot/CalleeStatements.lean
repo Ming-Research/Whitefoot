@@ -121,7 +121,7 @@ def Under (kids : List Tree) (k : Tree) : Prop :=
 inductive Passes (c : MemberCtx) (p : SPos) : Tree → Prop
   | call {kids fs : List Tree} {z : String} {x y a : Tree} : Tree.node "fieldinit_list" fs ∈ kids →
       Tree.node z [x, y, a] ∈ fs → c.passes p a = true → Passes c p (.node "call" kids)
-  | below {prod : String} {kids : List Tree} {k : Tree} : Under kids k → isNested prod k = false → Passes c p k →
+  | within {prod : String} {kids : List Tree} {k : Tree} : Under kids k → isNested prod k = false → Passes c p k →
       Passes c p (.node prod kids)
 
 /-- For each access of `l` with no place `l'` has one, and for each below the
@@ -244,6 +244,7 @@ theorem throughRead_at (c : MemberCtx) {t s : Tree} {x : Tok} {rest : List Tree}
       else [] := by
   unfold MemberCtx.throughRead
   rw [at_]
+  rfl
 
 omit one through in
 theorem throughRead_off (c : MemberCtx) {t : Tree}
@@ -260,13 +261,13 @@ theorem throughRead_told (t : Tree) : Told N r (c.bare.throughRead p t) (c.throu
   · obtain ⟨x, s, rest, at_⟩ := at_
     rw [throughRead_at p c.bare at_, throughRead_at p c at_]
     by_cases referent : isReferentStep s = true
-    · rw [if_pos referent, if_pos referent]
+    · rw [ite_eq_left referent, ite_eq_left referent]
       have scope : List.lookup x.text (scopeAt c.bare.f p) = List.lookup x.text (scopeAt c.f p) := rfl
       rw [scope]
       cases List.lookup x.text (scopeAt c.f p) with
       | none => exact Told.unplaced rfl rfl
       | some n => exact binding_off _ .read n _ false
-    · rw [if_neg referent]
+    · rw [ite_eq_right referent]
       exact Told.nil
   · rw [throughRead_off p c.bare at_]
     exact Told.nil
@@ -305,9 +306,9 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
     dsimp only
     rw [refers]
     by_cases deep : e.below = true
-    · rw [if_pos deep, if_pos deep]
+    · rw [ite_eq_left deep, ite_eq_left deep]
       exact Told.unplaced rfl rfl
-    rw [if_neg deep, if_neg deep]
+    rw [ite_eq_right deep, ite_eq_right deep]
     cases (args.lookup e.param).bind (c.referredPlace p) with
     | none => exact Told.unplaced rfl rfl
     | some q =>
@@ -318,11 +319,11 @@ theorem calleeRow_told (name : String) (args : List (String × Tree)) :
       · rw [cellOf_param one through root]
         dsimp only
         by_cases pass : (e.writes && (args.lookup e.param).any (c.passes p)) = true
-        · rw [if_pos pass]
+        · rw [ite_eq_left pass]
           intro a ha
           rw [List.mem_singleton.mp ha]
           exact ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun _ _ _ => .inr ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
-        · rw [if_neg pass]
+        · rw [ite_eq_right pass]
           exact access_told one through _ _ q false false
       · intro a ha
         rw [List.mem_singleton.mp ha]
@@ -358,6 +359,9 @@ theorem atom_place (c : MemberCtx) (fuel : Nat) {q : String} {ks : List Tree}
     | rfl
     | (exfalso; simp_all; done)
     | split
+  rename_i same _ _
+  cases same
+  rfl
 
 omit one through in
 /-- An atom of a form the grammar does not give is told as a write of no place. -/
@@ -393,11 +397,11 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
       intro ks under
       refine Told.flatMap fun k hk => ?_
       by_cases nested : isNested prod k = true
-      · rw [if_pos nested]
+      · rw [ite_eq_left nested]
         exact Told.nil
-      · rw [if_neg nested, if_neg nested]
+      · rw [ite_eq_right nested, ite_eq_right nested]
         exact (treeAccesses_told fuel k).weaken fun pass =>
-          .below (under k hk) (Bool.eq_false_iff.mpr nested) pass
+          .within (under k hk) (Bool.eq_false_iff.mpr nested) pass
     have evaluated : ∀ t : Tree, (∀ k ∈ t.kids, Under kids k) → Told (Passes c p (.node prod kids)) r
         (c.bare.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.bare.treeAccesses p fuel k)
         (c.throughRead p t ++ t.kids.flatMap fun k => if isNested prod k then [] else c.treeAccesses p fuel k) :=
@@ -406,10 +410,10 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
     · obtain ⟨q, ks, rfl, rfl, no⟩ := bound
       rw [atom_place p c.bare fuel no, atom_place p c fuel no]
       by_cases place : ((Tree.node q ks).prod == "place") = true
-      · rw [if_pos place, if_pos place]
+      · rw [ite_eq_left place, ite_eq_left place]
         exact (Told.kindsAt fun u => placeAccess_told one through p _ _).append
           (evaluated (.node q ks) fun k hk => .inr ⟨_, List.mem_singleton.mpr rfl, .inl hk⟩)
-      · rw [if_neg place, if_neg place]
+      · rw [ite_eq_right place, ite_eq_right place]
         exact Told.unresolved
     by_cases odd : prod = "atom" ∧ (∀ k, kids ≠ [k]) ∧ ∀ x t, kids ≠ [.leaf x, t]
     · obtain ⟨rfl, single, moved⟩ := odd
@@ -418,11 +422,11 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
     unfold MemberCtx.treeAccesses
     simp only [bare_prm, bare_src]
     by_cases proof : isProofNode prod = true
-    · rw [if_pos proof]
+    · rw [ite_eq_left proof]
       exact Told.nil
-    rw [if_neg proof, if_neg proof]
+    rw [ite_eq_right proof, ite_eq_right proof]
     by_cases atom : (prod == "atom") = true
-    · rw [if_pos atom, if_pos atom]
+    · rw [ite_eq_left atom, ite_eq_left atom]
       rcases kids with _ | ⟨k, _ | ⟨k₂, _ | ⟨k₃, rest⟩⟩⟩
       · exact absurd ⟨eq_of_beq atom, fun _ h => by simp at h, fun _ _ h => by simp at h⟩ odd
       · cases k with
@@ -438,15 +442,15 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
           refine Told.append (Told.kindsAt fun u => ?_)
             (evaluated k₂ fun k hk => .inr ⟨k₂, by simp, .inl hk⟩)
           by_cases single : (k₂.kids.length == 1) = true
-          · rw [if_pos single, if_pos single]
+          · rw [ite_eq_left single, ite_eq_left single]
             exact placeAccess_told one through p _ _
-          · rw [if_neg single, if_neg single]
+          · rw [ite_eq_right single, ite_eq_right single]
             exact Told.kind u
         | node q ks => exact absurd ⟨eq_of_beq atom, fun _ h => by simp at h, fun _ _ h => by simp at h⟩ odd
       · exact absurd ⟨eq_of_beq atom, fun _ h => by simp at h, fun _ _ h => by simp at h⟩ odd
-    rw [if_neg atom, if_neg atom]
+    rw [ite_eq_right atom, ite_eq_right atom]
     by_cases call : (prod == "call") = true
-    · rw [if_pos call, if_pos call]
+    · rw [ite_eq_left call, ite_eq_left call]
       by_cases pass : ∃ fs z x y a, Tree.node "fieldinit_list" fs ∈ kids ∧ Tree.node z [x, y, a] ∈ fs ∧
           c.passes p a = true
       · obtain ⟨fs, z, x, y, a, among, arg, pass⟩ := pass
@@ -476,28 +480,28 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (t : Tree),
           rw [all, all']
           exact visit kids fun k hk => .inl hk
         | _ => exact visit kids fun k hk => .inl hk
-    rw [if_neg call, if_neg call]
+    rw [ite_eq_right call, ite_eq_right call]
     by_cases set_ : (prod == "set_stmt") = true
-    · rw [if_pos set_, if_pos set_]
+    · rw [ite_eq_left set_, ite_eq_left set_]
       rcases kids with _ | ⟨k, _ | ⟨t, rest⟩⟩
       · exact Told.unresolved
       · exact Told.unresolved
       · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one through p _ _) ?_) ?_
         · exact evaluated t fun k hk => .inr ⟨t, by simp, .inl hk⟩
         · exact visit rest fun k hk => .inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
-    rw [if_neg set_, if_neg set_]
+    rw [ite_eq_right set_, ite_eq_right set_]
     by_cases rhs : (prod == "ordinary_let_rhs") = true
-    · rw [if_pos rhs, if_pos rhs]
+    · rw [ite_eq_left rhs, ite_eq_left rhs]
       exact Told.append (Told.kindsAt fun u => declares_told p u) (visit kids fun k hk => .inl hk)
-    rw [if_neg rhs, if_neg rhs]
+    rw [ite_eq_right rhs, ite_eq_right rhs]
     by_cases value : (prod == "value_if") = true
-    · rw [if_pos value, if_pos value]
+    · rw [ite_eq_left value, ite_eq_left value]
       exact Told.append (declares_told p _) (visit kids fun k hk => .inl hk)
-    rw [if_neg value, if_neg value]
+    rw [ite_eq_right value, ite_eq_right value]
     by_cases block : (prod == "if_stmt" || prod == "for_stmt") = true
-    · rw [if_pos block, if_pos block]
+    · rw [ite_eq_left block, ite_eq_left block]
       exact visit kids fun k hk => .inl hk
-    rw [if_neg block, if_neg block]
+    rw [ite_eq_right block, ite_eq_right block]
     cases formOf (.node prod kids) with
     | none => exact visit kids fun k hk => .inl hk
     | some _ => exact Told.append (Told.kindsAt fun u => Told.kind u) (visit kids fun k hk => .inl hk)
@@ -559,7 +563,6 @@ theorem Judges.Accepts.uses {Q : Type} {J : Judges Q} {g x : String} (h : J.Acce
     split at h
     · cases h
     obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) (J.body g x) [] ways h u hu
-    dsimp only at step
     cases u with
     | op row fromOld clean => cases fromOld <;> cases clean <;> first | exact ⟨rfl, rfl⟩ | simp at step
     | mark v clean => cases clean <;> first | exact rfl | simp at step
@@ -730,8 +733,8 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
   have root : (m.standsFor a.place).root = cell.root := by
     simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at touch
     rcases touch with h | h
-    · exact h.1
     · exact h.1.symm
+    · exact h.1
   rcases covered with own | ⟨d, among, covers⟩ | ⟨b, k, at_, ctx, u, told, notOwn, _, place⟩
   · rw [root, outside] at own
     cases own

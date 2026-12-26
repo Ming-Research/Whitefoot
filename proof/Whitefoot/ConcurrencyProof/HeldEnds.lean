@@ -149,7 +149,7 @@ theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (raw : s
   cases ends with
   | drops found owed =>
     rename_i st rest
-    cases found.symm.trans found'
+    obtain rfl := Option.some.inj (found.symm.trans found')
     have foundN := (h.strand s).trans found
     rw [stepStrand_pending running found active' room owed] at raw
     rw [stepStrand_pending running' foundN active' room' owed]
@@ -168,7 +168,7 @@ theorem endsAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) (raw : s
       (root?_left hr (n.emit st.id (activationEnd m act)).store).trans (by rw [emit_store])⟩
   | returns found run idle frames same row =>
     rename_i st f g rest t evs results
-    cases found.symm.trans found'
+    obtain rfl := Option.some.inj (found.symm.trans found')
     subst same
     have foundN := (h.strand s).trans found
     have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
