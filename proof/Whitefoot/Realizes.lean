@@ -275,12 +275,6 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .start _ args _ => args.flatMap (leafSiblings c)
   | _ => []
 
-/-- Whether an atomic update's first argument consumes its target: it does
-unless the target's type has copy, when the spelling reads it [OP-12,
-OWN-16]. -/
-def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
-  !((c.body.placeTy c.tc p).map c.tc.copy).getD false
-
 -- spec OP-4 793310626ac4556f
 -- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
