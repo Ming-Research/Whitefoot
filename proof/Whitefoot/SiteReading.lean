@@ -487,8 +487,7 @@ def proved : Bool :=
 it declares one, or assigns or delivers to one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
-#2116 admits it. The type of a declaration by a conditional or a `match` is not
-read, so it is none either (#2167). A reference declared inside the member is its own. -/
+#2116 admits it. A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with

@@ -239,6 +239,8 @@ def programs : List Program := [
     source := six ["  let k = 1_u64;", "  let r = &a[k..4_u64];", "  let q = &a[k..4_u64];", "  set r^[0_u64] = 1_u64;",
       "  set q^[1_u64] = 2_u64;"],
     watch := [("a", [0], cells [0, 1, 2, 0, 0, 0])] },
+  { name := "a declaration by a conditional", source := conditional "y",
+    watch := [("y", [1], u64V 1), ("z", [2], u64V 4)], among := [([2], 2, .run)] },
   { name := "a loop through a reference that an assignment has rebound",
     source := mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]),
     watch := [("a", [0], cells [0, 0, 0]), ("b", [1], cells [0, 1, 2])] },

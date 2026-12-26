@@ -125,6 +125,12 @@ def rows (body : List String) : Source :=
   programOf (["fn pour(r: &[Array<u64, 4>]) -> result: unit writes(r) contract {", "  requires 2_u64 <= r^.len;", "} {"] ++
     body ++ ["  return unit;", "}"])
 
+/-- `z` is declared by a conditional that reads `x`, beside an assignment of
+`other`. -/
+def conditional (other : String) : Source :=
+  mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
+    s!"  set {other} = 1_u64;"])
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -375,9 +381,8 @@ def expected : List (String × Source × List Listed) := [
     programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
       "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
       ["  let x = a[0_u64];", "  return x;", "}"]), []),
-  ("a declaration by a conditional (#2167)",
-    mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
-      "  set y = 1_u64;"]), [lets]),
+  ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
+  ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)])]
 
