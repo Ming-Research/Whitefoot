@@ -102,7 +102,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
       inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
-  have leaves : R.CallLeaves src atEnd (SPt.of g.point) start a1 args a2 := by
+  have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
     rw [at_.into] at into
     rw [at_.state] at state
