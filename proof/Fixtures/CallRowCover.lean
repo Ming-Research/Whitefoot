@@ -55,7 +55,7 @@ are, how many lie under a place a row entry's path names in the store before
 the step, a write's a `writes` entry, and how many under one it reaches where
 the access is made, with the reach of a read and with that of a write. -/
 def covered (x : Both) (writes : Bool := false) : Option (Nat × Nat × Nat × Nat) := do
-  let m := (checkFrom x.tc x.low (· == (1, 0)) 400 (Machine.start x.low) [] [] [] [] []).machine
+  let m := (checkFrom x.tc {} x.low (· == (1, 0)) 400 (Machine.start x.low) [] [] [] [] []).machine
   let (st, f) ← rootFrame m
   guard (f.point == (1, 0))
   let .ok _ evs _ := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none
