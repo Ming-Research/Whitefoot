@@ -18,8 +18,8 @@ state read before is in
   `range2-neg-call-last-covers-successive-removals-in-order` is not derived
   after the call. An append, and a removal by the table row, keep the first
   element.
-- `Appended`: `grow` appends twice. A store with the call's places taken from
-  the one `grow` ended in is all `ReturnsKeepStore` asks for: it holds the
+- `Appended`: `extend` appends twice. A store with the call's places taken from
+  the one `extend` ended in is all `ReturnsKeepStore` asks for: it holds the
   caller's content outside them (`CallReturned`) and reads as the callee left
   it (`BodyKept.settled`). With the one slot `next` names at the call no store
   does.
@@ -44,14 +44,15 @@ open EntryReturnInstances (sameStore sameStore_eq takenFrom takenFrom_apart any_
 def part (w : String) : String × RowRegion := ("w", { path := [], selection := .window w })
 def length : String × RowRegion := ("w", { path := [], selection := .measure "len" })
 
-/-- Windows, and the rows of functions of the source, beside those of the
-operation table. `rewrite` writes every filled slot, `drain` removes and
+/-- Windows as the machine lays them out, and the rows of functions of the
+source, beside those of the operation table. `rewrite` writes every filled slot, `drain` removes and
 `resize` declares the length alone. -/
 def calls : StateSetting :=
   { windows false with
+    typed := StateCounter.CallValues.tables.typed
     rowWrites := fun f => match f with
       | "refill" => [part "last", length, part "next"]
-      | "grow" => [length, part "next"]
+      | "extend" => [length, part "next"]
       | "rewrite" => [part "filled", length]
       | "drain" => [part "last", length]
       | "resize" => [length]
@@ -85,7 +86,7 @@ def small (i : Int) : Stated := .rel (le (.index (n "v") (lit i)) (lit 7))
 -- The callee replaced this element too.
 #guard (after "refill").WellFormed && !derived (after "refill") (small 0)
 -- An append leaves the filled slots, however often the callee appends.
-#guard derived (after "grow") (small 0) && derived (after "grow") (small 1)
+#guard derived (after "extend") (small 0) && derived (after "extend") (small 1)
 -- The table row takes the last element alone.
 #guard derived (callContinuation calls before (info "take_back"
   [eq (.add (len (deref "w")) (lit 1)) (.entry (len (deref "w")))])) (small 0)
@@ -101,7 +102,7 @@ def st : State calls :=
     { fn := "probe", ctx := {}, params := [("v", list, false)]
       contract := { params := ["v"], result := "result", ensures := [], requires := [] } }).applyAll
     [.form "rv" "v" [] (T.ref list) none]
-def call : CallInfo calls := info "grow" []
+def call : CallInfo calls := info "extend" []
 def after : State calls := callContinuation calls st call
 def stored (es : List Int) : Store := storeOf [("v", .owned (slots es 4))]
 def a1 : ArrivalAt calls :=
@@ -131,8 +132,8 @@ theorem taken : takenFrom a2.store (places.map (·.2)) a1.store = some a2.store 
   obtain ⟨s, e, h⟩ := any_some h
   rw [e, sameStore_eq h]
 
-/-- The store `grow` ended in, with the caller's content at every place apart
-from the written ones, reads as `grow` left it. -/
+/-- The store `extend` ended in, with the caller's content at every place apart
+from the written ones, reads as `extend` left it. -/
 theorem store_kept : (∀ p, (∀ w ∈ places, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p) ∧
     Untouched calls after v a2 { a2 with store := stored [7, 8, 9] } := by
   refine ⟨fun p apart => takenFrom_apart taken fun q hq => ?_, by decide +kernel, fun _ _ _ _ => rfl⟩
@@ -140,7 +141,7 @@ theorem store_kept : (∀ p, (∀ w ∈ places, ¬ w.2.overlaps p) → a2.store.
   exact e ▸ apart w hw
 
 /-- With the one slot alone, no arrival after the call keeps every place apart
-from the written ones and reads as the store in which `grow` ended does. -/
+from the written ones and reads as the store in which `extend` ended does. -/
 theorem no_store (a2 : ArrivalAt calls) (same : a2.place = a1.place)
     (outside : ∀ p, (∀ w ∈ single, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p)
     (settled : Untouched calls after v a2 { a2 with store := stored [7, 8, 9] }) : False := by
@@ -193,26 +194,38 @@ parameter of. -/
 def own (f : String) : CallInfo calls := info f []
 def passed (f : String) : CallInfo calls := { info f [] with refs := [("w", "&w")] }
 
-/-- Whether a call of `f` that found the elements `old` and left `post` meets
-each clause of `CallReturned` on the store, and the state after its writes
+/-- What does not hold of a call that found the elements `old` and left
+`post`: the clauses of `CallReturned` on the arrival after it, but for the
+places it does not write, which are apart; or that the state after its writes
 covers the arrival. -/
-def meets (st : State calls) (i : CallInfo calls) (old post : List Int) : Bool :=
+def failing (st : State calls) (i : CallInfo calls) (old post : List Int) : List String :=
   let (v, a, a') := (valuation old post, at_ old old, at_ old post)
   let written := (callPlaces calls st i v a.store).map (·.2)
-  !written.isEmpty && returned st i v a a' && framed "v" (slots old 4) (slots post 4) written a.store a'.store &&
-    callCompared calls st i v a.store
-      [{ name := "w", root := rootOf "w", held := .ref (pl "v"), ty := T.ref list }] &&
-    StateCounter.WriteGaps.coveredBy (callWritten calls st i) a' v
+  let params := [{ name := "w", root := rootOf "w", held := .ref (pl "v"), ty := T.ref list }]
+  [("places", !written.isEmpty), ("returned", returned st i v a a'),
+    ("outside", framed "v" (slots old 4) (slots post 4) written a.store a'.store),
+    ("compared", callCompared calls st i v a.store params),
+    ("covers", StateCounter.WriteGaps.coveredBy (callWritten calls st i) a' v)].filterMap fun (what, holds) =>
+      if holds then none else some what
 
-#guard meets Appended.st (own "grow") [7] [7, 8, 9]
-#guard meets Appended.st (own "refill") [7, 8] [9, 9, 9]
-#guard meets Appended.st (own "drain") [7, 8] []
-#guard [("grow", [7], [7, 8, 9]), ("refill", [7, 8], [9, 9, 9]), ("drain", [7, 8], [])].all fun (f, old, post) =>
-  meets (within f) (passed f) old post
--- A change the callee does not declare: of an element where it appends, and of
--- free slots where it removes.
-#guard !meets Appended.st (own "grow") [7] [6, 8, 9] && !meets Appended.st (own "drain") [7] [7, 8]
-#guard !meets Appended.st (own "resize") [7] [7, 8, 9] && !meets Appended.st (own "resize") [7, 8] []
+/-- Calls by the elements before and after them, with what fails: nothing where
+the callee appends twice, takes two and appends three, or takes two. The
+others change what their function does not declare: an element where it
+appends, a free slot where it removes, and the slots where it writes the
+length alone. -/
+def cases : List (String × List Int × List Int × List String) :=
+  [("extend", [7], [7, 8, 9], []), ("refill", [7, 8], [9, 9, 9], []), ("drain", [7, 8], [], []),
+    ("extend", [7], [6, 8, 9], ["outside", "covers"]), ("drain", [7], [7, 8], ["outside", "covers"]),
+    ("resize", [7], [7, 8, 9], ["outside", "covers"]), ("resize", [7, 8], [], ["outside", "covers"])]
+
+#eval show IO Unit from do
+  for (f, old, post, want) in cases do
+    let found := failing Appended.st (own f) old post
+    unless found == want do throw (IO.userError s!"{f} of {old} to {post}, of a window of the caller's: {found}")
+  -- In a function that declares the same row of its own parameter.
+  for (f, old, post, want) in cases.filter (·.2.2.2.isEmpty) do
+    let found := failing (within f) (passed f) old post
+    unless found == want do throw (IO.userError s!"{f} of {old} to {post}, of a parameter: {found}")
 
 /-- Whether the caller's row covers each place a call of `f` writes. -/
 def attributed (caller f : String) (old : List Int) : List Bool :=
@@ -220,12 +233,12 @@ def attributed (caller f : String) (old : List Int) : List Bool :=
   (callPlaces calls st (passed f) (valuation old old) a.store).map fun (r, p) => attributedWrite st a r p
 
 -- The length and the three free slots, and the two filled slots and the length.
-#guard attributed "grow" "grow" [7] == [true, true, true, true]
+#guard attributed "extend" "extend" [7] == [true, true, true, true]
 #guard attributed "drain" "drain" [7, 8] == [true, true, true]
-#guard attributed "resize" "grow" [7] == [true, false, false, false]
+#guard attributed "resize" "extend" [7] == [true, false, false, false]
 #guard attributed "resize" "drain" [7, 8] == [false, false, true]
 -- The function's own write reaches the slot its part names and no other.
-#guard let (st, a) := (within "grow", at_ [7] [7])
+#guard let (st, a) := (within "extend", at_ [7] [7])
   [1, 2].map (fun k => attributedWrite st a "w^" (Appended.slot k) true) == [true, false]
 
 end Returns
