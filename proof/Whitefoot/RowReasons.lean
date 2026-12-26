@@ -692,7 +692,7 @@ private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite
           exact ⟨rfl, pi, call, rest, called, info, kids, kind, eq, moves⟩
         · cases h
 
-private theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A}, (∀ x ∈ l, ∃ y, f x = .ok y) →
       ∃ ys, l.mapM f = .ok ys ∧ ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], _ => ⟨[], by rw [List.mapM_nil]; rfl, by simp⟩

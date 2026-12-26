@@ -204,7 +204,10 @@ speaks of, which are on no point: that after the edge's acts up to the roots
 that leave scope at its end, and that after each root. Of each it says whether
 the arrival counts the same references valid as the moment's trace does with
 the ends so far, and as it does without the ends. `made` says whether the store
-there, before any of these roots leaves, is the moment's. `completing` has as
+there, before any of these roots leaves, is the moment's; `back` whether the
+moment's has each valid reference it holds (`Reader.referencesAt`); and `missed`
+has, for each of these references, whether that still holds of the moment's
+store without it. `completing` has as
 much of those after the edge's last act of another kind and before the
 completion of an atomic statement, the leaving of a root placed at an object's
 state, which `EdgeTaken` has among the acts before. `early` says whether a root
@@ -215,6 +218,8 @@ structure Step where
   releases : Option Releases
   leaving : List (Bool × Bool)
   made : Bool
+  back : Bool
+  missed : List Bool
   completing : List (Bool × Bool)
   early : Bool
   earlier : Option Earlier
@@ -345,10 +350,11 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        let left : List (Bool × Bool) × Bool × List (Bool × Bool) × Bool ← match (src.fn? f.point.fn).bind fun fn =>
+        let left : List (Bool × Bool) × (Bool × Bool × List Bool) × List (Bool × Bool) × Bool ←
+            match (src.fn? f.point.fn).bind fun fn =>
             (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
               e.dst == f'.point && e.call.isNone && e.exit.isNone with
-          | none => .ok ([], true, [], false)
+          | none => .ok ([], (true, true, []), [], false)
           | some e => do
             let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
             let isLeave := fun (act : Act σ) => match act with
@@ -369,13 +375,22 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900) : List (Except
               let acts := e.acts.take (made + i)
               match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
               | some (b, _) =>
-                let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
-                Except.ok ((valid ends, valid []), Reader.holdsAt (st.applyAll acts) stood b)
+                let there := st.applyAll acts
+                let valid := fun (ends : List Root) => Reader.validAt there f.act trace ends b
+                let missed := there.roots.filterMap fun (r, _) => do
+                  if (there.formal? r).isSome then none
+                  let p ← b.place r
+                  let h ← b.store.get? p
+                  if h.targets.isNone || !refValid b.history p.root then none
+                  return Reader.referencesAt there (stood.setRoot p.root none) b
+                Except.ok ((valid ends, valid []),
+                  Reader.holdsAt there stood b, Reader.referencesAt there stood b, missed)
               | none => .error "an act of the edge is not taken"
             let ends := arrivals.drop completions
-            .ok (ends.map (·.1), (ends.head?.map (·.2)).getD false, (arrivals.take completions).map (·.1),
+            .ok (ends.map (·.1), (ends.head?.map (·.2)).getD (false, false, []), (arrivals.take completions).map (·.1),
               (e.acts.take made).any isLeave)
-        return ({ text := head, seen, releases, leaving := left.1, made := left.2.1, completing := left.2.2.1,
+        return ({ text := head, seen, releases, leaving := left.1, made := left.2.1.1, back := left.2.1.2.1,
+                  missed := left.2.1.2.2, completing := left.2.2.1,
                   early := left.2.2.2, earlier } : Step) : Except String Step).mapError
           fun e => s!"{head}: {e}"
 
@@ -455,6 +470,15 @@ edge binds `z`, passes the statement and leaves `z`. -/
 def dropped : String := program "" ["  let a = 1_u64;", "  if a == 1_u64 {", "    let z = 5_u64;",
   "    invariant bounded: z <= 5_u64;", "  }", "  let e = a;"]
 
+/-- A `match` on a call's result, whose value a root of its own holds while the
+arm's payloads are read, and one on a reference, whose arm binds references to
+the payloads. -/
+def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k;",
+  "  match make_ticket(first: 6_u64) {", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      let x = n;", "    }",
+  "  }", "  let o = make_ticket(first: 7_u64);", "  match &o {", "    Blank() => {", "      set k = 1_u64;", "    }",
+  "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
+
 def steppedSteps := stepsOf DeclaredPlaces.params stepped
 def loopedSteps := stepsOf DeclaredPlaces.params looped
 def betweenSteps := stepsOf DeclaredPlaces.params between
@@ -469,10 +493,11 @@ def armedSteps := stepsOf DeclaredPlaces.params armed
 /-- Its first two rounds, and a part of the third. -/
 def roundsSteps := stepsOf DeclaredPlaces.params rounds 14
 def droppedSteps := stepsOf DeclaredPlaces.params dropped
+def dispatchedSteps := stepsOf DeclaredPlaces.params dispatched
 
-/-- The steps of the eleven runs. -/
+/-- The steps of the twelve runs. -/
 def allSteps := [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps, propagatedSteps, keptSteps,
-  calledSteps, armedSteps, roundsSteps, droppedSteps]
+  calledSteps, armedSteps, roundsSteps, droppedSteps, dispatchedSteps]
 
 /-! ## The trace of the moment
 
@@ -549,6 +574,12 @@ def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (
 
 #guard allSteps.flatMap (failing (·.held)) == []
 #guard allSteps.all fun steps => (okSteps steps).all (·.made)
+-- The moment's store has each valid reference that arrival holds, and without
+-- any one of them it does not have them all. The arm that binds references to
+-- two payloads has three.
+#guard allSteps.all fun steps => (okSteps steps).all fun s => s.back && s.missed.all (!·)
+#guard (okSteps dispatchedSteps).filterMap (fun s => if s.missed.length == 3 then some s.text else none) ==
+  ["main [4] 0 to [4, 1, 0] 0", "main [4, 1, 0] 0 to [5] 0"]
 -- The places a reference parameter refers to are among those compared.
 #guard (okSteps steppedSteps).any fun s => s.text == "reset [0] 0 to [1] 0" && s.seen.all (·.referred == 1)
 -- A call ends a block here, by a row of its own after the return. An arm that
