@@ -1,5 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Landing
 
 /-!
 # The rows of the plain group go on by their edges (part L8, #2025)
@@ -207,22 +206,7 @@ theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd f
   · obtain rfl : phase = 8 := eight
     by_cases kind : pi.stmt.prod = "atomic_stmt"
     · exact atomic_after_takes row kind begun
-    · have other : (testKind? pi.stmt).getD pi.stmt.prod ≠ "atomic_stmt" := by
-        unfold testKind?
-        split
-        all_goals first
-          | exact kind
-          | exact (by decide : "if_stmt" ≠ "atomic_stmt")
-          | exact (by decide : "match_stmt" ≠ "atomic_stmt")
-      refine absurd ?_ row.some_
-      simp only [stmtEdges, early8, ↓reduceIte]
-      generalize (testKind? pi.stmt).getD pi.stmt.prod = tested at other
-      split
-      all_goals first
-        | rfl
-        | exact absurd rfl other
-        | (exfalso; omega)
-        | contradiction
+    · exact absurd (other_eight kind) row.some_
   · obtain rfl : phase = 1 := one
     exact loop_empty_takes row kind begun
   · exact absurd none_ later
