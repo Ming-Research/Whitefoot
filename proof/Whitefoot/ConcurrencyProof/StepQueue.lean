@@ -561,6 +561,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.reduces ok
   results := fun h ok _ => h.results ok
   commit := fun h inv head => h inv head
+  note := fun h => h.same rfl rfl
   finish := fun h _ _ => h.plain
 
 /-! ## What a step is taken from -/
