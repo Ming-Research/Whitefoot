@@ -589,7 +589,7 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     obtain ⟨z, hz, h, hh, from_⟩ := id used
     exact ⟨z, hz, h, hh, pre.trans from_⟩
   obtain ⟨fn₁, k₁, gf₁, gb₁, at₁, _, node₁⟩ := launch.node G.laid G.paths G.run
-  refine H.members_apart G.rows G.runs launch launch' ne
+  refine H.members_apart (w := w) G.rows G.runs launch launch' ne
     (G.launched _ _ _ _ _ _ lt₁ launch.site launch.choice launch.begins.begins.step)
     (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv' ?_ ?_
   · -- What the step takes is of a binding of the first member, or a write under it names it.
