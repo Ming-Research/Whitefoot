@@ -482,10 +482,10 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     /// [GRAM-5, REL-1] one relation of a clause: one `affine_expr`, two
-    /// around one operator, or a truth operation over relations. Each side is [GRAM-4]'s own affine expression, whose
-    /// factors may be a `call` and which therefore admits a measure term
-    /// displaced by an affine expression on either side of the operator
-    /// [MSR-5].
+    /// around one operator, or a truth operation over relations. Each side is
+    /// an affine expression of its own, whose factors may be a `call` and
+    /// which therefore admits a measure term displaced by an affine
+    /// expression on either side of the operator [MSR-5].
     fn check_clause_expression(
         &mut self,
         context: FunctionContext<'_, '_>,

@@ -1685,8 +1685,10 @@ impl<'unit> TypeContext<'unit> {
         };
         Ok(CheckedProofMultiplicity::Literal(factor))
     }
-    /// The named form of the multiplicity, `use n times (a <= b);`. The value must be readable where the certificate is checked
-    /// and unsigned: nonnegativity is what makes scaling a premise sound, and
+    /// The named form of the multiplicity, `use n times (a <= b);`.
+    ///
+    /// The value must be readable where the certificate is checked and
+    /// unsigned: nonnegativity is what makes scaling a premise sound, and
     /// taking it from the written type keeps it structural.
     fn invariant_use_value_multiplicity(
         &self,

@@ -1598,7 +1598,7 @@ impl Env for Environment<'_, '_> {
         let spelling = crate::operation_family_spelling(operation).ok_or(Unanswered::Malformed)?;
         if let Some(operation) = TruthOperation::ALL
             .into_iter()
-        .find(|operation| operation.spelling() == spelling)
+            .find(|operation| operation.spelling() == spelling)
         {
             return Ok(CallForm::Connective(operation));
         }
