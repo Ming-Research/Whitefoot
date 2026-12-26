@@ -207,6 +207,7 @@ end Inside
 
 /-! ## A place that can still be used -/
 
+omit [DecidableEq Ty] in
 /-- A reference a map's key in a named place is read through holds a value
 before the event, so it is valid there. -/
 theorem named_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners.RInv c a) (named : Named c a p) :
