@@ -16,6 +16,7 @@ jobs:
         Whitefoot.DescribeProof.Others.Holds Whitefoot.DescribeProof.RootTypes.Proved
         Whitefoot.DescribeProof.Others.Edges Whitefoot.DescribeProof.Others.Roots
         Whitefoot.DescribeProof.Others.Places Whitefoot.DescribeProof.Forms.Closed
+        Whitefoot.DescribeProof.Others.Origins
     steps:
       - uses: actions/checkout@v7
         with:
