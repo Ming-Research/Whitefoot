@@ -240,11 +240,11 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
         for (side, items) in [("unbound", unbound(place)), ("promised", promised(place)), ("required", required(place))] {
             let failure = verdict(items, conclusion).expect_err(side);
             assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
-            stops.push((side, failure.kind_name()));
+            stops.push((side, failure.kind_name().map(str::to_owned)));
         }
     }
-    let expected = [("unbound", Some("RelationForm")), ("promised", Some("RelationForm")), ("required", Some("UnjudgedBinding"))];
-    assert_eq!(stops, [expected, expected].concat());
+    let expected = [("unbound", "RelationForm"), ("promised", "RelationForm"), ("required", "UnjudgedBinding")].map(|(side, kind)| (side, Some(kind.to_owned())));
+    assert_eq!(stops, [expected.clone(), expected].concat());
     assert_programs(vec![
         ("a comparison promised, unbound", format!("{}\nfn probe() -> r: unit pure {{ return unit; }}\n", unbound("a^[k] <= 9_u64")), Accepted),
         ("a comparison promised", promised("a^[k] >= 0_u64"), Accepted),
