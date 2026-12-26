@@ -146,12 +146,12 @@ end Pointwise
 /-! ## Events that read nothing past an index -/
 
 section Local
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty}
 
 /-- The event `e` at index `k`, after `n` accesses, does not end its step and
 reads nothing after the access `N`: it lies before it, or it is a self-tail
 call and `N` is where its operands end. -/
-def Local (kw : KeyWidths) (c : Ctx Ty) (N k n : Nat) (st : AState Ty) (e : Ev Ty) : Prop :=
+def Local (kw : ReadWidths) (c : Ctx Ty) (N k n : Nat) (st : AState Ty) (e : Ev Ty) : Prop :=
   e.endsStep = false ∧
     ((e.isTailCall = false ∧ n + (evAccesses kw c st k e).length ≤ N) ∨
       ∃ f args ws dest, e = .call f args ws dest true ∧ n + (args.flatMap (argAccesses kw c st)).length = N)
@@ -166,7 +166,7 @@ theorem Local.plain {N k n : Nat} {st : AState Ty} {e : Ev Ty} [DecidableEq Ty] 
   cases e <;> first | rfl | simp [Ev.endsStep] at goes
 
 /-- `Local` of each event of `es`. -/
-def AllLocal (kw : KeyWidths) (c : Ctx Ty) (N : Nat) : Nat → Nat → AState Ty → List (Ev Ty) → Prop
+def AllLocal (kw : ReadWidths) (c : Ctx Ty) (N : Nat) : Nat → Nat → AState Ty → List (Ev Ty) → Prop
   | _, _, _, [] => True
   | k, n, st, e :: es =>
     Local kw c N k n st e ∧ AllLocal kw c N (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es
@@ -242,7 +242,7 @@ end Local
 /-! ## Two families of snapshots that agree up to an index -/
 
 section Snapshots
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {val : Valuation} {entry : Store} {act : ActId}
   {b1 b2 : Nat → Option Store} {N : Nat}
 
 theorem argumentSources_agree {rt : Store → Root → Option Ty} {s : CaptureState Ty} :
@@ -366,7 +366,7 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
           cases l with
           | lit x => exact one
           | use p md =>
-            have pos : 0 < (leafAccesses kw c st (.use p md)).length := by cases md <;> simp [leafAccesses]
+            have pos := leaf_pos kw c st p md
             simp only [variantHeld, leafValue, foundAt] at one ⊢
             rw [← h _ (by omega)]
             exact one
