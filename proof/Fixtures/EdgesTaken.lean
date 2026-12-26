@@ -91,9 +91,9 @@ def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceS
     slots := slotsAgree σ after w b1 g.act slots }
 
 /-- The steps strand `s` makes in a run from the points `at_` asks for, each
-where it executes the point's row: a strand that waits there for the calls it
-started makes one more. A step of another strand changes no count of this
-one's. -/
+where it executes the point's row or passes its guard: a strand that waits
+there for the calls it started makes one more. A step of another strand changes
+no count of this one's. -/
 def steps {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceStateParams σ) (F : FactsSpec σ)
     (s : StrandId) (at_ : SourcePt → Bool) (acts : List (Act σ) → List (Act σ)) (store : ActId → Store → Store)
     (run : List FactsCarry) : List (Option Step) :=
@@ -102,7 +102,7 @@ def steps {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : Source
     | k :: k' :: rest =>
       match k.prev.strand? s, k'.prev.strand? s with
       | some st, some st' =>
-        if st.steps != st'.steps && st.mode matches .run && st.pending.isEmpty && st'.goesOn.isSome &&
+        if st.steps != st'.steps && !(st.mode matches .joining ..) && st.pending.isEmpty && st'.goesOn.isSome &&
             (st.frames.head?.any fun f => at_ f.point) then
           some (step code prm sp F s acts store k (k' :: rest))
         else none

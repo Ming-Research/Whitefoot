@@ -100,7 +100,7 @@ theorem returning_opening {s : Tree} (group : openingGroup prm sp src s = .retur
   · cases group
   · next made =>
     refine ⟨fun e mem => ?_, ?_⟩
-    · have one := List.any_eq_false.1 (by simpa using made) e mem
+    · have one := List.any_eq_false.1 (Bool.eq_false_iff.2 made) e mem
       simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
         at one
       exact one
