@@ -676,7 +676,7 @@ pub(crate) fn exercise(
                 | IrInstruction::Drops(_) => {}
             }
         }
-        state.facts(entry)?;
+        state.facts_at(entry)?;
     }
     state.validate()
 }
@@ -696,10 +696,17 @@ fn check_accesses(
     let accesses = state.accesses(point)?;
     if !matches!(instruction, IrAnalysisInstruction::EntryContent { .. }) {
         for written in instruction.new_contents() {
-            if !accesses
-                .iter()
-                .any(|access| access.kind.writes() && access.place.may_reach(written.root))
-            {
+            let through_reference = matches!(
+                instruction,
+                IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
+            );
+            // Where a write names its places, a root no write may reach is
+            // one the reference names only elsewhere.
+            let mut writes = accesses.iter().filter(|access| access.kind.writes());
+            if !writes.any(|access| {
+                access.place.may_reach(written.root)
+                    || (through_reference && matches!(access.place, super::accesses::Accessed::Places { .. }))
+            }) {
                 return Err(StateFailure(format!(
                     "root {} takes a new content at {point:?} with no write access: {accesses:?}",
                     written.root.0

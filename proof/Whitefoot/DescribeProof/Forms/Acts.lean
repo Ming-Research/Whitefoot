@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.DescribeProof.History
 import Whitefoot.StateProof.Edges
 
 /-!
@@ -6,9 +7,10 @@ import Whitefoot.StateProof.Edges
 
 Between the walks and the writes of a row, its edge has acts that change no
 store: a branch's condition, the arm a selection enters, a root that leaves
-scope. Each is taken where it stands (`taken_leave`, `taken_branch`,
-`taken_arm`), and the versions of the reference parameters' referents follow
-the store after it as before (`versions_leave`, `versions_facts`).
+scope. Each is taken where it stands (`taken_branch`, `taken_arm`), the last
+with another history (`taken_leave`), and the versions of the reference
+parameters' referents follow the store after it as before (`versions_leave`,
+`versions_facts`).
 -/
 
 namespace Kernel
@@ -38,9 +40,80 @@ theorem fromAct_keeps {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior
 
 /-! ## A root leaves scope -/
 
-theorem taken_leave (st : State σ) (root : String) (a : ArrivalAt σ) (prior : SValuation → Prop) :
-    ActsTaken σ st [.leave root] a a prior (FromAct st (.leave root) a a prior) := by
-  refine taken_here fun v _ _ => ⟨rfl, fun n mem gone => ?_⟩
+/-- For any choice of valid references at some roots, a trace has it: one that
+binds just those. -/
+theorem trace_of_valid (want : Root → Bool) (roots : List Root) :
+    ∃ t : Array Event, ∀ r ∈ roots, Kernel.refValid t r = want r := by
+  have binds : ∀ (l : List Root) (t : Array Event) (r : Root),
+      Kernel.refValid (l.foldl (fun t q => t.push (⟨[], .refBind q [] ⟨none, []⟩, [], false⟩ : Event)) t) r =
+        (Kernel.refValid t r || l.contains r) := by
+    intro l
+    induction l with
+    | nil => intro t r; simp
+    | cons q l ih =>
+      intro t r
+      rw [List.foldl_cons, ih]
+      by_cases same : q = r
+      · subst same
+        rw [refValid_push_bind t (⟨[], .refBind q [] ⟨none, []⟩, [], false⟩ : Event) rfl]
+        simp
+      · rw [DescribeProof.valid_after_bind (e := ⟨[], .refBind q [] ⟨none, []⟩, [], false⟩) rfl same]
+        have other : r ≠ q := fun e => same e.symm
+        simp [other]
+  have empty : ∀ r, Kernel.refValid (#[] : Array Event) r = false := by
+    intro r
+    cases h : Kernel.refValid (#[] : Array Event) r with
+    | false => rfl
+    | true =>
+      obtain ⟨_, _, _, last⟩ := ConsumeKeeps.lastBind_of_valid h
+      simp [lastBind] at last
+  refine ⟨_, fun r mem => (binds (roots.filter want) #[] r).trans ?_⟩
+  rw [empty, Bool.false_or]
+  cases w : want r <;> simp [List.mem_filter, mem, w]
+
+/-- A setting that reads the trace has a history for a root's leaving scope. -/
+theorem history_leaves {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
+    (a : ArrivalAt σ) : ∃ h, historyLeft st a { a with history := h } root = true := by
+  obtain ⟨t, valid⟩ := trace_of_valid
+    (fun r => σ.refValid a.history r &&
+      !(a.store.get? ⟨r, []⟩).any fun held => held.endedBy (.scopeEnd (a.leaving root)))
+    (st.roots.filterMap fun x => (a.place x.1).map (·.root))
+  refine ⟨hist t, ?_⟩
+  simp only [historyLeft, validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
+  intro r mem q at_
+  refine .inr fun held there => ?_
+  cases owned : held.targets.isNone with
+  | true => exact .inl rfl
+  | false =>
+    refine .inr ?_
+    obtain ⟨qr, path⟩ := q
+    have whole : path = [] := by
+      cases path with
+      | nil => rfl
+      | cons i rest =>
+        exfalso
+        cases found : a.store.root? qr with
+        | none => simp [Store.get?, found] at there
+        | some x =>
+          cases x with
+          | owned v =>
+            have there : (v.at? (i :: rest)).map Held.owned = some held := by
+              simpa [Store.get?, found] using there
+            obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 there
+            simp [Held.targets] at owned
+          | _ => simp [Store.get?, found] at there
+    subst whole
+    have now := valid qr (List.mem_filterMap.2 ⟨r, mem, by simp [at_]⟩)
+    show σ.refValid (hist t) qr = (σ.refValid a.history qr && !held.endedBy (.scopeEnd (a.leaving root)))
+    rw [(reads t qr).1, now]
+    simp only [there, Option.any_some]
+
+theorem taken_leave {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) (st : State σ) (root : String)
+    (a : ArrivalAt σ) (prior : SValuation → Prop) :
+    ∃ h, ActsTaken σ st [.leave root] a { a with history := h } prior
+      (FromAct st (.leave root) a { a with history := h } prior) := by
+  obtain ⟨h, left⟩ := history_leaves reads st root a
+  refine ⟨h, taken_here fun v _ _ => ⟨rfl, fun n mem gone => ?_, left⟩⟩
   have known : st.has n.name = true := has_of_mem (show n ∈ st.nodes from mem)
   rw [known] at gone
   cases gone

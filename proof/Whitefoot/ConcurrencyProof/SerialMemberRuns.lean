@@ -390,15 +390,15 @@ theorem alike (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (first : (
 
 /-! ## The site stays open -/
 
-/-- A new record of the first member that has not completed keeps the others in
-their places. -/
-theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
+/-- The first member that has not completed gets a new record: the members
+before it completed, and those before and after it stay. -/
+theorem split_first {f g : StrandId → Option (Strand P)} {z : StrandId}
     (named : ∀ s w, f s = some w → w.id = s) (was : f z = some x) (live : x.completed = false)
-    (now : g z = some x') (live' : x'.completed = false) :
+    (now : g z = some x') :
     ∀ {ids : List StrandId}, ids.Nodup → (∀ s ∈ ids, s ≠ z → g s = f s) →
       (ids.filterMap f).dropWhile (·.completed) = x :: later →
-      (ids.filterMap g).takeWhile (·.completed) = (ids.filterMap f).takeWhile (·.completed) ∧
-        (ids.filterMap g).dropWhile (·.completed) = x' :: later
+      ∃ before : List (Strand P), (∀ w ∈ before, w.completed = true) ∧
+        ids.filterMap f = before ++ x :: later ∧ ids.filterMap g = before ++ x' :: later
   | [], _, _, h => by simp at h
   | s :: ids, nodup, same, h => by
     obtain ⟨fresh, rest⟩ := List.nodup_cons.mp nodup
@@ -410,9 +410,8 @@ theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
       rw [List.filterMap_cons_some was] at h ⊢
       rw [List.filterMap_cons_some now, tail]
       simp only [List.dropWhile_cons, live, Bool.false_eq_true, ↓reduceIte, List.cons.injEq, true_and] at h
-      simp only [List.takeWhile_cons, List.dropWhile_cons, live, live', Bool.false_eq_true, ↓reduceIte, h,
-        and_self]
-    · have ih := split_list named was live now live' rest onward
+      exact ⟨[], fun _ no => (List.not_mem_nil no).elim, congrArg (x :: ·) h, congrArg (x' :: ·) h⟩
+    · have ih := split_first named was live now rest onward
       have eq := same s List.mem_cons_self here
       cases found : f s with
       | none =>
@@ -425,13 +424,29 @@ theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
         cases done : w.completed with
         | true =>
           simp only [List.dropWhile_cons, done, ↓reduceIte] at h
-          simp only [List.takeWhile_cons, List.dropWhile_cons, done, ↓reduceIte]
-          obtain ⟨before, after⟩ := ih h
-          exact ⟨congrArg (w :: ·) before, after⟩
+          obtain ⟨before, all, eqF, eqG⟩ := ih h
+          refine ⟨w :: before, fun v hv => ?_, congrArg (w :: ·) eqF, congrArg (w :: ·) eqG⟩
+          rcases List.mem_cons.mp hv with eq | hv
+          · rw [eq]
+            exact done
+          · exact all v hv
         | false =>
           exfalso
           simp only [List.dropWhile_cons, done, Bool.false_eq_true, ↓reduceIte, List.cons.injEq] at h
           exact here ((named s w found).symm.trans ((congrArg Strand.id h.1).trans (named z x was)))
+
+/-- A new record of the first member that has not completed keeps the others in
+their places. -/
+theorem split_list {f g : StrandId → Option (Strand P)} {z : StrandId}
+    (named : ∀ s w, f s = some w → w.id = s) (was : f z = some x) (live : x.completed = false)
+    (now : g z = some x') (live' : x'.completed = false) {ids : List StrandId} (nodup : ids.Nodup)
+    (same : ∀ s ∈ ids, s ≠ z → g s = f s) (h : (ids.filterMap f).dropWhile (·.completed) = x :: later) :
+    (ids.filterMap g).takeWhile (·.completed) = (ids.filterMap f).takeWhile (·.completed) ∧
+      (ids.filterMap g).dropWhile (·.completed) = x' :: later := by
+  obtain ⟨before, all, eqF, eqG⟩ := split_first named was live now nodup same h
+  rw [eqF, eqG]
+  simp only [List.takeWhile_append_of_pos all, List.dropWhile_append_of_pos all, List.takeWhile_cons,
+    List.dropWhile_cons, live, live', Bool.false_eq_true, ↓reduceIte, and_self]
 
 theorem ids_nodup (h : Runner c env J T L n os o x st k) : o.ids.Nodup := by
   obtain ⟨b, ids, wait, _⟩ := starter_at (state h) h.waiter h.listed h.look h.live h.taken

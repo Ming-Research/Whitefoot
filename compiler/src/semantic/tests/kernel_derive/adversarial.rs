@@ -75,7 +75,7 @@ pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Op
 /// Whether a fact holds under the valuation; `None` as for [`holds`].
 pub(super) fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation, .. } => holds(relation, value),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => holds(relation, value),
         Fact::Selection {
             value: of,
             selected: Selected::Integer(integer),

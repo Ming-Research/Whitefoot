@@ -41,11 +41,14 @@ use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, RangeClause, Read, Refusal, Relation, Root, Subscript,
     Sum, Written, WrittenComparison, compare,
 };
-use super::sources::contracts::{Binder, length_text, subscript_bound};
-use super::sources::derivation::{Derivation as Deriving, Judged};
+use super::sources::contracts::{Binder, clause_measures, length_text, linear_measures, relation_measures, subscript_bound};
+use super::sources::measures;
+use super::derive::Shortcuts;
+use super::sources::derivation::{Derivation as Deriving, Judged, One};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
 use super::state::facts::{ClauseName, ClauseRoot, ClauseRoots, Fact, Instance};
+use super::state::loops::CountedLoop;
 use super::state::type_parts::PARTS;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
@@ -585,12 +588,16 @@ pub(crate) fn judge_owed(
                 // to nothing, and no binding can give one.
                 let folded = match &step.bound {
                     Some(bound) => fold(state, derivation, point, bound, factor)?,
-                    None => Folded::Unfolded { term: 1 },
+                    None => Folded::Unfolded { term: 1, iteration: false },
                 };
                 match folded {
                     Folded::Relation(relation) => Fact::Relation(relation),
-                    Folded::Unfolded { term } => {
-                        let repair = if step.bound.is_some() {
+                    Folded::Unfolded { term, iteration } => {
+                        let repair = if iteration {
+                            Alternative::BindBodyProduct {
+                                multiplicity: multiplicity.clone(),
+                            }
+                        } else if step.bound.is_some() {
                             Alternative::BindProduct {
                                 multiplicity: multiplicity.clone(),
                                 term,
@@ -604,7 +611,7 @@ pub(crate) fn judge_owed(
                         return Ok(rejected(Prf1 {
                             node: written.node.clone(),
                             step: Some(written.spelling.clone()),
-                            condition: Condition::Fold { term },
+                            condition: Condition::Fold { term, iteration },
                             derivation: None,
                             repair: vec![repair],
                         }));
@@ -707,6 +714,7 @@ fn on_values(
     bound: Option<&Bound<Read>>,
     multiplicity: Option<&Multiplicity>,
 ) -> Result<FormedStep, Fault> {
+    Binder::Body { at: point, results: None }.state_measures(state, relation_measures(relation))?;
     let derived = named_values(state, point, relation)?;
     let bound = match bound {
         None => None,
@@ -736,8 +744,12 @@ fn named(
     type_bound: Option<&Bound<Read>>,
     values: &[Operand],
 ) -> Result<FormedStep, Fault> {
+    let entering = Binder::Body { at: point, results: None };
     let mut written = Vec::with_capacity(values.len());
     for operand in values {
+        if let Operand::Integer(linear, _) = operand {
+            entering.state_measures(state, linear_measures(linear))?;
+        }
         let value = match operand {
             Operand::Place(read, _, _) => state.value_of(point, read)?,
             Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
@@ -770,6 +782,11 @@ fn named(
         // Type invariants have one binder, read only at the point of
         // substitution, including reads that cancel from the comparison.
         let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, ClauseRoot::Value(*first))];
+        let reads = match found {
+            Formed::Plain(relation) => relation_measures(relation),
+            Formed::Forall(clause) => clause_measures(clause),
+        };
+        measures::relation_reads(state, &reads, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }
@@ -822,8 +839,8 @@ fn held_clause(
     site: &NodePath,
 ) -> Result<Option<(Point, ClauseRoots, bool)>, StateFailure> {
     let mut found = None;
-    for fact in state.facts(point)? {
-        let mut inner = &fact;
+    for fact in &state.facts_at(point)? {
+        let mut inner = fact;
         while let Fact::Guarded { fact, .. } = inner {
             inner = fact.as_ref();
         }
@@ -851,8 +868,8 @@ fn carried_of(
     invariant: &RangeClause<Read>,
     first: ValueId,
 ) -> Result<bool, StateFailure> {
-    for fact in state.facts(point)? {
-        if let Fact::Clause { name: ClauseName::Carried { declared, part }, at, roots, .. } = &fact
+    for fact in &state.facts_at(point)? {
+        if let Fact::Clause { name: ClauseName::Carried { declared, part }, at, roots, .. } = fact
             && **declared == *invariant
             && let Some(subscripts) = state.subscripts_to(first, part)
             && state.clause_read(*at, roots, part, &subscripts)? == Some(first)
@@ -1003,8 +1020,9 @@ enum Folded {
     /// application of the exact multiplication.
     Relation(Relation<ValueId>),
     /// The product with the term numbered `term` (from 1) of e folds to no
-    /// application.
-    Unfolded { term: usize },
+    /// application. With `iteration` the term is the binder of one of the two
+    /// iterations a separation certificate is judged over.
+    Unfolded { term: usize, iteration: bool },
     Unsupported(String),
 }
 
@@ -1013,7 +1031,9 @@ enum Folded {
 /// any division by a common divisor, and each product of n with a value w
 /// of e is the result of an exact multiplication of n and w, in either
 /// order, applied on every path to the step [STATE-3] where its domain is
-/// derived [OP-17].
+/// derived [OP-17]; for w one of a separation certificate's two names, it is
+/// the result, at that name's iteration, of one of n and the binder in the
+/// loop's body, whose domain is derived where the body begins.
 fn fold(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
@@ -1033,9 +1053,32 @@ fn fold(
         Factor::Const(value) => sum.add_scaled(&Sum::constant(constant.clone()), value),
     }
     for (term, (value, coefficient)) in terms.iter().enumerate() {
-        match product(state, derivation, point, factor, *value)? {
+        let counted = derivation.iterations().cloned();
+        let copy = counted
+            .as_ref()
+            .and_then(|counted| Some((counted, counted.names.iter().position(|name| name == value)?)));
+        let found = match copy {
+            // An iteration's own binder: the application its body made.
+            Some((counted, position)) => {
+                let mut alone = One::new(Shortcuts::On);
+                match product(state, &mut alone, point, factor, counted.counter, Some(counted))? {
+                    Some(result) => {
+                        let copy = u8::try_from(position + 1).map_err(|_| StateFailure("too many iterations".to_owned()))?;
+                        Some(state.in_iteration(copy, result)?)
+                    }
+                    None => None,
+                }
+            }
+            None => product(state, derivation, point, factor, *value, None)?,
+        };
+        match found {
             Some(result) => sum.add_term(result, coefficient),
-            None => return Ok(Folded::Unfolded { term: term + 1 }),
+            None => {
+                return Ok(Folded::Unfolded {
+                    term: term + 1,
+                    iteration: copy.is_some(),
+                });
+            }
         }
     }
     Ok(Folded::Relation(compare(&sum, written, &Sum::constant(Num::ZERO))))
@@ -1046,12 +1089,16 @@ fn fold(
 /// one. The applications, in either order, have one result [STATE-3], and
 /// cover the paths together; an application that lies on no path to the point
 /// covers nothing.
+/// With `within`, `value` is that loop's binder: the applications are those
+/// of its body, on whatever path, each with its domain derived where the body
+/// begins, so that the product is a value of its type in every iteration.
 fn product(
     state: &mut State<'_>,
     derivation: &mut dyn Deriving,
     point: Point,
     factor: &Factor,
     value: ValueId,
+    within: Option<&CountedLoop>,
 ) -> Result<Option<ValueId>, StateFailure> {
     let form = state.form();
     let mut applied: Option<(ValueId, Vec<Point>)> = None;
@@ -1077,6 +1124,8 @@ fn product(
             let [left, right] = arguments.as_slice() else {
                 continue;
             };
+            #[cfg(test)]
+            super::tallies::add(super::tallies::Tally::Product);
             let operands = [state.class(*left)?, state.class(*right)?];
             let matches = |state: &State<'_>, operand: ValueId| match factor {
                 Factor::Value(factor) => operand == *factor,
@@ -1087,8 +1136,19 @@ fn product(
             if !one_with {
                 continue;
             }
-            let at = Point { block, index };
-            // [OP-17] the row's domain, derived at the application.
+            let mut at = Point { block, index };
+            if let Some(counted) = within {
+                let Some(body) = state
+                    .successors(counted.header)
+                    .into_iter()
+                    .find(|body| *body != counted.header && state.in_counted(counted, block) && state.dominates(*body, block))
+                else {
+                    continue;
+                };
+                at = Point { block: body, index: 0 };
+            }
+            // [OP-17] the row's domain, derived at the application, or where
+            // the body begins [PRF-1].
             let domain = match state.type_of(operands[0]) {
                 Some(ty @ CheckedType::Integer(_)) => {
                     integer_domain(IrIntegerOperation::MultiplyExact, ty, &operands)
@@ -1111,7 +1171,9 @@ fn product(
             }
         }
     }
-    Ok(applied.filter(|(_, points)| covers(state, points, point)).map(|(result, _)| result))
+    Ok(applied
+        .filter(|(_, points)| within.is_some() || covers(state, points, point))
+        .map(|(result, _)| result))
 }
 
 /// Whether every path from the function's entry to `point` passes one of

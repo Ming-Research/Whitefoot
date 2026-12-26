@@ -178,8 +178,8 @@ pub(crate) fn audit(state: &mut State<'_>, function: &CheckedFunction, sources: 
     audit.defects.extend(carried_records(function, sources));
     for block in state.order().to_vec() {
         let length = form.blocks.get(block).map_or(0, |block| block.instructions.len());
-        for fact in state.facts(Point::at(block, length)?)? {
-            check_fact(state, &fact, &mut audit.defects);
+        for fact in &state.facts_at(Point::at(block, length)?)? {
+            check_fact(state, fact, &mut audit.defects);
         }
     }
     Ok(audit)
@@ -278,7 +278,7 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
         }
     }
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation, .. } => check_relation(state, relation, defects),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => check_relation(state, relation, defects),
         Fact::Guarded { fact, .. } => check_fact(state, fact, defects),
         Fact::When { guard, fact } => {
             check_fact(state, guard, defects);

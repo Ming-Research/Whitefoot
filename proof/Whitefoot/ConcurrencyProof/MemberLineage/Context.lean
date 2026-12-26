@@ -38,12 +38,13 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
     exact r.operands.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
   have pre := r.quiet.store r.turn.state.roots
   have init := bind (a := (x, 0)) pre.1 argsOk
-  have q : Quiet st.origin [] w out := by
+  have q : Quiet Any st.origin [] w out := by
     refine .emit _ _ _ ?_
     intro kind hk
     rcases List.mem_cons.mp hk with rfl | tail
-    · trivial
-    · exact bindKinds _ _ kind tail
+    · exact ⟨⟨counts.started, congrArg (· ++ [counts.started]) r.origin.symm⟩, trivial⟩
+    · exact bindKinds _ _
+        (.inr ⟨⟨counts.started, congrArg (· ++ [counts.started]) r.origin.symm⟩, trivial⟩) kind tail
   have post := q.store init.1
   have fresh : Fresh f.origin (m.counts f.origin).started 1 x :=
     ⟨0, by decide, by simp [x, counts, o, r.quiet.count]⟩
@@ -124,7 +125,7 @@ theorem Executing.start {entry pt : P} {args : List (String × Held)} {dest : Op
     exact edge
   · intro y k hy absent
     exact False.elim (absent (members ▸ hy))
-  · have trace : Trace st.origin [] m n := by
+  · have trace : Trace Any st.origin [] m n := by
       rw [run]
       exact r.quiet.trace.trans ((Trace.same (m := u) (n := w) rfl).trans q.trace)
     have changed : Changes m n st.origin [] := by
