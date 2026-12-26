@@ -290,6 +290,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.TemporaryBases
+import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
