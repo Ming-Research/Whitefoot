@@ -79,6 +79,11 @@ def pour (row : String) (body : List String) : Source :=
   programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
     ["  return unit;", "}"])
 
+/-- The lines `body` over a parameter that is a run of at least two arrays. -/
+def rows (body : List String) : Source :=
+  programOf (["fn pour(r: &[Array<u64, 4>]) -> result: unit writes(r) contract {", "  requires 2_u64 <= r^.len;", "} {"] ++
+    body ++ ["  return unit;", "}"])
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -159,6 +164,11 @@ def expected : List (String × Source × List Listed) := [
   ("a parameter that is a run, a limit of the model (#2149)",
     programOf (["fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
       times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]), []),
+  ("the same of arrays, each written whole (#2149)",
+    rows (times 2 ["    set r^[i] = array_filled::<u64, 4>(value: i);"]), []),
+  ("an element of it through a reference beside another (#2149)",
+    rows ["  let e = &r^[0_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);",
+      "  set r^[1_u64] = array_filled::<u64, 4>(value: 2_u64);"], []),
   ("a subscript of the reference itself, which is no form of the draft", through "r[i]", []),
   ("an element of a run each iteration's own", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[i] = i;"]),
     [([2], 1, .loop)]),
@@ -206,14 +216,20 @@ def expected : List (String × Source × List Listed) := [
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)])]
 
-/-- Of a call of a function with no source body the view has a write with no
-place, which is what keeps it out of a site (#2149). -/
-def writesUnplaced (src : Source) : Bool :=
-  ((src.fn? "main").bind fun f => memberOf secondCaseParams src f [] (.statement [2] [2])).any fun m =>
+/-- Whether the view of the statement at `here` of the function `fn` has a write
+with no place, which is what keeps it out of a site. -/
+def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
+  ((src.fn? fn).bind fun f => memberOf secondCaseParams src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
-#guard writesUnplaced (taking "host_one")
-#guard !writesUnplaced (taking "one")
+-- A call of a function with no source body (#2149).
+#guard writesUnplaced (taking "host_one") "main" [2]
+#guard !writesUnplaced (taking "one") "main" [2]
+
+-- What is below a parameter that is a run, by the parameter's name or through a
+-- reference formed below it (#2149).
+#guard writesUnplaced (rows ["  set r^[0_u64] = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [0]
+#guard writesUnplaced (rows ["  let e = &r^[1_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [1]
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>
