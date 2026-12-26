@@ -231,7 +231,7 @@ of a new state, of the arguments it binds and of a returned value, each value
 at the type the function `b` or the callee declares, and the object of a
 further handle or of a begun statement, at the state type of the handle it was
 read from. -/
-def carried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × Ty)
+def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev Ty → Control P → List (ObjId × Ty)
   | .share _ _ t, .create _ _ v _ _ => typedHandles tc t v
   | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
     handlesPassed tc prog f args

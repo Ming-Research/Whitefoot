@@ -134,7 +134,7 @@ theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev T
     (S : Here d pre e post s prior) (plain : literalsWithoutHandles d.R.prog = true) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (sound : Sound d.toRowRun H s) (kept : Kept d.toRowRun)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [e]) u prior') :
-    ∀ p ∈ carried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
+    ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
   have here := kept_at kept S.split
   intro p mem
   cases e with
@@ -289,7 +289,7 @@ sound, and it hands its control the object of the handle it read. -/
 theorem begin_kept {d : RowDone C P Ty} {x : String} {h : RPlace Ty} {g : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin x h g]) (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun) :
-    Sound d.toRowRun H d.store ∧ ∀ p ∈ carried d.R.tc d.R.prog d.b (.atomicBegin x h g) d.ctl, p ∈ H := by
+    Sound d.toRowRun H d.store ∧ ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b (.atomicBegin x h g) d.ctl, p ∈ H := by
   have split : d.node.evs = [] ++ .atomicBegin x h g :: [] := only
   have inside := begin_inside d.toRowRun x h g
   obtain ⟨u1, at1, sound1, handed⟩ := begin_reads only registry typed once kept
@@ -323,7 +323,7 @@ theorem done_typed (d : RowDone C P Ty) (plain : literalsWithoutHandles d.R.prog
     (registry : HandleMoves.Registry d.m) (typed : Typed d.R H d.m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (kept : Kept d.toRowRun) :
     (∀ r t, TypedRoot d.R H d.m.strands r t → Good d.R.tc H d.store r t) ∧
-      ∀ e, d.node.evs.getLast? = some e → ∀ p ∈ carried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
+      ∀ e, d.node.evs.getLast? = some e → ∀ p ∈ handlesCarried d.R.tc d.R.prog d.b e d.ctl, p ∈ H := by
   cases begins : d.node.beginsAtomic with
   | true =>
     obtain ⟨e, he, isBegin⟩ := List.any_eq_true.mp begins
@@ -356,7 +356,7 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
     (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl) :
     (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
       ∀ fn j b node e, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-        node.evs.getLast? = some e → ∀ p ∈ carried R.tc R.prog b e ctl, p ∈ H := by
+        node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
   have real := reach.1
   obtain ⟨fn, j, point, hz⟩ := realizes_at real running
   have exec := res
@@ -368,7 +368,7 @@ theorem row_typed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
-      ∀ e, node.evs.getLast? = some e → ∀ p ∈ carried R.tc R.prog b e ctl, p ∈ H from
+      ∀ e, node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H from
     ⟨main.1, fun fn' j' b' node' e point' body' atNode' last => by
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')

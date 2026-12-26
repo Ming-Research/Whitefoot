@@ -43,7 +43,7 @@ structure Taken (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame
   objects : ∀ o ob, (o, ob) ∈ M1.objects → o.2 < (m.counts o.1).creations
   trace : m.trace.toList <+: M1.trace.toList
   grows : ∀ H', hist' = some H' → ∃ H, Grows R H H' m st.id
-  handed : ∀ H', hist' = some H' → ∀ e, node.evs.getLast? = some e → ∀ p ∈ carried R.tc R.prog b e ctl, p ∈ H'
+  handed : ∀ H', hist' = some H' → ∀ e, node.evs.getLast? = some e → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H'
 
 namespace Taken
 
@@ -670,7 +670,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
   rcases frames z hz c hc act with here | ⟨y, hy, g, hg, act⟩
   · obtain ⟨g, e, at_, names, last, same⟩ : ∃ g e, R.nodeOf entry = some (g, 0) ∧
         args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD [] ∧ node.evs.getLast? = some e ∧
-        carried R.tc R.prog b e ctl = handlesPassed R.tc R.prog g args := by
+        handlesCarried R.tc R.prog b e ctl = handlesPassed R.tc R.prog g args := by
       obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans J.point))
       obtain rfl := Option.some.inj (T.row.rf.body.symm.trans J.body)
