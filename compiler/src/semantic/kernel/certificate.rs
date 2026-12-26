@@ -929,11 +929,10 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => {
-            // This one has no repair of its own yet.
-            let form = (!matches!(reason, Refusal::TooManyNodes)).then(|| Alternative::FormStep {
+            let form = Alternative::FormStep {
                 step: step.spelling.clone(),
                 reason: *reason,
-            });
+            };
             let delete = Alternative::DeleteStep {
                 step: step.spelling.clone(),
             };
@@ -942,7 +941,7 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
                 step: Some(step.spelling.clone()),
                 condition: Condition::Formation,
                 derivation: None,
-                repair: form.into_iter().chain([delete]).collect(),
+                repair: vec![form, delete],
             }))))
         }
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),
