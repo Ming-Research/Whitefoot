@@ -1222,18 +1222,19 @@ def opensAfterRun : Case :=
   { memberAppends with
     prog := memberAppends.prog.modify 1 fun f => { f with
       body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [.index "i"]]], [3], []),
-        (callTo 3 [.ref [par "w"]], [3], []), node [4], node [5], node [6], finished] }
+        (callTo 3 [.ref [par "w"]], [3], []), node [4], node [5], node [6], node [7], finished] }
     code := memberAppends.code.set 1
       [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
-        into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 7),
-        into "w" fun w => call 3 [("w", .ref w)] (1, 7),
+        into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 8),
+        into "w" fun w => call 3 [("w", .ref w)] (1, 8),
         fun act => .finish (.create .shared Owned.handles (strct [window 1 8]) (v act "h") (1, 4)),
         fun act => .read (v act "h") fun h =>
           match h with
           | .owned (.handle o) => .write (v act "s") (.ref ⟨.state o, []⟩) (.finish (.atomicBegin o {} (1, 5)))
           | _ => .outside "not a handle",
-        fun _ => .finish (.atomicEnd (1, 6)), leave, leave]
-    ends := [(1, 7), (3, 3)]
+        fun _ => .finish (.atomicEnd (1, 6)),
+        fun act => .finish (.scopeExit ["s", "h"] [(v act "h", Owned.handles)] (1, 7)), leave, leave]
+    ends := [(1, 8), (3, 3)]
     opened := [(1, "s")] }
 
 /-- A member that launches a run of its own from its own node. -/
