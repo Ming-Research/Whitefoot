@@ -1854,6 +1854,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- Nor has it elements, so a measure, which is a `u64`, is no place a run
   is taken of [OP-15, REF-4] (L3). -/
   int_no_element : ∀ (b : Nat) (s : Bool), σ.element (σ.int b s) = none
+  /-- Nor fields, so a measure is nothing a statement takes apart (L3). -/
+  int_no_field : ∀ (b : Nat) (s : Bool) (f : String), σ.field (σ.int b s) f = none
+  /-- Nor variants, so no arm binds a payload of it (L3). -/
+  int_no_payload : ∀ (b : Nat) (s : Bool) (v f : String), σ.payloadField (σ.int b s) v f = none
   /-- L3 gives every type with elements, the referent of a range among
   them, the measure `len` a range's element count is read as. -/
   element_len : ∀ (ty el : σ.Ty), σ.element ty = some el → σ.hasMeasure ty "len" = true
