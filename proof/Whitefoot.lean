@@ -198,6 +198,7 @@ import Whitefoot.StateProof.RunConstants
 import Whitefoot.StateProof.OwnWrite
 import Whitefoot.StateProof.Alike
 import Whitefoot.StateProof.Follows
+import Whitefoot.StateProof.PlacesAgree
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
