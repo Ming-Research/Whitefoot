@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.CallInvariantsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
@@ -301,5 +302,6 @@ import Fixtures.ViewsAgree
 import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.SeveralResults
+import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
