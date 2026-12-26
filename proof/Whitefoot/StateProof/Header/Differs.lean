@@ -79,9 +79,10 @@ theorem Differs.mono {a b : Owned} (h : Differs N R a b) : ∀ {N' R' : PlaceSet
   induction h with
   | named here => exact fun more _ => .named (more _ here)
   | same a => exact fun _ _ => .same a
-  | parts room one kids ih =>
+  | @parts N R hp t ps qs room one kids ih =>
     intro N' R' more rooms
-    have rest := fun (room : _ ∨ _) => Differs.parts (N := N') (R := R') room (fun i n => one i fun m => n (more _ m))
+    have rest : (ps.length = qs.length ∨ (R' [] ∧ ps.length ≤ qs.length)) →
+        Differs N' R' (.agg hp t ps) (.agg hp t qs) := fun room => .parts room (fun i n => one i fun m => n (more _ m))
       fun i u v hu hv => ih i u v hu hv (fun r => more _) fun r => rooms _
     rcases room with h | ⟨r, h⟩
     · exact rest (.inl h)
@@ -158,7 +159,7 @@ theorem Differs.within : ∀ (rest : Path) (i : Nat) {N R : PlaceSet} {a b : Own
         · exact absurd n' n
         · rw [h1, h2]
         · rw [h1, h2]
-          exact ⟨fun h => nomatch h, fun h => nomatch h⟩
+          exact ⟨(nomatch ·), (nomatch ·)⟩
       · rw [WinFacts.get?_set?_ne ps i v qs j hs e]
     · by_cases e : j = i
       · subst e

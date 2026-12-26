@@ -6,13 +6,13 @@ import Whitefoot.DescribeStatements
 # A loop that grows a parameter's window, where the row gives nothing
 
 A loop grows the window of the cell `w` refers to, so its header lists the
-capacity alone. `HeaderPartsFollow` takes any valuation that covers the arrival over the
-back edge, and what a valuation gives the header's own version of the iteration
-before is no part of that. Where it gives a cell the row does not grow, the
-call's version has no content (`TableCall.lacks`), so the valuation covers no
-arrival. A value of its own there would be any value at all, the listed place
-or not: the next header's version keeps the entering elements and the store
-would hold others.
+capacity alone. `HeaderPartsFollow` takes any valuation that covers the arrival
+over the back edge, and what a valuation gives the header's own version of the
+iteration before is no part of that. Where it gives a cell the row does not
+grow, the call's version has no content (`TableCall.lacks`), so the valuation
+covers no arrival. A value of its own there would be any value at all, the
+listed place or not: the next header's version keeps the entering elements and
+the store would hold others.
 -/
 
 namespace StateCounter
