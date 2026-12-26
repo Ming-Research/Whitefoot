@@ -302,7 +302,7 @@ theorem reach_following {start q : SPt} (h : Reader.startReach start q = true) (
 /-- An edge that passes a loop's header arrives at the loop, or in it, at a
 point that joins nothing. -/
 theorem header_arrival {prm : RowParams} {σ : StateSetting} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
-    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {q : SPos} (passes : headerOf e.passed = some q) :
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {q : SPos} (passes : Formed.headerOf e.passed = some q) :
     (∃ rest, e.dst.pos = q ++ rest) ∧ e.dst.phase ≠ 5 ∧ e.dst.phase ≠ 6 := by
   have loop : entryLoop f.body e.dst.pos e.dst.phase = some q :=
     (live_arrives prm sp src f e he).1.1.symm.trans passes
@@ -345,10 +345,11 @@ theorem start_formed (accepts : R.Accepts src) {p : SPt} {before : List (Act (R.
     {info : CallInfo (R.setting src)} (given : (p, before, info) ∈ (R.symbolic src).starts) :
     ∃ s0, stateAt (R.symbolic src) (R.derives src) p = some s0 ∧ info.argumentsFormed (s0.applyAll before) = true := by
   have clean := List.filterMap_eq_nil_iff.1 accepts.complete.2.2.1 (p, before, info) (List.mem_append_right _ given)
-  have clean : (if (((statesOf (R.symbolic src) (R.derives src)).lookup p).any fun st =>
-      st.actsFormed before && info.argumentsFormed (st.applyAll before) &&
-        writesRecorded (R.symbolic src) p (st.applyAll before) info) = true then none else some (p, info.callee)) =
-      none := clean
+  -- That a start's writes are recorded is not needed here.
+  obtain ⟨more, clean⟩ : ∃ more : State (R.setting src) → Bool,
+      (if (((statesOf (R.symbolic src) (R.derives src)).lookup p).any fun st =>
+        st.actsFormed before && info.argumentsFormed (st.applyAll before) && more st) = true then none
+        else some (p, info.callee)) = none := ⟨_, clean⟩
   split at clean
   · rename_i formed
     cases found : (statesOf (R.symbolic src) (R.derives src)).lookup p with
@@ -404,11 +405,12 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     obtain ⟨settled, sig, entry, _, P, table, nexts, _⟩ :=
       DescribeProof.RootTypes.part_placed R src accepts reads laws hg
     rw [nexts] at listed
-    obtain ⟨e1, he1, passes, header_, back⟩ := next_from entry listed taken
+    obtain ⟨e1, he1, passes, header_, back⟩ := DescribeProof.Formed.next_from entry listed taken
     have four : tagClass q.tag = 4 := (congrArg (fun x : SPt => tagClass x.tag) header_).trans tagClass_header
     have named : q.fn = g.name := congrArg SPt.fn header_
     have zero : q.phase = 0 := congrArg SPt.phase header_
-    have to : Toward (R.params src) (R.stateParams src) (R.source src) g q e1.dst := .header q e1 he1 passes four
+    have to : DescribeProof.Formed.Toward (R.params src) (R.stateParams src) (R.source src) g q e1.dst :=
+      .header q e1 he1 passes four
     have leads : R.Leads src q last := by
       rcases goes with same | ⟨_, leads⟩
       · rw [← same]
@@ -435,7 +437,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
       rw [at0] at after
       exact after
     have beyond : PastStart f e0.src e1.dst := .inl after
-    have past : Past (R.params src) (R.stateParams src) (R.source src) f e0.src q := ⟨named, e1.dst, .inr to, beyond⟩
+    have past : DescribeProof.StartsPrecede.Past (R.params src) (R.stateParams src) (R.source src) f e0.src q :=
+      ⟨named, e1.dst, .inr to, beyond⟩
     have own := in_part reads hf (into_listed reads into fun same => by cases same) named
     rw [table] at own
     have fromE := past_taken entry S he0 plain past own (List.mem_singleton.2 rfl)
@@ -445,7 +448,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     have formed := acceptedCodeFormed R src accepts reads
     have wf := accepted_wellFormed R src accepts reads laws
     have grown := FormsProof.grows_past laws formed wf state0
-      (before := before) (In := Past (R.params src) (R.stateParams src) (R.source src) f e0.src)
+      (before := before)
+      (In := DescribeProof.StartsPrecede.Past (R.params src) (R.stateParams src) (R.source src) f e0.src)
       (fun x hx past sig' into' => by
         obtain ⟨i, mem⟩ := P.only x hx past.1
         have at' : SymCode.into (R.symbolic src) x = i := P.into _ mem
