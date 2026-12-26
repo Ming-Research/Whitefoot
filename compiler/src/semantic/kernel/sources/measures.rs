@@ -184,11 +184,13 @@ fn measure_facts(
 
 /// [STATE-2] the facts a read of a length has, for each window whose measures
 /// the storage row of `call` changes, at `after`, the point behind the call:
-/// the length is no less than 0 and at most the capacity. The derivation gives
-/// them of a length that is an atom of its own; the length a row gives is a
-/// sum, whose bounds hold only where the call ran. A measure read through a
-/// reference that may name several windows is no sum itself, and equals the
-/// one the row's Result cell names over what the call's own arguments read.
+/// the length is no less than 0 and at most the capacity. Neither is the
+/// row's own [OP-17], so neither gives a join a state form [STATE-4]. The
+/// derivation gives them of a length that is an atom of its own; the length a
+/// row gives is a sum, whose bounds hold only where the call ran. A measure
+/// read through a reference that may name several windows is no sum itself,
+/// and equals the one the row's Result cell names over what the call's own
+/// arguments read.
 pub(crate) fn stored(
     state: &mut State<'_>,
     call: &IrAnalysisCall,
@@ -199,8 +201,10 @@ pub(crate) fn stored(
         facts.push(holds(&[(measure, 1)], Written::Equal, &[(given, 1)], 0));
     }
     for (length, capacity) in state.measures_after(call, after)? {
-        facts.push(Fact::Relation(relation(&sum(&[], 0), Written::LessEqual, &sum(&[(length, 1)], 0))));
-        facts.push(holds(&[(length, 1)], Written::LessEqual, &[(capacity, 1)], 0));
+        facts.push(Fact::Measured {
+            relation: relation(&sum(&[], 0), Written::LessEqual, &sum(&[(length, 1)], 0)),
+        });
+        facts.push(at_most(length, capacity));
     }
     Ok(facts)
 }
