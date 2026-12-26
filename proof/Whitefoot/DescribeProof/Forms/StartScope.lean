@@ -287,7 +287,6 @@ theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
   · unfold rootsBefore at mem
     obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
     have outer_or := scope_where (fun s q e mem => by
-      dsimp only at mem
       split at mem
       · obtain ⟨x, mem, rfl⟩ := List.mem_map.1 mem
         simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at mem
