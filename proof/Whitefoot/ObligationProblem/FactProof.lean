@@ -48,7 +48,7 @@ section Frame
 variable {E : Env σ} {C : Ctx} {f : RelFrame σ.toRelSetting} {I : Interp}
 
 /-- What a true relation gives with no clause holds. -/
-theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) {r : Rel} {ls : List Lit}
+theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) (hneeds : C.needs = false) {r : Rel} {ls : List Lit}
     (h : relFacts E C r = .ok ls) (ht : evalRel σ.toRelSetting f r = some true) : ∀ l ∈ ls, l.holds I := by
   unfold relFacts at h
   obtain ⟨x, hx, h⟩ := bind_ok h
@@ -56,10 +56,10 @@ theorem relFacts_hold (laws : StateLaws σ) (R : RelReading E C f I) {r : Rel} {
   cases pure_ok h
   intro l hl
   rcases List.mem_append.1 hl with hl | hl
-  · exact trueTr_hold laws R r x hx ht l hl
+  · exact trueTr_hold laws R hneeds r x hx ht l hl
   · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl
     obtain ⟨r', hr', hy'⟩ := skipAll_mem hms y hy
-    exact ((relTr_den laws R r' y hy').truth true (closure_holds laws R.agree ht r' hr')).1.2 rfl
+    exact ((relTr_den laws R r' y hy').truth (.inl hneeds) true (closure_holds laws R.agree ht r' hr')).1.2 rfl
 
 /-- A route's test of a name whose type has a stand-in has a truth value. -/
 theorem route_valued (R : RelReading E C f I) (hb : C.bound = [])
@@ -201,7 +201,7 @@ theorem Base.selected (B : Base E v entry now hist) {J : Interp} (hJ : Below E (
         rw [ht] at hd
         rw [Option.some.inj hd]
         rfl)
-      have hbt := ((relTr_den B.laws R _ y hy).truth b hb).1.1 hyl
+      have hbt := ((relTr_den B.laws R _ y hy).truth (.inl rfl) b hb).1.1 hyl
       subst hbt
       exact hb
     · cases h
@@ -225,7 +225,7 @@ theorem Base.fact_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E
     intro hr
     have ht := hf hv (B.selected hJ hv hroute hr)
     rw [hs] at ht
-    exact relFacts_hold B.laws (B.reading hJ hv false) hls ht l0 hl0
+    exact relFacts_hold B.laws (B.reading hJ hv false) rfl hls ht l0 hl0
   · cases h
 
 /-! ## Definitions of nodes -/
@@ -606,7 +606,7 @@ theorem Base.tag_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E 
     rw [List.mem_singleton.1 hg] at hcs ⊢
     have hv := (B.cond_iff hJ hls).1 hcs
     obtain ⟨b, hw, hrel⟩ := B.opened_at hn hc hv
-    have hlit := ((relTr_den B.laws (B.reading hJ hv false) _ y hy).truth b hrel).1
+    have hlit := ((relTr_den B.laws (B.reading hJ hv false) _ y hy).truth (.inl rfl) b hrel).1
     refine eq_holds ?_
     rw [Der.Affine.eval_var, Der.Affine.eval_var, B.tag_val hJ hn hw hver ha]
     rcases B.holds_val hJ htag with ⟨h1, h2⟩ | ⟨h1, h2⟩
@@ -939,7 +939,7 @@ theorem Base.typed_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below 
           exact h1
         · cases he
       · cases hr
-    exact ((relTr_den B.laws (B.reading hJ (c := []) rfl false) r y hy').truth true ht).1.2 rfl
+    exact ((relTr_den B.laws (B.reading hJ (c := []) rfl false) r y hy').truth (.inl rfl) true ht).1.2 rfl
   · obtain ⟨x, hx, he⟩ := List.mem_filterMap.1 hl
     obtain ⟨hx, hval⟩ := List.mem_filter.1 hx
     obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 he
@@ -998,7 +998,7 @@ theorem Base.measure_facts (B : Base E v entry now hist) {J : Interp} (hJ : Belo
       · cases hl0
     · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl0
       obtain ⟨r', hr', hy'⟩ := skipAll_mem hrs y hy
-      exact ((relTr_den B.laws R0 r' y hy').truth true
+      exact ((relTr_den B.laws R0 r' y hy').truth (.inl rfl) true
         (measureRels_hold B.laws R0.agree ⟨z, hz⟩ r' hr')).1.2 rfl
 
 end Kernel.ObligationProblem

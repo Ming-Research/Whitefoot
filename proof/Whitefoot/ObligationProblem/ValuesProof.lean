@@ -420,7 +420,7 @@ theorem Base.goal_holds (B : Base E v entry now hist) {J : Interp}
       · next hn => cases hds; exact hn
       · cases hds
     obtain ⟨b, hb⟩ := D.need rfl ds hn fun d hd => h1 d (List.mem_append_left _ hd)
-    have h2 := (D.truth b hb).1.1 (h1 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+    have h2 := (D.truth (.inr ⟨ds, hn, fun d hd => h1 d (List.mem_append_left _ hd)⟩) b hb).1.1 (h1 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
     show evalRel _ _ r = some true
     rw [hb, h2]
   | range c =>

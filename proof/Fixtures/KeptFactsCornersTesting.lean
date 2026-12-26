@@ -64,6 +64,8 @@ def lost : List Stated := [loI, loJ]
 #guard !derived (bump st) loI
 #guard !derived (bump st) loJ
 #guard !derived (bump st) (is (lo (deref "r")) 6)
+#guard derived (bump st) (.rel (le (hi (deref "r")) (lit 8)))
+#guard !derived (bump st) (.rel (le (hi (deref "r")) (lit 7)))
 /-- The same call again. -/
 def twice : St := callContinuation stSetting (bump st) (again (call "bump" "p" "vr" .pair))
 #guard kept.all (derived twice)
@@ -85,6 +87,8 @@ def written : St := st.applyAll [.through "vr" [.field "lo"] (.value "one") "wsw
 #guard !derived written loI
 #guard derived written (.rel (le (lo (at_ "ws" "i")) (lit 6)))
 #guard !derived written (is (lo (deref "r")) 6)
+#guard derived written (is (lo (deref "r")) 1)
+#guard !derived written (.rel (le (lo (deref "r")) (lit 0)))
 -- and a call after it.
 #guard derived (bump written) loK
 #guard derived (bump written) hiI
@@ -96,6 +100,10 @@ def set_ (x v ver : String) : Act stSetting := .write "ws" [.index x, .field "hi
 /-- `if m < 10 { set ws[d].hi = 1; r = &ws[i]; } else { r = &ws[j]; }`. -/
 def oneArm : St := choice [set_ "vd" "one" "ws1"] []
 #guard kept.all (derived oneArm)
+/-- `let c = r^.lo;`. -/
+def copied : St := oneArm.applyAll [.readThrough "vc" "vr" [.field "lo"], .declare "c" "c" "vc" "c0"]
+#guard derived copied (is (n "c") 6)
+#guard !derived copied (.rel (le (n "c") (lit 5)))
 #guard derived (bump oneArm) hiI
 #guard derived (bump oneArm) hiJ
 #guard derived (bump oneArm) loK
@@ -322,12 +330,14 @@ def cellSet : St := before.applyAll [.write "rows" [.index "vd", .index "vb"] (.
 #guard derived (set cellSet) (is (cell "a" "c") 6)
 #guard derived (set cellSet) (is (cell "d" "b") 1)
 #guard !derived (set cellSet) (is (cell "a" "b") 5)
-/-- `set rows[d] = w;` between: another row, so `r` still leads to `rows[a][b]`. -/
+/-- `set rows[d] = w;` between: another row, so `r` still leads to `rows[a][b]`.
+That `a` and `d` differ is derived, and where a path leads is found from the
+versions' places alone (`leadsPast`), so the places after it are not kept. -/
 def rowSet : St := before.applyAll [.write "rows" [.index "vd"] (.value "vw") "rows1"]
 #guard derived rowSet (is (cell "a" "c") 6)
-#guard derived (set rowSet) (is (cell "a" "c") 6)
-#guard derived (set rowSet) (is (len (n "rows")) 8)
-#guard derived (set rowSet) (is (len (at_ "rows" "a")) 9)
+#guard limit (set rowSet) (is (cell "a" "c") 6)
+#guard limit (set rowSet) (is (len (n "rows")) 8)
+#guard limit (set rowSet) (is (len (at_ "rows" "a")) 9)
 #guard !derived (set rowSet) (is (cell "a" "b") 5)
 
 end Rows
@@ -435,11 +445,19 @@ def room (v : Term) : Stated := .rel (le (.add (n "i") (lit 4)) (len v))
 #guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back)
 #guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") back 5)
 #guard derived (owned [four (n "v")]) (nonneg (n "v") even 2)
-#guard derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
+-- `2 * k` takes no odd value, so `v[2 * k]` for each `k` is no `v[m]` for each `m` (`moveOf`).
+#guard limit (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 2)
 #guard !derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
 #guard derived (owned [room (n "v")]) (nonneg (n "v") shift)
 #guard derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift)
 #guard !derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
+-- `v[k + i - 1]` for each `k` in `lo..hi`.
+def before (lo hi : Int) : Stated :=
+  .range { name := "before", guards := [], concl := [ge (.index (deref "v") (.sub (.add (n "k") (n "i")) (lit 1))) (lit 0)],
+           binders := [{ var := "k", lo := lit lo, hi := lit hi }] }
+#guard derived (on (.arr u64) [room (deref "v")]) (before 1 5)
+#guard !derived (on (.arr u64) [room (deref "v")]) (before 0 5)
+#guard !derived (on (.arr u64) [room (deref "v")]) (before 1 6)
 
 /-- `forall k in 0..v^.len when k + 1 < v^.len: v^[k] <= v^[k + 1]`. -/
 def adjacent (op : Cmp := .le) : Stated :=
@@ -470,6 +488,8 @@ def pairs (v : Term) (op : Cmp := .ne) (guards : List Rel := [.cmp .ne (n "x") (
 #guard derived (owned [four (n "v"), pairs (n "v")]) (pairs (n "v"))
 #guard derived (on (.arr u64) [four (deref "v"), pairs (deref "v")]) (pairs (deref "v"))
 #guard !derived (on (.arr u64) [four (deref "v"), pairs (deref "v")]) (pairs (deref "v") .ne [])
+#guard derived (on (.arr u64) [four (deref "v"), pairs (deref "v") .eq]) (pairs (deref "v") .eq)
+#guard !derived (on (.arr u64) [four (deref "v"), pairs (deref "v")]) (pairs (deref "v") .eq)
 #guard derived (on (.arr u64) [four (deref "v"), pairs (deref "v") .le]) (pairs (deref "v") .le)
 #guard !derived (on (.arr u64) [four (deref "v"), pairs (deref "v") .le]) (pairs (deref "v") .lt)
 

@@ -331,6 +331,39 @@ theorem paired_true {t : Term} {x : Val} (h : evalVal σ.toRelSetting f t = some
   | int z => simp [evalRel, h]
   | other w => simp [evalRel, h, same_refl w]
 
+/-- A term that has a value of a type with variants holds one of them. -/
+theorem variant_held (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHeld f t ty) {v : String}
+    {vs : List String} (hvs : σ.variants ty = some (v :: vs)) :
+    evalRel σ.toRelSetting f (vs.foldl (fun r w => .truth2 .bor r (.isV t false w)) (.isV t false v)) = some true := by
+  obtain ⟨_, s, q, e, w, hr, ho, ht⟩ := h
+  obtain ⟨hp, tg, ps, rfl, hlt⟩ := laws.variants w ty (v :: vs) ht hvs
+  have hval : (Cursor.place s q).value? = some (.agg hp tg ps) := (Frozen.place_value s q).trans ho
+  have hrow : t.isRow = false := by
+    cases t with
+    | row _ _ _ => simp [readAt] at hr
+    | _ => rfl
+  have hatom : ∀ u k, indexIn u (v :: vs) = some k → evalRel σ.toRelSetting f (.isV t false u) = some (tg == k) := by
+    intro u k hk
+    rw [RelSubst.evalRel_isV _ t false u hrow]
+    simp only [hr, Option.bind_some, RelSubst.isVOf, hvs, hval, hk, Owned.tag?, Bool.false_eq_true, ↓reduceIte]
+  have hsome : ∀ u ∈ v :: vs, ∃ c, evalRel σ.toRelSetting f (.isV t false u) = some c := by
+    intro u hu
+    obtain ⟨k, hk⟩ := indexIn_of_mem (v :: vs) u hu
+    exact ⟨_, hatom u k hk⟩
+  obtain ⟨c0, hc0⟩ := hsome v List.mem_cons_self
+  obtain ⟨c, hc, hb0, hws⟩ := evalRel_foldl_bor (fun u => Rel.isV t false u) vs _ c0 hc0
+    (fun u hu => hsome u (List.mem_cons_of_mem _ hu))
+  have htrue : evalRel σ.toRelSetting f (.isV t false (v :: vs)[tg]) = some true := by
+    rw [hatom _ tg (indexIn_getElem (v :: vs) (laws.variants_distinct ty _ hvs) tg hlt), beq_self_eq_true]
+  have hct : c = true := by
+    rcases List.mem_cons.1 (List.getElem_mem hlt) with heq | hin
+    · rw [heq, hc0] at htrue
+      cases htrue
+      exact hb0 rfl
+    · exact hws _ hin htrue
+  rw [hct] at hc
+  exact hc
+
 /-- What a term that has a value of a type states of it holds. -/
 theorem heldRels_true (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHeld f t ty) :
     ∀ r ∈ heldRels σ ty t, evalRel σ.toRelSetting f r = some true := by
@@ -349,8 +382,14 @@ theorem heldRels_true (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHe
   | none =>
     cases hvs : σ.variants ty with
     | some vs =>
-      simp only [heldRels, hrange, hvs] at hr
-      cases hr
+      cases vs with
+      | nil =>
+        simp only [heldRels, hrange, hvs] at hr
+        cases hr
+      | cons v vs =>
+        simp only [heldRels, hrange, hvs] at hr
+        rw [List.mem_singleton.1 hr]
+        exact variant_held laws h hvs
     | none =>
       simp only [heldRels, hrange, hvs] at hr
       rw [List.mem_singleton.1 hr]

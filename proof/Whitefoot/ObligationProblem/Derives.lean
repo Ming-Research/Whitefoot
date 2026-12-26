@@ -141,12 +141,13 @@ def knownAt (bs : List Binder) (gs : List Rel) (rs : List Rel) : List Stated :=
   if bs.isEmpty && gs.isEmpty then rs.map .rel
   else if rs.isEmpty then [] else [.range { name := "", binders := bs, guards := gs, concl := rs }]
 
-/-- What a term that has a value of a type states of it. Of a value that holds
-a variant it states nothing. -/
+/-- What a term that has a value of a type states of it: its range, or that it
+holds one of its variants. -/
 def heldRels (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ => [.cmp .le (.lit 64 true lo) t, .cmp .le t (.lit 64 true hi)]
-  | none, some _ => []
+  | none, some (v :: vs) => [vs.foldl (fun r w => .truth2 .bor r (.isV t false w)) (.isV t false v)]
+  | none, some [] => []
   | none, none => [.paired t t]
 
 /-- A name no source name spells. -/

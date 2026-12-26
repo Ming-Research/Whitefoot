@@ -252,12 +252,13 @@ def partMem (E : Env σ) (g : String → Mem) (x : String) (k : Nat) : Mem := fu
     if (fields.take k).any fun f => decide (labelStep E.labels f.1 = some a) then 0 else g x q
   | _, _ => g x q
 
-/-- What the alternative `i` of a read through a reference gives. -/
-def altMem (E : Env σ) (g : String → Mem) (x : String) (i : Nat) : Mem :=
+/-- What the alternative `i` of a read through a reference gives, where `h` gives
+the content of the version it reads. -/
+def altMem (E : Env σ) (g : String → Mem) (h : VerKey → Mem) (x : String) (i : Nat) : Mem :=
   match E.st.node? x with
   | some ⟨_, .val (.refRead reads _), _⟩ =>
     match reads[i]? with
-    | some r => fun q => g r.version (stepsOf E.labels g r.path ++ q)
+    | some r => fun q => h (E.along r.target.cond r.version) (stepsOf E.labels g r.path ++ q)
     | none => fun _ => 0
   | _ => fun _ => 0
 
@@ -280,6 +281,12 @@ def takenList (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (
   | [] => []
   | n :: rest => (n.name, takenMem E v M g (memIn (takenList E v M g rest)) n) :: takenList E v M g rest
 
+/-- What a version that is a node's holds. -/
+def wholeMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
+  | .node x => E.mem v M x
+  | .taken x => memIn (takenList E v M (E.mem v M) E.st.nodes) x
+  | _ => fun _ => 0
+
 def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : VerKey → Mem
   | .node x => E.mem v M x
   | .raw x =>
@@ -287,8 +294,8 @@ def verMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) : Ve
     | some n => fun q => leafHeld σ E.labels (frameHeld σ M n) n.ty q
     | none => fun _ => 0
   | .part x k => partMem E (E.mem v M) x k
-  | .alt x i => altMem E (E.mem v M) x i
-  | .taken x => memIn (takenList E v M (E.mem v M) E.st.nodes) x
+  | .alt x i => altMem E (E.mem v M) (wholeMem E v M) x i
+  | .taken x => wholeMem E v M (.taken x)
 
 def Env.versMem (E : Env σ) (v : SValuation) (M : List (String × Option Held)) (k : Nat) : Mem :=
   match E.vers[k]? with
