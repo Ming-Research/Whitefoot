@@ -74,7 +74,7 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
-use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
+use crate::semantic::kernel::sources::contracts::{Contract, ContractOf, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
@@ -233,7 +233,7 @@ impl TypeContext<'_> {
                 // Nothing the active checker found of the function counts
                 // beside such a clause, whose facts it never had.
                 if let Some(stop) = unjudged_clause(function, functions) {
-                    return Some(Err(unselected.unwrap_or_else(|| CheckStop::Unsupported(stop.clone()))));
+                    return Some(Err(unselected.unwrap_or(CheckStop::Unsupported(stop))));
                 }
                 if let Some(stop) = self.unadmitted_return(function) {
                     return Some(Err(stop));
@@ -489,12 +489,25 @@ impl TypeContext<'_> {
             return Err(Kept::Unposed);
         }
         let mut owed = 0;
-        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _| {
+        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _, bound| {
+            // [FN-5] a call through a function parameter owes the formal's.
+            if let Some(bound) = bound {
+                owed += bound.formal.map_or(0, |formal| {
+                    contracts
+                        .requirements(ContractOf::Formal(formal))
+                        .iter()
+                        .filter(|contract| !contract.recorded())
+                        .count()
+                });
+                return;
+            }
             owed += functions.get(callee.0 as usize).map_or(0, |callee| {
                 callee.range_facts.requirements.iter().filter(|clause| !clause.carried).count()
                     + moved(callee, RelationPlace::Requirement)
             });
         });
+        drop(contracts);
         let posed = sources
             .draft_only
             .iter()
@@ -912,7 +925,7 @@ impl TypeContext<'_> {
 
     /// The whole `requires` clause the relation at `path` is written in,
     /// which a requirement's record names too.
-    fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
+    pub(super) fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
         let tree = &self.declarations.tree;
         let mut node = tree.node_with_path(path).ok_or(SemanticCompilerFailure::InvalidResolution)?;
         while tree.production(node)? != Production::RequiresClause {
@@ -940,22 +953,28 @@ fn moved(function: &CheckedFunction, place: RelationPlace) -> usize {
 /// the first of the contract of the first function it calls with one, in
 /// source order. A function with no body owes its contract to no walk, and its
 /// callers answer for it.
-fn unjudged_clause<'f>(function: &'f CheckedFunction, functions: &[&'f CheckedFunction]) -> Option<&'f SemanticUnsupported> {
+fn unjudged_clause(function: &CheckedFunction, functions: &[&CheckedFunction]) -> Option<SemanticUnsupported> {
     let body = function.body.as_deref()?;
-    let first = |function: &'f CheckedFunction, owed: fn(&MovedClause) -> bool| {
+    let first = |function: &CheckedFunction, owed: fn(&MovedClause) -> bool| {
         function
             .moved_clauses
             .iter()
             .filter(|clause| owed(clause))
             .min_by(|left, right| left.node.components().cmp(right.node.components()))
-            .map(|clause| &clause.stop)
+            .map(|clause| clause.stop.clone())
     };
-    if let Some(stop) = function.stopped_definition.as_ref().or_else(|| first(function, |_| true)) {
+    if let Some(stop) = function.stopped_definition.clone().or_else(|| first(function, |_| true)) {
         return Some(stop);
     }
-    let mut called: Option<(NodePath, &SemanticUnsupported)> = None;
-    for_each_call(body, &mut |callee, site| {
-        if let Some(stop) = functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract))
+    let mut called: Option<(NodePath, SemanticUnsupported)> = None;
+    for_each_call(body, &mut |callee, site, bound| {
+        // [FN-5] a call through a function parameter rests on the formal's
+        // contract alone.
+        let stop = match bound {
+            Some(formal) => formal.unjudged.clone(),
+            None => functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract)),
+        };
+        if let Some(stop) = stop
             && called.as_ref().is_none_or(|(at, _)| site.components() < at.components())
         {
             called = Some((site.clone(), stop));
@@ -1029,7 +1048,7 @@ const fn undrafted(kind: RecordKind) -> bool {
 }
 
 /// The disposition a payload states.
-const fn derived(payload: &Payload) -> DerivedDisposition {
+pub(super) const fn derived(payload: &Payload) -> DerivedDisposition {
     match payload.disposition {
         Disposition::Refuted => DerivedDisposition::Refuted,
         Disposition::Unproved => DerivedDisposition::Unproved,

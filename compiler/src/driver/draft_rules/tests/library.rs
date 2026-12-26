@@ -1,43 +1,71 @@
-//! The standard library under the draft's rules.
+//! The standard library under the draft's rules: the new checker decides and
+//! accepts every function of it that has a body.
 
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use crate::driver::tests::module_inputs;
+use crate::semantic::DraftKept;
+use crate::semantic::draft_decisions::{Decision, decisions};
+use crate::{CompilerLimits, RuleSet, SourceInput, form_module_graph};
 
-/// Every module of `lib/std` is accepted under the draft's rules: no body or
-/// contract of it stops as unsupported or is rejected. `std::snapshot` is left
-/// out, since the draft's library has no such module [PRE-2]. Three host
-/// functions' rows are first put in the draft's order, which is the
-/// parameters' [EFF-1] and which the draft's own records of them write.
+/// Two local invariants whose certificates name a multiple in a form the
+/// draft's grammar drops, each with the certificate the draft needs in its
+/// place: none. The switch to the draft (#480) writes them so in `lib/std`,
+/// where the active rules still need the steps, and removes this table.
+const DROPPED_STEPS: [(&str, &str); 2] = [
+    (
+        "invariant children: 2_u64 * at + 2_u64 <= count {
+      use (2_u64 * parents <= count);
+      use 2 times (at < parents);
+    }",
+        "invariant children: 2_u64 * at + 2_u64 <= count;",
+    ),
+    (
+        "invariant pair: values^.storage.inner.len >= retained + offset + 2_u64 {
+      use length_lo;
+      use (2_u64 * half <= removed);
+      use 2 times (offset < half);
+    }",
+        "invariant pair: values^.storage.inner.len >= retained + offset + 2_u64;",
+    ),
+];
+
 #[test]
-fn the_standard_library_is_accepted() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/std");
+fn the_new_checker_decides_every_library_function() {
     let limits = CompilerLimits::default();
-    let rows = std::fs::read_to_string(root.join("modules.wfg")).expect("the library's graph");
-    let written = rows.replace("pkg::snapshot: [pkg::time];\n", "");
-    assert_ne!(written, rows, "the active library's graph has the snapshot module");
-    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", written.as_bytes()), limits)
-        .expect("the graph forms");
-    let sources = crate::discover_module_sources(&root, &graph).expect("its sources");
-    let mut reordered = 0;
-    let texts = sources
-        .iter()
-        .map(|source| {
-            let mut text = String::from_utf8(source.bytes.to_vec()).expect("a source is text");
-            for read in ["address", "source"] {
-                let written = format!("reads(cancel), reads({read})");
-                reordered += text.matches(&written).count();
-                text = text.replace(&written, &format!("reads({read}), reads(cancel)"));
-            }
-            text
+    let mut found = [0; DROPPED_STEPS.len()];
+    let records = crate::library::draft_records()
+        .map(|(path, text)| {
+            let text = DROPPED_STEPS.iter().zip(&mut found).fold(text.to_owned(), |text, ((steps, bare), found)| {
+                *found += text.matches(steps).count();
+                text.replace(steps, bare)
+            });
+            (path, text)
         })
         .collect::<Vec<_>>();
-    assert_eq!(reordered, 3, "`tcp_connect`, `send_once` and `write_once`");
-    let inputs = sources
+    assert_eq!(found, [1; DROPPED_STEPS.len()], "each certificate is written once");
+    let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
+        .expect("the library's graph forms");
+    let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
+    let inputs = module_inputs(&graph, &records);
+    let (verdict, made) = decisions(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
+    let kept = made
         .iter()
-        .zip(&texts)
-        .map(|(source, text)| SourceInput::new(&source.logical_path, text.as_bytes()).in_module(source.module, source.role))
+        .filter(|(_, decision)| match decision {
+            Decision::Decided { accepted } => !accepted,
+            // A host function has no body.
+            Decision::Kept { why, .. } => *why != DraftKept::NoRun,
+        })
+        .map(|(function, decision)| format!("{function}: {decision:?}"))
         .collect::<Vec<_>>();
-    assert!(inputs.len() > 10, "the library is read: {} files", inputs.len());
-    if let Err(failure) = crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft) {
+    assert!(kept.is_empty(), "{}", kept.join("\n"));
+    if let Err(failure) = verdict {
         panic!("{failure}");
+    }
+    // One that calls a function parameter, one that passes it on, and the two
+    // whose certificates are gone.
+    for name in ["hash_map_find", "grow_vector_drain", "priority_queue_sift_sink_indexed", "grow_vector_truncate"] {
+        assert!(
+            made.iter().any(|(function, decision)| function.contains(name) && *decision == Decision::Decided { accepted: true }),
+            "{name} is decided"
+        );
     }
 }

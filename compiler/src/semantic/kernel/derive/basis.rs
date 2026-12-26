@@ -65,8 +65,8 @@ struct Terms {
     /// What holds where an atom does not.
     denials: HashMap<TermId, Relation<ValueId>>,
     ids: HashMap<Term, TermId>,
-    /// `None` for a value whose parts are not listed.
-    truths: HashMap<(ValueId, bool), Option<TermId>>,
+    /// What each `Bool` value asked of states, by the truth asked.
+    truths: HashMap<(ValueId, bool), TermId>,
     /// Literals that hold where a term does not, besides its members': the
     /// variant of an exclusive or's truth value, and of a computed `Bool`
     /// that the facts name.
@@ -198,10 +198,8 @@ impl Terms {
     /// named by what it states.
     fn tag(&mut self, former: &mut Former<'_, '_>, tag: ValueId, number: u32, holds: bool) -> Result<TermId, StateFailure> {
         let number = if holds { number } else { 1 - number };
-        if let Some(value) = computed(former.state, tag)?
-            && let Some(id) = self.truth(former, value, number == truth_tag(true))?
-        {
-            return Ok(id);
+        if let Some(value) = computed(former.state, tag)? {
+            return self.truth(former, value, number == truth_tag(true));
         }
         Ok(self.atom(is_variant(tag, number), is_variant(tag, 1 - number)))
     }
@@ -215,25 +213,24 @@ impl Terms {
     }
 
     /// What the `Bool` value `value` states where it is `holds` [STATE-2].
-    fn truth(&mut self, former: &mut Former<'_, '_>, value: ValueId, holds: bool) -> Result<Option<TermId>, StateFailure> {
+    fn truth(&mut self, former: &mut Former<'_, '_>, value: ValueId, holds: bool) -> Result<TermId, StateFailure> {
         if let Some(&known) = self.truths.get(&(value, holds)) {
             return Ok(known);
         }
         let stated = truth::stated(former.state, value)?;
         let id = match stated.as_ref() {
-            Stated::Unlisted => None,
             Stated::Row { operation, operands } => match (operation, operands.as_slice()) {
                 (IrBooleanOperation::Not, [inner]) => self.truth(former, *inner, !holds)?,
                 (IrBooleanOperation::And | IrBooleanOperation::Or, [left, right]) => {
                     let left = self.truth(former, *left, holds)?;
                     let right = self.truth(former, *right, holds)?;
                     let every = matches!(operation, IrBooleanOperation::And) == holds;
-                    left.zip(right).map(|(left, right)| self.combination(every, vec![left, right]))
+                    self.combination(every, vec![left, right])
                 }
                 (IrBooleanOperation::ExclusiveOr, [left, right]) => {
                     let left = self.truth(former, *left, holds)?;
                     let right = self.truth(former, *right, true)?;
-                    left.zip(right).map(|(left, right)| self.id(Term::Xor([left, right])))
+                    self.id(Term::Xor([left, right]))
                 }
                 _ => return Err(StateFailure(format!("the truth row {operation:?} has {} operands", operands.len()))),
             },
@@ -250,17 +247,14 @@ impl Terms {
                     ways.push(self.relation(former, &part.relation, agree, Within::Nothing)?);
                     members.push(self.combination(!agree, ways));
                 }
-                Some(self.combination(agree, members))
+                self.combination(agree, members)
             }
             Stated::Nothing => {
                 let tag = former.state.tag(value)?;
-                Some(self.tag(former, tag, truth_tag(holds), true)?)
+                self.tag(former, tag, truth_tag(holds), true)?
             }
         };
-        if let Some(id) = id
-            && !self.of_facts
-            && matches!(stated.as_ref(), Stated::Row { .. } | Stated::Parts { .. })
-        {
+        if !self.of_facts && matches!(stated.as_ref(), Stated::Row { .. } | Stated::Parts { .. }) {
             let tag = former.state.tag(value)?;
             if former.names(tag) {
                 let denied = former.member(&is_variant(tag, truth_tag(!holds)), true)?;
@@ -289,8 +283,8 @@ impl Terms {
                 };
                 // Only a `Bool` states a combination.
                 match truth::stated(former.state, *value)?.as_ref() {
-                    Stated::Row { .. } | Stated::Parts { .. } => self.truth(former, *value, holds),
-                    Stated::Unlisted | Stated::Nothing => Ok(None),
+                    Stated::Row { .. } | Stated::Parts { .. } => self.truth(former, *value, holds).map(Some),
+                    Stated::Nothing => Ok(None),
                 }
             }
             _ => Ok(None),
@@ -347,7 +341,7 @@ fn computed(state: &mut State<'_>, tag: ValueId) -> Result<Option<ValueId>, Stat
     }
     Ok(match truth::stated(state, value)?.as_ref() {
         Stated::Row { .. } | Stated::Parts { .. } => Some(value),
-        Stated::Unlisted | Stated::Nothing => None,
+        Stated::Nothing => None,
     })
 }
 
@@ -382,15 +376,14 @@ pub(crate) struct Basis {
 
 impl Basis {
     /// The basis at `point`, `facts` holding there, for `asked`, each with
-    /// its term; `None` where a value's parts are not listed, a compiler
-    /// limit.
+    /// its term.
     pub(crate) fn new(
         state: &mut State<'_>,
         point: Point,
         facts: &[&Fact],
         asked: &[Asked<'_>],
         constants: &mut Constants<'_>,
-    ) -> Result<Option<(Self, Vec<TermId>)>, StateFailure> {
+    ) -> Result<(Self, Vec<TermId>), StateFailure> {
         let mut former = Former::new(state, point);
         let mut owners = Vec::new();
         for (number, fact) in facts.iter().enumerate() {
@@ -401,14 +394,10 @@ impl Basis {
         let mut terms = Terms::default();
         let mut ids = Vec::with_capacity(asked.len());
         for asked in asked {
-            let id = match asked {
-                Asked::Relation(relation) => Some(terms.relation(&mut former, relation, true, Within::Nothing)?),
+            ids.push(match asked {
+                Asked::Relation(relation) => terms.relation(&mut former, relation, true, Within::Nothing)?,
                 Asked::Truth(value, holds) => terms.truth(&mut former, *value, *holds)?,
-            };
-            let Some(id) = id else {
-                return Ok(None);
-            };
-            ids.push(id);
+            });
         }
         let mut holding = HashMap::new();
         let mut denied = HashMap::new();
@@ -460,7 +449,7 @@ impl Basis {
             out: Tags::default(),
             work: TheoryWork::default(),
         };
-        Ok(Some((basis, ids)))
+        Ok((basis, ids))
     }
 
     /// Whether the basis finds the facts contradictory.

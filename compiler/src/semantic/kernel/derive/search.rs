@@ -107,6 +107,9 @@ pub(crate) struct Problem {
     pub(crate) conditions: Vec<Condition>,
     /// Each named combination's truth value, with the choices that define it.
     pub(crate) named: Vec<(AtomId, Vec<usize>)>,
+    /// Whether a literal stands for a value equality of more parts than a
+    /// problem holds atoms, which counts as that many [DER-2].
+    pub(crate) unlisted: bool,
 }
 
 /// What the decision found of a problem.

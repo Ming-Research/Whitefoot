@@ -269,6 +269,42 @@ impl EntailmentCallee {
     }
 }
 
+/// Which entries of a row are asked for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Entries {
+    Reads,
+    Writes,
+}
+
+impl crate::ir::IrAnalysisCall {
+    /// The entries of the row the call is judged by for the argument at
+    /// `position`: at a call through a function parameter the formal's
+    /// [FN-5, EFF-5], and else the declared row of `callee`, whose reads are
+    /// `None` where it was formed without them.
+    pub(crate) fn row<'a>(
+        &'a self,
+        callee: &'a EntailmentCallee,
+        position: usize,
+        entries: Entries,
+    ) -> Option<std::borrow::Cow<'a, [Vec<super::model::CheckedEffectStep>]>> {
+        use std::borrow::Cow;
+        if let Some(effects) = &self.formal_effects {
+            let paths = match entries {
+                Entries::Reads => &effects.reads,
+                Entries::Writes => &effects.writes,
+            };
+            let root = callee.parameter_declarations.get(position)?;
+            let below = paths.iter().filter(|path| path.root == *root);
+            return Some(Cow::Owned(below.map(|path| path.steps.clone()).collect()));
+        }
+        let rows = match entries {
+            Entries::Reads => callee.parameter_reads.as_ref()?,
+            Entries::Writes => &callee.parameter_writes,
+        };
+        Some(Cow::Borrowed(rows.get(position).map_or(&[][..], Vec::as_slice)))
+    }
+}
+
 /// Program-level context the per-function analysis reads.
 pub(crate) struct EntailmentContext<'check> {
     /// Source text for captured values; diagnostic rendering alone reads it.

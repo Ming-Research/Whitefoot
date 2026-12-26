@@ -21,8 +21,9 @@ use super::super::super::goal::{
 use super::super::super::model::{
     BindingId, CheckedBoundPostcondition, CheckedCallContract, CheckedContractFrame,
     CheckedContractQuery, CheckedEffectStep, CheckedExpression, CheckedFunction, CheckedParameter,
-    CheckedStatePath, CheckedType, ContractQueryId, MovedClause,
+    CheckedStatePath, CheckedType, ContractQueryId, FunctionId, MovedClause,
 };
+use super::super::super::kernel::sources::contracts::DeclaredContract;
 use super::super::super::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, places_overlap,
@@ -31,16 +32,17 @@ use super::super::super::postcondition::{
     NormalizedRelation, ParameterDenotation, PostconditionConstantOrigin, PostconditionPlaceRoot,
     RelationDatum, RelationTemplate,
 };
+use super::supplied::Bound;
 use super::super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::super::type_invariants::{substitute_expanded, substitute_relation};
 use super::super::{CheckStop, Checker, ControlCounters, FunctionSignature};
 use crate::semantic::UnsupportedSemanticFeature;
 
 #[derive(Eq, PartialEq)]
-struct InterfaceContracts {
+pub(super) struct InterfaceContracts {
     /// The requirements and postconditions the active formation formed.
-    requires: Vec<InterfaceRequirement>,
-    ensures: Vec<InterfaceEnsures>,
+    pub(super) requires: Vec<InterfaceRequirement>,
+    pub(super) ensures: Vec<InterfaceEnsures>,
     /// The clauses only the new formation formed, under the draft's rules.
     moved: Vec<MovedClause>,
     /// Whether it states a range clause, which only the draft's rules let a
@@ -57,25 +59,25 @@ impl InterfaceContracts {
 }
 
 #[derive(Eq, PartialEq)]
-struct InterfaceRequirement {
-    clause: NodePath,
+pub(super) struct InterfaceRequirement {
+    pub(super) clause: NodePath,
     template: GoalTemplate,
     /// The [ENT-2] clause (b) places the requirement forms.
     places: Vec<CheckedExpression>,
     /// The parameter ordinal a [TYPE-11] requirement is taken over.
-    subject: Option<u32>,
+    pub(super) subject: Option<u32>,
 }
 
-#[derive(Eq, PartialEq)]
-struct InterfaceEnsures {
-    clause: NodePath,
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct InterfaceEnsures {
+    pub(super) clause: NodePath,
     ordinal: u32,
     variant: Option<crate::ResolvedTarget>,
     field: Option<u32>,
     result_type: CheckedType,
     expression: ExpandedClauseExpression,
     relation_ordinal: u32,
-    selector: super::super::super::postcondition::CheckedPostconditionSelector,
+    pub(super) selector: super::super::super::postcondition::CheckedPostconditionSelector,
     relation: super::super::super::postcondition::RelationTemplate,
 }
 
@@ -143,13 +145,12 @@ impl<'unit> Checker<'_, 'unit> {
         normalized.result = actual.result;
         normalized.result_mode = actual.result_mode;
         normalized.result_list = actual.result_list;
-        let formal_contracts = self.behavior_contracts(check_context, &normalized)?;
+        let (formal_contracts, formed) =
+            self.formed_apart(&normalized, |checker, formal| checker.behavior_contracts(check_context, formal))?;
         let actual_contracts = self.behavior_contracts(check_context, actual)?;
-        // The implication between the two contracts [FN-4] is the active
-        // checker's, which has no form of these clauses.
-        if formal_contracts.beyond_the_active() || actual_contracts.beyond_the_active() {
-            return self.types.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
-        }
+        // [REL-6] Under the draft's rules the binding is judged as one call,
+        // and the implications below decide nothing.
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
         let site = self.types.declarations.tree.path(node)?.clone();
         let mut accepted_queries = Vec::new();
         let requirement_variables = normalized
@@ -180,7 +181,7 @@ impl<'unit> Checker<'_, 'unit> {
                 &formal_requirements,
                 &required.template.root,
             )?;
-            if !contract_query_discharged(&proof) {
+            if !draft && !contract_query_discharged(&proof) {
                 return self.types.declarations.behavior_mismatch(
                     SemanticRule::Fn4,
                     node,
@@ -235,7 +236,7 @@ impl<'unit> Checker<'_, 'unit> {
                 &premises,
                 &goal,
             )?;
-            if !contract_query_discharged(&proof) {
+            if !draft && !contract_query_discharged(&proof) {
                 return self.types.declarations.behavior_mismatch(
                     SemanticRule::Fn4,
                     node,
@@ -276,7 +277,8 @@ impl<'unit> Checker<'_, 'unit> {
         let postcondition_queries = query_ids.split_off(requirement_count);
         let postconditions = formal_contracts
             .ensures
-            .into_iter()
+            .iter()
+            .cloned()
             .zip(postcondition_queries)
             .zip(postcondition_premises)
             .map(
@@ -288,8 +290,27 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             )
             .collect();
+        let held = formal.checked_held_parameters()?;
+        let kept = if self.keeps_contracts() {
+            let bound = Bound::of(formal, actual)?;
+            Some(match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
+                Some(kept) => kept,
+                None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
+            })
+        } else {
+            None
+        };
+        let unjudged = match formal_contracts.moved.first() {
+            Some(clause) => Some(clause.stop.clone()),
+            None if formal_contracts.ranges => {
+                let declarations = &self.types.declarations;
+                Some(declarations.unsupported_at(UnsupportedSemanticFeature::UnjudgedClause, formal.node)?)
+            }
+            None => None,
+        };
         Ok(CheckedCallContract {
-            held_parameters: formal.checked_held_parameters()?,
+            formal: kept,
+            held_parameters: held,
             requirements: formal_contracts
                 .requires
                 .into_iter()
@@ -301,7 +322,27 @@ impl<'unit> Checker<'_, 'unit> {
                 .collect(),
             requirement_queries: query_ids,
             postconditions,
+            unjudged,
         })
+    }
+
+    /// Runs `form`, which forms clauses of the contract of `signature`, a
+    /// formal at one actual, under an id no function of the unit has, and
+    /// gives with its result the clauses the relation formation kept: the
+    /// table keeps an actual's own clauses alone under the actual's id.
+    pub(in crate::semantic::check) fn formed_apart<T>(
+        &mut self,
+        signature: &FunctionSignature,
+        form: impl FnOnce(&mut Self, &FunctionSignature) -> Result<T, CheckStop>,
+    ) -> Result<(T, DeclaredContract), CheckStop> {
+        let apart = FunctionSignature {
+            id: FunctionId(u32::MAX),
+            ..signature.clone()
+        };
+        // A formation that stopped may have left its clauses.
+        self.types.take_member_contract(&apart);
+        let formed = form(self, &apart)?;
+        Ok((formed, self.types.take_member_contract(&apart)))
     }
 
     fn behavior_contracts(
@@ -855,13 +896,20 @@ fn normalize_substituted_constants(expression: &mut ExpandedClauseExpression) {
 
 impl<'unit> DeclarationInventory<'unit> {
     /// `signature`'s declaration with no parameter, clause or body.
-    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> CheckedFunction {
+    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> Result<CheckedFunction, CheckStop> {
         let module = self
             .resolved
             .declaration(signature.declaration)
             .and_then(crate::DeclarationRecord::module)
             .unwrap_or(crate::ModuleId::BUNDLE_ROOT);
-        CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+        Ok(CheckedFunction {
+            result_nodes: signature
+                .results
+                .iter()
+                .map(|result| Ok(self.tree.path(result.rtype)?.clone()))
+                .collect::<Result<_, CheckStop>>()?,
+            ..CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+        })
     }
 
     /// The body-less function one contract query or formation judgment
@@ -912,7 +960,7 @@ impl<'unit> DeclarationInventory<'unit> {
             requirements,
             held_parameters: signature.checked_held_parameters()?,
             requirement_places,
-            ..self.declared(signature)
+            ..self.declared(signature)?
         })
     }
 }

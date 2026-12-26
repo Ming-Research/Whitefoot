@@ -1609,7 +1609,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
     let mut range_calls = Vec::new();
     super::super::range_judgment::for_each_call(
         function.body.as_deref().unwrap_or_default(),
-        &mut |callee, call| {
+        &mut |callee, call, _| {
             if analyzer
                 .input
                 .context

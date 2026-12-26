@@ -251,6 +251,7 @@ pub(crate) fn payload(
                 alternatives
             }
         },
+        Disposition::OverCeiling(_) if equates_parts(&formed.goal.claim) => vec![words::state_only_the_parts(&obligation)],
         Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
@@ -264,6 +265,25 @@ pub(crate) fn payload(
         first_not_derived,
         repairs,
     }))
+}
+
+/// Whether `claim` is the equality of two values of more than one part, or
+/// concludes one.
+fn equates_parts(claim: &Claim) -> bool {
+    fn equates<K>(relation: &Relation<K>) -> bool {
+        match relation {
+            Relation::Atom(Atom::Compare(atom)) => atom.op() == CompareOp::Eq,
+            // A payload part's, where both values hold its variant.
+            Relation::Or(ways) => ways.last().is_some_and(equates),
+            _ => false,
+        }
+    }
+    match claim {
+        Claim::Relation(Relation::And(parts)) => parts.iter().all(equates),
+        Claim::Relation(relation) => relation.names_unlisted(),
+        Claim::Clause { clause, .. } => clause.conclusions.iter().any(Relation::names_unlisted),
+        Claim::Defined(_) | Claim::Instance(_) | Claim::Separation(_) => false,
+    }
 }
 
 /// The instance a contract's or an invariant's goal is judged of [REL-6,
@@ -742,7 +762,7 @@ fn called_clause<'c, 'f>(
         return None;
     }
     let (call, written) = guarded_call(walk, state, formed.guarded?)?;
-    let contract = walk.context.contracts.requirement(call.callee, formed.relation.as_ref()?)?;
+    let contract = walk.context.contracts.requirement(call.judged_by()?, formed.relation.as_ref()?)?;
     let complete = range_text::arguments(&written)?.len() == call.arguments.len();
     complete.then_some((contract, call, written))
 }
@@ -871,6 +891,7 @@ pub(crate) fn entry_held(state: &State<'_>, value: ValueId) -> bool {
                 | Node::DerivedConst(_)
                 | Node::NamedConst(_) => {}
                 Node::Operation { operands, .. } => below.extend(operands.iter().copied()),
+                Node::Product(factors) => below.extend(factors.iter().copied()),
                 _ => return false,
             }
         }
@@ -991,6 +1012,16 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
             return Ok(text);
         }
     }
+    if let Node::Product(factors) = state.node(value).clone() {
+        let mut spelled = Vec::with_capacity(factors.len());
+        for factor in factors {
+            spelled.push(grouped(spell(walk, state, point, factor)?));
+        }
+        let text = spelled.into_iter().reduce(|left, right| format!("{} * {right}", grouped(left)));
+        if let Some(text) = text.filter(|text| !text.contains(DESCRIBED_OPEN)) {
+            return Ok(text);
+        }
+    }
     if let Node::ConstGeneric(declaration) = state.node(value)
         && let Some(name) = walk.context.names.const_generics.get(declaration)
     {
@@ -1066,11 +1097,10 @@ pub(crate) fn name_called_reads(
     point: Point,
     guarded: Option<(usize, usize)>,
 ) -> Result<(), StateFailure> {
-    // A function-kind formal's requirements are not in the contract table.
-    let Some((call, written)) = guarded
-        .and_then(|guarded| guarded_call(walk, state, guarded))
-        .filter(|(call, _)| call.formal_effects.is_none())
-    else {
+    let Some((call, written)) = guarded.and_then(|guarded| guarded_call(walk, state, guarded)) else {
+        return Ok(());
+    };
+    let Some(of) = call.judged_by() else {
         return Ok(());
     };
     let Some(arguments) = range_text::arguments(&written).filter(|written| written.len() == call.arguments.len()) else {
@@ -1088,7 +1118,7 @@ pub(crate) fn name_called_reads(
     let contracts = walk.context.contracts;
     // A value shared by several reads is evaluated once.
     let mut evaluated = Evaluated::new();
-    for contract in contracts.requirements(call.callee) {
+    for contract in contracts.requirements(of) {
         for (read, text) in &contract.reads {
             let text = range_text::at_call(text, &contract.names, &arguments).0;
             if text.contains(DESCRIBED_OPEN) {
@@ -1288,6 +1318,7 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::ReadBack { .. } | Node::OverCeiling(_) => "the value at the place a reference names".to_owned(),
         Node::Cond { .. } => "the value a storage row hands over".to_owned(),
         Node::Sum { .. } => "the slot an element is at".to_owned(),
+        Node::Product(_) => "a product by a constant expression over the function's const generics".to_owned(),
         Node::Operation { .. } => "the result of an operation the program applies".to_owned(),
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),

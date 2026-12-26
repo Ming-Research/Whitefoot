@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::relation::{
-    Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Shared, Step, Version,
+    Application, DomainSide, Formed, Linear, RangeClause, Read, Relation, Root, Shared, Step, Version,
 };
 use super::sources::contracts::Contract;
 use super::state::Types;
@@ -182,16 +182,28 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
     let path_reads = vec![part(carried, subject)];
+    // What a combination of comparisons depends on is what it writes
+    // [REL-4]; a comparison depends on its own reads.
+    let written = |relation: &Relation<Read>| match relation {
+        Relation::Atom(_) => Vec::new(),
+        _ => carried
+            .invariant
+            .reads
+            .iter()
+            .filter(|(read, _)| read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. })))
+            .map(|(read, _)| lifting.read(read))
+            .collect(),
+    };
     Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
             endpoints: Vec::new(),
             path_reads,
             guards: Vec::new(),
+            conclusion_reads: vec![written(&relation)],
             conclusions: vec![relation],
             written: Default::default(),
             guard_reads: Vec::new(),
-            conclusion_reads: vec![Vec::new()],
         },
         Formed::Forall(mut own) => {
             for endpoint in &mut own.endpoints {

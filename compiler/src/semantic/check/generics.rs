@@ -1355,6 +1355,9 @@ impl<'unit> Checker<'_, 'unit> {
         self.analysis.symbolic_admitted.clear();
         let mut phase_a = phase_a?;
         self.types.close_allocation_metadata(&mut phase_a)?;
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft {
+            self.check_supplied_functions(check_context)?;
+        }
         for (canonical, declaration) in &canonical_generic_signatures {
             let checked = phase_a
                 .get(*canonical)

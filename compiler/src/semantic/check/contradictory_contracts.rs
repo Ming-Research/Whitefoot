@@ -21,7 +21,7 @@ use crate::semantic::analysis_form::self_call::{ContractInputs, ContractRun, jud
 use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, SourceNames};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
-use crate::semantic::kernel::sources::contracts::ContractTable;
+use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract};
 use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Missing, Route};
 use crate::semantic::model::{
     BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, MovedClause,
@@ -45,8 +45,8 @@ pub(super) struct MemberContract {
     requirements: Vec<CheckedRequirement>,
     /// The postconditions the active formation formed.
     written: Vec<(CheckedPostconditionSelector, RelationTemplate)>,
-    /// The new formation's clauses, under the id [`MEMBER`].
-    contracts: ContractTable,
+    /// The new formation's clauses.
+    contract: DeclaredContract,
     /// The clauses the active formation has no form of, where the new checker
     /// judges what the requirements read.
     moved: Option<Vec<MovedClause>>,
@@ -133,12 +133,12 @@ impl TypeContext<'_> {
         if self.declarations.rule_set() != RuleSet::Draft {
             return;
         }
-        if let Some(contracts) = taken {
+        if !taken.ensures.is_empty() || moved.is_some() {
             self.member_contracts.push(MemberContract {
                 signature: signature.clone(),
                 requirements,
                 written,
-                contracts,
+                contract: taken,
                 moved,
             });
         }
@@ -158,32 +158,19 @@ impl TypeContext<'_> {
             signature,
             requirements,
             written,
-            contracts,
+            contract,
             moved,
         } = member;
         let signature = &signature;
-        let mut contracts = contracts.beside_invariants_of(&self.contracts.lock().unwrap_or_else(PoisonError::into_inner));
-        let parameters = signature
-            .parameters
-            .iter()
-            .zip(0..)
-            .map(|(parameter, ordinal)| CheckedParameter {
-                name: parameter.name.clone(),
-                declaration: parameter.declaration,
-                node_path: parameter.node_path.clone(),
-                binding: BindingId(ordinal),
-                mode: parameter.mode,
-                ty: parameter.ty,
-                range_element: None,
-            })
-            .collect();
+        let mut contracts = ContractTable::of_declarations([(MEMBER, contract)])
+            .beside_invariants_of(&self.contracts.lock().unwrap_or_else(PoisonError::into_inner));
         let member = CheckedFunction {
             id: MEMBER,
-            parameters,
+            parameters: declared_parameters(signature),
             result_mode: signature.result_mode,
             requirements,
             moved_clauses: moved.clone().unwrap_or_default(),
-            ..self.declarations.declared(signature)
+            ..self.declarations.declared(signature)?
         };
         let row = EntailmentCallee::from_signature(
             signature
@@ -321,11 +308,11 @@ impl TypeContext<'_> {
 
     /// Takes the contract kept under the interface member `signature`'s id out
     /// of the unit's table: every member has the same id.
-    pub(super) fn take_member_contract(&self, signature: &FunctionSignature) -> Option<ContractTable> {
+    pub(super) fn take_member_contract(&self, signature: &FunctionSignature) -> DeclaredContract {
         self.contracts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take_declaration(signature.id, MEMBER)
+            .take_declaration(signature.id)
     }
 
     fn verdict_of<'c>(
@@ -419,6 +406,25 @@ impl TypeContext<'_> {
             format!("{} of result {}", variant.name, route.ordinal + 1)
         })
     }
+}
+
+/// The parameters of `signature`, a declaration judged with no body of its
+/// own, bound in order.
+pub(super) fn declared_parameters(signature: &FunctionSignature) -> Vec<CheckedParameter> {
+    signature
+        .parameters
+        .iter()
+        .zip(0..)
+        .map(|(parameter, ordinal)| CheckedParameter {
+            name: parameter.name.clone(),
+            declaration: parameter.declaration,
+            node_path: parameter.node_path.clone(),
+            binding: BindingId(ordinal),
+            mode: parameter.mode,
+            ty: parameter.ty,
+            range_element: None,
+        })
+        .collect()
 }
 
 /// How often the judgment of each contract asked whether a state is

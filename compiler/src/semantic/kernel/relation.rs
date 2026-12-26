@@ -45,7 +45,7 @@ use super::super::model::{
 };
 use super::number::Num;
 
-pub(crate) use equality::{NoParts, Part, Parts, equality_parts, in_one_order};
+pub(crate) use equality::{NoEquality, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
     Arguments, CallForm, Env, Literal, Name, Operand, PayloadRead, Selected, Selection, StepForm, Subscript,
     Unanswered, Untyped, WrittenText, form_atoms, form_with_text, selections, value_failure, written_comparison,
@@ -177,6 +177,19 @@ pub(crate) struct SelectedRow {
     pub(crate) types: Vec<CheckedType>,
 }
 
+impl SelectedRow {
+    /// `*` of two integers, one of them a constant expression over const
+    /// generics [REL-2]: at no type, since the product is the integer,
+    /// whatever its size, and no value of the program.
+    pub(crate) const fn product() -> Self {
+        Self { family: "*", types: Vec::new() }
+    }
+
+    pub(crate) fn is_product(&self) -> bool {
+        self.family == "*" && self.types.is_empty()
+    }
+}
+
 /// One row applied to its operands: a pure, total one a relation writes, or
 /// an exact sum, product or conversion below one. Each operand is the value
 /// the program computes as written: one term, or a constant or a sum of const
@@ -191,12 +204,15 @@ pub(crate) struct Application {
 /// merged, sorted by key and nonzero, their coefficients divided by their
 /// greatest common divisor, and an equality or disequality oriented so its
 /// first coefficient is positive. Its fields are private, so only
-/// [`compare`] builds one.
+/// [`compare`] and [`unlisted`] build one.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct CompareAtom<K> {
     terms: Vec<(K, Num)>,
     constant: Num,
     op: CompareOp,
+    /// Whether it stands for a value equality of more parts than a problem
+    /// holds atoms ([`unlisted`]).
+    unlisted: bool,
 }
 
 impl<K> CompareAtom<K> {
@@ -208,6 +224,11 @@ impl<K> CompareAtom<K> {
     }
     pub(crate) const fn op(&self) -> CompareOp {
         self.op
+    }
+    /// Whether every problem the atom enters is over the atoms' ceiling
+    /// [DER-2].
+    pub(crate) const fn unlisted(&self) -> bool {
+        self.unlisted
     }
 }
 
@@ -392,7 +413,16 @@ impl<K: Ord + Clone> Bound<K> {
 /// equality or disequality so its first coefficient is positive.
 pub(crate) fn compare<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum<K>) -> Relation<K> {
     let Bound { sum, op } = bound(left, written, right);
-    canonical(sum, op)
+    canonical(sum, op, false)
+}
+
+/// `left == right` of two values whose equality has more parts than a problem
+/// holds atoms [REL-1, DER-2]: the equality of the two read whole, which
+/// takes the place of its parts and puts every problem it enters over the
+/// atoms' ceiling.
+pub(crate) fn unlisted<K: Ord + Clone>(left: &Sum<K>, right: &Sum<K>) -> Relation<K> {
+    let Bound { sum, op } = bound(left, Written::Equal, right);
+    canonical(sum, op, true)
 }
 
 /// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
@@ -432,7 +462,7 @@ pub(crate) fn bound<K: Ord + Clone>(left: &Sum<K>, written: Written, right: &Sum
     Bound { sum, op }
 }
 
-fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Relation<K> {
+fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp, unlisted: bool) -> Relation<K> {
     if sum.terms.is_empty() {
         let holds = match op {
             CompareOp::Eq => sum.constant.is_zero(),
@@ -469,7 +499,7 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Relation<K> {
         }
         constant = constant.neg();
     }
-    Relation::Atom(Atom::Compare(CompareAtom { terms, constant, op }))
+    Relation::Atom(Atom::Compare(CompareAtom { terms, constant, op, unlisted }))
 }
 
 fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec<L> {
@@ -532,7 +562,7 @@ impl<K: Ord + Clone> Relation<K> {
                 for (key, coefficient) in &atom.terms {
                     sum.add_scaled(&map(key).sum(), coefficient);
                 }
-                canonical(sum, atom.op)
+                canonical(sum, atom.op, atom.unlisted)
             }
             Self::Atom(Atom::Domain(atom)) => Relation::Atom(Atom::Domain(DomainAtom {
                 row: atom.row.clone(),
@@ -547,6 +577,20 @@ impl<K> Relation<K> {
     /// Exactly one of `left` and `right` holds.
     pub(crate) fn xor(left: Self, right: Self) -> Self {
         Self::Xor(Box::new([left, right]))
+    }
+}
+
+impl<K> Relation<K> {
+    /// Whether it names an equality of more parts than a problem holds atoms
+    /// ([`unlisted`]).
+    pub(crate) fn names_unlisted(&self) -> bool {
+        match self {
+            Self::True | Self::False | Self::Atom(Atom::Domain(_)) => false,
+            Self::Atom(Atom::Compare(atom)) => atom.unlisted,
+            Self::Not(inner) => inner.names_unlisted(),
+            Self::And(parts) | Self::Or(parts) => parts.iter().any(Self::names_unlisted),
+            Self::Xor(sides) => sides.iter().any(Self::names_unlisted),
+        }
     }
 }
 
@@ -703,31 +747,9 @@ pub(crate) enum FormationFailure {
     /// A range step over a base whose type gives no range kind, which REF-4
     /// rejects at the step and the draft defines before [REL-5].
     Rangeless { node: NodePath, base: CheckedType },
-    /// A compiler limit, never a source verdict.
-    Unsupported { node: NodePath, limit: Limit },
     /// The canonical tree or the environment broke an invariant: a compiler
     /// failure, never a source verdict.
     Malformed { node: NodePath },
-}
-
-/// The compiler limit a relation stops at.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Limit {
-    /// A value equality expands into more parts than one relation holds,
-    /// over a type its expansion meets again inside itself, or over an array
-    /// whose length is a symbolic const into no listed count.
-    EqualityParts,
-    /// `!=` between two values whose value equality has a payload part,
-    /// written in a range clause. The clause states each conclusion where
-    /// the reads it depends on are defined [REL-4], and the payload reads
-    /// inside the equality this complements are not among them, while this
-    /// formation's payload reads carry their own definedness.
-    RangePayloadDisequality,
-    /// A product whose constant factor names a const generic this instance
-    /// does not fix, such as `n * x` at a generic function's symbolic
-    /// instance: a product [REL-2] admits, which no integer coefficient of
-    /// an affine sum states.
-    SymbolicFactor,
 }
 
 /// How a written form fails a condition of [REL-5]; [`Refusal::condition`]

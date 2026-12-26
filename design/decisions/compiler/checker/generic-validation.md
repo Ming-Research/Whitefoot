@@ -32,7 +32,7 @@ Written TYPE-9 placement is checked apart from inline storage after substitution
 - rejected: an agent proposed enforcing both boundaries from the written syntax alone, or from the formed types alone; the owner rejected it, because generic indirection can bring in a forbidden representation without writing that shape at the storage site.
 
 ### decision contract-implication-reuses-ordinary-queries
-FN-4 contract implication runs S4/MSR-4/AUTO in isolated declaration-local queries with their own entry, exit, result and payload identities and their own derivations.
+A binding is judged apart from callable bodies: under the active rules by S4/MSR-4/AUTO queries with identities of their own, under the draft by the new derivation in one body that calls the actual.
 - rejected: an agent proposed a second solver for declaration-contract implication; the owner rejected it, because S4/MSR-4/AUTO already fixes the admitted proof family.
 - rejected: an agent proposed sharing identities between the independent queries; the owner rejected it, because the hypothetical premises of an implication must not become facts of callable bodies.
 

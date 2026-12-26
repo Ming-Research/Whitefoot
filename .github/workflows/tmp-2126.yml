@@ -1,0 +1,28 @@
+name: tmp-2126
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    name: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Tests
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 1500
+        run: |
+          status=0
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- survey_2126 --nocapture > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
+          grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -300 || true
+          grep -E '@@ |panicked|test result' "$RUNNER_TEMP/out.txt" || true
+          tail -5 "$RUNNER_TEMP/out.txt"
+          exit $status

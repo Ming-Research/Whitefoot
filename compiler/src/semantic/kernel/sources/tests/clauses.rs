@@ -5,7 +5,9 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Version, Written};
+use super::super::super::relation::{
+    Atom, DomainAtom, Formed as FormedRelation, RangeClause, Read, Relation, SelectedRow, Version, Written,
+};
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
 use super::super::payloads::Disposition;
@@ -272,7 +274,11 @@ fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
 /// even when a different fact suffices for its goal.
 fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
     let mut clause = range_requirement(kept);
-    clause.guards.push(Relation::Or(clause.conclusions.clone()));
+    clause.guards.push(Relation::Atom(Atom::Domain(DomainAtom {
+        row: SelectedRow { family: "/", types: Vec::new() },
+        operands: Vec::new(),
+        positive: true,
+    })));
     goal.assuming.push(Fact::Clause {
         name: ClauseName::Unnamed,
         clause,

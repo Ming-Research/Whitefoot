@@ -123,8 +123,9 @@ The two standard library functions of the second row also call a function
 parameter, and are counted in both rows.
 
 The three rows are everything: no function was left for another reason. The
-second row goes when the switch rewrites the steps (item 480), the third is
-item 1945's, and the first item 1955's.
+second row goes when the switch rewrites the steps (item 480), and the third is
+item 1945's. The first is gone: item 1955 has the new checker read the contract
+a function parameter states (`../formal-contracts/README.md`).
 
 ## What item 1946 changed
 
@@ -146,10 +147,11 @@ standard library stops or is rejected, once three host functions' effect rows
 are in the draft's order [EFF-1]
 (`draft_rules::tests::library::the_standard_library_is_accepted`).
 
-## Forms the draft's formation cannot form
+## Forms the draft's formation could not form
 
-Each stops as unsupported, never as a rejection. Item 1955 removes the three
-limits.
+Each stopped as unsupported, never as a rejection. Item 1955 removed the three
+limits, and with them the kind of failure that named one
+(`../formal-contracts/README.md`).
 
 | Limit | Witness | Why | Conformance cases that reach it |
 | --- | --- | --- | --- |
@@ -177,12 +179,10 @@ that one case and no other (run 51883175084, commit 2148876e0).
 - The ready lines that wait for the draft's grammar, names, citations and
   spans, each saying which in `waits`.
 
-**Item 1955.**
-
-- A call through a function given as a parameter, and a binding [FN-4] where
-  either contract has a form only the draft forms or the formal's has a range
-  clause: both stop as unsupported. Seven ready lines wait for it.
-- The three limits above.
+**Item 1955** took over a call through a function given as a parameter, a
+binding [FN-4] where either contract has a form only the draft forms or the
+formal's has a range clause, the seven ready lines that waited for them, and
+the three limits above. None is left (`../formal-contracts/README.md`).
 
 ## A read of an enum constant by its name
 

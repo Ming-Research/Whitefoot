@@ -1216,6 +1216,7 @@ variant_names! {
         ContractConsistency,
         UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedClause,
         UnjudgedSeparationCertificate,
+        UnjudgedBinding,
     }
 }
 
@@ -1629,6 +1630,12 @@ impl Report for SemanticUnsupported {
             fields.field(
                 "reason",
                 &"not yet supported: a separation certificate of a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedBinding {
+            fields.field(
+                "reason",
+                &"not yet supported: a supplied function whose contract, or its formal's, has a clause the new checker does not judge",
             );
         }
         feature.name()

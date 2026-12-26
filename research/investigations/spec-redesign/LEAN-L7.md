@@ -171,14 +171,17 @@ comment of the definition that makes it.
 - **A range whose ends are not defined does not hold** (`holdsFrom`): its
   reads are owed by REL-4 outside the clause, so an instance is never judged
   over an undefined range.
-- **A binding derives each of the formal's postconditions only from the
-  actual's postconditions that hold at the same exits** (`bindingOwed`).
-  REL-6 says "from the actual's postconditions"; an unrouted postcondition
-  of the formal, owed at every exit, is derived from the actual's unrouted
-  ones, and a routed one from its variant, the actual's unrouted ones and
-  the actual's routed ones of that variant, each read through the result
-  binder, the actual's named by the formal's (`Ensures.atResult`). A
-  promise about one exit does not stand for one about another.
+- **A binding is judged as one call of the actual** (`bindingOwed`,
+  `FormalBindingRefines`; item 1955). What it owes is `owedAtCall` of the
+  actual on the formal's parameters, and at the exit each of the formal's
+  postconditions, after the definedness of its reads, where its route's
+  variant is held, each routed field read through the result
+  (`Ensures.atResult`). The theorem asks that the state before the call
+  assume no more than the formal's requirements, and the state after it no
+  more than those, the actual's postconditions where their routes hold, and
+  that the reads the actual's row leaves unwritten are unchanged. It covers
+  neither the row of a prelude record nor which reads the row leaves
+  unwritten, which parts L5 and L6 give.
 - **An error exit is an exit whose returned value holds the error variant**
   (`ExitInfo.propagated`), which is how REL-6's route of the error variant
   is selected there, by the same rule as any routed postcondition.
@@ -228,31 +231,19 @@ formation produces, or outside what the parts that fill the interface give:
   setting whose measure read an integer's width then told them apart. TYPE-12
   gives measures only to types with parts, so the part that builds the setting
   proves the hypothesis once.
-- **A range clause's bound variable starts no read** (`readAt`; sections 7
-  and 8). `readAt` of a name looked only at the roots, so a step from a bound
+- **A range clause's bound variable starts no read** (`readAt`; sections 5
+  and 6). `readAt` of a name looked only at the roots, so a step from a bound
   variable read a root of the same name. A substitution, which renames bound
   variables apart, then changed a relation's meaning. A bound variable is an
   integer, which no place holds (REL-3), and TYPE-6 forbids the shadowing in a
   formed program.
-- **`unchanged` compares integers by value** (`Owned.same`; section 3).
-  `KeepsUnwritten` gives the integer a kept read has at entry and at the
-  point, and the bit width compared beside it made a kept `unchanged` false.
-  A place keeps one type, so the two readings differ only on stores no
+- **`unchanged` compares integers by value** (`Owned.same`; section 3). The
+  bit width compared beside the integer made an `unchanged` of one integer
+  false. A place keeps one type, so the two readings differ only on stores no
   execution makes.
-- **A binding judges a kept postcondition on its goal** (`bindingOwed`;
-  section 4). The written body was judged, while the goal reads each route's
-  field binder through the result, so a written read of a binder was taken
-  for a read the actual leaves unwritten. The entry former names only a
-  written reference parameter (REL-5 condition 2), so in a formed contract no
-  field binder is under it, and the two judgments agree.
 - **An entry former inside an entry former is one former** (`evalVal`;
-  section 5). `Term.normAt` collapsed `entry(entry(P.len))` and evaluation
-  did not, so a kept equality had no truth value. The grammar gives no nested
-  former (`pbase`, chapter 4).
-- **A binding keeps an `unchanged` only of a read of a referent**
-  (`bindingOwed`; section 6). REL-5 condition 2 forms `unchanged` only of
-  such a read. An `unchanged` of a bare const name was kept, while its place
-  may be missing from the store at the point.
+  section 4). `Term.normAt` collapsed `entry(entry(P.len))` and evaluation
+  did not. The grammar gives no nested former (`pbase`, chapter 4).
 
 ## What the checks on the conformance fragment cover
 

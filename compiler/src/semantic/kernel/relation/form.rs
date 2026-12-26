@@ -24,8 +24,8 @@ use super::super::state::truth_tag;
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed, Limit,
-    Linear, Meaning, NoParts, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, FormationFailure, Formed,
+    Linear, Meaning, NoEquality, Part, Parts, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
     Refusal, Relation, Root, SelectedRow, Shared, Step, Sum, Version, Written, WrittenComparison,
     bound, compare, equality_parts,
 };
@@ -405,7 +405,6 @@ enum FailureKind {
     Preceded(&'static str),
     Untyped(Option<(CheckedType, CheckedType)>),
     Rangeless(CheckedType),
-    Unsupported(Limit),
     Malformed,
 }
 
@@ -420,12 +419,6 @@ impl Failure {
         Self {
             node: Some(node),
             kind: FailureKind::Preceded(rule),
-        }
-    }
-    fn unsupported(node: NodeId, limit: Limit) -> Self {
-        Self {
-            node: Some(node),
-            kind: FailureKind::Unsupported(limit),
         }
     }
     fn malformed(node: NodeId) -> Self {
@@ -474,7 +467,6 @@ impl Failure {
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
-            FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
     }
@@ -1019,11 +1011,9 @@ impl Former<'_> {
         self.count_afresh();
         self.defined.clear();
         self.in_range_relation = true;
-        self.in_conclusion = !is_guard;
         self.variants = Variants::default();
         let formed = self.range_relation_parts(node, is_guard);
         self.in_range_relation = false;
-        self.in_conclusion = false;
         let variants = std::mem::take(&mut self.variants);
         Ok((formed?, variants))
     }
@@ -1144,7 +1134,7 @@ impl Former<'_> {
                         if self.in_range_relation && written == Written::NotEqual && self.env.argument(ty) {
                             return Err(Failure::refused(node, Refusal::NotAnInteger));
                         }
-                        self.equality(node, left, right, ty, self.in_conclusion && written == Written::Equal)?
+                        self.equality(node, left, right, ty)?
                     }
                     // Two integers compared above.
                     _ => return Err(Failure::malformed(node)),
@@ -1152,20 +1142,13 @@ impl Former<'_> {
                 if written == Written::Equal && !self.in_truth {
                     return Ok(parts);
                 }
-                // A range conclusion holds where the reads it depends on are
-                // defined [REL-4], and a payload part's reads, inside the
-                // equality `!=` or a truth operation is over, are not among
-                // them; this formation's payload reads carry their own
-                // definedness, so it states such a form in a plain relation
-                // alone.
-                if self.in_range_relation && parts.iter().any(|part| !part.guards.is_empty()) {
-                    return Err(Failure::unsupported(node, Limit::RangePayloadDisequality));
-                }
                 if written == Written::Equal {
                     return Ok(parts);
                 }
-                // In a plain relation `!=` is the exact complement of the
-                // whole equality, one relation however many parts it has.
+                // `!=` is the exact complement of the whole equality, one
+                // relation however many parts it has. A payload part's reads
+                // are inside it, so the relation holds or not whatever variant
+                // either value holds, and says of neither which.
                 Ok(vec![Part {
                     relation: Relation::Not(Box::new(self.joined(parts))),
                     guards: Vec::new(),
@@ -1174,18 +1157,13 @@ impl Former<'_> {
         }
     }
 
-    /// The parts of `left == right` at type `ty`. Those of an equality of more
-    /// parts than a problem holds atoms are cut to one more than that where it
-    /// is a range clause's `conclusion`: a problem an instance of the clause
-    /// enters is over the ceiling, and the clause as a goal is
-    /// [`super::super::derive`]'s to judge so [DER-2].
+    /// The parts of `left == right` at type `ty`.
     fn equality(
         &self,
         node: NodeId,
         left: Value,
         right: Value,
         ty: CheckedType,
-        conclusion: bool,
     ) -> Formation<Vec<Part>> {
         if matches!(self.env.parts(ty), Parts::Integer) {
             return Ok(vec![Part {
@@ -1194,11 +1172,8 @@ impl Former<'_> {
             }]);
         }
         let (left, right) = (self.place_read(node, &left)?, self.place_read(node, &right)?);
-        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty)).or_else(|none| match none {
-            NoParts::Past(parts) if conclusion => Ok(parts),
-            NoParts::Past(_) | NoParts::Unlisted => Err(Failure::unsupported(node, Limit::EqualityParts)),
-            NoParts::Opaque => Err(Failure::refused(node, Refusal::NotAnEqualityType)),
-        })
+        equality_parts(&left, &right, ty, &|ty| self.env.parts(ty))
+            .map_err(|NoEquality| Failure::refused(node, Refusal::NotAnEqualityType))
     }
 
     /// An integer part of a value equality's side; a truth value there
@@ -1261,14 +1236,33 @@ impl Former<'_> {
         left
     }
 
-    /// `left * right` at the type `ty`, as [`product`] admits it; an
-    /// operand's was admitted when the relation's own value was formed, where
-    /// a constant a `define` computes is still one.
-    fn multiplied(&self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
+    /// `left * right` at `node`, of the type `ty` [REL-2]: a factor that is a
+    /// constant scales the other. A constant expression that names a const
+    /// generic this instance does not fix is a constant [MSR-6] whose value
+    /// no integer states, so a product by it is one term, which
+    /// [`super::super::state::State::product`] reads. A product of two factors
+    /// neither of which is a constant expression fails [REL-5] condition 1.
+    /// An operand's was admitted when the relation's own value was formed,
+    /// where a constant a `define` computes is still one.
+    fn multiplied(&mut self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
         if self.in_operand {
             return Ok(applied_row("*", vec![ty], &[left, right]));
         }
-        product(node, left, right)
+        match (left.as_constant(), right.as_constant()) {
+            (Some(scale), _) => Ok(right.scaled(scale)),
+            (_, Some(scale)) => Ok(left.scaled(scale)),
+            (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
+                #[cfg(test)]
+                tallies::add(Tally::Application);
+                let product = Shared::new(Application {
+                    row: SelectedRow::product(),
+                    operands: vec![left.linear(), right.linear()],
+                });
+                self.applications.insert(product.address(), (product.clone(), node));
+                Ok(Sum::term(computed(Root::Apply(product))))
+            }
+            (None, None) => Err(Failure::refused(node, Refusal::Product)),
+        }
     }
 
     fn integer_value(
@@ -2107,30 +2101,22 @@ fn applied_row(family: &'static str, types: Vec<CheckedType>, operands: &[&Sum<R
     }))))
 }
 
-/// `left * right` at `node` [REL-2]: a factor that is a constant scales the
-/// other. A constant expression that names a const generic this instance
-/// does not fix is a constant [MSR-6] whose value no integer coefficient
-/// states, so a product by it stops at a compiler limit; a product of two
-/// factors neither of which is a constant expression fails [REL-5]
-/// condition 1.
-fn product(node: NodeId, left: &Sum<Read>, right: &Sum<Read>) -> Formation<Sum<Read>> {
-    match (left.as_constant(), right.as_constant()) {
-        (Some(scale), _) => Ok(right.scaled(scale)),
-        (_, Some(scale)) => Ok(left.scaled(scale)),
-        (None, None) if left.names_only_const_generics() || right.names_only_const_generics() => {
-            Err(Failure::unsupported(node, Limit::SymbolicFactor))
-        }
-        (None, None) => Err(Failure::refused(node, Refusal::Product)),
-    }
-}
-
 impl Sum<Read> {
     /// Whether every term of the sum is a const generic the instance does not
     /// fix or a const expression over such, so that the sum is a constant expression [REL-2].
     fn names_only_const_generics(&self) -> bool {
         self.terms
             .keys()
-            .all(|read| matches!(read.root, Root::ConstGeneric(..) | Root::DerivedConst(..)) && read.steps.is_empty())
+            .all(|read| {
+                read.steps.is_empty()
+                    && match &read.root {
+                        Root::ConstGeneric(..) | Root::DerivedConst(..) => true,
+                        Root::Apply(application) => {
+                            application.row.is_product() && application.operands.iter().all(|side| side.sum().names_only_const_generics())
+                        }
+                        _ => false,
+                    }
+            })
     }
 }
 

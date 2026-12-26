@@ -54,6 +54,9 @@ mod types;
 mod wait_report_sources;
 mod write_admission;
 
+/// The bindings judged under the draft's rules, for a test.
+#[cfg(test)]
+pub(crate) use behavior::supplied::judged as judged_bindings;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
@@ -689,6 +692,11 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, the interface members' contracts not judged
     /// yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
+    /// Where the unit keeps contracts, the contract of each formal at each
+    /// function supplied for it. Under the draft's rules it is formed, and
+    /// the function judged to meet it [FN-4, REL-6], once, whatever the
+    /// number of calls.
+    bound_contracts: HashMap<behavior::supplied::Bound, super::model::CheckedCallContract>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -3767,6 +3775,7 @@ impl<'unit> TypeContext<'unit> {
             draft_runs: Default::default(),
             contract_runs: Default::default(),
             member_contracts: Vec::new(),
+            bound_contracts: Default::default(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),

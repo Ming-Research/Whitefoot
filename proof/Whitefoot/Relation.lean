@@ -454,16 +454,6 @@ def hasEntry : Term → Bool
   | .measure t _ => hasEntry t
   | _ => false
 
-/-- The read with the entry former taken off its spine. -/
-def dropEntry : Term → Term
-  | .entry t => dropEntry t
-  | .field t f => .field (dropEntry t) f
-  | .payload t v f => .payload (dropEntry t) v f
-  | .deref t => .deref (dropEntry t)
-  | .index t i => .index (dropEntry t) i
-  | .measure t m => .measure (dropEntry t) m
-  | t => t
-
 -- spec REL-2 c6f8891273b45f51
 /-- The one mathematical integer a constant expression folds to, exactly and
 with no bound on its size: an affine expression whose values are all integer
@@ -485,6 +475,18 @@ def foldConst (σ : RelSetting) : Term → Option Int
     let y ← foldConst σ b
     pure (x * y)
   | _ => none
+
+-- spec REL-2 925ca5c8a9cda859
+/-- Whether a term is a constant expression: an affine expression whose
+values are all integer constants. At a symbolic instance a const generic has
+its integer type and no integer (`RelSetting.constant`), so an expression that
+names one folds to none (`foldConst`) and is a constant expression still. What
+a product by it is, `Term.products` says. -/
+def isConstExpr (σ : RelSetting) : Term → Bool
+  | .lit .. => true
+  | .name x => (σ.constant x).any fun c => σ.isInteger c.1
+  | .add a b | .sub a b | .mul a b => isConstExpr σ a && isConstExpr σ b
+  | _ => false
 
 /-- A term with the value definitions of its block substituted, each later
 definition first. -/
