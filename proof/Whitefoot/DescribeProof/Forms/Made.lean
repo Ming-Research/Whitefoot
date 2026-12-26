@@ -149,7 +149,8 @@ machine's trace after the row. -/
 theorem valid_same (reads : ReadsTrace (R.setting src) (R.history src)) {st : State (R.setting src)}
     (valid : ValidAs m s f.readAct evs st a) (refs : RefsLast st f.readAct t a)
     (trace : t = (m.emit s (evs.map RowEvent.toEvKind)).trace) :
-    ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held → held.targets.isNone = false →
+    ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
+      held.targets.isNone = false →
       (R.setting src).refValid (R.history src t) q.root = (R.setting src).refValid a.history q.root := by
   intro r mem q at_ held there refers
   obtain ⟨rfl, _⟩ := refs r mem q at_ held there refers
