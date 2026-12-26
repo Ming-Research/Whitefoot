@@ -132,7 +132,7 @@ theorem opens_named (reads : R.Reads src) (p : SourcePt) :
     · cases eq
     · have eq := Option.some.inj eq
       have opens : e.opens = ps := congrArg Prod.snd eq
-      obtain ⟨edge, _⟩ := Formed.live_at he
+      obtain ⟨edge, _⟩ := Formed.live_at _ _ _ _ he
       rw [Option.getD_some, ← opens]
       exact edge_opens edge
 
