@@ -221,7 +221,7 @@ end
 /-- The view of a run lists an access of a member's first frame, at a location
 that touches the storage in the launch's frame as the access does in the
 member's. -/
-theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (listed : MembersListedAt c env prog r R ms n) {j : Nat} {st : Strand P} {g : Frame P} {y : StrandId}
     {key : MemberKey} (begins : MemberBegins c env ms n j st.id st g y key) {gn : String} {k₀ : Nat} {gf : Fn T K}
     {gb : BodyView T} (at₀ : AtNode prog r g.point gn k₀ gf gb) (node : (gb.node k₀).callSite? = none)
@@ -267,7 +267,7 @@ theorem Setting.at_launch {R : LaunchReading P Q T} (H : Setting prog c r env e 
 
 /-- Where a permitted run launched two members, no write of the one names a
 storage that a path of the other steps through. -/
-theorem Setting.members_apart {J : Judges Q} {R : LaunchReading P Q T} (H : Setting prog c r env e ms n)
+theorem Setting.members_apart {J : Judges Q} {R : RunReading P Q T} (H : Setting prog c r env e ms n)
     (rows : RowsStayLocalIn c env (ms n)) (reads : RunsRead c env prog r J R ms n) {j : Nat} {st : Strand P}
     {g : Frame P} {members members' : List (P × List (String × Held))} {cells cells' : List Cell} {next next' : P}
     {y z : StrandId} {key key' : MemberKey} (hy : MemberLaunch c env ms n j st g members cells next y key)
