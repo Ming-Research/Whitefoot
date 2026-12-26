@@ -436,10 +436,10 @@ private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String
     | none => [s!"{shape}: the text derives no tree"]
     | some tree =>
       let base : SourceCodeK := ⟨readSource tree, prm⟩
-      let code := siteCodeOf base
+      let site : SourceSite := { fn := "main", first := [1, 0, 2], count := 2 }
+      let code : SiteCode := ⟨base, [site]⟩
       let check := fun label members => checkCallScopeExit (shape ++ ", " ++ label) hasLaterStatement members
-      problem (code.sites == [{ fn := "main", first := [1, 0, 2], count := 2 }])
-        s!"{shape}: expected one two-call site, got {reprStr code.sites}" ++
+      problem (sitePermitted prm base.source site) s!"{shape}: the site of the two calls is refused" ++
       check "ordinary source code" [] (Kernel.run base {} 100) ++
       check "site choice declined" [false, false] (Kernel.run code {} 100) ++
       check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
@@ -494,9 +494,9 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
           s!"{(events.filter (· == .handleEnd second)).length} ends of the first and second handles")
   match codeFor (callsBeforeLoopBackedge false) prm, codeFor (callsBeforeLoopBackedge true) prm with
   | some base, some control =>
-    let code := siteCodeOf base
-    problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
-      s!"expected one two-call site, got {reprStr code.sites}" ++
+    let site : SourceSite := { fn := "main", first := [1, 0, 3], count := 2 }
+    let code : SiteCode := ⟨base, [site]⟩
+    problem (sitePermitted prm base.source site) "the site of the two calls is refused" ++
     check "ordinary source code" [] received (Kernel.run base {} 100) ++
     check "site choice declined" [false, false] scopeEnd (Kernel.run code {} 100) ++
     check "site choice taken" [true, true] scopeEnd (Kernel.run code overlapTaken 100) ++
@@ -881,9 +881,9 @@ Both local handles must survive until then, including the one read by
   match codeFor src prm with
   | none => ["the text derives no tree"]
   | some base =>
-    let code := siteCodeOf base
-    problem (code.sites == [{ fn := "main", first := [0, 0, 3], count := 2 }])
-      s!"expected one two-call site, got {reprStr code.sites}" ++
+    let site : SourceSite := { fn := "main", first := [0, 0, 3], count := 2 }
+    let code : SiteCode := ⟨base, [site]⟩
+    problem (sitePermitted prm base.source site) "the site of the two calls is refused" ++
     check "ordinary source code" [] (Kernel.run base {} 100) ++
     check "site choice declined" [] (Kernel.run code {} 100) ++
     check "site choice taken" [rootEvent (.join [1]), rootEvent (.join [2])]

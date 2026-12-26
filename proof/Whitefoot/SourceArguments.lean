@@ -70,36 +70,48 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
 Its entry row selects the caller's bindings even though the machine
 executes it under the member's own activation. -/
 def MemberAgrees (c : SiteCode) (s : SourceSite) (caller : ActId) (p : SPos) : Prop :=
-  let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }
+  let ret : SourcePt := { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some (.call caller) }
   ∀ act, Code.rowAt c ret act = .finish (.ret []) ∧
     SameOperands ret (Code.rowAt c.base { fn := s.fn, pos := p } caller)
       (Code.rowAt c (s.entry caller p) act)
+
+/-- Each row of a member that is not a call launched outside every member, but
+at the launch of a site inside it, is the source's row at the same point, its
+names moved to the activations they belong to. -/
+def MemberRuns (c : SiteCode) (w : MemberAt) : Prop :=
+  ∀ (q : SourcePt) (own : ActId), c.siteAt q = none → q.caller = some (.member w) → q.phase ≠ memberReturnPhase →
+    Code.rowAt c q own = w.row own (c.plainRow { q with caller := none } own)
 
 namespace SiteCode
 
 variable {c : SiteCode} {s : SourceSite} {f : SourceFn} {caller : ActId} {p : SPos}
 
-private theorem dispatch (hs : s ∈ c.sites) (hp : p ∈ s.positions) (act : ActId) :
-    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller } act = .finish (.ret []) ∧
+private theorem held (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions) : c.inRun s.fn p = true :=
+  List.any_eq_true.mpr ⟨s, hs, by simp [form, hp]⟩
+
+/-- No site is launched at a point of a member that is a call. -/
+private theorem no_launch (c : SiteCode) (fn : String) (pos : SPos) (phase : Nat) (a : ActId) :
+    c.siteAt { fn, pos, phase, caller := some (.call a) } = none := by
+  unfold siteAt
+  rw [List.find?_eq_none]
+  intro s _
+  cases s.form <;> simp
+
+private theorem dispatch (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions) (act : ActId) :
+    c.rowAt { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some (.call caller) } act =
+      .finish (.ret []) ∧
     c.rowAt (s.entry caller p) act =
       memberCallRow c.base.params c.base.source (s.entry caller p) caller := by
+  have run := held hs form hp
   constructor
   · unfold rowAt
-    split
-    · rename_i miss
-      unfold siteAt at miss
-      have no := List.find?_eq_none.mp miss s hs
-      simp [hp] at no
-    · simp
-  · unfold rowAt
-    split
-    · rename_i miss
-      unfold siteAt at miss
-      have no := List.find?_eq_none.mp miss s hs
-      simp [SourceSite.entry, hp] at no
-    · simp [SourceSite.entry, memberReturnPhase]
+    rw [no_launch]
+    simp [run]
+  · unfold rowAt SourceSite.entry
+    rw [no_launch]
+    simp [run, memberReturnPhase]
 
-private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
+private theorem agrees (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {pi : PosInfo} (hi : posInfo f p = some pi)
     {call : Tree} {rest : List Tree} {g : SourceFn} {args : List (String × Tree)}
     (kind : pi.stmt.prod = "expr_stmt") (kids : pi.stmt.kids = call :: rest)
@@ -108,11 +120,11 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
     MemberAgrees c s caller p := by
   have member : memberCallRow c.base.params c.base.source (s.entry caller p) caller =
       callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
-        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some caller }) := by
+        (pi.next.map fun _ => { fn := s.fn, pos := p, phase := memberReturnPhase, caller := some (.call caller) }) := by
     simp [memberCallRow, SourceSite.entry, hf, hi, kind, kids, moves, hc]
   dsimp only [MemberAgrees]
   intro act
-  obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs hp act
+  obtain ⟨returns, entry⟩ := dispatch (caller := caller) hs form hp act
   refine ⟨returns, ?_⟩
   change SameOperands _ (sourceRowOf c.base.params c.base.source posInfo
     { fn := s.fn, pos := p } caller) (c.rowAt (s.entry caller p) act)
@@ -125,40 +137,70 @@ private theorem agrees (hs : s ∈ c.sites) (hp : p ∈ s.positions)
   | none => exact .stuck _
   | some q => exact .call _ _ _ _ _ _
 
-/-- Every binding of a member at launch names a caller root. -/
-def PrivateInputs (caller : ActId) (inputs : List (String × Held)) : Prop :=
-  ∀ b ∈ inputs, ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding caller n))
+theorem member_runs (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions) {w : MemberAt}
+    (fn : w.fn = s.fn) (region : w.region = p) : MemberRuns c w := by
+  intro q own site role phase
+  have member : c.hasMember w = true := by
+    unfold hasMember
+    rw [fn, region, held hs form hp, Bool.true_or]
+  have other : (q.phase == memberReturnPhase) = false := by simpa using phase
+  show c.rowAt q own = _
+  simp only [rowAt, site, role, member, other, Bool.false_eq_true, ↓reduceIte]
 
-private theorem oneMember (hs : s ∈ c.sites) (hp : p ∈ s.positions)
+/-- What a site gives the statement at `p`, launched by activation `act` at a
+point inside `inside`. A call launched outside every member evaluates its
+operands as the source's call does; every other statement runs its own rows.
+Its inputs are references to bindings of the launching activation, or of those
+its member names, and the references `refs` that the launching point holds. -/
+structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
+    (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
+  member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
+    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
+      MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
+  inputs : ∀ b ∈ e.2, b ∈ refs ∨
+    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.owner act n).getD act) n))
+
+private theorem oneMember {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {e : SourcePt × List (String × Held)}
-    (ok : siteMember c.base.params c.base.source s f caller p = .ok e) :
-    e.1 = s.entry caller p ∧ PrivateInputs caller e.2 ∧ MemberAgrees c s caller p := by
+    (ok : siteMember c.base.params c.base.source s f inside caller refs p = .ok e) :
+    Entered c s f inside caller refs p e := by
   unfold siteMember at ok
   split at ok
   · cases ok
   rename_i pi hi
   split at ok
   · cases ok
-  rename_i call rest kids
-  split at ok
-  · cases ok
   rename_i moves
   split at ok
   · rename_i cond
     cases ok
-    obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp cond
-    refine ⟨rfl, ?_, ?_⟩
+    obtain ⟨outside, called⟩ := Bool.and_eq_true_iff.mp cond
+    have outside : inside = none := by simpa using outside
+    subst outside
+    unfold callStatement at called
+    obtain ⟨kind, resolved⟩ := Bool.and_eq_true_iff.mp called
+    refine ⟨.inl ⟨rfl, rfl, ?_⟩, ?_⟩
+    · cases kids : pi.stmt.kids with
+      | nil => simp [kids] at resolved
+      | cons call rest =>
+        obtain ⟨⟨g, args⟩, hc⟩ := Option.isSome_iff_exists.mp (by simpa [kids] using resolved)
+        exact agrees hs form hp hf hi (beq_iff_eq.mp kind) kids moves hc
     · intro b hb
+      rcases List.mem_append.mp hb with hb | hb
+      rotate_left
+      · exact .inl hb
       change b ∈ memberBindings caller pi at hb
       unfold memberBindings at hb
       obtain ⟨n, _, eq⟩ := List.mem_map.mp hb
-      exact ⟨n, eq.symm⟩
-    · cases hc : callOf c.base.params c.base.source (.node "expr" [call]) with
-      | none => simp [hc] at resolved
-      | some pair =>
-        obtain ⟨g, args⟩ := pair
-        exact agrees hs hp hf hi (beq_iff_eq.mp kind) kids moves hc
+      exact .inr ⟨n, eq.symm⟩
   · cases ok
+    refine ⟨.inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
+    intro b hb
+    rcases List.mem_append.mp hb with hb | hb
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
+      obtain ⟨n, _, rfl⟩ := List.mem_map.mp hx
+      exact .inr ⟨n, rfl⟩
+    · exact .inl hb
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
@@ -166,36 +208,27 @@ private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except
   | error e => cases h
   | ok a => exact ⟨a, rfl, h⟩
 
-private theorem allMembers (hs : s ∈ c.sites) (hf : c.base.source.fn? s.fn = some f)
+private theorem allMembers {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run)
+    (hf : c.base.source.fn? s.fn = some f)
     {ps : List SPos} {ms : List (SourcePt × List (String × Held))} (sub : ps ⊆ s.positions)
-    (ok : ps.mapM (siteMember c.base.params c.base.source s f caller) = .ok ms) :
-    ms.map Prod.fst = ps.map (s.entry caller) ∧
-    (∀ e ∈ ms, PrivateInputs caller e.2) ∧
-    ∀ q ∈ ps, MemberAgrees c s caller q := by
+    (ok : ps.mapM (siteMember c.base.params c.base.source s f inside caller refs) = .ok ms) :
+    ms.length = ps.length ∧ ∀ (k : Nat) (h : k < ms.length) (h' : k < ps.length),
+      Entered c s f inside caller refs ps[k] ms[k] := by
   induction ps generalizing ms with
   | nil =>
     simp only [List.mapM_nil] at ok
     cases ok
-    simp
+    exact ⟨rfl, fun k h => absurd h (Nat.not_lt_zero k)⟩
   | cons p ps ih =>
     rw [List.mapM_cons] at ok
     obtain ⟨e, he, ok⟩ := bind_ok ok
     obtain ⟨es, hes, ok⟩ := bind_ok ok
     cases ok
-    obtain ⟨point, roots, agree⟩ := oneMember hs (sub List.mem_cons_self) hf he
-    have tail : ps ⊆ s.positions := by
-      intro q h
-      exact sub (List.mem_cons_of_mem _ h)
-    obtain ⟨points, inputs, rest⟩ := ih tail hes
-    refine ⟨by simp only [List.map_cons, point, points], ?_, ?_⟩
-    · intro b hb
-      rcases List.mem_cons.mp hb with rfl | h
-      · exact roots
-      · exact inputs b h
-    · intro q hq
-      rcases List.mem_cons.mp hq with rfl | h
-      · exact agree
-      · exact rest q h
+    obtain ⟨length, rest⟩ := ih (fun q h => sub (List.mem_cons_of_mem _ h)) hes
+    refine ⟨by rw [List.length_cons, List.length_cons, length], fun k h h' => ?_⟩
+    cases k with
+    | zero => exact oneMember hs form (sub List.mem_cons_self) hf he
+    | succ k => exact rest k (Nat.lt_of_succ_lt_succ h) (Nat.lt_of_succ_lt_succ h')
 
 /-- At a member's entry the row is that of the member's statement, run in the
 caller's activation: the same failure, or the same events, store and call, but
@@ -204,10 +237,10 @@ member receives none (`CallAgreement`). Otherwise the point is no member's of a 
 of the code, and its row is outside the model. It holds at every point that
 names a caller, so a proof about an execution takes it at the frame it is at,
 and no fact of how the frame was launched. -/
-theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
+theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some (.call caller))
     (entry : pt.phase = 0) (act : ActId) :
     (∃ why, Code.rowAt c pt act = .outside why) ∨
-      SameOperands { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller }
+      SameOperands { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some (.call caller) }
         (Code.rowAt c.base (PointReading.statement pt) caller) (Code.rowAt c pt act) := by
   obtain ⟨fn, pos, phase, who⟩ := pt
   dsimp only at member entry
@@ -215,13 +248,14 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
   subst entry
   change (∃ why, c.rowAt _ act = .outside why) ∨ SameOperands _
     (sourceRowOf c.base.params c.base.source posInfo { fn, pos } caller) (c.rowAt _ act)
-  cases site : c.siteAt { fn, pos, phase := 0, caller := some caller } with
-  | none =>
-    exact .inl ⟨"a member entry without its site", by simp [rowAt, site, sourceRowOf, sourceRowWith]⟩
-  | some s =>
-    have row : c.rowAt { fn, pos, phase := 0, caller := some caller } act =
-        memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller } caller := by
-      simp [rowAt, site, memberReturnPhase]
+  have site := no_launch c fn pos 0 caller
+  cases run : c.inRun fn pos with
+  | false =>
+    exact .inl ⟨"a member entry without its site", by simp [rowAt, site, run, sourceRowOf, sourceRowWith]⟩
+  | true =>
+    have row : c.rowAt { fn, pos, phase := 0, caller := some (.call caller) } act =
+        memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some (.call caller) } caller := by
+      simp [rowAt, site, run, memberReturnPhase]
     rw [row]
     cases hf : c.base.source.fn? fn with
     | none => exact .inl ⟨whyNormalExit, by simp [memberCallRow, hf]⟩
@@ -245,9 +279,9 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
               | some found =>
                 obtain ⟨g, args⟩ := found
                 refine .inr ?_
-                have called : memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some caller }
+                have called : memberCallRow c.base.params c.base.source { fn, pos, phase := 0, caller := some (.call caller) }
                     caller = callRow (fun q _ => q) c.base.params c.base.source caller pi.scope pi.fuel g args []
-                      (pi.next.map fun _ => { fn, pos, phase := memberReturnPhase, caller := some caller }) := by
+                      (pi.next.map fun _ => { fn, pos, phase := memberReturnPhase, caller := some (.call caller) }) := by
                   simp [memberCallRow, hf, hi, kind, kids, moves, hc]
                 obtain ⟨dests, resume, plain⟩ := statementCall posInfo caller hf hi kind kids moves hc
                 rw [plain, called]
@@ -262,11 +296,11 @@ theorem member_row (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.
 /-- A member's row that ends well is its statement's, with the call that the
 statement's row makes, resumed at the member's return point with no place for
 its results. -/
-theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some caller)
+theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member : pt.caller = some (.call caller))
     (entry : pt.phase = 0) {act : ActId} {r : StrandReach} {before after : Store} {acc events : List RowEvent}
     {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before acc = .ok after events ctl) :
     ∃ to_ args dests next, ctl = .call to_ args []
-        { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some caller } ∧
+        { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase, caller := some (.call caller) } ∧
       execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc =
         .ok after events (.call to_ args dests next) := by
   rcases c.member_row member entry act with ⟨why, outside⟩ | same
@@ -303,49 +337,52 @@ private theorem startedPoints {P : Type} (m : Machine P) (st o : StrandId) (site
     unfold Machine.emit
     split <;> simp [Machine.setCounts, Machine.noteBindings, List.append_assoc]
 
-/-- Every successful launch is a single finish with no operand accesses.
-The declined choice puts the first statement on top of the stack. The
-taken choice adds one strand per statement in the same order. Each entry
-agrees with the corresponding ordinary source call in every current store. -/
+/-- Every successful launch of a run is a single finish with no operand
+accesses. The declined choice puts the first statement on top of the stack. The
+taken choice adds one strand per statement in the same order. Each entry is of
+its statement (`SiteCode.Entered`): it agrees with the source's call in every
+current store, or runs the statement's own rows. -/
 def SourceSiteArguments : Prop :=
   ∀ (c : SiteCode) (pt : SourcePt) (s : SourceSite) (caller : ActId) (r : StrandReach)
       (before after : Store) (acc events : List RowEvent) ms cells next,
-    c.siteAt pt = some s → pt.caller = none → pt.phase = 0 →
+    c.siteAt pt = some s → s.form = .run →
     execRow r (Code.rowAt c pt caller) before acc = .ok after events (.overlap ms cells next) →
     Code.rowAt c pt caller = .finish (.overlap ms [] next) ∧
     after = before ∧ events = acc ∧ cells = [] ∧
-    ms.map Prod.fst = s.positions.map (s.entry caller) ∧
-    (∀ e ∈ ms, SiteCode.PrivateInputs caller e.2) ∧
-    (∀ p ∈ s.positions, MemberAgrees c s caller p) ∧
+    (∃ f, c.base.source.fn? s.fn = some f ∧ ms.length = s.positions.length ∧
+      ∀ (k : Nat) (h : k < ms.length) (h' : k < s.positions.length),
+        SiteCode.Entered c s f pt.inside caller pt.refs s.positions[k] ms[k]) ∧
     ∀ (m : Machine SourcePt) (st o : StrandId) (site : Nat),
-      (inOrderMembers m o site 0 ms).2.map Frame.point = s.positions.map (s.entry caller) ∧
+      (inOrderMembers m o site 0 ms).2.map Frame.point = ms.map Prod.fst ∧
       (startMembers m st o site [] r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
-        m.strands.map (fun t => t.frames.map Frame.point) ++
-          (s.positions.map (s.entry caller)).map (fun q => [q])
+        m.strands.map (fun t => t.frames.map Frame.point) ++ (ms.map Prod.fst).map (fun q => [q])
 
 theorem sourceSiteArguments : SourceSiteArguments := by
-  intro c pt s caller r before after acc events ms cells next atSite ordinary _ run
-  have row : Code.rowAt c pt caller = siteRow c.base.params c.base.source s caller := by
+  intro c pt s caller r before after acc events ms cells next atSite form run
+  have row : Code.rowAt c pt caller = siteRow c.base.params c.base.source s pt caller := by
     change c.rowAt pt caller = _
-    simp [SiteCode.rowAt, atSite, ordinary]
-  have mem : s ∈ c.sites := by
-    unfold SiteCode.siteAt at atSite
-    exact List.mem_of_find?_eq_some atSite
+    simp only [SiteCode.rowAt, atSite]
+  have mem : s ∈ c.sites := List.mem_of_find?_eq_some atSite
   rw [row] at run ⊢
   unfold siteRow at run ⊢
   split at run
   · cases run
   rename_i f hf
+  simp only [form] at run ⊢
+  split at run
+  rotate_left
+  · exact (own_execRow_finishes (Q := fun ctl => ∀ ms cells next, ctl ≠ .overlap ms cells next) r
+      (readRefs_finishes _ (fun _ => .finish _ (by intro _ _ _ no; cases no)) _ _) run _ _ _ rfl).elim
+  rename_i ready
+  rw [ite_eq_left ready]
   split at run
   · cases run
   rename_i entries ok
   split at run
   · cases run
   cases run
-  obtain ⟨points, inputs, agree⟩ := SiteCode.allMembers mem hf (by intro p h; exact h) ok
-  refine ⟨rfl, rfl, rfl, rfl, points, inputs, agree, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, ⟨f, hf, SiteCode.allMembers mem form hf (fun _ h => h) ok⟩, ?_⟩
   intro m st o site
-  rw [orderedPoints, startedPoints, points]
-  exact ⟨rfl, rfl⟩
+  exact ⟨orderedPoints m o site 0 _, startedPoints m st o site r 0 _⟩
 
 end Kernel

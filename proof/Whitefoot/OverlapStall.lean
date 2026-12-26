@@ -54,9 +54,10 @@ def overlapStallCode : SiteCode := ⟨overlapStallPlainCode, overlapStallSites�
 
 /-! ## Statements -/
 
-/-- The judgment of [PAR-1] derives exactly the site used for these runs. -/
+/-- The judgment of [PAR-1] derives the site used for these runs and, besides
+it, only the run of the two `let` statements, as of the returning case. -/
 def OverlapStallSites : Prop :=
-  sitesOf overlapCaseParams overlapStallSource = overlapStallSites
+  sitesOf overlapCaseParams overlapStallSource = overlapCaseLets :: overlapStallSites
 
 /-- The two declarations and the point of the run of calls in `main`. -/
 def overlapStallEntryPoints : List SourcePt :=
@@ -109,12 +110,12 @@ theorem overlapCase_walks (src : Source) : overlapCaseParams.Walks src firstCase
 
 /-- Put the release walk of the variant's code back in a kept machine. -/
 def stallFix : Machine SourcePt → Machine SourcePt :=
-  Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk
+  Machine.fixUp overlapStallCode.headerAt firstCaseWalk
 
 private theorem stallFix_reached {env : Env} (x : Machine SourcePt)
     (hx : Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) x) :
     stallFix x.forget = x.forget := by
-  have fixed : Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk x = x :=
+  have fixed : Machine.fixUp overlapStallCode.headerAt firstCaseWalk x = x :=
     codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _)) _ x hx
   unfold stallFix
   rw [fixUp_forget, fixed]
