@@ -1355,6 +1355,7 @@ import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.ObjectEnd
+import Whitefoot.DescribeProof.Forms.Shared
 import Whitefoot.DescribeProof.Forms.Entering
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments

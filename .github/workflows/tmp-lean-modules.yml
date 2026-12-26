@@ -16,7 +16,7 @@ jobs:
         Whitefoot.DescribeProof.Forms.ObjectEnd Whitefoot.DescribeProof.Forms.Plain
         Whitefoot.DescribeProof.Forms.Writing Whitefoot.DescribeProof.Forms.Entering
         Whitefoot.DescribeProof.Forms.Scopes Whitefoot.DescribeProof.Forms.Following
-        Fixtures.ObjectEdges
+        Whitefoot.DescribeProof.Forms.Shared Fixtures.ObjectEdges
     steps:
       - uses: actions/checkout@v7
         with:
