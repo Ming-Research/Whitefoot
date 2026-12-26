@@ -422,8 +422,14 @@ impl Analyzer<'_, '_> {
         expression: &CheckedExpression,
         state: &mut ProofFlowState,
     ) {
-        if let CheckedExpression::UserCall { call, .. } = expression {
-            self.judging().judge_window_bounds(call, state);
+        if let CheckedExpression::UserCall {
+            call,
+            goal_arguments,
+            ..
+        } = expression
+        {
+            self.judging()
+                .judge_window_bounds(call, goal_arguments, state);
         }
     }
 
@@ -1091,6 +1097,15 @@ impl Analyzer<'_, '_> {
                 }
                 let source_ordinal = u32::try_from(self.output.source_proofs.len())
                     .expect("local invariant count exceeds the u32 identity space");
+                if proof.reads_a_computed_place() {
+                    // Only the draft's checker has a value for such a
+                    // measure: the target is not derived here and is no fact.
+                    self.output.source_proof_derivations.push(Vec::new());
+                    self.output
+                        .source_proofs
+                        .push(SourceProofOutcome::without_a_value(proof, source_ordinal, certificate_written));
+                    return true;
+                }
                 let target_result = self.reasoning().checked_affine_relation_inequality(
                     &proof.target,
                     &mut state.affine,

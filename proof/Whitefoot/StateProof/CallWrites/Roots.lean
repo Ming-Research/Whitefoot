@@ -33,11 +33,7 @@ structure Captured (st : State σ) (u : SValuation) (a a' : ArrivalAt σ) (r : S
 
 theorem path_plain {src : RangeSource} {b z : Place} {ks : List Place} {parent : Option Held} {q : Path} (hs : src.projection = none)
     (h : src.versionPath (some b) parent z = some q) : placeOf (.ref b ks) q = some z := by
-  have h' : src.relative (some b) parent z = some q := by
-    unfold RangeSource.versionPath at h
-    rw [hs] at h
-    exact h
-  have h1 := relative_spec h'
+  have h1 := versionPath_lands h
   rw [hs] at h1
   obtain ⟨b', hb, hz⟩ := h1
   cases hb
@@ -152,7 +148,11 @@ theorem alike_beyond {a b : Owned} {part : ObservedPart} {i : Nat} {t : Path} (h
   have hb : b.shape.isSome = true := by
     rw [← hs]
     exact ha
-  refine ⟨fun y hy => ?_, fun _ => ?_⟩
+  have hv : (some a).bind (fun x => x.at? part.path) = (some b).bind fun x => x.at? part.path := by
+    rw [hp]
+    show a.at? (i :: t) = b.at? (i :: t)
+    rw [at_beyond ha hi, at_beyond hb hi']
+  refine ⟨fun y hy _ => ?_, fun _ _ => hv, fun z _ _ => by rw [hv]⟩
   · rw [hp] at hy
     cases y with
     | nil => rw [shapeAt_nil, shapeAt_nil, Option.map_some, Option.map_some, hs]
@@ -160,9 +160,6 @@ theorem alike_beyond {a b : Owned} {part : ObservedPart} {i : Nat} {t : Path} (h
       obtain ⟨u, hu⟩ := hy
       have hj : j = i := (List.cons.inj hu).1
       rw [hj, shapeAt_some, shapeAt_some, at_beyond ha hi, at_beyond hb hi']
-  · rw [hp]
-    show a.at? (i :: t) = b.at? (i :: t)
-    rw [at_beyond ha hi, at_beyond hb hi']
 
 /-- Two contents of a formal's capture, alike at each observed part that lies
 at a place, are observed alike. -/
@@ -227,18 +224,25 @@ theorem observed_some {st : State σ} {d : FormalReads} {memo : List (String × 
   rw [List.map_eq_nil_iff] at h0
   exact h h0
 
-/-- A place apart from what a formal observes is apart from each part. -/
+/-- A place apart from what a formal observes is apart from each part, at a
+call from each that is no length an element is looked up by. -/
 theorem protected_parts {st : State σ} {b : ArrivalAt σ} {d : FormalReads} {ver : String} {q : Place} {c : Held}
-    {ty : σ.Ty} (h : protectedApart st b d ver q = true) (hc : b.capture d = some c) (ht : st.tyOf ver = some ty) :
+    {ty : σ.Ty} {k : Bool} (h : protectedApart st b d ver q false k = true) (hc : b.capture d = some c) (ht : st.tyOf ver = some ty) :
     ∀ part ∈ observed st d (b.inputs d) b.entry ty (captureContents b.store c), ∀ z, placeOf c part.path = some z →
-      PartApart q z part := by
-  intro part hp z hz
+      (k = true → part.lookup = none) → PartApart q z part := by
+  intro part hp z hz hl
   unfold protectedApart at h
   rw [hc, ht] at h
   have h1 := List.all_eq_true.1 h part hp
   rw [Bool.and_eq_true] at h1
   have h2 := h1.2
-  rw [physical_placeOf, hz] at h2
+  have hk : (k && part.lookup.isSome) = false := by
+    cases k with
+    | false => rfl
+    | true =>
+      rw [hl rfl]
+      rfl
+  rw [hk, Bool.false_or, physical_placeOf, hz] at h2
   have h3 : (if part.prefixOnly = true then !q.covers z else !z.overlaps q) = true := h2
   unfold PartApart
   split
@@ -250,8 +254,8 @@ theorem protected_parts {st : State σ} {b : ArrivalAt σ} {d : FormalReads} {ve
     rw [overlaps_comm]
     simpa using h3
 
-theorem placeApart_ordinary {st : State σ} {b : ArrivalAt σ} {root r ver : String} {q p : Place}
-    (h : PlaceApart st b root q) (hm : (r, ver) ∈ st.roots) (hne : root ≠ r) (hf : st.formal? r = none)
+theorem placeApart_ordinary {st : State σ} {b : ArrivalAt σ} {root r ver : String} {q p : Place} {k : Bool}
+    (h : PlaceApart st b root q k) (hm : (r, ver) ∈ st.roots) (hne : root ≠ r) (hf : st.formal? r = none)
     (hp : b.place r = some p) : q.overlaps p = false := by
   have h1 := List.all_eq_true.1 (show st.roots.all _ = true from h) (r, ver) hm
   have hb : (r == root) = false := by simpa using fun he : r = root => hne he.symm
@@ -263,20 +267,49 @@ theorem placeApart_ordinary {st : State σ} {b : ArrivalAt σ} {root r ver : Str
   simpa using h1
 
 theorem placeApart_formal {st : State σ} {b : ArrivalAt σ} {root r ver : String} {q : Place} {d : FormalReads}
-    (h : PlaceApart st b root q) (hm : (r, ver) ∈ st.roots) (hne : root ≠ r) (hf : st.formal? r = some d) :
-    protectedApart st b d ver q = true := by
+    {k : Bool} (h : PlaceApart st b root q k) (hm : (r, ver) ∈ st.roots) (hne : root ≠ r) (hf : st.formal? r = some d) :
+    protectedApart st b d ver q false k = true := by
   have h1 := List.all_eq_true.1 (show st.roots.all _ = true from h) (r, ver) hm
   have hb : (r == root) = false := by simpa using fun he : r = root => hne he.symm
   dsimp only at h1
   rw [hb, Bool.false_or, hf] at h1
   exact h1
 
+/-- An element a formal looks up is found after a call where it was before, but
+where the call writes the length through the formal's own root. -/
+theorem lookup_kept {st : State σ} {a a' : ArrivalAt σ} {written : List (String × Place)}
+    (h : lookupsKept st a a' written = true) {r ver : String} (hm : (r, ver) ∈ st.roots) {d : FormalReads}
+    (hf : st.formal? r = some d) {c : Held} {ty : σ.Ty} (hcap : a.capture d = some c) (hty : st.tyOf ver = some ty)
+    {part : ObservedPart} (hp : part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store c)) {z : Place}
+    (hz : placeOf c part.path = some z) (hl : part.lookup.isSome = true) :
+    (∃ y, (r, y) ∈ written ∧ y.covers z = true) ∨
+      Alike (captureContents a.store c) (captureContents a'.store c) part := by
+  have h1 := List.all_eq_true.1 (show st.roots.all _ = true from h) (r, ver) hm
+  dsimp only at h1
+  rw [hf, Option.all_some, hcap, hty] at h1
+  have h2 := List.all_eq_true.1 (show (observed st d (a.inputs d) a.entry ty (captureContents a'.store c)).all _ = true
+    from h1) part hp
+  have hn : part.lookup.isNone = false := by
+    cases hk : part.lookup with
+    | none => exact not_marked hk hl
+    | some _ => rfl
+  rw [hn, Bool.false_or, physical_placeOf, hz, Option.all_some, Bool.or_eq_true] at h2
+  rcases h2 with h2 | h2
+  · obtain ⟨⟨r', y⟩, hy, h3⟩ := List.any_eq_true.1 h2
+    rw [Bool.and_eq_true, beq_iff_eq] at h3
+    have h4 : r' = r := h3.1
+    exact .inl ⟨y, h4 ▸ hy, h3.2⟩
+  · exact .inr (alike_of_partAlike h2)
+
 /-! ## A root no place is written through -/
 
-/-- A root every written place is apart from reads what it read. -/
+/-- A root every written place is apart from reads what it read, where its
+elements are found as they were. -/
 theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} (hc : CoversUnder σ st a u)
     (hr : st.formalsRooted = true) {W : Place → Prop} (C : Changed W a.store a'.store) {r ver : String}
-    (hm : (r, ver) ∈ st.roots) (hf : ∀ q, W q → ∃ root, root ≠ r ∧ PlaceApart st a root q) {p : Place}
+    (hs : a.sameBut a') {written : List (String × Place)} (hk : lookupsKept st a a' written = true)
+    (hno : ∀ y, (r, y) ∉ written)
+    (hm : (r, ver) ∈ st.roots) (hf : ∀ q, W q → ∃ root, root ≠ r ∧ PlaceApart st a' root q true) {p : Place}
     (hp : a.place r = some p) :
     match st.formal? r with
     | none => a'.store.get? p = a.store.get? p
@@ -297,7 +330,7 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     dsimp only
     refine C.frame p fun q hq => ?_
     obtain ⟨root, hne, h⟩ := hf q hq
-    exact placeApart_ordinary h hm hne hfo hp
+    exact placeApart_ordinary h hm hne hfo (by rw [hs.2.1]; exact hp)
   | some d =>
     rw [hfo] at hag
     dsimp only at hag ⊢
@@ -308,6 +341,20 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     rw [F.entryTy] at hty
     cases hty
     obtain ⟨hacap, hidx⟩ := formal_frame hc hr hm hfo F
+    have hacap' : a'.capture d = some h := by
+      unfold ArrivalAt.capture at hacap ⊢
+      rw [hs.1, hs.2.1]
+      exact hacap
+    have hin' : a'.inputs d = a.inputs d := by
+      unfold ArrivalAt.inputs
+      rw [hs.1, hs.2.1]
+    have hapart : ∀ q, W q → ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store h), ∀ z,
+        placeOf h part.path = some z → part.lookup = none → PartApart q z part := by
+      intro q hq part hpart z hz hl
+      obtain ⟨root, hne, hap⟩ := hf q hq
+      refine protected_parts (placeApart_formal hap hm hne hfo) hacap' F.verTy part ?_ z hz fun _ => hl
+      rw [hin', hs.1]
+      exact hpart
     refine ⟨?_, fun hnr hne => ?_⟩
     case refine_2 =>
       cases h with
@@ -321,12 +368,11 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
         unfold observedEach at hparts
         dsimp only at hparts
         obtain ⟨o, ho, _⟩ := List.mem_map.1 hparts
-        obtain ⟨part, hpart⟩ := List.exists_mem_of_ne_nil _ (observePath_ne
-          (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) hmode o [] ty (captureContents a.store (.ref q ks)))
+        obtain ⟨part, hpart, hl, _⟩ := observe_head
+          (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) o [] ty (captureContents a'.store (.ref q ks))
         refine C.ranged (σ := σ) (z := q) fun w hw => ?_
-        obtain ⟨root, hne', h⟩ := hf w hw
-        have h1 := protected_parts (placeApart_formal h hm hne' hfo) hacap F.verTy part (mem_observed hidx ho hpart)
-          ⟨q.root, q.path ++ part.path⟩ rfl
+        have h1 := hapart w hw part (mem_observed hidx ho (by rw [hmode]; exact hpart))
+          ⟨q.root, q.path ++ part.path⟩ rfl hl
         have h2 := partApart_covers h1
         cases hcq : w.covers q with
         | false => rfl
@@ -340,14 +386,18 @@ theorem reads_kept (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} {
     dsimp only
     apply List.map_congr_left
     intro o ho
-    refine region_alike laws F.held _ o (fun b es ks he => ?_) fun part hpart z hz => ?_
+    refine (region_alike laws F.held _ o (fun b es ks he => ?_) fun part hpart z hz => ?_).symm
     · subst he
       exact ⟨_, _, rfl, rfl, by
-        show some (false, 0, (projectSlots a.store es).length) = some (false, 0, (projectSlots a'.store es).length)
+        show some (false, 0, (projectSlots a'.store es).length) = some (false, 0, (projectSlots a.store es).length)
         rw [projectSlots_length, projectSlots_length], rfl, projectRange_count _ _⟩
-    · refine alike_kept C hz fun q hq => ?_
-      obtain ⟨root, hne, h⟩ := hf q hq
-      exact protected_parts (placeApart_formal h hm hne hfo) hacap F.verTy part (mem_observed hidx ho hpart) z hz
+    · have hpart' := mem_observed hidx ho hpart
+      cases hl : part.lookup with
+      | none => exact (alike_kept C hz hl fun q hq => hapart q hq part hpart' z hz hl).symm
+      | some k =>
+        rcases lookup_kept hk hm hfo hacap F.verTy hpart' hz (by rw [hl]; rfl) with ⟨y, hy, _⟩ | h
+        · exact absurd hy (hno y)
+        · exact h.symm
 
 /-! ## A root after the call -/
 

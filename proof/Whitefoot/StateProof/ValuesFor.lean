@@ -602,18 +602,18 @@ theorem shell_at {V : Owned} (plain : ∀ m, V ≠ .keyed m) {n : Nat} (hn : V.p
     exact h
 
 theorem contents_self {src : RangeSource} {c : String} (hs : src.projection = some c) (base : Option Place)
-    {b : Place} {es ks : List Place} (hn : es.Nodup) (V : Owned) :
+    {b : Place} {es ks : List Place} (ha : placesApart es = true) (V : Owned) :
     src.contents base (some (.range b es ks)) (some (.range b es ks)) (some V) =
       some (.agg false 0 (shell V es.length)) := by
   obtain ⟨ps, h1, h2⟩ := mapM_some (f := fun i => do
       let some (.inl p) := derefStep (.range b es ks) (.index i) | none
-      src.relative base (some (.range b es ks)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
+      src.versionPath base (some (.range b es ks)) p) (g := fun p => V.at? p) (k := fun i => V.at? [i])
     (List.range es.length) (by
       intro i hi
       have hlt : i < es.length := List.mem_range.1 hi
       refine ⟨[i], ?_, rfl⟩
       simp only [derefStep, List.getElem?_eq_getElem hlt, Option.map_some]
-      exact relative_projected hs base hn (List.getElem?_eq_getElem hlt))
+      exact versionPath_projected hs base ha (List.getElem?_eq_getElem hlt))
   unfold RangeSource.contents
   have hlen : derefStep (.range b es ks) .len = some (.inr es.length) := rfl
   simp only [Option.bind_eq_bind, Option.bind_some, hlen]
@@ -906,7 +906,10 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a 
       · cases he
         exact ⟨_, rfl, shell_length V _⟩
     · rw [hv, C.projectionOf, hproj, Option.bind_some, hcapture, hcap]
-      exact contents_self rfl _ hnodup V
+      refine contents_self rfl _ ?_ V
+      unfold captureTyped at hcapt
+      simp only [Bool.and_eq_true] at hcapt
+      exact hcapt.1.2
 
 /-- The same, with what the root is. -/
 theorem own_formal (hl : StateLaws σ) (C : AroundPoint st s v a) (D : FrameOf st a v rs)
