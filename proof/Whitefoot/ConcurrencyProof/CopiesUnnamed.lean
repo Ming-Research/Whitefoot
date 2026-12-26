@@ -460,9 +460,10 @@ private theorem produced {s : StrandId}
           cases h
           obtain ⟨u, wrote, rfl⟩ := produce_writes made
           have wide : u.Plain := quiet (emit hm _ _) (writePairs_strands wrote) (.ofPairs wrote) values
+          have marked : (u.markHost m.trace.size).Plain := keep (n := u.markHost m.trace.size) wide rfl rfl
           refine keep (m := (u.markHost m.trace.size).setStrand
             { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
-            (set (keep wide rfl rfl) ?_) rfl rfl
+            (set marked ?_) rfl rfl
           exact ⟨result, outcome⟩
         · cases h
       · cases h
