@@ -35,7 +35,7 @@ fn segments_slot_through_segment_range_after_a_user_pop_through_segment(outer: &
   if cut^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if one^[0_u64].len == 0_u64 {
+  if one^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &cut^[0_u64][0_u64];
@@ -59,7 +59,7 @@ fn segments_slot_through_all_after_a_user_pop_through_segment(outer: &Segments<S
   if all^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if one^[0_u64].len == 0_u64 {
+  if one^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &all^[0_u64][0_u64];
@@ -84,7 +84,7 @@ fn segments_slot_through_all_range_after_a_user_pop_through_segment(outer: &Segm
   if piece^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if one^[0_u64].len == 0_u64 {
+  if one^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &piece^[0_u64][0_u64];

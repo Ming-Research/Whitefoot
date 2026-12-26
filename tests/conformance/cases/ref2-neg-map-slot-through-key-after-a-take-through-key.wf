@@ -8,7 +8,7 @@ fn probe(m: &ConcurrentHashMap<Slots<u64, 4>>, k: &[u8]) -> result: u64 reads(k)
       let kept = &bucket^[0_u64];
       match m^[k] {
         Some(value: window) => {
-          if window^.len == 0_u64 {
+          if window^.len <= 1_u64 {
             return 0_u64;
           }
           let got = take_back(window: window);

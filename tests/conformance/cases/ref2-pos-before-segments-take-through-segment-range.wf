@@ -10,7 +10,7 @@ fn segments_slot_through_segment_after_a_take_through_segment_range(outer: &Segm
   if one^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if cut^[0_u64].len == 0_u64 {
+  if cut^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &one^[0_u64][0_u64];
@@ -53,7 +53,7 @@ fn segments_slot_through_all_after_a_take_through_segment_range(outer: &Segments
   if all^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if cut^[0_u64].len == 0_u64 {
+  if cut^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &all^[0_u64][0_u64];
@@ -79,7 +79,7 @@ fn segments_slot_through_all_range_after_a_take_through_segment_range(outer: &Se
   if piece^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if cut^[0_u64].len == 0_u64 {
+  if cut^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &piece^[0_u64][0_u64];

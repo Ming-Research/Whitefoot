@@ -71,9 +71,10 @@ each program below, so #2035 refuses nothing in them that main accepts.
 | Halo, 16 module graphs | `6be1efed8` | 15 accepted; `halo-coroutines/witnesses` refused by FN-9 and MOD-5 | 51749962886 |
 | Snowghost, `renderer/modules.wfg` | `906f23487` | accepted | 51749962886 |
 
-The compiler with #2035, #2044 and #2016 merged was then compared with main
-`8d1aee757` on the same commits of the three programs and the standard library
-(run 51758536084): both print the same for every graph. So none of the three
+The compiler of main `1aa6f7789`, which holds #2035, #2044 and #2016, was then
+compared with main `8d1aee757`, which holds none of them, on the same commits of
+the three programs and the standard library (run 51868632724): both print the
+same for every graph. So none of the three
 works, nor this one, which changes no judgment, refuses a program there that
 main accepts.
 
@@ -135,10 +136,12 @@ reason.
 
 The cells the probes had not judged (pairs of `Segments` spellings under a
 write, rings, references through a page, interface and formal calls) showed no
-further defect. The whole corpus and the whole ledger were judged with the
-three sister works merged in run 51758536084. All 3904 corpus cases had their
-verdict there. The ledger missed three entries, all by EFF-1 for the order of an
-effect row and none by REF-2; the three rows were then put in the draft's order.
+further defect. The whole corpus and the whole ledger were judged on main
+`1aa6f7789` with these cases (run 51868632724). All 3986 corpus cases had their
+verdict. The ledger missed 15 accepted cases, all by OP-5 and none by REF-2:
+they tested one window's length for zero under two spellings, and the draft
+decides the second test by the first. The second test now asks for more than one
+slot, there and in the refused cases of the same form.
 
 ## Lean
 

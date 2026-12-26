@@ -36,7 +36,7 @@ fn paged_slot_through_run_after_a_user_pop_through_index(outer: &Paged<Slots<u64
   if run^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if outer^[0_u64].len == 0_u64 {
+  if outer^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &run^[0_u64][0_u64];
@@ -59,7 +59,7 @@ fn paged_slot_through_page_after_a_user_pop_through_index(outer: &Paged<Slots<u6
   if page^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if outer^[0_u64].len == 0_u64 {
+  if outer^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &page^[0_u64][0_u64];

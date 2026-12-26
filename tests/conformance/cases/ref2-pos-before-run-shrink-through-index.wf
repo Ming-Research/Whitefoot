@@ -36,7 +36,7 @@ fn run_slot_through_range_after_a_user_pop_through_index(outer: &Slots<Slots<u64
   if part^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if outer^[0_u64].len == 0_u64 {
+  if outer^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &part^[0_u64][0_u64];
@@ -54,7 +54,7 @@ fn run_slot_through_subrange_after_a_user_pop_through_index(outer: &Slots<Slots<
   if sub^[0_u64].len == 0_u64 {
     return 0_u64;
   }
-  if outer^[0_u64].len == 0_u64 {
+  if outer^[0_u64].len <= 1_u64 {
     return 0_u64;
   }
   let kept = &sub^[0_u64][0_u64];
