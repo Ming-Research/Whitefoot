@@ -188,9 +188,10 @@ Conformance has only the `runnable` manifest status and pass or fail outcomes; a
 - rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
 
 ### decision the-ledger-holds-only-targets-the-draft-reaches
-The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a checked ready line in `tests/conformance/next/ready/`.
+The verdict ledger holds a target exactly where the draft front end reaches it: one not yet reached waits in `tests/conformance/next/ready/`, and a ready line that is reached fails the ledger test.
 - replaced: Keeping ready lines in the research records was on main; the architect changed it for the owner, because no check read them, and stale lines and lines that contradicted each other were found.
 - rejected: an agent proposed holding every target in the ledger and listing, not failing, each entry whose draft verdict differs from its target, as unsupported stops are listed; the owner rejected it, because that adds a pending state beside decision conformance-cases-are-only-runnable.
+- replaced: Listing a reached ready line without failing, with a reason to keep it in its `waits`, was on main; the architect changed it for the owner, because the entry holds the case to its target while the front end changes, and a list in a passing run's log is not read.
 
 ### decision a-reached-target-keeps-its-entry-beside-a-ready-line
 Where the draft front end reaches another verdict than the redesigned rules give, the ledger keeps it, paired with the obligation that differs where one exists, beside a ready line with their target.

@@ -95,7 +95,7 @@ out here.
 | ready lines | 178 | 150 |
 | manifest cases that owe an entry | 49 | 42 |
 | rejections that meet their target only through the rule map | 222 | 260 |
-| ready lines whose target is reached | | 1, `const2-neg-enum-const-with-a-window-payload`, which its line says to keep |
+| ready lines whose target is reached | | 1, `const2-neg-enum-const-with-a-window-payload`, which its line said to keep and which #2079 moved into the ledger |
 
 `map-only.tsv` lists the 260: the case, the rule id the compiler cites, the
 target's id and how many destinations the cited id has. They form 34 pairs of

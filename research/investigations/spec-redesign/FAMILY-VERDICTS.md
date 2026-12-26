@@ -134,8 +134,8 @@ From `T1-TARGETS.md` (13): `ent5-pos-header-real-boundary`, `ent5-neg-offset-der
 fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-products-fold-exactly` and the four
 `ent5-pos-header-*-certificate-deleted` new cases (run 50813755215).
 
-`const2-neg-enum-const-with-a-window-payload` (T4) passes but stays a ready line: it reaches its target only because
-the draft front end refuses every enum const (`T4-TARGETS.md`). The five passing pending type11 lines are left to item
+`const2-neg-enum-const-with-a-window-payload` (T4) passes only because the draft front end refuses every enum const
+(`T4-TARGETS.md`); it stayed a ready line here, and #2079 moved it into `t4.jsonl`. The five passing pending type11 lines are left to item
 891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants

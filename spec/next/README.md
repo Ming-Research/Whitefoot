@@ -397,11 +397,19 @@ The check holds:
   rejection comes before any obligation exists, and the ready line's `why`
   states the difference.
 
-The ledger test also judges each ready line with a target and lists those whose
-target the draft's rules now reach, failing none. Such a line moves into the
-ledger, or says in `waits` why the verdict is reached for another reason. A
-line counts as reached only where the cited id is the target's own or maps to
-that one id.
+The ledger test also judges each ready line with a target, and fails while the
+draft's rules reach one: such a line moves into the ledger, which then holds its
+target. Where the target is reached for another reason than the rule it is
+about, the entry's `why` says so. A line counts as reached only where the cited
+id is the target's own or maps to that one id.
+
+### The cases without a line
+
+A manifest case with neither an entry nor a ready line keeps its verdict. The
+ledger test judges it with the entries: its target is the manifest's `expect`,
+its position included, with the rejecting rule's one destination. So a draft
+rule that moves the verdict of such a case fails the test until a line states
+the new one.
 
 ### Entries met through the rule map
 
