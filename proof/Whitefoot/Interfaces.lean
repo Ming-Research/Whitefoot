@@ -19,23 +19,14 @@ program, `Prog`, `Boundary` and `BodyView` are read from part L13's record
 view (a function's `DeclView.header` and `stmts`), with part L3's typing over
 the same view, not off L2's derivation tree a second time, so the tree is
 projected once and no written fact is held in two places; #762 writes that
-reading and gives both views from one body, with the map between their
-nodes. What L6 reads of the relation language, part L7, is in
+reading and gives both views, with the map between their nodes, and proves
+that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads of the relation language, part L7, is in
 `RelLink.lean`.
 -/
 
 namespace Kernel
 
-/-- How a parameter receives its argument, or an expression gives a value
-[FN-1]: an owned value, a reference, or a reference of either range-reference
-kind [TYPE-8], which part L3 defines. -/
-inductive PassMode where
-  | owned
-  | ref
-  | rangeRef
-  deriving DecidableEq, Repr
-
--- spec EFF-1 a8ea70069f749dbb
+-- spec EFF-1 f55888f8083f517a
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value
@@ -44,7 +35,13 @@ parameter of the callable in a signature, and the caller's value at a call
 written `.IDENT` step is a field, a measure or a window part is the reading
 of the root's type, part L3's; the written form is `EffStep` (`Effects.lean`).
 A bare root names the whole state its parameter supplies, and a path of
-fields only that substate. -/
+fields only that substate.
+
+`below head holder` is no written step: it is the unknown descendant of
+[REF-1]'s loop-header summary `R.**`. The steps before it are the summary's
+known prefix, and those after it the suffix a checked projection keeps below
+the current target of reference variable `holder`, the target it had as
+control last arrived at loop head `head`: part L4's `Loc.cover`. -/
 inductive RStep where
   | field (name : String)
   | payload (variant : String) (field : String)
@@ -53,9 +50,15 @@ inductive RStep where
   | page (pos : String)
   | index (pos : String)
   | range (lo hi : String)
+  | below (head : Nat) (holder : String)
   deriving DecidableEq, Repr
 
 namespace RStep
+
+/-- Whether the step is the unknown descendant of a loop-header summary. -/
+def isBelow : RStep → Bool
+  | .below _ _ => true
+  | _ => false
 
 /-- Whether the step is a position: an index, a range or a page. -/
 def isPosition : RStep → Bool
@@ -98,7 +101,10 @@ questions at the point (parts L8 and L9), and the resolved place each path
 chapter 9 compares there names, which place resolution gives (parts L2 and
 L4 [REF-1]): its field, variant and measure names read by their types'
 declarations, and each position's value the symbol the state captured for
-it. A path with no resolution is compared as overlapping every place.
+it; a path with an unknown descendant (`RStep.below`) names that loop-header
+summary's location, with the mark whether it crossed a measure (`Loc.cover`),
+which the state holds and no written step shows. A path with no resolution is compared as overlapping
+every place.
 `opened` is the bindings of the atomic statements of the point's function,
 wherever in its body they stand (part L4's `Body.atomicBinders`): a root
 `.state x` is the state a statement of that function opens only for an `x` of
@@ -109,23 +115,84 @@ permission judgment asks; chapter 9 asks it of a call's compared pairs
 structure OverlapAt (T : Type) where
   tc : TypeCells T
   pr : Query T → Bool
-  resolve : CodePath → Option (RPlace T)
+  resolve : CodePath → Option (Loc T)
   opened : List String
 
 /-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
 def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : CodePath) : Bool :=
   match o.resolve p, o.resolve q with
-  | some p', some q' => judge o.tc o.pr p' q' == .disjoint
+  | some p', some q' => judgeLoc o.tc o.pr p' q' == .disjoint
   | _, _ => false
 
+/-- What a location selects in activation `act` of a store: a path what its
+steps select from its root, and a loop-header summary what its suffix selects
+from the current target of its reference variable, which `targets` gives: the
+selection the variable held as the activation last arrived at the loop head. -/
+def Loc.select {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Option Sel
+  | .path p => concretize tc val st act p
+  | .cover _ t suffix _ => suffix.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) (targets t)
+
+/-- Whether every step of a list, each taken in turn from what the steps
+before it select, starting at `sel`, meets the offset bound [OP-4, REF-4] and
+the shape conditions (`Sel.stepShaped`) of the selection it steps from. -/
+def stepsHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) :
+    Sel → List (StepR T) → Bool
+  | _, [] => true
+  | sel, s :: ss =>
+    sel.stepBound tc val st s && sel.stepShaped tc val st s &&
+      match selStep tc val st sel s with
+      | some x => stepsHeld tc val st x ss
+      | none => true
+
+/-- Whether a resolved place holds no referent step [REF-1] and its
+subscripts, ranges and shapes are within bounds in a store (`boundsHold`,
+`shapedAlong`), the conditions part L4's `OverlapSound` asks of a place. -/
+def RPlace.heldAt {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (p : RPlace T) : Bool :=
+  !p.hasDeref && boundsHold tc val st act p && shapedAlong tc val st act p
+
+/-- `RPlace.heldAt` of a location: of an exact path, and, of a loop-header
+summary, of its known prefix and of its suffix from the current target. -/
+def Loc.heldAt {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Bool
+  | .path p => p.heldAt tc val st act
+  | .cover a t suffix _ =>
+    a.heldAt tc val st act && !suffix.contains .deref && (targets t).all fun sel => stepsHeld tc val st sel suffix
+
+/-- Whether a loop-header summary has a current target: a well-formed
+selection within what its known prefix selects, the meaning of `R.**`
+[REF-1]. An exact path has none to ask of. -/
+def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) : Loc T → Bool
+  | .path _ => true
+  | .cover a t _ measured =>
+    (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
+
 /-- The machine places a path names at the point, in activation `act` of a
-store, under the valuation of its captured positions: part L4's places of its
-resolution (`selPlaces`), several for a range, a page or a window part, and
-none for a path with no resolution. No other definition of part L6 gives a
-path's machine places. -/
+store, under the valuation of its captured positions and the activation's
+current targets: the places its resolution selects (`Loc.select`), several
+for a range, a page or a window part, and none for a path with no resolution.
+No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (a : CodePath) : List Place :=
-  ((o.resolve a).map (selPlaces o.tc val st act)).getD []
+    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
+  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
+
+/-- The locations a path reaches at the point: what it resolves to, and, for a
+read, the descriptor words that say which places those are
+(`Loc.positionReads`), which an access through the path reads first and no row
+names. A write reaches the path's own location alone. -/
+def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath) : List (Loc T) :=
+  match o.resolve a with
+  | some l => l :: if write then [] else l.positionReads o.tc
+  | none => []
+
+/-- The places a read through path `a` may lie under: those it selects, and
+for selected entries of a map the map's lengths, where the number of them is
+(`Sel.reach`). No program writes a length [TYPE-2]. -/
+def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
+  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
@@ -149,23 +216,26 @@ declarations being those of `inv`, read from L3's cells only; none where `t`
 does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4]. A field is
 one of its struct's declared fields, and a payload field one of its
 variant's, each at the type's arguments; a measure is one the type's Measures
-cell names; an index selects the element type where the Subscript cell gives
+cell names, the page count apart, whose path names the length's word [EFF-1,
+OP-15]; an index selects the element type where the Subscript cell gives
 a subscript, and a range the range reference the type forms; a page, where
 the Subscript cell gives pages, selects a run of the elements; and a window
 part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
 element slot (`next`, `last`) or the run of the filled or free slots. A type
 parameter supplies no step, so a source generic is no window parameter.
 PRE-1's window parameter is the compiler's: the rows written over it, such as
-`place_back`'s `writes(window.next), writes(window.len)`, are the operation
+`place_back`'s `writes(window.len), writes(window.next)`, are the operation
 table's window rows (part L5's `WindowRow`), judged at each call at the
 operand's concrete type [OP-10], so a reading that judges appendix A's
 declarations reads that parameter at the operand's type and not as a type
 parameter. A run, the referent of a parameter of either range-reference kind
 [TYPE-8], supplies its length measure, an index and a range, and no capacity,
-head, window part or page. -/
+head, window part or page. No type supplies the unknown descendant of a
+loop-header summary, so no row names one [EFF-1]. -/
 def l3Step (inv : Inventory) : Ty → RStep → Option Ty
   | .param _, _ => none
-  -- spec EFF-1 f9aab5ae9061f59f
+  | _, .below _ _ => none
+  -- spec EFF-1 716df975ff366d8c
   | .run p e, s =>
     match s with
     | .measure "len" => some Ty.u64
@@ -182,7 +252,7 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
       ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
         (·.ty.subst ts cs fs)
     | _, _ => none
-  | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
+  | t, .measure n => if (measuresOf inv t).any (fun m => m.name == n && m != .pageCount) then some Ty.u64 else none
   | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
   | t, .range _ _ => rangeReference inv t
   | t, .page _ =>
@@ -280,7 +350,10 @@ the Control cells of the construct table give [GRAM-13] (a statement's
 normal successor is the entry of its next sibling statement, or its block's
 normal exit when none follows; a block's entry reaches its first statement,
 or its normal exit when it holds none; the body's normal exit has none); and
-each node's contribution by the Declared effect cells. The edges are
+each node's contribution by the Declared effect cells. A node that forms a
+reference through a subscript of a ring contributes a read of the place it names
+[REF-1], and one that forms `&s^.all` or a segment's reference the read of the
+length it captures [REF-4]. The edges are
 structural: no constant evaluation, proof or backend reachability removes
 one, and a call with a normal result edge keeps it, so a call never proves
 divergence or stands for a return. The graph, its nodes and their identities
@@ -304,6 +377,18 @@ structure BodyView (T : Type) where
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=
   b.nodes.getD i .other
+
+/-- The paths node `i` of a body names: those it contributes, and those its
+call names, its reference arguments', the places its by-value arguments
+consume or read, and the key sets its arguments depend on. -/
+def BodyView.pathsAt {T : Type} (b : BodyView T) (i : Nat) : List CodePath :=
+  (b.contributes i).map (·.path) ++
+    match (b.node i).callSite? with
+    | some site =>
+      site.args.flatMap (fun
+        | .ref paths => paths
+        | .byValue _ place offsets _ => place.toList ++ offsets) ++ site.selectors.map (·.2)
+    | none => []
 
 /-- Whether a body's vertices are numbered below its count (`vertices`): its
 entry is, and so is every target of `succ` of a vertex below the count. The

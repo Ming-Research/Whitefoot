@@ -1,0 +1,262 @@
+import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.StartedCalls
+
+/-!
+# The parts give what entries and returns are (part L8)
+
+`entriesAndReturns` proves `EntriesAndReturns` from the four parts
+`EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
+take, `ReferencesSelect`, `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival
+of an activation reads the machine it arrives in (`first_reading`). An
+activation that arrives again after a point that makes a call left that point
+by a row (`left_from`, `left_row`), and the row's control says which part
+speaks of the call: a call of a body, a join of a started call, or a call made
+in place. The state before the call describes the machine at which it was
+made, so the arguments are taken there (`CallsTake`), and a part gives the
+arrival after the call. The transfers from it end at an arrival with the
+places the caller had at the call, and the machine reads each root of the
+caller at that place still (`places_kept`), so the last arrival settles into
+the machine's.
+-/
+
+namespace Kernel
+
+namespace DescribeProof
+
+variable {R : Reader} {src : SourceProgram} {env : Env}
+
+/-- An execution that takes no parallel group's permission took none up to an
+earlier machine. -/
+theorem noneTaken_suffix : ∀ (prior : List (Machine SourcePt)) (m n : Machine SourcePt)
+    (later : List (Machine SourcePt)), Execution (R.code src) env (m :: prior) → NoneTaken m →
+      (n :: later) <:+ (m :: prior) → NoneTaken n
+  | [], m, n, later, _, none_, sub => by
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · injection eq with en _
+      rw [en]
+      exact none_
+    · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
+  | m0 :: rest, m, n, later, ex, none_, sub => by
+    rcases List.suffix_cons_iff.mp sub with eq | shorter
+    · injection eq with en _
+      rw [en]
+      exact none_
+    · exact noneTaken_suffix rest m0 n later (execution_tail ex).2 (noneTaken_before ex none_) shorter
+
+/-- What a piece takes of an execution it takes of each machine before the
+newest. -/
+theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (so : DescribedSoFar (R := R) src env m prior) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env n later :=
+  { execution := execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))
+    inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
+    before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
+
+/-- The machine a call ended in, without its parameters. -/
+theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atEnd : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
+    (h : CallEnds R src prior s made earlier g store events params atEnd c) :
+    CallEnds R src prior s made earlier g store events [] atEnd c := by
+  have none_ : ∀ act, ParametersAtEntry (σ := (R.setting src).toRelSetting) act [] := fun _ _ h => by cases h
+  cases h with
+  | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
+  | joined dest next t under n later h rs child returns alone to_ _ =>
+    exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
+  | inPlace c noCall noJoin eq _ => exact .inPlace c noCall noJoin eq (fun _ h => by cases h)
+
+/-- The run at a call goes on after it, by the arrival after the call that a
+part gives, to the caller's arrival in the newest machine. -/
+theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (known : CodeKnown R src)
+    (reads : ReadsThere R src m prior)
+    {s : StrandId} {f g : Frame SourcePt} {made atEnd : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
+    {start : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {inputs args : SValuation → Prop}
+    {a1 a2 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g start before info after st inputs a1 args)
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (kept : StoreKept R src prior s made earlier g store events c (st.applyAll before) info a1 args a2 params
+      result atEnd)
+    (goes : GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result)
+    (places : (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
+      (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry)
+    (took : (R.reading src made earlier s g).took = R.tookBefore src prior s f.readAct) :
+    R.ReachedFrom src m prior s f start := by
+  obtain ⟨b, out, last, to_, acts, keeps, way, entry, place, untouched, follow, slots⟩ := goes.goes
+  have traced : R.Traced src s f.readAct (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
+    obtain ⟨more, eq⟩ := row.before
+    have h := traced_later at_.traced (m :: more)
+    rw [row.own, List.cons_append, eq] at h
+    exact h
+  have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
+      a1 args a2 start b out := by
+    refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
+      params result at_.into at_.state at_.taken (fun v hv covers => ?_) goes.typed goes.posts goes.invariants acts
+    have given := kept.given v hv covers
+    refine ⟨kept.call v hv covers ?_, given⟩
+    exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
+      inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
+      ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
+  have ended : R.CallEnded src s f.readAct (m :: prior) (SPt.of g.point) start (R.reading src made earlier s g) a1 args
+      a2 := by
+    refine ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, rfl,
+      callEnds_bare kept.ended, kept.history, fun before' info' after' st' into state => ?_⟩
+    rw [at_.into] at into
+    rw [at_.state] at state
+    cases into
+    cases state
+    exact kept.written
+  -- The run at the call has the arguments of the calls started before it, and the return keeps them.
+  have starts : ∀ n later g' args acts info', R.StartRow src (m :: prior) s f.readAct n later g' args acts info' →
+      Reader.InReach (m :: prior) s f.readAct later (SPt.of g'.point) → R.ArgumentsKept src start out info' args := by
+    intro n later g' args acts info' started reach
+    have sub := start_before started
+    have newer : ¬ earlier.length < later.length := fun lt =>
+      row.last n later sub lt g' started.own started.ready
+    have whole : (made :: earlier) <:+ (m :: prior) := row.before.trans (List.suffix_cons _ _)
+    by_cases same : later.length = earlier.length
+    · have one : n :: later = made :: earlier :=
+        (List.suffix_of_suffix_length_le sub row.before (by simp [same])).eq_of_length (by simp [same])
+      injection one with en _
+      subst en
+      have here := known.precede.alone _ _ _ started.given
+      rw [ready_frame started.ready row.ready] at here
+      exact absurd ⟨start, before, info, after, at_.into⟩ here
+    · refine return_kept known back (at_.started n later g' args acts info' ?_ ?_)
+      · rw [row.own]
+        exact start_within started whole (by simp only [List.length_cons]; omega)
+      · rw [row.own]
+        exact inReach_within reach whole
+  obtain ⟨t, ends, moment, way⟩ := way
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ _ _ traced back ended,
+    keeps.trans (kept.same.2.2.1.trans (at_.took.trans took)),
+    ⟨t, ends, moment, way, fun n later g' args acts info' started reach =>
+      .inl (starts n later g' args acts info' started reach)⟩, ⟨?_, ?_, untouched⟩, follow, slots⟩
+  · rw [places.2, entry, kept.same.1, at_.entry]
+  · rw [places.1, place, kept.same.2.1, at_.place]
+
+/-- The four parts give what an activation's first arrival and a call's return
+are of the symbolic code. -/
+theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (known : CodeKnown R src) (so : DescribedSoFar (R := R) src env m prior) (reads : ReadsThere R src m prior)
+    (states : ∀ p a inputs, R.Run src p a inputs → ∃ st, R.stateAt src p = some st)
+    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env n later)
+    (entries : EntryDescribed R src env m prior) (store : ReturnKeepsStore R src env m prior)
+    (guarantees : ReturnGivesGuarantees R src env m prior) (inPlace : InPlaceCallDescribed R src env m prior) :
+    EntersAndReturns R src env m prior := by
+  refine { enters := fun s f ready arrives first => ?_, returns := fun s f ready arrives p point call => ?_,
+           ends := inPlace.ends }
+  · obtain ⟨start, sig, into, arrival, last, to_, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ :=
+      entries s f ready arrives first
+    exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
+      .entry _ start sig _ into arrival (first_reading so.execution arrives first),
+      first_took so.execution arrives first,
+      ⟨t, ends, moment, way, fun _ _ _ _ _ _ started _ =>
+        absurd first (arrived_before so.execution (start_before started) started.ready started.own)⟩, settles, follow,
+      slots⟩
+  · have point' := point
+    unfold Reader.lastPoint at point'
+    split at point'
+    · cases point'
+    · obtain ⟨r, record, last_⟩ := Option.map_eq_some_iff.mp point'
+      obtain ⟨m0, during, whole⟩ : ∃ m0 during, prior = m0 :: during := by
+        cases prior with
+        | nil => simp [Reader.recordsOf, arrivalRecords, fromStart] at record
+        | cons m0 during => exact ⟨m0, during, rfl⟩
+      subst whole
+      obtain ⟨made, earlier, g, left, gp, same⟩ :=
+        left_from (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+          (opens := (R.symbolic src).opens) during m0 (execution_tail so.execution).2 s f.readAct r record
+      have here : g.point = p := gp.trans last_
+      obtain ⟨sub, ready0, own, last⟩ := left
+      obtain ⟨_, strand, running, _⟩ := id ready0
+      obtain ⟨store_, events, c, row⟩ := left_row so.execution ⟨sub, ready0, own, last⟩ (arrives_any arrives) ready.1 running
+      have callRow : CallRow R src (m0 :: during) s f.readAct made earlier g strand store_ events c :=
+        ⟨sub, ready0, own, last, running, row⟩
+      have placesOf : (R.symbolic src).opens (PointReading.statement p) = [] →
+          (R.reading src m (m0 :: during) s f).place = (R.reading src made earlier s g).place ∧
+            (R.reading src m (m0 :: during) s f).entry = (R.reading src made earlier s g).entry := fun closed =>
+        places_kept so.execution arrives point closed made earlier ⟨sub, ready0, own, last⟩ fun r' record' => by
+          have e : r' = r := Option.some.inj (record'.symm.trans record)
+          rw [e]
+          exact same
+      have tookOf : (R.reading src made earlier s g).took = R.tookBefore src (m0 :: during) s f.readAct :=
+        took_left own record same
+      have described : R.Described src env (made :: earlier) := so.before _ sub
+      obtain ⟨inputs, traced, _, _, started⟩ := described.1 s g ready0
+      have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
+      -- The arguments of a call that evaluates them are taken at the row.
+      have argued : c.evaluatesArguments = true → ∀ start before info after,
+          SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after →
+          (R.symbolic src).opens (PointReading.statement p) = [] ∧ ∃ st a1 args,
+            ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
+              ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
+        intro evaluates start before info after into
+        have taken := calls made earlier sub described s g strand ready0 running start before info after
+        obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
+        obtain ⟨closed, a1, args, given⟩ := taken st inputs into state traced store_ events c row evaluates
+        rw [here] at closed
+        exact ⟨closed, st, a1, args, ⟨into, state, traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
+      -- The part that speaks of the row's control.
+      suffices reached : ∃ start before info after,
+          SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
+            R.ReachedFrom src m (m0 :: during) s f start by
+        rw [here] at reached
+        exact reached
+      by_cases body : ∃ entry given dests resume, c = .call entry given dests resume
+      · obtain ⟨entry, given_, dests, resume, rfl⟩ := body
+        obtain ⟨start, before, info, after, into, goes⟩ :=
+          guarantees.body s f ready arrives made earlier g strand store_ events entry given_ dests resume callRow call'
+        obtain ⟨closed, st, a1, args, at_, given⟩ :=
+          argued rfl start before info after into
+        obtain ⟨a2, params, result, atEnd, h, rs, kept⟩ :=
+          store s f ready arrives made earlier g strand store_ events entry given_ dests resume callRow start before
+            info after st inputs a1 args at_ given
+        have goes := goes st inputs a1 args at_ given a2 params result atEnd h rs kept
+        exact ⟨start, before, info, after, into,
+          reached_after known reads callRow at_ kept.toStoreKept goes (placesOf closed) tookOf⟩
+      · by_cases join : ∃ dest next, c = .joinOne dest next
+        · obtain ⟨dest, next, rfl⟩ := join
+          obtain ⟨closed, start, before, info, after, st, inputs', a1, args, at_, a2, params, result, atEnd, kept,
+            goes⟩ :=
+            guarantees.joined s f ready arrives made earlier g strand store_ events dest next callRow call'
+          rw [here] at closed
+          exact ⟨start, before, info, after, at_.into,
+            reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
+        · obtain ⟨evaluates, start, before, info, after, into, goes⟩ :=
+            inPlace.returns s f ready arrives made earlier g strand store_ events c callRow
+              (fun entry given_ dests resume e => body ⟨entry, given_, dests, resume, e⟩)
+              (fun dest next e => join ⟨dest, next, e⟩) call'
+          obtain ⟨closed, st, a1, args, at_, given⟩ :=
+            argued evaluates start before info after into
+          obtain ⟨a2, params, result, atEnd, kept, goes⟩ := goes st inputs a1 args at_ given
+          exact ⟨start, before, info, after, into,
+            reached_after known reads callRow at_ kept goes (placesOf closed) tookOf⟩
+
+end DescribeProof
+
+open DescribeProof in
+/-- Entries and returns, from the four parts, that a call's writes are apart
+from what other roots read, the target each reference selects, the references
+valid at a return, and what the code has of the calls that are started. -/
+theorem entriesAndReturns (references : ReferencesSelect) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (store : ReturnsKeepStore) (returned : ReturnedReferencesValid) (guarantees : ReturnsGiveGuarantees)
+    (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) : EntriesAndReturns := by
+  intro covered formed typed others rows reads R w permits src env h free m prior so
+  have known := codeKnown covered formed started h
+  exact entersAndReturns known so (reads covered formed R w permits src env h free m prior so)
+    (fun p a inputs run => by
+      obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
+        h.accepts.headers (formed R src h.accepts h.reads) run
+      exact ⟨st, state⟩)
+    (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
+    (entries covered formed typed others rows references reads R w permits src env h free m prior so)
+    (store writes covered formed typed others rows references reads R w permits src env h free m prior so)
+    (guarantees returned writes covered formed typed others rows references reads R w permits src env h free m prior so)
+    (inPlace writes covered formed typed others rows references reads R w permits src env h free m prior so)
+
+end Kernel

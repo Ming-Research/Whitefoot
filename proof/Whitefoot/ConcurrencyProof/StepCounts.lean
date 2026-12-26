@@ -273,6 +273,10 @@ theorem Tally.setStrand (h : Tally y m n es) (st : Strand P) : Tally y m (n.setS
 theorem Tally.setCounts (h : Tally y m n es) (o : StrandId) (k : Counts) : Tally y m (n.setCounts o k) es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
+theorem Tally.noteLaunch (h : Tally y m n es) (o : StrandId) (site : Nat) (pt : P) :
+    Tally y m (n.noteLaunch o site pt) es :=
+  h.more (.silent rfl rfl rfl rfl rfl rfl)
+
 /-- An object's record changes, but for the ends of its handles. -/
 theorem Tally.setObj (h : Tally y m n es) {o : ObjId} {ob ob' : Obj} (found : n.obj? o = some ob)
     (same : ob'.ended = ob.ended) : Tally y m (n.setObj o ob') es := by
@@ -665,9 +669,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
   case overlap entries cells next =>
     split at ok
     · cases ok
-      exact adds_none ((h.setCounts _ _).launch.setStrand _)
+      exact adds_none (((h.setCounts _ _).launch.noteLaunch _ _ _).setStrand _)
     · cases ok
-      refine adds_none (((h.setCounts _ _).inOrder.emit ?_).setStrand _)
+      refine adds_none ((((h.setCounts _ _).inOrder.emit ?_).noteLaunch _ _ _).setStrand _)
       intro k hk
       obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
       exact plainArgs frame.act args k hb
@@ -943,6 +947,16 @@ theorem Tally.committed (h : Tally y m n es) :
     (ending.trans (events_count own (x := .ending) (by simp))).trans (by rw [f])
   rw [ev, shared, host, ends]
   exact ⟨congrArg (· + _) h.shared, congrArg (· + _) h.host, congrArg (· + _) h.ends⟩
+
+/-- A step's host events are as many as the places of the order of host
+effects it takes. -/
+theorem hostCount (t : Tally y m n es) :
+    ((stepEvents m (commit n es)).filter Event.host).length = es.count .host := by
+  have counted : n.hostDone + es.count .host =
+      m.hostDone + (stepEvents m (commit n es)).countP Event.host := t.committed.2.1
+  have host := t.host
+  rw [← List.countP_eq_length_filter]
+  omega
 
 /-- Marking events as the host's changes none of their kinds. -/
 theorem markTally (h : Tally y m n es) : Tally y m (n.markHost m.trace.size) es := by

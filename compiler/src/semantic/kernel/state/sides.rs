@@ -55,7 +55,10 @@ pub(crate) enum Through {
     Place(IrPlaceId, Point),
     /// A call's argument, or what a subscript names an entry by.
     Value(IrValueId),
-    /// Neither: the places hold no page.
+    /// The key sets the reference of this value follows [SHARE-2].
+    KeySets(ValueId),
+    /// None of these: the place is a root itself or one not known, so it
+    /// names no page.
     Itself,
 }
 
@@ -79,6 +82,21 @@ pub(crate) struct Side {
     /// Whether each of them holds one primitive value, whose store ends no
     /// reference [REF-2].
     pub(crate) leaf: bool,
+}
+
+/// Which places of an argument are followed.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Reached {
+    /// Those its value is read or moved from.
+    Read,
+    /// Those and the ones their subscripts are read from, the offsets of a
+    /// subscript's key included, and not the bytes the key names.
+    Subscripts,
+    /// Those and the ones it, or a key among its subscripts, borrows.
+    Borrowed,
+    /// Those the subscripts and range endpoints of what it borrows are read
+    /// from, and not the borrowed places.
+    Offsets,
 }
 
 /// `placed` as one side, where each of its places is known.
@@ -138,9 +156,80 @@ impl State<'_> {
     /// The place the by-value argument `value` is read or moved from, and,
     /// `with_subscripts`, every place its subscripts are read from; `None`
     /// where it is read from none or one is not known.
-    pub(crate) fn value_side(&mut self, value: IrValueId, with_subscripts: bool) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn value_side(
+        &mut self,
+        value: IrValueId,
+        with_subscripts: bool,
+    ) -> Result<Option<Side>, StateFailure> {
+        let reached = if with_subscripts { Reached::Subscripts } else { Reached::Read };
+        self.reads_side(value, reached)
+    }
+
+    /// Every place the offsets of the reference argument `value` are read
+    /// from; `None` where there is none or one is not known.
+    pub(crate) fn offset_reads_side(&mut self, value: IrValueId) -> Result<Option<Side>, StateFailure> {
+        self.reads_side(value, Reached::Offsets)
+    }
+
+    fn reads_side(&mut self, value: IrValueId, reached: Reached) -> Result<Option<Side>, StateFailure> {
+        let (mut nodes, mut pages) = (Vec::new(), Pages::default());
+        for (place, at) in self.value_accesses(value, reached)? {
+            let Some((node, _)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
+                return Ok(None);
+            };
+            nodes.push(node);
+            self.note_pages(Through::Place(place, at), &mut pages)?;
+        }
+        Ok(self.places.join(nodes).map(|node| Side {
+            node,
+            pages,
+            leaf: false,
+        }))
+    }
+
+    /// The bytes that the keys of the map subscripts among the places the
+    /// argument `value` is read, moved or formed through name [OP-4]; `None`
+    /// where it has no such key or one is not known.
+    pub(crate) fn key_bytes_side(
+        &mut self,
+        value: IrValueId,
+    ) -> Result<Option<Side>, StateFailure> {
         let form = self.form;
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
+        for (place, _) in self.value_accesses(value, Reached::Borrowed)? {
+            for step in &form.analysis.places[place.index()].steps {
+                let IrStep::Index { offset: key, .. } = *step else {
+                    continue;
+                };
+                if !self.is_key(key) {
+                    continue;
+                }
+                let Some(naming) = self.naming_of(key)? else {
+                    return Ok(None);
+                };
+                let Some((node, _)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+                    return Ok(None);
+                };
+                nodes.push(node);
+                self.note_pages(Through::Value(key), &mut pages)?;
+            }
+        }
+        Ok(self.places.join(nodes).map(|node| Side {
+            node,
+            pages,
+            leaf: false,
+        }))
+    }
+
+    /// The places the argument `value` is read or moved from, each where it is
+    /// read, and what else `reached` says.
+    fn value_accesses(
+        &self,
+        value: IrValueId,
+        reached: Reached,
+    ) -> Result<Vec<(IrPlaceId, Point)>, StateFailure> {
+        let form = self.form;
+        let mut accesses = Vec::new();
         let (mut pending, mut visited) = (vec![value], HashSet::new());
         while let Some(value) = pending.pop() {
             if !visited.insert(value) {
@@ -153,25 +242,22 @@ impl State<'_> {
                 IrInstruction::Analysis(
                     IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. },
                 ) => {
-                    let at = Point::at(block, index)?;
-                    let Some((node, _)) = whole(self.resolve_place(*place, at, Subscripts::Classes)?) else {
-                        return Ok(None);
-                    };
-                    nodes.push(node);
-                    self.note_pages(Through::Place(*place, at), &mut pages)?;
-                    if with_subscripts {
+                    accesses.push((*place, Point::at(block, index)?));
+                    if reached != Reached::Read {
                         pending.extend(form.analysis.places[place.index()].operands());
                     }
                 }
-                IrInstruction::Define { operation, .. } if with_subscripts => pending.extend(operation.operands()),
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) if reached != Reached::Read => {
+                    if reached == Reached::Borrowed {
+                        accesses.push((*place, Point::at(block, index)?));
+                    }
+                    pending.extend(form.analysis.places[place.index()].operands());
+                }
+                IrInstruction::Define { operation, .. } if reached != Reached::Read => pending.extend(operation.operands()),
                 _ => {}
             }
         }
-        Ok(self.places.join(nodes).map(|node| Side {
-            node,
-            pages,
-            leaf: false,
-        }))
+        Ok(accesses)
     }
 
     /// The places `place` may name at `at`; `None` where one is not known.
@@ -187,6 +273,23 @@ impl State<'_> {
             node,
             pages: self.pages(Through::Place(place, at))?,
             leaf: leaf(named) && !measured,
+        }))
+    }
+
+    /// The places the first `keep` steps of `place` name at `at`; `None` where
+    /// one is not known.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the overlap permissions ask for it, which the compiler's tests judge"))]
+    pub(crate) fn above_side(&mut self, place: IrPlaceId, at: Point, keep: usize) -> Result<Option<Side>, StateFailure> {
+        let Some(naming) = self.place_naming(place, at, keep)? else {
+            return Ok(None);
+        };
+        let Some((node, _)) = whole(self.named_node(&naming, Subscripts::Classes)?) else {
+            return Ok(None);
+        };
+        Ok(Some(Side {
+            node,
+            pages: self.pages(Through::Place(place, at))?,
+            leaf: false,
         }))
     }
 
@@ -235,12 +338,13 @@ impl State<'_> {
     }
 
     fn key_set_side(&mut self, reference: ValueId) -> Result<Option<Option<Side>>, StateFailure> {
-        let Some(nodes) = self.key_set_nodes(reference)? else {
+        let Some(sets) = self.key_sets(reference)? else {
             return Ok(None);
         };
-        Ok(Some(self.places.join(nodes).map(|node| Side {
+        let pages = self.pages(Through::KeySets(reference))?;
+        Ok(Some(self.places.join(sets.nodes).map(|node| Side {
             node,
-            pages: Pages::default(),
+            pages,
             leaf: false,
         })))
     }
@@ -342,6 +446,43 @@ impl State<'_> {
                 let reference = self.class(value)?;
                 self.pages_of_reference(reference, pages, &mut HashSet::new())
             }
+            Through::KeySets(reference) => {
+                let Some(sets) = self.key_sets(reference)? else {
+                    return Ok(());
+                };
+                for key in sets.keys {
+                    self.pages_of_key(key, pages)?;
+                }
+                for node in sets.described {
+                    self.pages_unknown(node, pages);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The pages on the way to the key set the subscript `key` names: of the
+    /// place it was read or formed from there, or of the reference it is.
+    fn pages_of_key(&mut self, key: IrValueId, pages: &mut Pages) -> Result<(), StateFailure> {
+        let form = self.form;
+        if let Some(Def::Instruction { block, index }) = self.graph.defs.get(key.index()).copied().flatten()
+            && let IrInstruction::Analysis(
+                IrAnalysisInstruction::Borrow { place, .. }
+                | IrAnalysisInstruction::Read { place, .. }
+                | IrAnalysisInstruction::Take { place, .. },
+            ) = &form.blocks[block].instructions[index]
+        {
+            return self.note_pages(Through::Place(*place, Point::at(block, index)?), pages);
+        }
+        self.note_pages(Through::Value(key), pages)
+    }
+
+    /// Notes that no page on the paths of `node` has a known length.
+    fn pages_unknown(&self, node: PlaceId, pages: &mut Pages) {
+        for step in self.places.along(node) {
+            if matches!(self.places.last(step), Some((_, Step::Page(_)))) {
+                pages.note(step, None);
+            }
         }
     }
 
@@ -376,11 +517,7 @@ impl State<'_> {
                 let Some((node, _)) = whole(self.reference_node(reference, Subscripts::Classes)?) else {
                     return Ok(());
                 };
-                for step in self.places.along(node) {
-                    if matches!(self.places.last(step), Some((_, Step::Page(_)))) {
-                        pages.note(step, None);
-                    }
-                }
+                self.pages_unknown(node, pages);
                 Ok(())
             }
         }

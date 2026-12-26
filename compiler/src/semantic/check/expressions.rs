@@ -9,10 +9,12 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
+use crate::syntax::views::RelationForm;
 use crate::{
     DeclarationClass, DeclarationId, DeferredUseRole, LexicalUseRole, Production, ResolvedTarget,
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
@@ -24,10 +26,15 @@ use super::super::model::{
     FloatType, IntegerType,
 };
 use super::super::places::{PlaceRoot, PlaceSets, Places, ResolvedPlace};
+use super::generics::GenericSubstitution;
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
+
+/// The most bytes the arguments of a function argument take where the name of
+/// a type or an instance writes them out: longer ones are described in words.
+const WRITTEN_ARGUMENTS: usize = 1_000;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -327,7 +334,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -444,12 +451,15 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         place_context: PlaceUseContext,
     ) -> Result<TypedExpression, CheckStop> {
-        // [GRAM-5] `clause_expr` is the contract-clause shape: one operand,
-        // or two operands around one operator token. Its operands are the
-        // same three written forms an `expr` selects between, so the two
-        // shapes share every judgment below and differ only in where the
-        // operator and the second operand hang.
-        if self.types.declarations.tree.production(node)? == Production::ClauseExpr {
+        // [GRAM-5, REL-1] a clause's relation is one operand, or two
+        // operands around one operator token. Its operands are the same
+        // written forms an `expr` selects between, so the two shapes share
+        // every judgment below and differ only in where the operator and the
+        // second operand hang.
+        if matches!(
+            self.types.declarations.tree.production(node)?,
+            Production::ClauseExpr | Production::Relation
+        ) {
             return self.check_clause_expression(
                 context,
                 node,
@@ -458,8 +468,8 @@ impl<'unit> Checker<'_, 'unit> {
                 place_context,
             );
         }
-        // [GRAM-5] `expr := atom infix_tail? | call | construct`, so the only
-        // shape with more than one child is the infix one.
+        // [GRAM-5] the only shape of an `expr` with more than one child is the
+        // infix one.
         if let Some(tail) = self
             .types
             .declarations
@@ -472,11 +482,11 @@ impl<'unit> Checker<'_, 'unit> {
         self.check_written_operand(context, child, bindings, loop_depth, place_context)
     }
 
-    /// [GRAM-5] one `clause_expr`: one `affine_expr`, or two around one
-    /// `clause_op`. Each side is [GRAM-4]'s own affine expression, whose
-    /// factors may be a `call` and which therefore admits a measure term
-    /// displaced by an affine expression on either side of the operator
-    /// [MSR-5].
+    /// [GRAM-5, REL-1] one relation of a clause: one `affine_expr`, two
+    /// around one operator, or a truth operation over relations. Each side is
+    /// an affine expression of its own, whose factors may be a `call` and
+    /// which therefore admits a measure term displaced by an affine
+    /// expression on either side of the operator [MSR-5].
     fn check_clause_expression(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -485,17 +495,39 @@ impl<'unit> Checker<'_, 'unit> {
         loop_depth: usize,
         place_context: PlaceUseContext,
     ) -> Result<TypedExpression, CheckStop> {
-        match self.types.declarations.tree.children(node)? {
-            [side] => {
-                let side = *side;
+        match self.types.declarations.tree.relation_form(node)? {
+            RelationForm::Affine(side) => {
                 self.check_clause_affine(context, side, None, bindings, loop_depth, place_context)
             }
-            [left, operator, right] => {
-                let (left, operator, right) = (*left, *operator, *right);
-                let operation = self
-                    .types
+            RelationForm::Truth {
+                operation,
+                operands,
+            } => {
+                self.types
                     .declarations
-                    .infix_operation(self.types.declarations.clause_operator_node(operator)?)?;
+                    .truth_operand_count(node, operation, &operands)?;
+                let mut arguments = Vec::with_capacity(operands.len());
+                for operand in operands {
+                    let argument = self.check_expression(context, operand, bindings, loop_depth)?;
+                    arguments.push((operand, argument));
+                }
+                self.types.boolean_operation(node, operation, arguments)
+            }
+            RelationForm::Unchanged(_) | RelationForm::Variant { .. } => self
+                .types
+                .declarations
+                .unsupported(UnsupportedSemanticFeature::RelationForm, node),
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            }
+            | RelationForm::Domain {
+                left,
+                operator,
+                right,
+            } => {
+                let operation = self.types.declarations.infix_operation(operator)?;
                 self.types.preflight_value_equality(
                     context,
                     node,
@@ -532,7 +564,6 @@ impl<'unit> Checker<'_, 'unit> {
                     vec![left, right],
                 )
             }
-            _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
 
@@ -668,8 +699,8 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
-    /// One written operand of an `expr` or a `clause_expr` [GRAM-5]: the
-    /// `atom`, `call`, or `construct` the grammar selected.
+    /// One written operand of an `expr` or a clause's relation [GRAM-5]: the
+    /// `atom`, `call`, `construct`, or `truth_apply` the grammar selected.
     pub(in crate::semantic::check) fn check_written_operand(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -686,6 +717,18 @@ impl<'unit> Checker<'_, 'unit> {
                 self.check_construct(context, node, bindings, loop_depth)
             }
             Production::Call => self.check_call(context, node, bindings, loop_depth),
+            Production::TruthApply => {
+                let operation = self.types.declarations.tree.truth_operation(node)?;
+                let atoms = self
+                    .types
+                    .declarations
+                    .tree
+                    .children_with(node, Production::Atom)?;
+                self.types
+                    .declarations
+                    .truth_operand_count(node, operation, &atoms)?;
+                self.check_boolean_operation(context, node, operation, &atoms, bindings, loop_depth)
+            }
             _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
@@ -961,15 +1004,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get(&declaration)
                     .cloned()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        use_node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(&local, use_node)?;
                 // [REF-1, TYPE-7] a bare reference variable denotes the
                 // reference itself, and the storage it names is reached only
                 // through `^`, so a suffix chain written directly on one
@@ -1060,13 +1095,19 @@ impl<'unit> Checker<'_, 'unit> {
                 // and the same statement reinitializes the target. It is not
                 // [OWN-1]'s root-killing consume and derives no residual
                 // cleanup of the root's unselected content.
-                self.check_commit_places_live(
+                self.check_commit_read(
                     &self
                         .types
                         .places
                         .one(&ResolvedPlace::fields(local.binding, fields.clone())),
                     use_node,
                 )?;
+                if copy {
+                    self.body.note_commit_copy(
+                        use_node,
+                        &ResolvedPlace::fields(local.binding, fields.clone()),
+                    );
+                }
                 let read_out = !copy
                     && options.explicit_move
                     && self.body.take_commit_read_out(&ResolvedPlace::fields(
@@ -1600,6 +1641,93 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(TypedExpression::owned(expression, effects))
     }
 
+    /// The constructor the prelude variant `id` names at `node`, which writes
+    /// its nominal's arguments. `True` and `False` construct no nominal.
+    pub(super) fn prelude_constructor(
+        &mut self,
+        check_context: &CheckContext<'_>,
+        node: NodeId,
+        id: crate::BuiltinPreludeId,
+        substitution: &GenericSubstitution,
+    ) -> Result<Constructor, CheckStop> {
+        Ok(match id {
+            // [TYPE-5] the prelude generic nominals are constructed
+            // through these variant constructors, and they write the
+            // nominal's arguments in every position, mandatorily:
+            // `None()` has no operand to supply them and construction
+            // never consults an expected nominal type [TYPE-6]. The
+            // written arguments are read here exactly as
+            // `generic_substitution` reads a source generic's, so both
+            // classes cite TYPE-5 at the complete `construct`.
+            crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
+                let value = self.option_type_argument_with(
+                    check_context,
+                    node,
+                    substitution,
+                )?;
+                Constructor::Enum {
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::Option(value))?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::SOME),
+                }
+            }
+            crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
+                let (ok, error) = self.result_type_arguments_with(
+                    check_context,
+                    node,
+                    substitution,
+                )?;
+                Constructor::Enum {
+                    nominal: self
+                        .types
+                        .prelude_nominal(super::PreludeType::Result(ok, error))?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::ERR),
+                }
+            }
+            crate::BuiltinPreludeId::OVERFLOW => Constructor::Enum {
+                nominal: self.types.prelude_nominal(super::PreludeType::Overflow)?,
+                variant: 0,
+            },
+            crate::BuiltinPreludeId::DIVIDE_BY_ZERO | crate::BuiltinPreludeId::DIV_OVERFLOW => {
+                Constructor::Enum {
+                    nominal: self.types.prelude_nominal(super::PreludeType::DivError)?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::DIV_OVERFLOW),
+                }
+            }
+            crate::BuiltinPreludeId::OPEN
+            | crate::BuiltinPreludeId::WRITTEN
+            | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
+                nominal: self
+                    .types
+                    .prelude_nominal(super::PreludeType::DecisionState)?,
+                variant: match id {
+                    crate::BuiltinPreludeId::OPEN => 0,
+                    crate::BuiltinPreludeId::WRITTEN => 1,
+                    _ => 2,
+                },
+            },
+            crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
+                Constructor::Enum {
+                    nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
+                    variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
+                }
+            }
+            crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
+                nominal: self
+                    .types
+                    .prelude_nominal(super::PreludeType::NarrowError)?,
+                variant: 0,
+            },
+            _ => {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(UnsupportedSemanticFeature::PreludeNominalValues, node);
+            }
+        })
+    }
+
     pub(super) fn check_construct(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -1749,82 +1877,9 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 self.source_constructor(check_context, node, declaration, &function.substitution)?
             }
-            ResolvedTarget::Prelude(id) => match id {
-                // [TYPE-5] the prelude generic nominals are constructed
-                // through these variant constructors, and they write the
-                // nominal's arguments in every position, mandatorily:
-                // `None()` has no operand to supply them and construction
-                // never consults an expected nominal type [TYPE-6]. The
-                // written arguments are read here exactly as
-                // `generic_substitution` reads a source generic's, so both
-                // classes cite TYPE-5 at the complete `construct`.
-                crate::BuiltinPreludeId::NONE | crate::BuiltinPreludeId::SOME => {
-                    let value = self.option_type_argument_with(
-                        check_context,
-                        node,
-                        &function.substitution,
-                    )?;
-                    Constructor::Enum {
-                        nominal: self
-                            .types
-                            .prelude_nominal(super::PreludeType::Option(value))?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::SOME),
-                    }
-                }
-                crate::BuiltinPreludeId::OK | crate::BuiltinPreludeId::ERR => {
-                    let (ok, error) = self.result_type_arguments_with(
-                        check_context,
-                        node,
-                        &function.substitution,
-                    )?;
-                    Constructor::Enum {
-                        nominal: self
-                            .types
-                            .prelude_nominal(super::PreludeType::Result(ok, error))?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::ERR),
-                    }
-                }
-                crate::BuiltinPreludeId::OVERFLOW => Constructor::Enum {
-                    nominal: self.types.prelude_nominal(super::PreludeType::Overflow)?,
-                    variant: 0,
-                },
-                crate::BuiltinPreludeId::DIVIDE_BY_ZERO | crate::BuiltinPreludeId::DIV_OVERFLOW => {
-                    Constructor::Enum {
-                        nominal: self.types.prelude_nominal(super::PreludeType::DivError)?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::DIV_OVERFLOW),
-                    }
-                }
-                crate::BuiltinPreludeId::OPEN
-                | crate::BuiltinPreludeId::WRITTEN
-                | crate::BuiltinPreludeId::KILLED => Constructor::Enum {
-                    nominal: self
-                        .types
-                        .prelude_nominal(super::PreludeType::DecisionState)?,
-                    variant: match id {
-                        crate::BuiltinPreludeId::OPEN => 0,
-                        crate::BuiltinPreludeId::WRITTEN => 1,
-                        _ => 2,
-                    },
-                },
-                crate::BuiltinPreludeId::NEXT | crate::BuiltinPreludeId::NEEDS => {
-                    Constructor::Enum {
-                        nominal: self.types.prelude_nominal(super::PreludeType::ScanStep)?,
-                        variant: u32::from(id == crate::BuiltinPreludeId::NEEDS),
-                    }
-                }
-                crate::BuiltinPreludeId::NARROW_ERROR => Constructor::Enum {
-                    nominal: self
-                        .types
-                        .prelude_nominal(super::PreludeType::NarrowError)?,
-                    variant: 0,
-                },
-                _ => {
-                    return self
-                        .types
-                        .declarations
-                        .unsupported(UnsupportedSemanticFeature::PreludeNominalValues, node);
-                }
-            },
+            ResolvedTarget::Prelude(id) => {
+                self.prelude_constructor(check_context, node, id, &function.substitution)?
+            }
             _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
         };
         let declared_fields = match constructor {
@@ -2020,15 +2075,6 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         spelling
     }
-    /// The operator token's owning node inside one `clause_op` [GRAM-5]: the
-    /// `compare_op` node it selected, or the `clause_op` itself when the
-    /// operator is one of the five infix `defined` domain queries.
-    pub(super) fn clause_operator_node(&self, operator: NodeId) -> Result<NodeId, CheckStop> {
-        Ok(self
-            .tree
-            .first_child_with(operator, Production::CompareOp)?
-            .unwrap_or(operator))
-    }
     /// The [OP-1] row one `affine_add_op` names [GRAM-4].
     fn affine_add_operation(&self, operator: NodeId) -> Result<CheckedIntegerOperation, CheckStop> {
         let [terminal] = self.tree.direct_token_indices(operator)? else {
@@ -2186,7 +2232,8 @@ impl<'unit> TypeContext<'unit> {
                 crate::semantic::CheckedValue::Array { elements, .. } => {
                     pending.extend(elements);
                 }
-                crate::semantic::CheckedValue::Struct { ty, fields } => {
+                crate::semantic::CheckedValue::Struct { ty, fields }
+                | crate::semantic::CheckedValue::Enum { ty, fields, .. } => {
                     if !spellings.contains_key(ty)
                         && let Ok(name) = self.checked_type_name(*ty)
                     {
@@ -2383,21 +2430,52 @@ impl<'unit> TypeContext<'unit> {
     }
     /// The callee one function argument names [GRAM-2 `function_arg`]: the
     /// instance it selects when one exists, and otherwise the declaration
-    /// or formal parameter it names.
+    /// or formal parameter it names. Where its own arguments take more than
+    /// [`WRITTEN_ARGUMENTS`] bytes, they are described in words: a function
+    /// that names another twice would double the text at each level. The
+    /// description holds a digest of them, so that two types which differ in
+    /// such arguments alone never read the same.
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
     ) -> Result<String, CheckStop> {
+        let reference = match function {
+            super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
+            super::behavior::FunctionArgument::Parameter(_) => None,
+        };
+        if let Some(known) = reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned()) {
+            return Ok(known);
+        }
         if let Some(signature) = self
             .function_argument_instance(function)
             .ok()
             .and_then(|instance| self.signatures.get(instance.0 as usize))
         {
-            return self.render_function_instance(signature);
+            let unnamed = self.behavior.unnamed.get();
+            let mut spelling = self.render_function_instance(signature)?;
+            if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
+                let digest = crate::spec::sha256::digest(spelling.as_bytes());
+                let mut words = "arguments too long to write out, digest ".to_owned();
+                for byte in &digest[..8] {
+                    let _ = write!(words, "{byte:02x}");
+                }
+                spelling = format!("{}::<{}>", signature.name, crate::diagnostic_repairs::described(&words));
+            }
+            // Below a function that has no instance yet the text may change.
+            if let Some(id) = reference
+                && self.behavior.unnamed.get() == unnamed
+            {
+                self.behavior.spellings.borrow_mut().insert(id, spelling.clone());
+            }
+            return Ok(spelling);
         }
         let declaration = match function {
             super::behavior::FunctionArgument::Source { reference, .. } => {
-                self.function_reference(reference)?.declaration
+                let reference = self.function_reference(reference)?;
+                if reference.substitution.len() > 0 {
+                    self.behavior.unnamed.set(self.behavior.unnamed.get() + 1);
+                }
+                reference.declaration
             }
             super::behavior::FunctionArgument::Parameter(parameter) => match parameter {
                 super::generics::GenericParameterKey::Source(declaration)

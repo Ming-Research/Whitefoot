@@ -15,7 +15,7 @@ by the row, supplying the second premise of `releaseFixedPerEdge_of_parts`.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace Occupancy
 
 variable {P Ty : Type}
@@ -284,7 +284,9 @@ private theorem fields_at {t u : Ty} {heap tag ps} {n i : Nat} {s : StepR Ty}
       | nil => simp [heq] at hv
       | cons f fs =>
         rw [heq] at hv
-        simpa only [heq, hv] using hf.2
+        have shape := hf.2
+        simp only [heq, hv, Bool.and_eq_true] at shape
+        exact shape.2
     · intro x pre ss
       simp only [siblingReleases.go, stepTy, hv, Option.bind_some, hu, Option.getD_some]
       rfl
@@ -855,6 +857,10 @@ private theorem resolve_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     staticTakes (resolveAccesses kw c a p) = [] :=
   List.filter_eq_nil_iff.mpr fun _ h => by rw [resolveAccesses_read h]; decide
 
+omit [DecidableEq Ty] in
+private theorem valueRead_takes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : staticTakes (valueRead kw c a p) = [] :=
+  List.filter_eq_nil_iff.mpr fun _ h => by rw [valueRead_read h]; decide
+
 private def moves (ls : List (Leaf Ty)) : List (RPlace Ty) :=
   ls.filterMap fun
     | .use p .move => some p
@@ -869,7 +875,7 @@ private theorem leaf_takes (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
   cases l with
   | lit => rfl
   | use p sp =>
-    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, List.nil_append] <;> rfl
+    cases sp <;> simp only [leafAccesses, static_append, resolve_reads, valueRead_takes, List.nil_append] <;> rfl
 
 omit [DecidableEq Ty] in
 private theorem leaves_take (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty)) :
@@ -937,7 +943,7 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   case pop => exact (np ⟨_, _, rfl⟩).elim
   all_goals
     refine ⟨?_, by exact eq _⟩
-    simp only [evAccesses, Ev.operands, static_append, resolve_reads, leaves_take, leaf_takes,
+    simp only [evAccesses, Ev.operands, static_append, resolve_reads, valueRead_takes, leaves_take, leaf_takes,
       binder, covered, tail, List.append_nil, List.nil_append]
     <;> try rfl
   case init => simp [staticTakes]
@@ -1084,11 +1090,11 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
   have hsel : Place.binding act x ∈ selPlaces c.tc val initial act ⟨r, steps⟩ :=
     List.contains_iff_mem.mp hq
   rw [ov_selPlaces, ov_conc_fold] at hsel
-  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ hsel
+  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ (ov_places_reach hsel)
   have eq : Root.binding act x = q.root := (ov_covers_iff.mp he).1
   cases r with
   | binding y =>
-    rw [ov_mem_one.mp hr] at eq
+    rw [ov_reach_one.mp hr] at eq
     have hxy : x = y := (Root.binding.inj eq).2
     subst y
     have hn : StepR.deref ∉ steps := fun h => nd _ h rfl
@@ -1099,9 +1105,9 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
   | state y =>
     simp only [rootSel] at hr
     split at hr
-    · rw [ov_mem_one.mp hr] at eq
+    · rw [ov_reach_one.mp hr] at eq
       contradiction
-    · contradiction
+    · exact absurd hr ov_reach_none
 
 private theorem Matched.moved {a : AState Ty} {ls : List (Leaf Ty)}
     (hm : Matched c val initial bf act as ss dests)
@@ -1357,14 +1363,14 @@ value then has to be present even though the result is pending. Follow
 the same whole writes and consumptions as for cleanup. A call has no
 cleanup premise, so locate a pop's slot by the row's own accesses. -/
 
-private def PopSlots (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (es : List (Ev Ty))
+private def PopSlots (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (es : List (Ev Ty))
     (as : List Access) : Prop :=
   ∀ pre p y post, es = pre ++ .pop p y :: post →
     let before := pre.foldl (fun s e => (evStep c s e).1) a
     let n := (nodeAccessesFrom kw c k a pre).length + (resolveAccesses kw c before p).length
     ∃ z, as[n + 3]? = some z ∧ z.kind = .consume ∧ z.place.path ≠ []
 
-private theorem pop_slots {C : Type} [Code C P] (d : RowContext C P Ty) :
+private theorem pop_slots {C : Type} [Code C P] (d : RowDone C P Ty) :
     PopSlots d.widths d.context d.input 0 d.node.evs (RowEvent.accesses d.events) := by
   intro pre p y post he
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, he.symm⟩
@@ -1461,7 +1467,7 @@ private theorem call_present {a : AState Ty} {k : Nat} {fn : Nat} {args : List (
 /-- A binding live just before an ordinary call still holds a value in
 the store that enters the callee if none of the arguments moves it.
 The destination itself need not be dead. -/
-theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
+theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
     {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String} {x : String}
     (last : d.node.evs = d.node.evs.dropLast ++ [.call fn args ws dest false])
     (tail : d.node.evs.any Ev.isTailCall = false)
@@ -1495,7 +1501,7 @@ theorem present_at_call {C : Type} [Code C P] (d : RowContext C P Ty)
   have nd : d.input.live.Nodup := by
     rw [(pass.atNode lt).before] at ins
     exact Option.some.inj (Option.some.inj ins) ▸ (pass.goodAt lt).1.liveNodup
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched : Matched d.context (d.R.val d.m d.f) d.m.store d.snapshot d.f.act
       (RowEvent.accesses d.events) (nodeAccesses d.widths d.context d.input d.node.evs) d.ctl.pendingDest :=

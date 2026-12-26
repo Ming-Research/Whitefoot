@@ -114,7 +114,7 @@ private theorem field_fit {i : Nat} {fs : List Ty}
       | cons u us =>
         simp only [hv] at ht shape
         rw [ht] at shape
-        exact shape
+        exact (Bool.and_eq_true_iff.mp shape).2
     obtain ⟨a, ha, hfit⟩ := part_fit hparts hp
     rw [hi] at ha
     cases ha
@@ -319,7 +319,7 @@ private theorem range_elements {len head cap : Nat} {os : List Nat}
     (law : LawfulCells tc) (hf : FitsIfPresent tc st t q) (he : tc.elem t = some e)
     (hd : descriptor st q = some (len, head, cap)) (bound : ∀ i ∈ os, i < filledEnd tc t len cap)
     (s : StepR Ty) :
-    Selected tc st t (some s) (.elems q (slotPlaces (tc.subscript t) q head cap os)) := by
+    Selected tc st t (some s) (.elems q.run (slotPlaces (tc.subscript t) q head cap os)) := by
   refine ⟨e, he, ?_⟩
   intro r hr
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hr
@@ -349,8 +349,10 @@ private theorem range_step {u : Ty} {lo hi : Sym}
         (fun _ h => by rw [hfe]; exact Nat.lt_of_lt_of_le (mem_offsets.mp h).2 le) _
   | elems b es =>
     obtain ⟨a, ha, fit⟩ := hf
-    simp only [selStep, Option.some.injEq] at hs
-    subst out
+    simp only [selStep] at hs
+    split at hs
+    · cases hs
+    cases hs
     exact ⟨a, ha, fun r h => fit r (List.mem_of_mem_drop (List.mem_of_mem_take h))⟩
 
 private theorem page_step {u : Ty} {k : Sym}

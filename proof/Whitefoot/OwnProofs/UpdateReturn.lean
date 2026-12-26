@@ -234,7 +234,7 @@ theorem word_fits {u : Ty} {L : List Place} (kept : Protected q z) (word : wordT
       cases cover
     · rw [RowKept.exempt mem cover] at ended
       cases ended
-  obtain ⟨_, _, _, _, _, _, rfl, _⟩ := wordTyped_iff.mp word
+  obtain rfl := wordTyped_ty word
   obtain ⟨w, value, leaf⟩ := RowHeldFit.word_head_same h.law old open'
   have head := RowKept.Edit.head (.inr ⟨_, h.put⟩) (q := z) (by rw [off]; simp)
   rw [value] at head
@@ -253,7 +253,7 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
     refValid tr' r = true := by
   obtain ⟨i, last⟩ := h.recorded r w ts held targets
   obtain ⟨x, a, rfl⟩ := h.trace
-  apply Creation.valid_push last old _ (by simp [Creation.last_push, Creation.written])
+  refine Creation.valid_push last old _ (by simp [Creation.last_push, Creation.written]) ?_
   intro ev he
   change some (.write q : InvEv Place Root) = some ev at he
   cases he
@@ -265,7 +265,8 @@ theorem valid {r : Root} {w : Held} {ts : List Place} (held : s.root? r = some w
     refine List.any_eq_false.mpr fun o ho hit => ?_
     have no : q.covers o = false := by
       rcases List.mem_append.mp ho with range | key
-      · exact base o (Option.mem_toList.mp range)
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp range
+        exact base b (Option.mem_toList.mp hb)
       · exact keys o key
     have off : rangePathEnds (.write q : InvEv Place Root) o = false := by
       simpa [rangePathEnds, invalidates, rangePathRel] using no
@@ -337,7 +338,7 @@ end Edit
 
 /-! ## The frames of the caller's stack -/
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}
   {callers rest : List (Frame P)} {above g : Frame P} {fn r : Nat} {b : Body Ty} {a : AState Ty}
   {y m' : Machine P} {q p : Place} {ty : Ty} {v : Owned} {L : List Place}
 
@@ -346,12 +347,13 @@ when the row starts. -/
 theorem callers_here (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (suffix : (above :: g :: rest) <:+ d.st.frames) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true :=
+      (∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true :=
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))
-      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (entry_not_constant d stack before)
+      before (by rw [← stack]; exact suffix)
   ⟨fn, r, b, a, here, share.imp fun _ held => held.1, agree⟩
 
 /-! ### The place before the write -/
@@ -378,7 +380,7 @@ theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers
 /-- The row keeps the types its callers declare. -/
 theorem row_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
     d.R.rootTy gs d.store = d.R.rootTy gs d.m.store :=
-  types_kept d.reached d.running d.result d.point d.body d.atNode
+  types_kept d.reached d.running d.ran d.point d.body d.atNode
     (fun x hx => by rw [stack]; exact List.mem_cons_of_mem _ (sub x hx))
     (fun x hx act => by
       have lt := callers_lower stack x (sub x hx)
@@ -395,7 +397,7 @@ theorem drop_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} 
 stack that it has with the running frame above: a state has another only
 through the binding of a statement that frame has open. -/
 theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : RowEdits.Outside d x) :
-    d.R.rootTy callers d.m.store x = startTy d x := by
+    d.R.rootTy callers d.m.store x = startTy d.toRowContext x := by
   change _ = d.R.rootTy d.st.frames d.m.store x
   rw [stack]
   cases x with
@@ -410,11 +412,53 @@ theorem callers_type (stack : d.st.frames = d.f :: callers) {x : Root} (out : Ro
       Option.bind_none]
   | _ => rfl
 
+/-- Once the activation has ended the callers declare the types of their roots
+as the whole stack did when the row started. -/
+theorem ended_types (stack : d.st.frames = d.f :: callers) (store : y.store = d.store.dropActivation d.f.act)
+    {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext x := by
+  rw [store, drop_types stack fun _ hx => hx, row_types stack fun _ hx => hx]
+  exact callers_type stack out
+
+/-- A place the frame above saves for its return is apart from one it may
+write, or both are one whole binding of a primitive type. -/
+theorem saved_apart (stack : d.st.frames = d.f :: callers) (store : y.store = d.store.dropActivation d.f.act)
+    (h : Here d callers above g rest fn r b a) (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q)
+    (hp : p ∈ above.dests) {u : Store} {t : Ty} (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true)
+    (written : typedAt d.R.tc y.store (d.R.rootTy callers y.store) ty q = true) :
+    q.overlaps p = false ∨ ∃ x u', p = Place.binding g.act x ∧ q = Place.binding g.act x ∧
+      b.decl? x = some (u', .own) ∧ d.R.tc.primitive u' = true := by
+  have foot := dest_foot d.reached d.running h.suffix hp typed
+  by_cases prot : p ∈ protectedDest d.R.tc b g.act above.dests
+  · left
+    rcases place with ⟨w, hw, cover⟩ | off
+    · have no := List.all_eq_true.mp (h.waits.allows w hw).2.2 p prot
+      have no := ov_apart_of_covers (by simpa using no) (ov_covers_refl p) cover
+      unfold Place.overlaps at no ⊢
+      rw [Bool.or_comm]
+      exact no
+    · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
+  obtain ⟨x, u', rfl, decl, prim⟩ := unprotected hp prot
+  cases over : q.overlaps (Place.binding g.act x) with
+  | false => exact .inl rfl
+  | true =>
+    have root : q.root = .binding g.act x := by
+      by_cases same : q.root = (Place.binding g.act x).root
+      · exact same
+      · rw [ov_overlaps_of_root same] at over
+        cases over
+    have out : RowEdits.Outside d q.root := by
+      rw [root]
+      exact h.outside (Foot.own x)
+    have typedQ : typedAt d.R.tc y.store (startTy d.toRowContext) ty q = true := by
+      rw [EntriesTyped.typedAt_root (ended_types stack store out).symm]
+      exact written
+    exact .inr ⟨x, u', rfl, h.primitive_whole decl prim root (placeTyped_of_typed typedQ), decl, prim⟩
+
 /-! ### The write in the callers' stack -/
 
 /-- The machine `y` after the callee's activation has ended, and `m'` with the
 result `v` written to `q`. -/
-structure After (d : RowContext C P Ty) (callers : List (Frame P)) (y m' : Machine P) (q : Place) (ty : Ty)
+structure After (d : RowDone C P Ty) (callers : List (Frame P)) (y m' : Machine P) (q : Place) (ty : Ty)
     (v : Owned) : Prop where
   stack : d.st.frames = d.f :: callers
   before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers
@@ -456,9 +500,8 @@ theorem root {x : Root} (out : ∀ n, x ≠ .binding d.f.act n) : y.store.root? 
 
 /-- The callers declare the types of their roots as the whole stack did when
 the row started. -/
-theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d x := by
-  rw [k.store, drop_types k.stack fun _ hx => hx, row_types k.stack fun _ hx => hx]
-  exact callers_type k.stack out
+theorem types {x : Root} (out : RowEdits.Outside d x) : d.R.rootTy callers y.store x = startTy d.toRowContext x :=
+  ended_types k.stack k.store out
 
 /-- And so any of them alone. -/
 theorem low_types {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
@@ -504,7 +547,7 @@ theorem binding (x : String) : y.store.root? (.binding g.act x) = d.store.root? 
 
 theorem machine : SameMachine d.m.store y.store g.act := fun n special => (k.binding h n).trans (h.machine n special)
 
-theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) : ∃ w : RowSelection Ty,
       w.Known d.R.tc (d.R.val d.m g) g.act y.store (d.R.rootTy callers y.store) b z := by
   obtain ⟨w, before, after⟩ := h.known_after share mem valid
@@ -517,7 +560,8 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     refine k.types (h.outside (foot x.root ?_))
     rcases hx with target | base
     · exact .inl ⟨x, target, rfl⟩
-    · exact .inr ⟨x, base, rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inr ⟨b, hb, rfl⟩
   · intro x typed
     refine k.root fun n eq => ?_
     rw [eq, k.untyped n] at typed
@@ -527,14 +571,14 @@ theorem named (x : String) (p : Place) (ks : List Place)
     (held : y.store.root? (.binding g.act x) = some (.ref p ks)) :
     ReferenceNames.MayHoldRef b x := by
   rw [k.binding h] at held
-  rcases CallScope.row_reference d.reached d.running d.result held rfl with prior | ⟨⟨n, eq⟩, _⟩
+  rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
   · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [p]) prior rfl
   · exact ((h.outside (Foot.own x)).own n eq).elim
 
 /-- The frame agrees after the write, where the place written is in none of its
 bindings that is not live and no proper ancestor of an entry target it
 reaches. -/
-theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a = true)
+theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
     (dead : ∀ x, x ∉ a.live → q.root ≠ .binding g.act x)
     (entries : ∀ x, b.inRow x = true → ∀ w, d.m.store.root? (.binding g.act (entryName x)) = some w →
       ∀ z ∈ w.targets.getD [], Protected q z)
@@ -567,44 +611,19 @@ theorem frame (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
 /-- A place the frame above saves for its return is settled. -/
 theorem saved (place : WaitingWrites.Apart d.R d.m id above (g :: rest) q) (hp : p ∈ above.dests) {u : Store} {t : Ty}
     (typed : typedAt d.R.tc u (d.R.rootTy (g :: rest) u) t p = true) : Settled q m'.store p := by
-  have foot := dest_foot d.reached d.running h.suffix hp typed
-  by_cases prot : p ∈ protectedDest d.R.tc b g.act above.dests
-  · have away : q.overlaps p = false := by
-      rcases place with ⟨w, hw, cover⟩ | off
-      · have no := List.all_eq_true.mp (h.waits.allows w hw).2.2 p prot
-        have no := ov_apart_of_covers (by simpa using no) (ov_covers_refl p) cover
-        unfold Place.overlaps at no ⊢
-        rw [Bool.or_comm]
-        exact no
-      · exact ov_overlaps_of_root fun same => off (by rw [same]; exact foot)
-    exact ⟨protected_apart away, .inl away⟩
-  obtain ⟨x, u', rfl, decl, prim⟩ := unprotected hp prot
-  cases over : q.overlaps (Place.binding g.act x) with
-  | false => exact ⟨protected_apart over, .inl over⟩
-  | true =>
-    have root : q.root = .binding g.act x := by
-      by_cases same : q.root = (Place.binding g.act x).root
-      · exact same
-      · rw [ov_overlaps_of_root same] at over
-        cases over
-    have out : RowEdits.Outside d q.root := by
-      rw [root]
-      exact h.outside (Foot.own x)
-    have typedQ : typedAt d.R.tc y.store (startTy d) ty q = true := by
-      rw [EntriesTyped.typedAt_root (k.types out).symm]
-      exact k.write.typed
-    have whole := h.primitive_whole decl prim root (placeTyped_of_typed typedQ)
-    have address := k.write.address
-    have declared : d.R.rootTy callers y.store (.binding g.act x) = some u' :=
-      (k.types (h.outside (Foot.own x))).trans (h.own_type decl)
-    have value := k.write.value
-    rw [whole] at address value ⊢
-    have same : u' = ty := by
-      simpa [RowEdit.addressTy, Place.binding, declared, RowEdit.route] using address
-    refine ⟨protect fun _ => Nat.le_refl _, .inr fun w hw => ?_⟩
-    rw [value] at hw
-    obtain rfl := Option.some.inj hw
-    exact RowOwners.primitive_quiet k.write.law prim (same ▸ k.write.fit)
+  rcases saved_apart k.stack k.store h place hp typed k.write.typed with away | ⟨x, u', rfl, whole, decl, prim⟩
+  · exact ⟨protected_apart away, .inl away⟩
+  have address := k.write.address
+  have declared : d.R.rootTy callers y.store (.binding g.act x) = some u' :=
+    (k.types (h.outside (Foot.own x))).trans (h.own_type decl)
+  have value := k.write.value
+  rw [whole] at address value ⊢
+  have same : u' = ty := by
+    simpa [RowEdit.addressTy, Place.binding, declared, RowEdit.route] using address
+  refine ⟨protect fun _ => Nat.le_refl _, .inr fun w hw => ?_⟩
+  rw [value] at hw
+  obtain rfl := Option.some.inj hw
+  exact RowOwners.primitive_quiet k.write.law prim (same ▸ k.write.fit)
 
 omit h in
 /-- The frames below `above` agree after the write, where the place written is
@@ -672,7 +691,8 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
       have position : pendingPosition d.R.tc y.store (d.R.rootTy (g :: rest) y.store) t p = true := position
       change pendingPosition d.R.tc m'.store (d.R.rootTy (g :: rest) m'.store) t p = true
       rw [k.wrote_types h.low]
-      obtain ⟨typed, filled⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨typed, both⟩ := Bool.and_eq_true_iff.mp position
+      obtain ⟨filled, last⟩ := Bool.and_eq_true_iff.mp both
       have out := h.outside (dest_foot d.reached d.running h.suffix hp typed)
       have eq : d.R.rootTy callers y.store p.root = d.R.rootTy (g :: rest) y.store p.root := by
         have typed := typed
@@ -680,7 +700,8 @@ theorem below : ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame 
         rw [k.types out]
         exact suffix_root d.reached (Here.strand (d := d)) h.suf typed
       have safe := (settled' p (List.mem_append_right _ hp)).1
-      refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed, ?_⟩
+      refine Bool.and_eq_true_iff.mpr ⟨k.write.chain.typed safe typed,
+        Bool.and_eq_true_iff.mpr ⟨?_, (k.write.chain.last safe).trans last⟩⟩
       rw [← filled_root eq, k.write.chain.filled safe, filled_root eq]
       exact filled
     · exact below rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
@@ -690,13 +711,11 @@ end After
 
 /-! ## The caller -/
 
-namespace After
-variable (k : After d (g :: rest) y m' q ty v) (h : Here d (g :: rest) above g rest fn r b a)
-  (src : Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q)
-include k h src
-
-/-- A binding of the caller that holds the place written is live. -/
-theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (out : x ∉ a.live) :
+/-- A binding of the caller that holds the place its result goes to is live. -/
+theorem source_live (h : Here d callers above g rest fn r b a)
+    (src : Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q) {s : Store}
+    (typed : typedAt d.R.tc s (d.R.rootTy (g :: rest) s) ty q = true)
+    (wf : heldWellFormed d.m.store g.act = true) {x : String} (out : x ∉ a.live) :
     q.root ≠ .binding g.act x := by
   intro root
   rcases src with ⟨e, _, _, z, hz, cover⟩ | ⟨x', root', live⟩ | ⟨o, root', _⟩
@@ -711,7 +730,7 @@ theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (o
         ((ov_covers_iff.mp cover).1.symm.trans root)
   · obtain ⟨_, rfl⟩ := Root.binding.inj (root.symm.trans root')
     refine out (live ?_)
-    obtain ⟨u, typed, _⟩ := typed_binding root k.write.typed
+    obtain ⟨u, typed, _⟩ := typed_binding root typed
     rw [root] at typed
     cases decl : b.decl? x with
     | none => simp [Realized.rootTy, stackRootTy, h.waits.point, h.waits.body, decl] at typed
@@ -721,6 +740,16 @@ theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (o
       simp [Body.isOwn, decl]
   · rw [root] at root'
     cases root'
+
+namespace After
+variable (k : After d (g :: rest) y m' q ty v) (h : Here d (g :: rest) above g rest fn r b a)
+  (src : Source b g.act a.live (StateHeld.Opened d.R g) d.m.store q)
+include k h src
+
+/-- A binding of the caller that holds the place written is live. -/
+theorem source_dead (wf : heldWellFormed d.m.store g.act = true) {x : String} (out : x ∉ a.live) :
+    q.root ≠ .binding g.act x :=
+  source_live h src k.write.typed wf out
 
 omit k in
 /-- No entry target the caller's row reaches lies strictly inside the place

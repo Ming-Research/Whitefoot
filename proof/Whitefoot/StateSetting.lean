@@ -76,6 +76,53 @@ def SPath.subscripts (p : SPath) : List String :=
     | .index i => some i
     | _ => none
 
+/-- Whether two steps are identical whatever the state [OWN-7]: they select
+one field, one payload field of a variant, or an element by one value or by
+two equal literals. `lit` gives the integer of a subscript that is a
+literal. -/
+def SStep.same (lit : String → Option Int) (s t : SStep) : Bool :=
+  s == t ||
+    match s, t with
+    | .index i, .index j =>
+      match lit i, lit j with
+      | some a, some b => a == b
+      | _, _ => false
+    | _, _ => false
+
+/-- Two steps no read and write along which meet, whatever the state: two
+fields, two payload fields, of one variant or of two, only one of which a
+value holds [STATE-3], or two different literal subscripts [OWN-7]. -/
+def SStep.apart (lit : String → Option Int) : SStep → SStep → Bool
+  | .field f, .field g => f != g
+  | .payload v f, .payload w g => v != w || f != g
+  | .index i, .index j =>
+    match lit i, lit j with
+    | some a, some b => a != b
+    | _, _ => false
+  | _, _ => false
+
+/-- Whether two steps leave the comparison of the steps below them open:
+they are one, or both are subscripts, which select one storage or two that
+are apart [OWN-7]. -/
+def SStep.passes (lit : String → Option Int) (s t : SStep) : Bool :=
+  s.same lit t ||
+    match s, t with
+    | .index _, .index _ => true
+    | _, _ => false
+
+/-- Whether the steps of two paths below one root separate them with no fact
+of a state [OWN-7, STATE-3]. -/
+def SPath.apart (lit : String → Option Int) : SPath → SPath → Bool
+  | s :: p, t :: q => s.apart lit t || (s.passes lit t && SPath.apart lit p q)
+  | _, _ => false
+
+/-- The rest of the path `p` below the path `q`, where the steps alone put
+`p` at or below it [OWN-7, STATE-3]. -/
+def SPath.below (lit : String → Option Int) : SPath → SPath → Option SPath
+  | p, [] => some p
+  | s :: p, t :: q => if s.same lit t then SPath.below lit p q else none
+  | [], _ :: _ => none
+
 /-- The read at a particular occurrence. The term includes the whole suffix
 and each subscript. A selection consumes its own base, so a second use of
 the name contributes a separate read. -/
@@ -92,8 +139,9 @@ abbrev RangeMode := RangeKind
 elements, or the place `below` what the reference value `parent` refers to:
 a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
-interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. A loop's header knows
+interval uses the values of its two endpoints at formation, and records the
+reference value it is taken through, if any: to an earlier selection it slices,
+or to the one place whose elements it selects. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where
@@ -507,11 +555,28 @@ inductive Ver where
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
-own ordered list and do not query the layout of the backing object. -/
+own ordered list and do not query the layout of the backing object. A segment
+is looked up at its position, as an element is, and any other selector of a
+row by itself. -/
 inductive LayoutQuery where
   | slot (index : Int)
+  | segment (index : Int)
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
+
+/-- The query of a subscript at an offset, or of a measure. -/
+def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
+  | none => .slot z
+  | some m => .measure m
+
+/-- The query of a row's selector, where `idx` gives the positions: a segment's
+at the integer its position has. -/
+def LayoutQuery.group (idx : String → Option Int) : SRowSelection → LayoutQuery
+  | .segment x =>
+    match idx x with
+    | some z => .segment z
+    | none => .rowSlots (.segment x)
+  | sel => .rowSlots sel
 
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
@@ -519,7 +584,7 @@ structure StateSetting extends RelSetting where
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
-  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
+  rangeBinding : History → Root → Option (RunBase × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this
@@ -542,6 +607,10 @@ structure StateSetting extends RelSetting where
   /-- A row's result facts at its operands, relations over the operands and
   the result [OP-17] (L5). -/
   rowFacts : String → List Term → Term → List Rel
+  /-- Whether the two operands of a row may stand in either order for its
+  results to be one value [STATE-3]: the exact multiplication row's may, and
+  no other's. -/
+  commutes : String → Bool := fun _ => false
   /-- A row's Result value at machine operand values, where its Domain
   admits them [OP-17] (L5). -/
   apply : String → List Owned → Option Owned
@@ -569,6 +638,11 @@ structure StateSetting extends RelSetting where
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/
   layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
+  /-- Whether finding the slot of a subscript (`none`) or the value of a
+  measure (its name) may read the word that stores a measure, in any value of
+  a type [TYPE-12] (L3). A change of a word it does not read keeps what it
+  finds. A setting that says nothing says that every word may be read. -/
+  lookupReads : Ty → Option String → String → Bool := fun _ _ _ => true
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)
@@ -609,6 +683,18 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+-- spec STATE-3 615ddf22e2e33a95
+/-- Whether the results of row `r` at two lists of operands are one value:
+the operands are one in order, or in the other order where the row's two
+operands may stand in either [STATE-3]. `same` says which two operands are
+one. -/
+def StateSetting.sameOperands (σ : StateSetting) (same : String → String → Bool) (r : String)
+    (xs ys : List String) : Bool :=
+  (xs.length == ys.length && (xs.zip ys).all fun (x, y) => same x y) ||
+    (σ.commutes r && match xs, ys with
+      | [a, b], [c, d] => same a d && same b c
+      | _, _ => false)
 
 /-- The measures a type has, in the order of its Measures cell [TYPE-12]. -/
 def StateSetting.partMeasures (σ : StateSetting) (ty : σ.Ty) : List String :=

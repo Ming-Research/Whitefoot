@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::sources::Names;
-use super::super::sources::obligations::{self, RecordKind};
-use super::super::state::{StateFailure, Types};
+use super::super::sources::contracts::ContractTable;
+use super::super::state::{StateFailure, Types, facts};
 use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::Summaries;
 use super::coverage::{Coverage, coverage};
@@ -28,6 +28,8 @@ use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::permission::own_footprints::OwnFootprint;
+use crate::semantic::overlap::storage::CalleeBoundary;
+use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
@@ -53,6 +55,9 @@ pub(crate) struct Spelling {
 pub(crate) struct OldVerdict {
     pub(crate) key: Key,
     pub(crate) granted: bool,
+    /// The kind of a permission's denial, with the statement form it does
+    /// not judge where that is why; empty for any other verdict.
+    pub(crate) denial: String,
 }
 
 /// One inventory's inputs.
@@ -66,10 +71,22 @@ struct Group {
     boundaries: Vec<Boundary>,
     handles: Vec<bool>,
     bodies: BTreeMap<u32, Body>,
+    contracts: Option<Arc<ContractTable>>,
     spellings: HashMap<NodePath, Spelling>,
     old: Option<Vec<OldVerdict>>,
+    /// The active checker's runs of each function, by its id.
+    old_runs: Option<BTreeMap<u32, Vec<Vec<NodePath>>>>,
     /// Each function's statements' own footprints, by its id.
     footprints: BTreeMap<u32, Vec<OwnFootprint>>,
+    lowered: Option<Lowered>,
+}
+
+/// What lowering's table was formed from for the active checker, and that
+/// table.
+struct Lowered {
+    functions: Vec<CheckedFunction>,
+    rows: Vec<CalleeBoundary>,
+    overlap: ProgramOverlap,
 }
 
 /// One inventory's functions as judged.
@@ -80,14 +97,63 @@ pub(crate) struct GroupRecord {
     pub(crate) old: Option<Vec<OldVerdict>>,
 }
 
+/// What judging one function's permissions once took.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Counts {
+    /// The instructions walked and the values copied for members judged alone.
+    pub(crate) walked: usize,
+    pub(crate) values: usize,
+    /// The facts joins went through, those placed in blocks, and those copied
+    /// for a state of its own (`state::facts::counted`).
+    pub(crate) joined: usize,
+    pub(crate) placed: usize,
+    pub(crate) copied: usize,
+}
+
+impl Counts {
+    /// The counts of this thread so far.
+    fn so_far() -> Self {
+        let ([walked, values], [joined, placed, copied]) = (super::alone::counted::so_far(), facts::counted::so_far());
+        Self { walked, values, joined, placed, copied }
+    }
+
+    fn since(self, before: Self) -> Self {
+        Self {
+            walked: self.walked - before.walked,
+            values: self.values - before.values,
+            joined: self.joined - before.joined,
+            placed: self.placed - before.placed,
+            copied: self.copied - before.copied,
+        }
+    }
+}
+
+impl std::fmt::Display for Counts {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "{} instructions walked, {} values copied, {} facts joined, {} placed, {} copied",
+            self.walked, self.values, self.joined, self.placed, self.copied
+        )
+    }
+}
+
 /// One function's permissions.
 #[derive(Debug)]
 pub(crate) struct FunctionRecord {
     pub(crate) function: String,
     pub(crate) permissions: Result<Permissions, StateFailure>,
+    pub(crate) counts: Counts,
+    /// The runs the active checker gives the function, each statement by its
+    /// node; none where it did not judge them.
+    pub(crate) old_runs: Option<Vec<Vec<NodePath>>>,
     /// How the access list covers the active checker's footprints, where
     /// the group recorded them.
     pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
+    /// The table lowering reads for the function, formed from the active
+    /// checker's permission and from this one's; none where the active
+    /// checker did not judge it.
+    pub(crate) overlaps: Option<[FunctionOverlap; 2]>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
@@ -202,33 +268,23 @@ pub(crate) fn open_group(
 }
 
 /// Keeps one built function's analysis phase in this thread's group, and
-/// what the fact sources read where a counted loop of it carries a
-/// separation certificate or a header invariant.
+/// what the fact sources read.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };
-    let judged_alone = function
-        .range_facts
-        .loops
-        .values()
-        .any(|range| range.apart.is_some() || !range.invariants.is_empty())
-        || function
-            .obligations
-            .iter()
-            .any(|record| obligations::kind(function, record) == RecordKind::HeaderInvariant);
-    let sourced = judged_alone.then(|| Sourced {
-        contracts: inputs.contracts.clone(),
-        names: Names::of(function, form, inputs),
-    });
+    let names = Names::of(function, form, inputs);
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
+        // One inventory's functions are analyzed over one table.
+        let contracts = group.contracts.get_or_insert_with(|| Arc::new(inputs.contracts.clone()));
+        let contracts = Arc::clone(contracts);
         group.bodies.insert(
             function.id.0,
             Body {
                 function: function.clone(),
                 form: form.clone(),
-                sourced,
+                sourced: Sourced { contracts, names },
             },
         );
     }
@@ -269,6 +325,18 @@ pub(crate) fn record_old(verdicts: Vec<OldVerdict>) {
     }
 }
 
+/// Adds the active checker's runs of each function, by its id, to this
+/// thread's group.
+pub(crate) fn record_old_runs(runs: BTreeMap<u32, Vec<Vec<NodePath>>>) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.old_runs.get_or_insert_with(BTreeMap::new).extend(runs);
+    }
+}
+
 /// Adds each function's statements' own footprints, by its id, to this
 /// thread's group.
 pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
@@ -278,6 +346,22 @@ pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
         group.footprints.extend(footprints);
+    }
+}
+
+/// Keeps the table lowering reads in this thread's group, with the functions
+/// and the boundaries it was formed from.
+pub(crate) fn record_overlap(functions: &[CheckedFunction], rows: &[CalleeBoundary], overlap: &ProgramOverlap) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.lowered = Some(Lowered {
+            functions: functions.to_vec(),
+            rows: rows.to_vec(),
+            overlap: overlap.clone(),
+        });
     }
 }
 
@@ -334,11 +418,14 @@ fn judge_group(group: Group) -> GroupRecord {
         bodies: &group.bodies,
         boundaries: &group.boundaries,
         handles: &group.handles,
+        rows: group.lowered.as_ref().map_or(&[], |lowered| &lowered.rows),
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
     for (id, body) in &group.bodies {
+        let before = Counts::so_far();
         let first = permissions(&program, body, &mut summaries);
+        let counts = Counts::so_far().since(before);
         // Counted once [#1751].
         let again = super::super::derive::census::paused(|| permissions(&program, body, &mut summaries_again));
         let permissions = agree(first, again);
@@ -348,12 +435,28 @@ fn judge_group(group: Group) -> GroupRecord {
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
             permissions,
+            counts,
+            old_runs: group.old_runs.as_ref().map(|runs| runs.get(id).cloned().unwrap_or_default()),
             coverage: group
                 .footprints
                 .get(id)
                 .map(|footprints| coverage(&program, body, footprints)),
+            overlaps: None,
             spellings,
         });
+    }
+    if let Some(lowered) = &group.lowered {
+        let mut permitted = vec![Permitted::default(); lowered.functions.len()];
+        for (id, record) in group.bodies.keys().zip(&functions) {
+            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
+                *permitted = permissions.permitted();
+            }
+        }
+        let formed = ProgramOverlap::of(&lowered.functions, &lowered.rows, permitted);
+        for (id, record) in group.bodies.keys().zip(&mut functions) {
+            let table = |overlap: &ProgramOverlap| overlap.functions.get(*id as usize).cloned();
+            record.overlaps = table(&lowered.overlap).zip(table(&formed)).map(|(active, new)| [active, new]);
+        }
     }
     GroupRecord {
         functions,
@@ -373,7 +476,7 @@ mod tests {
                 second: NodePath { components: vec![1] },
                 verdict: Verdict::Granted,
             }],
-            loops: Vec::new(),
+            ..Permissions::default()
         }
     }
 

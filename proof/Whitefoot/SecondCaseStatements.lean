@@ -113,7 +113,7 @@ def SecondCaseEnds : Prop :=
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
   ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
-    secondCaseSym.joinOf secondCaseSym.preds referentBinding SPt.of
+    secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
 answers. -/
@@ -128,18 +128,18 @@ ownership statements and the answers proved on the same recorded arrivals
 give values in the places a subscript selects [WIN-1], values for live
 bindings [OWN-1] and existing targets for valid references [REF-2]. -/
 def SecondCaseOwnership : Prop :=
-  ∀ (C P : Type) [Code C P] [BEq P] (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
+  ∀ (C P : Type) [Code C P] [BEq P] [PointReading P] (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
-    StatementObjectsLive (P := P) c env →
     RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
     LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
       secondCaseDerives →
     QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-      Reaches c env (Machine.start c) m → m.record = true → ¬ Race m.trace →
-      RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+      Reaches c env (Machine.start c) m →
+      PassedFacts c env secondCaseCells secondCasePr secondCaseProg nodeOf m → m.record = true →
+      ¬ Race m.trace → RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
           p = base.extend [.index t i] →

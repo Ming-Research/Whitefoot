@@ -143,7 +143,7 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
       EvApart (Readable id holding) e := by
   intro e he
   rcases List.mem_cons.mp he with rfl | he
-  · refine ⟨?_, ?_, ?_⟩
+  · refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq
@@ -151,7 +151,7 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
     · intro _ eq
       cases eq
   · obtain rfl := List.mem_singleton.mp he
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, fun _ eq => by cases eq⟩
     · intro _ _ _ eq
       cases eq
     · intro _ eq _
@@ -299,9 +299,9 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
     frameAgrees R.tc (R.val m f) (store.setRoot (.state o) (some (.owned v)))
       (stateWritten (m.afterRow s store evs) s a o v).trace
       (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
-  let r : RowRun C P Ty :=
+  let r : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
-      ctl := .create .shared w v d n, reached := reach, running := run, point, body, atNode, ordinary
+      ctl := .create .shared w v d n, runs := reach.bare, running := run, point, body, atNode, ordinary
       state, out := after, result := hres }
   have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
     refine output_states_held r hfr ?_ ?_

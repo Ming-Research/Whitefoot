@@ -14,7 +14,7 @@ pub(super) const RECURSIVE_EFFECTS: &[RepairPair] = &[
   Branch(zero: Frozen<Node>, one: Frozen<Node>);
 }
 
-fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
+fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
   match &root^.inner {
     Empty() => {
       return None<u8>();
@@ -120,7 +120,7 @@ fn main() -> status: std::process::ExitStatus pure {
   Branch(zero: Box<Node>, one: Box<Node>);
 }
 
-fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
+fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
   match &root^.inner {
     Empty() => {
       return None<u8>();
@@ -255,15 +255,15 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "EFF-2",
         sentences: &[
-            "\n  expected_row: reads(root.inner.byte), reads(root.inner.children[index]), reads(root.inner.children.len)\n",
-            "\n  mechanical_fix: declare the row as `reads(root.inner.byte), reads(root.inner.children[index]), reads(root.inner.children.len)`, which covers every access the body makes and no other\n",
+            "\n  expected_row: reads(root.inner.byte), reads(root.inner.children.len), reads(root.inner.children[index])\n",
+            "\n  mechanical_fix: declare the row as `reads(root.inner.byte), reads(root.inner.children.len), reads(root.inner.children[index])`, which covers every access the body makes and no other\n",
         ],
         repaired: &[br#"struct Node {
   byte: u8;
   children: Slots<Box<Node>, 1>;
 }
 
-fn sum_path(root: &Box<Node>, index: u64) -> result: u8 reads(root.inner.byte), reads(root.inner.children[index]), reads(root.inner.children.len) {
+fn sum_path(root: &Box<Node>, index: u64) -> result: u8 reads(root.inner.byte), reads(root.inner.children.len), reads(root.inner.children[index]) {
   let byte = root^.inner.byte;
   if index < root^.inner.children.len {
     let child = &root^.inner.children[index];
@@ -323,14 +323,14 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "EFF-2",
         sentences: &[
-            "\n  expected_row: reads(root[index].inner.byte), reads(root.len)\n",
-            "\n  mechanical_fix: declare the row as `reads(root[index].inner.byte), reads(root.len)`, which covers every access the body makes and no other\n",
+            "\n  expected_row: reads(root.len), reads(root[index].inner.byte)\n",
+            "\n  mechanical_fix: declare the row as `reads(root.len), reads(root[index].inner.byte)`, which covers every access the body makes and no other\n",
         ],
         repaired: &[br#"struct Item {
   byte: u8;
 }
 
-fn sum_repeated(root: &Slots<Box<Item>, 1>, index: u64, remaining: u64) -> result: u8 reads(root[index].inner.byte), reads(root.len) {
+fn sum_repeated(root: &Slots<Box<Item>, 1>, index: u64, remaining: u64) -> result: u8 reads(root.len), reads(root[index].inner.byte) {
   if index < root^.len {
     let byte = root^[index].inner.byte;
     if remaining > 0_u64 {
@@ -692,7 +692,7 @@ fn recursive_repairs_are_exact_substitutions_and_acyclic_text_is_unchanged() {
             rejected.replacen("reads(first.inner.Leaf.byte)", row, 1)
         } else {
             rejected.replacen(
-                "reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte)",
+                "reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key)",
                 row,
                 1,
             )

@@ -101,16 +101,32 @@ def pastCount : BodyView FTy :=
 
 /-! ## EFF-1: the canonical order and coverage -/
 
--- EFF-1, "the canonical order is every read entry before every write entry,
--- each in written argument order": the reads of `p` precede the read of `q`,
--- so a read of `q` between two reads of `p` is out of order, at its place.
+-- EFF-1, the entries of a category in the order of their reference
+-- parameters: a read of `q` between two reads of `p` puts the second read of
+-- `p` out of order.
 #guard eff1Check [refP "p", refP "q"]
     [ent .reads "p" [.field "x"], ent .reads "q" [], ent .reads "p" [.field "y"]] ==
-  some ⟨1, .notCanonical⟩
--- The order says nothing of two entries of one parameter: either order is
--- canonical.
-#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == none
+  some ⟨2, .notCanonical⟩
+-- The parameters' order is the signature's, not the names'.
+#guard eff1Check [refP "q", refP "p"] [ent .writes "q" [], ent .writes "p" []] == none
+#guard eff1Check [refP "q", refP "p"] [ent .writes "p" [], ent .writes "q" []] == some ⟨1, .notCanonical⟩
+-- The entries of one parameter stand in the byte order of their paths.
+#guard eff1Check [refP "p"] [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"]] == some ⟨1, .notCanonical⟩
 #guard eff1Check [refP "p"] [ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == none
+-- `.` comes before `[`, a name before one it begins, and an uppercase letter
+-- before a lowercase one: `p.len`, `p.length`, `p[i]`, and `p.Some.value`
+-- before `p.len`.
+#guard eff1Check [refP "p"]
+    [ent .writes "p" [.payload "Some" "value"], ent .writes "p" [.field "len"], ent .writes "p" [.field "length"],
+     ent .writes "p" [.index "i"]] == none
+#guard eff1Check [refP "p"] [ent .writes "p" [.index "i"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "length"], ent .writes "p" [.field "len"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "len"], ent .writes "p" [.payload "Some" "value"]] ==
+  some ⟨1, .notCanonical⟩
+-- The order is judged before a repeated path and before a covered entry.
+#guard eff1Check [refP "p"]
+    [ent .reads "p" [.field "y"], ent .reads "p" [.field "x"], ent .reads "p" [.field "y"]] == some ⟨1, .notCanonical⟩
+#guard eff1Check [refP "p"] [ent .writes "p" [.field "x"], ent .writes "p" []] == some ⟨1, .notCanonical⟩
 -- EFF-1's covering sentence: a read entry below a payload step is covered by
 -- a write of the whole parameter, followed by its suffixes.
 #guard eff1Check [refP "p"] [ent .reads "p" [.payload "Some" "value"], ent .writes "p" []] ==
@@ -121,9 +137,9 @@ def pastCount : BodyView FTy :=
 -- is the other followed by suffixes.
 #guard eff1Check [refP "v"] [ent .reads "v" [.index "i"], ent .writes "v" [.index "j"]] == none
 -- The rejection names the first covering entry in written order: `reads(p.x.y)`
--- is covered by `writes(p.x)` (1) and by `writes(p)` (2).
+-- is covered by `writes(p)` (1) and by `writes(p.x)` (2).
 #guard eff1Check [refP "p"]
-    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [.field "x"], ent .writes "p" []] ==
+    [ent .reads "p" [.field "x", .field "y"], ent .writes "p" [], ent .writes "p" [.field "x"]] ==
   some ⟨0, .covered 1⟩
 
 /-! ## EFF-2: the contract-read footprint is no part of the row -/
@@ -166,6 +182,28 @@ def windowCall : CallSite := { callee := "g", args := [.ref [loc "o"], .byValue 
 -- proof of the position apart from the next part is what would admit it.
 #guard (eff5Check (overlapAt []) (onWindow [ent .reads "w" [.index "i"], ent .writes "w" [.part .next]])
   windowCall).isSome
+
+/-! ## EFF-1 and OP-15: a page count is compared as the length
+
+EFF-1: "A measure path names the descriptor word that supports it", which for
+the page count is the length's. So `reads(a.pages.len)` beside `writes(b.len)`
+is refused where one window is passed twice. -/
+
+/-- `g(a, b)` reads the page count of `a` and writes the measure `m` of `b`. -/
+def countBeside (m : String) : Boundary FTy Clause :=
+  bnd [refP "a", refP "b"] [pageCountOf .reads "a", ent .writes "b" [.measure m]]
+
+/-- It called with the caller's `o` as both arguments. -/
+def oneTwice : CallSite := { callee := "g", args := [.ref [loc "o"], .ref [loc "o"]] }
+
+#guard (eff5Check (overlapAt []) (countBeside "len") oneTwice).isSome
+-- Beside another word of the descriptor it is not, so the refusal is the
+-- length's.
+#guard (eff5Check (overlapAt []) (countBeside "cap") oneTwice).isNone
+-- EFF-2: a body that reads the count exhibits a read of the length [OP-15],
+-- which the entry states.
+#guard eff2Check [] (bnd [refP "p"] [pageCountOf .reads "p"])
+  (oneNode [⟨false, ⟨.refParam "p", [.measure "len"]⟩⟩]) == none
 
 /-! ## EFF-5 clause 1 and STATE-6: two reference parameters of the caller
 
@@ -223,15 +261,16 @@ def clauseOnAX (asRequirement : Bool) : Boundary FTy Clause :=
   if asRequirement then bnd [refP "a", refP "b"] [ent .writes "b" []] (reqs := [clause])
   else { bnd [refP "a", refP "b"] [ent .writes "b" []] with ensures := [clause] }
 
--- FN-4: "A call through the formal compares only the formal's row and its
--- contract-read footprint [EFF-5]", and an actual's requirements "are derived
--- from the formal's alone". Every caller compared `b` (written) with a
--- requirement's read of `a.x`, so `helper(p: b, q: a.x)` is admitted; a
--- postcondition's read of `a.x` may be one only an actual makes, which no
--- caller through a formal compared, so the same call is refused.
+-- EFF-5: a caller by name compares `b` (written) with every read of `a.x` the
+-- contract makes, in a requirement or in a postcondition; a call through a
+-- formal compares it too, since the formal's row or contract names every place
+-- an actual's contract reads [FN-4]. So `helper(p: b, q: a.x)` is admitted for
+-- either clause, and refused where no clause reads `a.x`.
 #guard (callCheck helperProg (clauseOnAX true) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
 #guard (callCheck helperProg (clauseOnAX false) (overlapAt []) 0
+  { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
+#guard (callCheck helperProg (bnd [refP "a", refP "b"] [ent .writes "b" []]) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isSome
 
 /-- `caller(x, y)` writes `x.a` and reads `y`. -/

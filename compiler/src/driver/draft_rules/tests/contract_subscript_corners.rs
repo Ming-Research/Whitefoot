@@ -5,19 +5,21 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{APART, MAIN, judge, span};
+use super::{KEPT, MAIN, judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
 #[derive(Clone, Copy, Debug)]
-enum Expected {
+pub(super) enum Expected {
     /// Accepted, `probe` decided by the new checker.
     Accepted,
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
     Rejected(&'static str, &'static str),
+    /// Stopped as an unsupported capability.
+    Stops,
 }
-use Expected::{Accepted, Rejected};
+use Expected::{Accepted, Rejected, Stops};
 
 /// What is wrong with the draft's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -31,13 +33,14 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
         (Rejected(rule, cited), Err(failure)) => {
             failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && (cited.is_empty() || &source[span(failure)] == cited)
         }
+        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     };
     let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
     (!right).then(|| format!("expected {expected:?}, {made:?}\n{text}\n{items}"))
 }
 
-fn assert_verdicts(programs: &[(&str, String, Expected)]) {
+pub(super) fn assert_verdicts(programs: &[(&str, String, Expected)]) {
     let found = programs
         .iter()
         .filter_map(|(name, items, expected)| wrong(items, *expected).map(|text| format!("== {name}: {text}")))
@@ -302,16 +305,18 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             "mark",
             &format!("a: &Array<Slots<u8, 8>, 9>, b: &Array<Slots<u8, 8>, 8>, {head}, row: &Slots<u8, 8>"),
             "u64",
-            "writes(row.next), writes(row.len)",
+            "writes(row.len), writes(row.next)",
             &format!("  requires {offset} < 8_u64;\n  requires {};\n  requires row^.len < row^.cap;\n", read.replace("OFFSET", offset)),
             "  place_back(window: row, value: 0_u8);\n  return 0_u64;\n",
         );
-        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
+        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: &a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
         let body = if tested { format!("  if {offset} < 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
-        let of_rows = |offset: &str| format!("  requires {};\n", read.replace("b^", "rows^").replace("OFFSET", offset));
+        let of_rows = |offset: &str| {
+            format!("  requires {};\n", read.replace("a^", "a").replace("b^", "rows^").replace("OFFSET", offset))
+        };
         let probe = function(
             "probe",
-            &format!("a: &Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
+            &format!("a: Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
             "u64",
             &format!("{reads}writes(rows)"),
             &format!("  requires {offset} < 8_u64;\n{}{}", of_rows(offset), of_rows("0_u64")),
@@ -322,10 +327,24 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let nested = "a^[b^[OFFSET].len].len <= 3_u64";
     // The same reads of `b` in a clause the active formation forms.
     let flat = "b^[OFFSET].len <= 7_u64";
+    // [EFF-5] `probe` owns `a`, so only the read of its rows lies below one of
+    // its reference parameters.
+    let owned = |source: String| {
+        assert!(source.contains("probe(a: Array<") && source.contains("mark(a: &a,"));
+        source
+    };
+    // With `a` its own reference parameter the call asks whether `probe`'s
+    // contract names the nested read, which the active rules that judge it
+    // here do not form; the draft accepts it, and the call stops.
+    let passed_on = owned(source(nested, false, false, "0_u64", "5_u64"))
+        .replace("probe(a: Array<", "probe(a: &Array<")
+        .replace("a[rows^", "a^[rows^")
+        .replace("mark(a: &a,", "mark(a: a,");
     assert_verdicts(&[
         ("flat, a tested row", source(flat, false, true, "i", "5_u64"), Accepted),
         ("flat, a row a field selects, tested", source(flat, true, true, "at", "5_u64"), Accepted),
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
+        ("two literal rows, the outer rows passed on", passed_on, Stops),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
         ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
@@ -402,25 +421,49 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
 
 /// [ENT-2, MSR-1, INV-1, PRF-1] every shape of a measured place whose offset
 /// is read below a subscript is refused by the active rules at the factor,
-/// in each place a relation is written, and stops under the draft's; none
-/// ends the compiler.
+/// in each place a relation is written, and none ends the compiler. Under
+/// the draft's a local invariant over one is judged, owing that the outer
+/// subscript is in bounds [REL-6], which the types of `x` and `y` show; a
+/// step scaled by a literal or naming a plain invariant is no form of the
+/// draft's grammar [GRAM-4].
 #[test]
 fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
     let head = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], c: &[u64], p: &Paged<u64>, x: Array<Slots<u8, 8>, 9>, y: Array<Slots<u8, 8>, 4>";
     let bounds = "  requires 0_u64 < a^.len;\n  requires 0_u64 < b^.len;\n  requires 0_u64 < c^.len;\n  requires 0_u64 < p^.pages.len;\n";
     let mut found = Vec::new();
-    for read in [
-        "a^[c^[0_u64]].len",
-        "a^[b^[0_u64].len].cap",
-        "a^[b^[a^[0_u64].len].len].len",
-        "a^[p^.pages[0_u64].len].len",
-        "x[y[0_u64].len].len",
+    let unbounded = Rejected("REL-6", "");
+    for (read, judged) in [
+        ("a^[c^[0_u64]].len", unbounded),
+        ("a^[b^[0_u64].len].cap", unbounded),
+        ("a^[b^[a^[0_u64].len].len].len", unbounded),
+        ("a^[p^.pages[0_u64].len].len", unbounded),
+        ("x[y[0_u64].len].len", Accepted),
     ] {
-        for (statement, rule) in [
-            (format!("  invariant low: 0_u64 <= {read};\n"), "INV-1"),
-            (format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"), "INV-1"),
-            (format!("  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"), "PRF-1"),
-            (format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"), "INV-1"),
+        for (statement, rule, drafted) in [
+            (
+                format!("  invariant low: 0_u64 <= {read};\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!(
+                    "  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"
+                ),
+                "PRF-1",
+                Rejected("GRAM-4", "2"),
+            ),
+            (
+                format!(
+                    "  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"
+                ),
+                "INV-1",
+                Rejected("GRAM-4", ";"),
+            ),
         ] {
             let source = format!("{}{MAIN}", function("probe", head, "u64", "pure", bounds, &format!("{statement}  return 0_u64;\n")));
             for rules in [RuleSet::Active, RuleSet::Draft] {
@@ -429,7 +472,12 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
                     (Ok(Err(failure)), RuleSet::Active) => {
                         failure.rule_id() == Some(rule) && source[span(failure)] == *read
                     }
-                    (Ok(Err(failure)), RuleSet::Draft) => failure.kind() == CompilationFailureKind::Unsupported,
+                    (Ok(verdict), RuleSet::Draft) => match (drafted, verdict) {
+                        (Accepted, Ok(())) => true,
+                        (Rejected(rule, _), Err(failure)) => failure.rule_id() == Some(rule),
+                        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
+                        _ => false,
+                    },
                     _ => false,
                 };
                 if !right {
@@ -443,36 +491,43 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
 }
 
 /// A type invariant is a contract clause of its type: a nested subscript in
-/// one is never accepted unjudged and never ends the compiler.
+/// one stops under the active rules, which have no judge of it, and under the
+/// draft's the invariant holds of each value the type takes [INV-2]. The inner
+/// length is at most 8, below the outer array's 9.
 #[test]
-fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
-    let items = "struct Pair {\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= 3_u64;\n}\n\nfn probe(pair: &Pair) -> r: u64 pure {\n  return 0_u64;\n}\n";
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        let verdict = std::panic::catch_unwind(|| judge(&format!("{items}{MAIN}"), rules));
-        let failure = verdict.expect("the compiler does not panic").expect_err("nothing judges the clause");
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {failure}");
-    }
+fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
+    let source = |bound: &str| {
+        format!(
+            "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant inner: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let failure = judge(&source("3"), RuleSet::Active).expect_err("nothing judges the clause");
+    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
+    super::assert_accepted(&source("3"), RuleSet::Draft);
+    let source = source("4");
+    let (failure, _) = super::rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
 }
 
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local
 /// invariant with the value its selector has there: unbounded it is refused,
 /// and what held of the page selected before a write of the selector's row
-/// says nothing of the one selected after, also where a loop leaves the
+/// says nothing of the one selected after, also where an equality leaves the
 /// function to the active verdict.
 #[test]
 fn a_page_below_a_nested_selector_is_bounded_and_read_where_it_is_written() {
     let page = "p^.pages[b^[0_u64].len].len";
     let source = |kept: bool, bound: &str, body: &str| {
-        let (head, writes, apart) = if kept { ("out: &[u64], ", "writes(out)", APART) } else { ("", "", "") };
-        let read = if body.contains("place_back") { "reads(p), writes(b)" } else { "" };
-        let row = [read, writes].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
+        let (head, writes, stays) = if kept { ("out: &[u64], ", "writes(out)", KEPT) } else { ("", "", "") };
+        let (read, grown) = if body.contains("place_back") { ("reads(p)", "writes(b)") } else { ("", "") };
+        let row = [read, writes, grown].into_iter().filter(|row| !row.is_empty()).collect::<Vec<_>>().join(", ");
         function(
             "probe",
             &format!("{head}p: &Paged<u64>, b: &[Slots<u8, 8>]"),
             "u64",
             if row.is_empty() { "pure" } else { &row },
             &format!("  requires 0_u64 < b^.len;\n{bound}"),
-            &format!("{apart}{body}  return 0_u64;\n"),
+            &format!("{stays}{body}  return 0_u64;\n"),
         )
     };
     let bound = "  requires b^[0_u64].len < p^.pages.len;\n";

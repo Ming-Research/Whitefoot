@@ -5,9 +5,12 @@ import Whitefoot.OpenOrders
 /-!
 # Two steps built side by side, and the frame of reads at two kinds of step (#1873)
 
-`FrameRepeatsFor` (`ConcurrencyLemmas.lean`) says that a step is taken alike
+`FrameRepeats` (`ConcurrencyLemmas.lean`) says that a step is taken alike
 from every machine that agrees on what it reads. `FrameRows.lean`,
-`FrameObjects.lean` and `FrameSites.lean` each have one class of step.
+`FrameObjects.lean` and `FrameSites.lean` each prove it of one class of step,
+and `FrameRepeated.lean` of every step. The proofs read of the two machines
+only `Framed`, in which no count of handles enters, so they hold of machines
+no execution reaches.
 
 `Pair` holds two steps built side by side: what `Agree` compares, and the
 events each has made so far. A step's own kinds of events come from the same
@@ -18,9 +21,8 @@ class of rows on `Pair` and on the operations here, a call's (`Pair.called`)
 among them.
 
 `FrameSites.lean` uses `Pair`, the lemmas on it, `freshStrand` and
-`repeats_start`, the whole conclusion for a start. One trial is left, a share
-of a strand that owes nothing and runs (`repeats_share`); #1859 deletes it
-where the proof of the class of objects does not use it.
+`repeats_start`, the whole conclusion for a start. `FrameObjects.lean` uses
+`Pair` and `repeats_share`, that for a share.
 -/
 
 namespace Kernel
@@ -32,7 +34,7 @@ variable {C P : Type} {m n m' a b : Machine P} {s y : StrandId}
 
 /-! ## What is proved of a step -/
 
-/-- The conclusion of `FrameRepeatsFor` of one step. -/
+/-- The conclusion of `FrameRepeats` of one step. -/
 def Repeats [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource) : Prop :=
   ∃ n', stepAt c env.unordered n s = some n' ∧ EventsAlike (stepEvents n n') (stepEvents m m') ∧
     n'.strand? s.concerns = m'.strand? s.concerns ∧
@@ -48,14 +50,22 @@ def Repeats [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource)
       (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)) ∧
     ∀ e ∈ stepEvents m m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
 
-/-- `Repeats` is what `FrameRepeatsFor` concludes, word for word. -/
-theorem frameRepeatsFor_iff (cls : StepClass → Prop) :
-    FrameRepeatsFor cls ↔
-      ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' n : Machine P) (s : StepSource),
-        Reaches c env.unordered (Machine.start c) m → Reaches c env.unordered (Machine.start c) n →
-        cls (sourceClass c m s) → stepAt c env.unordered m s = some m' →
-        ReadsAgree env.unordered m n m' s.concerns → Repeats c env m m' n s :=
-  Iff.rfl
+/-- What the frame of reads asks of each of the two machines: what a step
+keeps of the trace, the store and the counts (`FrameStep.Inv`), that no root
+and no activation is listed twice, and that the number of each object is below
+its origin's count of creations, so that an object a step creates is new. -/
+structure Framed (m : Machine P) : Prop where
+  inv : Inv m
+  roots : (m.store.roots.map (·.1)).Nodup
+  acts : m.store.acts.Nodup
+  numbered : ReleaseTrace.bounded m
+
+/-- Every machine an execution reaches is one. -/
+theorem Framed.reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Framed m where
+  inv := inv_reaches path (inv_start c)
+  roots := roots_nodup path
+  acts := activationIds_nodup path
+  numbered := (Reachability.reached path).bound
 
 /-! ## A step's turn -/
 
@@ -129,12 +139,13 @@ theorem claims_trace (xs : List Access) (m : Machine P) : (m.noteClaims xs).trac
   obtain ⟨os, e⟩ := noteClaims_objects xs m
   rw [e]
 
-/-- A claim of a one-word cell's word changes no count of handles. -/
-theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
-    ((m.noteClaims xs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0)
+/-- A claim of a one-word cell's word changes nothing of a record but its
+count of claims. -/
+theorem noteClaims_keeps {β : Type} (f : Obj → β) (hf : ∀ (ob : Obj) (k : Nat), f { ob with claims := k } = f ob) :
+    ∀ (xs : List Access) (m : Machine P) (o : ObjId), ((m.noteClaims xs).obj? o).map f = (m.obj? o).map f
   | [], _, _ => rfl
   | x :: xs, m, o => by
-    rw [noteClaims_cons, noteClaims_handles xs]
+    rw [noteClaims_cons, noteClaims_keeps f hf xs]
     simp only [Machine.noteClaims, List.foldl]
     cases x.claim <;> cases x.place.root <;> dsimp only
     all_goals first
@@ -145,8 +156,13 @@ theorem noteClaims_handles : ∀ (xs : List Access) (m : Machine P) (o : ObjId),
          | some ob =>
            by_cases e : o = w
            · subst e
-             simp [HeldLive.obj?_setObj_self, ho]
+             simp [HeldLive.obj?_setObj_self, ho, hf]
            · simp only [obj?_setObj_other m _ e])
+
+/-- So it changes no count of handles. -/
+theorem noteClaims_handles (xs : List Access) (m : Machine P) (o : ObjId) :
+    ((m.noteClaims xs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) :=
+  noteClaims_keeps _ (fun _ _ => rfl) xs m o
 
 theorem afterRow_handles (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) (o : ObjId) :
     ((afterRow m y t evs).obj? o).map (·.handles == 0) = (m.obj? o).map (·.handles == 0) := by
@@ -324,16 +340,28 @@ theorem silent {m₁ n₁ : Machine P} (h : Pair Z A T o a b ks m n) (agree : Ag
   exact ⟨agree, by rw [tl]; exact h.preL, by rw [tr]; exact h.preR, by rw [el, er]; exact h.events,
     by rw [el]; exact h.kinds⟩
 
+/-- Events that are alike, such as the ends of scope of one activation in the
+order of each machine's store. -/
+theorem emitAlike (h : Pair Z A T o a b ks m n) (hy : T y) {new new' : List EvKind} (same : KindsAlike new new') :
+    Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new') :=
+  ⟨h.agree.emit y same, h.preL.trans (emit_grows h.agree.recordL y new),
+    h.preR.trans (emit_grows h.agree.recordR y new'),
+    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events same (h.agree.origin hy), by
+    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
+
 theorem emit (h : Pair Z A T o a b ks m n) (hy : T y) (new : List EvKind) :
     Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new) :=
-  ⟨h.agree.emit y (.refl _), h.preL.trans (emit_grows h.agree.recordL y new),
-    h.preR.trans (emit_grows h.agree.recordR y new),
-    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events (.refl _) (h.agree.origin hy), by
-    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
+  h.emitAlike hy (.refl _)
 
 theorem setStrand (h : Pair Z A T o a b ks m n) (x : Strand P) (hx : T x.id)
     (here : (m.strand? x.id).isSome = true) : Pair Z A T o a b ks (m.setStrand x) (n.setStrand x) :=
   h.silent (h.agree.setStrand x here (by rw [← h.agree.strands _ hx]; exact here)) rfl rfl
+
+theorem noteLaunch (h : Pair Z A T o a b ks m n) (x : StrandId) (site : Nat) (pt : P) :
+    Pair Z A T o a b ks (m.noteLaunch x site pt) (n.noteLaunch x site pt) :=
+  h.silent ⟨h.agree.recordL, h.agree.recordR, h.agree.ended, h.agree.counts, h.agree.strands,
+    h.agree.places, fun act ha => ⟨(h.agree.acts act ha).live, (h.agree.acts act ha).roots,
+      (h.agree.acts act ha).ended⟩⟩ rfl rfl
 
 theorem write (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {p : Place} {v : Held} (hp : Z p)
     (ok : lifecycleWrite m y hs p v = .ok m') :
@@ -355,13 +383,15 @@ theorem row (h : Pair Z A T o m n [] m n) (hy : T y) {r : StrandReach} {code : R
     (claims_trace _ _)⟩
 
 /-- The whole conclusion of the frame of reads, from two steps built side by
-side that create no object and add the same members. -/
-theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : Machine P}
+side: they add the same members, and each object they create has one record and
+one walk at both. -/
+theorem repeatsMade [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : Machine P}
     {e : List Effect} {added : List (StrandId × MemberKey)}
     (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) T o m n ks m₁ n₁) (hs : T s)
     (ho : m.originOf s = o) (step : stepAt c env.unordered n src = some (commit n₁ e))
     (ml : m₁.members = m.members ++ added) (mr : n₁.members = n.members ++ added)
-    (made : ∀ x, EvKind.create x ∉ ks) (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t)
+    (made : ∀ x, EvKind.create x ∈ ks → n₁.obj? x = m₁.obj? x ∧ n₁.walk? x = m₁.walk? x)
+    (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t)
     (source : src.concerns = s := by rfl) : Repeats c env m (commit m₁ e) n src := by
   subst source
   have kind : ∀ ev ∈ stepEvents m (commit m₁ e), ev.kind ∈ ks := fun ev hv => by
@@ -383,7 +413,7 @@ theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : M
     have g := h.agree.acts act ha
     exact ⟨g.live.symm, fun name => ⟨(g.roots name).symm, (g.ended name).symm⟩⟩
   · intro ev hv x k
-    exact absurd (by rw [← k]; exact kind ev hv) (made x)
+    exact made x (by rw [← k]; exact kind ev hv)
   · intro z
     constructor
     · intro hz
@@ -403,12 +433,57 @@ theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : M
   · intro ev hv t k
     exact begun t (by rw [← k]; exact kind ev hv)
 
+/-- The whole conclusion of the frame of reads, from two steps built side by
+side that create no object and add the same members. -/
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} {m₁ n₁ : Machine P}
+    {e : List Effect} {added : List (StrandId × MemberKey)}
+    (h : Pair (Named m (commit m₁ e)) (· ∈ m.stepActs (commit m₁ e) s) T o m n ks m₁ n₁) (hs : T s)
+    (ho : m.originOf s = o) (step : stepAt c env.unordered n src = some (commit n₁ e))
+    (ml : m₁.members = m.members ++ added) (mr : n₁.members = n.members ++ added)
+    (made : ∀ x, EvKind.create x ∉ ks) (begun : ∀ t, EvKind.start t ∈ ks → n₁.strand? t = m₁.strand? t)
+    (source : src.concerns = s := by rfl) : Repeats c env m (commit m₁ e) n src :=
+  h.repeatsMade hs ho step ml mr (fun x hx => absurd hx (made x)) begun source
+
 end Pair
+
+/-! ## The values an activation holds -/
+
+/-- Two machines that agree on an activation find the same of the values its
+bindings hold. -/
+theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
+    (un : (n.store.roots.map (·.1)).Nodup) (copies : List Place) (q : Held → Bool) :
+    (m.store.held act copies).any q = (n.store.held act copies).any q := by
+  have one : ∀ {m n : Machine P}, SameAct m n act → (m.store.roots.map (·.1)).Nodup →
+      (m.store.held act copies).any q = true → (n.store.held act copies).any q = true := by
+    intro m n h um some
+    obtain ⟨v, hv, qv⟩ := List.any_eq_true.mp some
+    refine List.any_eq_true.mpr ⟨v, ?_, qv⟩
+    unfold Store.held at hv ⊢
+    obtain ⟨⟨r, x⟩, mem, eq⟩ := List.mem_filterMap.mp hv
+    refine List.mem_filterMap.mpr ⟨(r, x), ?_, eq⟩
+    cases r with
+    | binding z name =>
+      have hz : z = act := by
+        dsimp only at eq
+        split at eq
+        · rename_i c
+          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp c).1
+        · cases eq
+      subst hz
+      exact StrandLocal.mem_of_root? ((h.roots name).symm.trans (Store.root?_of_mem um mem))
+    | _ => simp at eq
+  exact Bool.eq_iff_iff.mpr ⟨one h um,
+    one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
 
 /-! ## The kinds of a step's events -/
 
 /-- An event that creates no object and starts no strand. -/
 def Plain (k : EvKind) : Prop := (∀ o, k ≠ .create o) ∧ ∀ t, k ≠ .start t
+
+theorem plain_nil : ∀ k ∈ ([] : List EvKind), Plain k := fun _ h => absurd h List.not_mem_nil
+
+theorem plain_append {ks ks' : List EvKind} (h : ∀ k ∈ ks, Plain k) (h' : ∀ k ∈ ks', Plain k) :
+    ∀ k ∈ ks ++ ks', Plain k := fun k hk => (List.mem_append.mp hk).elim (h k) (h' k)
 
 theorem row_plain {evs : List RowEvent} {k : EvKind} (h : k ∈ evs.map RowEvent.toEvKind) : Plain k := by
   obtain ⟨r, _, rfl⟩ := List.mem_map.mp h
@@ -539,14 +614,14 @@ theorem Pair.shared {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → 
 /-- A share is taken alike, with the whole conclusion of the frame of reads. -/
 theorem repeats_share [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     {t : Store} {evs : List RowEvent} {x : ObjId} {dest : Place} {next : P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.share x dest next))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')
@@ -695,14 +770,14 @@ theorem freshStrand (h : Inv m) (o : StrandId) {j : Nat} (hj : (m.counts o).star
 
 /-- A start is taken alike, with the whole conclusion of the frame of reads. -/
 theorem repeats_start [Code C P] {c : C} {env : Env} {t : Store} {evs : List RowEvent}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? s = some st) (owes : st.pending = []) (mode : st.mode = .run)
     (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.start entry args dest next walk))
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st', hs', active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st = st' := Option.some.inj (hs.symm.trans hs')

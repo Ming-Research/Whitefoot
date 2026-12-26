@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.WritableStates
 
 /-!
 # The target an update saved, seen from its caller at the return (#1674)
@@ -31,7 +32,7 @@ def Source (b : Body Ty) (act : ActId) (live : List String) (opened : Prop) (s :
 
 /-- The place a row saves for its update's result, seen from the store the row
 started from and the state after its node. -/
-theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
+theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (last : d.node.evs.getLast? = some (.update p fa args ws)) {entry resume : P} {actual : List (String × Held)}
     {q : Place} (ctl : d.ctl = .call entry actual [q] resume) :
     Source d.b d.f.act (evStep d.context (stateBeforeLast d.context d.input d.node.evs) (.update p fa args ws)).1.live
@@ -45,7 +46,8 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h <;> cases h
   rw [last] at last'
   obtain ⟨rfl, rfl, rfl, rfl⟩ := Ev.update.inj (Option.some.inj last')
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨accepted, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -55,45 +57,28 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
-  have entries : ∀ name, l.known.root = .refParam name →
-      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
-    intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
-    rw [root] at hr
-    cases held : d.store.root? (.binding d.f.act (entryName name)) with
-    | none =>
-      simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
-    | some v =>
-      cases v with
-      | owned v =>
-        simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
-      | ref x => simp only [rootSel, held, kept name _ _ held rfl]
-      | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-  rcases WriteSource.location_source d under here entries with
+  have entries := WritableStates.entry_selection d ctl nd stored
+  rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)
-    refine updateTargetLive (accepted_last_event accepted d.nodeAtRow last)
+    refine updateTargetLive (accepted_last_event accepted d.nodeAtNode last)
       (d.reached.targetsBeforeLast d.body d.atNode d.state) (fun g mem => ?_) hl nd
       ((Joins.known_root l).symm.trans known) own
     refine d.prefix_ref (List.dropLast_prefix _) ?_
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1]
     exact mem
   · have mem : Ev.update p fa args ws ∈ d.node.evs := Ev.mem_of_getLast? last
-    have good := RowBinding.state_good (d := d) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
+    have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
-    have start := WriteSource.binder_start d binder (fun z g begins => by
+    have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
       rw [d.atomic_only begins] at last
       simp at last) d.finalBoundary bound
     obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
-    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.result).calls entry actual [q] resume
+    rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry actual [q] resume
       ctl o (.inr ⟨q, List.mem_singleton_self _, root⟩) with ⟨_, opened⟩ | named
     · exact .inr (.inr ⟨o, root, opened⟩)
     · exact (OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
@@ -141,9 +126,9 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
   obtain rfl := Option.some.inj atNode'
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
-      store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
+      store := post, events, ctl := .call entry actual [q] g.point, runs := before.bare, running := run, point, body
       atNode, ordinary, state := start, out, result := res }
   have source := row_source d last (resume := g.point) rfl
   change Source b site.act _ (StateHeld.Opened R g) prev.store q at source

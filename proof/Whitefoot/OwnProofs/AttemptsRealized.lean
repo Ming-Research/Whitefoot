@@ -214,7 +214,7 @@ before its own, so the entry of an attempted write is the same whether the
 accesses given are those made so far or all of the completed row's. -/
 
 section
-variable {Ty : Type} {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
+variable {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {before : Nat → Option Store} {part rest : List Access}
 
 theorem found_prefix {i : Nat} (h : i < part.length) :
     foundAt before (part ++ rest) i = foundAt before part i := by
@@ -225,9 +225,9 @@ theorem leaf_prefix (l : Leaf Ty) (n : Nat) (h : n + (leafAccesses kw c st l).le
   cases l with
   | lit v => rfl
   | use p m =>
-    have pos : 0 < (leafAccesses kw c st (.use p m)).length := by cases m <;> simp [leafAccesses]
+    have pos := leaf_pos kw c st p m
     simp only [leafValue]
-    exact found_prefix (by omega)
+    rw [found_prefix (by omega)]
 
 theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     n + (ls.flatMap (leafAccesses kw c st)).length ≤ part.length →
@@ -239,7 +239,7 @@ theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     rw [leaf_prefix l n (by omega), leaves_prefix ls _ (by omega)]
 
 /-- The accesses that take an argument. -/
-def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+def argAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
   | .own l => leafAccesses kw c st l
   | .ref p => resolveAccesses kw c st p
 
@@ -669,7 +669,7 @@ theorem entry_index {w : Written Ty} {rest : List (SAccess Ty)} (all : ∀ sa �
     simp only [writeEntryAt, no, Bool.false_eq_true, ↓reduceIte] at h
     exact entry_index all xs ws (fun y hy => quiet y (List.mem_cons_of_mem _ hy)) h
 
-variable [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
+variable [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
 
 /-- The event a node's entry is of, and where. -/
 theorem write_event {w : Written Ty} : ∀ (es : List (Ev Ty)) (k n m : Nat) (st : AState Ty),
@@ -818,11 +818,12 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A record of a row is of one of its accesses. -/
-theorem record_access (d : RowRun C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
-    (mem : RowEvent.refBind q ts base ∈ d.events) : ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store d.store d.events d.ctl
+theorem record_access (d : RowWhole C P Ty) {q : Root} {ts : List Place} {base : RefSupport}
+    (mem : RowEvent.refBind q ts base ∈ d.events) :
+    ∃ x : RowAccess d.toRowRun, RowEvent.refBind q ts base ∈ x.added := by
+  refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl
     d.result
-    (fun _ acc => RowEvent.refBind q ts base ∈ acc → ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added)
+    (fun _ acc => RowEvent.refBind q ts base ∈ acc → ∃ x : RowAccess d.toRowRun, RowEvent.refBind q ts base ∈ x.added)
     (fun h => by cases h) ?_ mem
   intro row s acc a added next t path move rest ih mem
   rcases List.mem_append.mp mem with h | h
@@ -831,7 +832,7 @@ theorem record_access (d : RowRun C P Ty) {q : Root} {ts : List Place} {base : R
 
 /-- A completed row of an ordinary node stores a reference wherever its
 node's event writes one. -/
-theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
+theorem reference_stored (d : RowWhole C P Ty) (x : RowAccess d.toRowRun) {w : Held}
     (wrote : x.added = RowEvent.ofWrite x.access x.access.place w) (left : x.after.get? x.access.place = some w)
     {accs : List Access} {chk : RefCheck}
     (entry : nodeWriteAt d.widths d.context d.snapshot accs 0 0 d.input d.node.evs (RowEvent.accesses x.prior).length =
@@ -846,7 +847,7 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
   have stop : (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
       (evAccesses d.widths d.context (d.captures pre).input (d.captures pre).index e).length := by
     simp [RowRun.captures, capturesThrough, List.foldl_append, captureEvent]
-  have same : ∀ {y : RowAccess d} {q : Root} {ts : List Place} {base : RefSupport},
+  have same : ∀ {y : RowAccess d.toRowRun} {q : Root} {ts : List Place} {base : RefSupport},
       (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length →
       RowEvent.refBind q ts base ∈ y.added → w.targets.isSome = true := by
     intro y q ts base ordinal mem
@@ -904,7 +905,8 @@ theorem reference_stored (d : RowRun C P Ty) (x : RowAccess d) {w : Held}
       rw [eq] at last
       rw [List.length_append, List.length_singleton] at high last
       exact same (y := z) (by omega) record
-  · obtain ⟨finish, source, prepared, _, snap, holds⟩ := d.preparation_positions pre f args ws dest post split
+  · obtain ⟨finish, source, prepared, _, snap, holds⟩ :=
+      d.preparation_positions d.savedSelections pre f args ws dest post split
     have refs := List.all_eq_true.mp holds j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp arg).1)
     simp only [arg] at refs
     have small := (List.getElem?_eq_some_iff.mp arg).1
@@ -1227,7 +1229,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
   refine attemptsAll_of_ok ok ?_
   intro row now acc path run'
   obtain ⟨more, split⟩ := own_execRow_extends _ _ _ _ _ _ _ run'
-  have here := path.storeBefore
+  have here : rowStoreBefore R.code m st f (RowEvent.accesses acc).length = some now := path.storeBefore
   have first : recordsFollow c.tc (R.val m f) m.store f.act
       (nodeCaptures c (R.val m f) f.act (rowStoreBefore R.code m st f) a node.evs) acc = true :=
     by
@@ -1286,7 +1288,8 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
       obtain ⟨entry, at_, leaves⟩ := node_entry (part := RowEvent.accesses acc)
         (rest := x :: RowEvent.accesses (bound ++ tail)) writes node.evs 0 0 (RowEvent.accesses acc).length a
         written index (by omega)
-      have snapshot := (RowPrefix.step path advance).storeBefore
+      have snapshot : rowStoreBefore R.code m st f (RowEvent.accesses (acc ++ added)).length = some _ :=
+        (RowPrefix.step path advance).storeBefore
       have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
         have one := advance.one_access
         unfold RowEvent.accesses at one ⊢
@@ -1311,9 +1314,9 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         | false =>
           obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 body
           obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
-          let d : RowRun C P Ty :=
+          let d : RowWhole C P Ty := StepRow.whole
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-              reached, running := run, point, body, atNode, ordinary := moves
+              runs := reached.bare, running := run, point, body, atNode, ordinary := moves
               state := Realized.stateAt_of body input
               out := Realized.outAt_of (R := R) body (pass.atNode lt).after
               result := ok }

@@ -118,6 +118,26 @@ private theorem counting {k : Held → Row P} {l : Held → Row Q} (h : Held) :
   · exact doneAt _
   · apply outside; decide
 
+private theorem entriesLength {g : Place → List Place → Row P} {g' : Place → List Place → Row Q}
+    {k : α → Row P} {l : α → Row Q} (next : ∀ q ks, Through R keep k l (g q ks) (g' q ks)) (h : Held) :
+    Through R keep k l (withEntriesLength g h) (withEntriesLength g' h) := by
+  simp only [withEntriesLength]
+  split
+  · exact next _ _
+  · apply outside; decide
+
+theorem measured_last {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
+    (found : measured? prm src p = some (b, how)) : ∃ step, namedLast? p = some (b, step) := by
+  unfold measured? at found
+  cases last : namedLast? p with
+  | none => rw [last] at found; cases found
+  | some last' =>
+    obtain ⟨b', step⟩ := last'
+    rw [last] at found
+    simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
+    obtain ⟨_, _, same, _⟩ := found
+    exact ⟨step, by rw [same]⟩
+
 /-- The induction follows the mutual walks over atoms, places, steps and runs
 together. Only a move consumes. Subscripts and range steps recurse through
 their offsets. -/
@@ -150,9 +170,9 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               (match namedLast? p with
               | some (b, _) =>
                 placeKeepsStore n b &&
-                  (match runBorrow? b with
-                  | some run => runKeepsStore n run
-                  | none =>
+                  ((match runBorrow? b with
+                    | some run => runKeepsStore n run
+                    | none => true) &&
                     match referentHolder? b with
                     | some holder => placeKeepsStore n holder
                     | none => true)
@@ -168,6 +188,11 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q (withCount k)
               | none => .outside "a length of a place that is no run"
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p k)
+            | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q k)
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
@@ -179,27 +204,26 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q (withCount l)
               | none => .outside "a length of a place that is no run"
+          | some (b, .entries) =>
+            match referentHolder? b with
+            | some holder =>
+              withPlace prm src act scope n holder fun q => .read q (withEntriesLength fun p _ => .read p l)
+            | none => .outside "a length of a place that selects no entries"
           | none => withPlace prm src act scope n p fun q => .read q l) := by
       rcases found : measured? prm src p with _ | ⟨b, cell⟩
       · exact via (place p _ _ fun h => (ok h).1) fun _ => reading fun v => doneAt v
       have base (h : keep = true) : placeKeepsStore n b = true ∧
           (match runBorrow? b with
           | some run => runKeepsStore n run
-          | none =>
-            match referentHolder? b with
-            | some holder => placeKeepsStore n holder
-            | none => true) = true := by
+          | none => true) = true ∧
+          (match referentHolder? b with
+          | some holder => placeKeepsStore n holder
+          | none => true) = true := by
         have kept := (ok h).2
-        unfold measured? at found
-        cases last : namedLast? p with
-        | none => rw [last] at found; cases found
-        | some last' =>
-          obtain ⟨b', step⟩ := last'
-          rw [last] at found kept
-          simp only [Option.bind_some, Option.map_eq_some_iff, Prod.mk.injEq] at found
-          obtain ⟨_, _, same, _⟩ := found
-          subst same
-          exact Bool.and_eq_true_iff.mp kept
+        obtain ⟨step, last⟩ := measured_last found
+        rw [last] at kept
+        have parts := Bool.and_eq_true_iff.mp kept
+        exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
       cases cell with
       | constant m =>
         exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
@@ -209,14 +233,21 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
         dsimp only
         cases run : runBorrow? b with
         | some r =>
-          exact via (runOf r _ _ fun h => by simpa only [run] using (base h).2) fun h => counting h
+          exact via (runOf r _ _ fun h => by simpa only [run] using (base h).2.1) fun h => counting h
         | none =>
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact via (place holder _ _ fun h => by simpa only [run, holds] using (base h).2)
+            exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
               fun _ => reading fun h => counting h
           | none => apply outside; decide
+      | entries =>
+        dsimp only
+        cases holds : referentHolder? b with
+        | some holder =>
+          exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
+            fun _ => reading fun h => entriesLength (fun _ _ => reading fun v => doneAt v) h
+        | none => apply outside; decide
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro a k l safe
       rw [withAtom, withAtom]
@@ -233,10 +264,34 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
       · rename_i x p kids
         cases found : runBorrow? p with
         | none =>
-          refine via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) ?_)
-            (fun q => doneAt (Held.ref q))
-          intro h
-          simpa only [atomKeepsStore, kids, found] using safe h
+          have keeps (h : keep = true) : placeKeepsStore n p = true ∧
+              (match namedLast? p with
+              | some (b, _) =>
+                match referentHolder? b with
+                | some holder => placeKeepsStore n holder
+                | none => true
+              | none => true) = true := by
+            have ok := safe h
+            simp only [atomKeepsStore, kids, found] at ok
+            exact Bool.and_eq_true_iff.mp ok
+          have whole := via (place p (fun q => k (.ref q)) (fun q => l (.ref q)) fun h => (keeps h).1)
+            (fun q => doneAt (k := k) (l := l) (Held.ref q))
+          dsimp only
+          rcases cell : measured? prm src p with _ | ⟨b, how⟩
+          · exact whole
+          cases how with
+          | constant | elements | word => exact whole
+          | entries =>
+            dsimp only
+            cases holds : referentHolder? b with
+            | none => apply outside; decide
+            | some holder =>
+              refine via (place holder _ _ fun h => ?_)
+                fun _ => reading fun h => entriesLength (fun q ks => doneAt (Held.ref q ks)) h
+              obtain ⟨step, last⟩ := measured_last cell
+              have kept := (keeps h).2
+              rw [last] at kept
+              simpa only [holds] using kept
         | some r =>
           exact runOf r k l fun h => by simpa only [atomKeepsStore, kids, found] using safe h
       · refine plain _ k l fun h => ?_
@@ -385,7 +440,11 @@ private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope :
         unfold runBorrow?
         rw [step]
         rfl
-      cases n <;> simp only [withAtom, kids, whole, withPlace, step, execRow] <;>
+      have unmeasured : measured? prm src suffix = none := by
+        unfold measured? namedLast?
+        rw [step]
+        rfl
+      cases n <;> simp only [withAtom, kids, whole, unmeasured, withPlace, step, execRow] <;>
         left <;> apply other <;> decide
     have unmeasured : measured? prm src (.node name [.node "pbase" [.leaf x], suffix]) = none := by
       cases suffix with
@@ -518,9 +577,9 @@ private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) 
 
 private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : RowParams)
     (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat)
-    (established : List String) (target : Option Arrival)
+    (established : List String) (target : Option Arrival) (first : List (Place × (Owned → List ObjId)))
     (R : StrandReach) (s : Store) (acc : List RowEvent) (sp : String) :
-    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph established target) s acc) := by
+    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph established target first) s acc) := by
   unfold edge
   split
   · rw [execRow, Reports]
@@ -536,11 +595,22 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
       split at stop <;> try contradiction
       exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
+/-- An assignment's write over its target `q`, with the read of the value it
+displaces. -/
+private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : Place) : Row P :=
+  match prm.displaced src pt act with
+  | none => .outside "whether an assignment's target holds a value waits for part L4"
+  | some .vacant => .write q v (jump [])
+  | some (.held walk) =>
+    .read q fun o => .write (Place.binding act displacedName) o
+      (.write q v (jump [(Place.binding act displacedName, walk)]))
+
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
-    (jump : Row P) (v : Held) : Row P :=
+private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
-  | some p => withPlace prm src act pi.scope pi.fuel p (fun q => .write q v jump)
+  | some p => withPlace prm src act pi.scope pi.fuel p (displace prm src pt act jump v)
   | none => .outside "an assignment with no target"
 
 /-- An assignment of an operation over an atom that keeps the store and a
@@ -577,34 +647,58 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
     (kids : e.kids = [a, .node "infix_tail" [op, b]]) (moves : partMove? pi.scope pi.stmt = none) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
-        (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
+        (assign prm src pt act pi (fun rel => edge mk prm info fn act pt.pos 0 [] pi.next rel)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
+  have target : instanceOf? prm src pt.fn none e = none := by simp only [instanceOf?, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
-  have stage : listStage? prm src pi.stmt pt.phase = none := by
+  have targetUpdate : targetUpdateOf? prm src pt.fn pi.stmt = none := by
+    simp only [targetUpdateOf?, he, Option.bind_some, target]
+  have stage : listStage? prm src pt.fn pi.stmt pt.phase = none := by
     unfold listStage?
     rw [kind]
     rfl
   simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
-  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte]
+  simp only [stmtRow, phase, kind, update, targetUpdate, he, call, object, target, beq_self_eq_true, ↓reduceIte,
+    show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   rfl
 
-private theorem assign_not_report (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
-    (R : StrandReach) (sp : String) (jump : Row P)
-    (next : ∀ s acc, ¬ Reports sp (execRow R jump s acc)) (v : Held) (s : Store)
-    (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src act pi jump v) s acc) := by
+private theorem displace_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+    (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : Place) (s : Store)
+    (acc : List RowEvent) : ¬ Reports sp (execRow R (displace prm src pt act jump v q) s acc) := by
+  have write : ∀ (p : Place) (h : Held) (row : Row P), (∀ s acc, ¬ Reports sp (execRow R row s acc)) →
+      ∀ s acc, ¬ Reports sp (execRow R (.write p h row) s acc) := by
+    intro p h row after s acc
+    rw [execRow]
+    split
+    · exact after _ _
+    · rw [Reports]
+      apply different; decide
+  unfold displace
+  split
+  · rw [execRow, Reports]
+    apply different; decide
+  · exact write _ _ _ (next _) _ _
+  · rw [execRow]
+    split
+    · exact write _ _ _ (write _ _ _ (next _)) _ _
+    · rw [Reports]
+      apply different; decide
+
+private theorem assign_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+    (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (s : Store)
+    (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src pt act pi jump v) s acc) := by
   unfold assign
   split
   · rename_i p _
     rcases (paths (P := P) (Q := Place) prm src act pi.scope R false pi.fuel).2.1 p
-        (fun q => .write q v jump) (fun q => .finish (.goto q)) (by simp) s acc with
+        (displace prm src pt act jump v) (fun q => .finish (.goto q)) (by simp) s acc with
       stop | ⟨q, u, es, _, eq, _⟩
     · exact other_not_report stop sp
-    rw [eq, execRow]
-    split
-    · exact next _ _
-    · rw [Reports]
-      apply different; decide
+    rw [eq]
+    exact displace_not_report prm src pt act R sp jump next v q _ _
   · rw [execRow, Reports]
     apply different; decide
 
@@ -629,8 +723,8 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   obtain ⟨name, refSite, pair⟩ := Option.map_eq_some_iff.mp site
   injection pair with spelling binding
   subst name
-  let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next
-  let k := assign c.params c.source f.act pi jump
+  let jump := fun rel => edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next rel
+  let k := assign c.params c.source f.point f.act pi jump
   unfold sourceRowOf at report
   have ordinary : f.point.caller = none := by
     cases h : f.point.caller with
@@ -657,16 +751,16 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   rw [same keep, noCopies] at ref got
   have held : rootHeld m.store f.act (referentName r) = some (.owned vb) := by
     simp only [Place.redirectBy, List.find?_nil] at ref got
-    simp [rootHeld, rootHeldBy, placesAt, referentBinding_referentName, ref, got]
+    simp [rootHeld, referentBinding_referentName, ref, got]
   rcases outcome with ⟨why, fail, eq⟩ | ⟨v, es, _, eq⟩
   · rw [eq, Reports] at report
     rw [spelling, route, report] at fail
     obtain ⟨o, ts, resolved⟩ := (tableDomainFailure sp [] [va, vb]).mp fail
     exact ⟨va, vb, o, ts, events, first, held, resolved⟩
   · rw [eq] at report
-    refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
+    refine False.elim (assign_not_report c.params c.source f.point f.act pi st.reach sp jump ?_
       (.owned v) u es report)
-    exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _
+    exact fun _ _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
   intro c r env m s f st route ready hs direct site stop

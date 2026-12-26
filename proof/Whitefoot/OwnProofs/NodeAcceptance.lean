@@ -89,19 +89,24 @@ theorem settle_eq_runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
     · exact ⟨start, true, rfl⟩
     · exact ih _
 
-/-- Acceptance leaves neither kind of rejection of any body. -/
+/-- Acceptance leaves no kind of rejection of any body. -/
 private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
     (hb : prog[fn]? = some b) :
     (analyzeBody tc (pr fn) b).rejections = [] ∧
-      measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] := by
+      measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] ∧
+      updateArgumentRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] ∧
+      clauseRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
   have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
   have hf := (List.getElem?_eq_some_iff.mp hb).1
   unfold checkOwnership at hnil
   have one := List.flatMap_eq_nil_iff.mp hnil fn (List.mem_range.mpr hf)
   simp only [hb] at one
-  exact List.append_eq_nil_iff.mp one
+  obtain ⟨rest, clauses⟩ := List.append_eq_nil_iff.mp one
+  obtain ⟨both, later⟩ := List.append_eq_nil_iff.mp rest
+  obtain ⟨own, measures⟩ := List.append_eq_nil_iff.mp both
+  exact ⟨own, measures, later, clauses⟩
 
 /-- Acceptance excludes both pass and backedge rejections in each body. -/
 theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
@@ -143,7 +148,7 @@ theorem measuresUnwritten_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → 
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
     {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
     writesMeasure prog (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = false := by
-  have clean := (body_clean ha hb).2
+  have clean := (body_clean ha hb).2.1
   unfold measureRejections at clean
   have lj := (List.getElem?_eq_some_iff.mp hj).1
   have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
@@ -154,6 +159,23 @@ theorem measuresUnwritten_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → 
   cases w : writesMeasure prog (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e with
   | false => rfl
   | true => simp [w] at here
+
+/-- No in-place update of a reached node of an accepted program has a later
+argument that is refused in the state the take of its target leaves
+[OP-12, REF-2]. -/
+theorem laterArguments_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (ha : accepted tc pr prog = true) (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
+    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
+    laterArgumentRejections (ctxAt tc (pr fn) b j)
+      (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = [] := by
+  have clean := (body_clean ha hb).2.2.1
+  unfold updateArgumentRejections at clean
+  have lj := (List.getElem?_eq_some_iff.mp hj).1
+  have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
+  simp only [hi, hj, Option.bind_some, id] at node
+  exact (collected_nil (ctxAt tc (pr fn) b j) (laterArgumentRejections (ctxAt tc (pr fn) b j)) _ _ node).2 pre e post h
 
 /-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
 the node, and the node's context. -/
@@ -177,6 +199,49 @@ theorem nodeAt?_some {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Na
           simp [hb, hs, hn] at h
           obtain ⟨rfl, rfl, rfl⟩ := h
           exact ⟨b, rfl, hs, hn, rfl⟩
+
+/-- In an accepted program no read of a relation judged at a reached node is
+of a dead binding or through an invalid reference, in the state the relation
+is judged in. -/
+theorem clause_not_rejected {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {fn j : Nat} {c : Ctx Ty} {a : AState Ty} {node : Node Ty}
+    (ha : accepted tc pr prog = true) (hn : nodeAt? tc prog pr fn j = some (c, a, node))
+    {r : ClauseRead Ty} (hr : r ∈ node.reads) :
+    accessRejection c (clauseState c a node.evs r) r.place = none := by
+  obtain ⟨b, hb, hs, hnode, rfl⟩ := nodeAt?_some hn
+  have clean := (body_clean ha hb).2.2.2
+  unfold clauseRejections at clean
+  have lj := (List.getElem?_eq_some_iff.mp hnode).1
+  have here := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
+  simp only [hs, hnode, Option.bind_some, id] at here
+  exact List.filterMap_eq_nil_iff.mp here r hr
+
+/-- Ending scopes makes no reference valid and binds none: one that is valid
+after is held, valid and with the same targets, before. -/
+theorem scopeExit_holder {c : Ctx Ty} {st : AState Ty} {scopes : List (List String)} {h : Holder Ty}
+    (hm : h ∈ (evStep c st (.scopeExit scopes)).1.holders) (valid : h.invalid = none) : h ∈ st.holders := by
+  have hm' : h ∈ (st.invalidate c (.scopeEnd scopes.flatten) "its root left scope").holders :=
+    (List.mem_filter.mp hm).1
+  obtain ⟨g, hg, eq⟩ := List.mem_map.mp hm'
+  split at eq
+  · subst eq
+    cases valid
+  · exact eq ▸ hg
+
+/-- A binding live after scopes end was live before. -/
+theorem scopeExit_live {c : Ctx Ty} {st : AState Ty} {scopes : List (List String)} {x : String}
+    (hm : x ∈ (evStep c st (.scopeExit scopes)).1.live) : x ∈ st.live :=
+  (List.mem_filter.mp hm).1
+
+/-- A reference valid where a relation is judged was valid before the scopes
+that end before it. -/
+theorem clauseState_holder {c : Ctx Ty} {st : AState Ty} {evs : List (Ev Ty)} {r : ClauseRead Ty} {h : Holder Ty}
+    (hm : h ∈ (clauseState c st evs r).holders) (valid : h.invalid = none) :
+    h ∈ ((evs.take r.after).foldl (fun s e => (evStep c s e).1) st).holders := by
+  unfold clauseState at hm
+  split at hm
+  · exact scopeExit_holder hm valid
+  · exact hm
 
 /-- In an accepted program the event fold starting at the state returned
 by `nodeAt?` produces no rejections. -/

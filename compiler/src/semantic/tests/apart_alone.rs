@@ -257,7 +257,7 @@ const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> resu
 }
 "#;
 
-const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+pub(super) const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
   let n = part^.len;
   for (i in 0_u64..n) {
     set part^[i] = value;
@@ -341,7 +341,7 @@ fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
 
 /// `zeroes` is well formed because `settled` returned, and the first two
 /// statements of the body share no storage.
-const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
+pub(super) const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
   invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
 }
@@ -658,8 +658,8 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
     // invariant says.
     let sequential = NESTED_PAIR.replace(
         "    let reached = p + a;\n",
-        "    if p == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
-    );
+        "    let p_probe = opaque_u64(value: p);\n    if p_probe == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
+    ) + "\nfn opaque_u64(value: u64) -> result: u64 pure {\n  return value;\n}\n";
     let judged = permissions(&sequential, "nested");
     assert!(
         matches!(refused(&judged, 0), LoopDenial::Exit { .. }),

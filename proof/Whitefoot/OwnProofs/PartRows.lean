@@ -29,7 +29,7 @@ theorem RowPrefix.last {P : Type} {r : StrandReach} {start row : Row P} {initial
 namespace PartRows
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {a : AState Ty}
 
 /-- A write ends references and forms none. -/
 theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
@@ -63,7 +63,7 @@ theorem literal_values {before : Nat → Option Store} {accs : List Access} : �
 
 /-- A selection that takes a whole binding and binds one field makes two
 accesses. -/
-theorem select_accesses (kw : KeyWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
+theorem select_accesses (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (k : Nat) (y : String) (v : Nat) (x : String) (i : Nat) :
     evAccesses kw c a k (.select (.use (wholeOf y) .move) v [(x, i)] []) =
       [⟨.consume, [bindingLoc y], false, some (wholeOf y), none⟩, ⟨.write, [bindingLoc x], false, none, none⟩] := by
   simp [evAccesses, leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf, resolve, bindingLoc,
@@ -227,7 +227,8 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     exact other x (List.mem_singleton_self x) (by rw [← eq, there]; rfl)
   · obtain rfl := List.mem_singleton.mp hn
     refine ⟨?_, .inl (List.mem_singleton_self _)⟩
-    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state ordinary).2 _ mem).values _
+    exact ((RowOwners.node_facts d.reached.1 d.body d.atNode d.state).2 _ mem
+      (Bool.eq_false_iff.mpr (List.any_eq_false.mp ordinary _ mem))).values _
       (List.mem_singleton_self _)
   · have step := (FirstEvent.leaves d.context d.input src.leaves).1.trans
       (write_restricts d.context (useLeaves d.context d.input src.leaves).1 (wholeOf x))
@@ -335,8 +336,10 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
       (.use (wholeOf y) .move) = some (.owned o) := by
     have len : (leafAccesses d.widths d.context d.input (.use (wholeOf y) .move)).length = 1 := by
       simp [leafAccesses, resolveAccesses, holderOf, writtenSteps, wholeOf]
-    simp only [leafValue, len, foundAt]
-    simp [rowStoreBefore, thereY, getY]
+    have found : foundAt (rowStoreBefore d.R.code d.m d.st d.f) [a₁] 0 = some (.owned o) := by
+      simp [foundAt, rowStoreBefore, thereY, getY]
+    simp only [leafValue, len]
+    exact found
   have variant : ∃ hp ps, o = .agg hp v ps := by
     have h := (d.cut path₁).variants
     have h : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.m d.st d.f) (RowEvent.accesses acc₁) 0 0 d.input

@@ -93,7 +93,7 @@ theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant s frames) {k
 
 /-- No write of the row overlaps a place in a state that a frame of the stack
 writes on its return. -/
-theorem state_apart (d : RowContext C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
+theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
     (stack : d.st.frames = d.f :: callers) (split : d.st.frames = younger ++ above :: g :: rest) {q : Place}
     (hq : q ∈ above.dests) {o : ObjId} (root : q.root = .state o) : (WaitingKept.limits d).apart q := by
   have waiting := (OpenStates.running_agrees d.history d.running stack).2
@@ -118,7 +118,7 @@ theorem state_apart (d : RowContext C P Ty) {callers younger rest : List (Frame 
 
 /-- The place a call returns to is apart from a place in a state that no write
 of its row overlaps. -/
-theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {q z : Place} (hq : q ∈ dests)
     (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o) : q.overlaps z = false := by
   by_cases same : q.root = z.root
@@ -128,7 +128,8 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
   rcases RowOwners.pending_shape acts.2 (q := q) (by rw [ctl]; exact hq) with
     ⟨_, y, _, _, rfl⟩ | ⟨p, f', args', ws, last, _, hit⟩
   · cases (show Root.binding d.f.act y = .state o from same.trans state)
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -139,24 +140,24 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
+    obtain ⟨r, hr, _⟩ := storedRoot nd stored
     rw [root] at hr
     cases held : d.store.root? (.binding d.f.act (entryName name)) with
     | none =>
       simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
+      exact absurd hr ov_reach_none
     | some v =>
       cases v with
       | owned v =>
         simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
+        exact absurd hr ov_reach_none
       | ref x => simp only [rootSel, held, kept name _ _ held rfl]
       | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-  rcases WriteSource.location_source d.toRowRun under here entries with
+  rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, w, hw, cover⟩ | ⟨y, _, root⟩ | ⟨y, o', known, root, ks, bound⟩
   · exact away.2 q ⟨e, mem, writes, w, hw, cover⟩ fun c h => by
       rw [same, state] at h
@@ -214,7 +215,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -237,14 +238,14 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
         rw [eq]
         exact hz
       have value : d.store.get? z = some v := value
-      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
       · rw [own] at root
         cases root
       · rw [empty] at value
         cases value
       · cases v with
         | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim (shape v value)
+        | owned v => exact (copied.value v value).2
 
 /-- A place in a state that a frame writes on its return is in a state its
 strand holds. -/
@@ -511,7 +512,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_vacant reach run old running hfr res S hss
     · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
-      obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine fun _ _ o _ => same o
       rw [hfr] at own
       exact still strands id (fun _ _ o _ => same o)

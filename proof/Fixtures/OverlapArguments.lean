@@ -1,5 +1,5 @@
 import Fixtures.ConcurrencyPremises
-import Fixtures.Provisional
+import Fixtures.FragmentRelations
 import Whitefoot.OverlapCase
 import Whitefoot.OverlapStall
 import Whitefoot.Walk
@@ -227,11 +227,11 @@ def own := Place.binding child.act "local"
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }
 def second : Place := { base with path := [1] }
-def rangeStore := before (.range base [first, second])
+def rangeStore := before (.range base.run [first, second])
 
-#guard allowed rangeStore [read parameter] (.range base [first, second])
-#guard !allowed rangeStore [read parameter] (.range base [second, first])
-#guard !allowed rangeStore [read parameter] (.range first [first, second])
+#guard allowed rangeStore [read parameter] (.range base.run [first, second])
+#guard !allowed rangeStore [read parameter] (.range base.run [second, first])
+#guard !allowed rangeStore [read parameter] (.range first.run [first, second])
 #guard !allowed rangeStore [read parameter] (.ref first)
 
 end OverlapArguments

@@ -256,7 +256,6 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
       | .ok store _ _, some o =>
         if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
-    let pr := L.pr fn j
     let validThrough := fun (p : RPlace T) =>
       (holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)
     let apart : List Finding := (writtenPlaces c a node.evs).flatMap fun p =>
@@ -268,7 +267,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
           | some held =>
             match held.targets with
             | some ts =>
-              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
+              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefixAt c lw l) &&
                   !(sel.places.all fun w =>
                     (ts.all fun q => !machineRel.properPrefix w q) && held.base.all fun cb => !w.covers cb)
               then some ("SharedTargetsApart", s!"{here}: {h.name}") else none
@@ -329,9 +328,11 @@ def failingKinds : List String :=
 /-- The numbers of findings of each kind over a run: `TargetsShared`,
 `SuffixPrefix`, `EdgeKeepsSharing`, `RowKeepsSharing`, `SharedTargetsApart`,
 `pointwise`, `cover` and `pair`. -/
-def kindCounts (L : Lowered) : List Nat :=
-  let fs := targetFindings L
+def countsOf (fs : List Finding) : List Nat :=
   (failingKinds ++ ["pointwise", "cover", "pair"]).map fun k => (findingsOfKind fs k).length
+
+/-- `countsOf` the findings of a run of `L`. -/
+def kindCounts (L : Lowered) : List Nat := countsOf (targetFindings L)
 
 /-! ## The identities a state holds -/
 
@@ -548,12 +549,18 @@ def ringArgument : Lowered :=
 
 /-- A run's rejections, the premises it misses, its first step that realizes
 no node, and its exit. -/
-def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat :=
-  (rejectionsOf L, premisesMissed L, firstUnrealized L, (checkRun L).exit)
+def verdictOf (L : Lowered) (r : Report) : List String × List String × Option String × Option Nat :=
+  (rejectionsOf L, premisesMissed L, (r.of "realizes").head?, r.exit)
+
+/-- `verdictOf` a run of `L`. -/
+def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat := verdictOf L (checkRun L)
 
 /-- A run's first findings. -/
-def findingsOf (L : Lowered) (n : Nat := 6) : List String :=
-  ((checkRun L).findings.take n).map fun f => s!"{f.1} at {f.2}"
+def findingsIn (r : Report) (n : Nat) : List String :=
+  (r.findings.take n).map fun f => s!"{f.1} at {f.2}"
+
+/-- `findingsIn` a run of `L`. -/
+def findingsOf (L : Lowered) (n : Nat := 6) : List String := findingsIn (checkRun L) n
 
 /-- Programs whose bodies carry a reference around a loop, each with the
 cells it is judged under. -/
@@ -612,56 +619,54 @@ def coversOf (name : String) : Nat × Nat :=
   (["staleTarget", "freshTarget", "joinedTarget", "ringWithin", "ringPastLen", "ringFormedPastLen", "ringArgument"].filter
     fun n => (coversOf n).2 == 0)
 
-#eval expectNone "accepted cases where the invariant or a statement at a step fails"
-  (acceptedRuns.filterMap fun e =>
-    let bad := (targetFindings e.2.1.low).filter fun f => failingKinds.contains f.1
-    if bad.isEmpty then none else some s!"{e.1}: {bad.take 4}")
+-- Both checks read one run of each accepted case.
+#eval show IO Unit from do
+  let found : List (String × List Finding) := acceptedRuns.map fun e => (e.1, targetFindings e.2.1.low)
+  expectNone "accepted cases where the invariant or a statement at a step fails"
+    (found.filterMap fun e =>
+      let bad := e.2.filter fun f => failingKinds.contains f.1
+      if bad.isEmpty then none else some s!"{e.1}: {bad.take 4}")
+  expectEq "accepted cases: the counts of pointwise, cover and pair findings, where there are any"
+    (found.filterMap fun e =>
+      let k := (countsOf e.2).drop 5
+      if k == [0, 0, 0] then none else some (e.1, k)) []
 
-#eval expectEq "accepted cases: the counts of pointwise, cover and pair findings, where there are any"
-  (acceptedRuns.filterMap fun e =>
-    let k := (kindCounts e.2.1.low).drop 5
-    if k == [0, 0, 0] then none else some (e.1, k)) []
-
-#eval expectNone "run programs that are not accepted, realized throughout and ended with status 0"
-  (runPrograms.filterMap fun e => if runVerdict e.2 == ([], [], none, some 0) then none else some e.1)
-
-#eval expectNone "run programs with a statement that fails"
-  (runPrograms.filterMap fun e =>
-    let fs := findingsOf e.2 2
-    if fs.isEmpty then none else some s!"{e.1}: {fs}")
-
-#eval expectNone "run programs where the invariant or a statement at a step fails"
-  (runPrograms.filterMap fun e =>
-    let k := (kindCounts e.2).take 5
-    if k == [0, 0, 0, 0, 0] then none else some s!"{e.1}: {k}")
-
-/-- The number of findings of a kind over a run. -/
-def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindings L) kind).length
-
-#eval expectNone "programs written to reach two reference variables of one target identity that reach none"
-  ([("freshTarget", freshTarget), ("ringWithin", ringWithin), ("ringArgument", ringArgument)].filterMap fun e =>
-    if countOf e.2 "pair" == 0 then some e.1 else none)
-
-#eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 0, 0, 7, 0]
-
-#eval expectEq "ringCall: verdict" (runVerdict ringCall) ([], [], none, some 0)
-#eval expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
-  (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
-
-#eval expectEq "ringArgument: verdict" (runVerdict ringArgument) ([], [], none, some 0)
-#eval expectEq "ringArgument: pairs of one identity while its frame is at the call's resume node"
-  (((findingsOfKind (targetFindings ringArgument) "pair").filter fun w => w.startsWith "function 0 node 9:").length)
-  8
-
-#eval expectEq "run programs 1 to 9: cover and pair counts"
-  ((runPrograms.take 9).map fun e => (kindCounts e.2).drop 6)
-  [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [25, 16], [0, 0], [0, 0], [5, 0]]
-#eval expectNone "run programs 10 to 17 that reach a reference variable reading below a target identity"
-  ((runPrograms.drop 9).filterMap fun e => if (kindCounts e.2).drop 6 == [0, 0] then none else some e.1)
-
-#eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
-  (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)
-  ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
+-- The checks of the run programs read one checked run and one run of the
+-- invariant of each.
+#eval show IO Unit from do
+  let checked : List (String × Lowered × Report) := runPrograms.map fun e => (e.1, e.2, checkRun e.2)
+  let ran : List (String × List Finding) := runPrograms.map fun e => (e.1, targetFindings e.2)
+  let foundIn (name : String) : List Finding := ((ran.find? (·.1 == name)).map (·.2)).getD []
+  let verdictIn (name : String) := (checked.find? (·.1 == name)).map fun e => verdictOf e.2.1 e.2.2
+  expectNone "run programs that are not accepted, realized throughout and ended with status 0"
+    (checked.filterMap fun e => if verdictOf e.2.1 e.2.2 == ([], [], none, some 0) then none else some e.1)
+  expectNone "run programs with a statement that fails"
+    (checked.filterMap fun e =>
+      let fs := findingsIn e.2.2 2
+      if fs.isEmpty then none else some s!"{e.1}: {fs}")
+  expectNone "run programs where the invariant or a statement at a step fails"
+    (ran.filterMap fun e =>
+      let k := (countsOf e.2).take 5
+      if k == [0, 0, 0, 0, 0] then none else some s!"{e.1}: {k}")
+  expectNone "programs written to reach two reference variables of one target identity that reach none"
+    (["freshTarget", "ringWithin", "ringArgument"].filter fun n => (findingsOfKind (foundIn n) "pair").isEmpty)
+  expectEq "writeThroughCover: the counts of each kind" (countsOf (foundIn "writeThroughCover"))
+    [0, 0, 0, 0, 0, 0, 7, 0]
+  expectEq "ringCall: verdict" (verdictIn "ringCall") (some ([], [], none, some 0))
+  expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
+    (((findingsOfKind (foundIn "ringCall") "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
+  expectEq "ringArgument: verdict" (verdictIn "ringArgument") (some ([], [], none, some 0))
+  expectEq "ringArgument: pairs of one identity while its frame is at the call's resume node"
+    (((findingsOfKind (foundIn "ringArgument") "pair").filter fun w => w.startsWith "function 0 node 9:").length)
+    8
+  expectEq "run programs 1 to 9: cover and pair counts"
+    ((ran.take 9).map fun e => (countsOf e.2).drop 6)
+    [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [25, 16], [0, 0], [0, 0], [5, 0]]
+  expectNone "run programs 10 to 17 that reach a reference variable reading below a target identity"
+    ((ran.drop 9).filterMap fun e => if (countsOf e.2).drop 6 == [0, 0] then none else some e.1)
+  expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
+    (((findingsOfKind (foundIn "joinedTarget") "pointwise").eraseDups).take 3)
+    ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
 
 /-! ## A map not taken anew at a head
 
@@ -670,12 +675,12 @@ The check of the invariant, and of an edge's statement, fails in
 had: `x` is rebound around the loop, so from the second arrival its cover of
 the head's identity reads below a selection it no longer holds. -/
 
-#eval expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
-  ((findingsOfKind (targetFindings freshTarget (renew := false)) "TargetsShared").head?)
-  (some "function 0 node 8: x")
-#eval expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
-  ((findingsOfKind (targetFindings freshTarget (renew := false)) "EdgeKeepsSharing").head?)
-  (some "function 0 node 14 to 8")
+#eval show IO Unit from do
+  let kept : List Finding := targetFindings freshTarget (renew := false)
+  expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
+    ((findingsOfKind kept "TargetsShared").head?) (some "function 0 node 8: x")
+  expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
+    ((findingsOfKind kept "EdgeKeepsSharing").head?) (some "function 0 node 14 to 8")
 
 /-! ## A captured subscript in a cover's suffix
 
@@ -758,7 +763,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let ts ← held.targets
   let ws := resolve a p
   guard (!ws.isEmpty && !h.targets.isEmpty)
-  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefix cells c.proves w l
+  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefixAt c w l
   let ancestor := sel.places.any fun w => ts.any (machineRel.properPrefix w)
   return (layoutTyped cells c.body p && stepsTyped cells c.body p, passed, ancestor)
 
@@ -775,14 +780,14 @@ private def capturedPaths : Bool :=
   let act : ActId := ([], 1)
   let base := Place.binding ([], 0) "x"
   let slot := base.below [Layout.slots, 0]
-  let st : Store := { roots := [(.binding act (entryName "p"), .range base [slot])] }
+  let st : Store := { roots := [(.binding act (entryName "p"), .range base.run [slot])] }
   let p : RPlace T := ⟨.refParam "p", []⟩
   let i := p.extend [.index "Range<u64>" 0]
   let e := p.extend [.range "Range<u64>" 1 1]
   let pr := fun q => Query.holds cells Sym.own st act q
   (concretize cells Sym.own st act i).map Sel.places == some [slot] &&
     (concretize cells Sym.own st act e).map Sel.places == some [] &&
-    (concretize cells Sym.own st act e).bind Sel.base? == some base &&
+    (concretize cells Sym.own st act e).bind Sel.base? == some base.run &&
     mayPrefixOrSelf cells pr (.path i) (.path p) &&
     !mayProperPrefix cells pr (.path i) (.path p) &&
     !mayPrefixOrSelf cells pr (.path i) (.path e)
@@ -902,7 +907,8 @@ private def joinedSegment (i : Nat) : Lowered :=
     | .read r _ =>
       match r.root with
       | .binding act _ => .read r fun
-        | .ref q ks => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
+        | .ref q ks => .read (q.below [Layout.bounds]) fun _ =>
+          .write (Place.binding act "y") (.range q.run [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
         | _ => .outside "z holds no place"
       | _ => .outside "expected a binding"
     | _ => .outside "the formation did not read z"
@@ -937,7 +943,7 @@ private def segmentChoices (i : Nat) : Option (Bool × Bool × Bool × Bool × B
   let held ← m.store.root? (.binding f.act "y")
   let ts ← held.targets
   let q := (Place.binding f.act "runs").below [i, 0]
-  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q)
+  guard (ts == [q.below [Layout.slots, 0]] && held.base == some q.run)
   let path ← h.targets.find? (fun l => !isCover l)
   let cover ← h.targets.find? isCover
   let g : TargetMap := fun t =>
@@ -979,7 +985,7 @@ private def segmentStep (tc : TypeCells T) (v : Owned) (s : StepR T) (slots : Li
   let st : Store := { roots := [(base.root, .owned v)] }
   let p := at_ "s" [s]
   let expected := fun (x : Sel) =>
-    x.base? == some base && x.places == slots.map (fun i => base.below [Layout.slots, i])
+    x.base? == some base.run && x.places == slots.map (fun i => base.below [Layout.slots, i])
   (boundedIn (fun q => q.holds tc Sym.own st act) p,
    (selStep tc Sym.own st (.one base) s).any expected,
    (Loc.path p).boundedAt tc Sym.own st act,
@@ -1033,7 +1039,7 @@ private def sliceSteps (lo hi : Nat) : Bool × Bool × Bool :=
   let q := Place.binding act "v"
   let st : Store := { roots := [(q.root, .owned (full [u 0, u 1]))] }
   let s : StepR T := .range "Slots<u64>" lo hi
-  let captured := Sel.elems q [q.below [Layout.slots, 1]]
+  let captured := Sel.elems q.run [q.below [Layout.slots, 1]]
   ((Loc.path (at_ "v" [s])).boundedAt cells Sym.own st act,
    (formationStep cells Sym.own st (.one q) s).isSome,
    (formationStep cells Sym.own st captured s).isSome)
@@ -1181,8 +1187,8 @@ private def pageReplayControls : Option (List (Bool × Bool)) := do
   let y := w.below [Layout.slots, 5]
   let check := fun (step : StepR T) (base : Place) (ts : List Place) =>
     let cover := Loc.cover (B "w") (2, "cur") [step] false
-    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base),
-     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base ts))
+    (locHolds cells Sym.own s act (.path (at_ "w" [step])) ts (some base.run),
+     cover.readsBelow cells Sym.own s (fun _ => some (.one w)) (.range base.run ts))
   return [check (page 1) w [], check (page 1) w [y], check (page 1) w [y, x],
     check (page 1) (Place.binding act "other") [x],
     check (.range "Paged<u64>" 4 6) w [x], check (.range "Paged<u64>" 6 6) w []]
@@ -1228,7 +1234,7 @@ private def pageArguments : Option (List Bool) := do
   let direct := at_ "w" [page 1]
   let held := via "s"
   let ctx := { c with pr := fun _ _ => false }
-  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w es]
+  let check := fun p es => argsMatch ctx Sym.own store act a ["Range<u64>"] [.ref p] [.range w.run es]
   return [check direct slots, check direct (slots.take 1),
     (formationRejection ctx a held).isNone && check held (slots.take 1), check held slots]
 
@@ -1243,7 +1249,7 @@ private def pageTemporaryRecords : Option (List Bool × List Bool) := do
   let direct := at_ "w" [page 1]
   let captured := via "s"
   let root := Root.binding act (tempName "arg" 0)
-  let prepare := fun es => store.setRoot root (some (.range w es))
+  let prepare := fun es => store.setRoot root (some (.range w.run es))
   let check := fun p es =>
     preparedRefsMatch c Sym.own act [.ref p] store (prepare es)
   let call : Ev T := .call 0 [.ref direct] [] none true
@@ -1353,7 +1359,7 @@ private def coveredPageReslice (suffix : List (StepR T)) (useCapture : Bool) : O
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let store := store.setRoot (.binding act "q")
-    (some (.range w [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
+    (some (.range w.run [w.below [Layout.slots, 4], w.below [Layout.slots, 5]]))
   guard (lenOf cells Sym.own store act (via "s") == some 1)
   guard (lenOf cells Sym.own store act (via "q") == some 2)
   let body := { c.body with locals := c.body.locals ++ [("q", "Range<u64>", .ref)] }
@@ -1424,9 +1430,9 @@ private def coverRebindSlice (viaAlias : Bool) (hi : Sym) (entryProof : Bool) :
   let (store, act, c, a) ← afterPageAppend
   let w := Place.binding act "w"
   let slots := fun (ks : List Nat) => ks.map fun k => w.below [Layout.slots, k]
-  let store := store.setRoot (.binding act "q") (some (.range w (slots [4, 5])))
-  let store := store.setRoot (.binding act "s") (some (.range w (slots [0, 1, 2, 3])))
-  let store := store.setRoot (.binding act "u") (some (.range w (slots [0, 1, 2, 3])))
+  let store := store.setRoot (.binding act "q") (some (.range w.run (slots [4, 5])))
+  let store := store.setRoot (.binding act "s") (some (.range w.run (slots [0, 1, 2, 3])))
+  let store := store.setRoot (.binding act "u") (some (.range w.run (slots [0, 1, 2, 3])))
   guard (lenOf cells Sym.own store act (via "q") == some 2)
   guard (lenOf cells Sym.own store act (via "s") == some 4)
   let body := { c.body with locals := c.body.locals ++
@@ -1745,7 +1751,7 @@ private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
   | .write p (.ref q ks) next =>
     let slot := q.below [Layout.slots, 0]
-    let h := if sibling then Held.ref ⟨q.root, [1]⟩ ks else .range q [slot, slot] ks
+    let h := if sibling then Held.ref ⟨q.root, [1]⟩ ks else .range q.run [slot, slot] ks
     .write p h next
   | .write p h next => .write p h (changeFirstArgument sibling next)
   | row => row
@@ -1843,7 +1849,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let node := nd [prepare 0 1, prepare 2 2, prepare 0 2, prepare 0 1,
     .scopeExit [["x", "cur"], ["more", "p"]]] [5]
   let change (_ : Place) (h : Held) : Held := match h with
-    | .range base [] ks => if moveBase then .range (base.below [Layout.slots, 0]) [] ks else h
+    | .range base [] ks => if moveBase then .range (base.below [Layout.slots, 0]).run [] ks else h
     | .range base [x, y] ks =>
       if repeatSlot then .range base [x, x] ks else if reverseSlots then .range base [y, x] ks else h
     | _ => h
@@ -1860,7 +1866,7 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
   let writes := rows.filterMap fun
     | .refBind r es ⟨some q, []⟩ => if r == arg then some (q, es) else none
     | _ => none
-  let emptyBase := if moveBase then x else base
+  let emptyBase := if moveBase then x.run else base
   let both := if repeatSlot then [x, x] else if reverseSlots then [y, x] else [x, y]
   expectEq "all four temporary records"
     (writes == [(base, [x]), (emptyBase, []), (base, both), (base, [x])]) true
@@ -2518,7 +2524,7 @@ private def capturedRange (t : T) (hi : Nat) : Bool × Bool :=
   let act : ActId := ([], 1)
   let es := (List.range 2).map fun k => q.below [Layout.slots, k]
   let s : Store := { roots := [(q.root, .owned (full [u 1, u 2])),
-    (.binding act (entryName "p"), .range q es), (.binding act "r", .range q (es.take hi))] }
+    (.binding act (entryName "p"), .range q.run es), (.binding act "r", .range q.run (es.take hi))] }
   let a : AState T := { holders := [{ name := "r", targets :=
     [.path ⟨.refParam "p", [.range "Range<u64>" 0 hi]⟩] }] }
   let rootTy := fun r => if r == q.root then some t else none
@@ -2742,7 +2748,7 @@ private def nestedAlternatives (empty : Bool) : List Bool :=
   let q := Place.binding oneAct "a"
   let inner := q.below [Layout.slots, 0]
   let ts := if empty then [] else [inner.below [Layout.slots, 0]]
-  let held := if empty then Held.range inner [] else Held.ref (inner.below [Layout.slots, 0])
+  let held := if empty then Held.range inner.run [] else Held.ref (inner.below [Layout.slots, 0])
   let s : Store := { roots := [(q.root, .owned (full [full [u 4]])), (.binding oneAct "r", held)] }
   let rt := fun root => if root == q.root then some outer else none
   let ty := if empty then "Range<u64>" else "u64"

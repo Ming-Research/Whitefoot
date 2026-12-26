@@ -122,6 +122,9 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x,
   | .lit b s z, a, _ =>
     ⟨by rw [rel_readAt_lit, rel_readAt_lit], fun _ => rfl,
       fun _ => by rw [rel_evalVal_entry_lit, rel_evalVal_entry_lit]⟩
+  | .flt b p, a, _ =>
+    ⟨by rw [rel_readAt_flt, rel_readAt_flt], fun _ => rfl,
+      fun _ => by rw [rel_evalVal_entry_flt, rel_evalVal_entry_flt]⟩
   | .name x, false, h => by
     have hx := h (.name x) (by simp [Term.normAt, Term.formedReads])
     exact ⟨hx.2, fun _ => hx.1, fun hf => by cases hf⟩
@@ -278,8 +281,10 @@ theorem rel_evalRel_agree {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.
     have ht : f.tyOf = g.tyOf := funext hty
     simp only [evalRel, evalQuery, evalVals, ha, hb, ht]
   | .isV t neg v, h => by
-    have ht := (rel_reads_agree_term f g hty t false h).1
-    simp only [evalRel, ht]
+    have hs := rel_reads_agree_term f g hty t false h
+    have ht : f.tyOf = g.tyOf := funext hty
+    simp only [evalRel]
+    rw [variantOperand_congr rfl (by rw [ht]) (hs.2.1 rfl) hs.1]
   | .unchanged t, h => by
     have h' : RelAgree σ f g ((t.normAt false).formedReads ++ (t.normAt true).formedReads) := h
     have h1 := rel_reads_agree_term f g hty t false (RelAgree.left h')
@@ -494,6 +499,9 @@ theorem rel_readAt_store {σ : RelSetting} (f : RelFrame σ) :
   | .lit b s z, a, r, h => by
     rw [rel_readAt_lit] at h
     cases h
+  | .flt b p, a, r, h => by
+    rw [rel_readAt_flt] at h
+    cases h
   | .measure t m, a, r, h => by
     rw [rel_readAt_measure] at h
     cases h
@@ -630,15 +638,14 @@ theorem rel_snoc_last (q : Path) (i : Nat) :
     (q ++ [i]).getLast? = some i ∧ (q ++ [i]).dropLast = q := by
   simp
 
-/-- A place that holds a value in a store whose every root exists exists and
-holds a value. -/
-theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
-    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+/-- A place that holds a value and whose root exists exists and holds a
+value. -/
+theorem rel_placeExists_of_root {s : Store} {p : Place} {v : Owned} (hre : s.rootExists p.root = true)
     (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
   obtain ⟨r, path⟩ := p
   obtain ⟨v0, h0, hv⟩ := rel_get?_owned h
   refine ⟨?_, by simp [Store.holds, h]⟩
-  have hre : s.rootExists r = true := hroot r (by simp [h0])
+  have hre : s.rootExists r = true := hre
   have hpre : ((List.range path.length).all fun n => s.holds ⟨r, path.take n⟩) = true := by
     rw [List.all_eq_true]
     intro n _
@@ -684,6 +691,14 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
       | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2
       | handle o => simp [Owned.at?] at hv2
+
+/-- A place that holds a value in a store whose every root exists exists and
+holds a value. -/
+theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
+    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+    (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
+  obtain ⟨v0, h0, _⟩ := rel_get?_owned h
+  exact rel_placeExists_of_root (hroot _ (by simp [h0])) h
 
 /-- REL-4 against the machine. -/
 theorem definedReadIsMachineRead : DefinedReadIsMachineRead := by
@@ -900,6 +915,13 @@ theorem rel_term_beq_eq : ∀ (a b : Term), Term.beq a b = true → a = b
       obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
       rfl
     | _ => simp [Term.beq] at h
+  | .flt w1 b1, b, h => by
+    cases b with
+    | flt w2 b2 =>
+      simp only [Term.beq, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      rfl
+    | _ => simp [Term.beq] at h
   | .name x, b, h => by
     cases b with
     | name y =>
@@ -998,6 +1020,7 @@ theorem rel_dropEntry_of_hasEntry : ∀ (t : Term), t.hasEntry = false → t.dro
     show Term.measure t.dropEntry m = Term.measure t m
     rw [rel_dropEntry_of_hasEntry t h]
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name _, _ => rfl
   | .row .., _ => rfl
   | .add .., _ => rfl
@@ -1041,6 +1064,7 @@ theorem rel_readAt_dropEntry {σ : RelSetting} (f : RelFrame σ) :
     simp [rel_readAt_measure]
   | .name _, _, h => by simp [Term.hasEntry] at h
   | .lit .., _, h => by simp [Term.hasEntry] at h
+  | .flt .., _, h => by simp [Term.hasEntry] at h
   | .row .., _, h => by simp [Term.hasEntry] at h
   | .add .., _, h => by simp [Term.hasEntry] at h
   | .sub .., _, h => by simp [Term.hasEntry] at h
@@ -1086,6 +1110,7 @@ theorem rel_evalVal_entry_dropEntry {σ : RelSetting} (f : RelFrame σ) :
     rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure, hD, rel_relMeasureOf_flag]
   | .name _, h => by simp [Term.hasEntry] at h
   | .lit .., h => by simp [Term.hasEntry] at h
+  | .flt .., h => by simp [Term.hasEntry] at h
   | .row .., h => by simp [Term.hasEntry] at h
   | .add .., h => by simp [Term.hasEntry] at h
   | .sub .., h => by simp [Term.hasEntry] at h
@@ -1171,6 +1196,7 @@ theorem rel_evalVal_selects {σ : RelSetting} (f : RelFrame σ) :
   | .measure .., _, h2 => by simp [Term.endsInMeasure] at h2
   | .name _, h1, _ => by simp [Term.selectsReferent] at h1
   | .lit .., h1, _ => by simp [Term.selectsReferent] at h1
+  | .flt .., h1, _ => by simp [Term.selectsReferent] at h1
   | .row .., h1, _ => by simp [Term.selectsReferent] at h1
   | .add .., h1, _ => by simp [Term.selectsReferent] at h1
   | .sub .., h1, _ => by simp [Term.selectsReferent] at h1

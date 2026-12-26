@@ -92,23 +92,28 @@ theorem last_below (last : lastBind t r = some (i, ts, base)) : i < t.size := by
   exact all _ last
 
 theorem valid_of_push (last : lastBind t r = some (i, ts, base)) (quiet : Unbinding e)
-    (valid : refValid (t.push e) r = true) : refValid t r = true ∧ Spares r ts base e := by
+    (valid : refValid (t.push e) r = true) :
+    refValid t r = true ∧ Spares r ts base e ∧ completesState r ts base e = false := by
   simp only [refValid, refValidWith, last_unbinding quiet, last, List.all_eq_true, List.mem_filter,
     List.mem_range, Array.size_push] at valid ⊢
-  refine ⟨fun k hk => ?_, fun ev hev => ?_⟩
+  refine ⟨fun k hk => ?_, ?_⟩
   · have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
     rw [Creation.get_old t e hk.1] at old
     exact old
   · have new := valid t.size ⟨Nat.lt_succ_self _, decide_eq_true (last_below last)⟩
     have there : (t.push e)[t.size]? = some e := by simp
     rw [there] at new
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at new
+    obtain ⟨calm, new⟩ := new
+    refine ⟨fun ev hev => ?_, calm⟩
     simp only [hev, Bool.and_eq_true, Bool.not_eq_true'] at new
     refine ⟨new.1.1, new.1.2, ?_⟩
     cases ev <;> exact new.2
 
 theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some (i, ts, base) →
     (∀ e ∈ new, Unbinding e) →
-      (refValid (t ++ new.toArray) r = true ↔ refValid t r = true ∧ ∀ e ∈ new, Spares r ts base e)
+      (refValid (t ++ new.toArray) r = true ↔
+        refValid t r = true ∧ ∀ e ∈ new, Spares r ts base e ∧ completesState r ts base e = false)
   | [], t, _, _ => by simp
   | e :: new, t, last, quiet => by
     have here := quiet e List.mem_cons_self
@@ -123,7 +128,8 @@ theorem valid_quiet : ∀ (new : List Event) (t : History), lastBind t r = some 
       · exact spares
       · exact rest x hx
     · rintro ⟨valid, all⟩
-      exact ⟨Creation.valid_push last valid e same (all e List.mem_cons_self),
+      obtain ⟨spares, calm⟩ := all e List.mem_cons_self
+      exact ⟨Creation.valid_push last valid e same spares calm,
         fun x hx => all x (List.mem_cons_of_mem _ hx)⟩
 
 /-- A reference valid after events that bind none is valid after some of them
@@ -141,7 +147,7 @@ theorem unbinding_of_inert (h : ConsumeKeeps.InertKind e.kind) : Unbinding e := 
   exact h
 
 theorem apart_of_inert {Z : Root → Prop} (h : ConsumeKeeps.InertKind e.kind) : StrandLocal.EvApart Z e := by
-  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_⟩
+  refine ⟨fun q ts b kind => ?_, fun a kind => ?_, fun rs kind => ?_, fun o kind => ?_⟩
   all_goals
     rw [kind] at h
     exact False.elim h
@@ -441,7 +447,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
       rw [grows]
       exact (StrandLocal.valid_extend (Z := fun _ => True) (fun _ _ => True.intro) (fun _ _ => True.intro) True.intro
         new last valid fun e he => (apart e he).1).2
-    have shaped := OpenStates.atomic_fit reach (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
+    have shaped := OpenStates.atomic_fit reach run (OpenStates.openFit reach run) live hs running unspent hp hm hfr free
       waits hss
     have before := stack_before hfrom hp hfr live
     rw [hfr] at before
@@ -468,7 +474,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
     have label := (((Hold.hold_inv reach).wl st mem).2 o hd seen next g rest hm hfr fn j k b x point nextAt body atomic
       begins).2
     have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-      have fits := shaped X (List.mem_of_find?_eq_some own) [] { g with point := next } rest (by rw [stack]; rfl) t
+      have fits := (shaped X (List.mem_of_find?_eq_some own)).1 [] { g with point := next } rest (by rw [stack]; rfl) t
         ⟨fn, k, b, x, nextAt, body, atomic, label, decl⟩ o (by rw [holding]; exact List.mem_singleton_self o)
       have same : n.store = m.store := stored
       rw [same] at fits

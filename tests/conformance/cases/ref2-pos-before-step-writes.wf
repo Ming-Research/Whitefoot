@@ -1,0 +1,226 @@
+struct Inner {
+  x: u64;
+  y: u64;
+}
+
+struct Outer {
+  part: Inner;
+  z: u64;
+}
+
+struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn field_after_its_record_is_written(w: &Outer, fresh: Outer) -> result: u64 writes(w) {
+  let r = &w^.z;
+  let seen = r^;
+  set w^ = fresh;
+  return seen;
+}
+
+fn place_below_a_field_that_is_written(w: &Outer, fresh: Inner) -> result: u64 writes(w.part) {
+  let r = &w^.part.x;
+  let seen = r^;
+  set w^.part = fresh;
+  return seen;
+}
+
+fn payload_after_its_enum_is_written(w: &Option<u64>) -> result: u64 writes(w) {
+  match w^ {
+    Some(value: kept) => {
+      let r = kept;
+      let seen = r^;
+      set w^ = None<u64>();
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn place_below_a_payload_that_is_written(w: &Option<Inner>, fresh: Inner) -> result: u64 writes(w) {
+  match w^ {
+    Some(value: kept) => {
+      let r = &kept^.x;
+      let seen = r^;
+      set kept^ = fresh;
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn box_content_after_its_box_is_written(w: &Box<Inner>, fresh: Box<Inner>) -> result: u64 writes(w) {
+  let r = &w^.inner;
+  let seen = r^.x;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn place_below_a_box_content_that_is_written(w: &Box<Inner>, fresh: Inner) -> result: u64 writes(w) {
+  let r = &w^.inner.x;
+  let seen = r^;
+  set w^.inner = fresh;
+  return seen;
+}
+
+fn index_after_its_container_is_written(w: &Slots<u64, 4>, fresh: Slots<u64, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^[0_u64];
+  let seen = r^;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn range_after_its_container_is_written(w: &Slots<u64, 4>, fresh: Slots<u64, 4>) -> result: u64 writes(w) {
+  if w^.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^[0_u64..1_u64];
+  let seen = r^[0_u64];
+  set w^ = move fresh;
+  return seen;
+}
+
+fn page_after_its_container_is_written(w: &Box<Paged<u64>>, fresh: Box<Paged<u64>>) -> result: u64 writes(w) {
+  if w^.inner.pages.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^.inner.pages[0_u64];
+  let seen = r^.len;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn segment_after_its_container_is_written(w: &Box<Segments<u64>>, fresh: Box<Segments<u64>>) -> result: u64 writes(w) {
+  if w^.inner.len == 0_u64 {
+    return 0_u64;
+  }
+  let r = &w^.inner[0_u64];
+  let seen = r^.len;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn all_after_its_container_is_written(w: &Box<Segments<u64>>, fresh: Box<Segments<u64>>) -> result: u64 writes(w) {
+  let r = &w^.inner.all;
+  let seen = r^.len;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn entry_after_its_map_is_cleared(m: &ConcurrentHashMap<u64>, k: &[u8]) -> result: Option<u64> reads(k), writes(m) {
+  let r = &m^[k];
+  let seen = r^;
+  map_clear::<u64>(map: m);
+  return seen;
+}
+
+fn entries_after_their_map_is_cleared(m: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let r = &m^[keys^];
+  let seen = r^.len;
+  map_clear::<u64>(map: m);
+  return seen;
+}
+
+fn place_in_a_state_after_the_state_is_written(h: &Shared<Inner>, fresh: Inner) -> result: u64 reads(h) waits {
+  let seen = 0_u64;
+  atomic s = &h^ {
+    let r = &s^.x;
+    set seen = r^;
+    set s^ = fresh;
+  }
+  return seen;
+}
+
+fn place_below_a_field_of_a_state_that_is_written(h: &Shared<Outer>, fresh: Inner) -> result: u64 reads(h) waits {
+  let seen = 0_u64;
+  atomic s = &h^ {
+    let r = &s^.part.x;
+    set seen = r^;
+    set s^.part = fresh;
+  }
+  return seen;
+}
+
+fn frozen_value_after_its_handle_is_written(w: &Frozen<Inner>, fresh: Frozen<Inner>) -> result: u64 writes(w) {
+  let r = &w^.inner;
+  let seen = r^.x;
+  set w^ = move fresh;
+  return seen;
+}
+
+fn place_named_directly_after_a_write_through_a_joined_reference(a: &Outer, b: &Outer, fresh: Outer, f: u64) -> result: u64 writes(a), writes(b) {
+  let q = a;
+  if f == 0_u64 {
+    set q = b;
+  }
+  let r = &a^.part.x;
+  let seen = r^;
+  set q^ = fresh;
+  return seen;
+}
+
+fn place_below_a_joined_reference_after_a_direct_write(a: &Outer, b: &Outer, fresh: Outer, f: u64) -> result: u64 reads(a.part.x), writes(b) {
+  let q = a;
+  if f == 0_u64 {
+    set q = b;
+  }
+  let r = &q^.part.x;
+  let seen = r^;
+  set b^ = fresh;
+  return seen;
+}
+
+fn cursor_of_a_list_after_its_root_is_cut(root: &Node) -> result: u64 writes(root) {
+  let q = root;
+  for (i in 0_u64..2_u64) {
+    match q^.next {
+      Some(value: child) => {
+        set q = &child^.inner;
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  let r = &q^.value;
+  let seen = r^;
+  set root^.next = None<Box<Node>>();
+  return seen;
+}
+
+fn place_below_a_cursor_after_a_cut_at_the_cursor(root: &Node) -> result: u64 writes(root) {
+  let q = root;
+  for (i in 0_u64..2_u64) {
+    match q^.next {
+      Some(value: child) => {
+        set q = &child^.inner;
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  match q^.next {
+    Some(value: child) => {
+      let seen = child^.inner.value;
+      set q^.next = None<Box<Node>>();
+      return seen;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

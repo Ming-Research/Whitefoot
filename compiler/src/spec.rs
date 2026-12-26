@@ -46,22 +46,37 @@ impl fmt::Display for SpecHash {
 /// line, every cache and every public entry use them. The redesigned
 /// specification drafted in `spec/next/` has no authority before the switch;
 /// its rules run beside the active ones only where a test or the verdict
-/// ledger names them, through entries that take no cache. Today the two
-/// differ in shared state and in relation formation. In shared state an
-/// atomic statement holds one shared object, a `ConcurrentHashMap<V>` is an
+/// ledger names them, through entries that take no cache. Each reads its own
+/// specification's grammar. Today the two also
+/// differ in shared state, in relation formation and in one effect. In shared state an
+/// atomic statement holds one shared object beside any cancellation states, a `ConcurrentHashMap<V>` is an
 /// ordinary value made by `map_new`, and an atomic block that rebinds its
 /// binding leaves the state's type invariants unproved at each edge that
 /// leaves it [REL-6]. A relation the draft does not form is rejected where
-/// it is written [REL-5], with the reason and its repair.
+/// it is written [REL-5], with the reason and its repair. Forming a
+/// reference through a subscript of a ring reads the place it names [REF-1].
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum RuleSet {
     /// The active specification's rules.
     #[default]
     Active,
-    /// The draft specification's shared-state and relation-formation rules,
-    /// beside the active ones.
+    /// The draft specification's grammar, its shared-state and
+    /// relation-formation rules and its read at a ring element's formation,
+    /// beside the active rules for everything else.
     Draft,
+}
+
+impl RuleSet {
+    /// The identity of the specification whose grammar the rules read: the
+    /// contract a terminal classification and a parse under them name.
+    #[must_use]
+    pub const fn grammar_hash(self) -> SpecHash {
+        match self {
+            Self::Active => ACTIVE_KERNEL_SPEC_HASH,
+            Self::Draft => NEXT_KERNEL_SPEC_HASH,
+        }
+    }
 }
 
 /// Repository-relative stable paths of the active kernel specification's two
@@ -87,6 +102,10 @@ pub const ACTIVE_KERNEL_SPEC_BYTES: &[u8] = ACTIVE_KERNEL_SPEC_TEXT.as_bytes();
 /// this value once from the same specification bytes embedded above.
 pub const ACTIVE_KERNEL_SPEC_HASH: SpecHash =
     SpecHash::from_sha256(sha256_from_hex(crate::spec_identity::SPEC_SHA256_HEX));
+
+/// SHA-256 identity of the redesigned specification drafted in `spec/next/`.
+const NEXT_KERNEL_SPEC_HASH: SpecHash =
+    SpecHash::from_sha256(sha256_from_hex(crate::spec_identity::NEXT_SPEC_SHA256_HEX));
 
 /// Decode 64 lowercase hex digits into 32 bytes at compile time. A malformed
 /// digest is a compile-time panic, never a wrong identity.

@@ -54,7 +54,7 @@ open Creation in
 /-- The binding a handle is written to at the end of a node: it is declared
 and live, and every reference valid after the node that selects under it
 selects the whole of it. -/
-theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers) {name : String} {ty : Ty}
     (decl : d.b.decl? name = some (ty, .own)) (handle : d.R.tc.handle ty = true)
     (out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name) (store : Store) :
@@ -102,12 +102,12 @@ theorem share_ok {P : Type} {x mc : Machine P} {s : StrandId} {holding : List Ob
       | mk r path => cases path <;> rfl
     · cases ok
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {callers : List (Frame P)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
 theorem share_event {o : ObjId} {dest : Place} {n : P} (ctl : d.ctl = .share o dest n) :
     ∃ x h, d.node.evs.getLast? = some (.handle x h) ∧ dest = Place.binding d.f.act x := by
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
   rw [ctl] at matched
@@ -135,7 +135,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (ctl : d.ctl = .share o dest n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -148,8 +148,8 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     simp only [evTyped] at typed
     split at typed
     · rename_i tx th decl place
-      simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      exact ⟨tx, decl, by rw [typed.2]; exact typed.1.1⟩
+      simp only [Bool.and_eq_true] at typed
+      exact ⟨tx, decl, further_handle typed.1 typed.2⟩
     · cases typed
   have own : d.b.isOwn name = true := by simp [Body.isOwn, decl]
   have out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name := by
@@ -192,7 +192,7 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   rw [target] at after below
   -- no reference names some object, which stands for the one a creation makes
   obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.result _ _ _ hr ht
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ _ _ hr ht
     exact ⟨i, last⟩
   have tracked : Creation.Tracked u d.store mid := free.push _ (by intro _ _ _ same; cases same)
   have outside : passedRefsOutside d.store d.f.act = true := by
@@ -227,14 +227,14 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       cases x with
       | owned => exact True.intro
       | ref q =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.result hx (ts := [q]) rfl
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := [q]) rfl
         exact WaitingCreate.below_of_accessible (sel.1 q (List.mem_singleton_self q)) low
       | range q es =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.result hx (ts := es) rfl
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := es) rfl
         have base := sel.2 q (by simp [Held.support, RefSupport.places, Held.base])
         exact ⟨WaitingCreate.below_of_accessible base low,
           fun z hz => WaitingCreate.below_of_accessible (sel.1 z hz) low⟩
-    · exact keysAfterRow d.reached d.running d.result _
+    · exact keysAfterRow d.reached d.running d.ran _
     · intro r x ts hr ht
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt h.next_reached _ _ _ hr ht
       exact ⟨i, last⟩

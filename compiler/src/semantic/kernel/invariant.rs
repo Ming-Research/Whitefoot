@@ -3,6 +3,7 @@
 //! type declares it, and the walk's three invariant sources: a type's
 //! invariants at a function's boundary and at a formation ([`boundary`]),
 //! a loop header's batches ([`header`]) and a local invariant ([`local`]).
+//! A constant's declaration owes them outside any walk ([`constant`]).
 //!
 //! A type invariant is formed once, over its binder `Root::Parameter(0)`
 //! [REL-3]. Each use re-roots it at the value its site gives, through the
@@ -10,6 +11,7 @@
 //! contract's relation.
 
 pub(crate) mod boundary;
+pub(crate) mod constant;
 pub(crate) mod header;
 pub(crate) mod identity;
 pub(crate) mod limit;
@@ -179,12 +181,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
-    let path_reads = vec![lifting.read(&Read {
-        root: Root::Parameter(0),
-        steps: Vec::new(),
-        version: Version::AtPoint,
-        domain: DomainSide::HoldsWhereDefined,
-    })];
+    let path_reads = vec![part(carried, subject)];
     Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
@@ -207,6 +204,48 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
             }
         }
     }))
+}
+
+/// `invariant`, a type's, as a requirement of a function whose one parameter is
+/// its binder [REL-3].
+pub(crate) fn of_parameter(invariant: Contract) -> Contract {
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: false,
+    };
+    let lifting = Lifting {
+        subject: &subject,
+        path: &[],
+        shift: 0,
+        clause: false,
+        offsets: RefCell::default(),
+        applications: RefCell::default(),
+    };
+    let mut contract = invariant;
+    contract.formed = contract.formed.map(|formed| formed.map_keys(&mut |read| Linear::term(lifting.read(read))));
+    for (read, _) in &mut contract.reads {
+        *read = lifting.read(read);
+    }
+    for subscript in &mut contract.subscripts {
+        subscript.base = lifting.read(&subscript.base);
+        subscript.offset = lifting.linear(&subscript.offset);
+    }
+    for payload in &mut contract.payloads {
+        payload.base = lifting.read(&payload.base);
+    }
+    contract
+}
+
+/// The read of the part `carried`'s path reaches below `subject`, holding
+/// where the path is defined.
+pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {
+    Lifting::of(carried, subject).read(&Read {
+        root: Root::Parameter(0),
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    })
 }
 
 /// Each place `carried`'s invariant reads of its binder as written, read of

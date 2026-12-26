@@ -193,7 +193,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hb : p = b := ht.1.1.2
     subst hb
-    have hall : ∀ q ∈ es, p.covers q = true := by
+    have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
       cases he : σ.element ty with
       | none =>
@@ -202,7 +202,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
       | some el =>
         rw [he] at hel
         intro q hq
-        have h := List.all_eq_true.1 (show es.all (fun q => p.covers q &&
+        have h := List.all_eq_true.1 (show es.all (fun q => b.covers q &&
           (ownedAt entry q).any (fun w => typedHeld σ (.owned w) el)) = true from hel) q hq
         exact (Bool.and_eq_true_iff.1 h).1
     have hm : es.map (ownedAt t) = es.map (ownedAt s) :=
@@ -251,41 +251,6 @@ theorem readsKept_storeRoot {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
   simpa using hne
 
 /-! ## A put and the shape above it -/
-
-/-- A put of a part keeps an aggregate at each place strictly above it. -/
-theorem setAt_above : ∀ (q : Path) (i : Nat) (rest : Path) (w w' : Owned) (x : Option Owned),
-    w.setAt (q ++ i :: rest) x = some w' →
-      ∃ a b, w.at? q = some a ∧ w'.at? q = some b ∧ a.setAt (i :: rest) x = some b
-  | [], i, rest, w, w', x, h => ⟨w, w', by simp [Owned.at?], by simp [Owned.at?], h⟩
-  | k :: q, i, rest, w, w', x, h => by
-    cases w
-    case agg hp tg ps =>
-      have hne : (q ++ i :: rest).isEmpty = false := by cases q <;> rfl
-      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-          obtain ⟨a, b, h1, h2, h3⟩ := setAt_above q i rest child changed x hchanged
-          have hnew := WinFacts.get?_set?_self ps k (some changed) ps' hps
-          exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
-        next => cases h
-      next => cases h
-    case keyed m =>
-      have hne : (q ++ i :: rest).isEmpty = false := by cases q <;> rfl
-      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨m', rfl, same⟩ := Sparse.set_spec h
-          obtain ⟨a, b, h1, h2, h3⟩ := setAt_above q i rest child changed x hchanged
-          have hnew : m'.get k = some changed := by rw [same, ite_eq_left rfl]
-          exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
-        next => cases h
-      next => cases h
-    all_goals simp [Owned.setAt] at h
 
 /-- A put that is not at or above a place keeps whether the place holds an
 owned value, the value's tag and its number of parts, and a value it changes
@@ -411,7 +376,7 @@ variable (idx : String → Option Int) (rest : ObservationPath) (vp : Path) (ty 
 
 /-- An observation of a place with no value lists the place itself. -/
 theorem observe_none (step : ObservationStep) :
-    ∃ part ∈ observePath σ idx (step :: rest) vp ty none false, part.path = vp := by
+    ∃ part ∈ observePath σ idx (step :: rest) vp ty none false, part.lookup = none ∧ part.path = vp := by
   cases step with
   | missing => simp [observePath]
   | field f =>
@@ -432,58 +397,59 @@ theorem observe_none (step : ObservationStep) :
 
 end Steps
 
-/-- An observation from a place lists a part at or below the place. -/
+/-- An observation from a place lists a part at or below the place that is no
+length an element is looked up by. -/
 theorem observe_head (idx : String → Option Int) : ∀ (obs : ObservationPath) (vp : Path) (ty : σ.Ty) (w : Option Owned),
-    ∃ part ∈ observePath σ idx obs vp ty w false, ∃ s, part.path = vp ++ s
+    ∃ part ∈ observePath σ idx obs vp ty w false, part.lookup = none ∧ ∃ s, part.path = vp ++ s
   | [], vp, ty, w => by
     rw [observe_nil]
-    exact ⟨_, List.mem_cons_self, [], (List.append_nil vp).symm⟩
+    exact ⟨_, List.mem_cons_self, rfl, [], (List.append_nil vp).symm⟩
   | step :: rest, vp, ty, none => by
-    obtain ⟨part, hm, hp⟩ := observe_none idx rest vp ty step
-    exact ⟨part, hm, [], by rw [hp, List.append_nil]⟩
+    obtain ⟨part, hm, hl, hp⟩ := observe_none idx rest vp ty step
+    exact ⟨part, hm, hl, [], by rw [hp, List.append_nil]⟩
   | step :: rest, vp, ty, some a => by
-    have here : ∀ {l : List ObservedPart} {part : ObservedPart}, part ∈ l → part.path = vp →
-        ∃ part ∈ l, ∃ s, part.path = vp ++ s :=
-      fun hm hp => ⟨_, hm, [], by rw [hp, List.append_nil]⟩
+    have here : ∀ {l : List ObservedPart} {part : ObservedPart}, part ∈ l → part.lookup = none ∧ part.path = vp →
+        ∃ part ∈ l, part.lookup = none ∧ ∃ s, part.path = vp ++ s :=
+      fun hm hp => ⟨_, hm, hp.1, [], by rw [hp.2, List.append_nil]⟩
     have at_ : ∀ z, ∃ part ∈ observePath σ idx (.index z :: rest) vp ty (some a) false,
-        ∃ s, part.path = vp ++ s := by
+        part.lookup = none ∧ ∃ s, part.path = vp ++ s := by
       intro z
       cases he : σ.element ty with
       | none =>
         rw [step_index_none idx z rest vp ty (some a) false he]
-        exact here List.mem_cons_self rfl
+        exact here List.mem_cons_self ⟨rfl, rfl⟩
       | some el =>
         rw [step_index idx z rest vp ty el (some a) false he]
         cases slotOf σ false ty (some a) z with
-        | none => exact here (List.mem_append_right _ List.mem_cons_self) rfl
-        | some k => exact here (List.mem_append_right _ List.mem_cons_self) rfl
+        | none => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
+        | some k => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
     cases step with
-    | missing => exact here (part := { path := vp, support := true, typed := false }) (by simp [observePath]) rfl
+    | missing => exact here (part := { path := vp, support := true, typed := false }) (by simp [observePath]) ⟨rfl, rfl⟩
     | field f =>
       cases hf : σ.field ty f with
       | none =>
         rw [step_field_none idx f rest vp ty (some a) false hf]
-        exact here List.mem_cons_self rfl
+        exact here List.mem_cons_self ⟨rfl, rfl⟩
       | some e =>
         obtain ⟨i, el⟩ := e
         rw [step_field idx f rest vp ty el i (some a) false hf]
-        obtain ⟨part, hm, s, hs⟩ := observe_head idx rest (vp ++ [i]) el (a.at? [i])
-        exact ⟨part, hm, [i] ++ s, by rw [hs, List.append_assoc]⟩
+        obtain ⟨part, hm, hl, s, hs⟩ := observe_head idx rest (vp ++ [i]) el (a.at? [i])
+        exact ⟨part, hm, hl, [i] ++ s, by rw [hs, List.append_assoc]⟩
     | payload vn f =>
       rw [step_payload]
-      exact here List.mem_cons_self rfl
+      exact here List.mem_cons_self ⟨rfl, rfl⟩
     | measure m =>
       rw [step_measure]
-      exact ⟨_, List.mem_append_right _ List.mem_cons_self, _, rfl⟩
+      exact ⟨_, List.mem_append_right _ List.mem_cons_self, rfl, _, rfl⟩
     | index z => exact at_ z
     | every =>
       rw [step_every]
-      exact here (List.mem_append_right _ List.mem_cons_self) rfl
+      exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
     | group sel =>
       rw [step_group]
       cases positionsOf σ idx false ty (some a) sel with
-      | none => exact here (List.mem_append_right _ List.mem_cons_self) rfl
-      | some offs => exact here (List.mem_append_right _ List.mem_cons_self) rfl
+      | none => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
+      | some offs => exact here (List.mem_append_right _ List.mem_cons_self) ⟨rfl, rfl⟩
 
 /-! ## An observation across a put -/
 
@@ -542,7 +508,8 @@ theorem deps_put (laws : StateLaws σ) {s t : Store} {p z : Place} {h : Option H
     SameLayout σ ty a b q ∧
       layoutWords σ false vp ty (some b) q = layoutWords σ false vp ty (some a) q := by
   have words : ∀ c, layoutWords σ false vp ty (some c) q = (layoutPaths σ ty c q).map fun r =>
-      ({ path := vp ++ r, value := c.at? r, support := true, descriptor := true } : ObservedPart) :=
+      ({ path := vp ++ r, value := listedValue σ ty c q r, support := true, descriptor := true,
+         lookup := lookupOf σ ty c q r } : ObservedPart) :=
     fun _ => rfl
   rw [words] at hd
   have ho : ∀ r ∈ layoutPaths σ ty a q, p.overlaps ⟨z.root, z.path ++ r⟩ = false := by
@@ -556,7 +523,7 @@ theorem deps_put (laws : StateLaws σ) {s t : Store} {p z : Place} {h : Option H
   have he := ownedAt_put hw (ho r hr)
   rw [ownedAt_suffix t z r, ownedAt_suffix s z r, hs, ht] at he
   have he' : b.at? r = a.at? r := he
-  rw [he']
+  rw [listedValue_same laws ty b a q r he', lookupOf_same laws ty b a q r he']
 
 /-- An observation gives the same parts before and after a put that leaves
 each of its parts as it was. -/
@@ -574,7 +541,9 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
     rw [ownedAt_put hw ho]
   | cons step rest ih =>
     intro vp ty z H
-    have hcov : p.covers z = false := covers_of_partsApart H (observe_head idx _ vp ty _)
+    have hcov : p.covers z = false := covers_of_partsApart H (by
+      obtain ⟨part, hm, _, hs⟩ := observe_head idx (step :: rest) vp ty (ownedAt s z)
+      exact ⟨part, hm, hs⟩)
     cases hs : ownedAt s z with
     | none => rw [shape_put_none hw hcov hs]
     | some a =>
@@ -687,13 +656,13 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
       | group sel =>
         rw [step_group] at H
         have hg : positionsOf σ idx false ty (some b) sel = positionsOf σ idx false ty (some a) sel ∧
-            positionWords σ false vp ty (some b) sel = positionWords σ false vp ty (some a) sel := by
+            positionWords σ idx false vp ty (some b) sel = positionWords σ idx false vp ty (some a) sel := by
           have hdeps := partsApart_mono H fun _ hx => List.mem_append_left _ hx
           cases sel with
           | interval lo hi => exact ⟨rfl, rfl⟩
           | whole | measure _ | page _ | segment _ | window _ | all =>
-            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.rowSlots _) hdeps
-            exact ⟨Eq.symm (hl.2 idx), hd⟩
+            obtain ⟨hl, hd⟩ := deps_put laws hw hs ht tag size (.group idx _) hdeps
+            exact ⟨Eq.symm (group_slots hl), hd⟩
         rw [step_group, step_group, hg.1, hg.2]
         congr 1
         cases ho : positionsOf σ idx false ty (some a) sel with
@@ -710,7 +679,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
 /-- The observation of a range's captured elements across a put, each part
 an element's or below one. -/
 theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option Held}
-    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : Place) (es : List Place)
+    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : RunBase) (es : List Place)
     {ks : List Place} {ty el : σ.Ty} (he : σ.element ty = some el)
     (H : ∀ part ∈ observePath σ idx obs [] ty (some (projectRange s es)) true, ∀ z,
       physicalObservation (.range b es ks) part = some z → PartApart p z part) :
@@ -845,7 +814,7 @@ theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : O
       exact flatMap_same _ fun i hi => index _ fun part hm =>
         H part (List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨i, hi, hm⟩))
     | group sel =>
-      have noWords : ∀ w, positionWords σ true [] ty w sel = [] := by
+      have noWords : ∀ w, positionWords σ idx true [] ty w sel = [] := by
         intro w
         cases sel <;> first | rfl | exact bare w _
       rw [step_group, noWords, List.nil_append] at H
@@ -977,7 +946,7 @@ theorem readsKept_put (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ
       fun x hx => ⟨rfl, inputs_content (fun y hy => hins y (List.mem_cons_of_mem _ hy)) x hx⟩
     unfold protectedApart at hap
     simp only [hacap, hcur, observed, observedEach, hidx, List.all_eq_true, List.mem_flatten, List.mem_map,
-      Bool.and_eq_true] at hap
+      Bool.and_eq_true, Bool.false_and, Bool.false_or] at hap
     refine ⟨?_, fun hnr hne => ?_⟩
     case refine_2 =>
       cases c with
@@ -1203,9 +1172,14 @@ theorem actOutput_same {st : State σ} {act : Act σ} (v : SValuation) : ActOutp
 /-! ## A root's leaving scope and a selection's arm -/
 
 theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
-    (hc : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
+    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
     ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
-  obtain ⟨rfl, _⟩ := hact
+  obtain ⟨same, _⟩ := hact
+  have hc : CoversUnder σ st a' v := by
+    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
+    rw [same]
+    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun _ _ _ _ => rfl) hf⟩
   refine ⟨v, ?_, actOutput_same v⟩
   obtain ⟨ht, hp, hch, hr, hf⟩ := hc
   have hev : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
@@ -1828,7 +1802,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
     (hact : ActTaken σ st v a a' (.declare x root y ver)) :
     ∃ w, CoversUnder σ (st.perform (.declare x root y ver)) a' w ∧ ActOutput st (.declare x root y ver) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, hp, hput, hent, htook, hplace, hconst, hfresh, htyped⟩ := hact
+  obtain ⟨p, hp, hput, hent, htook, hplace, hconst, hfresh, htyped, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && st.readsVal y) = true := hform
   simp only [Bool.and_eq_true] at hform'
   obtain ⟨⟨hver, hpl⟩, hy⟩ := hform'
@@ -1926,8 +1900,11 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     rfl
   unfold State.readInto
   simp only [hroot, hproj]
-  unfold State.readVer
-  simp only [hpath, hty, hver, Option.bind_some, pathTy]
+  rw [Growing.readVer_eq]
+  simp only [hpath, hty, Option.bind_some, pathTy]
+  rw [Growing.olderRead_whole]
+  unfold State.olderAt
+  simp only [hver]
   rw [← hadd]
   split
   · rename_i x hx
@@ -1967,7 +1944,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
       ActOutput st (.atomic root ver ty site) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold⟩ := hact
+  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
       (st.aliases.lookup (versionReadName ver [])).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
@@ -2124,7 +2101,7 @@ theorem edgeActsCovered_of (hx : TransfersExtend) (hvf : ValuesForCovered) : Edg
   · exact arm_covers hc hact
   · exact binder_covers hvf laws hw hform hc hact
   · exact atomic_covers hx laws hw hform hc hact
-  · exact leave_covers hc hact
+  · exact leave_covers hw hc hact
 
 end StateProof
 

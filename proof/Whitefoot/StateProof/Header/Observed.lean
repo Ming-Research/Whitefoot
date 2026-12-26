@@ -456,13 +456,13 @@ theorem layoutWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Opt
       exact List.prefix_append base r
 
 theorem positionWords_descriptor (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, p.descriptor = true := by
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ idx projected base ty w sel, p.descriptor = true := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_descriptor projected base ty w _
 
 theorem positionWords_below (projected : Bool) (base : Path) (ty : σ.Ty) (w : Option Owned)
-    (sel : SRowSelection) : ∀ p ∈ positionWords σ projected base ty w sel, base <+: p.path := by
+    (sel : SRowSelection) : ∀ p ∈ positionWords σ idx projected base ty w sel, base <+: p.path := by
   cases sel with
   | interval => exact fun _ h => nomatch h
   | _ => exact layoutWords_below projected base ty w _
@@ -543,8 +543,8 @@ theorem observe_first : ∀ (o : ObservationPath) (base : Path) (ty : σ.Ty) (w 
     | group sel =>
       rw [step_group]
       cases positionsOf σ idx false ty w sel with
-      | none => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
-      | some ks => exact words base _ _ _ (positionWords_below false base ty w sel) (List.prefix_refl _)
+      | none => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
+      | some ks => exact words base _ _ _ (positionWords_below idx false base ty w sel) (List.prefix_refl _)
     | measure m =>
       rw [step_measure]
       exact words base _ _ _ (layoutWords_below false base ty w _) (List.prefix_append _ _)
@@ -798,10 +798,12 @@ theorem observe_divides : ∀ o : ObservationPath, NoGroup o →
 /-! ## A mix is observed as the two contents are -/
 
 /-- Equal layout words come from equal paths and equal words at them. -/
-theorem words_known (base : Path) (f g : Path → Option Owned) : ∀ l l' : List Path,
-    l.map (fun p => ({ path := base ++ p, value := f p, support := true, descriptor := true } : ObservedPart)) =
-      l'.map (fun p => { path := base ++ p, value := g p, support := true, descriptor := true }) →
-    ∀ p ∈ l, f p = g p
+theorem words_known (base : Path) (f g : Path → Option Owned) (m n : Path → Option (Int × Bool)) :
+    ∀ l l' : List Path,
+    l.map (fun p => ({ path := base ++ p, value := f p, support := true, descriptor := true,
+                       lookup := m p } : ObservedPart)) =
+      l'.map (fun p => { path := base ++ p, value := g p, support := true, descriptor := true, lookup := n p }) →
+    ∀ p ∈ l, f p = g p ∧ m p = n p
   | [], _, _, _, hp => nomatch hp
   | q :: l, [], h, _, _ => nomatch h
   | q :: l, q' :: l', h, p, hp => by
@@ -809,9 +811,25 @@ theorem words_known (base : Path) (f g : Path → Option Owned) : ∀ l l' : Lis
     obtain ⟨h1, h2⟩ := List.cons.inj h
     have hq : q = q' := List.append_cancel_left (congrArg ObservedPart.path h1)
     have hv : f q = g q' := congrArg ObservedPart.value h1
+    have hl : m q = n q' := congrArg ObservedPart.lookup h1
     rcases List.mem_cons.1 hp with rfl | hp
-    · rw [hv, hq]
-    · exact words_known base f g l l' h2 p hp
+    · exact ⟨by rw [hv, hq], by rw [hl, hq]⟩
+    · exact words_known base f g m n l l' h2 p hp
+
+/-- A mix of two lengths that both admit a position admits it, and one of two
+that both do not does not. -/
+theorem mix_admits {a b c : Option Owned} (hm : OMix a b c) {z : Int} (h : lengthAdmits a z = lengthAdmits b z) :
+    lengthAdmits c z = lengthAdmits a z := by
+  rcases hm with rfl | rfl | ⟨u, v, w, rfl, rfl, rfl, hm⟩
+  · rfl
+  · exact h.symm
+  · cases hm with
+    | left => rfl
+    | right => exact h.symm
+    | parts _ _ _ head _ _ _ =>
+      rcases head with hh | hh
+      · cases hh <;> rfl
+      · cases hh <;> exact h.symm
 
 /-- Where the two contents have equal layout words, a mix with the first one's
 tag and number of parts answers the query as the first does. -/
@@ -819,13 +837,22 @@ theorem layout_mix (laws : StateLaws σ) {o x z : Owned} (hm : Mix o x z) (hh : 
     (ty : σ.Ty) (q q' : LayoutQuery)
     (h : layoutWords σ false base ty (some o) q = layoutWords σ false base ty (some x) q') :
     SameLayout σ ty o z q ∧ layoutWords σ false base ty (some z) q = layoutWords σ false base ty (some o) q := by
-  have hv : ∀ p ∈ layoutPaths σ ty o q, z.at? p = o.at? p := fun p hp =>
-    hm.at_same (words_known base (fun p => o.at? p) (fun p => x.at? p) _ _ h p hp)
-  have hs := laws.layout_stable ty o z q hh.1 hh.2 fun p hp => (hv p hp).symm
-  refine ⟨hs, ?_⟩
-  show (layoutPaths σ ty z q).map _ = (layoutPaths σ ty o q).map _
-  rw [← hs.1]
-  exact List.map_congr_left fun p hp => by rw [hv p hp]
+  obtain ⟨hs, hw⟩ := layout_listed laws hh.1 hh.2 fun p hp => by
+    obtain ⟨hv, hl⟩ := words_known base (listedValue σ ty o q) (listedValue σ ty x q') (lookupOf σ ty o q)
+      (lookupOf σ ty x q') _ _ h p hp
+    cases h0 : lookupOf σ ty o q p with
+    | none =>
+      have hx : lookupOf σ ty x q' p = none := hl.symm.trans h0
+      rw [listedValue_whole h0, listedValue_whole hx] at hv
+      have hz := hm.at_same hv
+      exact ⟨(lookupOf_same laws ty z o q p hz).trans h0, listedValue_same laws ty z o q p hz⟩
+    | some k =>
+      obtain ⟨k, y⟩ := k
+      have hx : lookupOf σ ty x q' p = some (k, y) := hl.symm.trans h0
+      have h1 := mix_admits (hm.at p) ((lookupOf_bit h0).trans (lookupOf_bit hx).symm)
+      rw [← h0]
+      exact lookupOf_admits laws ty o z q p h0 h1.symm
+  exact ⟨hs, hw base⟩
 
 /-- What the observation below a step keeps, as the steps above it use it. -/
 def Keeps (σ : StateSetting) (idx : String → Option Int) (o : ObservationPath) : Prop :=
@@ -1019,8 +1046,8 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
       have hdiv := observe_divides (σ := σ) idx o hd
       have hk := below (noGroup_divides hd)
       rw [step_group, step_group] at h ⊢
-      have hw : positionWords σ projected base ty (some a) sel = positionWords σ projected base ty (some b) sel →
-          positionWords σ projected base ty (some c) sel = positionWords σ projected base ty (some a) sel ∧
+      have hw : positionWords σ idx projected base ty (some a) sel = positionWords σ idx projected base ty (some b) sel →
+          positionWords σ idx projected base ty (some c) sel = positionWords σ idx projected base ty (some a) sel ∧
           positionsOf σ idx projected ty (some c) sel = positionsOf σ idx projected ty (some a) sel := by
         intro h1
         cases projected with
@@ -1035,9 +1062,9 @@ theorem observe_mix (laws : StateLaws σ) : ∀ o : ObservationPath, Divides o �
           | interval => exact ⟨rfl, rfl⟩
           | _ =>
             obtain ⟨hs, hw⟩ := layout_mix laws hm hh base ty _ _ h1
-            exact ⟨hw, (hs.2 idx).symm⟩
-      have ha := positionWords_descriptor (σ := σ) projected base ty (some a) sel
-      have hb := positionWords_descriptor (σ := σ) projected base ty (some b) sel
+            exact ⟨hw, (group_slots hs).symm⟩
+      have ha := positionWords_descriptor (σ := σ) idx projected base ty (some a) sel
+      have hb := positionWords_descriptor (σ := σ) idx projected base ty (some b) sel
       cases hka : positionsOf σ idx projected ty (some a) sel with
       | none =>
         rw [hka] at h hw
@@ -1118,6 +1145,7 @@ theorem term_noGroup (pos : Term → ObservationStep) (hpos : ∀ t sel, pos t �
     simp [Term.observation] at hs
     exact term_noGroup pos hpos t sel hs
   | .lit .., sel, hs => by simp [Term.observation] at hs
+  | .flt .., sel, hs => by simp [Term.observation] at hs
   | .name _, sel, hs => by simp [Term.observation] at hs
   | .entry _, sel, hs => by simp [Term.observation] at hs
   | .row .., sel, hs => by simp [Term.observation] at hs

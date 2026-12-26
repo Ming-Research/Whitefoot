@@ -76,16 +76,7 @@ theorem reads_of_agree (ex : a.placeExists q = b.placeExists q)
   ⟨⟨get q (ov_covers_refl q), Bool.eq_iff_iff.mp ex⟩, entry⟩
 
 theorem keyedRead_shape {v w : Option Held} (h : v.map Held.shape = w.map Held.shape) :
-    keyedRead v = keyedRead w := by
-  have key : ∀ u : Option Held, keyedRead u = true ↔ u.map Held.shape = some .map := by
-    intro u
-    cases u with
-    | none => simp [keyedRead]
-    | some u => cases u with
-      | owned u => cases u <;> simp [keyedRead, Held.shape]
-      | ref _ _ => simp [keyedRead, Held.shape]
-      | range _ _ _ => simp [keyedRead, Held.shape]
-  exact Bool.eq_iff_iff.mpr (by rw [key, key, h])
+    keyedRead v = keyedRead w := StorePut.keyedRead_of_shape h
 
 /-- Two stores that agree at `q` still do once both hold one value at `p`. -/
 theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put p x = some b')
@@ -96,7 +87,7 @@ theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put 
   | nil => simp [Store.selectsEntry, hq]
   | cons i l =>
     have old := h.entry
-    simp only [Store.selectsEntry, hq, List.isEmpty_cons, Bool.not_false, Bool.true_and] at old ⊢
+    simp only [Store.selectsEntry, hq, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at old ⊢
     by_cases over : p.covers ⟨q.root, (i :: l).dropLast⟩ = true
     · obtain ⟨hr, d, hd⟩ := ov_covers_iff.mp over
       dsimp only at hr hd
@@ -135,7 +126,7 @@ theorem put_reads (h : Reads a b p) (put : a.put p x = some a') (live : b.placeE
         refine ⟨_, eq, ?_⟩
         rw [atA, eq] at same
         cases c <;> simp [keyedRead] at same
-        simpa [Owned.setAt, Sparse.set?] using fits
+        simpa [Owned.setAt, Sparse.set?, same] using fits
       · cases slot
     obtain ⟨w, hw, hu⟩ := rel_get?_owned atB
     obtain ⟨w', hw'⟩ := Option.isSome_iff_exists.mp ((StateProof.setAt_isSome l w i y).mpr ⟨u, hu, takes⟩)
@@ -1266,13 +1257,14 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       cases ok
       exact ((h.emit _ (StepWalk.fixedExit _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).set _
-  row := fun h ok => ⟨h.1.row ok, h.2.row h.1 ok⟩
-  set := fun h hs hid ow fr ad av fu => ⟨(frameWalk c env s).set h.1 hs hid ow fr ad av fu, h.2.set _⟩
+  row := fun h ok _ => ⟨h.1.row ok, h.2.row h.1 ok⟩
+  set := fun h hs hid ow fr ad av fu take =>
+    ⟨(frameWalk c env s).set h.1 hs hid ow fr ad av fu take, h.2.set _⟩
   emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
-  drop := fun h d => ⟨h.1.drop _, h.2.drop d⟩
-  write := fun h ok => ⟨h.1.write ok, h.2.write ok⟩
+  drop := fun h d _ => ⟨h.1.drop _, h.2.drop d⟩
+  write := fun h ok _ => ⟨h.1.write ok, h.2.write ok⟩
   counts := fun h ho ha hs hc =>
     ⟨h.1.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm), h.2.setCounts hc⟩
   call := fun {_ m _ o args} h ho hx => ⟨h.1.call ho hx _ _,
@@ -1283,17 +1275,19 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     h.2.begins _ (h.1.allocChild o) (grow_set m (Nat.le_refl _)) rfl rfl rfl rfl rfl rfl (Told.quietStart _ _ _)⟩
   launch := fun h ho hx => ⟨FrameStep.Rel.launch ho hx _ _ _ _ _ _ _ h.1, Told.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
   inOrder := fun h ho hx => ⟨FrameStep.Rel.inOrder ho hx _ _ _ _ h.1, Told.inOrder ho hx _ _ _ _ h.1 h.2⟩
-  create := fun h ho ok from_ => ⟨(frameWalk c env s).create h.1 ho ok from_,
+  create := fun h ho ok from_ own first => ⟨(frameWalk c env s).create h.1 ho ok from_ own first,
     (h.2.create ok).setCounts (by rw [StepWalk.create_counts ok]; exact Nat.le_succ _)⟩
-  share := fun h ok => ⟨h.1.share ok, h.2.share ok⟩
-  close := fun h ok hs hid hp fr av hm hr =>
-    ⟨(frameWalk c env s).close h.1 ok hs hid hp fr av hm hr, (h.2.close ok).set _⟩
-  begin := fun h ok => ⟨h.1.begin ok, h.2.begin ok⟩
-  complete := fun h ok hs hid hp fr av hm hr =>
-    ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr, (h.2.complete ok).set _⟩
-  reduce := fun h ok => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
-  results := fun h ok => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
+  share := fun h ok _ _ => ⟨h.1.share ok, h.2.share ok⟩
+  close := fun h ok hs hid hp fr av hm hr own reach take =>
+    ⟨(frameWalk c env s).close h.1 ok hs hid hp fr av hm hr own reach take, (h.2.close ok).set _⟩
+  begin := fun h ok _ => ⟨h.1.begin ok, h.2.begin ok⟩
+  complete := fun h ok hs hid hp fr av hm hr take =>
+    ⟨(frameWalk c env s).complete h.1 ok hs hid hp fr av hm hr take, (h.2.complete ok).set _⟩
+  reduce := fun h ok _ => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
+  results := fun h ok _ => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
   commit := fun h => ⟨(frameWalk c env s).commit h.1,
+    h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
+  note := fun h => ⟨(frameWalk c env s).note h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
 theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where

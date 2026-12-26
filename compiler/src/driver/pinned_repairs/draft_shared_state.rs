@@ -1,12 +1,12 @@
 //! The repairs the draft's shared-state rules print [`crate::RuleSet::Draft`],
 //! pinned with the programs they produce and judged under those rules by a
-//! run of their own: an atomic statement names one target, a handle place
-//! alone, and a map is an ordinary value. The first pairs pin the repairs
-//! those rules add or reword; the pairs whose comment names an active pair
-//! pin that pair's repair, which prints unchanged under the draft's rules,
-//! with its sources in the draft's forms: a map made by `map_new`, and
-//! entries borrowed in the block. The active pairs and their run stay as
-//! they are.
+//! run of their own: an atomic statement names one target beside any targets
+//! on cancellation states, each a handle place alone, and a map is an
+//! ordinary value. The first pairs pin the repairs those rules add or
+//! reword; the pairs whose comment names an active pair pin that pair's
+//! repair, which prints unchanged under the draft's rules, with its sources
+//! in the draft's forms: a map made by `map_new`, and entries borrowed in the
+//! block. The active pairs and their run stay as they are.
 
 use super::RepairPair;
 
@@ -25,7 +25,7 @@ pub(super) const DRAFT_SHARED_STATE: &[RepairPair] = &[
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicTargetNotShared\n",
-            "\n  mechanical_fix: name one target: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or change the other object in an atomic statement of its own\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[
             br#"struct Pair {
@@ -55,7 +55,52 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
+            // The one target beside a target on a cancellation state.
+            include_bytes!("../../../../tests/conformance/cases/cancel-guard-run-readiness.wf"),
         ],
+    },
+    // The repair of `atomic-guard-reads-wall-clock.wf`, with a map in the
+    // state, whose second rewrite names a cancellation state beside the
+    // statement's one other object.
+    RepairPair {
+        name: "draft-atomic-guard-reads-wall-clock.wf",
+        rejected: br#"struct Progress {
+  n: u64;
+  seen: ConcurrentHashMap<u64>;
+}
+
+fn passed(clock: &std::time::WallClock, deadline: i64) -> result: Bool reads(clock) {
+  doc "Reports whether the calendar time has reached deadline.";
+  let reading = std::time::unix_nanoseconds(clock: clock);
+  let reached = reading >= deadline;
+  return reached;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "A guard that waits for the calendar time reads a self-changing host handle, which no write to its target wakes.";
+  let std::process::Inputs(cwd: directory, handles: factory, wall_clock: wall, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = std::time::unix_nanoseconds(clock: &wall);
+  let deadline = start +sat 1000000_i64;
+  let seen = map_new::<u64>(capacity: 1_u64);
+  let initial = Progress(n: 0_u64, seen: move seen);
+  let state = shared_new::<Progress>(value: move initial);
+  atomic g = &state when passed(clock: &wall, deadline: deadline) {
+    set g^.n = 1_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicGuardReadsSelfChanging\n",
+            "\n  mechanical_fix: wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
+        ],
+        repaired: &[include_bytes!(
+            "../../../../tests/conformance/cases/share-run-guard-deadline-through-a-cancel-watch.wf"
+        )],
     },
     RepairPair {
         name: "draft-atomic-entry-target.wf",
@@ -216,7 +261,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicBindingUnused\n",
-            "\n  mechanical_fix: name the binding in the guard or the block, or remove the statement: a statement holds its object's state, so one that names nothing of it holds the state for nothing\n",
+            "\n  mechanical_fix: name the binding in the guard or the block, or remove its target, and the statement with its only target: a statement holds the state of each object it names, so a binding that nothing names holds one for nothing\n",
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure waits {
@@ -290,6 +335,120 @@ fn main() -> status: std::process::ExitStatus pure waits {
   let initial = Ordered(low: 0_u64, high: 1_u64);
   let state = shared_new::<Ordered>(value: initial);
   update(state: move state);
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The state that owes the invariant is the second target's.
+    RepairPair {
+        name: "draft-atomic-block-breaks-its-second-targets-state.wf",
+        rejected: br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, or change the invariant\n",
+        ],
+        repaired: &[br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    // The same, its binding rebound.
+    RepairPair {
+        name: "draft-atomic-block-breaks-its-second-targets-state-and-rebinds.wf",
+        rejected: br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a = &fresh;
+    set a^.low = 0_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "REL-6",
+        sentences: &[
+            "]: UndischargedRelation\n",
+            "\n  place: TypeInvariant\n",
+            "\n  mechanical_fix: change what the block writes to the state it holds, so that `a^.low < a^.high` holds again before the block ends, and before the block rebinds that name, since a later write through it does not reach the state, or change the invariant\n",
+        ],
+        repaired: &[br#"struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn update(state: Shared<Ordered>, near: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let fresh = Ordered(low: 0_u64, high: 1_u64);
+  let stopped = False();
+  atomic stop = &near_state, a = &state {
+    set stopped = stop^.fired;
+    let top = a^.high;
+    set a^.low = top;
+    set a^.low = 0_u64;
+    set a^.high = 1_u64;
+    set a = &fresh;
+    set a^.low = 0_u64;
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],
@@ -714,62 +873,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
   }
   run(store: &store, keys: &keys, i: 0_u64, j: 1_u64);
   return std::process::exit_status(code: 0_u8);
-}
-"#,
-        ],
-    },
-    // [SNAP-1] the pair `snapshot-neg-shared.wf` with the map and the cut fields of one state.
-    RepairPair {
-        name: "draft-snapshot-neg-shared.wf",
-        rejected: br#"alias Reserve = std::snapshot::Reserve;
-alias Job = std::snapshot::Job;
-alias CreateError = std::snapshot::CreateError;
-
-struct Inner {
-  state: Shared<u8>;
-}
-
-struct Entry {
-  inner: Box<Inner>;
-}
-
-struct Store {
-  table: ConcurrentHashMap<Entry>;
-  sequence: u64;
-}
-
-fn capture(reserve: Reserve, store: &Shared<Store>) -> result: Result<Job, CreateError> reads(store) waits {
-  atomic current = &store^ {
-    return std::snapshot::capture_export::<Entry>(reserve: move reserve, map: &current^.table, cut: &current^.sequence);
-  }
-}
-"#,
-        rule: "SNAP-1",
-        sentences: &[
-            "\n  mechanical_fix: select a value type whose complete owned graph contains only primitives, declared structs and enums, storage shapes and owned Box contents\n",
-        ],
-        repaired: &[
-            br#"alias Reserve = std::snapshot::Reserve;
-alias Job = std::snapshot::Job;
-alias CreateError = std::snapshot::CreateError;
-
-struct Inner {
-  state: u8;
-}
-
-struct Entry {
-  inner: Box<Inner>;
-}
-
-struct Store {
-  table: ConcurrentHashMap<Entry>;
-  sequence: u64;
-}
-
-fn capture(reserve: Reserve, store: &Shared<Store>) -> result: Result<Job, CreateError> reads(store) waits {
-  atomic current = &store^ {
-    return std::snapshot::capture_export::<Entry>(reserve: move reserve, map: &current^.table, cut: &current^.sequence);
-  }
 }
 "#,
         ],

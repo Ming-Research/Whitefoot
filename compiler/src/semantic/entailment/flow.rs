@@ -91,7 +91,7 @@ use super::super::model::{
 use super::super::permission::{PermissionSeparationProof, PermissionSeparationQuery};
 use super::super::places::{
     BindingSummary, CaptureId, CapturedRange, CapturedTerm, CapturedValue, NamingForm, PlaceMap,
-    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place,
+    PlaceStep, ResolvedPlace, SeparationOracle, WindowPart, named_place, substituted_steps,
 };
 use super::super::postcondition::{
     CheckedPostcondition, NormalizedRelation, ParameterDenotation, PostconditionPlaceRoot,
@@ -2616,6 +2616,7 @@ mod indexed_goal_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
@@ -2758,6 +2759,7 @@ mod range_argument_kill_tests {
         CapturedRange {
             start: literal(occurrence, start),
             end: literal(occurrence + 1, end),
+            all: false,
         }
     }
 
@@ -2873,6 +2875,7 @@ mod range_argument_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: reference_origins
@@ -2951,6 +2954,7 @@ mod range_argument_kill_tests {
             let shared = CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             };
             analyzer.reasoning().file_range_image(
                 &carrier,

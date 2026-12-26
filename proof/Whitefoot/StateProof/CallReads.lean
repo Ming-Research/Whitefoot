@@ -1068,15 +1068,11 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
       | true =>
         have hv : ver0 = ver := Option.some.inj (hr0.symm.trans hver)
         subst hv
-        obtain ⟨p', hp', hV⟩ := C.before _ _ hr0
-        rw [hp] at hp'
-        cases hp'
+        have hV := C.before _ _ hr0 _ hp
         exact ⟨hV, (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb0)).trans hb0⟩
       | false =>
         have hv : b.rootVer tg'.root = some ver := hver
-        obtain ⟨p', hp', hV⟩ := C.after _ _ hv
-        rw [hp] at hp'
-        cases hp'
+        have hV := C.after _ _ hv _ hp
         have hty := C.types tg'.root
         rw [hv, hr0] at hty
         have hty' : b.tyOf ver = some baseTy := (show b.tyOf ver = st.tyOf ver0 from hty).trans hb0
@@ -1635,7 +1631,7 @@ theorem result_content {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ
 theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallReadMapAgrees := by
   intro σ st info a a' v w params result hl hw hf hc hret hargs hres hcb hkeep _
   have Fm := formed_of hf
-  obtain ⟨hsame, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
+  obtain ⟨hsame, _, _, _, _, _, hsrc, _, hconst, hran, hrow'⟩ := hret
   obtain ⟨hentry, hplace, htook, _⟩ := hsame
   have hs := reads_wf htr hl hw hf
   have hW := callValued_versions hw info Fm.nodes
@@ -1777,22 +1773,25 @@ theorem callReadMapAgrees_of (htr : TransfersExtend) (hrow : TableReads) : CallR
       (fun b => if b then a.store else a'.store) := by
     refine ⟨hw, hs, hg, hsub, hlength, hW.aliases, hg.kept.names.trans hW.names, hg.kept.known.trans hW.known,
       hcon, htk, hpl, hW.types, ?_, ?_, ?_⟩
-    · intro r ver hr
+    · intro r ver hr p' hp'
       obtain ⟨p, hp, hagree⟩ := hbefore r ver hr
-      refine ⟨p, by rw [hc.2.1]; exact hp, versionOf_of_agreement hl ?_⟩
+      rw [hc.2.1, hp] at hp'
+      cases hp'
+      refine versionOf_of_agreement hl ?_
       rw [hentry]
       exact rootAgreement_grow (w.supply batch) hw hs hsubS (fun x hx => hentryB x (hg.kept.entry x hx))
         (formal?_of_eq (hg.kept.known.trans hW.known) (hg.kept.names.trans hW.names) r) (mem_of_lookup _ hr)
         (rootAgreement_memo hw hst (mem_of_lookup _ hr) hagree)
-    · intro r ver hr
+    · intro r ver hr p' hp'
       have hr' : s.rootVer r = some ver := by
         unfold State.rootVer at hr ⊢
         rw [hg.kept.roots]
         exact hr
       obtain ⟨p, hp, hagree⟩ := hroots (r, ver) (mem_of_lookup _ hr')
-      refine ⟨p, ?_, versionOf_of_agreement hl hagree⟩
-      rw [hc.2.1, ← hplace]
-      exact hp
+      rw [hc.2.1, ← hplace] at hp'
+      have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
+      subst hpp
+      exact versionOf_of_agreement hl hagree
     · intro r ver baseTy c hr hty hproj
       obtain ⟨p, _, hagree⟩ := hbefore r ver hr
       exact formal_base hl hw hagree hproj hty

@@ -998,6 +998,7 @@ theorem typeOf_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
       typeOf τ f.tyOf t = typeOf τ ({ f with roots := rs } : RelFrame τ).tyOf t
   | .lit .., _ => by simp only [typeOf]
+  | .flt .., _ => by simp only [typeOf]
   | .name x, h => by
     simp only [typeOf]
     exact tyOf_roots f rs x (h x (by simp [Frames.occ]))
@@ -1046,6 +1047,7 @@ theorem readAt_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     have hi : ∀ y ∈ Frames.occ i, RootsAgree f rs y := fun y hy => h y (by simp [Frames.occ, hy])
     exact Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t a ht)
   | .lit .., _, _ => by simp only [rel_readAt_lit]
+  | .flt .., _, _ => by simp only [rel_readAt_flt]
   | .measure .., _, _ => by simp only [rel_readAt_measure]
   | .row .., _, _ => by simp only [rel_readAt_row]
   | .add .., _, _ => by simp only [rel_readAt_add]
@@ -1057,6 +1059,7 @@ theorem evalVal_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     ∀ (t : Term), (∀ y ∈ Frames.occ t, RootsAgree f rs y) →
       evalVal τ f t = evalVal τ { f with roots := rs } t
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .name x, h => by
     have hx := h x (by simp [Frames.occ])
     cases hb : List.lookup x f.bound with
@@ -1123,6 +1126,7 @@ theorem evalVal_entry_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     rw [rel_evalVal_entry_index, rel_evalVal_entry_index,
       Frames.readAt_index_agree (evalVal_roots f rs i hi) (readAt_roots f rs t true ht)]
   | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .flt .., _ => by simp only [rel_evalVal_entry_flt]
   | .row .., _ => by simp only [rel_evalVal_entry_row]
   | .add .., _ => by simp only [rel_evalVal_entry_add]
   | .sub .., _ => by simp only [rel_evalVal_entry_sub]
@@ -1177,8 +1181,8 @@ theorem evalRel_roots (f : RelFrame τ) (rs : List (RootEntry τ)) :
     have hvs := evalVals_roots f rs _ hab
     simp only [evalRel, evalQuery, hta, hts, hvs]
   | .isV t neg v, h => by
-    have ht := readAt_roots f rs t false h
-    simp only [evalRel, ht]
+    simp only [evalRel]
+    rw [variantOperand_congr rfl (typeOf_roots f rs t h) (evalVal_roots f rs t h) (readAt_roots f rs t false h)]
   | .unchanged t, h => by
     have h1 := readAt_roots f rs t false h
     have h2 := readAt_roots f rs t true h
@@ -1197,6 +1201,7 @@ mutual
 /-- A name a term in formation's form holds is one the term holds. -/
 theorem occ_normAt : ∀ (t : Term) (e : Bool) (y : String), y ∈ Frames.occ (t.normAt e) → y ∈ Frames.occ t
   | .lit .., _, _, h => by simp [Term.normAt, Frames.occ] at h
+  | .flt .., _, _, h => by simp [Term.normAt, Frames.occ] at h
   | .name x, e, y, h => by
     cases e <;> simpa [Term.normAt, Frames.occ] using h
   | .entry t, _, y, h => occ_normAt t true y h
@@ -1239,6 +1244,7 @@ mutual
 /-- A name a read a term forms holds is one the term holds. -/
 theorem occ_formedReads : ∀ (t s : Term), s ∈ t.formedReads → ∀ y ∈ Frames.occ s, y ∈ Frames.occ t
   | .lit .., s, hs, _, _ => by simp [Term.formedReads] at hs
+  | .flt .., s, hs, _, _ => by simp [Term.formedReads] at hs
   | .name x, s, hs, y, hy => by
     have hsx : s = .name x := by simpa [Term.formedReads] using hs
     rw [hsx] at hy
@@ -1725,7 +1731,7 @@ theorem read (h : StableFrame f g) :
     simp only [Term.stable, Bool.and_eq_true] at hs
     exact StableRead.subscript (val h i hs.2) (read h t e hs.1)
   | .deref _, _, hs => by simp [Term.stable] at hs
-  | .lit .., _, _ | .measure .., _, _ | .row .., _, _
+  | .lit .., _, _ | .flt .., _, _ | .measure .., _, _ | .row .., _, _
   | .add .., _, _ | .sub .., _, _ | .mul .., _, _ => by
     simp only [readAt]
     exact .same _
@@ -1734,6 +1740,7 @@ theorem val (h : StableFrame f g) :
     ∀ t : Term, t.stable = true → evalVal τ f t = evalVal τ g t
   | .name x, _ => h.valueName x
   | .lit .., _ => rfl
+  | .flt .., _ => rfl
   | .entry t, hs => entryVal h t hs
   | .field t fl, hs => by
     rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field, RelSubst.stepField_eq]
@@ -1780,6 +1787,7 @@ theorem entryVal (h : StableFrame f g) :
     rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
     exact (StableRead.subscript (val h i hs.2) (read h t true hs.1)).value
   | .lit .., _ => by simp only [rel_evalVal_entry_lit]
+  | .flt .., _ => by simp only [rel_evalVal_entry_flt]
   | .row .., _ => by simp only [rel_evalVal_entry_row]
   | .add .., _ => by simp only [rel_evalVal_entry_add]
   | .sub .., _ => by simp only [rel_evalVal_entry_sub]
@@ -1812,8 +1820,8 @@ theorem rel (h : StableFrame f g) :
     have hv := h.vals (.cons a (.cons b .nil)) (by simp [Terms.stable, hs.1, hs.2])
     simp only [evalRel, evalQuery, h.types, hv]
   | .isV t neg v, hs => by
-    rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV]
-    exact (h.read t false hs).variant neg v
+    exact RelSubst.evalRel_isV_sim neg v rfl (by simp only [h.types]) (h.val t hs)
+      ((h.read t false hs).variant neg v)
   | .unchanged _, hs => by simp [Rel.stable] at hs
   | .bare t, hs => by
     cases t with
@@ -1828,6 +1836,7 @@ theorem definedIn (h : StableFrame f g) (t : Term) (hs : t.stable = true) :
 mutual
 theorem stable_norm (e : Bool) : ∀ t : Term, (t.normAt e).stable = t.stable
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => by cases e <;> rfl
   | .entry t => stable_norm true t
   | .deref _ => rfl
@@ -1844,7 +1853,7 @@ end
 
 mutual
 theorem stable_formed : ∀ t : Term, t.stable = true → t.formedReads.all Term.stable = true
-  | .lit .., _ | .name _, _ => rfl
+  | .lit .., _ | .flt .., _ | .name _, _ => rfl
   | .entry t, h => by simp only [Term.formedReads, List.all_cons, h, List.all_nil, Bool.and_true]
   | .field t _, h | .payload t _ _, h | .measure t _, h => by
     simp only [Term.formedReads, List.all_append, List.all_cons, stable_formed t h,
@@ -2174,6 +2183,16 @@ theorem setAt_tag {a b : Owned} {i : Nat} {rest : Path} {x : Option Owned} (h : 
         exact Or.inr ⟨_, _, rfl, rfl⟩
   all_goals simp [Owned.setAt] at h
 
+/-- A keyed component with a child set keeps its default. -/
+theorem setAt_numbers {m n : Sparse} {i : Nat} {rest : Path} {x : Option Owned}
+    (h : (Owned.keyed m).setAt (i :: rest) x = some (.keyed n)) : n.numbers = m.numbers := by
+  simp only [Owned.setAt] at h
+  repeat' split at h
+  all_goals
+    first
+    | contradiction
+    | exact Sparse.set_numbers h n rfl
+
 /-- The range of a type tells no two values of one variant apart. -/
 theorem inRange_tag {σ : StateSetting} (ty : σ.Ty) {a b : Owned} (h : SameVariant a b) :
     inTypeRange σ (.owned a) ty = inTypeRange σ (.owned b) ty := by
@@ -2270,7 +2289,7 @@ theorem entry_set {s : Sparse} {k i : Nat} {rest : Path} {c d : Owned} {y : Opti
   | none =>
     simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
     rw [← hg] at hs
-    cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at hs
+    cases kind : s.numbers <;> cases rest <;> simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
   | some ps =>
     cases ps with
     | nil => simp [Sparse.get, hf, Sparse.unpack] at hg
@@ -3630,7 +3649,7 @@ theorem evalRel_isV {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry �
     (hv : σ.variants e.ty = some L) {hp : Bool} {t : Nat} {ps : Parts} (hh : e.held = .owned (.agg hp t ps))
     {w : String} {k : Nat} (hk : indexIn w L = some k) :
     evalRel σ.toRelSetting f (.isV (.name x) false w) = some (t == k) := by
-  simp [evalRel, readAt, hb, he, hv, hh, Cursor.value?, Owned.tag?, hk]
+  simp [evalRel, variantOperand, holdsVariant, Term.isRow, readAt, hb, he, hv, hh, Cursor.value?, Owned.tag?, hk]
 
 /-- The truth value of a disjunction folded over atoms that each have one:
 it holds where the first relation or an atom does. -/
@@ -3731,8 +3750,10 @@ theorem typeFacts_of_inTypeRange (hl : StateLaws σ) {f : RelFrame σ.toRelSetti
         rw [hct] at hc
         exact hc
 
-/-- In the frame of a well-formed state's values every clause of the type
-facts of each value node holds, under `StateLaws.range_ordered` and
+-- spec STATE-1 05d452202c647548
+/-- STATE-1's "each value lies in its type's range": in the frame of a
+well-formed state's values every clause of the type facts of each value node
+holds, under `StateLaws.range_ordered` and
 `StateLaws.variants_distinct`: its content lies in its type's range
 (`evalNode`), and a value with none is bound to the least value of the range
 or the first variant (`frameEntry`). -/
@@ -3877,34 +3898,94 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
 
 /-! ## Part L7's derivation over part L8's states -/
 
-/-- The derivation part L7's statements read for part L8's: its states pair
-a state with a list of reads, it derives an obligation where `derives` does
-and the list holds each of the obligation's reads of roots, and a pair
-describes each frame its state describes in which each read of the list
-reaches what the frame holds. -/
+theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
+    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
+  | [], [], _ => rfl
+  | [], _ :: _, h' => by simp [State.listSame] at h'
+  | _ :: _, [], h' => by simp [State.listSame] at h'
+  | a :: as, b :: bs, h' => by
+    simp only [State.listSame, Bool.and_eq_true] at h'
+    rw [h a b h'.1, listSame_eq h as bs h'.2]
+
+theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
+    a = b := by
+  obtain ⟨x, l, u⟩ := a
+  obtain ⟨x', l', u'⟩ := b
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
+
+theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
+  obtain ⟨sc, r, t, sel⟩ := a
+  obtain ⟨sc', r', t', sel'⟩ := b
+  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
+
+/-- In the point frame of an arrival a state covers, the sources of a batch
+of reads are those `ReadSources` gives. -/
+theorem frameSources_of_covers {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : List ReadUse}
+    (hc : CoversUnder σ st a v) (h : ReadSources σ st v a us) : FrameSources σ st v (pointFrame σ st v a) us := by
+  obtain ⟨_, hplace, _, hroots, _⟩ := hc
+  refine ⟨fun r hr _ => ?_, fun u hu => ⟨(h u hu).2.1, (h u hu).2.2⟩⟩
+  obtain ⟨p, hp, _⟩ := hroots r hr
+  rw [hplace, hp] <;> rfl
+
+/-- Folded constants in a frame's stores hold in every frame over them. -/
+theorem constantsInStore_stores {τ : RelSetting} {f g : RelFrame τ} (h : ConstantsInStore τ f)
+    (he : g.entry = f.entry) (hn : g.now = f.now) : ConstantsInStore τ g := by
+  intro x ty k hx
+  rw [he, hn]
+  exact h x ty k hx
+
+/-- A store that keeps the constants folds them where the one before did. -/
+theorem storesFold_kept {a a' : ArrivalAt σ} (h : StoresFold a) (he : a'.entry = a.entry)
+    (hk : ConstantsKept σ.toRelSetting a.store a'.store) : StoresFold a' := by
+  intro x ty k hx
+  obtain ⟨h1, h2⟩ := h x ty k hx
+  have hs : a.store.get? ⟨.constant x, []⟩ = a'.store.get? ⟨.constant x, []⟩ :=
+    get?_of_same_root ⟨.constant x, []⟩ (hk x ty k hx)
+  refine ⟨?_, fun z hd hz hg => h2 z hd hz (hs.trans hg)⟩
+  show a'.entry.get? _ = a'.store.get? _
+  rw [he, ← hs]
+  exact h1
+
+/-- The derivation part L7's statements read for part L8's: its states give
+a state with a list of reads and a list of the uses it reads through, it
+derives an obligation where `derives` does and the lists hold each of the
+obligation's reads, and one describes each frame its state describes in which
+each read of the first list reaches what the frame holds and each of the
+second has its source, over stores that hold the constants as folded. -/
 def readsDerivation (σ : StateSetting) (derives : State σ → Obligation → Bool) : Derivation σ.toRelSetting where
-  State := State σ × List Term
-  derives s o := derives s.1 o && o.rootReads.all fun t => s.2.any fun u => Term.beq u t
-  models s f := Models σ s.1 f ∧ frameReads σ f s.2 = true
+  State := State σ × List Term × List ReadUse
+  derives s o := derives s.1 o && (o.rootReads.all fun t => s.2.1.any fun u => Term.beq u t) &&
+    o.readUses.all fun u => s.2.2.any (ReadUse.same u)
+  models s f := ∃ v, ModelsUnder σ s.1 f v ∧ frameReads σ f s.2.1 = true ∧ FrameSources σ s.1 v f s.2.2 ∧
+    ConstantsInStore σ.toRelSetting f
 
 /-- `DerivesSound` gives part L7's `DerivationSound` of `readsDerivation`, so
 part L7's statements apply to part L8's derivation. -/
 theorem derivesSound_derivationSound {derives : State σ → Obligation → Bool} (h : DerivesSound σ derives) :
     DerivationSound σ.toRelSetting (readsDerivation σ derives) := by
   intro s o f hd hm
-  obtain ⟨st, ts⟩ := s
-  have hd' : (derives st o && o.rootReads.all fun t => ts.any fun u => Term.beq u t) = true := hd
-  have hm' : Models σ st f ∧ frameReads σ f ts = true := hm
-  rw [Bool.and_eq_true] at hd'
-  obtain ⟨hder, hall⟩ := hd'
-  obtain ⟨hmod, hreads⟩ := hm'
-  apply h st o f hder hmod
-  unfold frameReads at hreads ⊢
-  rw [List.all_eq_true] at hall hreads ⊢
-  intro t ht
-  obtain ⟨u, hu, hut⟩ := List.any_eq_true.1 (hall t ht)
-  rw [← rel_term_beq_eq u t hut]
-  exact hreads u hu
+  obtain ⟨st, ts, us⟩ := s
+  have hd' : (derives st o && (o.rootReads.all fun t => ts.any fun u => Term.beq u t) &&
+    o.readUses.all fun u => us.any (ReadUse.same u)) = true := hd
+  rw [Bool.and_eq_true, Bool.and_eq_true] at hd'
+  obtain ⟨⟨hder, hall⟩, huses⟩ := hd'
+  have hm' : ∃ v, ModelsUnder σ st f v ∧ frameReads σ f ts = true ∧ FrameSources σ st v f us ∧
+    ConstantsInStore σ.toRelSetting f := hm
+  obtain ⟨v, hmod, hreads, hsrc, hconst⟩ := hm'
+  apply h st o f v hder hmod ?_ ⟨hsrc.1, fun u hu => ?_⟩ hconst
+  · unfold frameReads at hreads ⊢
+    rw [List.all_eq_true] at hall hreads ⊢
+    intro t ht
+    obtain ⟨u, hu, hut⟩ := List.any_eq_true.1 (hall t ht)
+    rw [← rel_term_beq_eq u t hut]
+    exact hreads u hu
+  · obtain ⟨u', hu', hs⟩ := List.any_eq_true.1 (List.all_eq_true.1 huses u hu)
+    rw [readUse_same_eq u u' hs]
+    exact hsrc.2 u' hu'
 
 /-- What a new fact must give a covering valuation: where its condition
 holds, its clause holds in the frame of the state's values wherever its
@@ -4031,6 +4112,7 @@ theorem canonical_self {f : String → String} : ∀ (path : SPath), (∀ y ∈ 
 mutual
 theorem term_beq_refl : ∀ t : Term, Term.beq t t = true
   | .lit .. => by simp [Term.beq]
+  | .flt .. => by simp [Term.beq]
   | .name _ => by simp [Term.beq]
   | .entry t => by simp [Term.beq, term_beq_refl t]
   | .field t _ => by simp [Term.beq, term_beq_refl t]
@@ -4256,11 +4338,13 @@ end StateProof
 /-- STATE-1, second sentence, over the corrected `Models`: the point frame
 of an arrival the state covers is a frame it describes, and a sound
 derivation finds no such state contradictory: the obligation of `0 < 0`
-reads no root, so `DerivesSound` asks no read of the frame. -/
+reads nothing, so `DerivesSound` asks no read of the frame and no source. -/
 theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
-  intro σ derives st hsound hc a hcov
-  obtain ⟨f, hm⟩ := StateProof.covers_models hcov
-  have h := hsound st Obligation.falsum f hc hm rfl
+  intro σ derives st hsound hc a hfold hcov
+  obtain ⟨v, hv⟩ := hcov
+  have h := hsound st Obligation.falsum (pointFrame σ st v a) v hc (StateProof.coversUnder_models hv) rfl
+    (StateProof.frameSources_of_covers hv fun u hu => by cases hu)
+    (StateProof.constantsInStore_stores hfold rfl rfl)
   simp [ObligationHolds, Obligation.falsum, Holds, falsumRel, evalRel, evalVal, Cmp.eval] at h
 
 /-- CALL-6's rejection: `call6Rejection` names the first route `findSome?`

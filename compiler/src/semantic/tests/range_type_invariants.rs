@@ -320,7 +320,7 @@ fn shared_new_takes_the_structs_range_requirement() {
 // Freshness is essential: replacing a target already named by another slot
 // cannot preserve a left inverse, even when every index is in bounds.
 fn insert(slot: &str) -> String {
-    format!("{CONTEXT}fn insert(c: &Context, owner: u64, target: u64) -> result: unit writes(c.orders), writes(c.blocks) contract {{
+    format!("{CONTEXT}fn insert(c: &Context, owner: u64, target: u64) -> result: unit writes(c.blocks), writes(c.orders) contract {{
   requires owner < c^.orders.len;
   requires target < c^.blocks.len;
   requires c^.orders[owner].payloads.len < c^.orders[owner].payloads.cap;
@@ -351,7 +351,7 @@ fn insert_of_a_wrong_slot_fails_at_exit() {
 
 #[test]
 fn finish_sequence_uses_one_range_invariant_over_the_processed_prefix() {
-    check(&format!("{CONTEXT}fn finish_sequence(c: &Context, pending: &[u64]) -> result: unit reads(pending), writes(c.orders), writes(c.blocks) contract {{
+    check(&format!("{CONTEXT}fn finish_sequence(c: &Context, pending: &[u64]) -> result: unit reads(pending), writes(c.blocks), writes(c.orders) contract {{
   requires c^.orders.len == 1_u64;
   requires c^.orders[0_u64].payloads.len == 0_u64;
   requires pending^.len <= c^.orders[0_u64].payloads.cap;

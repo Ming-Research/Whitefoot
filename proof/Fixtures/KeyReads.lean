@@ -78,7 +78,7 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n
@@ -256,6 +256,32 @@ private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
   ([Use.form, .assign].map fun use => attempts use (withReads fun p q k => .read q fun y => .read p fun x => k x y))
   [some false, some false]
 
+/-- Whether a read of `place` is held to be the read of byte `n` of the key
+`key`, where the reference names the elements 1 and 2 of `bytes`, whose values
+are 97 and 255, and the place `gone` was emptied. -/
+private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255]) (gone : Option Place := none) :
+    Option Bool := do
+  let L := keyed .form 1 3
+  let (m, f, _) ← stepAt L (0, 4)
+  let (st, _) ← rootFrame m
+  let (c, _, _) ← nodeAt? cells L.prog L.pr 0 4
+  let now ← match gone with
+    | none => some m.store
+    | some p => m.store.put p none
+  return accessHeld c (fun s => if s == 5 then Sparse.index key else s.own) m.store now
+    (stackRootTy L.prog some st.frames now) f.act [] { kind := .read, place } ⟨.read, [], false, none, some ⟨"k", 5, some n⟩⟩
+
+#eval expectEq "a byte read at its place" [byteHeld (element 1) 0, byteHeld (element 2) 1] [some true, some true]
+-- The comparison is of the place alone where it holds no value.
+#eval expectEq "a byte read at its place, which holds no value"
+  [byteHeld (element 1) 0 (gone := element 1), byteHeld (element 2) 1 (gone := element 2)] [some true, some true]
+#eval expectEq "a byte read at another place, which holds a value or none"
+  [byteHeld (element 2) 0, byteHeld (element 2) 0 (gone := element 2), byteHeld (element 3) 0,
+    byteHeld (element 3) 0 (gone := element 3)] (List.replicate 4 (some false))
+#eval expectEq "a byte other than the key's, and one past the key, which holds a value or none"
+  [byteHeld (element 1) 0 [9, 255], byteHeld (element 3) 2, byteHeld (element 3) 2 (gone := element 3)]
+  (List.replicate 3 (some false))
+
 -- A valid reference holds the key, though no reference is a live owner. The
 -- checker refuses a guard's key read through an invalid one, and so does the
 -- premise.
@@ -264,15 +290,15 @@ private def attempts (use : Use) (patch : Row Pt → Row Pt) : Option Bool := do
     (rejectionsOf L, programPlacesNamed cells L.pr L.prog))
   [([], true), ([], true), (["REF-2 at node 5"], false)]
 
-/-! ## The read of a segment's index -/
+/-! ## The reads of forming a reference to a segment or to `all` [REF-4] -/
 
 /-- Cells whose `Segments<u64>` of two elements has two segments of one. -/
 private def segments : TypeCells T := OwnTesting.SegmentCall.table false
 
 /-- `s = &run[i]` with `i` 1. The lowering has no segment step, so the row is
-given here: `index` goes on from the index it reads at the place of `i`, and
-the row then binds `s` to the one element of that segment. -/
-private def segmentFormed (index : Place → (Nat → Row Pt) → Row Pt) : Lowered :=
+given here: `reads` goes on from the index it reads at the place of `i`, given
+the run, and the row then binds `s` to the one element of that segment. -/
+private def segmentFormed (reads : Place → Place → (Nat → Row Pt) → Row Pt) : Lowered :=
   { prog := [{
       locals := [("run", "Box<Segments<u64>>", .own), ("i", "u64", .own), ("s", "Range<u64>", .ref)],
       syms := [(5, "i")],
@@ -283,26 +309,83 @@ private def segmentFormed (index : Place → (Nat → Row Pt) → Row Pt) : Lowe
         nd [.scopeExit [["run", "i", "s"]]] [4],
         nd [retStatus 0] []] }],
     facts := [(0, .ltLen 5 (at_ "run" [.field 0]))],
-    patch := [((0, 2), fun _ => index (Place.binding main "i") fun n =>
+    patch := [((0, 2), fun _ =>
       let run := (Place.binding main "run").below [0]
-      .write (Place.binding main "s") (.range run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
+      reads (Place.binding main "i") run fun n => .write (Place.binding main "s") (.range run.run [run.below [Layout.slots, n]] []) (.finish (.goto (0, 3))))] }
 
-private def indexRead : Lowered := segmentFormed fun i k => .read i fun h => k (natOf h)
+/-- The index, then the run's boundaries. -/
+private def segmentReads : Place → Place → (Nat → Row Pt) → Row Pt :=
+  fun i run k => .read i fun h => .read (run.below [Layout.bounds]) fun _ => k (natOf h)
 
-#eval expectEq "a segment's index read once: rejections and premises missed"
-  ((checkOwnership segments indexRead.pr indexRead.prog).map (·.rule),
-    (dischargedPremises indexRead segments).filterMap fun (p, ok) => if ok then none else some p) ([], [])
-#eval expectEq "a segment's index read once: exit and findings"
-  (let r := checkRun indexRead (cells := segments); (r.exit, r.findings)) (some 0, [])
+#eval expectEq "a segment formed: rejections and premises missed"
+  ((checkOwnership segments (segmentFormed segmentReads).pr (segmentFormed segmentReads).prog).map (·.rule),
+    (dischargedPremises (segmentFormed segmentReads) segments).filterMap fun (p, ok) => if ok then none else some p)
+  ([], [])
+#eval expectEq "a segment formed: exit and findings"
+  (let r := checkRun (segmentFormed segmentReads) (cells := segments); (r.exit, r.findings)) (some 0, [])
 
 /-- Whether the run's first step that does not realize its node is the
-formation of the segment. -/
-private def segmentUnrealized (index : Place → (Nat → Row Pt) → Row Pt) : Bool :=
-  (((checkRun (segmentFormed index) (cells := segments)).of "realizes").head?).any (·.startsWith "function 0 node 2")
+formation at node 2. -/
+private def formationUnrealized (L : Lowered) : Bool :=
+  (((checkRun L (cells := segments)).of "realizes").head?).any (·.startsWith "function 0 node 2")
 
-#eval expectEq "a segment's index not read" (segmentUnrealized fun _ k => k 1) true
+private def segmentUnrealized (reads : Place → Place → (Nat → Row Pt) → Row Pt) : Bool :=
+  formationUnrealized (segmentFormed reads)
+
+#eval expectEq "a segment's index not read"
+  (segmentUnrealized fun _ run k => .read (run.below [Layout.bounds]) fun _ => k 1) true
 #eval expectEq "a segment's index read twice"
-  (segmentUnrealized fun i k => .read i fun _ => .read i fun h => k (natOf h)) true
-#eval expectEq "a segment other than the index read" (segmentUnrealized fun i k => .read i fun _ => k 0) true
+  (segmentUnrealized fun i run k => .read i fun _ => segmentReads i run k) true
+#eval expectEq "a segment other than the index read"
+  (segmentUnrealized fun i run k => segmentReads i run fun _ => k 0) true
+#eval expectEq "a segment's boundaries not read"
+  (segmentUnrealized fun i _ k => .read i fun h => k (natOf h)) true
+#eval expectEq "a segment's boundaries read before its index"
+  (segmentUnrealized fun i run k => .read (run.below [Layout.bounds]) fun _ => .read i fun h => k (natOf h)) true
+#eval expectEq "the segment count read in place of a segment's boundaries"
+  (segmentUnrealized fun i run k => .read i fun h => .read (run.below [Layout.len]) fun _ => k (natOf h)) true
+
+/-- `s = &run.all`, whose row makes `reads` of the run and then binds `s` to
+its two elements. -/
+private def allFormed (reads : Place → Row Pt → Row Pt) : Lowered :=
+  { prog := [{
+      locals := [("run", "Box<Segments<u64>>", .own), ("i", "u64", .own), ("s", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "run" (.leaf (lit (boxed (segmentRunOf 2 [0, 1, 2] [u 0, u 0]))))] [1],
+        nd [.init "i" (.leaf (lit (u 1)))] [2],
+        nd [.formRef "s" (at_ "run" [.field 0, .segAll "Segments<u64>"])] [3],
+        nd [.scopeExit [["run", "i", "s"]]] [4],
+        nd [retStatus 0] []] }],
+    patch := [((0, 2), fun _ =>
+      let run := (Place.binding main "run").below [0]
+      reads run (.write (Place.binding main "s")
+        (.range run.run [run.below [Layout.slots, 0], run.below [Layout.slots, 1]] []) (.finish (.goto (0, 3)))))] }
+
+private def allRead : Lowered := allFormed fun run k => .read (run.below [Layout.cap]) fun _ => k
+
+#eval expectEq "`all` formed: rejections and premises missed"
+  ((checkOwnership segments allRead.pr allRead.prog).map (·.rule),
+    (dischargedPremises allRead segments).filterMap fun (p, ok) => if ok then none else some p) ([], [])
+#eval expectEq "`all` formed: exit and findings"
+  (let r := checkRun allRead (cells := segments); (r.exit, r.findings)) (some 0, [])
+#eval expectEq "the element total not read, and the boundaries read in its place"
+  (([fun _ k => k, fun run k => .read (run.below [Layout.bounds]) fun _ => k] : List (Place → Row Pt → Row Pt)).map
+    fun reads => formationUnrealized (allFormed reads)) [true, true]
+
+/-- The parts of the run that resolving `run` followed by `steps` reads. -/
+private def partsRead (steps : List (StepR T)) : Option (List Nat) := do
+  let L := segmentFormed segmentReads
+  let (c, a, _) ← nodeAt? segments L.prog L.pr 0 2
+  return (resolveAccesses oneRead c a (at_ "run" (.field 0 :: steps))).filterMap fun sa =>
+    match sa.place.bind (·.steps.getLast?) with
+    | some (.measure w) => some w
+    | _ => none
+
+-- Selecting a segment as the base of an element, a range or a measure forms
+-- no reference to it and reads no length [OP-4].
+#eval expectEq "the lengths read by a segment, `all`, an element, a range and a segment's length"
+  ([[.segment "Segments<u64>" 5], [.segAll "Segments<u64>"], [.segment "Segments<u64>" 5, .index "Range<u64>" 0],
+    [.segment "Segments<u64>" 5, .range "Range<u64>" 0 1], [.segment "Segments<u64>" 5, .measure Layout.len]].map partsRead)
+  [some [Layout.bounds], some [Layout.cap], some [], some [], some []]
 
 end KeyReads

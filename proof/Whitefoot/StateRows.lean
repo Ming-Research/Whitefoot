@@ -1,6 +1,7 @@
 import Whitefoot.StateTypes
 import Whitefoot.StateCode
 import Whitefoot.Places
+import Whitefoot.Interfaces
 
 /-!
 # The effect rows and calls a reading gives are those the source writes
@@ -48,6 +49,75 @@ def SRowSelection.rowTokens : SRowSelection → Option (List String)
 /-- The tokens that write a region after its parameter. -/
 def RowRegion.rowTokens (r : RowRegion) : Option (List String) :=
   r.selection.rowTokens.map fun s => r.path.flatMap SStep.rowTokens ++ s ++ r.suffix.flatMap SStep.rowTokens
+
+/-! ### A region as chapter 9 writes it -/
+
+/-- The word that writes a window part [WIN-2]. -/
+def partWord : WinPart → String
+  | .next => "next"
+  | .last => "last"
+  | .filled => "filled"
+  | .free => "free"
+
+/-- A step of chapter 9's as the states declare it; none for the unknown
+descendant of a loop-header summary, which no source writes [EFF-1]. -/
+def declaredStep : RStep → Option DeclaredStep
+  | .field f => some (.inl (.field f))
+  | .payload v f => some (.inl (.payload v f))
+  | .index i => some (.inl (.index i))
+  | .measure m => some (.inr (.measure m))
+  | .part w => some (.inr (.window (partWord w)))
+  | .page k => some (.inr (.page k))
+  | .range lo hi => some (.inr (.interval lo hi))
+  | .below _ _ => none
+
+theorem partWord_injective {v w : WinPart} (h : partWord v = partWord w) : v = w := by
+  cases v <;> cases w <;> first | rfl | (exact absurd h (by decide))
+
+theorem declaredStep_injective {a b : RStep} (written : (declaredStep a).isSome = true)
+    (h : declaredStep a = declaredStep b) : a = b := by
+  cases a <;> cases b <;> simp_all [declaredStep]
+  exact partWord_injective h
+
+/-- Whether a region is the declared path `p`. Tokens do not tell a field from a
+measure or a part of a window, nor an element from a run of them. The steps of
+`p` do, and the region with this path selects as they say. A segment is the one
+selection a path writes as another: as an element (`SRowSelection.declared`). -/
+def writtenAs (d : RowRegion) (p : List RStep) : Bool := decide (p.map declaredStep = d.declared.map some)
+
+/-- Whether regions, each with its parameter, are these paths, each with its
+own, in order. -/
+def regionsWritten : List (String × RowRegion) → List (String × List RStep) → Bool
+  | [], [] => true
+  | (x, d) :: ds, (y, p) :: ps => x == y && writtenAs d p && regionsWritten ds ps
+  | _, _ => false
+
+theorem regionsWritten_left : ∀ {ds : List (String × RowRegion)} {ps : List (String × List RStep)},
+    regionsWritten ds ps = true → ∀ {x : String} {d : RowRegion}, (x, d) ∈ ds → ∃ p, (x, p) ∈ ps ∧ writtenAs d p = true
+  | [], _, _, _, _, h => absurd h List.not_mem_nil
+  | _ :: _, [], h, _, _, _ => by simp [regionsWritten] at h
+  | (y, e) :: ds, (z, q) :: ps, h, x, d, hd => by
+    simp only [regionsWritten, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨same, here⟩, rest⟩ := h
+    rcases List.mem_cons.mp hd with e' | hd
+    · cases e'
+      exact ⟨q, by rw [same]; exact List.mem_cons_self, here⟩
+    · obtain ⟨p, hp, hw⟩ := regionsWritten_left rest hd
+      exact ⟨p, List.mem_cons_of_mem _ hp, hw⟩
+
+theorem regionsWritten_right : ∀ {ds : List (String × RowRegion)} {ps : List (String × List RStep)},
+    regionsWritten ds ps = true → ∀ {x : String} {p : List RStep}, (x, p) ∈ ps →
+      ∃ d, (x, d) ∈ ds ∧ writtenAs d p = true
+  | _, [], _, _, _, h => absurd h List.not_mem_nil
+  | [], _ :: _, h, _, _, _ => by simp [regionsWritten] at h
+  | (y, e) :: ds, (z, q) :: ps, h, x, p, hp => by
+    simp only [regionsWritten, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨same, here⟩, rest⟩ := h
+    rcases List.mem_cons.mp hp with e' | hp
+    · cases e'
+      exact ⟨e, by rw [← same]; exact List.mem_cons_self, here⟩
+    · obtain ⟨d, hd, hw⟩ := regionsWritten_right rest hp
+      exact ⟨d, List.mem_cons_of_mem _ hd, hw⟩
 
 /-- The entries of one category that a declaration's effect row writes, in
 order, each its parameter and the tokens after it [EFF-1]. -/
@@ -160,6 +230,11 @@ def SourceCalls (prm : RowParams) (src : Source) (a b : String) : Prop :=
 
 /-! ## The condition -/
 
+/-- The place context of a function's parameters as the source writes it: their
+types, and those whose referent the declared row writes. -/
+def writtenCtx (decl : Tree) (sig : EntrySig σ) : PlaceCtx σ.toRelSetting :=
+  { params := sig.params.map fun p => (p.1, p.2.1), written := (writtenEffects decl "writes").map (·.1) }
+
 /-- The rows, the call graph and the promises a reading gives are the
 source's.
 
@@ -176,6 +251,9 @@ source's.
 - `entered`, `called`: the type invariants an entry takes as requirements are
   those of its parameters' types, and a call of the function owes them and
   gives those of what the row writes [REL-3].
+- `atParameters`: at a parameter, an entry and a call name no other invariant
+  than those of its type, a postcondition only where the row writes its
+  referent [REL-3].
 - `supplied`: where the rows carry out a declared function that is no
   function of the source, what its contract and its types promise holds of the
   result they return, wherever its requirements hold [CALL-6, HOST-1]. -/
@@ -203,6 +281,12 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
     invariantPositions σ.toRelSetting d.ctx =
       invariantPositions σ.toRelSetting
         { d.ctx with written := (σ.rowWrites f.name).map (·.1), supplied := false }
+  atParameters : ∀ d ∈ src.decls, d.prod = "fn_decl" → ∀ sig, sp.entry (readFn d) = some sig →
+    (∀ x ∈ (readFn d).params, ∀ c k, (x, c, k) ∈ invariantPositions σ.toRelSetting sig.ctx →
+      (x, c, k) ∈ invariantPositions σ.toRelSetting (writtenCtx d sig)) ∧
+    ∀ g, sp.declared (readFn d).name = some g → ∀ x ∈ (readFn d).params, ∀ c k,
+      (x, c, k) ∈ invariantPositions σ.toRelSetting g.ctx →
+        (x, c, k) ∈ invariantPositions σ.toRelSetting (writtenCtx d sig)
   supplied : ∀ (info : CallInfo σ) (d : DeclaredFn σ), sp.declared info.callee = some d →
     src.fn? info.callee = none → info.contract = d.contract → info.ctx = d.ctx → info.resultTy = d.resultTy →
     ∀ (targs : List String) (ws : List Owned) (r : Owned) (params : List (RootEntry σ.toRelSetting))

@@ -136,6 +136,43 @@ def Rel.boundsWhere (σ : RelSetting) : Bool → Rel → List Lin
 def Rel.asBounds (σ : RelSetting) (r : Rel) : List Lin :=
   r.boundsWhere σ true
 
+/-- The measures of values a relation reads: each value with the measure
+read of it. -/
+def Rel.valueMeasures (r : Rel) : List (String × String) :=
+  r.reads.filterMap fun t =>
+    match t with
+    | .measure (.name y) m => some (y, m)
+    | _ => none
+
+/-- The measures of values the facts with no condition read, as relations. -/
+def plainMeasures (fs : List Fact) : List (String × String) :=
+  fs.flatMap fun f =>
+    if f.plain then
+      match f.stated with
+      | .rel r => r.valueMeasures
+      | _ => []
+    else []
+
+/-- A term with each measure of a value that `φ` names, among the summands
+and factors of the term, written as that name. -/
+def Term.nameMeasures (φ : String → String → Option String) : Term → Term
+  | .measure (.name y) m =>
+    match φ y m with
+    | some k => .name k
+    | none => .measure (.name y) m
+  | .add a b => .add (a.nameMeasures φ) (b.nameMeasures φ)
+  | .sub a b => .sub (a.nameMeasures φ) (b.nameMeasures φ)
+  | .mul a b => .mul (a.nameMeasures φ) (b.nameMeasures φ)
+  | t => t
+
+/-- A relation with `Term.nameMeasures` applied to the sides of each
+comparison it combines. -/
+def Rel.nameMeasures (φ : String → String → Option String) : Rel → Rel
+  | .truth1 k a => .truth1 k (a.nameMeasures φ)
+  | .truth2 k a b => .truth2 k (a.nameMeasures φ) (b.nameMeasures φ)
+  | .cmp op a b => .cmp op (a.nameMeasures φ) (b.nameMeasures φ)
+  | r => r
+
 /-- The values and the facts connected to a set of values: a value is
 connected when it is one of them or a value that a connected fact of `facts`
 names, and a fact of `facts` or of `bounds` when it names a connected value;
@@ -211,6 +248,14 @@ def measureAt? (st : State σ) (ver : String) (p : SPath) (m : String) : Option 
           | _ => false
     | _ => false).map (·.name)
 
+/-- The value a state names that is the length of the run the reference held by
+a version refers to, where it names one. -/
+def extentOf? (st : State σ) (ver : String) : Option String :=
+  (st.nodes.find? fun n =>
+    match n.kind with
+    | .val (.extent y) => st.valueOf ver == some y && σ.sameTy n.ty (σ.int 64 false)
+    | _ => false).map (·.name)
+
 /-- Whether a state holds, with no condition, a fact of a value's type that
 names a value: the state read it on every path to its point. -/
 def readPlain (st : State σ) (x : String) : Bool :=
@@ -231,6 +276,55 @@ def plainRelsWhere (st : State σ) (keep : Fact → Bool) : List Rel :=
     | .rel r => some r
     | _ => none
 
+/-- The value that is the measure `m` of `y`, where the state has one whose
+type's facts it holds with no condition. -/
+def measureValue? (st : State σ) (y m : String) : Option String :=
+  (st.nodes.find? fun n =>
+    match n.kind with
+    | .val (.measure x k) => x == y && k == m && σ.sameTy n.ty (σ.int 64 false) && st.readPlain n.name
+    | _ => false).map (·.name)
+
+/-- Whether `y` is a value whose type has the measure `m`. Such a type has
+neither a range nor variants, so a relation that reads the measure has a
+truth value only where `y` has a content (`frameHeld`). -/
+def measured (st : State σ) (y m : String) : Bool :=
+  match st.node? y with
+  | some ⟨_, .val _, ty⟩ => σ.hasMeasure ty m && (defaultHeld σ ty).isNone
+  | _ => false
+
+/-- The state with a read of each measure of `todo`, and of each the facts
+those reads state read in turn. -/
+def measuresRead : Nat → List (String × String) → State σ → State σ
+  | 0, _, st => st
+  | _ + 1, [], st => st
+  | n + 1, (y, m) :: todo, st =>
+    if st.measured y m && (st.measureValue? y m).isNone then
+      let st' := st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m
+      measuresRead n (todo ++ plainMeasures (st'.facts.drop st.facts.length)) st'
+    else measuresRead n todo st
+
+/-- Each fact with no condition that compares a measure the state has a value
+for, stated of that value as well, unless a join put the fact there. -/
+def measuresRestated (st : State σ) : State σ :=
+  st.facts.foldl (fun acc f =>
+    match f.stated with
+    | .rel r =>
+      let r' := r.nameMeasures st.measureValue?
+      if f.plain && f.source != FactSource.join && decide (r'.valueMeasures.length < r.valueMeasures.length) then
+        acc.addFact (f.id ++ ":measured") [] (.rel r') .measure
+      else acc
+    | _ => acc) st
+
+-- spec STATE-2 d7ebf074b0e86428
+/-- A relation that holds in the state reads the measures it names as a step
+that reads them does, so STATE-2's measure row states its facts of them. The
+measure is then a value of the state, which a join can bound as it bounds one
+a step read [STATE-4]. -/
+def readMeasures (st : State σ) : State σ :=
+  match plainMeasures st.facts with
+  | [] => st
+  | todo => (st.measuresRead (16 * todo.length) todo).measuresRestated
+
 /-- The nodes of the inputs of a join, each input's after the fork's, so that
 each node still follows the older ones it names. -/
 def unionNodes (fork : State σ) (inputs : List (State σ)) : List (SNode σ) :=
@@ -247,8 +341,11 @@ def stateChoices (hits : List (String × String × Int)) : List (List (String ×
   hits.flatMap fun h => [h :: hits, [h]]
 
 -- spec STATE-4 bfd0378c24601320
+-- spec STATE-4 714130ba77efd033
 /-- The state forms: each comparison (`Rel.asBounds`) that a fact of the
-state at the fork, other than a join's bound, states under no condition and
+state at the fork, other than a join's bound, the range of a value's type,
+which gives no form, and what a measure's Measures cell states of it, which
+gives no state form, states under no condition and
 no route (`Fact.plain`), and each form carried by a join that dominates
 the fork, which are the forms the fork's state carries, that names `x0` of a
 bounded place with the coefficient 1 or -1 gives, for each such place, two
@@ -272,7 +369,8 @@ def stateForms (σ : StateSetting) (fork : State σ) (bs : List Bounded) (barred
       else (stateChoices hits).map fun choice =>
         ({ F := Lin.rename (choice.map fun (x, v, _) => (x, Term.name v)) { l with k := 0 },
            state := true, const := -l.k, sources } : Form)
-  ((fork.facts.filter fun f => f.source != FactSource.join && f.plain).flatMap fun f =>
+  ((fork.facts.filter fun f => f.source != FactSource.join && f.source != FactSource.type &&
+      f.source != FactSource.measure && f.plain).flatMap fun f =>
     match f.stated with
     | .rel r => ofRel r []
     | _ => []) ++
@@ -318,13 +416,17 @@ def intervalForms (bs : List Bounded) : List Form :=
     [{ F := { terms := [(.name b.v, 1)] }, state := false }, { F := { terms := [(.name b.v, -1)] }, state := false }]
 
 -- spec STATE-4 4afeb2dd0c33eba0
+-- spec STATE-4 714130ba77efd033
 /-- The arm forms: each comparison other than a disequality that a fact
 which a remaining input holds and the state at the fork does not hold states
 over values that all exist at the fork, the bounds of a join nested in that
-input among them. -/
+input among them. The range of a value's type gives no form, here as in
+`stateForms`; a fact of a type names one value, so the relative and the pair
+forms (`relatedForms`) need no test of it. What a measure's Measures cell
+states of it gives each of these three as any other fact does. -/
 def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State σ)) : List Form :=
   inputs.flatMap fun (_, st) =>
-    (st.facts.filter fun f => f.plain && !fork.facts.any (·.id == f.id)).flatMap fun f =>
+    (st.facts.filter fun f => f.source != FactSource.type && f.plain && !fork.facts.any (·.id == f.id)).flatMap fun f =>
       match f.stated with
       | .rel r =>
         if r.names.all fork.has then
@@ -332,8 +434,8 @@ def armForms (σ : StateSetting) (fork : State σ) (inputs : List (Nat × State 
         else []
       | _ => []
 
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The candidate forms, each once: a form that is a state form and also a
 transition, interval or arm form is a state form, and a state form that
 several facts and carried forms give has the least constant they state and
@@ -360,13 +462,13 @@ def rangeRels (σ : StateSetting) (st : State σ) (names : List String) : List R
         | _ => none
     | none => []
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- An input's supremum of a form: the least integer `c` for which the theory
 step finds `F >= c + 1` contradictory with the input's facts connected to
 `F`, the carried forms the form comes from among them, and the ranges of the
 types of the connected values, with the input's values in place of the
 joined values, each as a fact reads it (`State.termOf`, a literal as the
-constant it is), with no case split and no definition of a joined value
+constant it is), with no case tried and no definition of a joined value
 opened. A join's bound is connected where it names a connected value, and
 connects no value further. -/
 def inputSup (σ : StateSetting) (st : State σ) (i : Nat) (bs : List Bounded) (f : Form) : Option Int :=
@@ -393,8 +495,8 @@ def rangeTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
       | .name x => ((st.tyOf x).bind σ.range).map fun (lo, hi) => top + c * (if c > 0 then hi else lo)
       | _ => none) (some F.k)
 
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The bound a join records of a form at `c`: `c`, where it is below the
 greatest value the ranges of the types of the form's values give the
 form. -/
@@ -403,7 +505,7 @@ def recordedBound (σ : StateSetting) (st : State σ) (F : Lin) (c : Int) : Opti
   | some top => if c < top then some c else none
   | none => some c
 
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- A state form's margin: the sum, over the bounded places it names, of the
 bound the join records of `v - x0` where the place's coefficient is 1 and of
 `x0 - v` where it is -1, which `recorded` gives; none where one of those is
@@ -420,9 +522,9 @@ def margin (bs : List Bounded) (recorded : Lin → Option Int) (f : Form) : Opti
           if c > 0 then { terms := [(.name b.v, 1), (.name x, -1)] } else { terms := [(.name x, 1), (.name b.v, -1)] }
         acc.bind fun m => (recorded moved).map (m + ·)) (some 0)
 
--- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 60b0e5250d981fd1
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 84510e571d65d405
+-- spec STATE-4 6139c70a70b99e3d
+-- spec STATE-4 ec5f0bdf18f4547e
 -- spec STATE-2 2217806ccd090fbe
 /-- The bounds a join records, as facts with no condition, and the forms it
 carries. A transition, interval or arm form is bounded: where every
@@ -502,7 +604,7 @@ def declaredOrder {σ : StateSetting} (st : State σ) (rs : List (String × Stri
 def joinedVer (j r : String) : String := j ++ " " ++ r
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- What a join takes from its inputs, before it makes anything: the nodes
 of all of them, the roots and names they share, each root at the first
 input's version, the facts and joins every input holds as they are and each
@@ -567,6 +669,29 @@ def bindingPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
   else acc
 
+/-- The length of a joined run reference at the end of each remaining input
+that names it and holds its type's facts with no condition. -/
+def lengthEnds {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) : List (Nat × String) :=
+  remaining.filterMap fun (i, s) =>
+    ((s.rootVer r).bind s.extentOf?).bind fun y => if s.readPlain y then some (i, y) else none
+
+/-- The length of a joined run reference as a bounded place, where some
+remaining input names it: the length of the joined reference where every
+remaining input has a value for it, else its value at the fork among those
+that give no state form. -/
+def lengthPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) : JoinPlaced σ :=
+  if remaining.any fun q => ((q.2.rootVer r).bind q.2.extentOf?).isSome then
+    let x0 := (fork.rootVer r).bind fork.extentOf?
+    if (lengthEnds remaining r).length == remaining.length then
+      let name := acc.1.unused (joinedVer j r ++ " value")
+      let st := acc.1.readInto name r []
+      let length := st.unused (name ++ ".len")
+      let st := st.addValue length (.extent (st.canon name)) (σ.int 64 false)
+      (st, acc.2.1 ++ [({ x0, v := st.canon length, ends := lengthEnds remaining r } : Bounded)], acc.2.2)
+    else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
+  else acc
+
 /-- Each measure some remaining input reads of a read of a root's version of
 a type, with the path of that read, of those a join bounds. -/
 def measuredPlaces {σ : StateSetting} (remaining : List (Nat × State σ)) (r : String) (ty : σ.Ty) :
@@ -596,17 +721,17 @@ def measurePlace {σ : StateSetting} (j : String) (fork : State σ) (remaining :
     (st, acc.2.1 ++ [({ x0, v := st.canon measured, ends := measureEnds remaining r pm.1 pm.2 } : Bounded)], acc.2.2)
   else (acc.1, acc.2.1, acc.2.2 ++ x0.toList)
 
-/-- The bounded places of one joined root: its binding, and each measure of
-a read of its version. -/
+/-- The bounded places of one joined root: its binding, the length of the run
+it refers to, and each measure of a read of its version. -/
 def joinPlace {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
     (acc : JoinPlaced σ) (rv : String × String) : JoinPlaced σ :=
   match acc.1.tyOf rv.2 with
   | some ty =>
     (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
-      (bindingPlace j fork remaining acc rv.1 ty)
+      (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty))
   | none => acc
 
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The places the join bounds, with their joined values: each binding whose
 value is an integer or a truth value and whose remaining inputs pass
 different versions, and each measure that some remaining input reads of the
@@ -620,14 +745,16 @@ gives no state form, the rule recording no bound of that place. A joined
 value's type facts enter with no condition, so it must have a content at
 each arrival [STATE-2's type row]: the input taken gives it one where that
 input read the place on every path, and nothing gives one where it did not,
-a consumed binding or a part the arrival does not have. -/
+a consumed binding or a part the arrival does not have. The length of a run
+reference is one of the measures; its value is of a kind of its own here
+(`SVal.extent`), so it has a stage of its own (`lengthPlace`). -/
 def joinPlaces {σ : StateSetting} (j : String) (fork : State σ) (remaining : List (Nat × State σ))
     (joined : List (String × String)) (st : State σ) : JoinPlaced σ :=
   joined.foldl (joinPlace j fork remaining) (st, [], [])
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 e533228f4eb94852
+-- spec STATE-4 84510e571d65d405
+-- spec STATE-4 ec5f0bdf18f4547e
 /-- The state at a join `j` before it bounds the parts of its joined values
 (`join`), from the state where its inputs fork and each input's
 state at its end. The inputs that remain (`joinRemaining`) give what they
@@ -722,7 +849,7 @@ def partAt? (st : State σ) (ver : String) : PartKey → Option String
   | (p, some m) => st.measureAt? ver p m
 
 /-- Whether a value is made by a join: a read of a joined version, or a
-measure of one. -/
+measure or the run length of one. -/
 def joinMade (st : State σ) (x : String) : Bool :=
   let read := fun y =>
     match st.node? y with
@@ -734,6 +861,7 @@ def joinMade (st : State σ) (x : String) : Bool :=
   read x ||
     match st.node? x with
     | some ⟨_, .val (.measure y _), _⟩ => read y
+    | some ⟨_, .val (.extent y), _⟩ => read y
     | _ => false
 
 -- spec STATE-4 b7bbd941d7e6f331
@@ -889,7 +1017,7 @@ of the holder may hold the variant. -/
 def partInput {σ : StateSetting} (st : State σ) (ends : List (String × String)) (f : PartForm) : Bool :=
   f.route.all fun (v, variant) => (ends.find? (·.2 == v)).all fun (e, _) => st.mayHold e variant
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 -- spec STATE-4 b7bbd941d7e6f331
 /-- An input's supremum of a form over parts, as `inputSup` gives one, among
 its facts those it states of its value of the holder where that value holds
@@ -919,7 +1047,7 @@ def partTop (σ : StateSetting) (st : State σ) (F : Lin) : Option Int :=
     acc.bind fun top => ((typeOf σ.toRelSetting st.tyOf p.1).bind σ.range).map fun (lo, hi) =>
       top + p.2 * (if p.2 > 0 then hi else lo)) (some F.k)
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- The bound a join records of a form over parts: the greatest of the
 suprema of the inputs it is bounded over, where each of them has one and it
 is below what the ranges of the types give the form. -/
@@ -975,7 +1103,7 @@ def placedBounds {σ : StateSetting} (ver : JoinedVer σ) (placed : List (PartKe
   (t.partOf.bind fun v => placed.find? (·.2 == v)).any fun k =>
     σ.boundsPart ver.2.2 (k.1.1 ++ t.partPath.1) (k.1.2.orElse fun _ => t.partPath.2)
 
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 6139c70a70b99e3d
 /-- The bounds of the parts of a joined version. An integer binding is no part
 of a value, and has its forms in `joinForms` alone. -/
 def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × State σ)) (ver : JoinedVer σ)
@@ -990,8 +1118,8 @@ def verBounds (σ : StateSetting) (fork : State σ) (remaining : List (Nat × St
 def addPart {σ : StateSetting} (ver : String) (st : State σ) (b : (PartForm × Int) × Nat) : State σ :=
   st.addRead s!"{ver} parts {b.2}" [] (.rel (.cmp .le b.1.1.F.toTerm (.lit 128 true b.1.2))) .join b.1.1.route
 
--- spec STATE-4 5260c867e79e3c33
--- spec STATE-4 60b0e5250d981fd1
+-- spec STATE-4 84510e571d65d405
+-- spec STATE-4 6139c70a70b99e3d
 /-- The state with the bounds of the parts of one joined version, a payload's
 under the variant that has it. Where there are none the parts are not
 read. -/
@@ -1002,7 +1130,7 @@ def verParts (σ : StateSetting) (fork : State σ) (remaining : List (Nat × Sta
     (verPlaced remaining st ver).1
 
 -- spec STATE-4 73dcbbad95f56c9a
--- spec STATE-4 5260c867e79e3c33
+-- spec STATE-4 84510e571d65d405
 /-- The state at a join `j`, any point other than a loop header that two or
 more edges reach: the joined versions and values with their bounds
 (`joinWhole`), and then the bounds of the parts of the joined values. -/

@@ -27,7 +27,7 @@ private theorem singleton_encloses (p : Place) :
   intro w hw
   have eq : w = p := by simpa [Sel.places] using hw
   subst w
-  exact ⟨p, ov_mem_one.mpr rfl, ov_covers_refl _⟩
+  exact .of_mem (ov_mem_one.mpr rfl) (ov_covers_refl _)
 
 private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     {p : RPlace Ty} {ss : List (StepR Ty)} {same : Bool}
@@ -52,7 +52,7 @@ private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
       have hi : i < Layout.slots := by
         by_cases h : i < Layout.slots
         · exact h
-        · simp [StepR.isSlot, h] at separated
+        · simp [StepR.clearOf, StepR.isSlot, h] at separated
       exact ⟨i, rest, rfl, hi⟩
 
 private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
@@ -70,7 +70,7 @@ private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
   · obtain ⟨u, hu⟩ := present holds
     rw [hu] at holds
     rw [hu, atWindow] at beside
-    exact noProper (beside_under (swap (beside_of_walk beside)) (singleton_encloses q) holds)
+    exact noProper (beside_under (apart_of_walk beside).swap (singleton_encloses q) holds)
   · have sub : as.drop bs.length ⊆ as := by
       intro a ha
       simpa only [List.take_append_drop] using List.mem_append_right (as.take bs.length) ha
@@ -146,7 +146,7 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
   have enclosed : Encloses (some u) y.places y.base? := by
     refine ⟨?_, ?_⟩
     · intro v hv
-      exact ⟨v, py.places_subset hv, ov_covers_refl _⟩
+      exact .of_mem (py.places_subset hv) (ov_covers_refl _)
     · intro base hbase
       have hb' : u.base? = some base := py.base_eq.symm.trans hbase
       cases u with
@@ -165,7 +165,7 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     (hh : holder.selectsUnder c.tc val now act G y)
     (knownParts : PartFree holder.known.steps)
     (suffixParts : SuffixPartFree holder)
-    (survives : mayProperPrefix c.tc c.proves window holder = false ∨
+    (survives : mayProperPrefixAt c window holder = false ∨
       overlapsLoc c.tc c.proves holder (window.extend [.part t .filled]) = false)
     (clear : ∀ i < Layout.slots, ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by

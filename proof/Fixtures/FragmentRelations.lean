@@ -109,21 +109,50 @@ def TypeDecls.partSteps (d : TypeDecls) : Whitefoot.Ty → List (SStep × Whitef
     | none, none => []
   | _ => []
 
-/-- The type of a run of elements of an integer type, which the fragment's
-types do not have: what a reference `&[T]` refers to [REF-4]. No type's name
-is `[]`. -/
-def runTy (t : Whitefoot.IntTy) : Whitefoot.Ty :=
-  .named ["[]", ((intTyNames.find? (·.2 == t)).map (·.1)).getD ""]
+/-- A type by the names that write it, which a type made of it begins or ends
+with: an integer type by its own, an array of integers as `Array`, its element
+and its length. A reference type and `Bool` have none here. -/
+def typeNames : Whitefoot.Ty → Option (List String)
+  | .int t => (intTyNames.find? (·.2 == t)).map fun (n, _) => [n]
+  | .array t n => (intTyNames.find? (·.2 == t)).map fun (e, _) => ["Array", e, toString n]
+  | .named ("&" :: _) => none
+  | .named p => some p
+  | _ => none
+
+/-- The type `typeNames` names so. -/
+def namedType : List String → Whitefoot.Ty
+  | ["Array", e, n] =>
+    match List.lookup e intTyNames, n.toNat? with
+    | some t, some n => .array t n
+    | _, _ => .named ["Array", e, n]
+  | [n] => ((List.lookup n intTyNames).map Whitefoot.Ty.int).getD (.named [n])
+  | p => .named p
+
+/-- The type of a run of elements of a type, which the fragment's types do not
+have: what a reference `&[T]` refers to [REF-4]. No type's name is `[]`. -/
+def runTy (t : Whitefoot.Ty) : Whitefoot.Ty := .named ("[]" :: (typeNames t).getD [])
 
 /-- The element type of a run's type. -/
-def runElement : Whitefoot.Ty → Option Whitefoot.IntTy
-  | .named ["[]", e] => List.lookup e intTyNames
+def runElement : Whitefoot.Ty → Option Whitefoot.Ty
+  | .named ("[]" :: e :: p) => some (namedType (e :: p))
+  | _ => none
+
+/-- The type of `n` elements of a type: the fragment's own where they are
+integers, and elsewhere one named by the length and the element's names. -/
+def arrayTy (t : Whitefoot.Ty) (n : Nat) : Option Whitefoot.Ty :=
+  match t with
+  | .int e => some (.array e n)
+  | t => (typeNames t).map fun p => .named ("Array" :: toString n :: p)
+
+/-- The length and the element type of an array that `arrayTy` names. -/
+def namedArray : Whitefoot.Ty → Option (Nat × Whitefoot.Ty)
+  | .named ("Array" :: n :: e :: p) => n.toNat?.map fun n => (n, namedType (e :: p))
   | _ => none
 
 /-- The element type of a type a subscript selects in: an array's or a run's. -/
-def elementTy : Whitefoot.Ty → Option Whitefoot.IntTy
-  | .array t _ => some t
-  | ty => runElement ty
+def elementTy : Whitefoot.Ty → Option Whitefoot.Ty
+  | .array t _ => some (.int t)
+  | ty => (runElement ty).or ((namedArray ty).map (·.2))
 
 /-- The state's type of the object a handle's type names [SHARE-1]:
 `Shared<T>` of an integer type `T`, whose own type is its name and `T`'s. -/
@@ -133,21 +162,11 @@ def sharedState : Whitefoot.Ty → Option Whitefoot.Ty
 
 /-- The type of a reference to a value of a type, which the fragment's types
 do not have: the referent's name after `&`, which begins no type's name. -/
-def refTy : Whitefoot.Ty → Option Whitefoot.Ty
-  | .int t => (intTyNames.find? (·.2 == t)).map fun (n, _) => .named ["&", n]
-  | .array t n => (intTyNames.find? (·.2 == t)).map fun (e, _) => .named ["&", "Array", e, toString n]
-  | .named ("&" :: _) => none
-  | .named p => some (.named ("&" :: p))
-  | _ => none
+def refTy (t : Whitefoot.Ty) : Option Whitefoot.Ty := (typeNames t).map fun p => .named ("&" :: p)
 
 /-- The type of the value a reference type's references refer to. -/
 def referentTy : Whitefoot.Ty → Option Whitefoot.Ty
-  | .named ["&", "Array", e, n] =>
-    match List.lookup e intTyNames, n.toNat? with
-    | some t, some n => some (.array t n)
-    | _, _ => none
-  | .named ["&", n] => some (((List.lookup n intTyNames).map Whitefoot.Ty.int).getD (.named [n]))
-  | .named ("&" :: p) => some (.named p)
+  | .named ("&" :: p) => some (namedType p)
   | _ => none
 
 /-- What the fragment's types and a source's own struct and enum types give
@@ -176,17 +195,19 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
   payloadField := d.payloadField
   accessible _ _ := true
   referent := referentTy
-  element ty := (elementTy ty).map Whitefoot.Ty.int
+  element := elementTy
   slotsPath ty := if (runElement ty).isSome then [] else [Layout.slots]
   slot
     | .array _ n, _, z =>
       if decide (0 ≤ z) && decide (z < (n : Int)) then some z.toNat else none
     | ty, w, z =>
-      if (runElement ty).isSome && decide (0 ≤ z) && decide (z.toNat < w.partCount) then some z.toNat else none
+      let count := ((namedArray ty).map (·.1)).or ((runElement ty).map fun _ => w.partCount)
+      if count.any fun n => decide (0 ≤ z) && decide (z.toNat < n) then some z.toNat else none
   hasMeasure ty m := (elementTy ty).isSome && m == "len"
   measure
     | .array _ n, "len", _ => some (n : Int)
-    | ty, "len", w => if (runElement ty).isSome then some (Int.ofNat w.partCount) else none
+    | ty, "len", w =>
+      (((namedArray ty).map (·.1)).or ((runElement ty).map fun _ => w.partCount)).map Int.ofNat
     | _, _, _ => none
   History := Unit
   refValid _ _ := true
@@ -202,9 +223,9 @@ def fragmentSettingOf (d : TypeDecls) : RelSetting where
 abbrev fragmentSetting : RelSetting := fragmentSettingOf {}
 
 /-- The type a `type` node names: an integer type, `unit`, `Bool`,
-`Array<T, N>` of an integer element type, `Shared<T>`, or another type by its
-path. -/
-def tyOfNode (n : Tree) : Whitefoot.Ty :=
+`Array<T, N>`, `Shared<T>`, or another type by its path. The number bounds the
+nesting of arrays. -/
+def tyOfNodeIn (depth : Nat) (n : Tree) : Whitefoot.Ty :=
   match n.kids with
   | [.leaf t] =>
     match List.lookup t.text intTyNames with
@@ -213,12 +234,18 @@ def tyOfNode (n : Tree) : Whitefoot.Ty :=
   | [.leaf t, ta] =>
     match t.text, ta.kids.filter (·.prod == "targ") with
     | "Array", [e, c] =>
-      match List.lookup (RelRead.text e) intTyNames, (RelRead.text c).toNat? with
-      | some it, some k => .array it k
+      let element := match depth with
+        | 0 => none
+        | depth + 1 => (e.kids.find? (·.prod == "type")).map (tyOfNodeIn depth)
+      match element, (RelRead.text c).toNat? with
+      | some e, some k => (arrayTy e k).getD (.named [t.text])
       | _, _ => .named [t.text]
     | "Shared", [e] => .named ["Shared", RelRead.text e]
     | _, _ => .named [t.text]
   | _ => .named ((RelRead.text n).splitOn "::")
+
+/-- The type a `type` node names, of arrays nested at most eight deep. -/
+def tyOfNode (n : Tree) : Whitefoot.Ty := tyOfNodeIn 8 n
 
 /-- The type of the first `type` among a node's children. -/
 def typeAmong (kids : List Tree) : Option Whitefoot.Ty :=
@@ -283,7 +310,7 @@ def typeDeclsOf (tree : Tree) : TypeDecls :=
     reads := (effects "reads").map fun (f, es) => (f, (es.map fun (x, rest) => (x, measured rest)).eraseDups) }
 
 /-- The parameters a `fn_decl` node declares, with their types; a reference
-to a run of integers by the run's type, and one to a type `refTy` has no
+to a run by the run's type, and one to a type `refTy` has no
 reference type of by the name of no type. -/
 def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
   match decl.kids.find? (·.prod == "param_list") with
@@ -293,11 +320,7 @@ def paramTys (decl : Tree) : List (String × Whitefoot.Ty) :=
       | .leaf x :: rest =>
         let referent := typeAmong rest
         let referent :=
-          if hasLeaf rest "[" then
-            match referent with
-            | some (.int t) => some (runTy t)
-            | _ => none
-          else referent
+          if hasLeaf rest "[" then referent.bind fun t => (typeNames t).map fun _ => runTy t else referent
         if hasLeaf rest "&" then some (x.text, (referent.bind refTy).getD (.named ["reference"]))
         else (typeAmong rest).map (x.text, ·)
       | _ => none
@@ -317,7 +340,7 @@ def stepTy (d : TypeDecls) (t : Whitefoot.Ty) (s : Tree) : Option Whitefoot.Ty :
     if o.text == "." then (d.payloadField t v.text f.text).map (·.2) else none
   | _, [.leaf o] => if o.text == "^" then referentTy t else none
   | t, .leaf o :: more =>
-    if o.text == "[" then (elementTy t).map fun e => if hasNode more "range_tail" then runTy e else .int e else none
+    if o.text == "[" then (elementTy t).map fun e => if hasNode more "range_tail" then runTy e else e else none
   | _, _ => none
 
 /-- The type of an atom, given the types of the bindings in scope by source
@@ -371,15 +394,22 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
         | .function name => List.lookup name results
         | .construction _ _ =>
           if path == ["True"] || path == ["False"] then some .bool
-          else (path.getLast?.bind d.constructed).map fun n => .named [n]
+          else
+            -- A path of two names writes the variant's enum itself [TYPE-6].
+            let named := match path with
+              | [e, _] => if (d.enums.lookup e).isSome then some e else path.getLast?.bind d.constructed
+              | _ => path.getLast?.bind d.constructed
+            named.map fun n => .named [n]
         | .operation "std::process::exit_status" => some (.named ["std", "process", "ExitStatus"])
         | .operation "array_filled" =>
-          match callTargs k.kids with
-          | [t, n] =>
+          match callTargs k.kids, callArgs k.kids with
+          | [t, n], [(_, v)] =>
             match List.lookup t intTyNames, n.toNat? with
             | some it, some m => some (.array it m)
+            -- Any other element type is the written value's.
+            | none, some m => (atomTy env v d).bind (arrayTy · m)
             | _, _ => none
-          | _ => none
+          | _, _ => none
         | .exchange => some .unit
         | .operation row =>
           match (callTargs k.kids).mapM numTyNamed?,
@@ -485,24 +515,89 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
 /-- The byte at which a node begins. -/
 def startOf (t : Tree) : Option Nat := t.tokens.head?.map (·.start)
 
-/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
-type of the place the step is taken of: an array's length is the constant its
-type gives, a run's the number of its elements. A source's steps are told
-apart by the byte each begins at. -/
-def measureIn (src : Source) (step : Tree) : Option MeasureRead :=
+/-- What `at?` finds first among the statements of a source's functions, given
+the source's declared types, its functions, the function and the statement's
+position. -/
+def amongStatements {α : Type} (src : Source)
+    (at? : TypeDecls → List FnInfo → FnInfo → SPos → Tree → Option α) : Option α :=
   let tree : Tree := .node "program" (src.decls.map fun d => .node "item" [d])
   let d := typeDeclsOf tree
-  (fnInfos tree src d).findSome? fun fi =>
+  let fis := fnInfos tree src d
+  fis.findSome? fun fi =>
     let depth := (fi.fn.body.map (·.tokens.length)).sum + 1
-    (positionsIn depth fi.fn.body []).findSome? fun pos => do
-      let s ← stmtAt fi.fn.body pos
-      (ownNodes true (s.tokens.length * 4 + 8) s).findSome? fun p => do
-        guard (p.prod == "place")
-        let i ← p.kids.findIdx? (startOf · == startOf step)
-        guard (0 < i)
-        match ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d with
-        | .array _ n => some (.constant n)
-        | ty => (runElement ty).map fun _ => .elements
+    (positionsIn depth fi.fn.body []).findSome? fun pos => (stmtAt fi.fn.body pos).bind (at? d fis fi pos)
+
+/-- The type of the place a source's step is taken of. A source's steps are
+told apart by the byte each begins at. -/
+def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :=
+  amongStatements src fun d _ fi pos s =>
+    (ownNodes true (s.tokens.length * 4 + 8) s).findSome? fun p => do
+      guard (p.prod == "place")
+      let i ← p.kids.findIdx? (startOf · == startOf step)
+      guard (0 < i)
+      return (d, ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
+
+/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
+type of the place the step is taken of: an array's length is the constant its
+type gives, a run's the number of its elements. -/
+def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
+  match (← stepBase src step).2 with
+  | .array _ n => some (.constant n)
+  | ty => ((namedArray ty).map fun (n, _) => .constant n).or ((runElement ty).map fun _ => .elements)
+
+/-- The path step of a field or payload field, by the type of the place it is
+taken of. -/
+def stepIn (src : Source) (step : Tree) : Option Nat := do
+  let (d, ty) ← stepBase src step
+  match step.kids with
+  | [.leaf _, .leaf f] => (d.field ty f.text).map (·.1)
+  | [.leaf _, .leaf v, .leaf _, .leaf f] => (d.payloadField ty v.text f.text).map (·.1)
+  | _ => none
+
+/-- The tag and the fields of the variant an arm names, in the enum its
+scrutinee has: one the source declares, or else the prelude's. Where the
+scrutinee has no type here, a variant some enum of the source has too gets no
+answer. A source's arms are told apart by the byte each begins at. -/
+def armIn (src : Source) (arm : Tree) : Option (Nat × List String) := do
+  let v ← firstLeaf? arm.kids
+  let among := fun (vs : List (String × List (String × Whitefoot.Ty))) =>
+    vs.zipIdx.findSome? fun ((w, fs), i) => if w == v.text then some (i, fs.map (·.1)) else none
+  amongStatements src fun d fis fi pos s => do
+    guard ((armsOf s).any (startOf · == startOf arm))
+    let e ← ((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")
+    let results := fis.filterMap fun g => (callTy g.fn.name g.results).map (g.fn.name, ·)
+    let ty := exprTy src results (fi.scopeTys pos) (dispatchedExpr e) d
+    let declared := ty.bind fun
+      | .named [n] => d.enums.lookup n
+      | _ => none
+    match declared with
+    | some vs => among vs
+    | none =>
+      guard (ty.isSome || !d.enums.any fun (_, vs) => (among vs).isSome)
+      preludeVariant v.text
+
+/-- The provisional parameters. A field, a payload field and an arm's variant
+are found by the type of what they are taken of. -/
+def params : RowParams where
+  operation := operation
+  callee := callee
+  release := fun _ _ _ => []
+  -- What an assignment's target holds waits for the reading of #762. No type
+  -- of these cases holds a handle, so the value an assignment displaces is
+  -- overwritten here.
+  displaced := fun _ _ _ => some .vacant
+  copyResult := copyResult
+  -- No type of these cases holds a handle, so nothing in what is left ends one.
+  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
+  step := stepIn
+  arm := armIn
+  -- The fragment uses only direct offsets into array storage.
+  subscript := fun _ _ => some directSubscript
+  outcome := outcome
+  constant := integerConst
+
+/-- The code of a source under the provisional parameters. -/
+def codeOf (src : Source) : SourceCode := { source := src, params }
 
 /-- The provisional parameters with the measures of the fragment's types. -/
 def measuring : RowParams :=

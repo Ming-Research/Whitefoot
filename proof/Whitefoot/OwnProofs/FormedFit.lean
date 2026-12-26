@@ -7,10 +7,10 @@ import Whitefoot.OwnProofs.SlotFilled
 A freshly written step reads the value or the descriptor at the place it
 starts from (`RowEdit.freshStep`), so where that place fits its address type
 the part or slot the step selects exists and fits too. `walk` carries this
-over the steps of a written place, for the selected places of one root: from a
-start whose places of that root exist and fit but under the holes `K`, each
-place of it the steps select that has an address type exists and fits but
-under `K`. A step reads a place under a hole as well, and
+over the steps of a written place, for the selected places `F` holds of, such as
+those of one root or those above a given place: from a start whose places of
+`F` exist and fit but under the holes `K`, each place of `F` the steps select
+that has an address type exists and fits but under `K`. A step reads a place under a hole as well, and
 there it needs the place's fit without the hole: `Restart` states that
 premise, which a row gives at an event boundary.
 -/
@@ -44,11 +44,11 @@ theorem good_at {K : List Place} {q : Place} {u : Ty} (h : Good tc s rt K q)
   · exact h.word word
 
 
-/-- A place of root `r` at or under a hole of `K` that holds a value or is a
+/-- A place `F` holds of, at or under a hole of `K`, that holds a value or is a
 filled slot fits its address type with no hole. -/
-def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (r : Root) (K : List Place) :
+def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (F : Place → Prop) (K : List Place) :
     Prop :=
-  ∀ q u, q.root = r → s.placeExists q = true → (s.holds q = true ∨ slotFilled tc s rt q = true) →
+  ∀ q u, F q → s.placeExists q = true → (s.holds q = true ∨ slotFilled tc s rt q = true) →
     RowEdit.addressTy tc s rt q = some u → (exemptUnder q K).contains [] = true →
     holdsFitExcept tc s u q [] = true
 
@@ -140,8 +140,8 @@ theorem field_exists {q : Place} {t : Ty} {v : Owned} {L : List Place} {i : Nat}
         cases hh : (f :: fs)[tag]? with
         | none => simp [hv, hh] at body
         | some ts =>
-          simp only [hv, hh] at body
-          exact ⟨ts, body, by simpa [partTy, hv, hh] using hp⟩
+          simp only [hv, hh, Bool.and_eq_true] at body
+          exact ⟨ts, body.2, by simpa [partTy, hv, hh] using hp⟩
     obtain ⟨fs, hpf, hfi⟩ := hfs
     apply child_exists pq hg
     rw [partsFit_length 0 fs parts hpf]
@@ -217,14 +217,17 @@ theorem desc_holds {q : Place} {x : Nat × Nat × Nat} (h : descriptor s q = som
 variable [DecidableEq Ty]
 
 /-- What a freshly written step selects from one place: a field of the value
-there, a component of a storage, or a slot of the storage there. -/
+there, a descriptor word of it, the boundaries of the run of segments there,
+or a slot of the storage there. -/
 theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) :
     (∃ i t v, d = q.below [i] ∧ RowEdit.addressTy tc s rt q = some t ∧ s.get? q = some (.owned v) ∧
         tc.elem t = none ∧ (partTy tc t v i).isSome = true ∧ (tc.primitive t || tc.handle t) = false) ∨
-      (∃ i t, a = .measure i ∧ d = q.below [i] ∧ RowEdit.storageAt tc s rt q = some t) ∨
+      (∃ ws t, (∃ i, a = .measure i) ∧ d = q.below ws ∧ RowEdit.addressTy tc s rt q = some t ∧
+        (wordPath tc t ws = true ∨
+          ∃ i, ws = [i] ∧ RowEdit.storageAt tc s rt q = some t ∧ tc.boundsPart t i = true)) ∨
       ∃ j t, d = q.below [Layout.slots, j] ∧ RowEdit.storageAt tc s rt q = some t ∧ s.holds q = true := by
   have slots {t : Ty} {h c : Nat} {offs : List Nat} {x : Nat × Nat × Nat}
       (base : RowEdit.storageAt tc s rt q = some t) (desc : descriptor s q = some x)
@@ -277,9 +280,8 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
   | measure i =>
     right; left
     obtain rfl := Option.some.inj sel
-    simp only [RowEdit.parentFits, Bool.and_eq_true] at parent
-    obtain ⟨t, base⟩ := Option.isSome_iff_exists.mp parent.1
-    exact ⟨i, t, rfl, List.mem_singleton.mp member, base⟩
+    obtain ⟨t, base, word⟩ := measure_word parent
+    exact ⟨[i], t, ⟨i, rfl⟩, List.mem_singleton.mp member, base, word.imp_right fun h => ⟨i, rfl, h⟩⟩
   | index t j | range t lo hi | page t j | segAll t =>
     right; right
     have base : RowEdit.storageAt tc s rt q = some t := by
@@ -319,67 +321,66 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
 omit [DecidableEq Ty] in
 /-- A place that fits but under the holes `K`, or restarts there, fits but
 under holes that leave it to be read. -/
-theorem clear {r0 : Root} {K : List Place} (again : Restart tc s rt r0 K) {q : Place} {t : Ty}
-    (r : q.root = r0) (pq : s.placeExists q = true) (held : s.holds q = true ∨ slotFilled tc s rt q = true)
+theorem clear {F : Place → Prop} {K : List Place} (again : Restart tc s rt F K) {q : Place} {t : Ty}
+    (r : F q) (pq : s.placeExists q = true) (held : s.holds q = true ∨ slotFilled tc s rt q = true)
     (ta : RowEdit.addressTy tc s rt q = some t) (fit : holdsFitExcept tc s t q K = true) :
     ∃ L, (∀ y ∈ L, y ∈ K) ∧ (exemptUnder q L).contains [] = false ∧ holdsFitExcept tc s t q L = true := by
   cases ex : (exemptUnder q K).contains [] with
   | false => exact ⟨K, fun _ h => h, ex, fit⟩
   | true => exact ⟨[], by simp, by simp [exemptUnder], again q t r pq held ta ex⟩
 
-/-- A place of root `r0` a freshly written step selects exists and fits where
-the place it steps from does. `R` is what the start knows of the root `r0`,
-which a restart there may need. -/
-theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (again : R → Restart tc s rt r0 K)
-    {q : Place} {a : StepR Ty} {z : Sel} (start : q.root = r0 → R ∧ Good tc s rt K q)
+/-- A place of `F` a freshly written step selects exists and fits where the
+place it steps from does. `F` holds of a place where it holds of one below it.
+`R` is what the start knows of the places of `F`, which a restart there may
+need. -/
+theorem next (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
+    {K : List Place} (again : R → Restart tc s rt F K)
+    {q : Place} {a : StepR Ty} {z : Sel} (start : F q → R ∧ Good tc s rt K q)
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (bound : (Sel.one q).stepBound tc val s a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (part : ∀ t w, a ≠ .part t w) :
-    ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d := by
+    ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d := by
   intro d hd hr
   have filled := SlotFilled.single parent bound shape sel hd part
-  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, isMeasure, rfl, base⟩ |
+  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ | ⟨ws, t, _, rfl, ta, path⟩ |
     ⟨j, t, rfl, base, held⟩
-  · have r : q.root = r0 := hr
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
-    · obtain ⟨z', _, t', same, _, base⟩ := wordPos_iff.mp word
-      obtain ⟨rfl, _⟩ := below_one_inj same
-      obtain ⟨ta', _, e, el'⟩ := RowEdit.storage_facts base
-      rw [ta] at ta'
-      cases ta'
-      rw [el] at el'
-      cases el'
+    · obtain ⟨u, tu⟩ := RowEdit.field_typed ta hg np el pt
+      rw [RowEdit.wordPos_typed tu] at word
+      cases word
     obtain ⟨pq, fit⟩ := good.part t ta
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (.inl (by simp [Store.holds, hg])) ta fit
     have pd := field_exists pq fit' no hg el pt
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
-  · have r : q.root = r0 := hr
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
+    rcases path with path | ⟨i, rfl, storage, bounds⟩
+    rotate_left
+    · refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
+      · rw [RowEdit.bounds_untyped storage bounds] at tu
+        cases tu
+      · rw [RowEdit.bounds_no_word storage bounds] at word
+        cases word
     refine ⟨known, ⟨fun u tu => ?_, fun _ => ?_, .inr filled⟩⟩
-    · rw [RowEdit.component_untyped i base] at tu
+    · rw [RowEdit.word_untyped path ta] at tu
       cases tu
-    · have lt : i < Layout.slots := by
-        subst isMeasure
-        simp only [RowEdit.parentFits, Bool.and_eq_true, decide_eq_true_eq] at parent
-        exact parent.2
-      have ta := (RowEdit.storage_facts base).1
-      obtain ⟨pq, fit⟩ := good.part t ta
+    · obtain ⟨pq, fit⟩ := good.part t ta
       obtain ⟨L, _, no, fit'⟩ := clear (again known) r pq good.occ ta fit
-      obtain ⟨_, _, _, _, hg, inside, _⟩ := word_value law base lt fit' no
-      exact ⟨child_exists pq hg inside, word_fit law base lt fit⟩
-  · have r : q.root = r0 := hr
+      obtain ⟨_, value, _⟩ := word_value law path fit' no
+      exact ⟨below_there pq value, word_fit law path fit⟩
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
-    · obtain ⟨z', _, t', same, _, inner⟩ := wordPos_iff.mp word
-      rw [below_two] at same
-      obtain ⟨rfl, _⟩ := below_one_inj same
-      have ta' := (RowEdit.storage_facts inner).1
-      rw [RowEdit.component_untyped Layout.slots base] at ta'
-      cases ta'
+    · obtain ⟨_, _, e, el⟩ := RowEdit.storage_facts base
+      have tu := RowEdit.slot_types base el (es := [q.below [Layout.slots, j]])
+        (fun x mem => ⟨j, List.mem_singleton.mp mem⟩) _ List.mem_cons_self
+      rw [RowEdit.wordPos_typed tu] at word
+      cases word
     have ta := (RowEdit.storage_facts base).1
     obtain ⟨pq, fit⟩ := good.part t ta
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (.inl held) ta fit
@@ -392,14 +393,38 @@ theorem fold_none : ∀ ss : List (StepR Ty),
   | [] => rfl
   | _ :: ss => fold_none ss
 
-/-- The steps of a written place keep what holds of each place selected with
-the root `r0`. -/
-theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
-    (again : R → Restart tc s rt r0 K) :
+omit [DecidableEq Ty] in
+/-- The length of selected entries is good where it exists. -/
+theorem Good.of_length (law : LawfulCells tc) {K : List Place} {q : Place}
+    (len : RowEdit.lengthPlace tc s rt q = true) (there : s.placeExists q = true) : Good tc s rt K q := by
+  obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+  have prim : tc.primitive tc.word = true := law.word_primitive
+  exact ⟨fun u ty => (nomatch (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty),
+    fun _ => ⟨there, holdsFit_mk (k := 1) value (by simp [fitsF, prim])⟩, .inl (by simp [Store.holds, value])⟩
+
+/-- No step starts at the length of selected entries. -/
+theorem length_last {q d : Place} {a : StepR Ty} {z : Sel} (len : RowEdit.lengthPlace tc s rt q = true)
+    (parent : RowEdit.parentFits tc s rt (.one q) a = true) (shape : (Sel.one q).stepShaped tc val s a = true)
+    (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) : False := by
+  have untyped := RowEdit.wordPos_untyped (lengthPlace_word len)
+  rcases child parent shape sel member part with ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, base, _⟩
+  · cases untyped.symm.trans ta
+  · cases untyped.symm.trans ta
+  · cases untyped.symm.trans (RowEdit.storage_facts base).1
+
+/-- What one freshly written step hands from a place to each place it selects
+there, the steps of a written place hand from the places they start from to
+those they select, or they end at the length of selected entries. That length
+is below none of the entries, and there may be none. -/
+theorem steps {G : Place → Prop}
+    (one : ∀ {q : Place} {a : StepR Ty} {z : Sel}, RowEdit.parentFits tc s rt (.one q) a = true →
+      (Sel.one q).stepBound tc val s a = true → (Sel.one q).stepShaped tc val s a = true →
+      selStep tc val s (.one q) a = some z → (∀ t w, a ≠ .part t w) → G q → ∀ d ∈ z.places, G d) :
     ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
       ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
-      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, d.root = r0 → R ∧ Good tc s rt K d) →
-      ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d
+      (∀ t w, StepR.part t w ∉ ss) →
+      (∀ d ∈ x.places, G d ∨ RowEdit.lengthPlace tc s rt d = true) →
+      ∀ d ∈ z.places, G d ∨ RowEdit.lengthPlace tc s rt d = true
   | [], x, z, h, _, start => by
     obtain rfl := Option.some.inj h
     exact start
@@ -411,7 +436,7 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
       cases h
     | some y =>
       rw [hy] at h
-      refine walk law again ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
+      refine steps one ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
       have no : ∀ t w, a ≠ .part t w := by
         rintro t w rfl
         exact part t w List.mem_cons_self
@@ -423,10 +448,20 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
           obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp check
           cases x with
           | one q =>
-            exact next law again (start q (List.mem_singleton_self q)) parent bound shape hy no
+            intro d member
+            exact .inl (one parent bound shape hy no ((start q (List.mem_singleton_self q)).resolve_right
+              fun len => length_last len parent shape hy member no) d member)
           | elems b es =>
-            intro d member hr
-            refine start d ?_ hr
+            intro d member
+            by_cases measure : ∃ i, a = .measure i
+            · obtain ⟨i, rfl⟩ := measure
+              simp only [selStep] at hy
+              split at hy
+              · obtain rfl := Option.some.inj hy
+                rw [List.mem_singleton.mp member]
+                exact .inr (measure_length parent)
+              · cases hy
+            refine start d ?_
             cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction
             case index t j =>
               obtain ⟨w, get, eq⟩ := Option.map_eq_some_iff.mp hy
@@ -434,11 +469,25 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
               rw [List.mem_singleton.mp member]
               exact List.mem_of_getElem? get
             case range t lo hi =>
+              split at hy
+              · cases hy
               obtain rfl := Option.some.inj hy
               obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) d member
               exact List.mem_of_getElem? get
+            case measure i => exact (measure ⟨i, rfl⟩).elim
         · contradiction
       · contradiction
+
+/-- The steps of a written place keep what holds of each selected place of
+`F`, or end at the length of selected entries. -/
+theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
+    {K : List Place} (again : R → Restart tc s rt F K) (ss : List (StepR Ty)) (x : Sel) {z : Sel}
+    (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z)
+    (part : ∀ t w, StepR.part t w ∉ ss) (start : ∀ d ∈ x.places, F d → R ∧ Good tc s rt K d) :
+    ∀ d ∈ z.places, F d → (R ∧ Good tc s rt K d) ∨ RowEdit.lengthPlace tc s rt d = true :=
+  fun d hd hr => (steps (G := fun d => F d → R ∧ Good tc s rt K d)
+    (fun parent bound shape sel no start => next law up again start parent bound shape sel no) ss x h part
+    (fun d hd => .inl (start d hd)) d hd).imp_left (· hr)
 
 /-- A place that freshly written steps select has an address type where the
 places above it that they start from do. No step of them names a measure,
@@ -478,7 +527,7 @@ theorem addressed {d : Place} :
           cases x with
           | one q =>
             rcases child parent shape hy member no with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
-              ⟨i, _, eq, _, _⟩ | ⟨j, t, rfl, base, _⟩
+              ⟨_, _, ⟨i, eq⟩, _⟩ | ⟨j, t, rfl, base, _⟩
             · obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp pt
               exact ⟨u, addressTy_below ta (by simp [RowEdit.route, np, el, hg, hu])⟩
             · exact (kept i eq).elim
@@ -493,9 +542,12 @@ theorem addressed {d : Place} :
               rw [List.mem_singleton.mp member]
               exact List.mem_of_getElem? get
             case range t lo hi =>
+              split at hy
+              · cases hy
               obtain rfl := Option.some.inj hy
               obtain ⟨_, _, _, get⟩ := ov_mem_drop_take es (val lo) (val hi - val lo) e member
               exact List.mem_of_getElem? get
+            case measure i => exact (kept i rfl).elim
         · contradiction
       · contradiction
 

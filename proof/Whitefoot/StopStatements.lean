@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.WaitingForm
 
 /-!
 # Why no strand is stuck for a reason of chapter 7's (part L4)
@@ -8,12 +9,13 @@ for. This file splits them by the step that gives them (`StopSite`) and what
 excludes them (`StopGroup`), and states each group's exclusion: the reads,
 writes and consumptions of rows and guards (`RowStopsExcluded`, #1934), the
 handles a step names (`HandleStopsExcluded`, #1894), the releases and the
-places results land in (`ReleaseStopsExcluded`, #1895), what the machine
+places results land in (`ReleaseStopsExcluded`), what the machine
 itself keeps (`MachineStopsExcluded`), and the steps no realized program
 takes (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the last
-two, and that the five together give `OwnershipStepsProgress`, the form part
-L14 takes chapter 7's exclusion in. `OwnProofs/HandleStops.lean` proves the
-handles, so the rows and the releases give it.
+two, `OwnProofs/RowStops.lean` the rows and guards, `OwnProofs/HandleStops.lean`
+the handles and `OwnProofs/ReleaseStops.lean` the releases. Together they give
+`OwnershipStepsProgress` (`ownershipStepsProgress`, `OwnProofs/RowStops.lean`),
+the form part L14 takes chapter 7's exclusion in.
 
 One text can come from steps of two groups: a write of a place that is not
 there comes from a row and from a return's delivery. So a stop is named by
@@ -269,7 +271,8 @@ def ReleaseStopsExcluded : Prop :=
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     readOnlyStatesKept R.tc R.pr R.prog = true → resultsReceived R.tc R.prog = true → RowsKeepHandles R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
-    programReleasesOwners R.tc R.pr R.prog = true → ¬ StopsAt R.code R.env m s why .releases
+    programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    ¬ StopsAt R.code R.env m s why .releases
 
 /-- EXEC-2: in an execution of any code, an owed end of life is of an object
 that was created, whose creation gave its walk, and whose life has not
@@ -286,6 +289,15 @@ def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
 
+/-- At every machine an execution of the code reaches, the states of the
+shared objects fit their statements' types where a guard is about to read them
+or a row hands them back (`StatesFit`) [SHARE-2, SHARE-3]. A premise of every
+theorem about whole runs until it is proved (#1953). That a begin names its
+object at the type it was created with is proved (`reached_of_realizes`). -/
+def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
+    StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m
+
 /-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
 that realizes an accepted program, given what the other parts owe, no strand
 is stuck for a reason chapter 7's judgments exclude. This is the form the
@@ -300,7 +312,9 @@ def OwnershipStepsProgress : Prop :=
     RowsAttemptTheirNode R → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
-    EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true →
+    EdgeInputs R → programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
+    RowsKeepHandleTypes R → literalsWithoutHandles R.prog = true →
     StopsExcluded R.code R.env .ownership
 
 end Kernel

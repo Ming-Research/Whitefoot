@@ -15,10 +15,11 @@ The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 
 namespace Kernel
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- STATE-2's type row: wherever a value is read, it lies in its type's
 range: an integer from the type's least to its greatest value, and a value
-whose type has variants holds one of them. -/
+whose type has one or more variants holds one of them; a type with none gives
+no fact. -/
 def typeFacts (σ : StateSetting) (x : String) (ty : σ.Ty) : List Stated :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ =>
@@ -31,7 +32,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-2 6cf37f4ca4a68aec
+-- spec STATE-2 9a18167327358c30
 /-- Publish the type facts at this read, which may name an older value. -/
 def addTypeFacts (st : State σ) (site value : String) (ty : σ.Ty) : State σ :=
   (typeFacts σ value ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{site}:type{i}" [] s .type) st
@@ -41,30 +42,69 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
   if st.has name then st
   else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
+/-- The older value that holds the read of the version `ver` along `path` by
+its own name: the value written to the whole version, or a read of the same
+version along the same path. -/
+def olderAt (st : State σ) (ver : String) (path : SPath) (ty : σ.Ty) : Option String :=
+  (match path, st.node? ver with
+    | [], some ⟨_, .ver (.value x), _⟩ => if (st.tyOf x).any (σ.sameTy ty) then some x else none
+    | _, _ => none) <|> (st.nodes.find? fun m =>
+      match m.kind with
+      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
+      | _ => false).map (·.name)
+
+/-- Whether a join finds the read of a path at a type by the version and the
+path it names [STATE-4]: a part of the version along fields alone
+(`partsOfVer`), or a value that has a measure (`measuresOfVer`). -/
+def joinReads (σ : StateSetting) (ty : σ.Ty) (path : SPath) : Bool :=
+  path.all (fun | .field _ => true | _ => false) || !(σ.partMeasures ty).isEmpty
+
+-- spec STATE-3 615ddf22e2e33a95
+/-- `olderAt`, through the writes whose case the steps alone settle
+[STATE-3]: along a path a write leaves, the older version's; at or below the
+place it wrote, the written value, or the read the written value is, along
+the rest of the path. A write of a call's row, one through an element of a
+run and the parts of a value written to a whole root are not followed, nor
+is any write for a read that a join looks for by its version and path
+(`joinReads`), whose bounds would be lost under the older name. So a state
+may keep two names for a value that `State.oneValue` says is one. -/
+def olderRead (st : State σ) (ty : σ.Ty) : Nat → String → SPath → Option String
+  | 0, ver, path => st.olderAt ver path ty
+  | n + 1, ver, path =>
+    st.olderAt ver path ty <|>
+      if joinReads σ ty path then none
+      else match st.unwritten ver path with
+        | some old => st.olderRead ty n old path
+        | none =>
+          match st.writtenAt ver path with
+          | none => none
+          | some (x, rest) =>
+            match st.node? x with
+            | some ⟨_, .val sv, t⟩ =>
+              if rest.isEmpty then (if σ.sameTy ty t then some x else none)
+              else match sv with
+                | .read u q => st.olderRead ty n u (q ++ rest)
+                | _ => none
+            | _ => none
+
 -- spec STATE-3 18d539ec46601c5f
--- spec STATE-3 8c36281e39a12048
+-- spec STATE-3 615ddf22e2e33a95
 /-- The read of a version along a path, named `name`. The read of a whole
-version that holds a written value is that value, and the read of one
-version along one path is one value, so `name` then names the older value
-again. Each read publishes its type's facts [STATE-2]. -/
+version that holds a written value is that value, the read of one version
+along one path is one value, and so is the read of a written version and the
+value its case gives where the steps of the two paths settle the case, so
+`name` then names the older value again. Each read publishes its type's facts
+[STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
   let path := path.canonical st.canon
   match (st.tyOf ver).bind (fun t => pathTy σ t path) with
   | none => st
   | some ty =>
-    let whole := match path, st.node? ver with
-      | [], some ⟨_, .ver (.value x), _⟩ =>
-        if (st.tyOf x).any (σ.sameTy ty) then some x else none
-      | _, _ => none
-    let older := whole <|> (st.nodes.find? fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
-      | _ => false).map (·.name)
-    match older with
+    match st.olderRead ty st.nodes.length ver path with
     | some x => (st.alias name x).addTypeFacts name x ty
     | none => st.addValue name (.read ver path) ty
 
--- spec STATE-3 8c36281e39a12048
+-- spec STATE-3 615ddf22e2e33a95
 /-- A value that its operands determine, named `name`: where an older node has
 the same definition and type the two are one value, so `name` then names the
 older one again, with its type's facts. -/
@@ -88,16 +128,20 @@ def readInto (st : State σ) (name root : String) (path : SPath) : State σ :=
   | none => st
 
 -- spec STATE-2 b9a36ec5455ea8a4
--- spec STATE-3 8c36281e39a12048
+-- spec STATE-3 615ddf22e2e33a95
 /-- An application of an operation table row, its result named `name`, at
 the step that applies it: the row's result facts at its operands. The
-result of one row at operands that are one is one value, so `name` then
-names the older result. -/
+result of one row at operands that are one, which for the exact
+multiplication row may stand in either order, is one value
+(`StateSetting.sameOperands`), so where an older result of that row and those
+operands has the same type, `name` names it. The row, its written type
+arguments and its operands' types fix the type of its result [OP-17], so a
+reading that gives two is of no program. -/
 def applyRow (st : State σ) (name r : String) (args : List String) (ty : σ.Ty) : State σ :=
   let args := args.map st.canon
   let same := st.nodes.find? fun m =>
     match m.kind with
-    | .val (.row s ys) => s == r && ys == args
+    | .val (.row s ys) => s == r && σ.sameOperands (· == ·) r ys args && σ.sameTy ty m.ty
     | _ => false
   match same with
   | some m => st.alias name m.name
@@ -119,7 +163,7 @@ def measureRead (st : State σ) (name x m : String) : State σ :=
   | none => st
 
 -- spec STATE-2 d7ebf074b0e86428
--- spec STATE-3 8c36281e39a12048
+-- spec STATE-3 615ddf22e2e33a95
 /-- A program's read of a measure of the value `x`, named `name`: one value
 with an older read of that measure, with what the measure's Measures cell
 states of it. -/
@@ -191,16 +235,17 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
-/-- The run of the elements from `lo` up to `hi` of the run one target `t` of
-the reference value `ref` refers to, in the version its root holds now. -/
+/-- The run of the elements from `lo` up to `hi` of the run, or of the one
+place, one target `t` of the reference value `ref` refers to, in the version its
+root holds now. -/
 def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
     Option RefTarget :=
   (st.rootVer t.root).map fun ver =>
     { t with ver, capture := .interval mode lo hi (some ref), projection := none }
 
-/-- A reference to the elements from `lo` up to `hi` of the run the reference
-value `ref` refers to, each of whose paths it keeps, with its length [REF-1,
-REF-4]. -/
+/-- A reference to the elements from `lo` up to `hi` of the run or the place
+the reference value `ref` refers to, each of whose paths it keeps, with its
+length [REF-1, REF-4]. -/
 def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
     (extent : Term) : State σ :=
   let ts := (st.targetsOf st.nodes.length ref).filterMap
@@ -258,7 +303,7 @@ def statedBy (st : State σ) : Nat → String → Rel
         else .isV (.name c) false "True"
     | _ => .isV (.name c) false "True"
 
--- spec STATE-2 ae6cf9d0f467785a
+-- spec STATE-2 7dca3751925befcc
 /-- A branch's condition, on the edge it takes: on the edge its value
 selects as true, the relation that value states, and on the other edge
 that relation's negation. -/
@@ -353,6 +398,7 @@ the referent's value. The term is in the form formation gives it, with the
 entry former at the root of each read. -/
 def Term.toValues (m : ReadMap) (bound : List String) : Term → Term
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name x => if bound.contains x then .name x else ((m.name x).map Term.name).getD (.name x)
   | .deref (.name x) => ((m.deref x).map Term.name).getD (.deref (.name x))
   | .deref (.entry (.name x)) => ((m.entryDeref x).map Term.name).getD (.deref (.entry (.name x)))
@@ -397,6 +443,7 @@ mutual
 /-- Follow a normalized spine once. An index is itself a new expression. -/
 def Term.usesIn (bs : List Binder) (whole : Term) : Term → List ReadUse
   | .lit .. => []
+  | .flt .. => []
   | .name x =>
     if bs.any (·.var == x) then [] else [⟨bs, x, whole, none⟩]
   | .deref (.name x) => [⟨bs, x, whole, some false⟩]
@@ -471,7 +518,7 @@ def Stated.toValues (m : ReadMap) (s : Stated) (avoid : List String := []) : Sta
 mutual
 /-- A retained value expression never follows a reference into a live store. -/
 def Term.stable : Term → Bool
-  | .lit .. | .name _ => true
+  | .lit .. | .flt .. | .name _ => true
   | .deref _ => false
   | .entry t | .field t _ | .payload t _ _ | .measure t _ => t.stable
   | .index a b | .add a b | .sub a b | .mul a b => a.stable && b.stable
@@ -526,7 +573,7 @@ namespace State
 
 variable {σ : StateSetting}
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- Whether each name a clause reads is a value of the state, or a named
 const that names no node: the names a fact may read, besides a range
 clause's own bound variables. -/
@@ -560,6 +607,14 @@ def singleTarget (st : State σ) (x : String) : Option RefTarget :=
   match st.targetsOf st.nodes.length x with
   | [t] => some t
   | _ => none
+
+/-- Whether a target of the reference a name holds lies in a formal's
+referent, whose version agrees with the store at its observations alone
+[STATE-6]. -/
+def selectsFormal (st : State σ) (x : String) : Bool :=
+  match (st.names.lookup x).bind st.rootVer with
+  | some ver => (st.targetsOf st.nodes.length ver).any fun t => (st.formal? t.root).isSome
+  | none => false
 
 /-- Compare an index with a fixed argument or literal at its original
 value. A later binding with the same spelling does not match, and neither
@@ -788,7 +843,7 @@ def mapAlternatives (st : State σ) (m : ReadMap) (x ref : String)
       (s, { m with length := fun y => if y == x then len else m.length y })
 
 /-- Read a single target from its version, or a choice between
-header paths from the requested store of the frame. -/
+the paths of a header or of a join from the requested store of the frame. -/
 def valuesFor (st : State σ) (xs : List String) (entryVers : String → Option String := fun _ => none)
     (requests : Option (List ReadUse) := none) : State σ × ReadMap :=
   let m : ReadMap := { requests, shadowed := fun y => (st.names.lookup y).isSome }
@@ -870,20 +925,14 @@ def Obligation.rootReads : Obligation → List Term
   | .routed _ _ s => s.rootReads
   | .entails ps g => ps.flatMap Stated.rootReads ++ g.rootReads
 
--- spec STATE-1 6b86ef172e8ca499
-/-- What part L8 asks of the one derivation (part L9): what it derives in a
-state holds in each frame the state describes in which the obligation's
-reads of roots reach what the frame holds (`frameReads`). A consumed binding
-stays a name in scope whose root holds no value, so a frame a state
-describes may lack a name an obligation reads, and a derivation that takes a
-read's type range is sound only where the read holds a value. Part L7's
-`DerivationSound` asks it of every described frame, which no such
-derivation meets; `StateProof.derivesSound_derivationSound` gives it of the
-derivation whose states pair a state with the reads held. -/
-def DerivesSound (σ : StateSetting) (derives : State σ → Obligation → Bool) : Prop :=
-  ∀ (st : State σ) (o : Obligation) (f : RelFrame σ.toRelSetting),
-    derives st o = true → Models σ st f → frameReads σ f o.rootReads = true →
-      ObligationHolds σ.toRelSetting f o
+/-- The reads an obligation makes, each with the binders in scope at it: its
+clauses', and those of the term of a `defined` obligation. -/
+def Obligation.readUses : Obligation → List ReadUse
+  | .defined _ _ t => t.readUses []
+  | .scopedDefined _ _ bs t => binderUses [] bs ++ t.readUses bs
+  | .holds _ _ s _ => s.readUses
+  | .routed _ _ s => s.readUses
+  | .entails ps g => ps.flatMap Stated.readUses ++ g.readUses
 
 namespace State
 
@@ -989,7 +1038,7 @@ def EntrySig.formed {σ : StateSetting} (sig : EntrySig σ) : Bool :=
     decide (sig.ranges.map (·.1)).Nodup && sig.ranges.all fun (x, _) =>
       refs.any fun (y, ty, _) => y == x && ((σ.referent ty).bind σ.element).isSome
 
--- spec STATE-6 30cea2195227b9a9
+-- spec STATE-6 64c28dbf5a7c472a
 -- spec STATE-6 b0d407e45d9e845c
 /-- The roots at a function's entry: each parameter holds the value its
 argument gave, a version with no cases; the referent of each reference
@@ -1044,7 +1093,7 @@ def entryUses (σ : StateSetting) (sig : EntrySig σ) : List ReadUse :=
   (entryClauses σ sig).flatMap Stated.readUses
 
 -- spec STATE-2 2e69ebb8d6348bde
--- spec STATE-6 30cea2195227b9a9
+-- spec STATE-6 64c28dbf5a7c472a
 /-- The state at a function's entry: its roots, and, at the body's entry,
 each requirement of the function, then each type invariant its parameters
 carry, in the order REL-3's rows give, as facts over the parameters' values
@@ -1091,8 +1140,8 @@ def atomicInvariant? (σ : StateSetting) (ty : σ.Ty) (value : String)
   guard (carriedFormed σ { consts := s.names } ty c)
   s.checkedValues σ { name := fun y => if y == binder then some value else none }
 
--- spec STATE-2 5ee7726ee894be6a
--- spec STATE-3 9ef9f2b965b23e35
+-- spec STATE-2 940ecf60246802cb
+-- spec STATE-3 52421a05c886f5e5
 /-- The entry of an atomic statement's block, the statement's object's state
 being the root `root` of type `ty`: at each arrival the state is a root of
 its own, `ver`, a version with no cases whose content the valuation gives,
@@ -1510,6 +1559,17 @@ def referenceRange (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) :
     ((st.versionType root path).bind tc.elem).any fun el =>
       ((σ.referent ty).bind σ.element).any (σ.sameTy el)
 
+/-- Whether `ty` is the type of a reference to a run of elements of what the
+reference value `ref` names on the path of the target `t`: a part of a run has
+that run's own type, and one place's type gives the kind of the run and the
+elements [REF-4]. -/
+def sliceFormed (st : State σ) (ref : String) (mode : RangeMode) (ty : σ.Ty) (t : RefTarget) : Bool :=
+  match t.capture.mode? with
+  | some m => m == mode && (st.tyOf (st.canon ref)).any (σ.sameTy ty)
+  | none => ((st.tyOf (st.canon ref)).bind σ.referent).any fun base => σ.rangeCells.any fun tc =>
+    tc.rangeKind base == some mode &&
+      (tc.elem base).any fun el => ((σ.referent ty).bind σ.element).any (σ.sameTy el)
+
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
   t.stable && t.names.all st.isVal
@@ -1598,8 +1658,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
       st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
-      (st.tyOf (st.canon ref)).any (σ.sameTy ty) &&
-      targets.all fun t => t.capture.mode? == some mode && (st.rootVer t.root).isSome
+      targets.all fun t => st.sliceFormed ref mode ty t && (st.rootVer t.root).isSome
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&
@@ -1687,7 +1746,7 @@ def nodeKinds (st : State σ) : Bool :=
           ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands, a construction's
 fields and the operand of a `.value` version name values, a truth row's operands of the

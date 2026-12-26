@@ -43,6 +43,7 @@ use super::model::{
     BindingId, CheckedConstantId, CheckedExpression, CheckedFunction, CheckedLoopId,
     CheckedMatchArm, CheckedMeasure, CheckedStatement, CheckedType, IntegerType,
 };
+use super::storage_depth::Selected;
 
 /// The generation in which an index expression or range endpoint was
 /// evaluated [REF-1].
@@ -385,9 +386,51 @@ impl CapturedValue {
 pub(crate) struct CapturedRange {
     pub(crate) start: CapturedValue,
     pub(crate) end: CapturedValue,
+    /// Whether the run is `s.all`, the elements of every segment of a
+    /// `Segments` [REF-4]. An element of it lies below a segment, so it is one
+    /// level deeper than an element of another range
+    /// [`ResolvedPlace::storage_depth`].
+    pub(crate) all: bool,
 }
 
 impl CapturedRange {
+    /// The step of one formation of `s.all` [REF-4], written at `carrier` with
+    /// the selector `suffix`. The formation captured its two bounds, so the
+    /// step is the same step wherever that reference is used [OWN-7]. No
+    /// relation names the bounds, so nothing separates the run from another
+    /// formation, a range or a segment.
+    pub(crate) fn every_element(
+        carrier: NodeId,
+        suffix: NodeId,
+    ) -> Result<Self, crate::SemanticCompilerFailure> {
+        let bound = |node: NodeId| {
+            u32::try_from(node.index())
+                .map(|node| CapturedValue::new(CaptureId::source(node), CapturedTerm::Opaque))
+                .map_err(|_| crate::SemanticCompilerFailure::CounterOverflow)
+        };
+        Ok(Self {
+            start: bound(suffix)?,
+            end: bound(carrier)?,
+            all: true,
+        })
+    }
+
+    /// The identity this range carries inside a goal datum [ENT-2]. A range
+    /// keeps its formation captures, under which its endpoint images are
+    /// filed. `s.all` files none and names one run while `s` is not written,
+    /// so its formation is no part of a term.
+    pub(crate) const fn goal_identity(self) -> Self {
+        if self.all {
+            Self {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all: true,
+            }
+        } else {
+            self
+        }
+    }
+
     /// The range's one [MSR-1] measure as a mathematical value, where both
     /// endpoints are value-determined [REF-4]: `hi - lo`.
     ///
@@ -559,15 +602,25 @@ impl PlaceStep {
         .flatten()
     }
 
+    /// What this step selects, as its depth counts it.
+    pub(super) const fn selects(self) -> Selected {
+        match self {
+            Self::Range(range) if range.all => Selected::SegmentsRun,
+            Self::Entries(_) | Self::Range(_) | Self::Page(_) => Selected::Run,
+            _ => Selected::Place,
+        }
+    }
+
     /// This step without its captured values: its kind [REF-1].
     const fn kind(self) -> Self {
         match self {
             Self::Index(_) => Self::Index(CapturedValue::unknown()),
             Self::Entries(_) => Self::Entries(CapturedValue::unknown()),
             Self::Page(_) => Self::Page(CapturedValue::unknown()),
-            Self::Range(_) => Self::Range(CapturedRange {
+            Self::Range(range) => Self::Range(CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: range.all,
             }),
             Self::Descendant(_)
             | Self::Field(_)
@@ -585,6 +638,7 @@ impl PlaceStep {
         match self {
             Self::Index(offset) => Self::Index(offset.goal_identity()),
             Self::Page(offset) if !terminal => Self::Page(offset.goal_identity()),
+            Self::Range(range) => Self::Range(range.goal_identity()),
             other => other,
         }
     }
@@ -966,27 +1020,46 @@ impl ResolvedPlace {
         depth_admitted && places_overlap(oracle, self, other)
     }
 
-    /// How far below its root this path's storage lies, in half levels.
-    ///
-    /// A range selects a run of its base's elements, and the step after it
-    /// selects one of those elements, so `x[a..b][i]` lies at the level of
-    /// `x[k]` although it is one step longer; a run a path ends at lies
-    /// between its base and the base's elements [REF-4]. Counting steps would
-    /// let a write through a range frame miss a reference to the element it
-    /// replaces [REF-2]. The entries a key set selects are such a run of the
-    /// map's entries: `m^[ks]^[i]` lies at the level of `m^[k]` [SHARE-2].
-    fn storage_depth(&self) -> usize {
-        let last = self.path.len().saturating_sub(1);
-        self.path
+    /// How far below its root this path's storage lies, in half levels
+    /// [`super::storage_depth`].
+    fn storage_depth(&self) -> i32 {
+        Self::depth_of(&self.path)
+    }
+
+    fn depth_of(path: &[PlaceStep]) -> i32 {
+        let (depth, selected) = path
             .iter()
-            .enumerate()
-            .map(|(position, step)| match step {
-                PlaceStep::Entries(_) | PlaceStep::Range(_) | PlaceStep::Page(_) => {
-                    usize::from(position == last)
-                }
-                _ => 2,
-            })
-            .sum()
+            .fold((0, Selected::Place), |(depth, selected), step| {
+                let (more, selected) = selected.then(step.selects());
+                (depth + more, selected)
+            });
+        depth + selected.at_end()
+    }
+
+    /// Where in `other`'s path the step one below this place is, a window
+    /// that `other` may lie in [OP-10]: the step taken where `other` has come
+    /// as deep as this place. A run takes a step and no level, so `other` may
+    /// come there later than this place does. `None` where `other` comes
+    /// there earlier or not at all; below a cover, whose steps have no level,
+    /// the step at this path's length.
+    pub(crate) fn step_below(&self, other: &Self) -> Option<usize> {
+        let cover = |path: &[PlaceStep]| {
+            path.iter()
+                .any(|step| matches!(step, PlaceStep::Descendant(_)))
+        };
+        let depth = self.storage_depth();
+        for at in self.path.len()..other.path.len() {
+            let above = &other.path[..at];
+            if cover(&self.path) || cover(above) {
+                return Some(at);
+            }
+            match Self::depth_of(above).cmp(&depth) {
+                std::cmp::Ordering::Less => {}
+                std::cmp::Ordering::Equal => return Some(at),
+                std::cmp::Ordering::Greater => return None,
+            }
+        }
+        None
     }
 
     pub(crate) fn has_descendant(&self) -> bool {
@@ -1023,7 +1096,10 @@ impl ResolvedPlace {
                             | CapturedTerm::Opaque
                     )
             }
-            PlaceStep::Range(range) => identified(&range.start) && identified(&range.end),
+            // No relation names the bounds of `s.all` [REF-4].
+            PlaceStep::Range(range) => {
+                !range.all && identified(&range.start) && identified(&range.end)
+            }
             PlaceStep::Field(_)
             | PlaceStep::Deref
             | PlaceStep::Payload { .. }
@@ -1561,6 +1637,50 @@ impl SeparationOracle for UnprovedSeparations {
     }
 }
 
+/// [EFF-5] one declared `epsuffix*` as resolved-path steps, with each
+/// index and range position substituted by its own argument's value.
+///
+/// A signature never contains an index expression: an index position
+/// names a value parameter of the same callable [EFF-1], and [EFF-5]
+/// substitutes that parameter's actual at the call, evaluated once.
+/// `offsets` carries the value each such parameter's argument holds. A
+/// position whose argument is no value a place relation can name stays
+/// the unknown offset, which no admitted family separates and which
+/// therefore reaches every element of the indexed base. That is the
+/// conservative direction for a kill.
+pub(crate) fn substituted_steps(
+    steps: &[super::model::CheckedEffectStep],
+    offsets: &HashMap<crate::DeclarationId, CapturedValue>,
+) -> Vec<PlaceStep> {
+    use super::model::CheckedEffectStep as Step;
+    let offset = |declaration: &crate::DeclarationId| {
+        offsets
+            .get(declaration)
+            .copied()
+            .unwrap_or_else(CapturedValue::unknown)
+    };
+    steps
+        .iter()
+        .map(|step| match step {
+            Step::Field(field) => PlaceStep::Field(*field),
+            Step::Deref => PlaceStep::Deref,
+            Step::Payload { variant, field } => PlaceStep::Payload {
+                variant: *variant,
+                field: *field,
+            },
+            Step::Index(declaration) => PlaceStep::Index(offset(declaration)),
+            Step::Page(declaration) => PlaceStep::Page(offset(declaration)),
+            Step::Range { start, end } => PlaceStep::Range(CapturedRange {
+                start: offset(start),
+                end: offset(end),
+                all: false,
+            }),
+            Step::Part(part) => PlaceStep::Part(*part),
+            Step::Measure(measure) => PlaceStep::Measure(*measure),
+        })
+        .collect()
+}
+
 /// What one binding names when it is a reference variable [REF-1].
 ///
 /// Origins are already resolved storage paths, including immutable incoming
@@ -1973,9 +2093,10 @@ mod tests {
     use super::{
         CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions,
         PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations,
-        WindowPart, overlaps_at_every_position,
+        WindowPart, overlaps_at_every_position, places_overlap,
     };
     use crate::semantic::model::{BindingId, CheckedLoopId, CheckedMeasure, CheckedType};
+    use crate::syntax::NodeId;
 
     #[test]
     fn diagnostic_source_does_not_change_capture_identity() {
@@ -2064,6 +2185,26 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_carried_path_is_still_of_every_segment() {
+        let all = PlaceStep::Range(CapturedRange {
+            start: CapturedValue::unknown(),
+            end: CapturedValue::unknown(),
+            all: true,
+        });
+        let element = place(7, &[all, PlaceStep::Index(literal(11, 0))]);
+        let carried = element
+            .loop_carried(
+                CheckedLoopId(3),
+                BindingId(9),
+                &mut HeaderPositions::default(),
+            )
+            .expect("small carried identity");
+        assert_ne!(carried, element, "the header names its own values");
+        assert_eq!(carried.storage_depth(), element.storage_depth());
+        assert_eq!(element.path[0].kind(), all);
+    }
+
+    #[test]
     fn loop_carried_paths_keep_shape_but_not_source_capture_generation() {
         let original = place(
             7,
@@ -2073,6 +2214,7 @@ mod tests {
                 PlaceStep::Range(CapturedRange {
                     start: binding(12, 4),
                     end: opaque(13),
+                    all: false,
                 }),
             ],
         );
@@ -2163,6 +2305,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(12, 0),
                 end: literal(13, 0),
+                all: false,
             })],
         );
         let PlaceStep::Range(range) = carry(3, 9, &range).path[0] else {
@@ -2189,6 +2332,7 @@ mod tests {
                 PlaceStep::Range(CapturedRange {
                     start: literal(12, 0),
                     end: opaque(13),
+                    all: false,
                 }),
             ],
         );
@@ -2211,6 +2355,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(12, 0),
                 end: CapturedValue::unknown(),
+                all: false,
             })],
         );
         assert!(!unknown_end.is_exact_path());
@@ -2406,6 +2551,7 @@ mod tests {
             PlaceStep::Range(CapturedRange {
                 start: opaque(capture),
                 end: opaque(capture + 100),
+                all: false,
             })
         };
         let left = place(0, &[frame(0), PlaceStep::Index(literal(1, 0))]);
@@ -2431,6 +2577,7 @@ mod tests {
         let frame = PlaceStep::Range(CapturedRange {
             start: CapturedValue::unknown(),
             end: CapturedValue::unknown(),
+            all: false,
         });
         let left = place(0, &[frame, PlaceStep::Index(literal(0, 0))]);
         let right = place(0, &[frame, PlaceStep::Index(literal(1, 1))]);
@@ -2446,10 +2593,12 @@ mod tests {
         let left_frame = PlaceStep::Range(CapturedRange {
             start: binding(0, 1).goal_identity(),
             end: binding(1, 2).goal_identity(),
+            all: false,
         });
         let right_frame = PlaceStep::Range(CapturedRange {
             start: binding(2, 3).goal_identity(),
             end: binding(3, 4).goal_identity(),
+            all: false,
         });
         let left = place(0, &[left_frame, PlaceStep::Index(literal(4, 0))]);
         let right = place(0, &[right_frame, PlaceStep::Index(literal(5, 1))]);
@@ -2502,6 +2651,7 @@ mod tests {
                 &[PlaceStep::Range(CapturedRange {
                     start: literal(1, start),
                     end: literal(2, end),
+                    all: false,
                 })],
             )
         };
@@ -2523,7 +2673,11 @@ mod tests {
     #[test]
     fn an_index_or_a_part_beside_a_range_is_separated_by_its_bounds() {
         let map = PlaceMap::default();
-        let range = |start, end| PlaceStep::Range(CapturedRange { start, end });
+        let range = |start, end| PlaceStep::Range(CapturedRange {
+            start,
+            end,
+            all: false,
+        });
         let index = place(0, &[PlaceStep::Index(opaque(0))]);
         let span = place(0, &[range(opaque(1), opaque(2))]);
         assert!(map.overlaps(&DENIED, &index, &span));
@@ -2585,6 +2739,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: opaque(1),
                 end: opaque(2),
+                all: false,
             })],
         );
         let index = place(0, &[PlaceStep::Index(opaque(0))]);
@@ -2619,6 +2774,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: opaque(3),
                 end: opaque(4),
+                all: false,
             })],
         );
         assert!(!super::overlaps_at_every_position(&span, &other_span));
@@ -2628,6 +2784,7 @@ mod tests {
             &[PlaceStep::Range(CapturedRange {
                 start: literal(5, 2),
                 end: literal(6, 2),
+                all: false,
             })],
         );
         assert!(super::overlaps_at_every_position(&empty_span, &empty_span));
@@ -2816,6 +2973,7 @@ mod tests {
         let frame = PlaceStep::Range(CapturedRange {
             start: literal(0, 0),
             end: literal(1, 2),
+            all: false,
         });
         let through_frame = place(0, &[frame, PlaceStep::Index(literal(2, 1))]);
         let element = place(0, &[PlaceStep::Index(literal(3, 1))]);
@@ -2833,6 +2991,76 @@ mod tests {
         let run = place(0, &[frame]);
         assert!(run.may_be_prefix_of(&DENIED, &element, false));
         assert!(!element.may_be_prefix_of(&DENIED, &run, true));
+    }
+
+    /// [REF-2, REF-4] an element lies as deep taken of `s.all`, or of a range
+    /// of it, as `s[i][j]` does, and each run between a base and its elements.
+    #[test]
+    fn an_element_lies_as_deep_through_all_as_through_its_segment() {
+        let range = |all| {
+            PlaceStep::Range(CapturedRange {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all,
+            })
+        };
+        let (all, part, at) = (range(true), range(false), PlaceStep::Index(literal(0, 0)));
+        let field = PlaceStep::Field(0);
+        for (path, depth) in [
+            (vec![all], 1),
+            (vec![all, part], 1),
+            (vec![all, at], 4),
+            (vec![all, part, at], 4),
+            (vec![all, at, field], 6),
+            (vec![all, at, part, at], 6),
+            (vec![at], 2),
+            (vec![at, part], 3),
+            (vec![at, at], 4),
+            (vec![at, part, at], 4),
+            (vec![field, all, at], 6),
+        ] {
+            assert_eq!(place(0, &path).storage_depth(), depth, "{path:?}");
+        }
+        for (one, other) in [([all, at], [at, at]), ([at, at], [all, at])] {
+            let element = place(0, &one);
+            let same = place(0, &other);
+            let below = place(0, &[&other[..], &[field]].concat());
+            assert!(element.may_be_prefix_of(&DENIED, &below, false));
+            assert!(!element.may_be_prefix_of(&DENIED, &same, false));
+            assert!(element.may_be_prefix_of(&DENIED, &same, true));
+            assert!(!below.may_be_prefix_of(&DENIED, &element, true));
+        }
+    }
+
+    /// [REF-4, OWN-7] one formation of `s.all` is one step wherever its
+    /// reference is used, so the steps below it still tell two places apart.
+    /// Another formation, a range and a segment stay unseparated from it, and
+    /// a term spells the run without its formation.
+    #[test]
+    fn one_formation_of_all_is_one_step() {
+        let node = |index| NodeId::from_index(index).expect("a small node");
+        let formed = |carrier, suffix| {
+            PlaceStep::Range(
+                CapturedRange::every_element(node(carrier), node(suffix)).expect("small nodes"),
+            )
+        };
+        let (one, other) = (formed(1, 2), formed(3, 4));
+        let at = |step, index| place(0, &[step, PlaceStep::Index(literal(9, index))]);
+        let window = at(one, 0);
+        let part = |step| place(0, &[&window.path[..], &[step]].concat());
+        let last = part(PlaceStep::Part(WindowPart::Last));
+        let length = part(PlaceStep::Measure(CheckedMeasure::Length));
+        assert!(!places_overlap(&DENIED, &last, &length));
+        assert!(places_overlap(&DENIED, &last, &window));
+        assert!(!places_overlap(&DENIED, &at(one, 0), &at(one, 1)));
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(places_overlap(
+            &DENIED,
+            &at(one, 0),
+            &at(PlaceStep::Index(literal(8, 0)), 1),
+        ));
+        assert_eq!(at(one, 0).term_identity(), at(other, 0).term_identity());
+        assert!(!window.is_exact_path());
     }
 
     /// [REF-1, ENT-2] after its binding is written, an index a path captured
@@ -2968,7 +3196,8 @@ mod tests {
                 0,
                 &[PlaceStep::Range(CapturedRange {
                     start: opaque(3),
-                    end: opaque(4)
+                    end: opaque(4),
+                    all: false,
                 })]
             )
         ));

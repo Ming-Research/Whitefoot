@@ -202,7 +202,9 @@ def ownedResultTypes (rs : Option (List MT)) : List Ty :=
   (rs.getD []).filterMap MT.ownedTy?
 
 /-- The types of the owned values statement `i` evaluates: each expression
-it writes and each atom of one, and each result of each call it writes. -/
+it writes and each atom of one, and each result of each call it writes. An
+offset inside a place is a `u64` or a key [OP-4], which adds no type: a key
+set's is its binding's. -/
 def stmtValueTypes (cx : TCtx) (i : Nat) (stmt : StmtW) : List Ty :=
   (stmt.exprs.flatMap fun e =>
     ownedTypeOf (Id.run ((exprTy cx (some i) e).run {})).1 ++
@@ -279,11 +281,11 @@ def supplyingArgument (inv : Inventory) (S : PlaceTable) (args : List (Ty × Sit
   guard (!part.paramsIn.isEmpty)
   let openPart := placeSumIn inv S part s
   guard openPart.refused.isNone
-  let fault ← (placeSumIn inv S u s).refused
+  let fault ← misplacedIn inv S u s
   openPart.needs.findSome? fun n => do
     let (actual, atSite) ← args[n / siteCount]?
     let dest ← ValuePlace.all[n % siteCount]?
-    guard ((placeSumIn inv S actual dest).refused == some fault)
+    guard (misplacedIn inv S actual dest == some fault)
     return atSite
 
 def resultSite (inv : Inventory) (S : PlaceTable) (site : Site) (args : List (Ty × Site))
@@ -1032,6 +1034,19 @@ theorem constReports_nil {inv : Inventory} {ds : List (FileId × DeclView)}
   dsimp only
   cases judgeConst2 inv cp <;> simp
 
+-- spec CONST-1 e97b2787941f539c
+/-- CONST-1's condition 5 on the const parameters a declaration writes: each
+is declared with an integer type. A type that does not read is no integer
+type; one whose reading already has a report keeps that report alone. -/
+def constParamFaults (sc : NameScope) : List Staged :=
+  (sc.d.header.generics.filter (·.kind == "const")).flatMap fun g =>
+    let fault : List Staged := [(.semantic, condRej "CONST-1" 5 (g.site.getD sc.d.site)
+      [g.name, argumentSpelling g.ty])]
+    match elabTy sc none sc.d.site g.ty with
+    | .ok t => if t.intRange?.isSome then [] else fault
+    | .error none => fault
+    | .error (some _) => []
+
 /-- `inv` is the inventory of the nominal declarations `nominals`, which
 also supply TYPE-2's starts and source fields; `order` ranks their records
 as the bound unit does. -/
@@ -1047,7 +1062,7 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let consts := (d.constSlots sc).flatMap ConstSlot.faults
     let t9 := (placementReportsIn inv places (type9QuestionsIn sc cx places)).map
       fun r => (Modules.Stage.semantic, r)
-    argumentReports sc inv st.staged ++ consts ++ t9
+    argumentReports sc inv st.staged ++ consts ++ t9 ++ constParamFaults sc
   let cycles := (layoutCycleFaults pr l3 p inv nominals order m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written

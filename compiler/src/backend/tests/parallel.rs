@@ -89,12 +89,17 @@ fn main() -> status: std::process::ExitStatus pure {
   let b = &cells[1_u64..2_u64];
   let go = True();
   both(a: a, b: b, go: go);
-  if cells[0_u64] == 7_u64 {
+  let cell_probe = opaque_u64(value: cells[0_u64]);
+  if cell_probe == 7_u64 {
     if cells[1_u64] == 7_u64 {
       return std::process::exit_status(code: 0_u8);
     }
   }
   return std::process::exit_status(code: 1_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "#;
 
@@ -106,7 +111,7 @@ fn conditional_call_is_published_and_preserves_both_outcomes() {
         } else {
             CONDITIONAL_CALL_PAIR
                 .replace("let go = True()", "let go = False()")
-                .replace("cells[0_u64] == 7_u64", "cells[0_u64] == 0_u64")
+                .replace("cell_probe == 7_u64", "cell_probe == 0_u64")
         };
         let module = emit_with_overlap(source.as_bytes());
         let both = function_body(&module, "@wf_both");

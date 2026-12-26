@@ -46,7 +46,7 @@ private def flagIs (b : Bool) (name : String) :=
   b.supplied && !fn.host && fn.body.isNone &&
   b.params.map (·.mode) == [.rangeRef, .owned] &&
   b.results == [Ty.prelude "Box" [Ty.prelude "Segments" [u8]]] &&
-  b.row == [⟨.reads, "lengths", []⟩] &&
+  b.row == [{ cat := .reads, root := "lengths", steps := [] }] &&
   match b.ensures[2]?.map RelClause.stated with
   | some (.range c) =>
     c.name == "filled" && c.binders.map (·.var) == ["d", "k"] && c.concl.length == 1
@@ -56,7 +56,8 @@ private def flagIs (b : Bool) (name : String) :=
 #guard (Prelude.instanceOf "array_filled" [Ty.prelude "Shared" [u8]] [.lit 2]).isNone
 #guard (Prelude.direct "clear" [slots] []).any fun fn =>
   let b := fn.boundary
-  b.row == [⟨.writes, "window", [.part .filled]⟩, ⟨.writes, "window", [.measure "len"]⟩] &&
+  b.row == [{ cat := .writes, root := "window", steps := [.part .filled] },
+    { cat := .writes, root := "window", steps := [.measure "len"] }] &&
   match b.ensures[1]?.map RelClause.stated with
   | some (.rel (.cmp .eq (.measure (.deref (.name "window")) "cap")
       (.measure (.deref (.entry (.name "window"))) "cap"))) => true
@@ -114,8 +115,8 @@ private def flagIs (b : Bool) (name : String) :=
   | _ => false
 
 #guard (Prelude.specializationOf "place_back" [slots, u8]).bind Prelude.Specialization.writes ==
-  some [("window", { path := [], selection := .window "next" }),
-        ("window", { path := [], selection := .measure "len" })]
+  some [("window", { path := [], selection := .measure "len" }),
+        ("window", { path := [], selection := .window "next" })]
 
 -- REL-6 gives the same requirement at a call and at a binding with
 -- renamed parameters. The fixture's values has length three.

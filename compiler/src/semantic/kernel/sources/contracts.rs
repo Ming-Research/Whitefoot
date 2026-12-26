@@ -24,25 +24,25 @@ use crate::semantic::kernel::certificate::recording::{
 };
 use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::invariant::limit::{CarriedSet, CarriedSets, Owner};
+use crate::semantic::kernel::invariant::of_parameter;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    Bound, Formed as FormedRelation, Linear, Meaning, RangeClause, Read, Relation, Root,
-    Step as ReadStep, Subscript, Sum, Version, Written, compare,
+    Bound, Formed as FormedRelation, Linear, Meaning, PayloadRead, RangeClause, Read, Relation, Root,
+    Selection, Step as ReadStep, Subscript, Sum, Version, Written, compare, selections,
 };
 use crate::semantic::kernel::state::facts::{
-    ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
+    ClauseName, ClauseRoot, ClauseRoots, Fact, Selected, relation_keys,
 };
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
 use crate::semantic::kernel::state::{
-    Below, Evaluated, Point, ReadBase, State, StateFailure, Types,
+    Below, Evaluated, Point, ReadBase, State, StateFailure, SumOf, Types,
 };
 #[cfg(test)]
 use crate::semantic::kernel::tallies::{self, Tally};
 use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMeasure, FunctionId, IntegerType, MeasureCell, NominalId,
+    BindingId, CheckedFunction, CheckedMeasure, FunctionId, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
-use crate::semantic::postcondition::PayloadRoute;
 use crate::{DeclarationId, NodePath};
 
 use super::derivation::Derivation;
@@ -54,7 +54,8 @@ pub(crate) struct Contract {
     /// The node it is formed from: a requirement's expression or range
     /// clause, or a postcondition's block.
     pub(crate) node: NodePath,
-    pub(crate) route: Option<PayloadRoute>,
+    /// The number of the variant a routed postcondition selects.
+    pub(crate) route: Option<u32>,
     /// The result ordinal the route restricts.
     pub(crate) ordinal: u32,
     /// Whether the function writes an ordered result list [CALL-4].
@@ -67,8 +68,9 @@ pub(crate) struct Contract {
     /// the type [REL-3]: it is owed nowhere and holds nowhere, and stays in the
     /// table for its ordinal among the type's invariants.
     pub(crate) inactive: bool,
-    /// Whether the active formation stops at the clause as a form it does not
-    /// implement [`crate::semantic::model::MovedClause`].
+    /// Whether the active checker has no form of the relation, and so no
+    /// record of what it owes [`crate::semantic::model::MovedClause`]; a
+    /// range clause's is never noted, since it has none anyway.
     pub(crate) moved: bool,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
@@ -81,6 +83,8 @@ pub(crate) struct Contract {
     pub(crate) names: Vec<(String, Meaning)>,
     /// Each subscript the relation's reads form.
     pub(crate) subscripts: Vec<Subscript>,
+    /// Each payload selection the relation's reads write.
+    pub(crate) payloads: Vec<PayloadRead>,
 }
 
 impl Contract {
@@ -88,6 +92,21 @@ impl Contract {
     /// judges a range clause with none, and never a moved one.
     pub(crate) const fn recorded(&self) -> bool {
         !self.range && !self.moved
+    }
+
+    /// What each read of a moved relation owes [REL-4].
+    pub(crate) fn selections(&self) -> Vec<Selection<'_>> {
+        selections(&self.subscripts, &self.payloads)
+    }
+
+    /// Whether the relation owes a read at an entry it holds from: any it
+    /// selects, or in a range clause one in its ranges, whose guards and
+    /// conclusions owe none [REL-4].
+    fn owes_reads(&self) -> bool {
+        match &self.formed {
+            Ok(FormedRelation::Forall(clause)) => clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()),
+            _ => !self.selections().is_empty(),
+        }
     }
 }
 
@@ -129,6 +148,9 @@ pub(crate) struct ContractTable {
     certificates: HashMap<FunctionId, Vec<WrittenCertificate>>,
     /// Each type invariant's name, by the struct that declares it [PRF-2].
     invariant_names: Vec<TypeInvariantName>,
+    /// Whether the requirements here are the invariants of a type, over the
+    /// one parameter of a function ([`Self::invariants_as_requirements`]).
+    of_type: bool,
 }
 
 impl ContractTable {
@@ -145,23 +167,110 @@ impl ContractTable {
         keep(contracts, contract);
     }
 
-    /// Notes that the active formation stops at the requirement or
-    /// postcondition of `function` kept under `node`, and gives its contract;
-    /// `None`, nothing noted, where the clause has no plain relation here. A
-    /// range clause is not moved: the walk of ranges reads the active form of
-    /// every one a function has.
-    pub(crate) fn move_clause(&mut self, function: FunctionId, place: RelationPlace, node: &NodePath) -> Option<&Contract> {
+    /// The contract of the declaration `from`, taken out of the table into
+    /// one of its own as `to`'s, for a declaration whose id is no function's
+    /// of the unit. `None` where it has none.
+    pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
+        let requires = self.requires.remove(&from);
+        let ensures = self.ensures.remove(&from);
+        if requires.is_none() && ensures.is_none() {
+            return None;
+        }
+        let (requires, ensures) = (requires.unwrap_or_default(), ensures.unwrap_or_default());
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            ensures: HashMap::from([(to, ensures)]),
+            ..Self::default()
+        })
+    }
+
+    /// The clauses of this table beside the invariants the types of `unit`
+    /// declare.
+    pub(crate) fn beside_invariants_of(self, unit: &Self) -> Self {
+        Self {
+            invariants: unit.invariants.clone(),
+            declaring: unit.declaring.clone(),
+            invariant_names: unit.invariant_names.clone(),
+            ..self
+        }
+    }
+
+    /// The active invariants `nominal` declares as the requirements of `to`, a
+    /// function whose one parameter is their binder, where one of them owes a
+    /// read [REL-3, REL-4]; `None` where none does. The table holds no type's
+    /// invariants, so the parameter carries none: only the earlier ones of the
+    /// type hold where one is judged.
+    pub(crate) fn invariants_as_requirements(&self, nominal: NominalId, to: FunctionId) -> Option<Self> {
+        let invariants = self.invariants(nominal).iter().filter(|invariant| !invariant.inactive);
+        let mut requires = invariants.cloned().map(of_parameter).collect::<Vec<_>>();
+        if !requires.iter().any(Contract::owes_reads) {
+            return None;
+        }
+        for contract in &mut requires {
+            contract.moved = !contract.range;
+        }
+        Some(Self {
+            requires: HashMap::from([(to, requires)]),
+            of_type: true,
+            ..Self::default()
+        })
+    }
+
+    /// The place the relations kept as requirements are written in.
+    pub(crate) const fn entry_place(&self) -> RelationPlace {
+        if self.of_type { RelationPlace::TypeInvariant } else { RelationPlace::Requirement }
+    }
+
+    /// The name and the declaring struct of the type invariant whose relation
+    /// is formed at `node`.
+    pub(crate) fn declared_name(&self, node: &NodePath) -> Option<&TypeInvariantName> {
+        self.invariant_names
+            .iter()
+            .find(|named| node.components().starts_with(named.node.components()))
+    }
+
+    /// The contract of `function` in `place` kept under `node`, which the new
+    /// checker alone judges, noted as moved unless the active checker records
+    /// what it reads; `None`, nothing noted, where it has no relation here.
+    pub(crate) fn move_clause(&mut self, function: FunctionId, place: RelationPlace, node: &NodePath, recorded: bool) -> Option<&Contract> {
         let contracts = match place {
             RelationPlace::Requirement => self.requires.get_mut(&function)?,
             RelationPlace::Postcondition => self.ensures.get_mut(&function)?,
-            _ => return None,
+            RelationPlace::LoopHeaderInvariant => self.headers.get_mut(&function)?,
+            RelationPlace::LocalInvariant => self.locals.get_mut(&function)?,
+            RelationPlace::TypeInvariant => return None,
         };
         let contract = contracts.iter_mut().find(|contract| contract.node == *node)?;
-        if !matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
-            return None;
-        }
-        contract.moved = true;
+        contract.moved = !recorded && matches!(contract.formed.as_ref().ok()?, FormedRelation::Plain(_));
         Some(contract)
+    }
+
+    /// Notes every requirement of `function` as moved: the active checker keeps
+    /// a record of none of them.
+    pub(crate) fn move_requirements(&mut self, function: FunctionId) {
+        for contract in self.requires.get_mut(&function).into_iter().flatten() {
+            contract.moved = !contract.range;
+        }
+    }
+
+    /// Notes that the contract of `function` in `place` kept under `node`
+    /// states nothing at this instance [REL-3]: it is owed nowhere and
+    /// holds nowhere.
+    pub(crate) fn deactivate(&mut self, function: FunctionId, place: RelationPlace, node: &NodePath) {
+        let contracts = match place {
+            RelationPlace::Requirement => self.requires.get_mut(&function),
+            RelationPlace::Postcondition => self.ensures.get_mut(&function),
+            RelationPlace::LoopHeaderInvariant => self.headers.get_mut(&function),
+            RelationPlace::LocalInvariant => self.locals.get_mut(&function),
+            RelationPlace::TypeInvariant => None,
+        };
+        if let Some(contracts) = contracts {
+            contracts.retain(|contract| contract.node != *node);
+        }
+        let inactive = self.inactive.entry(function).or_default();
+        if !inactive.contains(node) {
+            inactive.push(node.clone());
+        }
     }
 
     /// Notes that the range clause of `function` at `node` is inactive at
@@ -370,13 +479,11 @@ fn at_site<'c>(contracts: &'c [Contract], site: &NodePath) -> Option<&'c Contrac
 }
 
 /// What a contract's result reads name: the value a function returns or a
-/// call gives, a result list's result at each ordinal [CALL-4], and a routed
-/// clause's variant field of the result at its ordinal [FN-9].
+/// call gives, and a result list's result at each ordinal [CALL-4].
 #[derive(Clone, Copy)]
 pub(crate) struct Results {
     pub(crate) value: ValueId,
     pub(crate) list: bool,
-    pub(crate) route: Option<(u32, PayloadRoute)>,
 }
 
 impl Results {
@@ -385,12 +492,10 @@ impl Results {
         Self {
             value,
             list: contract.result_list,
-            route: contract.route.map(|route| (contract.ordinal, route)),
         }
     }
 
-    /// The result at `ordinal`, before any route; none past a single
-    /// result.
+    /// The result at `ordinal`; none past a single result.
     pub(crate) fn result(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
         if self.list {
             return state.sub(self.value, vec![Step::Field(ordinal)]).map(Some);
@@ -398,24 +503,21 @@ impl Results {
         Ok((ordinal == 0).then_some(self.value))
     }
 
-    /// What a result read at `ordinal` names: the result there, and its
-    /// routed field where the route restricts that ordinal.
-    pub(crate) fn datum(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
+    /// The payload field `field` of the variant `variant` of the result at
+    /// `ordinal`, which a route binds.
+    fn routed(
+        &self,
+        state: &mut State<'_>,
+        ordinal: u32,
+        variant: u32,
+        field: u32,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(result) = self.result(state, ordinal)? else {
             return Ok(None);
         };
-        match self.route {
-            Some((routed, route)) if routed == ordinal => state
-                .sub(
-                    result,
-                    vec![Step::Payload {
-                        variant: route.tag,
-                        field: route.field,
-                    }],
-                )
-                .map(Some),
-            _ => Ok(Some(result)),
-        }
+        state
+            .sub(result, vec![Step::Payload { variant, field }])
+            .map(Some)
     }
 }
 
@@ -516,11 +618,20 @@ impl Binder<'_> {
             // symbolic constant, the value its body's reads are too.
             (Root::ConstGeneric(declaration, ty), _) => state.const_generic(*declaration, *ty).map(Some),
             (Root::DerivedConst(id, ty), _) => state.derived_const(*id, *ty).map(Some),
-            (Root::Result(ordinal), _) => {
+            (Root::Float { ty, bits }, _) => state.float_constant(*ty, *bits),
+            (Root::Result(_) | Root::Routed { .. }, _) => {
                 let Some(results) = self.results() else {
                     return Ok(None);
                 };
-                let datum = results.datum(state, *ordinal)?;
+                let datum = match &read.root {
+                    Root::Routed {
+                        ordinal,
+                        variant,
+                        field,
+                    } => results.routed(state, *ordinal, *variant, *field)?,
+                    Root::Result(ordinal) => results.result(state, *ordinal)?,
+                    _ => None,
+                };
                 let (Some(datum), Some(subscripts)) =
                     (datum, self.subscripts(state, read, evaluated)?)
                 else {
@@ -536,7 +647,7 @@ impl Binder<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let ty = super::operations::operand_type(&application.row, position);
-                            let Some(value) = self.linear(state, operand, ty, evaluated)? else {
+                            let Some(value) = self.linear(state, operand, SumOf::Operand(ty), evaluated)? else {
                                 return Ok(None);
                             };
                             operands.push(value);
@@ -568,6 +679,36 @@ impl Binder<'_> {
         }
     }
 
+    /// The point `read` is read at: a call's exit and result reads after it.
+    fn read_at(&self, read: &Read) -> Point {
+        match self {
+            Self::Call { after, .. }
+                if read.version == Version::Exit
+                    || matches!(read.root, Root::Result(_) | Root::Routed { .. }) =>
+            {
+                *after
+            }
+            _ => self.at(),
+        }
+    }
+
+    /// [STATE-2] adds what a measure's cell states at each measure among
+    /// `reads`, read under the binder. A read below a payload, a route's
+    /// field among them, states its bound where the variant is held.
+    pub(crate) fn state_measures(
+        &self,
+        state: &mut State<'_>,
+        reads: Vec<Read>,
+    ) -> Result<(), StateFailure> {
+        let mut evaluated = Evaluated::new();
+        super::measures::relation_reads(
+            state,
+            &reads,
+            |read| self.read_at(read),
+            |state, read| self.resolve_in(state, read, &mut evaluated),
+        )
+    }
+
     /// The value of each subscript of `read`, in order.
     fn subscripts(
         &self,
@@ -583,7 +724,7 @@ impl Binder<'_> {
                     Some(value) => *value,
                     None => {
                         let value =
-                            self.linear(state, offset, Some(IntegerType::U64), evaluated)?;
+                            self.linear(state, offset, SumOf::Subscript, evaluated)?;
                         evaluated.insert(key, value);
                         value
                     }
@@ -597,12 +738,13 @@ impl Binder<'_> {
         Ok(Some(subscripts))
     }
 
-    /// The value of an affine sum of reads, where the sum is of type `ty`.
-    pub(super) fn linear(
+    /// What an affine sum of reads is under the binder, as
+    /// [`State::sum_of`] gives one.
+    fn linear(
         &self,
         state: &mut State<'_>,
         linear: &Linear<Read>,
-        ty: Option<IntegerType>,
+        of: SumOf,
         evaluated: &mut Evaluated,
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut terms = Vec::with_capacity(linear.terms.len());
@@ -614,7 +756,7 @@ impl Binder<'_> {
             };
             terms.push((value, coefficient.clone()));
         }
-        state.typed_sum(&terms, &linear.constant, ty)
+        state.sum_of(&terms, &linear.constant, of)
     }
 
     /// The relation over the values its reads name under the binder.
@@ -623,6 +765,7 @@ impl Binder<'_> {
         state: &mut State<'_>,
         relation: &Relation<Read>,
     ) -> Result<Result<Relation<ValueId>, Unsupported>, StateFailure> {
+        self.state_measures(state, relation_measures(relation))?;
         let mut keys = Vec::new();
         relation_keys(relation, &mut keys);
         let mut values: HashMap<Read, ValueId> = HashMap::new();
@@ -728,12 +871,19 @@ pub(crate) fn unrecorded_requirement(
     at: Point,
     contract: &Contract,
 ) -> Result<(), StateFailure> {
+    let place = walk.context.contracts.entry_place();
+    if place == RelationPlace::TypeInvariant {
+        // Each invariant names the one value by a binder of its own.
+        walk.spelled.clear();
+        walk.named.clear();
+    }
     let fact = match &contract.formed {
         Err(why) => {
             walk.sources.unformed.push(Unsupported::Unformed(why.clone()));
             return Ok(());
         }
         Ok(FormedRelation::Forall(clause)) => {
+            Binder::Body { at, results: None }.state_measures(state, clause_measures(clause))?;
             if clause.endpoints.iter().any(|endpoint| !endpoint.checks.is_empty()) {
                 let formed = Formed {
                     kind: RecordKind::RangeEndpoints,
@@ -749,13 +899,12 @@ pub(crate) fn unrecorded_requirement(
                     site: Some(contract.node.clone()),
                     clause: Some(contract.spelling.clone()),
                     relation: Some(contract.node.clone()),
-                    drafts: Vec::new(),
                     stated: None,
                 };
                 walk.draft(state, derivation, at, DraftKind::RangeEndpoints, formed)?;
             }
             Fact::Clause {
-                lexical: Some(contract.node.clone()),
+                name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
                 at,
                 roots: Vec::new(),
@@ -763,8 +912,8 @@ pub(crate) fn unrecorded_requirement(
         }
         Ok(FormedRelation::Plain(relation)) => {
             let binder = Binder::Body { at, results: None };
-            for subscript in &contract.subscripts {
-                match relation_bounds(walk, state, &binder, RelationPlace::Requirement, contract, subscript, &[])? {
+            for selection in contract.selections() {
+                match selection_goal(walk, state, &binder, place, contract, selection, &[])? {
                     Ok(formed) => {
                         let formed = Formed {
                             relation: Some(contract.node.clone()),
@@ -843,17 +992,16 @@ pub(crate) fn requirement_goal(
         },
         results: None,
     };
-    let formed = call_requirement(walk, state, &binder, contract, Some(record.site.clone()))?;
+    let formed = call_requirement(state, &binder, contract, Some(record.site.clone()))?;
     Ok(formed.map(|formed| Formed {
         guarded: Some((point.block.index(), index)),
         ..formed
     }))
 }
 
-/// The goal one requirement of a callee poses at a call, with the
-/// draft-only goals its reads owe.
-pub(crate) fn call_requirement(
-    walk: &mut Walk<'_>,
+/// The goal one requirement of a callee poses at a call. What it reads the
+/// callee's own entry owes, after its earlier requirements [REL-3, REL-4].
+fn call_requirement(
     state: &mut State<'_>,
     binder: &Binder<'_>,
     contract: &Contract,
@@ -880,7 +1028,6 @@ pub(crate) fn call_requirement(
                 site,
                 clause: Some(contract.spelling.clone()),
                 relation: Some(contract.node.clone()),
-                drafts: Vec::new(),
                 stated: None,
             }));
         }
@@ -890,7 +1037,6 @@ pub(crate) fn call_requirement(
         Ok(goal) => goal,
         Err(unsupported) => return Ok(Err(unsupported)),
     };
-    let drafts = called_reads(walk, state, binder, contract, site.as_ref())?;
     Ok(Ok(Formed {
         kind: RecordKind::CallRequirement,
         goal: Goal::relation(goal),
@@ -898,42 +1044,8 @@ pub(crate) fn call_requirement(
         site,
         clause: Some(contract.spelling.clone()),
         relation: None,
-        drafts,
         stated: None,
     }))
-}
-
-/// [REL-4] each subscript a callee's requirement reads lies below the length
-/// of what it subscripts, where the call owes the requirement. A subscript
-/// whose bound has no value is listed as unformed.
-fn called_reads(
-    walk: &mut Walk<'_>,
-    state: &mut State<'_>,
-    binder: &Binder<'_>,
-    contract: &Contract,
-    site: Option<&NodePath>,
-) -> Result<Vec<(DraftKind, Formed)>, StateFailure> {
-    let mut goals = Vec::new();
-    for subscript in &contract.subscripts {
-        match subscript_bound(binder, state, subscript)? {
-            Ok(Some(bound)) => goals.push((
-                DraftKind::RequirementReads,
-                Formed {
-                    kind: RecordKind::Bounds,
-                    goal: Goal::relation(bound),
-                    guarded: None,
-                    site: site.cloned(),
-                    clause: None,
-                    relation: None,
-                    drafts: Vec::new(),
-                    stated: None,
-                },
-            )),
-            Ok(None) => {}
-            Err(unsupported) => walk.open(binder.at(), unsupported),
-        }
-    }
-    Ok(goals)
 }
 
 /// [REL-3, REL-4] the bounds of a subscript the function's own requirement
@@ -1044,8 +1156,46 @@ pub(crate) fn relation_bounds(
         site: Some(subscript.node.clone()),
         clause: Some(contract.spelling.clone()),
         relation: None,
-        drafts: Vec::new(),
         stated: None,
+    }))
+}
+
+/// The goal `selection` of the relation `contract` owes, as
+/// [`relation_bounds`] gives a subscript's [REL-4].
+pub(crate) fn selection_goal(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    binder: &Binder<'_>,
+    place: RelationPlace,
+    contract: &Contract,
+    selection: Selection<'_>,
+    assuming: &[Fact],
+) -> Result<Result<Formed, Unsupported>, StateFailure> {
+    let payload = match selection {
+        Selection::Subscript(subscript) => {
+            return relation_bounds(walk, state, binder, place, contract, subscript, assuming);
+        }
+        Selection::Payload(payload) => payload,
+    };
+    let goal = match binder.instance(state, &payload.held())? {
+        Ok(goal) => goal,
+        Err(unsupported) => return Ok(Err(unsupported)),
+    };
+    Ok(Ok(Formed {
+        kind: RecordKind::RelationBounds(place),
+        goal: Goal {
+            assuming: assuming.to_vec(),
+            ..Goal::relation(goal)
+        },
+        guarded: None,
+        site: Some(payload.node.clone()),
+        clause: Some(contract.spelling.clone()),
+        relation: None,
+        stated: Some(super::obligations::Stated {
+            instance: payload.text(),
+            rebound: false,
+            by_values: false,
+        }),
     }))
 }
 
@@ -1100,6 +1250,7 @@ fn subscript_values(
     state: &mut State<'_>,
     subscript: &Subscript,
 ) -> Result<Result<(Sum<ValueId>, ValueId), Read>, StateFailure> {
+    binder.state_measures(state, linear_measures(&subscript.offset))?;
     let measured = length_read(subscript);
     let Some(length) = binder.resolve(state, &measured)? else {
         return Ok(Err(measured));
@@ -1138,10 +1289,14 @@ fn subscript_of<'c>(walk: &Walk<'c>, site: &NodePath) -> Option<(&'c Contract, &
         .find_map(|contract| Some((contract, contract.subscripts.iter().find(|subscript| subscript.node == *site)?)))
 }
 
-/// The subscripted place at `site` of a relation of the function in `place`,
-/// as written.
+/// The subscripted place, or the payload's variant, a relation of the
+/// function in `place` selects at `site`, as written.
 pub(crate) fn read_place(walk: &Walk<'_>, place: RelationPlace, site: &NodePath) -> Option<String> {
-    let subscript = subscript_at(walk, place, site)?;
+    let Some(subscript) = subscript_at(walk, place, site) else {
+        let mut payloads = written_in(walk, place).iter().flat_map(|contract| &contract.payloads);
+        let payload = payloads.find(|payload| payload.node == *site)?;
+        return Some(format!("{}.{}", payload.base_text, payload.name));
+    };
     Some(format!("{}[{}]", subscript.base_text, subscript.offset_text))
 }
 
@@ -1238,7 +1393,7 @@ pub(crate) fn launch(
             continue;
         }
         let site = state.site(point);
-        match call_requirement(walk, state, &binder_at(None), contract, site)? {
+        match call_requirement(state, &binder_at(None), contract, site)? {
             Ok(mut formed) => {
                 formed.guarded = Some((point.block.index(), point.index));
                 let kind = if range {
@@ -1249,18 +1404,14 @@ pub(crate) fn launch(
                 } else {
                     DraftKind::CallRequirement
                 };
-                let reads = if contract.moved { std::mem::take(&mut formed.drafts) } else { Vec::new() };
                 walk.draft(state, derivation, point, kind, formed)?;
-                for (kind, read) in reads {
-                    walk.draft(state, derivation, point, kind, read)?;
-                }
             }
             Err(unsupported) => walk.open(point, unsupported),
         }
     }
-    // A requirement is no fact. In an iteration judged alone one that cannot
+    // A requirement is no fact. In a member judged alone one that cannot
     // be judged matters only to what the call ensures, which [`deliver`]
-    // decides, and to the iteration's own obligations [PAR-1].
+    // decides, and to the member's own obligations [PAR-1].
     if walk.context.alone.is_some() {
         walk.sources.unformed.truncate(listed);
     }
@@ -1268,9 +1419,9 @@ pub(crate) fn launch(
 }
 
 /// Whether every requirement of `call`, launched at `before`, is derived
-/// there: each written one with the domains of its reads, and each its
-/// arguments' types carry. Where none is judged and not derived, one the
-/// walk cannot form or judge leaves the answer open, with why.
+/// there: each written one, and each its arguments' types carry. Where none is
+/// judged and not derived, one the walk cannot form or judge leaves the answer
+/// open, with why.
 fn requirements_derived(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -1289,16 +1440,10 @@ fn requirements_derived(
     };
     let (mut goals, mut unjudged) = (Vec::new(), None);
     for contract in walk.context.contracts.requirements(call.callee) {
-        let listed = walk.sources.unformed.len();
-        match call_requirement(walk, state, &binder, contract, None)? {
-            Ok(formed) => {
-                goals.push(formed.goal);
-                goals.extend(formed.drafts.into_iter().map(|(_, read)| read.goal));
-            }
+        match call_requirement(state, &binder, contract, None)? {
+            Ok(formed) => goals.push(formed.goal),
             Err(unsupported) => unjudged = Some(unsupported),
         }
-        // A read whose bound has no value is listed there.
-        unjudged = walk.sources.unformed.split_off(listed).pop().or(unjudged);
     }
     match crate::semantic::kernel::invariant::boundary::requirement_goals(walk, state, call, &binder)? {
         Ok(carried) => goals.extend(carried),
@@ -1323,8 +1468,8 @@ pub(super) fn started<'f>(state: &State<'f>, start: IrValueId) -> Option<(Point,
 }
 
 /// [CALL-6] The ordinary return or the normal await makes the guarantees
-/// available. Entry reads still name the values supplied at launch. In an
-/// iteration judged alone they are facts only where each requirement of the
+/// available. Entry reads still name the values supplied at launch. In a
+/// member judged alone they are facts only where each requirement of the
 /// call is derived there [PAR-1]; where that cannot be judged they are facts
 /// not formed.
 pub(crate) fn deliver(
@@ -1338,7 +1483,7 @@ pub(crate) fn deliver(
     if call.formal_effects.is_some() {
         return Ok(());
     }
-    if walk.context.judged_alone(state, point.block)
+    if walk.context.judged_alone(state, point)
         && (!walk.context.contracts.postconditions(call.callee).is_empty()
             || crate::semantic::kernel::invariant::boundary::guarantees(walk, state, call, result)?)
     {
@@ -1366,7 +1511,7 @@ pub(crate) fn deliver(
             }
             Ok(FormedRelation::Forall(clause)) => match clause_roots(state, &binder, clause)? {
                 Ok(roots) => Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause: clause.clone(),
                     at: after,
                     roots,
@@ -1393,7 +1538,7 @@ pub(crate) fn deliver(
                 Fact::When {
                     guard: Box::new(Fact::Selection {
                         value: routed,
-                        selected: Selected::Tag(route.tag),
+                        selected: Selected::Tag(route),
                     }),
                     fact: Box::new(fact),
                 }
@@ -1414,30 +1559,12 @@ pub(crate) fn clause_roots(
     binder: &Binder<'_>,
     clause: &RangeClause<Read>,
 ) -> Result<Result<ClauseRoots, Unsupported>, StateFailure> {
-    let mut reads = Vec::new();
-    for (start, end) in &clause.binders {
-        linear_reads(start, &mut reads);
-        linear_reads(end, &mut reads);
-    }
-    for read in clause.path_reads.iter()
-        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
-        .chain(&clause.guard_reads)
-        .chain(clause.conclusion_reads.iter().flatten())
-    {
-        read_reads(read, &mut reads);
-    }
-    for relation in clause.guards.iter().chain(&clause.conclusions) {
-        let mut keys = Vec::new();
-        relation_keys(relation, &mut keys);
-        for key in &keys {
-            read_reads(key, &mut reads);
-        }
-    }
+    binder.state_measures(state, clause_measures(clause))?;
     let mut roots: ClauseRoots = Vec::new();
-    for read in reads {
+    for read in clause_reads(clause) {
         let named = matches!(
             (&read.root, binder),
-            (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
+            (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_) | Root::Routed { .. }, _)
         ) || matches!((&read.root, binder), (Root::Local(id), Binder::Next { binder, .. }) if id == binder);
         if !named || roots.iter().any(|(root, version, _)| *root == read.root && *version == read.version) {
             continue;
@@ -1467,6 +1594,65 @@ pub(crate) fn clause_roots(
         }
     }
     Ok(Ok(roots))
+}
+
+/// Each read `clause` makes, those of its subscripts and operands among them.
+pub(crate) fn clause_reads(clause: &RangeClause<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    for (start, end) in &clause.binders {
+        linear_reads(start, &mut reads);
+        linear_reads(end, &mut reads);
+    }
+    for read in clause.path_reads.iter()
+        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
+        .chain(&clause.guard_reads)
+        .chain(clause.conclusion_reads.iter().flatten())
+    {
+        read_reads(read, &mut reads);
+    }
+    for relation in clause.guards.iter().chain(&clause.conclusions) {
+        let mut keys = Vec::new();
+        relation_keys(relation, &mut keys);
+        for key in &keys {
+            read_reads(key, &mut reads);
+        }
+    }
+    reads
+}
+
+/// The measures `clause` reads outside its ranges' variables.
+pub(crate) fn clause_measures(clause: &RangeClause<Read>) -> Vec<Read> {
+    measures(clause_reads(clause))
+}
+
+/// The measures `relation` reads.
+pub(crate) fn relation_measures(relation: &Relation<Read>) -> Vec<Read> {
+    let (mut keys, mut reads, mut walked) = (Vec::new(), Vec::new(), HashSet::new());
+    relation_keys(relation, &mut keys);
+    for key in &keys {
+        read_reads_in(key, &mut reads, &mut walked);
+    }
+    measures(reads)
+}
+
+/// The measures `linear` reads.
+pub(crate) fn linear_measures(linear: &Linear<Read>) -> Vec<Read> {
+    let mut reads = Vec::new();
+    linear_reads(linear, &mut reads);
+    measures(reads)
+}
+
+/// Those of `reads` that read a measure and are one read: one below a range's
+/// variable or a certificate's iteration is many.
+fn measures(mut reads: Vec<Read>) -> Vec<Read> {
+    reads.retain(|read| {
+        matches!(read.steps.last(), Some(ReadStep::Measure(_))) && {
+            let mut below = Vec::new();
+            read_reads(read, &mut below);
+            below.iter().all(|read| !matches!(read.root, Root::Bound(_) | Root::Iteration(_)))
+        }
+    });
+    reads
 }
 
 /// Each read `linear` names, the reads of its subscripts and operands after
@@ -1572,7 +1758,7 @@ fn may_hold_in(
 
 /// Whether a fact at `point` selects a variant of `value` other than `tag`.
 fn selects_another(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> Result<bool, StateFailure> {
-    Ok(state.facts(point)?.iter().any(|fact| {
+    Ok(state.facts_at(point)?.iter().any(|fact| {
         matches!(fact, Fact::Selection { value: held, selected: Selected::Tag(other) } if *held == value && *other != tag)
     }))
 }
@@ -1625,14 +1811,14 @@ fn contract_at_exit(
     };
     let assuming = match contract.route {
         Some(route) => {
-            if !may_hold(state, point, result, route.tag)? {
+            if !may_hold(state, point, result, route)? {
                 return Ok(Ok(None));
             }
             let mut assuming = vec![Fact::Selection {
                 value: result,
-                selected: Selected::Tag(route.tag),
+                selected: Selected::Tag(route),
             }];
-            assuming.extend(super::branches::where_variant(state, point, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(state, point, result, route)?);
             assuming
         }
         None => Vec::new(),
@@ -1645,11 +1831,22 @@ fn contract_at_exit(
     let claim = match &contract.formed {
         Err(why) => return Ok(Err(Unsupported::Unformed(why.clone()))),
         Ok(FormedRelation::Plain(relation)) => {
-            for subscript in &contract.subscripts {
-                match relation_bounds(walk, state, &binder, RelationPlace::Postcondition, contract, subscript, &assuming)? {
+            // An active postcondition reads a payload through its route alone,
+            // and its records owe the subscripts.
+            let owed = if contract.moved {
+                contract.selections()
+            } else {
+                contract.subscripts.iter().map(Selection::Subscript).collect()
+            };
+            for selection in owed {
+                let node = match selection {
+                    Selection::Subscript(subscript) => &subscript.node,
+                    Selection::Payload(payload) => &payload.node,
+                };
+                match selection_goal(walk, state, &binder, RelationPlace::Postcondition, contract, selection, &assuming)? {
                     // A map's key selects an entry and owes no bound [TYPE-12].
                     Err(Unsupported::NoInstruction) => {}
-                    formed => reads.push((subscript.node.clone(), formed)),
+                    formed => reads.push((node.clone(), formed)),
                 }
             }
             super::payloads::name_reads(walk, state, point, &contract.reads)?;
@@ -1673,7 +1870,6 @@ fn contract_at_exit(
             site: Some(site),
             clause: Some(contract.spelling.clone()),
             relation: None,
-            drafts: Vec::new(),
             stated: None,
         }),
     })))
@@ -1746,13 +1942,20 @@ pub(crate) fn reads_replaced_entry(
 
 /// The subscript at `site` of a relation of the function in `place`.
 pub(crate) fn subscript_at<'c>(walk: &Walk<'c>, place: RelationPlace, site: &NodePath) -> Option<&'c Subscript> {
+    written_in(walk, place)
+        .iter()
+        .flat_map(|contract| &contract.subscripts)
+        .find(|subscript| subscript.node == *site)
+}
+
+/// The relations of the function in `place`.
+fn written_in<'c>(walk: &Walk<'c>, place: RelationPlace) -> &'c [Contract] {
     let (contracts, function) = (walk.context.contracts, walk.context.function.id);
-    let written = match place {
-        RelationPlace::Requirement => contracts.requirements(function),
+    match place {
+        // A type's invariants are judged as requirements.
+        RelationPlace::Requirement | RelationPlace::TypeInvariant => contracts.requirements(function),
         RelationPlace::Postcondition => contracts.postconditions(function),
         RelationPlace::LoopHeaderInvariant => contracts.headers.get(&function).map_or(&[][..], Vec::as_slice),
         RelationPlace::LocalInvariant => contracts.locals.get(&function).map_or(&[][..], Vec::as_slice),
-        RelationPlace::TypeInvariant => &[],
-    };
-    written.iter().flat_map(|contract| &contract.subscripts).find(|subscript| subscript.node == *site)
+    }
 }

@@ -21,7 +21,7 @@ use super::super::super::goal::{
 use super::super::super::model::{
     BindingId, CheckedBoundPostcondition, CheckedCallContract, CheckedContractFrame,
     CheckedContractQuery, CheckedEffectStep, CheckedExpression, CheckedFunction, CheckedParameter,
-    CheckedStatePath, CheckedType, ContractQueryId,
+    CheckedStatePath, CheckedType, ContractQueryId, MovedClause,
 };
 use super::super::super::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
@@ -34,11 +34,26 @@ use super::super::super::postcondition::{
 use super::super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::super::type_invariants::{substitute_expanded, substitute_relation};
 use super::super::{CheckStop, Checker, ControlCounters, FunctionSignature};
+use crate::semantic::UnsupportedSemanticFeature;
 
 #[derive(Eq, PartialEq)]
 struct InterfaceContracts {
+    /// The requirements and postconditions the active formation formed.
     requires: Vec<InterfaceRequirement>,
     ensures: Vec<InterfaceEnsures>,
+    /// The clauses only the new formation formed, under the draft's rules.
+    moved: Vec<MovedClause>,
+    /// Whether it states a range clause, which only the draft's rules let a
+    /// signature do [RANGE-1].
+    ranges: bool,
+}
+
+impl InterfaceContracts {
+    /// Whether the active checker has no form of one of its clauses, so that
+    /// only the new checker can judge the contract.
+    const fn beyond_the_active(&self) -> bool {
+        self.ranges || !self.moved.is_empty()
+    }
 }
 
 #[derive(Eq, PartialEq)]
@@ -77,7 +92,31 @@ impl<'unit> Checker<'_, 'unit> {
         signature: &FunctionSignature,
     ) -> Result<(), CheckStop> {
         self.types.declarations.check_entry_formers(signature)?;
+        // A contract an earlier member's formation stopped in is not this one's.
+        self.types.take_member_contract(signature);
         let contracts = self.behavior_contracts(check_context, signature)?;
+        let requirements = contracts
+            .requires
+            .iter()
+            .map(|requirement| CheckedRequirement {
+                template: requirement.template.clone(),
+                clause: requirement.clause.clone(),
+                subject: requirement.subject,
+            })
+            .collect();
+        let written = contracts
+            .ensures
+            .iter()
+            .map(|ensures| (ensures.selector.clone(), ensures.relation.clone()))
+            .collect();
+        // [REL-3, REL-4] each requirement's reads are judged where the ones
+        // written before it hold, so one the active checker does not know
+        // makes all of them the new checker's.
+        if contracts.beyond_the_active() {
+            self.types.keep_member_contract(signature, requirements, written, Some(contracts.moved));
+            return Ok(());
+        }
+        self.types.keep_member_contract(signature, requirements, written, None);
         self.types
             .judge_formal_requirement_places(signature, &contracts.requires)
     }
@@ -106,6 +145,11 @@ impl<'unit> Checker<'_, 'unit> {
         normalized.result_list = actual.result_list;
         let formal_contracts = self.behavior_contracts(check_context, &normalized)?;
         let actual_contracts = self.behavior_contracts(check_context, actual)?;
+        // The implication between the two contracts [FN-4] is the active
+        // checker's, which has no form of these clauses.
+        if formal_contracts.beyond_the_active() || actual_contracts.beyond_the_active() {
+            return self.types.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
+        }
         let site = self.types.declarations.tree.path(node)?.clone();
         let mut accepted_queries = Vec::new();
         let requirement_variables = normalized
@@ -265,6 +309,19 @@ impl<'unit> Checker<'_, 'unit> {
         check_context: &CheckContext<'_>,
         signature: &FunctionSignature,
     ) -> Result<InterfaceContracts, CheckStop> {
+        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let mut check_context = *check_context;
+        if draft {
+            // [MOD-5] a contract's reads are its declaring module's, wherever
+            // it is bound.
+            check_context.writing_module = self
+                .types
+                .declarations
+                .resolved
+                .declaration(signature.declaration)
+                .and_then(crate::DeclarationRecord::module);
+        }
+        let check_context = &check_context;
         let Some(block) = self
             .types
             .declarations
@@ -274,6 +331,8 @@ impl<'unit> Checker<'_, 'unit> {
             let mut contracts = InterfaceContracts {
                 requires: Vec::new(),
                 ensures: Vec::new(),
+                moved: Vec::new(),
+                ranges: false,
             };
             self.append_type_invariant_contracts(signature, &mut contracts)?;
             return Ok(contracts);
@@ -301,18 +360,16 @@ impl<'unit> Checker<'_, 'unit> {
             next_loop: &mut next_loop,
             binding_names: &mut names,
         };
-        let checked = self.check_requires(
-            FunctionContext {
-                check_context,
-                function: signature,
-            },
-            block,
-            &mut bindings.clone(),
-            &mut counters,
-        )?;
+        let context = FunctionContext {
+            check_context,
+            function: signature,
+        };
+        let mut moved = Vec::new();
+        let checked = self.check_requires(context, block, &mut bindings.clone(), &mut counters, &mut moved)?;
+        let mut ranges = draft && !checked.range.is_empty();
         // [RANGE-1] a range clause is a requirement of a declared function
         // only; a signature's contract names none.
-        if let Some(clause) = checked.range.first() {
+        if let Some(clause) = checked.range.first().filter(|_| !draft) {
             let node = self
                 .types
                 .declarations
@@ -340,7 +397,19 @@ impl<'unit> Checker<'_, 'unit> {
             })
             .collect();
         let mut ensures = Vec::new();
-        let selectors = self.types.postcondition_selectors_from_source(signature)?;
+        let mut selectors = self.types.postcondition_selectors_from_source(signature)?;
+        if draft {
+            let mut ranged = Vec::new();
+            let mut relations = Vec::new();
+            for selector in selectors {
+                match self.types.declarations.is_range_postcondition(&selector.block)? {
+                    true => ranged.push(selector),
+                    false => relations.push(selector),
+                }
+            }
+            ranges |= !self.check_range_postconditions(context, &ranged, &bindings, &mut moved)?.is_empty();
+            selectors = relations;
+        }
         // [RANGE-1] a signature's contract states no range clause.
         for selector in &selectors {
             if self
@@ -372,25 +441,14 @@ impl<'unit> Checker<'_, 'unit> {
         }
         let mut relations = Vec::with_capacity(selectors.len());
         for (relation_ordinal, selector) in selectors.iter().enumerate() {
-            let (relation, _) = self.check_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                selector,
-                &mut bindings.clone(),
-                &mut counters,
-            )?;
+            let formed =
+                self.check_postcondition_clause(context, selector, &mut bindings.clone(), &mut counters, &mut moved)?;
+            let Some((relation, _)) = formed else {
+                continue;
+            };
             relations.push(relation.clone());
-            let (mut expression, _) = self.expand_postcondition_clause(
-                FunctionContext {
-                    check_context,
-                    function: signature,
-                },
-                selector,
-                &mut bindings.clone(),
-                &mut counters,
-            )?;
+            let (mut expression, _) =
+                self.expand_postcondition_clause(context, selector, &mut bindings.clone(), &mut counters)?;
             normalize_substituted_constants(&mut expression);
             ensures.push(InterfaceEnsures {
                 clause: selector.block.clone(),
@@ -405,10 +463,12 @@ impl<'unit> Checker<'_, 'unit> {
                 relation,
             });
         }
-        self.types
-            .declarations
-            .check_published_relation_consistency(signature, &selectors, &relations)?;
-        let mut contracts = InterfaceContracts { requires, ensures };
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            self.types
+                .declarations
+                .check_published_relation_consistency(signature, &selectors, &relations)?;
+        }
+        let mut contracts = InterfaceContracts { requires, ensures, moved, ranges };
         self.append_type_invariant_contracts(signature, &mut contracts)?;
         Ok(contracts)
     }
@@ -611,6 +671,7 @@ fn contract_effect_place(
                 CheckedEffectStep::Range { start, end } => PlaceStep::Range(CapturedRange {
                     start: contract_index(ordinal(*start)?),
                     end: contract_index(ordinal(*end)?),
+                    all: false,
                 }),
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
                 CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
@@ -793,6 +854,16 @@ fn normalize_substituted_constants(expression: &mut ExpandedClauseExpression) {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// `signature`'s declaration with no parameter, clause or body.
+    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> CheckedFunction {
+        let module = self
+            .resolved
+            .declaration(signature.declaration)
+            .and_then(crate::DeclarationRecord::module)
+            .unwrap_or(crate::ModuleId::BUNDLE_ROOT);
+        CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+    }
+
     /// The body-less function one contract query or formation judgment
     /// runs in: its parameters are alpha-renamed contract datums, and its
     /// requirements are the hypothetical premise set, each with the clause
@@ -835,45 +906,13 @@ impl<'unit> DeclarationInventory<'unit> {
         }
         Ok(CheckedFunction {
             formal_hypothesis: true,
-            summary_source: None,
-            prelude_element: None,
-            id: signature.id,
-            declaration: signature.declaration,
-            module: self
-                .resolved
-                .declaration(signature.declaration)
-                .and_then(crate::DeclarationRecord::module)
-                .unwrap_or(crate::ModuleId::BUNDLE_ROOT),
-            name: signature.name.clone(),
             symbol: signature.symbol.clone(),
-            function_actuals: Vec::new(),
-            region_parameters: Vec::new(),
             parameters,
             result_mode: signature.result_mode,
-            result: signature.result,
-            result_nodes: Vec::new(),
-            declared_state_writes: Vec::new(),
-            declared_state_reads: Vec::new(),
             requirements,
             held_parameters: signature.checked_held_parameters()?,
-            held_calls: Vec::new(),
             requirement_places,
-            routed_requirements: Vec::new(),
-            postconditions: Vec::new(),
-            moved_clauses: Vec::new(),
-            range_facts: Default::default(),
-            body: None,
-            reference_origins: Vec::new(),
-            entry_reference_statements: Vec::new(),
-            reference_key_sets: Vec::new(),
-            body_disposition: Default::default(),
-            allocates: false,
-            call_separations: Vec::new(),
-            separations: Vec::new(),
-            permission_separation_queries: Vec::new(),
-            waiting: crate::semantic::model::CheckedWaiting::default(),
-            obligations: Vec::new(),
-            entailment: FunctionEntailment::default(),
+            ..self.declared(signature)
         })
     }
 }

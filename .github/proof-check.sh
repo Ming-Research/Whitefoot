@@ -8,7 +8,10 @@
 # Run it from the root of a checkout; each stage runs in `proof/` under
 # .github/run-check.pl with its own label, which names its row of
 # .github/time-budgets.txt. A stage that fails does not stop the ones after
-# it, so that one run shows every failure. Each stage's output is printed and
+# it, so that one run shows every failure, except a build stopped at its time
+# limit: the later stages need the whole model and would each spend a limit of
+# its own on what the build did not finish, so none of them starts, and the
+# check's end names the stages that did not run. Each stage's output is printed and
 # also kept in LOGDIR/LABEL.log, and LOGDIR/stages lists each stage with its
 # exit status in the order it ran. When any stage failed, the script prints
 # one last line naming the failed stages and exits 1; the whole output of the
@@ -60,6 +63,17 @@
 # than 300 s past its budget: a build that is slow is reported by its budget
 # before it is stopped, however large the rebuild.
 #
+# WHITEFOOT_PROOF_DEADLINE, where set, is the second since 1970 by which every
+# stage ends, whatever its own limit, so that the job that runs the check keeps
+# time to save the build directory and report before its own limit stops it.
+# The build ends 300 s before it, which leaves that for the later stages. A
+# stage with no time left does not start and is named among those that did not
+# run; a build cut by the deadline is a stopped build like any other.
+#
+# After a build that was stopped, the check prints the modules Lake was
+# elaborating, those with a setup file and no trace of this build, and how long
+# before the stop each began.
+#
 # The build stage is `lake build --wfail`: a warning of any module fails it,
 # a module not rebuilt included, since Lake replays the log it kept for one.
 # No linter is turned off for it.
@@ -106,7 +120,8 @@
 # record `proof/.lake/whitefoot-sources` that the build which made the
 # directory left in it: one line `SHA1 PATH` for every module file. After a
 # build stage that failed it leaves out the modules that build had to make and
-# did not finish, and LOGDIR/unfinished holds the seconds they last took, so
+# did not finish, LOGDIR/unfinished holds the seconds they last took and
+# LOGDIR/unfinished-roots hashes of those that import none of the others, so
 # that the fast workflow can keep a failed build too. A module the record leaves
 # out counts as changed, and Lake checks its proof again. The
 # modules to rebuild, k of the n module files, are those whose source differs
@@ -137,8 +152,17 @@
 # parallelism that got slower (research/investigations/test-economy/
 # lean-stage-budgets.md, "Budgets for builds from nothing").
 #
+# proof.yml and fast.yml divide a large rebuild over several machines. On each
+# of them they set WHITEFOOT_PROOF_TARGETS to the modules that machine builds, as
+# Lake's targets, and WHITEFOOT_PROOF_ESTIMATE to their estimated seconds
+# (`split` of .github/proof-sources.pl). The script then runs one stage,
+# `proof-build-part`, which is `lake build --wfail` of those targets, held to a
+# scaled row of its own by that estimate, and leaves no record of the sources:
+# the last machine puts the products together, records what they hold and runs
+# the six stages over all of them.
+#
 # .github/proof-sources.pl holds the reading of sources, imports and timings,
-# and the workflows' choice of the kept directory.
+# the division of a build, and the workflows' choice of the kept directory.
 #
 # The fast workflow copies this driver and its helpers from the checked commit
 # or takes main's for a commit older than the script. A helper that is not
@@ -149,7 +173,18 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
-rm -f "$logs/memory" "$logs/unfinished"
+rm -f "$logs/memory" "$logs/unfinished" "$logs/unfinished-roots" "$logs/finished" "$logs/compiling"
+now() {
+    perl -MTime::HiRes=time -e 'printf "%.6f", time'
+}
+check_start=$(now)
+deadline=${WHITEFOOT_PROOF_DEADLINE:-}
+case $deadline in
+*[!0-9]*)
+    echo "proof-check: WHITEFOOT_PROOF_DEADLINE must be whole seconds since 1970, not '$deadline'" >&2
+    exit 1
+    ;;
+esac
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
@@ -197,11 +232,22 @@ build_class=cold
 build_estimate=
 # The least seconds the build stage is given, where the start has one.
 build_floor=
+# The targets of one machine's part of a divided build, empty for the whole check.
+part_targets=${WHITEFOOT_PROOF_TARGETS:-}
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
     removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
+fi
+if [ -n "$part_targets" ]; then
+    build_label=proof-build-part
+    build_class=part
+    build_estimate=${WHITEFOOT_PROOF_ESTIMATE:-}
+    [ -n "$build_estimate" ] || { echo "proof-check: WHITEFOOT_PROOF_TARGETS needs WHITEFOOT_PROOF_ESTIMATE" >&2; exit 1; }
+    echo "proof-check: one machine's part of a divided build; it runs as $build_label"
+    echo "proof-check: estimated rebuild $build_estimate s of $build_estimate s for this part"
+elif [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     classified=$(perl "$sources" classify "$logs/plan") || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
         build_label=proof-build-unestimated
@@ -244,6 +290,7 @@ stages=(
     "proof-runs lake exe runs"
     "proof-syntax lake exe syntax"
 )
+[ -z "$part_targets" ] || stages=("$build_label lake build --wfail $part_targets")
 failed=0
 # The stages the kernel stopped a process of for memory, and those run with
 # `--no-build`.
@@ -252,15 +299,31 @@ unbuilt_stages=
 # `--no-build` for the stages after a `lake build` that finished with failures.
 # Lake keeps no record of a failed module, so each `lake exe` would elaborate it
 # again; with the flag a stage that needs it fails at once and one whose targets
-# are built runs as before. After a build that was stopped, or never ran, the
+# are built runs as before. After a build that was stopped at its limit, or that
+# the deadline left no time to start, no later stage starts (`build_stopped`).
+# After a build that could not run for another reason, or that was killed, the
 # later stages still build what they need.
 no_build=
+build_stopped=
+not_run=
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
+    cap_option=()
+    if [ -n "$deadline" ]; then
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$label" != "$build_label" ] || remaining=$(( remaining - 300 ))
+        cap_option=(env "WHITEFOOT_CHECK_TIMEOUT_CAP=$remaining")
+    fi
+    if [ -n "$build_stopped" ] || { [ -n "$deadline" ] && [ "$remaining" -le 0 ]; }; then
+        not_run="$not_run${not_run:+, }$label"
+        [ "$label" != "$build_label" ] || build_stopped=1
+        failed=1
+        continue
+    fi
     limit_option=()
     if [ "$label" = "$build_label" ]; then
-        build_start=$(perl -MTime::HiRes=time -e 'printf "%.6f", time')
+        build_start=$(now)
         limit_option=(env WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=300)
         build_limit=${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}
         if [ -n "$build_floor" ]; then
@@ -290,7 +353,7 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
         # Lake exits 1 when it has tried every target and some failed. The status
         # run-check.pl prints for it says Lake ran: a stage that could not enter
         # its memory limit also ends with 1.
@@ -317,25 +380,48 @@ for stage in "${stages[@]}"; do
     fi
     echo "$label $status" >> "$logs/stages"
     [ "$status" -eq 0 ] || failed=1
-    if [ "$label" = "$build_label" ]; then
+    if [ "$label" = "$build_label" ] && [ -z "$part_targets" ]; then
         # What the directory was built from, and how long each module took,
         # for the next restore of it and for a build from nothing.
         if [ "$status" -eq 0 ]; then
             perl "$sources" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times
-            if unfinished=$(perl "$sources" partial "$build_start" "$logs/plan"); then
-                echo "${unfinished#* }" > "$logs/unfinished"
-                echo "proof-check: the build did not finish ${unfinished% *} modules (${unfinished#* } s at their last times); the record of the kept sources leaves them out"
+            if partial=$(perl "$sources" partial "$check_start" "$build_start" "$logs/plan" "$logs/$label.log"); then
+                read -r unfinished seconds finished roots <<< "${partial%%$'\n'*}"
+                echo "$seconds" > "$logs/unfinished"
+                echo "$finished" > "$logs/finished"
+                echo "${roots:--}" > "$logs/unfinished-roots"
+                echo "proof-check: the build did not finish $unfinished modules ($seconds s at their last times); the record of the kept sources leaves them out"
             else
+                partial=
                 echo "proof-check: writing the record of what the build finished failed" >&2
+            fi
+            # A build stopped at its limit (run-check.pl's status).
+            if [ "$status" -eq 124 ]; then
+                build_stopped=1
+                if [ -n "$partial" ]; then
+                    {
+                        if [[ $partial == *$'\n'* ]]; then
+                            while read -r module seconds; do
+                                echo "proof-check: compiling when the build was stopped: $module (begun $seconds s before)"
+                            done <<< "${partial#*$'\n'}"
+                        else
+                            echo "proof-check: no module was being elaborated when the build was stopped"
+                        fi
+                    } > "$logs/compiling"
+                    tee -a "$logs/$label.log" < "$logs/compiling"
+                fi
             fi
         fi
     fi
 done
 if [ "$failed" -ne 0 ]; then
+    # Said again at the end, after the output of the stages in between.
+    [ ! -s "$logs/compiling" ] || cat "$logs/compiling"
     failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
     [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
+    [ -z "$not_run" ] || echo "proof check did not run: $not_run"
     if [ -n "$memory_stages" ]; then
         # The stages with an error that is not from memory: a stopped stage
         # whose log has an `error:` line of Lake's other than a stopped

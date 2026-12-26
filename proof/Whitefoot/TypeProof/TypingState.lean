@@ -72,6 +72,29 @@ private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st
   · rw [List.mem_singleton.mp new]
     exact ok
 
+private theorem growsEmitAll {st : Modules.Stage} {rs : List Modules.Rejection}
+    (ok : st = .resolution ∨ st = .semantic) : Grows (emitAll st rs) := by
+  refine ⟨fun s => List.prefix_append s.staged (rs.map (st, ·)), ?_, fun _ _ => rfl⟩
+  intro s h
+  refine ⟨?_, h.2⟩
+  intro x hx
+  rcases List.mem_append.mp (show x ∈ s.staged ++ rs.map (st, ·) from hx) with old | new
+  · exact h.1 x old
+  · obtain ⟨r, _, rfl⟩ := List.mem_map.mp new
+    exact ok
+
+private theorem growsWrites {cx : TCtx} : Grows (judgeWrites cx) := by
+  refine ⟨fun s => List.prefix_append s.staged ((writeFaults cx s.writes).map (.semantic, ·)), ?_,
+    fun _ _ => rfl⟩
+  intro s h
+  refine ⟨?_, h.2⟩
+  intro x hx
+  rcases List.mem_append.mp
+    (show x ∈ s.staged ++ (writeFaults cx s.writes).map (.semantic, ·) from hx) with old | new
+  · exact h.1 x old
+  · obtain ⟨r, _, rfl⟩ := List.mem_map.mp new
+    exact .inr rfl
+
 private theorem growsNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind}
     {site} (ok : (k (owner.toRef sc.p.stdRoot)).path? = none) : Grows (note sc owner k site) := by
   refine ⟨fun s => List.prefix_refl s.staged, ?_, fun _ _ => rfl⟩
@@ -104,6 +127,8 @@ local macro_rules
       | with_reducible exact growsPure _
       | with_reducible exact growsEmit (.inl rfl)
       | with_reducible exact growsEmit (.inr rfl)
+      | with_reducible exact growsEmitAll (.inl rfl)
+      | with_reducible exact growsEmitAll (.inr rfl)
       | (with_reducible refine growsNote ?_); rfl
       | with_reducible refine growsModify (fun _ => rfl) (fun _ => rfl)
       | with_reducible refine growsLoop _ _ (fun _ _ => ?_)
@@ -121,20 +146,62 @@ private theorem growsForm {cx : TCtx} {pt site t} : Grows (cx.form pt site t) :=
   repeat' grow_step
 
 set_option maxHeartbeats 1600000 in
+private theorem growsWalk {cx pt p w offs} : Grows (walkTy cx pt p w offs) := by
+  unfold walkTy
+  repeat' grow_step
+
+private theorem growsRead {cx pt p offs} : Grows (placeReadTy cx pt p offs) := by
+  unfold placeReadTy
+  repeat' first
+    | with_reducible exact growsWalk
+    | grow_step
+
+private theorem growsBorrow {cx pt p offs} : Grows (borrowTy cx pt p offs) := by
+  unfold borrowTy
+  repeat' first
+    | with_reducible exact growsWalk
+    | grow_step
+
+mutual
+private theorem growsOffset {cx pt} : (a : Modules.AtomW) → Grows (offsetTy cx pt a)
+  | .lit .. => by rw [offsetTy]; exact growsPure _
+  | .read p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsRead
+  | .move p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsRead
+  | .borrow p => by rw [offsetTy]; exact growsBind (growsOffsets p) fun _ => growsBorrow
+
+private theorem growsOffsets {cx pt} : (p : Modules.PlaceW) → Grows (placeOffsets cx pt p)
+  | ⟨_, steps, _⟩ => by rw [placeOffsets]; exact growsSteps steps
+
+private theorem growsSteps {cx pt} : (steps : List Modules.PStep) → Grows (stepsOffsets cx pt steps)
+  | [] => by rw [stepsOffsets]; exact growsPure _
+  | st :: rest => by
+    rw [stepsOffsets]
+    exact growsBind (growsStep st) fun _ => growsBind (growsSteps rest) fun _ => growsPure _
+
+private theorem growsStep {cx pt} : (st : Modules.PStep) → Grows (stepOffsets cx pt st)
+  | .index i => by rw [stepOffsets]; exact growsBind (growsOffset i) fun _ => growsPure _
+  | .range lo hi => by
+    rw [stepOffsets]
+    exact growsBind (growsOffset lo) fun _ => growsBind (growsOffset hi) fun _ => growsPure _
+  | .field _ => by rw [stepOffsets]; exact growsPure _
+  | .payload _ _ => by rw [stepOffsets]; exact growsPure _
+  | .referent => by rw [stepOffsets]; exact growsPure _
+end
+
 private theorem growsPlace {cx pt p w} : Grows (placeTy cx pt p w) := by
   unfold placeTy
-  repeat' grow_step
+  exact growsBind (growsOffsets p) fun _ => growsWalk
 
 set_option maxHeartbeats 800000 in
 private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
   cases a <;> rw [atomTy]
   all_goals repeat' first
-    | with_reducible exact growsPlace
+    | with_reducible exact growsOffset _
     | with_reducible exact growsElab
     | grow_step
 
-/-- The right operand of an infix is checked after the left, whereas
-`externalAt` reads both from an empty diagnostic state. -/
+/-- The right operand of an infix is checked after the left, and its result
+is the one an empty diagnostic state gives. -/
 theorem atomResult (cx : TCtx) (pt : Point) (a : Modules.AtomW) (s : TState) :
     ((atomTy cx pt a).run s).1 = ((atomTy cx pt a).run {}).1 :=
   (growsAtom (cx := cx) (pt := pt) (a := a)).result s {}
@@ -257,9 +324,18 @@ private theorem growsDestr {cx i scope site q binds rest src} :
     | with_reducible exact growsOperand
     | grow_step
 
+private theorem growsOffsetLiterals {cx pt s} : Grows (checkOffsetLiterals cx pt s) := by
+  unfold checkOffsetLiterals
+  repeat' first
+    | with_reducible exact growsDiscard growsAtom
+    | with_reducible exact growsAtom
+    | grow_step
+
 private theorem growsReferences {cx pt s} : Grows (checkReferences cx pt s) := by
   unfold checkReferences
-  repeat' grow_step
+  repeat' first
+    | with_reducible exact growsOffsetLiterals
+    | grow_step
 
 local syntax "grow_body" : tactic
 local macro_rules
@@ -289,7 +365,8 @@ private theorem growsHeader {cx} : Grows (headerFaults cx) := by
 theorem declarationOutputs (sc : NameScope) (inv : Inventory) :
     Stages (typeDeclState sc inv).1.staged ∧
     ∀ u ∈ (typeDeclState sc inv).1.uses, u.kind.path? = none :=
-  (growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs)
+  (growsWrites (cx := (typeDeclState sc inv).2)).keeps _
+    ((growsBody (cx := TCtx.of sc inv)).keeps _ ((growsHeader (cx := TCtx.of sc inv)).keeps _ initialOutputs))
 
 theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     Stages (Id.run ((resolveCallee cx pt c).run {})).2.staged :=
@@ -297,7 +374,8 @@ theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
 
 private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
     ((headerFaults (TCtx.of sc inv)).run {}).2.staged <+: (typeDecl sc inv).1 :=
-  (growsBody (cx := TCtx.of sc inv)).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  ((growsBody (cx := TCtx.of sc inv)).run ((headerFaults (TCtx.of sc inv)).run {}).2).trans
+    ((growsWrites (cx := (typeDeclState sc inv).2)).run _)
 
 /-! ## What a computation returns, and what an empty rejection list implies -/
 
@@ -390,6 +468,62 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   intro s h
   change s.staged ++ [(st, r)] = [] at h
   simp at h
+
+private theorem cleanExpect {e : Modules.ExprW} {m n : MT} :
+    Clean (expect e m n) ((m.subst [] [] []).agrees (n.subst [] [] []) = true) := by
+  unfold expect
+  dsimp only
+  split
+  · rename_i same
+    exact ⟨fun _ _ => same⟩
+  · exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
+
+private theorem cleanAfter {m : TM α} {f : α → TM β} {P : α → Prop} (h : ∀ a, Clean (f a) (P a)) (s : TState)
+    (empty : ((m >>= f).run s).2.staged = []) : P (m.run s).1 :=
+  (h (m.run s).1).run (m.run s).2 empty
+
+set_option maxHeartbeats 1200000 in
+/-- Where a call's arguments are judged with no report, each argument that has
+a mode and type has its parameter's [TYPE-5]. -/
+theorem checkArgs_agrees {cx : TCtx} {pt : Point} {formals : List (String × MT)} {row : List Modules.STok}
+    {args : List (String × Modules.AtomW)} {s : TState}
+    (empty : ((checkArgs cx pt formals row args).run s).2.staged = []) :
+    ∀ x ∈ formals.zip args, ∀ actual, ((atomTy cx pt x.2.2).run {}).1 = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true := by
+  suffices h : Clean (checkArgs cx pt formals row args) (∀ x ∈ formals.zip args, ∀ actual,
+      ((atomTy cx pt x.2.2).run {}).1 = some actual →
+        (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) from h.run s empty
+  unfold checkArgs
+  first
+  | refine cleanLoop ?_ ?_ ?_
+  | refine cleanLeft (cleanLoop ?_ ?_ ?_) (fun _ => growsPure _)
+  · intro x y
+    repeat' first
+      | with_reducible exact growsAtom
+      | with_reducible exact growsExpect
+      | with_reducible exact growsPlace
+      | grow_step
+  · intro x y
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro x y
+    constructor
+    intro s empty actual read
+    have here : ((atomTy cx pt x.2.2).run s).1 = some actual := (growsAtom.result s {}).trans read
+    refine cleanAfter (P := fun r => r = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) ?_ s empty here
+    rintro (_ | found)
+    · exact ⟨fun _ _ no => nomatch no⟩
+    · constructor
+      intro s empty same
+      cases same
+      refine (cleanLeft cleanExpect fun _ => ?_).run s empty
+      repeat' first
+        | with_reducible exact growsPlace
+        | grow_step
 
 /-- A reference parameter exempts its outer form alone. -/
 theorem arguments_of_type8 {inv : Inventory} {pos : Option String} {site : Modules.Site} {t : Ty}
@@ -707,7 +841,7 @@ private theorem noRedeclaration {pr l3 stmts decls ls i l}
   | none => rfl
   | some x =>
     unfold localCondition at ok
-    simp only [eq, Option.map_some] at ok
+    simp only [eq] at ok
     repeat' first | contradiction | split at ok
 
 private theorem indexedAt (pre : List α) (x : α) (post : List α) :
@@ -1451,7 +1585,8 @@ theorem writtenCallReport {sc : NameScope} {inv : Inventory} {i : Nat} {c : Call
   obtain ⟨⟨j, stmt⟩, mem, calls⟩ := List.mem_flatMap.mp written
   obtain ⟨actual, hw, eq⟩ := List.mem_map.mp calls
   cases eq
-  exact (reportsBody mem ((call_iff _ _).mp hw) hit).run ((headerFaults (TCtx.of sc inv)).run {}).2
+  exact retain (growsWrites (cx := (typeDeclState sc inv).2))
+    ((reportsBody mem ((call_iff _ _).mp hw) hit).run ((headerFaults (TCtx.of sc inv)).run {}).2)
 
 end TypingState
 

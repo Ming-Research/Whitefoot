@@ -20,37 +20,44 @@
 //!   certificate [PAR-3].
 //! - [`accumulate`] finds the accumulating accesses of a set of members.
 //! - [`apart`] judges a counted loop's separation certificate [PAR-3].
-//! - [`alone`] judges what an iteration establishes itself, and whether a
-//!   loop's permission rests on more [PAR-1].
+//! - [`alone`] judges what a member establishes itself, and whether its
+//!   obligations rest on more [PAR-1].
+//! - [`layers`] finds which statements and loops may be overlapped together,
+//!   and answers for them what lowering asks beside.
 //! - `coverage` compares the access list with the active checker's
 //!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
 //!
-//! The permission runs beside the active one, which stays the acceptance
-//! path and the one lowering reads; until the new checker becomes active the
-//! compiler's tests are its only consumer.
+//! Under the draft's rules the verdict of each separation certificate
+//! ([`layers::certificates`]) decides acceptance. The permissions run beside
+//! the active ones, which lowering reads; until the new checker becomes
+//! active the compiler's tests are their only consumer.
 
 pub(crate) mod accumulate;
-mod alone;
+pub(crate) mod alone;
 pub(crate) mod apart;
 #[cfg(test)]
 pub(crate) mod coverage;
 pub(crate) mod judge;
+pub(crate) mod layers;
 pub(crate) mod members;
 #[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod report;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use super::certificate::{self, rejection::Rejection};
+use super::certificate::rejection::Rejection;
 use super::derive::instances::Ceiling;
 use super::sources::Names;
 use super::sources::contracts::ContractTable;
-use super::state::Types;
+use super::state::{State, StateFailure, Types};
 use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
+use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
+use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
@@ -68,6 +75,9 @@ pub(crate) struct Program<'p> {
     /// object, by nominal id, as the type property table answers it [TYPE-12]:
     /// a type it cannot answer holds one.
     pub(crate) handles: &'p [bool],
+    /// What each function's boundary says of the storage it borrows and
+    /// releases, by function id.
+    pub(crate) rows: &'p [CalleeBoundary],
 }
 
 impl Program<'_> {
@@ -93,11 +103,9 @@ impl Program<'_> {
 pub(crate) struct Body {
     pub(crate) function: CheckedFunction,
     pub(crate) form: IrFunction,
-    /// What the fact sources of the function read, where it has a counted
-    /// loop with a separation certificate or a header invariant, whose
-    /// permission is judged in a state the sources have been run over
-    /// [PAR-1, PAR-3].
-    pub(crate) sourced: Option<Sourced>,
+    /// What the fact sources of the function read: its permissions are judged
+    /// in a state the sources have been run over [PAR-1, PAR-3].
+    pub(crate) sourced: Sourced,
 }
 
 /// What the fact sources of one function read beside its analysis phase.
@@ -105,9 +113,40 @@ pub(crate) struct Body {
 pub(crate) struct Sourced {
     /// The unit's contract table: the relations and certificates written in
     /// the function, and those of the types it uses.
-    pub(crate) contracts: ContractTable,
+    pub(crate) contracts: Arc<ContractTable>,
     /// The source text the sources' keys and payloads name things by.
     pub(crate) names: Names,
+}
+
+/// What the judgment of one function's members reads of it.
+#[derive(Clone, Copy)]
+pub(crate) struct Read<'f> {
+    pub(crate) function: &'f CheckedFunction,
+    /// Its analysis phase.
+    pub(crate) form: &'f IrFunction,
+    pub(crate) contracts: &'f ContractTable,
+    pub(crate) names: &'f Names,
+    pub(crate) callees: &'f [EntailmentCallee],
+    pub(crate) types: Types<'f>,
+}
+
+impl<'f> Read<'f> {
+    /// What the function of `body` is judged by.
+    fn of(program: &Program<'f>, body: &'f Body) -> Self {
+        Self {
+            function: &body.function,
+            form: &body.form,
+            contracts: &body.sourced.contracts,
+            names: &body.sourced.names,
+            callees: program.callees,
+            types: program.types,
+        }
+    }
+
+    /// Its state, which no fact source has added to.
+    fn state(&self) -> Result<State<'f>, StateFailure> {
+        State::new(self.form, self.function.id, self.callees, self.types)
+    }
 }
 
 /// What one function's declared boundary gives a call of it.
@@ -124,6 +163,47 @@ pub(crate) struct Permissions {
     pub(crate) pairs: Vec<PairPermission>,
     /// Each counted loop, in source order [PAR-2].
     pub(crate) loops: Vec<LoopPermission>,
+    /// The statements that may be overlapped, all of one run together, two or
+    /// more of them, by the first's place in source order. The runs and the
+    /// granted loops are permitted together, and a granted pair that no one
+    /// run holds in place of the runs its statements are in.
+    pub(crate) runs: Vec<Vec<NodePath>>,
+    /// The boundary of each call in a run, or in a granted pair no one run
+    /// holds, and every later statement there: whether one of the two releases
+    /// storage the other borrows. Two statements with none here may not be
+    /// handed out together.
+    pub(crate) storage: Vec<CallStoragePair>,
+    /// How many ends of that storage the state named no place for.
+    pub(crate) unplaced: usize,
+}
+
+impl Permissions {
+    /// What lowering's table is formed from: only what is granted, and
+    /// nothing of why another is not.
+    pub(crate) fn permitted(&self) -> Permitted {
+        Permitted {
+            pairs: self
+                .pairs
+                .iter()
+                .filter(|pair| pair.verdict == Verdict::Granted)
+                .map(|pair| [pair.first.clone(), pair.second.clone()])
+                .collect(),
+            runs: self.runs.clone(),
+            storage: self.storage.clone(),
+            loops: self
+                .loops
+                .iter()
+                .filter(|counted| counted.verdict == Verdict::Granted)
+                .map(|counted| PermittedLoop {
+                    statement: counted.node.clone(),
+                    shared: counted.shared.clone(),
+                    outlives: counted.outlives,
+                    // #2079 takes them out of what lowering reads.
+                    written_places: None,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -141,6 +221,13 @@ pub(crate) struct LoopPermission {
     /// The cells the iterations accumulate, each with the access that
     /// writes it first [PAR-4].
     pub(crate) cells: Vec<Cell>,
+    /// The writes that accumulate a cell two iterations may both access, so
+    /// that iterations overlapped each need one of their own: every one that
+    /// accumulates, also where the loop is not granted or nothing shows that
+    /// no two iterations do.
+    pub(crate) shared: Vec<SharedWrite>,
+    /// Whether an iteration writes storage it does not create.
+    pub(crate) outlives: bool,
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,
@@ -174,8 +261,9 @@ pub(crate) enum Resting {
         first: String,
         second: String,
     },
-    /// The separation certificate of the loop `of`, with the first pair of
-    /// accesses left overlapping where its target was judged [PAR-3].
+    /// The separation of the loop `of`'s iterations, or of the statement `of`
+    /// from one before it, with the first pair of accesses left overlapping
+    /// where they were judged [PAR-1, PAR-2, PAR-3].
     Separation {
         of: NodePath,
         overlapping: Option<Overlapping>,
@@ -210,19 +298,6 @@ pub(crate) enum Disposition {
     Open,
     /// The problem is over the named ceiling of the one derivation [DER-2].
     OverCeiling(Ceiling),
-}
-
-impl Disposition {
-    /// The disposition as a rejection's payload states it [DIAG-1].
-    pub(crate) const fn describe(self) -> &'static str {
-        match self {
-            Self::Refuted => certificate::rejection::Disposition::Refuted.describe(),
-            Self::Open => certificate::rejection::Disposition::Unproved.describe(),
-            Self::OverCeiling(ceiling) => {
-                certificate::rejection::Disposition::OverCeiling(ceiling).describe()
-            }
-        }
-    }
 }
 
 /// Why a member has no permission [PAR-1].

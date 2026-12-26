@@ -103,18 +103,19 @@ theorem agrees (h : Like Z K G L b.id m n) {p : Place} (z : Z p.root) : PlaceAgr
 
 /-- What a row's control uses, for a strand with record `b` at the machine `n`
 the row leaves. -/
-structure Uses (Z : Root → Prop) (G : StrandId → Bool) (L : Nat) (m n : Machine P) (b : Strand P)
+structure Uses (env : Env) (Z : Root → Prop) (G : StrandId → Bool) (L : Nat) (m n : Machine P) (b : Strand P)
     (f : Frame P) (ctl : Control P) : Prop where
   places : ∀ p ∈ ctl.places, Admits Z b.writes (b.reached p)
   dests : ∀ p ∈ f.dests, Admits Z b.writes (b.reached p)
   own : ∀ name, Z (.binding f.act name)
   children : ∀ i ∈ f.children, (n.strand? i).map (·.resultTo) = (m.strand? i).map (·.resultTo)
   fresh : ∀ j, (n.counts f.origin).started ≤ j → G (f.origin ++ [j]) = false
-  level : ctl.serialKind = .launch → f.origin.length ≠ L
+  level : ctl.serialKind = .launch → f.origin.length ≠ L ∨
+    env.overlap f.origin (n.counts f.origin).sites = false
   unique : HandleCount.Unique m.store
 
 theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id)
-    (use : Uses Z G L m n b f (.ret results))
+    (use : Uses env Z G L m n b f (.ret results))
     (ok : applyControl (env.below (L + 1)) n b f fs (.ret results) accs eff = .next n' e) :
     ∃ m', applyControl (env.below L) m a f fs (.ret results) accs eff = .next m' e ∧
       Like Z K G L b.id m' n' := by
@@ -202,8 +203,9 @@ theorem ret {results : List Owned} (h : Like Z K G L b.id m n) (same : a.bare = 
       exact ⟨_, rfl, (lastReturn h f.act).setStrand (alike same) rfl k⟩
 
 /-- The control of a row is carried out alike at the two levels, where a site
-it reaches is not of the level `L`. -/
-theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id) (use : Uses Z G L m n b f ctl)
+it reaches is not of the level `L` or is not taken. -/
+theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id)
+    (use : Uses env Z G L m n b f ctl)
     (ok : applyControl (env.below (L + 1)) n b f fs ctl accs eff = .next n' e) :
     ∃ m', applyControl (env.below L) m a f fs ctl accs eff = .next m' e ∧ Like Z K G L b.id m' n' := by
   have id := idSame same
@@ -275,15 +277,21 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     have choice : (env.below L).overlap f.origin (m.counts f.origin).sites =
         (env.below (L + 1)).overlap f.origin (n.counts f.origin).sites := by
       rw [h.counts]
-      show (_ && decide _) = (_ && decide _)
-      congr 1
-      exact decide_eq_decide.mpr (by omega)
+      show (env.overlap _ _ && decide _) = (env.overlap _ _ && decide _)
+      rcases level with other | no
+      · congr 1
+        exact decide_eq_decide.mpr (by omega)
+      · simp only [no, Bool.false_and]
     by_cases taken : (env.below (L + 1)).overlap f.origin (n.counts f.origin).sites = true
     · rw [taken_shape taken] at ok
       rw [taken_shape (choice.trans taken)]
       cases ok
       obtain ⟨like, ids⟩ := Like.start (site := (m.counts f.origin).sites) (cells := cells) (r := a.reach)
-        (y := b.id) level entries 0 base (by
+        (y := b.id) (level.resolve_right fun no => by
+          have yes : (env.overlap f.origin (n.counts f.origin).sites && decide (f.origin.length < L + 1)) = true :=
+            taken
+          rw [no, Bool.false_and] at yes
+          cases yes) entries 0 base (by
           intro j le
           unfold atSite at le
           rw [StepWalk.counts_setCounts] at le
@@ -292,7 +300,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [ids, h.counts, reachSame same]
       rw [h.counts, reachSame same] at like
-      exact like.setStrand (alike same) rfl k
+      exact (like.noteLaunch _ _ _).setStrand (alike same) rfl k
     · rw [inOrder_shape taken] at ok
       rw [inOrder_shape (by rw [choice]; exact taken)]
       cases ok
@@ -301,7 +309,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [frames, h.counts]
       rw [h.counts] at like
-      exact (like.emit k _).setStrand (alike same) rfl k
+      exact ((like.emit k _).noteLaunch _ _ _).setStrand (alike same) rfl k
   | create kind walk value dest p =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, reachedSame same, writesSame same, id]
@@ -345,7 +353,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
     cases ok
     rw [ite_eq_left admits]
     refine ⟨_, rfl, Like.setStrand ?_ (alike same) rfl k⟩
-    cases ends.isEmpty
+    cases (ends.map (Root.binding f.act)).isEmpty
     · exact h.emit k _
     · exact h
   | atomicBegin o hd p =>
@@ -462,7 +470,7 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
   | endOfLife o r =>
     simp only [pendingStep] at ok ⊢
     rw [pendingSame same, id]
-    rcases (h.life (y := b.id) use.1 use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
+    rcases (h.life (y := b.id) (y' := b.id) (fun _ => use.1) use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
     · simp only [er] at ok
       cases ok
     · simp only [hr] at ok
@@ -538,6 +546,57 @@ theorem atomic {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} 
           rw [ite_eq_left claimed]
           exact ⟨_, rfl, h.setStrand (alike same) rfl k⟩
         · cases ok
+
+/-- Where the statement waits above it waits below, where an object held above
+is held below. -/
+theorem atomicWaits {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {r : Wait}
+    (h : Like Z K G L b.id m n) (same : a.bare = b.bare)
+    (held : n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true →
+      m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true)
+    (tested : ∀ t reads, n.strands.any (fun x => x.id != b.id && x.holding.contains o) = false →
+      hd.words[seen.length]? = none →
+      evalTest [o] (hd.test (seen.map (·.1))) n.store [] = .ok (t, reads) → ∀ r ∈ reads, Z r.place.root)
+    (roots : ∀ r, (m.store.root? r).isSome = true → m.store.rootExists r = true)
+    (waits : atomicStep n b o hd seen next = .stop (.waits r)) :
+    ∃ r', atomicStep m a o hd seen next = .stop (.waits r') := by
+  have id := idSame same
+  simp only [atomicStep] at waits ⊢
+  rw [id]
+  cases word : hd.words[seen.length]? with
+  | some p =>
+    simp only [word] at waits
+    split at waits <;> cases waits
+  | none =>
+    simp only [word] at waits ⊢
+    by_cases busy : m.strands.any (fun x => x.id != b.id && x.holding.contains o) = true
+    · rw [ite_eq_left busy]
+      exact ⟨_, rfl⟩
+    have alone : ¬ n.strands.any (fun x => x.id != b.id && x.holding.contains o) = true := fun e => busy (held e)
+    rw [ite_eq_right alone] at waits
+    rw [ite_eq_right busy]
+    cases test : evalTest [o] (hd.test (seen.map (·.1))) n.store [] with
+    | error w =>
+      simp only [test] at waits
+      cases waits
+    | ok res =>
+      obtain ⟨t, reads⟩ := res
+      have places := tested t reads (Bool.eq_false_iff.mpr alone) word test
+      have below := (Guards.evalTest_same roots test fun r hr v look => by
+        rw [h.get (places r hr)]
+        exact look).2
+      simp only [test] at waits
+      simp only [below]
+      cases t with
+      | true =>
+        simp only at waits
+        cases waits
+      | false =>
+        simp only [h.objects] at waits ⊢
+        split at waits
+        · cases waits
+        · rename_i claimed
+          rw [ite_eq_right claimed]
+          exact ⟨_, rfl⟩
 
 /-- A waiting host call's resumption is taken alike. -/
 theorem resumed {dest : Place} {next : P} {v : Held} {j : Nat} (h : Like Z K G L b.id m n)

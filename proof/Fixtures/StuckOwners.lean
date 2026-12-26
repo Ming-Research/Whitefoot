@@ -79,12 +79,13 @@ def textOf : ReasonText → String
 -- The name of a domain failure is its operation's, whatever it is.
 #guard stuckOwner (domainFailureText "/") == some .operations
 #guard stuckOwner "no function main" == some .form
-#guard stuckOwner "no function of the site" == some .contexts
+#guard stuckOwner "a site in no function of the source" == some .contexts
 
 -- A form the document admits and no row runs is no chapter's to exclude: a
--- tail transfer, a reference argument of a supplied function, and the name of
--- a constant.
+-- call in a guard, a supplied definition the code does not link, and the
+-- name of a constant.
 #guard ["a function call outside a call position",
-    "an operation on a reference", "the name LIMIT is not in scope"].all (stuckOwner · == some .unmodeled)
+    whyUnlinked, "the name LIMIT is not in scope",
+    "an atomic statement naming other than one handle"].all (stuckOwner · == some .unmodeled)
 
 end Kernel.StuckOwnersTest

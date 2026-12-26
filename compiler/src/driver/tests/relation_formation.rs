@@ -100,6 +100,7 @@ fn reads(relation: &Relation<Read>) -> Vec<&Read> {
             .collect(),
         Relation::Not(inner) => reads(inner),
         Relation::And(parts) | Relation::Or(parts) => parts.iter().flat_map(reads).collect(),
+        Relation::Xor(sides) => sides.iter().flat_map(reads).collect(),
         Relation::True | Relation::False => Vec::new(),
     }
 }
@@ -414,7 +415,7 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
 fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
     let clause = |written: &str| {
         let items = format!(
-            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
+            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
         );
         record_in(&items, written).new
     };
@@ -581,7 +582,8 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_eq!(narrow.operands, wide.operands, "both negate the constant 0");
     assert_ne!(narrow, wide, "inot at u8 and at u64 are two terms");
 
-    // `inot(x)` and `inot` of `x` widened to u64 read the one operand `x`.
+    // `inot` of `x` widened to u64 reads the result of the conversion, a row
+    // like any other [REL-2]: the value a body has there [STATE-3].
     let (records, outcome) = records(&contract(
         "x: u8",
         "  define wide = cvt::<u8, u64>(x);\n  requires inot(wide) == 0_u64;\n  requires inot(x) == 0_u8;\n",
@@ -597,7 +599,11 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
         }
     };
     let (widened, narrow) = (formed("inot(wide) == 0_u64"), formed("inot(x) == 0_u8"));
-    assert_eq!(widened.operands, narrow.operands, "a widening stands for its operand");
+    let [(converted, Num::Small(1))] = widened.operands[0].terms.as_slice() else {
+        panic!("one operand: {widened:?}");
+    };
+    assert_eq!(applied(converted).row.family, "cvt");
+    assert_eq!(applied(converted).operands, narrow.operands, "the conversion is of `x`");
     assert_ne!(widened.row, narrow.row);
 }
 
@@ -866,6 +872,8 @@ fn outcome(formed: &Result<Formed<Read>, FormationFailure>) -> String {
         Err(FormationFailure::Refused { reason, .. }) => format!("{reason:?}"),
         Err(FormationFailure::Preceded { rule, .. }) => format!("preceded by {rule}"),
         Err(FormationFailure::Unsupported { limit, .. }) => format!("unsupported {limit:?}"),
+        Err(FormationFailure::Untyped { .. }) => "no row takes the operands".to_owned(),
+        Err(FormationFailure::Rangeless { .. }) => "a range step over no run".to_owned(),
         Err(FormationFailure::Pending(_)) => "PendingSpawnResult".to_owned(),
         Err(FormationFailure::Malformed { .. }) => "malformed".to_owned(),
     }
@@ -889,12 +897,20 @@ fn line(case: &Path, record: &FormationRecord) -> String {
 /// limit.
 const EXPECTED_LIMITS: [(&str, &str, Limit); 0] = [];
 
+/// The relations the active checker forms and the draft refuses by design: by
+/// case and by the relation's spelling. A relation writes no infix operation
+/// row there [REL-1], so the draft's verdict ledger removes the case, whose
+/// `define` writes `*wrap`, and names its replacement.
+const REMOVED_FORMS: [(&str, &str); 1] =
+    [("x-base64-rfc-vectors-run.wf", "required_input_length <= required_covered_input")];
+
 /// [REL-1] the two expressive powers are both kept: every relation the
 /// active checker forms, in any conformance case and at any instance, the
 /// new formation forms too, except exactly the compiler limits
-/// [`EXPECTED_LIMITS`] names. Every relation the new formation forms also
-/// forms alike under each other site's environment over the same scope, or
-/// is refused there for a name or version that environment does not bind.
+/// [`EXPECTED_LIMITS`] names and the forms [`REMOVED_FORMS`] does. Every
+/// relation the new formation forms also forms alike under each other site's
+/// environment over the same scope, or is refused there for a name or version
+/// that environment does not bind.
 /// The test prints the relations the active checker refuses and the new
 /// formation forms, those both refuse, and the new formation's
 /// compiler-limit stops, for the research record.
@@ -928,6 +944,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
     let mut limits_met = [false; EXPECTED_LIMITS.len()];
     let mut unlike: Vec<_> = differences.into_iter().flatten().collect();
     let mut formed = 0_usize;
+    let mut removed = 0_usize;
     for case in cases {
         let path = &case.case;
         for record in &case.relations {
@@ -944,6 +961,14 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
                         Some(position) => limits_met[position] = true,
                         None => lost.push(line(path, record)),
                     }
+                }
+                (OldOutcome::Formed, Err(FormationFailure::Refused { .. }))
+                    if REMOVED_FORMS.iter().any(|(case, spelling)| {
+                        path.file_name().is_some_and(|name| name == *case)
+                            && record.spelling == *spelling
+                    }) =>
+                {
+                    removed += 1;
                 }
                 (OldOutcome::Formed, Err(_)) => lost.push(line(path, record)),
                 (OldOutcome::Refused(_), Ok(_)) => widened.push(line(path, record)),
@@ -987,6 +1012,7 @@ fn every_relation_the_active_checker_forms_the_new_formation_forms() {
         lost.join("\n")
     );
     assert!(formed > 1000, "the corpus reaches relations: {formed}");
+    assert!(removed >= REMOVED_FORMS.len(), "each removed form is still met: {removed}");
 }
 
 /// [OP-16, FN-8] `!=` between two values of one non-integer equality type
@@ -1104,8 +1130,8 @@ fn a_merged_coefficient_beyond_i128_is_formed() {
 }
 
 /// [OP-16] a Bool formed as a relation, such as a `define` of a comparison,
-/// equals a Bool value where both hold or neither does, and `!=` is the
-/// complement of that.
+/// equals a Bool value where both hold or neither does, which is that not
+/// exactly one does, and `!=` is the complement of that.
 #[test]
 fn a_bool_equality_with_a_relation_is_their_equivalence() {
     let (records, outcome) = records(&contract(
@@ -1122,15 +1148,13 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     };
     let less = Relation::Atom(Atom::Compare(comparison("x: u64, y: u64", "  requires x < y;\n", "x < y")));
     let equal = formed("lt == flag");
-    let Relation::Or(alternatives) = &equal else {
-        panic!("both or neither: {equal:?}");
+    let Relation::Not(differ) = &equal else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [Relation::And(both), Relation::And(neither)] = alternatives.as_slice() else {
-        panic!("both or neither: {alternatives:?}");
+    let Relation::Xor(sides) = differ.as_ref() else {
+        panic!("not exactly one: {equal:?}");
     };
-    let [left, right] = both.as_slice() else {
-        panic!("both: {both:?}");
-    };
+    let [left, right] = sides.as_ref();
     assert_eq!(*left, less, "the define reads as its comparison");
     let Relation::Atom(Atom::Compare(flag)) = right else {
         panic!("the flag holds where its tag is True's: {right:?}");
@@ -1139,10 +1163,6 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
         panic!("one tag: {flag:?}");
     };
     assert_eq!((tag.root.clone(), tag.steps.as_slice()), (Root::Parameter(2), [Step::Tag].as_slice()));
-    assert_eq!(
-        *neither,
-        [Relation::Not(Box::new(left.clone())), Relation::Not(Box::new(right.clone()))]
-    );
     assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
 }
 
@@ -1414,6 +1434,8 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::BareTruth
+            | Refusal::RelationAsValue
+            | Refusal::TooManyNodes
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

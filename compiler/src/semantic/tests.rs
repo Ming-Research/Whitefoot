@@ -35,6 +35,7 @@ mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
+mod binding_chains;
 mod boolean_composition;
 mod cells;
 mod checked_division;
@@ -78,6 +79,7 @@ mod operation_table;
 mod options;
 mod ordinary_effects;
 mod originating_acceptance;
+pub(crate) mod overlap;
 mod owned_places;
 mod permission;
 mod place_graph;
@@ -89,10 +91,12 @@ mod range_ordinary;
 mod range_references;
 mod range_type_invariants;
 mod recursive_postconditions;
+mod reference_table;
 mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
+mod segment_references;
 mod shared_references;
 mod source_proofs;
 mod struct_equality;
@@ -308,7 +312,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        rule_set.grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

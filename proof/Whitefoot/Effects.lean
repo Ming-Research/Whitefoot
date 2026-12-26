@@ -40,7 +40,8 @@ structure WrittenEntry where
 
 /-- The one spelling of a step: a field, a measure and a window part are
 `.IDENT`; a payload step `.TYPEID.IDENT`; a page selection `.pages` then its
-position. -/
+position. The unknown descendant of a loop-header summary has none: no type
+supplies it, so `eff1Check` refuses a row that holds one. -/
 def RStep.spell : RStep → List EffStep
   | .field n => [.dot n]
   | .payload v f => [.payload v f]
@@ -52,24 +53,40 @@ def RStep.spell : RStep → List EffStep
   | .page p => [.dot "pages", .index p]
   | .index p => [.index p]
   | .range lo hi => [.range lo hi]
+  | .below _ _ => []
 
 -- spec EFF-1 10ea3fca640f6938
 /-- An entry's one spelling [FORM-1]: its root is the bare name of its
 reference parameter, which names the storage that parameter refers to, so a
-path has no dereference step. -/
+path has no dereference step. A page count is written `.pages.len` in place of
+the length whose word it names. -/
 def Entry.spell (e : Entry) : WrittenEntry :=
-  { cat := e.cat, base := e.root, suffixes := e.steps.flatMap RStep.spell }
+  { cat := e.cat, base := e.root,
+    suffixes := if e.pageCount then e.steps.dropLast.flatMap RStep.spell ++ [.dot "pages", .dot "len"]
+      else e.steps.flatMap RStep.spell }
 
--- spec EFF-1 956fd565ed070f69
-/-- A row's canonical order: every read entry before every write entry, each
-in written argument order, the order of their roots among the parameters.
-A category may appear more than once, and the empty row has the one spelling
-`pure`. -/
-def EffRow.canonical (params : List String) (row : EffRow) : EffRow :=
-  let rank := fun (e : Entry) => params.findIdx (· == e.root)
-  let byParam := fun (es : EffRow) => (List.range params.length).flatMap fun (i : Nat) =>
-    es.filter fun e => rank e == i
-  byParam (row.filter (·.cat == .reads)) ++ byParam (row.filter (·.cat == .writes))
+/-- A step as it is written [FORM-2]. -/
+def EffStep.text : EffStep → String
+  | .dot x => "." ++ x
+  | .payload v f => "." ++ v ++ "." ++ f
+  | .index x => "[" ++ x ++ "]"
+  | .range lo hi => "[" ++ lo ++ ".." ++ hi ++ "]"
+
+/-- An entry's path as it is written. -/
+def Entry.text (e : Entry) : String :=
+  String.join (e.spell.base :: e.spell.suffixes.map EffStep.text)
+
+-- spec EFF-1 63f73e752f12b7ad
+/-- Whether `o` comes after `e` in a row's canonical order, for two entries of
+one category over the reference parameters `params`: `o`'s parameter comes
+after `e`'s, or both have one parameter and `o`'s path has the greater bytes.
+A path's bytes are its characters, since every token of one is ASCII
+[FORM-3]. Every read entry stands before every write entry, which
+`eff1Check` judges on its own; a category may appear more than once, and the
+empty row has the one spelling `pure`. -/
+def Entry.after (params : List String) (o e : Entry) : Bool :=
+  let rank := fun (x : Entry) => params.findIdx (· == x.root)
+  decide (rank e < rank o) || (rank e == rank o && decide (e.text < o.text))
 
 -- spec EFF-1 0c781a2e5bb7928f
 -- spec EFF-1 beb8217f267ada17
@@ -102,24 +119,36 @@ inductive Eff1Why where
   | rootNotReference
   /-- Its `step`-th step below the root, numbered from 0, is not one the type
   it is taken from supplies: each field named below an effect path's root is
-  a deferred use that EFF-1 judges by its owner's type (draft line 1038), and
-  a path continues only through the steps its type supplies (lines 1723 and
-  1724). EFF-1's rejection line names no payload for this condition; the
-  model takes the entry as the site. -/
+  a deferred use that EFF-1 judges by its owner's type, and a path continues
+  only through the steps its type supplies. -/
   | stepNotSupplied (step : Nat)
+  /-- A write entry that names a measure other than the `len` of a window. -/
+  | measureNotWritable
   | repeated
   /-- Covered by the entry of this place in written order, redundant
   [DIAG-1], repaired by deleting the covered entry [DIAG-5]. -/
   | covered (coverer : Nat)
-  /-- Not in the canonical order (`EffRow.canonical`), at the first entry in
-  written order that differs from the canonical row's entry at that place.
-  The rule states the order, and its rejection line names no site or payload
-  for this condition; the model takes that entry as the site. -/
+  /-- Its `step`-th step below the root, numbered from 0, is a part or a page
+  of a window whose length the row does not name; the window's path is the
+  steps before it. -/
+  | lengthMissing (step : Nat)
+  /-- A read entry after a write entry, or an entry that an earlier one of its
+  category comes after (`Entry.after`). The rejection's site is the complete
+  row; the entry is the first out of order. -/
   | notCanonical
   deriving DecidableEq, Repr
 
--- spec EFF-1 3da8a57bf4251d13
-/-- An EFF-1 rejection, at the entry of this place in written order. -/
+-- spec EFF-1 bb327c452e876a15
+-- spec EFF-1 36752bf794351caa
+-- spec EFF-1 b433ca47a42175f8
+-- spec EFF-1 8058afcc8c898502
+-- spec EFF-1 181f31f5ffd70235
+-- spec EFF-1 2e34f9b7f9a55a65
+-- spec EFF-1 ec69cf58fc4de0ef
+-- spec EFF-1 d10d387cd21f733e
+-- spec EFF-1 cdb402c72c2051b8
+/-- An EFF-1 rejection, at the entry of this place in written order, and for
+one out of order at the complete row. -/
 structure Eff1Fail where
   entry : Nat
   why : Eff1Why
@@ -135,15 +164,73 @@ def firstUnsupplied {T : Type} [TypeSys T] : T → List RStep → Nat → Option
     | some t' => firstUnsupplied t' rest (k + 1)
     | none => some k
 
--- spec EFF-1 faadb09654cc7c89
+/-- The type the steps reach from a place of type `t`; none where one of them
+is not supplied. -/
+def typeBelow {T : Type} [TypeSys T] : T → List RStep → Option T
+  | t, [] => some t
+  | t, s :: rest => (TypeSys.step t s).bind fun u => typeBelow u rest
+
+/-- Whether the place an entry's last step is taken from, over a parameter of
+type `t`, supplies the step `s`. -/
+def Entry.lastBaseSupplies {T : Type} [TypeSys T] (t : T) (e : Entry) (s : RStep) : Bool :=
+  ((typeBelow t e.steps.dropLast).bind fun u => TypeSys.step u s).isSome
+
+/-- The first step of an entry over a parameter of type `t` that is not
+supplied (`firstUnsupplied`), a page count at a place without pages among
+them. -/
+def Entry.unsupplied {T : Type} [TypeSys T] (t : T) (e : Entry) : Option Nat :=
+  match firstUnsupplied t e.steps 0 with
+  | some k => some k
+  | none =>
+    if e.pageCount && !(e.steps.getLast? == some (.measure "len") && e.lastBaseSupplies t (.page "")) then
+      some (e.steps.length - 1)
+    else none
+
+-- spec EFF-1 210666242a71097c
+/-- Whether entry `e`, over a parameter of type `t`, is a write entry that
+names a measure other than the `len` of a window. A type that supplies `len`
+and `cap` is a window [WIN-1]. The page count and the length of a page are no such
+`len`, and change only with it, though a path to the page count names the length's
+word. -/
+def Entry.writesOtherMeasure {T : Type} [TypeSys T] (t : T) (e : Entry) : Bool :=
+  e.cat == .writes && match e.steps.getLast? with
+    | some (.measure m) => e.pageCount || !(m == "len" && e.lastBaseSupplies t (.measure "cap"))
+    | _ => false
+
+/-- Whether a step names a part or a page of what it is taken from [WIN-2,
+REF-4]. -/
+def RStep.byLength : RStep → Bool
+  | .part _ | .page _ => true
+  | _ => false
+
+/-- Whether an entry of either category names the length of the window at the
+path `steps` below the parameter `root`: it names the window's `len` or its
+page count, whose step is the length's, or its path followed by zero or more
+suffixes is the window's. -/
+def Entry.namesLength (o : Entry) (root : String) (steps : List RStep) : Bool :=
+  o.root == root && (o.steps == steps ++ [.measure "len"] || o.steps.isPrefixOf steps)
+
+-- spec EFF-1 d76fdb7b713b714c
+/-- The first step of `e` that names a part or a page of a window whose length
+the row does not name, the window's path being the steps before it. An
+operation that reaches a part or a page observes the length that bounds it, so
+no function has the effect such an entry declares. -/
+def missingLength (row : EffRow) (e : Entry) : Option Nat :=
+  (List.range e.steps.length).find? fun k =>
+    (e.steps[k]?).any RStep.byLength && !row.any (·.namesLength e.root (e.steps.take k))
+
+-- spec EFF-1 ff6590c486d3e869
+-- spec EFF-1 28a117447fe370ae
 /-- EFF-1's judgment of a row over the callable's parameters `params`: each
-entry names a path rooted at a reference parameter of the same callable,
-continues only through steps its type supplies (`firstUnsupplied`), appears
-once in its category, and is covered by no other entry of the row; the first
-entry in written order that fails, with the first covering entry in written
-order. A row whose entries meet these four conditions is then judged by its
-order: it is the one spelling of its entries, their canonical order
-(`Eff1Why.notCanonical`). -/
+entry in written order stands after no write entry where it is a read entry,
+names a path rooted at a reference parameter of the same callable, continues
+only through steps its type supplies (`Entry.unsupplied`), has no earlier entry
+of its category that comes after it (`Entry.after`), writes no measure but a
+window's `len` (`Entry.writesOtherMeasure`) and appears once in its category;
+then no entry in written order is covered by another entry of the row, reported
+with the first covering entry in written order; then no entry in written order
+names a part or a page of a window whose length the row does not name
+(`missingLength`). -/
 def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : EffRow) : Option Eff1Fail :=
   let refParams := (params.filter fun p => p.mode != .owned).map (·.name)
   let idx := List.range row.length
@@ -151,34 +238,34 @@ def eff1Check {T : Type} [TypeSys T] (params : List (BoundaryParam T)) (row : Ef
     match (row[i]? : Option Entry) with
     | none => none
     | some e =>
-      if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
-      else if let some k := (params.find? (·.name == e.root)).bind (fun p => firstUnsupplied p.type e.steps 0) then
+      if e.cat == .reads && (row.take i).any (·.cat == .writes) then some ⟨i, .notCanonical⟩
+      else if !refParams.contains e.root then some ⟨i, .rootNotReference⟩
+      else if let some k := (params.find? (·.name == e.root)).bind (fun p => e.unsupplied p.type) then
         some ⟨i, .stepNotSupplied k⟩
-      else if (idx.filter fun (j : Nat) => decide (j < i) && (row[j]? : Option Entry) == some e).length > 0 then
+      else if (row.take i).any (fun o => o.cat == e.cat && o.after refParams e) then some ⟨i, .notCanonical⟩
+      else if (params.find? (·.name == e.root)).any (fun p => e.writesOtherMeasure p.type) then
+        some ⟨i, .measureNotWritable⟩
+      else if (row.take i).any (fun o => o.cat == e.cat && o.root == e.root && o.steps == e.steps) then
         some ⟨i, .repeated⟩
-      else
-        match idx.find? (fun (j : Nat) => j != i && (match (row[j]? : Option Entry) with
-            | some o => e.coveredBy o && o != e
-            | none => false)) with
-        | some j => some ⟨i, .covered j⟩
-        | none => none
-  match fails.head? with
-  | some x => some x
-  | none =>
-    let canon := EffRow.canonical refParams row
-    (idx.find? fun (i : Nat) => (row[i]? : Option Entry) != (canon[i]? : Option Entry)).map
-      fun i => ⟨i, .notCanonical⟩
+      else none
+  let covers : List Eff1Fail := idx.filterMap fun (i : Nat) =>
+    (idx.find? fun (j : Nat) => j != i && (match (row[i]? : Option Entry), (row[j]? : Option Entry) with
+      | some e, some o => e.coveredBy o && o != e
+      | _, _ => false)).map fun j => ⟨i, .covered j⟩
+  let missing : List Eff1Fail := idx.filterMap fun (i : Nat) =>
+    ((row[i]? : Option Entry).bind (missingLength row)).map fun k => ⟨i, .lengthMissing k⟩
+  (fails ++ covers ++ missing).head?
 
 -- spec EFF-2 eecb334e8b6a26fc
 -- spec EFF-2 4640612369e2eed7
 /-- The steps of a resolved place down to its nearest statically nameable
 enclosing path: a position whose value is not a value parameter of the
-callable, a dynamic element or range or an unknown descendant, ends the path
-before it, so no row writes a wildcard. -/
+callable, a dynamic element or range, or an unknown descendant
+(`RStep.below`), ends the path before it, so no row writes a wildcard. -/
 def staticPrefix (valueParams : List String) : List RStep → List RStep
   | [] => []
   | s :: rest =>
-    if s.names.all valueParams.contains then s :: staticPrefix valueParams rest else []
+    if !s.isBelow && s.names.all valueParams.contains then s :: staticPrefix valueParams rest else []
 
 -- spec EFF-2 08916e7f501d7fe3
 -- spec EFF-2 dbc11c3de54c5bef
@@ -196,7 +283,7 @@ def project (valueParams : List String) (a : PathAccess) : Option PathAccess :=
   | .refParam r => some { a with path := { root := .refParam r, steps := staticPrefix valueParams a.path.steps } }
   | _ => none
 
--- spec EFF-5 b858938a0ecd698d
+-- spec EFF-5 da3cafe29efe97fa
 -- spec EFF-2 64dc28044f2138c6
 /-- A position name of the callee's row takes the value its own argument
 supplies, evaluated once at the call; the substitution reads no callee body

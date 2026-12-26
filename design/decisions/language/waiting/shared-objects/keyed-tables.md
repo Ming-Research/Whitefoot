@@ -15,8 +15,12 @@ The concurrent hash map, the state many contexts reach by key: its keys, key set
 A map's key is a `&[u8]` that the runtime hashes and compares.
 - rejected: an agent proposed a key of any type with a `HashMapKey` binding; the owner rejected it, because the runtime would then call the writer's hash and equality under a cell's lock in the middle of a probe.
 
+### decision a-byte-key-is-the-content-of-its-bytes
+In the draft, two subscripts of a map by a `&[u8]` name one entry where the bytes, as each subscript read them, are one value; a key set's selections stay apart.
+- replaced: counting each key written as a new key, in the new checker, was on main; the overseer changed it for the owner, because reading one entry again by the same unwritten bytes lost what the first read had shown (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
+
 ### decision statement-names-map-parts-by-target
-A statement names a map's parts by targets: `e = &h[k]` for an entry, `es = &h[ks]` for a key set's, `t = &h` for the whole; under the draft it names one object and reaches its maps by paths.
+A statement names a map's parts by targets: `e = &h[k]` for an entry, `es = &h[ks]` for a key set's, `t = &h` for the whole; under the draft it names handles alone and reaches maps by paths.
 - replaced: Reaching a table through the state's binding, with header grants and their provenance, was on main; the owner changed it, because each target now names a map handle directly, and a callee receives a map only through a whole target.
 - replaced: An implicit whole hold, when a block formed any other path to a table, was on main; the owner changed it, because the header then said less than the block held, and the slowest hold a statement can take was the one it did not show.
 - replaced: A whole-map statement that held every entry was on main; the owner changed it, because a statement names the entries it reaches in its header, and counting is an operation on the table.

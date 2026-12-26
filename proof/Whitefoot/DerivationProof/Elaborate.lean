@@ -4,7 +4,8 @@ import Whitefoot.DerivationStatements
 /-!
 # The proof of DER-1 steps 1 and 2
 
-The proof of `DerElaborationSound`: a valuation that makes a well-formed
+The first part of the proof of `DerElaborationSound` (the naming of the
+combinations is `Names.lean`): a valuation that makes a well-formed
 problem and its obligation's use true extends to one that makes the problem
 steps 1 and 2 complete true.
 `research/investigations/spec-redesign/LEAN-L9.md`, "The pieces of the
@@ -21,12 +22,12 @@ the invariant `Inv`, from the problem before them (`init_ext`) through every
 opening of step 2 (`openRead_ext`, `openTruth_inv`, `openValue_inv`,
 `openAll_ext`) and every
 round of step 1 (`instRound_ext`) to the completed problem
-(`elaborate_ext`). A definition and a join choice hold in the case the
+(`complete_ext`). A definition and a join choice hold in the case the
 version's definition and the join's taken case select; an instance holds
 because its range fact holds at the tuple its expressions take, which
 `bindSchema` writes as a substitution whose values are those REL-1's meaning
 gives the fact's atoms there (`bindSchema_ext`). The helpers live in
-`Kernel.Der.Elaborate`, and only the statement's theorem in `Kernel`.
+`Kernel.Der.Elaborate`.
 -/
 
 namespace Kernel.Der.Elaborate
@@ -412,7 +413,7 @@ choices. -/
 structure Bnd (n : Nat) (st : St) : Prop where
   reads : ∀ r ∈ st.reads, r.atom < n ∧ ∀ a ∈ pathAtoms r.path, a < n
   lits : LB n (st.lits ++ st.bounds)
-  impls : ∀ i ∈ st.facts ++ st.insts, LB n i.prem ∧ ∀ a ∈ i.concl.atoms, a < n
+  impls : ∀ i ∈ st.facts ++ st.insts, LB n (i.cond ++ i.prem) ∧ ∀ a ∈ i.concl.atoms, a < n
   defs : ∀ d ∈ st.defs, ∀ cs ∈ d.cases, LB n cs
   choices : ∀ c ∈ st.choices, ∀ cs ∈ c.cases, LB n cs
 
@@ -617,7 +618,7 @@ theorem path_split (v : Atom → Int) :
 
 theorem mem_atoms_value {p : Problem} {a : Atom} (h : a ∈ p.valueAtoms) : a ∈ p.atoms := by
   unfold Problem.atoms
-  exact List.mem_append_left _ (List.mem_append_left _ h)
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ h))
 
 theorem lt_value {p : Problem} (hW : p.WellFormed) {a : Atom} (h : a ∈ p.valueAtoms) :
     a < p.next :=
@@ -650,8 +651,17 @@ theorem facts_cond_lt {p : Problem} (hW : p.WellFormed) {f : List Lit × Lit} (h
   intro l hl a ha
   apply hW.1
   unfold Problem.atoms
-  apply List.mem_append_left; apply List.mem_append_right
+  apply List.mem_append_left; apply List.mem_append_left; apply List.mem_append_right
   refine mem_foldl_app _ [] hf ?_
+  exact mem_foldl_app (fun l : Lit => l.atoms) [] hl ha
+
+theorem schema_cond_lt {p : Problem} (hW : p.WellFormed) {s : Schema} (hs : s ∈ p.allSchemas) :
+    LB p.next s.cond := by
+  intro l hl a ha
+  apply hW.1
+  unfold Problem.atoms
+  apply List.mem_append_right
+  refine mem_foldl_app _ [] hs ?_
   exact mem_foldl_app (fun l : Lit => l.atoms) [] hl ha
 
 theorem bounds_lt {p : Problem} (hW : p.WellFormed) : LB p.next p.bounds := by
@@ -694,7 +704,7 @@ theorem join_sel_lt {p : Problem} (hW : p.WellFormed) {jn : Join} (hj : jn ∈ p
     jn.sel < p.next := by
   apply hW.1
   unfold Problem.atoms
-  apply List.mem_append_right
+  apply List.mem_append_left; apply List.mem_append_right
   refine mem_foldl_app _ [] hj ?_
   exact List.mem_cons_self
 
@@ -703,7 +713,7 @@ theorem join_cases_lt {p : Problem} (hW : p.WellFormed) {jn : Join} (hj : jn ∈
   intro l hl a ha
   apply hW.1
   unfold Problem.atoms
-  apply List.mem_append_right
+  apply List.mem_append_left; apply List.mem_append_right
   refine mem_foldl_app _ [] hj ?_
   apply List.mem_cons_of_mem
   refine mem_foldl_app _ [] hc ?_
@@ -734,6 +744,7 @@ structure SB (n : Nat) (s : Schema) : Prop where
   concls : ∀ c ∈ s.concls, (∀ a ∈ c.1.atoms, a < n) ∧ LB n c.2
   reads : ∀ r ∈ s.reads, r.atom < n ∧ ∀ a ∈ pathAtoms r.path, a < n
   family : ∀ a, s.family = some a → a < n
+  cond : LB n s.cond
 
 theorem SB.mono {n m : Nat} {s : Schema} (h : SB n s) (hm : n ≤ m) : SB m s where
   vars v hv := ⟨Nat.lt_of_lt_of_le (h.vars v hv).1 hm,
@@ -744,10 +755,12 @@ theorem SB.mono {n m : Nat} {s : Schema} (h : SB n s) (hm : n ≤ m) : SB m s wh
   reads r hr := ⟨Nat.lt_of_lt_of_le (h.reads r hr).1 hm,
     fun a ha => Nat.lt_of_lt_of_le ((h.reads r hr).2 a ha) hm⟩
   family a ha := Nat.lt_of_lt_of_le (h.family a ha) hm
+  cond := h.cond.mono hm
 
-theorem sb_of {n : Nat} {s : Schema} (h : ∀ a ∈ s.atoms, a < n) : SB n s := by
+theorem sb_of {n : Nat} {s : Schema} (h : ∀ a ∈ s.atoms, a < n) (hcond : LB n s.cond) :
+    SB n s := by
   unfold Schema.atoms at h
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, hcond⟩
   · intro v hv
     have hV : ∀ a, a ∈ s.vars.foldl
         (fun acc v => acc ++ v.atom :: v.lo.atoms ++ (v.hi.map Affine.atoms).getD []) [] → a < n :=
@@ -791,7 +804,7 @@ theorem sb_of {n : Nat} {s : Schema} (h : ∀ a ∈ s.atoms, a < n) : SB n s := 
 
 theorem schemas_sb {p : Problem} (hW : p.WellFormed) {s : Schema} (hs : s ∈ p.schemas) :
     SB p.next s := by
-  apply sb_of
+  refine sb_of ?_ (schema_cond_lt hW (List.mem_append_left _ hs))
   intro a ha
   apply lt_value hW
   unfold Problem.valueAtoms
@@ -801,7 +814,11 @@ theorem schemas_sb {p : Problem} (hW : p.WellFormed) {s : Schema} (hs : s ∈ p.
 
 theorem goal_clause_sb {p : Problem} (hW : p.WellFormed) {s : Schema} (hg : p.goal = .clause s) :
     SB p.next s := by
-  apply sb_of
+  have hs : s ∈ p.allSchemas := by
+    unfold Problem.allSchemas
+    rw [hg]
+    exact List.mem_append_right _ (List.mem_singleton_self s)
+  refine sb_of ?_ (schema_cond_lt hW hs)
   intro a ha
   apply lt_value hW
   unfold Problem.valueAtoms
@@ -1181,8 +1198,8 @@ theorem Good.addChoiceSeen {st : St} {J : Interp} (h : Good st J) (c : Choice) (
 the state fresh and true. -/
 theorem Good.addInsts {st : St} {J : Interp} (h : Good st J) (new : List Impl)
     (formed : List (Nat × List Affine)) (below : List (Nat × Impl × List Step))
-    (hb : ∀ i ∈ new, LB st.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < st.next)
-    (hh : ∀ i ∈ new, (∀ q ∈ i.prem, q.holds J) → i.concl.holds J) :
+    (hb : ∀ i ∈ new, LB st.next (i.cond ++ i.prem) ∧ ∀ a ∈ i.concl.atoms, a < st.next)
+    (hh : ∀ i ∈ new, (∀ q ∈ i.cond ++ i.prem, q.holds J) → i.concl.holds J) :
     Good { st with insts := st.insts ++ new, formed := formed, below := below } J := by
   obtain ⟨⟨br, bl, bi, bd, bc⟩, ⟨hr, hl, hi, hd, hc⟩⟩ := h
   refine ⟨⟨br, bl, ?_, bd, bc⟩, ⟨hr, hl, ?_, hd, hc⟩⟩
@@ -1254,6 +1271,21 @@ theorem ver_joined {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model 
   rw [hA.mem]
   exact hM.vers _ hd jn hj hid i v' (by rw [← hA.val _ (join_sel_lt hW hj)]; exact hs) hv q
 
+theorem shape_val (v : Atom → Int) (path : List Step) :
+    (path.map (Step.val v)).map PathVal.shape = path.map Step.shape := by
+  rw [List.map_map]
+  refine List.map_congr_left fun s _ => ?_
+  cases s <;> rfl
+
+/-- A header version's content along a path that no changed place covers is
+that of the version it is kept from. -/
+theorem ver_kept {p : Problem} {I J : Interp} (hM : Model p I) (hA : Agree p.next I J) {n old : Nat}
+    {changed : List ChangedShape} (hd : (n, VerDef.kept old changed) ∈ p.vers) {path : List Step}
+    (hc : changed.any (·.covers (path.map Step.shape)) = false) :
+    J.mem n (path.map (Step.val J.val)) = J.mem old (path.map (Step.val J.val)) := by
+  rw [hA.mem]
+  exact hM.vers _ hd _ (by rw [shape_val]; exact hc)
+
 /-! ## Step 2: opening a value -/
 
 /-- Opening a computed truth value adds a definition one of whose two cases,
@@ -1268,15 +1300,15 @@ theorem openTruth_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model
     fun a ha => Nat.lt_of_lt_of_le (hb.2 a ha) h.le
   have hiff : t.stated.holds J ↔ t.stated.holds I := holds_agree h.agree hb.2
   have hval : J.val t.tag = I.val t.tag := h.agree.val _ hb.1
-  have hnum : ∀ n : Nat, J.val t.tag = (n : Int) →
-      (Lit.eq (Affine.var t.tag - Affine.ofConst (n : Int))).holds J := by
+  have hnum : ∀ c : Int, J.val t.tag = c →
+      (Lit.eq (Affine.var t.tag - Affine.ofConst c)).holds J := by
     intro n hn
-    show (Affine.var t.tag - Affine.ofConst (n : Int)).eval J.val = 0
+    show (Affine.var t.tag - Affine.ofConst n).eval J.val = 0
     rw [eval_var_sub_const, hn]
     omega
   refine ⟨Good.seen (Good.addDef h.good t.opened ?_ ?_) seen, h.le, h.agree⟩
   · intro cs hcs l hl a ha
-    have hv : ∀ n : Nat, ∀ b ∈ (Affine.var t.tag - Affine.ofConst (n : Int)).atoms, b < st.next :=
+    have hv : ∀ n : Int, ∀ b ∈ (Affine.var t.tag - Affine.ofConst n).atoms, b < st.next :=
       fun n b hb' => ap_sub (P := (· < st.next)) (ap_var htag) (ap_ofConst _) b hb'
     simp only [TruthDef.opened, List.mem_cons, List.not_mem_nil, or_false] at hcs
     rcases hcs with rfl | rfl
@@ -1734,6 +1766,30 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
                   rw [eval_var_sub_var, hJb, hE.agree.val r.atom hr.1, hrv, hver, hE.agree.mem,
                     path_agree hE.agree hr.2]
                   omega
+    | kept old changed =>
+      try dsimp only
+      split
+      · exact ⟨J, Ext.refl h.good⟩
+      · next hc =>
+        rcases hreg : st.register old r.path with ⟨o, st1⟩
+        try dsimp only
+        obtain ⟨J1, hE1, ho, hJo⟩ := register_ext h.good hr.2 hreg
+        have hold := ver_kept hM h.agree hd (path := r.path) (Bool.eq_false_iff.2 hc)
+        refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
+        · intro cs hcs l hl a ha
+          rw [List.mem_singleton] at hcs
+          subst hcs
+          rw [List.mem_singleton] at hl
+          subst hl
+          exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
+        · refine ⟨_, List.mem_singleton_self _, ?_⟩
+          intro l hl
+          rw [List.mem_singleton] at hl
+          subst hl
+          show (Affine.var r.atom - Affine.var o).eval J1.val = 0
+          rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hold, hE1.agree.mem,
+            path_agree hE1.agree hr.2]
+          omega
 
 /-- One pass of step 2 keeps the state fresh and true at an extended
 valuation. -/
@@ -2132,8 +2188,9 @@ theorem instantiate_ext {p : Problem} {I : Interp} {s : Schema} (hok : SchemaOK 
     {st : St} {J : Interp} (h : Inv p I st J) {ts : List Affine} (hlen : ts.length = s.vars.length)
     (hts : ∀ t ∈ ts, ∀ a ∈ t.atoms, a < st.next) {new : List Impl} {st' : St}
     (hin : instantiate st s ts = (new, st')) :
-    ∃ J', Ext st J st' J' ∧ ∀ i ∈ new, (LB st'.next i.prem ∧ ∀ a ∈ i.concl.atoms, a < st'.next) ∧
-      ((∀ q ∈ i.prem, q.holds J') → i.concl.holds J') := by
+    ∃ J', Ext st J st' J' ∧ ∀ i ∈ new, (LB st'.next (i.cond ++ i.prem) ∧
+      ∀ a ∈ i.concl.atoms, a < st'.next) ∧
+      ((∀ q ∈ i.cond ++ i.prem, q.holds J') → i.concl.holds J') := by
   obtain ⟨hs, hsb, hnd⟩ := hok
   have hndr : (s.reads.map (·.atom)).Nodup := (List.nodup_append.mp hnd).2.1
   have hsr : ∀ r ∈ s.reads, ∀ a ∈ pathAtoms r.path, a < p.next := fun r hr => (hsb.reads r hr).2
@@ -2166,7 +2223,7 @@ theorem instantiate_ext {p : Problem} {I : Interp} {s : Schema} (hok : SchemaOK 
   refine ⟨J2, hE2, ?_⟩
   intro i hi
   obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hi
-  refine ⟨⟨?_, hsubb c.1 (hsb.concls c hc).1⟩, ?_⟩
+  refine ⟨⟨LB.append (hsb.cond.mono hI2.le) ?_, hsubb c.1 (hsb.concls c hc).1⟩, ?_⟩
   · intro l hl
     rcases List.mem_append.mp hl with hl | hl
     · rcases List.mem_append.mp hl with hl | hl
@@ -2178,8 +2235,11 @@ theorem instantiate_ext {p : Problem} {I : Interp} {s : Schema} (hok : SchemaOK 
         exact hsubb g (hsb.guards g hg)
     · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hl
       exact hsubb d ((hsb.concls c hc).2 d hd)
-  · intro hprem
-    have hK := hs (ts.map (Affine.eval J.val)) (by rw [List.length_map, hlen])
+  · intro hall
+    have hcond : ∀ q ∈ s.cond, q.holds I := fun q hq =>
+      (holds_agree hI2.agree (hsb.cond q hq)).mp (hall q (List.mem_append_left _ hq))
+    have hprem := fun (q : Lit) hq => hall q (List.mem_append_right _ hq)
+    have hK := hs hcond (ts.map (Affine.eval J.val)) (by rw [List.length_map, hlen])
     refine (hsub c.1 (hsb.concls c hc).1).mpr (hK ?_ ?_ c hc ?_)
     · intro v hv
       obtain ⟨t, hvt⟩ := exists_mem_zip s.vars ts hlen hv
@@ -2301,7 +2361,8 @@ theorem sideValues_atoms {P : Atom → Prop} {s : Schema} {x : Atom} {reads : Li
 
 /-- An implication that names atoms below `n` and holds at `J`. -/
 def Asserts (n : Nat) (J : Interp) (i : Impl) : Prop :=
-  (LB n i.prem ∧ ∀ a ∈ i.concl.atoms, a < n) ∧ ((∀ q ∈ i.prem, q.holds J) → i.concl.holds J)
+  (LB n (i.cond ++ i.prem) ∧ ∀ a ∈ i.concl.atoms, a < n) ∧
+    ((∀ q ∈ i.cond ++ i.prem, q.holds J) → i.concl.holds J)
 
 theorem Asserts.ext {n m : Nat} {J J' : Interp} {i : Impl} (h : Asserts n J i) (hA : Agree n J J')
     (hm : n ≤ m) : Asserts m J' i := by
@@ -2429,7 +2490,7 @@ theorem belowStep_ext {st : St} {J : Interp} {reads : List Read}
         have hval : J3.val a = J3.mem v ((p ++ q).map (Step.val J3.val)) := by
           rw [hE3.agree.val a ha, hJa, hE3.agree.mem,
             path_agree hE3.agree (fun x hx => Nat.lt_of_lt_of_le (hpq x hx) hE12.le)]
-        have hnew : Asserts st2.next J3 ⟨f.2.prem, .eq (Affine.var a - Affine.var b)⟩ := by
+        have hnew : Asserts st2.next J3 ⟨f.2.prem, .eq (Affine.var a - Affine.var b), f.2.cond⟩ := by
           refine ⟨⟨hf3.1.1, ap_sub (P := (· < st2.next))
             (ap_var (Nat.lt_of_lt_of_le ha hE3.le)) (ap_var hb)⟩, fun hprem => ?_⟩
           have hs := hf3.2 hprem
@@ -2439,7 +2500,7 @@ theorem belowStep_ext {st : St} {J : Interp} {reads : List Read}
           rw [eval_var_sub_var, hval, hJb, List.map_append, List.map_append, hq']
           omega
         refine ⟨J3, hE123.trans (Ext.same (Good.addInsts hE3.good
-          [⟨f.2.prem, .eq (Affine.var a - Affine.var b)⟩] _ _
+          [⟨f.2.prem, .eq (Affine.var a - Affine.var b), f.2.cond⟩] _ _
           (fun i hi => by rw [List.mem_singleton] at hi; subst hi; exact hnew.1)
           (fun i hi => by rw [List.mem_singleton] at hi; subst hi; exact hnew.2)) rfl), ?_⟩
         intro i hi
@@ -2482,7 +2543,13 @@ theorem statedImpls_hold {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Mo
   unfold statedImpls at hf
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hf
   have hg' := (mem_of_mem_zip _ _ hg).2
-  exact ⟨⟨facts_cond_lt hW hg', facts_concl_lt hW hg'⟩, hM.facts g.2 hg'⟩
+  refine ⟨⟨?_, facts_concl_lt hW hg'⟩, ?_⟩
+  · show LB p.next (g.2.1 ++ [])
+    rw [List.append_nil]
+    exact facts_cond_lt hW hg'
+  · show (∀ q ∈ g.2.1 ++ [], q.holds I) → g.2.2.holds I
+    rw [List.append_nil]
+    exact hM.facts g.2 hg'
 
 /-! ## The obligation's negation -/
 
@@ -2552,7 +2619,7 @@ theorem goalNeg_ext {p : Problem} {I : Interp} {s : Schema} (hsb : SB p.next s)
     apply Classical.byContradiction
     intro hno
     apply hneg
-    intro xs hxs
+    intro _ xs hxs
     exact Classical.byContradiction (fun hf => hno ⟨xs, hxs, hf⟩)
   have hrng : ∀ v ∈ s.vars, v.lo.eval (s.atTuple I xs).val ≤ (s.atTuple I xs).val v.atom ∧
       ∀ hi, v.hi = some hi → (s.atTuple I xs).val v.atom < hi.eval (s.atTuple I xs).val :=
@@ -2744,7 +2811,7 @@ def baseSt (p : Problem) : St := {
     reads := p.reads, next := p.next,
     lits := p.facts.filterMap (fun f => if f.1.isEmpty then some f.2 else none),
     bounds := p.bounds ++ rangeBounds p.ranges,
-    facts := p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨f.1, f.2⟩),
+    facts := p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨[], f.2, f.1⟩),
     insts := [], defs := [], choices := [], seen := [], formed := [] }
 
 theorem mem_lits_base {p : Problem} {l : Lit}
@@ -2759,8 +2826,8 @@ theorem mem_lits_base {p : Problem} {l : Lit}
   | cons x xs => simp [h1] at hfl
 
 theorem mem_facts_base {p : Problem} {i : Impl}
-    (h : i ∈ p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨f.1, f.2⟩)) :
-    ∃ f ∈ p.facts, i.prem = f.1 ∧ i.concl = f.2 := by
+    (h : i ∈ p.facts.filterMap (fun f => if f.1.isEmpty then none else some ⟨[], f.2, f.1⟩)) :
+    ∃ f ∈ p.facts, i.cond = f.1 ∧ i.prem = [] ∧ i.concl = f.2 := by
   obtain ⟨f, hf, hfi⟩ := List.mem_filterMap.mp h
   refine ⟨f, hf, ?_⟩
   cases h1 : f.1 with
@@ -2768,7 +2835,7 @@ theorem mem_facts_base {p : Problem} {i : Impl}
   | cons x xs =>
     simp [h1] at hfi
     subst hfi
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
 
 theorem mem_rangeBounds {rs : List (Atom × Int × Int)} {l : Lit} (h : l ∈ rangeBounds rs) :
     ∃ r ∈ rs, l = Lit.le (Affine.ofConst r.2.1 - Affine.var r.1) ∨
@@ -2794,8 +2861,8 @@ theorem base_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
         · exact ap_sub (P := (· < p.next)) (ap_var (ranges_lt hW hr)) (ap_ofConst _)
   · intro i hi
     rcases List.mem_append.mp hi with hi | hi
-    · obtain ⟨f, hf, hp, hc⟩ := mem_facts_base hi
-      rw [hp, hc]
+    · obtain ⟨f, hf, hcd, hp, hc⟩ := mem_facts_base hi
+      rw [hcd, hp, hc, List.append_nil]
       exact ⟨facts_cond_lt hW hf, facts_concl_lt hW hf⟩
     · simp [baseSt] at hi
   · intro l hl
@@ -2815,9 +2882,9 @@ theorem base_inv {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
           omega
   · intro i hi hprem
     rcases List.mem_append.mp hi with hi | hi
-    · obtain ⟨f, hf, hp, hc⟩ := mem_facts_base hi
+    · obtain ⟨f, hf, hcd, -, hc⟩ := mem_facts_base hi
       rw [hc]
-      exact hM.facts f hf (by rw [← hp]; exact hprem)
+      exact hM.facts f hf (by rw [← hcd]; exact fun q hq => hprem q (List.mem_append_left _ hq))
     · simp [baseSt] at hi
 
 theorem init_eq (p : Problem) (u : Use) :
@@ -2866,7 +2933,8 @@ theorem init_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : 
 /-! ## Steps 1 and 2 -/
 
 theorem implLits_lb {n : Nat} {ims : List Impl}
-    (h : ∀ i ∈ ims, LB n i.prem ∧ ∀ a ∈ i.concl.atoms, a < n) : LB n (implLits ims) := by
+    (h : ∀ i ∈ ims, LB n (i.cond ++ i.prem) ∧ ∀ a ∈ i.concl.atoms, a < n) :
+    LB n (implLits ims) := by
   intro l hl
   unfold implLits at hl
   obtain ⟨m, hm, hlm⟩ := List.mem_flatMap.mp hl
@@ -2901,9 +2969,9 @@ theorem allLits_lb {n : Nat} {st : St} (hB : Bnd n st) : LB n st.allLits := by
 
 /-- Steps 1 and 2 complete a problem made true into one made true at an
 extended valuation. -/
-theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
-    (hU : Use.Holds u p.goal I) : ∃ J, Good (elaborate p u).st J ∧ Agree p.next I J := by
-  unfold elaborate
+theorem complete_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (hM : Model p I)
+    (hU : Use.Holds u p.goal I) : ∃ J, Inv p I (complete p u).1 J := by
+  unfold complete
   rcases hinit : St.init p u with ⟨st0, schemas⟩
   obtain ⟨J0, h0, hok⟩ := init_ext hW hM hU hinit
   try dsimp only
@@ -2960,20 +3028,6 @@ theorem elaborate_ext {p : Problem} {u : Use} {I : Interp} (hW : p.WellFormed) (
   have h4b' := h4'.ext hE4b
   simp only [h4, h4b]
   obtain ⟨J5, hE5⟩ := openAll_ext' hW hM h4b'
-  exact ⟨J5, hE5.good, (h4b'.ext hE5).agree⟩
+  exact ⟨J5, h4b'.ext hE5⟩
 
 end Kernel.Der.Elaborate
-
-namespace Kernel
-
-open Der
-
-/-- DER-1 steps 1 and 2 lose no solution: a valuation that makes a
-well-formed problem and its obligation's use true extends, on the atoms the
-derivation introduces, to one that makes the completed problem true. -/
-theorem derElaborationSound : DerElaborationSound := by
-  intro p u I hW hM hU
-  obtain ⟨J, hG, hA⟩ := Der.Elaborate.elaborate_ext hW hM hU
-  exact ⟨J, hG.holds, hA.val, hA.dom, hA.mem⟩
-
-end Kernel

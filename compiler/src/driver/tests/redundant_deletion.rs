@@ -20,9 +20,12 @@ use std::path::PathBuf;
 use super::{CompilationFailureKind, CompilerLimits, check};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::driver::redundant_deletion::{Carried, Judgment, Outcome, Span, apply, delete_redundant};
-use crate::driver::{CompilationFailure, canonical_syntax};
+use crate::driver::{CompilationFailure, canonical_syntax, check_under};
+use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::Alternative;
+use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::redundancy::{self, Change, Deletion, Repair, entry_deletion};
+use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::tests::kernel_derive::redundancy::judge_unit;
 use crate::syntax::NodeId;
@@ -300,8 +303,8 @@ fn a_redundant_certificate_is_deleted() {
     );
 }
 
-/// [DIAG-3, PRF-1] the deletion the five cases of the T1 ready lines name:
-/// each original with its certificate deleted is the ready line's source,
+/// [DIAG-3, PRF-1] the deletion five cases' repairs name: each original
+/// with its certificate deleted is its `-certificate-deleted` case's source,
 /// whose `doc` line alone was rewritten.
 #[test]
 fn the_certificates_the_ready_lines_delete_are_deleted() {
@@ -332,8 +335,8 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../tests/conformance/next/cases/{deleted}-certificate-deleted.wf")),
         )
-        .expect("the ready line's source reads");
-        // The ready line's source rewrote `doc` lines and nothing else of
+        .expect("the case without the certificate reads");
+        // That case rewrote `doc` lines and nothing else of
         // the original but the certificate: each takes back the original's
         // `doc` line in the same order.
         let mut original_docs = text(&bytes).lines().filter(|line| line.trim_start().starts_with("doc "));
@@ -368,7 +371,7 @@ fn a_kept_return_leaves_its_continuation_listed() {
         text(&outcome.sources[0]),
         "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn choose(x: u64) -> r: u64 pure contract {\n  requires x < 8_u64;\n} {\n  doc \"The requirement proves the condition.\";\n  return x;\n  return 0_u64;\n}\n\nfn main() -> status: ExitStatus pure {\n  doc \"The checker judges every body.\";\n  return exit_status(code: 0_u8);\n}\n"
     );
-    // Accepted by the active checker; the deletion the ready lines name.
+    // Accepted by the active checker; the deletion their ledger lines name.
     for (id, condition, kept) in [
         ("op5-pos-redundant-explicit-use-needed", "if abc <= capabc {", "    return 1_u64;\n"),
         ("op5-pos-redundant-comparison-transport", "if m <= n {", "    return 1_u64;\n"),
@@ -677,7 +680,26 @@ fn pin(name: &str, rejected: &[u8], words: &str) -> Vec<u8> {
         Deletion::RemoveRowEntry { .. } => panic!("the kernel judges no row entry"),
     };
     assert_eq!(rendered, words, "{name}");
-    applied(name, &inputs, &repair)
+    let written = applied(name, &inputs, &repair);
+    if found.rule == "OP-5" {
+        assert_draft_repair(name, rejected, "redundant", words, &written);
+    }
+    written
+}
+
+/// The draft's rejection of the decided condition of `rejected` has the
+/// disposition `disposition` and the words `words` [DIAG-1, DIAG-5], and the
+/// draft accepts `repaired`.
+fn assert_draft_repair(name: &str, rejected: &[u8], disposition: &str, words: &str, repaired: &[u8]) {
+    let judge = |bytes: &[u8]| check_under(&[SourceInput::new(name, bytes)], limits(), RuleSet::Draft);
+    let failure = judge(rejected).expect_err("the draft rejects the source");
+    assert_eq!(failure.rule_id(), Some("OP-5"), "{name}: {failure}");
+    for line in [format!("disposition: {disposition}"), format!("mechanical_fix: {words}")] {
+        assert!(failure.detail().lines().any(|found| found.trim() == line), "{name}: no line {line:?}: {failure}");
+    }
+    if let Err(failure) = judge(repaired) {
+        panic!("{name}: the draft rejects the repaired source: {failure}\n{}", text(repaired));
+    }
 }
 
 /// The source `repair` carried out as its words direct gives, judged by
@@ -695,9 +717,9 @@ fn applied(name: &str, inputs: &[SourceInput<'_>], repair: &Repair<Span>) -> Vec
     })
     .expect("the states form");
     assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
-    // Every requirement and local invariant is posed, so none of them is
-    // missing from `unproved` only because the stand-in never judged it.
-    assert_eq!(judged.unposed, 0, "{name}: {judged:?}");
+    // Every record is answered, so none is missing from `unproved` only
+    // because nothing judged it.
+    assert_eq!(judged.unanswered, 0, "{name}: {judged:?}");
     assert!(judged.unproved.is_empty(), "{name}: {judged:?}");
     assert!(judged.contradictory_successes.is_empty(), "{name}: {judged:?}");
     written[0].clone()
@@ -774,6 +796,7 @@ fn pin_decided(name: &str, items: &str, render: impl Fn(&str) -> String, words: 
     })
     .expect("the states form");
     assert!(judged.redundant.is_empty() && judged.stopped.is_empty(), "{name}: {judged:?}");
+    assert_draft_repair(name, canonical(&source).as_bytes(), "decided", words, rewritten.as_bytes());
 }
 
 /// The active checker rejects `source` at OP-5, and the request writes
@@ -1269,4 +1292,47 @@ fn a_let_left_unread_is_listed_when_the_round_deletes_an_unread_let_of_its_spell
     assert!(outcome.rejection.is_none(), "{:?}", outcome.rejection.map(|failure| failure.to_string()));
     assert_eq!(text(&outcome.sources[0]), expected);
     assert_eq!(outcome.unread, Some(vec!["lets.wf: a".to_owned()]));
+}
+
+/// [PRF-1] the check of each certificate of these three programs reaches a
+/// verdict, and stops as unsupported at none: the last program's
+/// is redundant at its template, though a step names an inactive range, and
+/// its instance is not asked for its redundancy again [FN-2].
+#[test]
+fn the_certificates_of_three_programs_reach_a_verdict() {
+    let mut found = Vec::<String>::new();
+    for id in [
+        "inv1-neg-false-target-with-range-fact",
+        "range4-pos-use-in-local-invariant",
+        "share2-pos-binding-named-only-in-inactive-range-use",
+    ] {
+        let bytes = case(id);
+        let states = Recording::keeping_all();
+        let relations = Relations::start();
+        let _ = program(&[SourceInput::new("case.wf", &bytes)]);
+        relations.finish();
+        let (_, kept) = states.finish();
+        for form in &kept {
+            let mut state = form.state().expect("the state forms");
+            let (walked, _) = form.judged(&mut state, Shortcuts::On).expect("the sources form");
+            for certified in &walked.certificates {
+                found.push(match &certified.verdict {
+                    Ok(Certificate::Unsupported { stage, why }) => format!("{id} {}: stops at {stage:?}: {why}", certified.name),
+                    Ok(Certificate::Rejected(_)) => format!("{id} {}: rejected", certified.name),
+                    Ok(Certificate::TargetNotDerived(_)) => format!("{id} {}: not derived", certified.name),
+                    Ok(Certificate::Holds) => format!("{id} {}: holds", certified.name),
+                    Err(why) => format!("{id} {}: not posed: {why:?}", certified.name),
+                });
+            }
+        }
+    }
+    assert_eq!(
+        found,
+        [
+            "inv1-neg-false-target-with-range-fact bounded: not derived",
+            "range4-pos-use-in-local-invariant bounded: holds",
+            "share2-pos-binding-named-only-in-inactive-range-use combined: rejected",
+            "share2-pos-binding-named-only-in-inactive-range-use combined: holds",
+        ]
+    );
 }

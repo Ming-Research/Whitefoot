@@ -727,7 +727,7 @@ As first written, `Models` asked of a frame only that each root it has holds
 its version's content, so a frame with no root was one the state describes
 wherever any frame is, and in it a relation over a name has no value.
 Part L7's `DerivationSound` for `stateDerivation` then refused every derivation that
-derives a relation over a name in a state with an arrival: here the stand-in
+derives a relation over a name in a state with an arrival: here the one
 derivation, at the exit's view of `StateProbe.ExitView`, which derives the
 postcondition `result > x` as the rule asks. `Models` now asks that the
 frame's roots are the names the state reads, so the view does not describe
@@ -774,8 +774,11 @@ no content at the arrival the state covers, and a call through it added its
 callee's postcondition over the referent as a relation over the callee's
 parameter `p`, which the caller's state has no value of. The read of a
 version along no path is now the version's content, a reference included,
-and a clause one of whose reads has no value in the state adds no fact: the
-referent of a reference of two paths is no one value. -/
+and a clause one of whose reads has no value in the state adds no fact. The
+referent of a reference of two paths has a value under each path's condition
+[STATE-3], so the map gives it an observation that holds the content of the
+path taken (`State.hasAlternatives`), and the postcondition is a fact of that
+observation after either input of the join. -/
 
 namespace JoinedReferent
 
@@ -792,7 +795,36 @@ def vB : SValuation := witness aB [("entry x", u 5), ("entry y", u 9)]
 #guard covered before aB vB
 #guard before.has "vr" && (contentIn (evalAll stSetting vB before) "vr").isSome
 #guard (before.targetsOf before.nodes.length "vr").length == 2 && (before.singleTarget "vr").isNone
+#guard before.readsTarget "vr"
 #guard !(after.facts.any fun f => f.stated.names.contains "p")
+#guard after.facts.any (·.id == "call bump postcondition 0")
+
+/-- The join and the call with pairs that keep `Pair`'s order after `bump`. -/
+def ordered : St :=
+  let at' := (stateAtEntry stSetting (sig [("x", u64, false), ("y", u64, false)])).applyAll
+    [.lit "S" (pairV 1 8 0) T.pair, .declare "s" "s" "S" "s0", .lit "T" (pairV 1 8 0) T.pair,
+      .declare "t" "t" "T" "t0", .read "vx" "x" [], .lit "ten" (u 10) u64, .row "lt" "<" ["vx", "ten"] T.bool]
+  (join stSetting "J" at' [at'.applyAll S2.onActs, at'.applyAll S2.offActs]).applyAll [.read "vr" "r" []]
+def orderedAfter : St := callContinuation stSetting ordered bump
+
+/-- The arrival after the call from input `i` of the join, where the callee
+left `lo` in the referent's `lo`. -/
+def arrival (i : Nat) (lo : Int) : ArrivalAt stSetting :=
+  arrive [("x", o (if i == 0 then 5 else 12)), ("y", o 9),
+      ("s", .owned (pairV (if i == 0 then lo else 1) 8 0)), ("t", .owned (pairV (if i == 0 then 1 else lo) 8 0)),
+      ("r", .ref (pl (if i == 0 then "s" else "t")))] [("J", i)]
+
+/-- Its valuation: each pair the call leaves unknown is the referent. -/
+def valuation (i : Nat) (lo : Int) : SValuation :=
+  let a := arrival i lo
+  { witness a [("entry x", u (if i == 0 then 5 else 12)), ("entry y", u 9)] with
+    own := fun x => (orderedAfter.tyOf x).map fun ty => if stSetting.sameTy ty T.pair then .owned (pairV lo 8 0) else o 0 }
+
+#guard bump.formedIn ordered && orderedAfter.WellFormed
+#guard [0, 1].all fun i => covered orderedAfter (arrival i 7) (valuation i 7)
+-- The fact speaks of the path taken: a callee that leaves 4 breaks it on each.
+#guard [0, 1].all fun i => (problems orderedAfter (arrival i 4) (valuation i 4)) ==
+  ["the fact call bump postcondition 0 (a call) is not true"]
 
 end JoinedReferent
 
@@ -806,8 +838,8 @@ one of whose inputs writes `x`, recorded from that fact a bound of `x - n`,
 its greatest value over the two types' ranges. At an arrival that took `K`'s
 other input, `s` holds another variant, so `n` has no content and the bound
 has no truth value. The roots' contents and the arrival's choices fix the
-valuation. The setting is `cx` with the stand-in theory step of
-`IntervalTheory.lean`, which is sound and gives its least bound. The revised
+valuation. The setting is `cx` with the theory step of
+`ObligationProblem/Theory.lean`, which is sound and gives its least bound. The revised
 STATE-4 records a bound only below what the type ranges give the form, so
 the join records none over `n` here and covers the arrival; `UntakenRange`
 shows the bound it records where another input bounds the form below
@@ -816,7 +848,7 @@ that. -/
 namespace UntakenValue
 
 def cxI : StateSetting :=
-  cxWith tRowCmp (IntervalTheory.contra RelProbe.setting) (IntervalTheory.sup RelProbe.setting)
+  cxWith tRowCmp (ObligationProblem.contra RelProbe.setting) (ObligationProblem.sup RelProbe.setting)
 
 abbrev CxI := State cxI
 
@@ -1269,7 +1301,7 @@ value is the constant it is (`State.termOf`, which every fact reads a value
 by). The model puts the input's value in a form by its name, so the theory
 step is given only the range of the literal's type. Two inputs write 7 and 3
 to `x`: the rule's bound of the joined value is 7, the model records the
-greatest value of `u64`, and the stand-in derivation, which reads the bound,
+greatest value of `u64`, and the one derivation, which reads the bound,
 does not derive `x <= 7` after the join. -/
 
 namespace LiteralBound
@@ -1296,7 +1328,7 @@ def boundOf (st : CxI) (x : String) : Option Int :=
 
 #guard joined.rootVer "x" == some "J x" && joined.has "J x value"
 #guard boundOf joined "J x value" == some 7
-#guard IntervalTheory.derives cxI joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
+#guard ObligationProblem.derives (σ := cxI) joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (lit 7))) none)
 
 end LiteralBound
 
@@ -1570,7 +1602,7 @@ namespace InvariantRoots
 
 open UntakenValue (cxI CxI)
 
-def derivesI : CxI → Obligation → Bool := IntervalTheory.derives cxI
+def derivesI : CxI → Obligation → Bool := ObligationProblem.derives (σ := cxI)
 
 def sigX : EntrySig cxI :=
   { fn := "f", params := ([("x", u64, false)] : List (String × T × Bool)),
@@ -2456,13 +2488,13 @@ def summary (r : String) : HeaderInfo :=
 def h : HeaderInfo := summary (referentName "p")
 
 def store : Store :=
-  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s") []), ("t", o 1), ("q", .ref (pl "t"))]
+  storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", .ref (pl "t"))]
 def a : ArrivalAt cxF :=
   { store, entry := store, history := ([] : List Root),
     place := fun r => some (pl (if r == referentName "p" then "s" else r)), took := fun _ => none }
 def v : SValuation :=
   { base := fun x => if x == entryVerName (referentName "p") then some (projectRange store []) else none,
-    own := fun x => if x == "&p" then some (.range (pl "s") []) else if x == "Q" then some (.ref (pl "t")) else none,
+    own := fun x => if x == "&p" then some (.range (pl "s").run []) else if x == "Q" then some (.ref (pl "t")) else none,
     took := a.took, place := a.place }
 def problems (st : State cxF) (w : SValuation) : List String :=
   (checkCovers cxF st a w (fun _ => "")).problems
@@ -2944,10 +2976,10 @@ Part L7's `DerivationSound` asks what a derivation derives in a state to hold
 in every frame the state describes. The entry state of a function reads only
 the parameters its requirements name, so with no requirement it has no fact,
 and it describes the frame with no root, under the valuation that gives no
-version a content. The stand-in derivation reads the names an obligation
+version a content. The one derivation reads the names an obligation
 reads and takes their types' ranges, so it derives `i >= 0` there, and in
 that frame the obligation has no truth value: `DerivationSound` is false of
-the stand-in derivation, and of any derivation that derives a type's range of
+the one derivation, and of any derivation that derives a type's range of
 a name the state has not read. `DerivesSound` asks it only of a described
 frame in which the obligation's reads of roots reach what the frame holds
 (`frameReads`): false of the frame with no root, true of the frame with the
@@ -3213,7 +3245,7 @@ end UnreadPart
 content, with the version's type, and nothing of that content's type. The
 entry state of `f(i: u8)` with no requirement has no fact, so it described
 the frame whose root `i` holds 300, under the valuation that gives `entry i`
-that content. The stand-in derivation derives `i <= 255` there from the
+that content. The one derivation derives `i <= 255` there from the
 range of `i`'s type, and the relation is false in that frame. It holds in
 the frame whose root holds 7. `ModelsUnder` now asks each root of the frame,
 and what the frame's stores hold at each root's place, to be a value of its
@@ -3258,7 +3290,7 @@ store holds there the content of the referent root's version, a version
 with no cases whose content the valuation gives. The entry state of
 `f(x: &u8)` with no requirement has no fact, a reference's type having no
 range, so it described the frame whose root `x` holds a valid reference to
-a place where the stores hold 300. The stand-in derivation reads the
+a place where the stores hold 300. The one derivation reads the
 referent and derives `x^ <= 255` from the range of its type, and the
 relation is false in that frame. It holds in the frame whose stores hold 7
 there. `ModelsUnder` now asks what the frame's stores hold at each root's
@@ -3305,7 +3337,7 @@ root's version at entry, and typed the store at the point alone. The body of
 entry. At an arrival at the exit whose entry store holds 300 at `x`, the
 exit's state, which has not read `x` at entry, covers the arrival under the
 valuation that gives `entry x` that content; the exit's view describes the
-frame of the return, whose parameter holds 300; the stand-in derivation
+frame of the return, whose parameter holds 300; the one derivation
 derives the postcondition in the view from the range of `x`'s type; and the
 postcondition is false in that frame. Every premise of
 `ExitDerivedGivesReturn` held there and its conclusion did not. `CoversUnder`
@@ -3462,7 +3494,7 @@ def atExit : St := entered.applyAll exitActs
 /-- What the entry store holds at `s`: an aggregate with no part. -/
 def empty : Owned := .agg false 0 .nil
 def a : ArrivalAt stSetting := arrive [("s", .owned empty)]
-def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s") [])]
+def v : SValuation := witness a [("entry s", empty)] [("cap", .range (pl "s").run [])]
 
 def retFrame : RelFrame stSetting.toRelSetting :=
   returnFrame stSetting [entryOf "s" (T.arr u64) (.owned empty)] (entryOf "result" u64 (o 5)) a.entry a.store a.history
@@ -3596,7 +3628,7 @@ end CallArgumentRoot
 `State.localInvariant` reads its relation's names by `valuesFor`, which gives
 each read its type's facts with no condition. `s` was consumed, so its root
 holds no value at the arrival, which the state before the invariant covers.
-The stand-in derivation derives `s <= 2^64 - 1` there from the range of the
+The one derivation derives `s <= 2^64 - 1` there from the range of the
 read's type, and after the invariant the read's type facts name a value
 with no content. The read is of the consumption's version, which has no content under
 any valuation, so no valuation covers the arrival. -/
@@ -3770,7 +3802,7 @@ end ConsumedBinder
 
 The body of `f(x: &u64)` consumes `x^`, and the postcondition `x^ <= 2^64 - 1`
 reads it. The exit's state covers the arrival, whose store holds nothing at
-`x^`; the stand-in derivation derives the postcondition in the exit's view
+`x^`; the one derivation derives the postcondition in the exit's view
 from the range of the referent's type; and in the frame of the return the
 read of `x^` reaches no value, so the postcondition has no truth value.
 `ExitDerivedGivesReturn` now takes that each owed obligation's reads of
@@ -3825,7 +3857,7 @@ end ConsumedAtExit
 /-! ## ExitDerivedGivesReturn: right result type, wrong content
 
 The returned value's node has the array type in both instances. The
-postcondition reads its length on both sides of a comparison. The stand-in
+postcondition reads its length on both sides of a comparison. The derivation
 derives both definedness and the comparison, but an integer held in that
 node has no length. There is no root at the exit where the state's store
 typing could exclude that integer. The result entry's own typing does. -/
@@ -3974,8 +4006,10 @@ def inv : LocalInvariant :=
 #guard st.WellFormed && covered st a v
 #guard frameReads stSetting (pointFrame stSetting st v a) (st.readsFor [.rel inv.rel])
 #guard !heldAt stSetting st a ["N"]
-#guard (owedAtInvariant inv).all (derives st)
-#guard (problems (st.localInvariant derives inv "bounded") a v).any (·.endsWith "names a value with no content")
+-- The one derivation refuses a read of a name that a constant has too. Under
+-- one that does not, the invariant's fact names a value with no content.
+#guard !(owedAtInvariant inv).any (derives st)
+#guard (problems (st.localInvariant (fun _ _ => true) inv "bounded") a v).any (·.endsWith "names a value with no content")
 
 def kept : ArrivalAt stSetting := { a with store := a.entry }
 #guard covered entered kept v && heldAt stSetting entered kept ["N"]
@@ -4460,7 +4494,7 @@ def clause : Stated := .rel (.defined "+defined" (len (deref "p")) (lit 0))
 def ctx : PlaceCtx rel := { params := [("p", T.ref (T.arr u64))] }
 def source : RelFrame rel :=
   { entry := storeOf [("a", o 5)], now := storeOf [("a", o 5)], history := [rootOf "p"],
-    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref T.pair }] }
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"], ty := T.ref T.pair }] }
 def values : RelFrame rel :=
   { entry := storeOf [], now := storeOf [], history := [],
     roots := [{ name := "n", root := rootOf "n", held := o 1, ty := u64 }] }
@@ -4478,7 +4512,7 @@ def body : Option Stated := clause.checkedValues cfg m
 
 -- Where the referent's type has elements and `len`, as at an array, both hold.
 def arrSource : RelFrame rel :=
-  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"],
+  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"],
                             ty := T.ref (T.arr u64) }] }
 #guard rel.hasMeasure (T.arr u64) "len"
 #guard decideStated rel arrSource clause && body.any fun b => decideStated rel values b
@@ -4503,7 +4537,7 @@ def clause : Stated :=
            concl := [.cmp .eq (.index (deref "p") (n "k")) (lit 0)] }
 def source (h : Held) : RelFrame cx.toRelSetting :=
   { entry := held h, now := held h, history := [rootOf "p"],
-    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref (T.arr u64) }] }
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x").run [pl "a"], ty := T.ref (T.arr u64) }] }
 def values (h : Held) : RelFrame cx.toRelSetting :=
   { entry := storeOf [], now := storeOf [], history := [],
     roots := [{ name := "cur", root := rootOf "cur", held := .owned (projectRange (held h) [pl "a"]),
@@ -4637,7 +4671,7 @@ def domains (σ : RelSetting) (f : RelFrame σ) (route : Option Route) (k : Int)
 #guard !(owed (some rt)).all fun goal => frameReads cfg bare goal.rootReads
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := lit 0, hi := n "missing" }]
 #guard !decideDefinedFrom rel elem selected [{ var := "i", lo := n "missing", hi := lit 0 }]
-#guard !(IntervalTheory.derives cfg {} (.scopedDefined .postcondition 0
+#guard !(ObligationProblem.derives (σ := cfg) {} (.scopedDefined .postcondition 0
   [{ var := "i", lo := lit 0, hi := lit 2 }] elem))
 
 -- The field belongs to the route for both the bound's read and the body.
@@ -4745,7 +4779,7 @@ namespace EqualExtents
 def xs := arrV [3, 7]
 def a : ArrivalAt cx := { arriveCx [("xs", .owned xs)] with history := [rootOf "r"] }
 def later := storeOf [("xs", .owned (arrV [3, 9]))]
-def captured (lo : Nat) : Held := .range (pl "xs") [⟨rootOf "xs", [Layout.slots, lo]⟩]
+def captured (lo : Nat) : Held := .range (pl "xs").run [⟨rootOf "xs", [Layout.slots, lo]⟩]
 def fieldFrame (lo : Nat) (s : Store) : RelFrame cx.toRelSetting :=
   { now := s, entry := a.entry, history := a.history,
     roots := [entryOf "r" (T.ref (T.arr u64)) (captured lo)] }
@@ -4812,7 +4846,7 @@ def slice (lo hi : String) (parent : Option String := none) : Capture :=
 def formSlice (c : Capture) (k : Int) : Act cx :=
   .formRange "r" "size" "xs" [] refTy c (lit k)
 def witnessFor (es : List Place) (k : Int) := val machine []
-  [("r", .range (pl "xs") es), ("size", o k)]
+  [("r", .range (pl "xs").run es), ("size", o k)]
 def realizesSlice (c : Capture) (es : List Place) (k : Int) : Bool :=
   let v := witnessFor es k
   let act := formSlice c k
@@ -4884,7 +4918,7 @@ def subslice := slice "i1" "i2" (some "r")
 def child : Act cx := .formRange "s" "length" "xs" [] refTy subslice (lit 1)
 def subVal (i : Nat) :=
   (witnessFor [slot 0, slot 1] 2).supply
-    [("s", some (.range (pl "xs") [slot i])), ("length", some (o 1))]
+    [("s", some (.range (pl "xs").run [slot i])), ("length", some (o 1))]
 #guard child.formedIn parentState && (parentState.perform child).WellFormed
 -- The root list carries no binding. TemporaryCapture supplies the trace
 -- for both the matching and the wrong child below this parent.
@@ -4933,10 +4967,10 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 -- Slicing a formal indexes its projection, even though the same
 -- element in the machine array lies below the slots descriptor.
 def logical : RangeSource := ⟨"p^", "s", some "p"⟩
-def parentHeld : Option Held := some (.range (pl "xs") [slot 0, slot 1])
-def childHeld : Option Held := some (.range (pl "xs") [slot 1])
-#guard logical.relative none parentHeld (slot 1) == some [1]
-#guard (logical.relative none childHeld (slot 0)).isNone
+def parentHeld : Option Held := some (.range (pl "xs").run [slot 0, slot 1])
+def childHeld : Option Held := some (.range (pl "xs").run [slot 1])
+#guard logical.versionPath none parentHeld (slot 1) == some [1]
+#guard (logical.versionPath none childHeld (slot 0)).isNone
 #guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
 -- A call that writes the whole subrange takes only its slot of the
 -- returned capture, whatever the entries before it left there.
@@ -4952,7 +4986,7 @@ def beforeWrite : Cx :=
   (st.addMapped "first" oldRead m .entry).perform (.lit "nine" (u 9) u64)
 def afterWrite : Cx := beforeWrite.perform (.through "r" [.index "i0"] (.value "nine") "w")
 def withBinding (second : Int) : ArrivalAt cx :=
-  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs") [slot 1])] }
+  { machine with store := storeOf [("xs", .owned (storage second)), ("r", .range (pl "xs").run [slot 1])] }
 
 #guard beforeWrite.facts.any (·.id == "first")
 #guard covers beforeWrite (withBinding 7) (witnessFor [slot 1] 1)
@@ -4982,10 +5016,10 @@ def moveCut : List (Act cx) := [.write "cut" [] (.value "i0") "cut1", .read "cur
 def afterCut := splitState.applyAll moveCut
 def cutArrival (k : Int) : ArrivalAt cx :=
   { arriveCx [("cut", o k), ("xs", .owned (storage 7)),
-      ("l", .range (pl "xs") [slot 0]), ("r", .range (pl "xs") [slot 1])] with
+      ("l", .range (pl "xs").run [slot 0]), ("r", .range (pl "xs").run [slot 1])] with
     entry := storeOf [("cut", o 1)], history := [rootOf "l", rootOf "r"] }
 def cutVal := val (cutArrival 1) [("entry cut", u 1)]
-  [("l", .range (pl "xs") [slot 0]), ("lsize", o 1), ("r", .range (pl "xs") [slot 1]), ("size", o 1)]
+  [("l", .range (pl "xs").run [slot 0]), ("lsize", o 1), ("r", .range (pl "xs").run [slot 1]), ("size", o 1)]
 
 def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
   let (t, m) := st.valuesFor ["l", "r"]
@@ -4995,7 +5029,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
     ((Stated.rel (.cmp .eq term (lit z))).checkedValues cx m).any (decideStated cx.toRelSetting f)
   st.WellFormed && covers st a cutVal && covers t a cutVal &&
     [("l", 0, 3), ("r", 1, 7)].all fun (x, i, z) =>
-      sameHeld (contentIn memo x) (some (.range (pl "xs") [slot i])) &&
+      sameHeld (contentIn memo x) (some (.range (pl "xs").run [slot i])) &&
       readsAs (len (deref x)) 1 && readsAs (.index (deref x) (lit 0)) z
 
 #guard atCut.actsFormed slices && splitState.actsFormed moveCut
@@ -5013,7 +5047,7 @@ def stillSplit (st : Cx) (a : ArrivalAt cx) : Bool :=
 -- Either use the evaluated temporary directly or read back the
 -- binding holding it. The machine stores here include the fresh
 -- parameter binding, with its own validity root.
-def passed : Held := .range (pl "xs") [slot 1]
+def passed : Held := .range (pl "xs").run [slot 1]
 def argName (direct : Bool) := if direct then "r" else "arg"
 def sending (direct : Bool) : Cx :=
   if direct then operands.perform (formSlice right 1)
@@ -5050,8 +5084,8 @@ def bindsRange (direct : Bool) (sent received : Held) (history : List Root) : Pr
     ["p"] [.name (argName direct)]
 
 example (direct : Bool) (es : List Place) :
-    bindsRange direct (.range (pl "xs") es) (.range (pl "xs") es) [rootOf (argName direct)] := by
-  let passed := Held.range (pl "xs") es
+    bindsRange direct (.range (pl "xs").run es) (.range (pl "xs").run es) [rootOf (argName direct)] := by
+  let passed := Held.range (pl "xs").run es
   refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_, ?_⟩
   · intro x h
     by_cases e : x = "p"
@@ -5079,31 +5113,31 @@ example (direct : Bool) (es : List Place) :
     rcases h with ⟨rfl, rfl⟩
     refine ⟨rfl, RelProbe.entryOf "p" refTy passed, rfl, ?_,
       Or.inr ⟨passed, argName direct, RelProbe.entryOf (argName direct) refTy passed, rfl, ?_, rfl, rfl,
-        Or.inr ⟨pl "xs", es, [], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
+        Or.inr ⟨(pl "xs").run, es, [], rfl⟩, ?_⟩⟩ <;> cases direct <;> rfl
 
 -- Read the two equalities from ArgsBind itself. Changing only the caller's
 -- history must fail even when both sides still hold the same range.
 private theorem bindingRequires {direct : Bool} {sent : Held} {es : List Place} {history : List Root}
-    (h : bindsRange direct sent (.range (pl "xs") es) history) :
-    sent = .range (pl "xs") es ∧ history.contains (rootOf (argName direct)) = true := by
+    (h : bindsRange direct sent (.range (pl "xs").run es) history) :
+    sent = .range (pl "xs").run es ∧ history.contains (rootOf (argName direct)) = true := by
   obtain ⟨_, e, he, _, arg⟩ := h.2.2.2.2.2.2.2 "p" (.name (argName direct)) (List.mem_singleton.mpr rfl)
-  change some (RelProbe.entryOf "p" refTy (.range (pl "xs") es)) = some e at he
+  change some (RelProbe.entryOf "p" refTy (.range (pl "xs").run es)) = some e at he
   obtain rfl := (Option.some.inj he).symm
   rcases arg with ⟨_, eq, _⟩ | ⟨hd, y, r, hy, hr, hs, hp, _, valid⟩
   · cases eq
   · obtain rfl := (Term.name.inj hy).symm
-    have found : (callerArg direct sent (.range (pl "xs") es) history).lookup (argName direct) =
+    have found : (callerArg direct sent (.range (pl "xs").run es) history).lookup (argName direct) =
         some (RelProbe.entryOf (argName direct) refTy sent) := by cases direct <;> rfl
     obtain rfl := Option.some.inj (hr.symm.trans found)
     exact ⟨hs.trans hp.symm, valid⟩
 
 example (direct : Bool) :
-    ¬ bindsRange direct (.range (pl "xs") [slot 0]) passed [rootOf (argName direct)] := by
+    ¬ bindsRange direct (.range (pl "xs").run [slot 0]) passed [rootOf (argName direct)] := by
   intro h
-  exact (by decide : Held.range (pl "xs") [slot 0] ≠ passed) (bindingRequires h).1
+  exact (by decide : Held.range (pl "xs").run [slot 0] ≠ passed) (bindingRequires h).1
 
-def orderedPair := Held.range (pl "xs") [slot 0, slot 1]
-def reversedPair := Held.range (pl "xs") [slot 1, slot 0]
+def orderedPair := Held.range (pl "xs").run [slot 0, slot 1]
+def reversedPair := Held.range (pl "xs").run [slot 1, slot 0]
 
 example (direct : Bool) :
     ¬ bindsRange direct reversedPair orderedPair [rootOf (argName direct)] := by
@@ -5143,7 +5177,7 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨(pl "xs").run, [slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 -- A return frame must still name the caller's exact selection. The two-slot
 -- control distinguishes order even though the base and the set are the same.
@@ -5159,11 +5193,11 @@ example (direct : Bool) :
   intro e he
   obtain rfl := List.mem_singleton.mp he
   refine ⟨rfl, Or.inr ⟨argName direct, T.arr u64, rfl, ?_, ?_, rfl,
-    Or.inr ⟨pl "xs", [slot 0, slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
+    Or.inr ⟨(pl "xs").run, [slot 0, slot 1], [], rfl⟩⟩⟩ <;> cases direct <;> rfl
 
 private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es : List Place}
-    (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs") es)]) :
-    contentIn (evalAll cx v st) (st.canon (argName direct)) = some (.range (pl "xs") es) := by
+    (h : ReturnArgs cx st (lookupCall direct) v [RelProbe.entryOf "p" refTy (.range (pl "xs").run es)]) :
+    contentIn (evalAll cx v st) (st.canon (argName direct)) = some (.range (pl "xs").run es) := by
   rcases (h.2.2 _ (List.mem_singleton.mpr rfl)).2 with ⟨_, _, _, eq, _⟩ | ⟨r, _, hr, eq, _⟩
   · cases eq
   · change some (argName direct) = some r at hr
@@ -5172,7 +5206,7 @@ private theorem returnedCapture {direct : Bool} {st : Cx} {v : SValuation} {es :
 
 example (direct : Bool) :
     ¬ ReturnArgs cx (sending direct) (lookupCall direct) (witnessFor [slot 1] 1)
-      [RelProbe.entryOf "p" refTy (.range (pl "xs") [slot 0])] := by
+      [RelProbe.entryOf "p" refTy (.range (pl "xs").run [slot 0])] := by
   intro h
   have bad := congrArg (fun x => sameHeld x (some passed)) (returnedCapture h)
   cases direct <;> change true = false at bad <;> contradiction
@@ -5198,7 +5232,7 @@ example (direct : Bool) :
     (evalInt setting recipient (.index (deref "p") (lit 1))).isNone &&
     (evalInt setting { recipient with history := [] } (.index (deref "p") (lit 0))).isNone &&
     !sameHeld (contentIn (evalAll cx v st) (st.canon (argName direct)))
-      (some (.range (pl "xs") [slot 0]))
+      (some (.range (pl "xs").run [slot 0]))
 
 end EqualExtents
 
@@ -5214,7 +5248,7 @@ namespace OverlappingActuals
 def slot (i : Nat) := (pl "xs").below [Layout.slots, i]
 def versionOf (isRange : Bool) (xs : List Int) := if isRange then projV xs else arrV xs
 def capture (isRange : Bool) : Held :=
-  if isRange then .range (pl "xs") [slot 0, slot 1] else .ref (pl "xs")
+  if isRange then .range (pl "xs").run [slot 0, slot 1] else .ref (pl "xs")
 def a (isRange : Bool) : ArrivalAt stSetting :=
   { arrive [("xs", .owned EqualExtents.xs), ("p", capture isRange), ("q", .ref (slot 1))] with
     place := fun r => if r == "q^" then some (slot 1) else if r == "p^" then some (pl "xs") else some (pl r)
@@ -5288,7 +5322,7 @@ def describesAfter (r : Bool) : Bool :=
   let bad := { v r with base := fun x => if x == "entry p^" then some (versionOf r [3, 9]) else (v r).base x }
   !covered (after r) (left r) bad &&
     !(modelsProblems (after r) (pointFrame stSetting (after r) bad (left r)) bad).isEmpty
-#guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs") [slot 1, slot 0]) }
+#guard !covered (before true) (a true) { v true with own := fun _ => some (.range (pl "xs").run [slot 1, slot 0]) }
 
 -- The contract alone can require separation. A result subscript has
 -- no value at the call, so its comparison includes every offset.
@@ -5667,9 +5701,9 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_⟩
   · cases r <;> exact List.mem_cons_self
-  all_goals cases r <;> rfl
+  all_goals cases r <;> first | rfl | exact ⟨rfl, rfl⟩
 
 -- Realize the very same physical change as a nested call. Its only
 -- effect is the second reference's whole target.
@@ -5703,7 +5737,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -5723,6 +5757,7 @@ example (r : Bool) :
     · intro q hq
       obtain rfl := List.mem_singleton.mp hq
       cases r <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases r <;> rfl
   · cases r <;> rfl
   · intro s tag h
     exact False.elim (List.not_mem_nil h)
@@ -5909,11 +5944,6 @@ gives there. -/
 
 namespace ReturnReads
 
-/-- A referent read the map gives no value agrees with nothing. -/
-theorem unmapped_disagrees {σ : StateSetting} {m : ReadMap} {f g : RelFrame σ.toRelSetting} {u : ReadUse}
-    {atEntry : Bool} (hs : u.selection = some atEntry) (hm : u.mapped m = none) : ¬ u.Agrees σ m f g := by
-  simp [ReadUse.Agrees, hs, hm]
-
 /-- A clause with a read the map leaves without a value is not rewritten. -/
 theorem unread_unchecked {σ : StateSetting} {m : ReadMap} {s : Stated} {avoid : List String}
     (h : (s.readUses.all fun u => (u.mapped m).isSome ||
@@ -6063,7 +6093,10 @@ theorem sourced : CallReadSources cx arrHeld arrInfo (val arrA []) arrFrame := b
     cases hr'
     exact ⟨arrArg, T.arr u64, rfl, rfl, sTarget, rfl, rfl⟩
   · obtain rfl := List.mem_singleton.mp hu'
-    exact ⟨rfl, fun _ hsel => nomatch hsel⟩
+    refine ⟨⟨rfl, fun e he _ => ?_⟩, fun _ hsel => nomatch hsel⟩
+    have he' : some (entryOf "out" T.insn (.owned (jump 4))) = some e := he
+    cases he'
+    exact ⟨_, rfl⟩
 
 end UnselectedRoute
 
@@ -6092,7 +6125,7 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
 theorem not_returned :
     ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
   intro h
-  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.1
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.2.1
   have hn := hk "N" _ _ rfl
   have hn' : (none : Option Held) = some (.owned (u 8)) := hn
   cases hn'
@@ -6119,7 +6152,7 @@ def element : Stated := .rel (.cmp .le (lit 1) (.index (n "w") (lit 0)))
 def extent : Stated := .rel (.cmp .le (lit 2) (len (n "w")))
 
 def slot (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
-def range : Held := .range (pl "xs") [slot 0, slot 1]
+def range : Held := .range (pl "xs").run [slot 0, slot 1]
 
 def sigI (s : Stated) : EntrySig (settingOf s) :=
   { fn := "f", params := [("p", T.ref (T.arr u64), true)], ranges := [("p", .contiguous)], ctx := {},
@@ -6169,7 +6202,7 @@ theorem invariant_returned : InvariantsAtReturn (settingOf extent) (info extent)
 -- The control: a range of one element does not meet the bound of two.
 #guard !decideStated (settingOf extent).toRelSetting
   { frame extent with
-    roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs") [slot 0], ty := T.ref (T.arr u64) }] }
+    roots := [{ name := "q", root := rootOf "p", held := .range (pl "xs").run [slot 0], ty := T.ref (T.arr u64) }] }
   (overReferent extent)
 
 /-- The invariant `extent` 819 times over: 4094 expression nodes, which its
@@ -6200,7 +6233,7 @@ reference no value, and the continuation adds no fact of the clause. -/
 namespace MixedPaths
 
 def slot (i : Nat) : Place := (pl "ys").below [Layout.slots, i]
-def range : Held := .range (pl "ys") [slot 0]
+def range : Held := .range (pl "ys").run [slot 0]
 def base : Cx := ({} : Cx).applyAll
   [.lit "X" (arrV [3, 7]) (T.arr u64), .declare "xs" "xs" "X" "xs0",
    .lit "Y" (arrV [3, 7]) (T.arr u64), .declare "ys" "ys" "Y" "ys0",
@@ -6307,7 +6340,7 @@ def observed : Cx :=
 def before : Cx :=
   (observed.addValue "vi" (.read (entryVerName "i") []) u64).addNode "r" (.val (.summary [target])) (T.ref (T.arr u64))
 def row (k : Nat) : Place := (pl "xs").below [Layout.slots, k]
-def range (k : Nat) : Held := .range (row k) [(row k).below [Layout.slots, 0]]
+def range (k : Nat) : Held := .range (row k).run [(row k).below [Layout.slots, 0]]
 def a : ArrivalAt cx :=
   { store := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [6]]))],
     entry := storeOf [("p", .ref (pl "xs")), ("i", o 0), ("xs", .owned (rowsV [[3], [5]]))],
@@ -6344,7 +6377,7 @@ target now holds a value. -/
 
 namespace ConsumedRange
 
-def range : Held := .range (pl "xs") []
+def range : Held := .range (pl "xs").run []
 def held : Cx := (({} : Cx).applyAll
   [.lit "X" (arrV [3, 7]) (T.arr u64), .declare "xs" "xs" "X" "xs0"]).addNode "r"
     (.val (.summary [{ cond := [], root := "xs", ver := "xs0", path := [], capture := .all }])) (T.ref (T.arr u64))
@@ -6391,7 +6424,7 @@ it, typed as a reference to `ty`. -/
 def before (ty : T) : Cx :=
   ((observed ty).addValue "vi" (.lit (u 0)) u64).addNode "r" (.val (.summary [target])) (T.ref u64)
 def slot : Place := (pl "xs").below [Layout.slots, 0]
-def range : Held := .range (pl "xs") [slot]
+def range : Held := .range (pl "xs").run [slot]
 def pairs : Owned := .fullArray [pairV 3 4 0]
 def a : ArrivalAt cx :=
   { arriveCx [("p", range), ("xs", .owned pairs)] with
@@ -7175,7 +7208,7 @@ example : ActOutput operands (formSlice left 1) original original :=
 
 example : ¬ ActOutput operands (formSlice left 1) original other := by
   intro h
-  have e := congrArg (fun x => sameHeld x (some (.range (pl "xs") [slot 0]))) (h.2 "r" rfl)
+  have e := congrArg (fun x => sameHeld x (some (.range (pl "xs").run [slot 0]))) (h.2 "r" rfl)
   change true = false at e
   contradiction
 
@@ -7184,7 +7217,7 @@ def loop : HeaderInfo :=
   { name := "L", writes := [], summaries := [("r", locationsOf incoming "r")] }
 def summaryValue (i : Nat) :=
   (loop.withSummaries incoming (withBinding 7) other).supply
-    [("L r summary", some (.range (pl "xs") [slot i]))]
+    [("L r summary", some (.range (pl "xs").run [slot i]))]
 
 #guard loop.summaries == [("r", [runOf "xs"])]
 #guard loop.formedIn incoming [] && covers incoming (withBinding 7) (summaryValue 0)
@@ -7213,7 +7246,7 @@ def before : Cx := ({} : Cx).applyAll
   [.lit "data" branches (T.arr T.insn), .declare "xs" "xs" "data" "xs0",
    .lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "i2" (u 2) u64,
    .formRange "r" "size" "xs" [] runTy (slice "i1" "i2") (lit 1)]
-def v := val arrival [] [("r", .range (pl "xs") [slot 1])]
+def v := val arrival [] [("r", .range (pl "xs").run [slot 1])]
 def part (path : SPath) (ty : T := T.ref u64) : Act cx := .refPart "p" "r" path ty
 def payload := part [.index "i0", .payload "Branch" "c"]
 def nine := (before.perform payload).applyAll [.lit "nine" (u 9) u64]
@@ -7274,7 +7307,7 @@ def visit (n : Nat) : ArrivalAt cx :=
               ("x", .ref (slot (if n == 0 then 0 else 1)))] with
     history := ["part", "first", "second", "x"].map rootOf }
 def valued (h : HeaderInfo) (back : Cx) : Nat → SValuation
-  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs") [slot 0, slot 1])]) (fun _ => none)
+  | 0 => h.atArrival seed seed (visit 0) (val (visit 0) [] [("part", .range (pl "xs").run [slot 0, slot 1])]) (fun _ => none)
   | n + 1 => h.atArrival seed back (visit (n + 1)) (valued h back n) (fun _ => none)
 
 #guard h.summaries == [("x", [{ root := "xs", steps := [.run .range, .place (.index "*")] }])] && settledAt h back
@@ -7663,7 +7696,7 @@ def hdr := header cx never seed h
 def rebind : Act cx := .write "r" [] (.value "fromY") "next"
 def back := hdr.perform rebind
 def cap (r : String) (indices : List Nat := [1]) : Held :=
-  .range (pl r) (indices.map fun i => (pl r).below [Layout.slots, i])
+  .range (pl r).run (indices.map fun i => (pl r).below [Layout.slots, i])
 def visit (held : Held) : ArrivalAt cx :=
   { arriveCx [("xs", .owned (storage 7)), ("ys", .owned (storage 8)), ("r", held)] with
     history := [rootOf "r"] }
@@ -8161,7 +8194,7 @@ def saved := RangeChoice.cap "xs" [0]
 def original := storeOf [("xs", .owned oneSlot), ("r", saved)]
 def start : ArrivalAt env :=
   { entry := original, store := original, took := machine.took, place := machine.place,
-    history := #[⟨[], .refBind (rootOf "r") [slot 0] ⟨some (pl "xs"), []⟩, [], false⟩] }
+    history := #[⟨[], .refBind (rootOf "r") [slot 0] ⟨some (pl "xs").run, []⟩, [], false⟩] }
 def write (p : Place) : Event := ⟨[], .access { kind := .write, place := p }, [], false⟩
 def visit (cap : Held) : ArrivalAt env :=
   { start with
@@ -8335,10 +8368,10 @@ example (piece : LocalInvariantHolds) (σ : StateSetting) (st : State σ) (here 
     (laws : StateLaws σ) (sound : DerivesSound σ deriveAt) (formed : st.WellFormed = true)
     (apart : st.bindingsApart (Stated.rel inv.rel).names = true)
     (reads : ReadsAvailable σ st here [.rel inv.rel] out)
-    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (realized : out w)
+    (held : ReadsHeld σ st here (st.readsFor [.rel inv.rel])) (folds : StoresFold here) (realized : out w)
     (covered : CoversUnder σ st here w) :
     ∃ u, CoversUnder σ (st.localInvariant deriveAt inv "local") here u ∧ FromInput st here out u := by
-  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held w realized covered
+  obtain ⟨u, hu, kept⟩ := piece σ deriveAt st inv "local" here out laws sound formed apart reads held folds w realized covered
   exact ⟨u, hu, w, realized, covered, kept⟩
 
 end LocalAfterHeader
@@ -8605,7 +8638,7 @@ def bound := parentState.perform (.declare "p" "binding" "r" "pv")
 def atBinding (slots : List Place) : ArrivalAt cx :=
   { machine with
     history := [rootOf "binding"]
-    store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs") slots)] }
+    store := storeOf [("xs", .owned (storage 7)), ("binding", .range (pl "xs").run slots)] }
 def current := atBinding [slot 0, slot 1]
 
 #guard !accepted parentState machine
@@ -8633,9 +8666,9 @@ def parent : State traced := ({} : State traced).applyAll
    .formRange "r" "size" "xs" [] refTy left (lit 1)]
 def cut := slice "i0" "i1" (some "r")
 def inputs := (witnessFor [slot 0] 1).supply
-  [("s", some (.range (pl "xs") [slot 0])), ("length", some (o 1))]
+  [("s", some (.range (pl "xs").run [slot 0])), ("length", some (o 1))]
 def bind (b : Place) (es : List Place) : Event :=
-  ⟨[], .refBind (rootOf "r") es ⟨some b, []⟩, [], false⟩
+  ⟨[], .refBind (rootOf "r") es ⟨some b.run, []⟩, [], false⟩
 def firstBind := bind (pl "xs") [slot 0]
 def ended : History := #[firstBind, ⟨[], .scopeEnd [rootOf "r"], [], false⟩]
 def visit (h : History) : ArrivalAt traced :=
@@ -8646,7 +8679,7 @@ def rebound := ended.push (bind (pl "xs") [slot 1])
 
 #guard parent.WellFormed && (Act.formRange "s" "length" "xs" [] refTy cut (lit 1)).formedIn parent
 #guard (visit rebound).store.get? (pl "r") == none && traced.refValid rebound (rootOf "r")
-#guard sameHeld (contentIn (evalAll traced inputs parent) "r") (some (.range (pl "xs") [slot 0]))
+#guard sameHeld (contentIn (evalAll traced inputs parent) "r") (some (.range (pl "xs").run [slot 0]))
 #guard accepts #[firstBind] && !accepts ended
 #guard !accepts rebound
 #guard !accepts (ended.push (bind (pl "other") [slot 0]))
@@ -8726,7 +8759,7 @@ def env : StateSetting :=
   { cx with
     rowSlots := slotsOf
     layoutSupport := fun _ _ q => match q with
-      | .rowSlots _ => [[Layout.cap], [Layout.head]]
+      | .rowSlots _ | .segment _ => [[Layout.cap], [Layout.head]]
       | _ => [] }
 /-- One filled slot of two. -/
 def window : Owned := .agg false 0 (Parts.ofList
@@ -9402,8 +9435,8 @@ def carriedTrue (st : CxI) (k y : Int) : List Bool := st.carried.map fun c =>
 the first arrival: three relations true there are contradictory with `N` as
 8, and `theorySup` bounds `vy` by 1 where it is 5. Both laws now take
 `ConstantsRead` of the frame, which this frame does not meet. The derivation
-of `cxI` fails `DerivesSound` for the same reason, which that statement still
-allows. -/
+of `cxI` finds `positive`, which covers that arrival, contradictory, so
+`DerivesSound` and `ContradictoryHasNoArrival` take `ConstantsInStore` too. -/
 
 def frame0 : RelFrame cxI.toRelSetting :=
   frameOf cxI moved (evalAll cxI (v 0 5) moved) (a 0 5).entry (a 0 5).store (a 0 5).history
@@ -9415,7 +9448,7 @@ def positive : CxI := moved.addFact "positive" [] (.rel (.cmp .ge (n "vy") (lit 
 #guard cxI.theoryContra refuted && refuted.all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard cxI.theorySup (scaled 8) (n "vy") == some 1 && (scaled 8).all (evalRel cxI.toRelSetting frame0 · == some true)
 #guard evalRel cxI.toRelSetting frame0 (.cmp .le (n "vy") (.lit 128 true 1)) == some false
-#guard (probsF positive 0 5).isEmpty && IntervalTheory.derives cxI positive .falsum
+#guard (probsF positive 0 5).isEmpty && ObligationProblem.derives (σ := cxI) positive .falsum
 
 /-- The first arrival's stores hold `N` at 0, and it folds to 8. -/
 theorem stores_apart : ¬ ConstantsInStore cxI.toRelSetting frame0 := by
@@ -9430,7 +9463,7 @@ neither law fails in that frame, and the join still carries the false form.
 So the join's own folding needs the premise on the stores. -/
 
 def unfolded : RelSetting := { RelProbe.setting with constant := fun _ => none }
-def cxP : StateSetting := cxWith tRowCmp (IntervalTheory.contra unfolded) (IntervalTheory.sup unfolded)
+def cxP : StateSetting := cxWith tRowCmp (ObligationProblem.contra unfolded) (ObligationProblem.sup unfolded)
 
 def sigP : EntrySig cxP :=
   { fn := "f", params := ([("x", u64, false), ("y", u64, false)] : List (String × T × Bool)),
@@ -9626,7 +9659,7 @@ def input (x ver : String) : CxP :=
 def inputs : List CxP := [input "A" "s1", input "B" "s2"]
 def joined : CxP := join cxP "J" fork inputs
 
-def held : Held := .range (pl "xs") [EqualExtents.slot 0, EqualExtents.slot 1]
+def held : Held := .range (pl "xs").run [EqualExtents.slot 0, EqualExtents.slot 1]
 def store : Store := storeOf [("xs", .owned (arrV [3, 7])), ("s", held)]
 def a : ArrivalAt cxP :=
   { store, entry := store, history := ([rootOf "s"] : List Root),
@@ -9872,15 +9905,15 @@ def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
 
 /-- The arrival passing the elements `es` of the two-element array `xs`. -/
 def arrival (es : List Place) : ArrivalAt cxR :=
-  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
-    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs").run es)],
+    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs").run es)],
     history := [rootOf "p"],
     place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
 
 def witnessR (es : List Place) : SValuation :=
   let a := arrival es
   { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
-    own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+    own := fun x => if x == "&p" then some (.range (pl "xs").run es) else none,
     took := a.took, place := a.place }
 
 def probsR (es : List Place) : List String :=
@@ -9951,8 +9984,8 @@ def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
 
 /-- The arrival passing the elements `es` of the two-element array `xs`. -/
 def arrival (es : List Place) : ArrivalAt cxL :=
-  { store := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
-    entry := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs") es)],
+  { store := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs").run es)],
+    entry := storeOf [("xs", .owned (arrV [1, 0])), ("p", .range (pl "xs").run es)],
     history := [rootOf "p"],
     place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
 
@@ -9960,7 +9993,7 @@ def probs (es : List Place) : List String :=
   let a := arrival es
   (checkCovers cxL st a
     { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
-      own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+      own := fun x => if x == "&p" then some (.range (pl "xs").run es) else none,
       took := a.took, place := a.place } (fun _ => "")).problems
 
 /-- The premises of an entry arrival before the reads were asked for, those
@@ -9969,9 +10002,9 @@ def before (es : List Place) : Bool :=
   let a := arrival es
   let fr := entryFrame cxL sigL a
   sigL.formed && comparedApart cxL sigL a.entry fr.roots &&
-    a.store.get? (pl "p") == some (.range (pl "xs") es) &&
-    typedHeld cxL (.range (pl "xs") es) refTy && cxL.refValid a.history (rootOf "p") &&
-    captureTyped cxL (T.arr u64) (some .contiguous) a.entry (pl "xs") (.range (pl "xs") es) &&
+    a.store.get? (pl "p") == some (.range (pl "xs").run es) &&
+    typedHeld cxL (.range (pl "xs").run es) refTy && cxL.refValid a.history (rootOf "p") &&
+    captureTyped cxL (T.arr u64) (some .contiguous) a.entry (pl "xs") (.range (pl "xs").run es) &&
     sigL.contract.requires.all (decideStated cxL.toRelSetting fr)
 
 /-- What the reads' availability asks of the range's length. -/
@@ -10132,7 +10165,7 @@ namespace Layouts
 
 def has (w : Owned) (ty : T) (s : ObservationStep) : Bool := (s.part cx w ty).isSome
 def apart (w : Owned) (ty : T) (s t : ObservationStep) : Bool :=
-  [LayoutQuery.slot 0, .slot 1, .slot 9, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
+  [LayoutQuery.slot 0, .slot 1, .slot 9, .segment 0, .measure "len", .rowSlots .all, .rowSlots .whole].all fun q =>
     layoutApart cx w ty s t q && layoutApart cx w ty t s q && layoutApart cx w ty s s q
 
 #guard [T.arr u64, T.wordStorage].all fun ty =>
@@ -10171,7 +10204,7 @@ def st (next : Nat) (declared : SRowSelection) : State (layout next) :=
   let st := st.addValue "r" (.ref [target]) (T.ref (T.arr u64))
   { st with known := st.known.map fun (r, d) =>
       (r, { d with reads := [{ path := [], selection := .all }], writes := [{ path := [], selection := declared }] }) }
-def captured : Held := .range (pl "xs") [(pl "xs").below [0]]
+def captured : Held := .range (pl "xs").run [(pl "xs").below [0]]
 def a (next : Nat) (last : Int) : ArrivalAt (layout next) :=
   { store := storeOf [("xs", .owned (projV [1, 3, last])), ("p", .ref (pl "xs")), ("r", captured)],
     entry := storeOf [("xs", .owned (projV [1, 3, 7])), ("p", .ref (pl "xs"))],
@@ -10226,7 +10259,7 @@ def slotsGood (next : Nat) : Bool :=
 -- With `next` the slot past the last element, the setting has the law and the
 -- declared write gives the write of the length no authority.
 #guard slotsGood 2 && !Length.taken 2 (.window "next") 9 true
-#guard [LayoutQuery.slot 0, .measure "len", .rowSlots .all].all fun q =>
+#guard [LayoutQuery.slot 0, .segment 1, .measure "len", .rowSlots .all].all fun q =>
   [(RowStorage.window, SRowSelection.window "next"), (RowStorage.ring, .window "next"), (RowStorage.segments, .all)].all
     fun (w, sel) => slotsApart RowStorage.env w T.wordStorage sel (fun _ => none) q
 
@@ -10269,7 +10302,7 @@ def st : State nest :=
     [.lit "one" (u 1) u64, .lit "new" (leaf 1) T.pair]
   let rows : List RowRegion := [{ path := [], selection := .all }]
   { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
-def xs (second : Path) : Held := .range (pl "xs") [(pl "xs").below [0], (pl "xs").below second]
+def xs (second : Path) : Held := .range (pl "xs").run [(pl "xs").below [0], (pl "xs").below second]
 def a (second : Path) : ArrivalAt nest :=
   let s := storeOf [("xs", .owned (node [node [leaf 0], leaf 0])), ("p", xs second)]
   { store := s, entry := s, history := [rootOf "p"], took := fun _ => none,
@@ -10314,7 +10347,7 @@ def st : State layout :=
   let st := ((Length.st 2 (.measure "len")).addNode "p1" (.ver .base) (T.arr u64)).setRoot "p^" "p1"
   let rows : List RowRegion := [{ path := [], selection := .all }]
   { st with known := st.known.map fun (r, d) => (r, { d with reads := rows, writes := rows }) }
-def captured : Held := .range (pl "xs") [(pl "xs").below [1]]
+def captured : Held := .range (pl "xs").run [(pl "xs").below [1]]
 def vacant : Owned := .agg false 0 (.full (u 1) (.vacant .nil))
 def a : ArrivalAt layout :=
   { Length.a 2 7 with store := storeOf [("xs", .owned vacant), ("p", .ref (pl "xs")), ("r", captured)] }
@@ -10343,7 +10376,7 @@ refuse a content the store's part took, so no place a path names lies directly
 in a map (`Owned.partAt`). -/
 namespace Entry
 
-def map : Owned := .keyed .nil
+def map : Owned := .keyed (.nil false)
 
 #guard (map.setAt [0] none).isSome && (map.setAt [0] (some (.agg false 1 (Parts.ofList [some (u 1)])))).isSome
 #guard (map.setAt [0] (some (u 1))).isNone && !map.partAt [0]
@@ -10370,8 +10403,8 @@ def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : A
     (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
-      attributedWrite st a t.root q && placeApart st a t.root q && (!later || placeApart st a' t.root q) &&
-        ancestorsKept a.store a'.store q
+      attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10383,8 +10416,8 @@ def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
     (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
-    shownAlike σ st v a a' (callPlaces σ st info v a.store) && info.returnClauses.isEmpty &&
-    storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
+    shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
+    info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
 /-- The places of a call's row, in its order. -/
 def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a : ArrivalAt σ) :
@@ -10508,9 +10541,9 @@ def two (w r : RowRegion) : Bool :=
      { name := "i", root := rootOf "i", held := o 1, ty := u64 }]
 
 #guard !two elem.2 elem.2 && !two len.2 len.2
--- A write of the length and a use of the window's last slot: the lookup of the
--- slot reads the length.
-#guard !two len.2 last.2
+-- A write of the length and a use of the window's last slot. The lookup of the
+-- slot reads the length, and a measure overlaps no slot [WIN-2].
+#guard two len.2 last.2
 -- The row of the prelude's `take_back`.
 #guard premises [last, len] && compared [last, len] && compared [last]
 

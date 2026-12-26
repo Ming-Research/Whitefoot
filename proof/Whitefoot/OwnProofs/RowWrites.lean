@@ -12,7 +12,7 @@ realized row meets the check of every event at the event's place in the row
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace RowWrites
 
 open RowOwners (NoWrites noWrites_append noWrites_flatMap noWrites_resolve noWrites_leaf noWrites_args)
@@ -164,7 +164,7 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
           | Arg.ref p => resolveAccesses kw c st p).filter fun a : SAccess Ty => a.kind == .write).length
     rw [List.filter_append, List.filter_append, resolve, args]
     cases targetConsumed c p <;> rfl
-  | read p => simp [evWrites, evAccesses, resolve]
+  | read p => simp [evWrites, evAccesses, resolve, filter_none (RowOwners.noWrites_valueRead (kw := kw) c st p)]
   | test p v => simp [evWrites, evAccesses, resolve]
   | branch p => simp [evWrites, evAccesses, resolve]
   | ret s r => simp [evWrites, evAccesses, leaves]
@@ -218,7 +218,9 @@ theorem RowRun.event_writes (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
     variantHeld d.widths d.context a.input d.snapshot accs a.accesses e = true ∧
       writesHeld d.R.tc d.snapshot accs a.accesses (evAccesses d.widths d.context a.input a.index e)
         (evWrites d.widths d.context a.input d.snapshot accs a.index a.accesses e) = true := by
-  have check := (stepLeaves_parts d.stepChecks.2).writesMatchSources
+  have checked := d.compared
+  simp only [rowCompared, Bool.and_eq_true] at checked
+  have check := checked.2
   unfold writesMatchSources at check
   rw [events] at check
   exact RowWrites.matches_at d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)

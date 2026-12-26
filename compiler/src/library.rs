@@ -96,29 +96,57 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The path of the one record the draft states otherwise than the library.
-const PROCESS_RECORD: &str = "std/process/module.wfm";
+/// The parts of host module records that the draft states otherwise than the
+/// active specification, each as `lib/std` writes it and as the draft does.
+/// The first two are effect rows in the draft's order of entries [EFF-1]. In
+/// the third, `release_map_reserve` takes the map itself, which is an ordinary
+/// value in the draft [SHARE-1, PRE-2]. In the fourth, a cancellation state is
+/// `nocopy`: it settles once in the draft, so a program must hold no copy of
+/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. The switch
+/// to the draft (#480) writes them in `lib/std` and removes this table.
+const DRAFT_PARTS: [(&str, &str); 4] = [
+    ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
+    ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
+    (
+        "(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter)",
+        "(map: &ConcurrentHashMap<V>, meter: &MemoryMeter)",
+    ),
+    (
+        "public opaque struct CancelState {",
+        "public opaque nocopy struct CancelState {",
+    ),
+];
 
-/// [SHARE-1, PRE-2] Under the draft's rules a map is an ordinary value, and
-/// `release_map_reserve` takes the map itself: the parameter as the library's
-/// record writes it and as the draft's does.
-const DRAFT_RESERVE_MAP: (&str, &str) = (
-    "(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter)",
-    "(map: &ConcurrentHashMap<V>, meter: &MemoryMeter)",
-);
-
-/// The draft's record of `std::process`.
-static DRAFT_PROCESS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (written, draft) = DRAFT_RESERVE_MAP;
-    include_str!("../../lib/std/process/module.wfm").replace(written, draft)
+/// The text of each of [`RECORDS`], in their order, as the draft states it.
+static DRAFT_TEXTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    RECORDS
+        .iter()
+        .map(|(_, text)| {
+            DRAFT_PARTS
+                .iter()
+                .fold((*text).to_owned(), |text, (active, draft)| text.replace(active, draft))
+        })
+        .collect()
 });
 
 /// The records of [`RECORDS`] as `rule_set` states them.
 fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str, &'static str)> {
-    RECORDS.iter().map(move |(path, text)| match rule_set {
-        crate::RuleSet::Draft if *path == PROCESS_RECORD => (*path, DRAFT_PROCESS.as_str()),
-        crate::RuleSet::Active | crate::RuleSet::Draft => (*path, *text),
-    })
+    RECORDS
+        .iter()
+        .enumerate()
+        .filter(move |(_, (path, _))| {
+            record_module(path).is_none_or(|(module, _)| offers(&module.join("::"), rule_set))
+        })
+        .map(move |(index, (path, text))| match rule_set {
+            crate::RuleSet::Active => (*path, *text),
+            crate::RuleSet::Draft => (*path, DRAFT_TEXTS[index].as_str()),
+        })
+}
+
+/// Whether the library under `rule_set` has the module at `path`. The draft
+/// states no snapshot export, so its library has no `std::snapshot` [PRE-2].
+fn offers(path: &str, rule_set: crate::RuleSet) -> bool {
+    rule_set == crate::RuleSet::Active || path != "snapshot"
 }
 
 /// The symbol of the build's definition of the host function whose symbol
@@ -156,21 +184,23 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::ordered_map", &[]),
 ];
 
-/// The standard library's modules as registered modules: its graph's rows
-/// in order, `offset` places after the modules that precede them [MOD-10].
-pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
+/// The standard library's modules under `rule_set` as registered modules: its
+/// graph's rows in order, `offset` places after the modules that precede them
+/// [MOD-10].
+pub(crate) fn modules(offset: usize, rule_set: crate::RuleSet) -> Vec<crate::ModuleRecord> {
     let path = |text: &str| -> Vec<String> { text.split("::").map(str::to_owned).collect() };
-    MODULES
+    let rows: Vec<_> = MODULES
         .iter()
+        .filter(|(module, _)| offers(module, rule_set))
+        .collect();
+    rows.iter()
         .map(|(module, dependencies)| {
             crate::ModuleRecord::in_package(
                 crate::Package::Standard,
                 path(module),
                 dependencies
                     .iter()
-                    .filter_map(|dependency| {
-                        MODULES.iter().position(|(other, _)| other == dependency)
-                    })
+                    .filter_map(|dependency| rows.iter().position(|(other, _)| other == dependency))
                     .filter_map(|index| crate::ModuleId::from_index(offset + index))
                     .collect(),
             )
@@ -230,7 +260,7 @@ pub(crate) fn bundle_part<'input>(
     if written.is_empty() {
         return None;
     }
-    let library = modules(1);
+    let library = modules(1, rule_set);
     let mut modules = vec![crate::ModuleRecord::new(
         Vec::new(),
         (1..=library.len())
@@ -553,28 +583,73 @@ mod tests {
     }
 
     /// [PRE-2] Under the draft's rules the record of each host module the
-    /// draft's appendix B states, all but `std::snapshot`, is its text there,
-    /// and the draft's `std::process` differs from the library's in the one
-    /// parameter it changes.
+    /// draft's appendix B states is that text, no other record changes, and
+    /// the appendix states every host module there is: `std::snapshot`, which
+    /// it leaves out, is none.
     #[test]
-    fn the_draft_host_modules_are_the_draft_appendix_text() {
+    fn the_host_modules_are_the_drafts_text_under_its_rules() {
         let appendix = include_str!("../../spec/next/kernel-appendix.md");
-        for module in HOST_MODULES.iter().filter(|module| **module != "snapshot") {
-            let path = format!("std/{module}/module.wfm");
-            let (_, text) = super::records_under(crate::RuleSet::Draft)
+        let mut hosts = Vec::new();
+        for (path, draft) in super::records_under(crate::RuleSet::Draft) {
+            let (_, active) = RECORDS
+                .iter()
                 .find(|(record, _)| *record == path)
-                .expect("every host module is carried");
-            assert!(
-                appendix.contains(&format!("```\n{text}```\n")),
-                "{path} is an appendix B record"
-            );
+                .expect("the draft's library is the active one's modules");
+            let stated = path
+                .strip_prefix("std/")
+                .and_then(|record| appendix.split(&format!(", the record `{record}`:\n\n```\n")).nth(1))
+                .and_then(|rest| rest.split("```\n").next());
+            if let Some(stated) = stated {
+                assert_eq!(draft, stated, "{path} is the draft's text");
+                hosts.push(
+                    super::record_module(path)
+                        .expect("a library path")
+                        .0
+                        .join("::"),
+                );
+            } else {
+                assert_eq!(draft, *active, "{path} has one text");
+            }
         }
-        let differing = super::records_under(crate::RuleSet::Active)
-            .zip(super::records_under(crate::RuleSet::Draft))
-            .filter(|(active, draft)| active != draft)
-            .map(|(active, _)| active.0)
-            .collect::<Vec<_>>();
-        assert_eq!(differing, [super::PROCESS_RECORD]);
+        let rows = appendix.matches(", the record `").count();
+        assert_eq!(
+            hosts.len(),
+            rows,
+            "each record the appendix states is carried"
+        );
+        let modules = super::modules(0, crate::RuleSet::Draft);
+        let registered: Vec<&str> = HOST_MODULES
+            .iter()
+            .copied()
+            .filter(|host| {
+                modules
+                    .iter()
+                    .any(|module| module.is_at(crate::Package::Standard, &[(*host).to_owned()]))
+            })
+            .collect();
+        assert_eq!(registered, hosts);
+        assert!(!hosts.contains(&"snapshot".to_owned()));
+    }
+
+    /// [PRE-2, MOD-13] a program naming `std::snapshot` is accepted by the
+    /// active rules and refused at the path it writes by the draft's, whose
+    /// library has no such module.
+    #[test]
+    fn a_draft_program_names_no_snapshot_module() {
+        let source = b"alias SnapshotJob = std::snapshot::Job;\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+        let inputs = [crate::SourceInput::new("snapshot.wf", source)];
+        if let Err(failure) = crate::check(&inputs, crate::CompilerLimits::default()) {
+            panic!("the active rules accept the program:\n{failure}");
+        }
+        let failure = crate::driver::check_under(
+            &inputs,
+            crate::CompilerLimits::default(),
+            crate::RuleSet::Draft,
+        )
+        .expect_err("the draft's library has no std::snapshot")
+        .to_string();
+        assert!(failure.contains("snapshot.wf:1:"), "{failure}");
+        assert!(failure.contains("std::snapshot"), "{failure}");
     }
 
     /// [PRE-2] the checker's self-changing host handles are exactly the rows

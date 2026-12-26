@@ -57,6 +57,20 @@ the source. No join in `firstCaseCode` is written by hand.
   started before each return.
 - An atomic statement reads its handle, binds the reference and begins. Its
   guard is the statement's test. The end of its block completes it.
+- An assignment over a value its target holds reads the old value into a
+  temporary of the row, writes the new one and releases the old one on the
+  edge, for a `u64` as for any other type [SET-1, WIN-4]. The counted loop's
+  update of its binder is such an assignment.
+- An edge that leaves scopes ends each binding, the last declared first, with
+  the release of each one that is live, also where the release does no work
+  [STOR-3]. Where a statement that tests a value takes such an edge, the row
+  that tests only chooses the successor, and a row of its own takes the edge.
+- A return with releases to make holds its results in bindings of its own,
+  makes the releases, then takes the results back: by a read where the type
+  has copy, by consuming otherwise [OWN-16].
+- The bindings the rows make for themselves (a loop's endpoints, a held
+  result, a discarded result) have names that start with `#`, as no source
+  name and no name the realization keeps for the machine does.
 
 In this file the join of `pending` comes after the root context's atomic
 statement and before the counted loop's update. The compiler's lowering
@@ -192,7 +206,7 @@ distinct ids (`strandIds_nodup`, the first conjunct of
 | Chapter 12's views pass the file and refuse [wait3-neg-callee-does-not-wait](../../../tests/conformance/cases/wait3-neg-callee-does-not-wait.wf) with WAIT-3 | `firstCase_views_pass`, `refusedCase_views_reject` | proved |
 | The refused case's bytes derive the tree the views refuse | `refusedCaseParses` | proved |
 | The atomic statement completes into an edge to the join point of `pending` | `firstCase_atomic_edge` | proved |
-| The join point joins `pending`, and its edge ends the scope of `pending` and `handle` and goes to the counted loop's update | `firstCase_join_row` | proved |
+| The join point joins `pending`, and its edge ends the scope of `pending` and `handle`, releases `pending` and goes to the counted loop's update | `firstCase_join_row` | proved |
 | That join is the only one of the code | `firstCase_join_scan`: over every statement position of both functions and phases 0 to 9, the only row whose first control, after the writes before it, joins is that join point's; `firstCase_no_whole_starts`: neither function starts a call as a whole statement | the two theorems proved; that together they cover every row is a source reading of `sourceRowWith` |
 | A tree with one production renamed and the same tokens is not derived | `firstCaseMut_item_refused`, `firstCaseMut_not_derived` | proved |
 | An activation joins its contexts before it leaves (`ChildrenJoinedBeforeLeave` in `Realize.lean`) | implied for this code by `FirstCaseSafe`, which has no stuck step at all | source reading |
@@ -234,12 +248,13 @@ identity and count, destination values and ordered accesses at both points.
 | --- | --- | --- | --- | --- |
 | `operation` | part L5's `tableOperation` with the canonical NaN rule, plus the row of `std::process::exit_status` | OP-17, HOST-1 | L5; the host row with the appendices' declarations | guard `!=` at `wait_until_set [0]`; `main [2]` |
 | `callee` | functions of the source by name; PRE-1 resolves `shared_new` and `shared_share` to the same object operations used at supplied entries. The host operation is `exit_status` | PRE-1, EXEC-2 | L13 (#762) for the source view, L6 for the host | `main [0]`, `[1,0,0]`, `[1,0,1]`, `[2]` |
-| `release` | the return of `wait_until_set` releases `cell`, and the return of `main` releases `cell`, each with the handle walk | STOR-3 | L4 `releaseParam` over #762's body | `wait_until_set [1]`, `main [2]` |
+| `release` | the bindings of the case that are live on an edge that leaves them, each with the derived walk of its type (`firstCaseLive`, `releaseWalk`) | STOR-3 | L4 `releaseParam` over #762's body | every edge that leaves a scope |
+| `displaced`, `copyResult`, `discarded` | every assignment is over a held `u64`; whether a result has copy, and the walk of a discarded result, by the spelling of its declared type | WIN-4, OWN-16, STOR-3 | L3's properties and L4's liveness (#762) | the assignments of both functions and the binder's update; both returns |
 | `readOnlyTarget` | both handles are `Shared`, not read-only | SHARE-1, SHARE-2 | L3 | `main [1,0,2]`, `wait_until_set [0]` |
 | `step`, `outcome` | refuse | — | L4, L6 | none |
 | `firstCaseTyping` | the types `u64` and `Shared<u64>` with their property cells and owned parts; a `Shared` handle at both statements; a guard that reaches `u64`; a result with the drop property | TYPE-12, OWN-15 | L3, L4 (#762) | the views of both atomic statements and the starting call |
 | `stateParamsOf` | Reads parameter and result types from declarations, literal types from suffixes and binding types from initializers. An atomic binding refers to the state. Creation and sharing use the instantiated PRE-1 result. Other calls use source declarations and appendix B's `exit_status`, all with empty contracts in these programs. | PRE-1, chapter 6, CALL-6, HOST-1 | L3, L6, L7, L13 | `firstCaseSym` and both division variants |
-| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the one derivation derives only that a comparison of two integer constants holds where it is true of their values, a part of what DER-3's theory step derives, and the theory step finds nothing contradictory | OP-17, DER-1, DER-3 | L5, L9 | every state of `firstCaseSym` |
+| `firstCaseStateSetting`, `firstCaseDerives` | types are L3's `MT`; the rows' values are `operation`'s, the comparison and truth rows by name and the exact `+`; the derivation is L9's (`ObligationProblem.derives`) and the theory step and least bound are those of `ObligationProblem/Theory.lean` | OP-17 | L5 | every state of `firstCaseSym` |
 
 ### Judgments the model does not yet run on a source
 
@@ -247,7 +262,7 @@ identity and count, destination values and ordered accesses at both points.
 | --- | --- | --- |
 | Typing of the source | chapter 6 | L3 (#762) |
 | The form judgments that need a context | GRAM-6, GRAM-8, GRAM-12, GRAM-14, GIVE-2 | L3, L13 |
-| Ownership with `spawn` and atomic events | chapter 9 | L4's `firstAtomic_realizes` covers a hand transcription in [the ownership fixture](../../../proof/Fixtures/OwnershipAtomicRealizes.lean). The statements here use `firstCaseCode`. |
+| Ownership with `spawn` and atomic events | chapter 9 | settled for this case: `firstCaseCode` realizes chapter 7's bodies ([below](#the-generated-code-realizes-its-program-1942)). The bodies are written by hand; #762 reads them off a source. |
 | Calls and effects | WAIT-1, EFF-5 | L6 (#494) |
 | Facts for arbitrary source programs | chapter 11 | L8 supplies the symbolic rules. Item #1175 proves coverage and the division judgments for the first case and its variants. Item #762 generalizes the rules and judgments. |
 
@@ -300,9 +315,10 @@ take the same `leavesBlock` and `returnWith` as a return does.
     `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
-    which promises progress only while at most as many contexts as drivers
-    compute without reaching their completion or a legal wait and every
-    statement's block ends. `Fair` is required of every execution, so a
+    which promises a context's next step only while at most as many contexts
+    as drivers compute without reaching their completion or a legal wait, and
+    a begun statement's effect only while, in addition, every statement's
+    block ends. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
     executions where both premises hold. They hold of every fair execution of
     the first case at every driver count, since each ends, which counts as
@@ -335,7 +351,7 @@ take the same `leavesBlock` and `returnWith` as a return does.
   built that variant, with and without the child's guard, and proved what
   the machine does with each. The [division judgments](#the-division-variants)
   use the facts at the operation itself. OP-17 rejects the unguarded
-  occurrence and accepts the guarded one under `stateDerive`.
+  occurrence and accepts the guarded one under the one derivation.
 
 ## The three predictions compared
 
@@ -466,16 +482,38 @@ check that the literal bytes are the lines' and where the lines differ.
   leaves the started context ready at the division and stopped, so no
   derivation for which that holds derives the obligation, and OP-17 rejects
   the occurrence under every one (`UnguardedDivisionRefused`). On the guarded
-  variant OP-17 accepts the occurrence under a stand-in for part L9's
-  derivation that reads an unconditional comparison with an integer from
-  the state. [`guardedDivisionDerived`](../../../proof/Whitefoot/FirstCaseProof/DivisionClosure.lean)
+  variant OP-17 accepts the occurrence under part L9's derivation of the
+  divisor's inequality (`ObligationProblem.derivesValues`). [`guardedDivisionDerived`](../../../proof/Whitefoot/FirstCaseProof/DivisionClosure.lean)
   proves its soundness at this occurrence. The guarded variant's closure
   supplies coverage and excludes copies that could redirect the read.
   The guard excludes zero, a type fact ensures the version has content,
   and the operand proof identifies it with the divisor the row reads.
   `divisionSafe_of_covered` uses these facts independently of
-  `guardedDivisionSafe`. This leaves open what the full L9 derivation
-  derives and whether its theory step finds any contradictory states.
+  `guardedDivisionSafe`.
+- **Which theory step the first case uses.** The setting uses the real one,
+  and the states are computed with the real derivation. Item #1205 tried each
+  alone and both together in the kernel's two closures, on GitHub's hosted
+  Linux machines. The table gives the build of the two closures' modules and
+  the largest process of that build. The first reading of the theory step is
+  run 51467426654 of the temporary workflow `tmp-lean.yml`; the other three
+  arrangements and its second reading are run 51468316633.
+
+  | Change | Build | Peak |
+  | --- | --- | --- |
+  | none | 166.7 s | 4,631,532 kB |
+  | theory step | 142.0 s and 182.5 s | 4,657,480 and 4,697,216 kB |
+  | derivation | 163.8 s | 4,695,736 kB |
+  | both | 139.5 s | 4,716,700 kB |
+  | both, on this item's later commits | not compared, since other modules were rebuilt too | 4,703,016 to 4,780,068 kB |
+
+  The spread of one arrangement between two runs is as large as any
+  difference between arrangements, so the times show no slowdown. The peak
+  rises by 2 % to 3 %. These runs precede the split of each closure into six
+  parts, and every arrangement in them, the one without a change included, is
+  above the 4 GiB per proof process that the limit on these closures names.
+  With the six parts and both changes, every part is within the limit: the
+  largest peaks at 3,631,408 KiB
+  ([measurement 8](FIRST-CASE-PROOF.md#measurement-8-the-parts-with-the-real-derivation-1205)).
 - **Time.** The whole `proof` job took 141 s on the commit with the
   schedule proofs alone (fast workflow run 49497548600). It took 168 s on
   the commit that adds the walk and `walk_safe` (run 49498725952). Which
@@ -490,19 +528,26 @@ Item #1201 proved `FirstCaseSafe`, `FirstCaseNoStall` and `FirstCaseEnds`
 from one walk ([FirstCaseWalk.lean](../../../proof/Whitefoot/FirstCaseWalk.lean)),
 and item #1200 added the tests of `FirstCaseProgress` to the same walk.
 The theorem covers every interleaving of `firstCaseCode` from its start,
-under the empty environment with every order open, to 40 steps. The kernel
-checks the paths in four groups, using the machine and carried phase at the
-end of each 13-step prefix. The [headroom study](../test-economy/lean-headroom.md)
-records the comparison with the original single reduction.
+under the empty environment with every order open, to 40 steps. It passes
+5605 machines, and the longest execution takes 36 steps. The kernel checks
+the walk's top to depth 18, and the walks from there in 24 parts, in four
+modules that import none of each other, carrying the phase into each part
+([WalkSplit.lean](../../../proof/Whitefoot/WalkSplit.lean)). The
+[headroom study](../test-economy/lean-headroom.md) records why the original
+single reduction was split.
 
 - **At each machine** it tests `checked`
   ([WalkSafe.lean](../../../proof/Whitefoot/WalkSafe.lean)): no strand's next
   step reads the environment, none is stuck, none takes more than one host
   effect, and the host has not ended the execution. The empty environment
   names no termination, so the walk follows every source's step without the
-  host's.
+  host's. The same walk tests what the waiting context and the realization
+  need, and each proof reads its own part.
 - **Along each sequence of steps** it carries how far the shared state has
   got (`firstCasePhase`): 1 once it has held 1, then 2 once it has held 2.
+  Since #1943 it also carries the creations its path ran and whether each
+  begin was at its object's creation type (`Created.next`), which the test at
+  the ends reads and the realization's facts of the machines passed take.
 - **At each machine where no strand has a step** it tests
   `firstCaseEndsWell`: the execution ended with status 0;
   `lifeEndsBeforeEnd` holds of its trace; `racesE`
@@ -549,6 +594,42 @@ records the comparison with the original single reduction.
   kernel's time. With the progress tests folded into the walk, the whole
   fast `proof` job took 211 s (commit `b21bbbb21`, run 49507579401); the
   same caveat holds.
+
+### The generated code realizes its program (#1942)
+
+`firstCase_realizes`
+([FirstCaseRealizes.lean](../../../proof/Whitefoot/FirstCaseRealizes.lean))
+proves `RealizesProgram` of `firstCaseCode` under every environment, from the
+walk that gives safety and progress. So the statements about chapter 7's
+judgment and those about the machine speak of one code. The bodies it is
+judged against ([FirstCaseBodies.lean](../../../proof/Whitefoot/FirstCaseBodies.lean))
+are written by hand, node for node with the rows, each binding in a scope of
+its own. `firstCase_realizesCalls`
+([Fixtures/FirstCaseCalls.lean](../../../proof/Fixtures/FirstCaseCalls.lean))
+proves chapter 9's relation, `RealizesCalls`, of the same code.
+
+This took the changes to the rows that
+[the list of what they derive](#one-program-one-reading) names. Before them
+the walk passed 2595 machines in at most 28 steps, and
+[Fixtures/RowsAgainstRealization.lean](../../../proof/Fixtures/RowsAgainstRealization.lean)
+listed twelve differences between the rows and the bodies, at eleven points.
+It now lists none, and it still finds the difference in a table that leaves
+out an assignment's release and in one that consumes a copy result at a
+return. Part L4 had earlier proved the relation of a hand transcription of
+the case; that check is retired.
+
+| Module | Time | Peak of its process |
+| --- | --- | --- |
+| `FirstCaseProof.WalkPart0` | 52.1 s | 3 786 356 KiB |
+| `FirstCaseProof.WalkPart1` | 52.9 s | 3 759 880 KiB |
+| `FirstCaseProof.WalkPart2` | 46.5 s | 3 586 780 KiB |
+| `FirstCaseProof.WalkPart3` | 41.8 s | 3 725 868 KiB |
+| `FirstCaseWalk`, the top and the join of the parts | 10.1 s | 3 389 704 KiB |
+| `FirstCaseRealizes` | 1.5 s | 1 883 120 KiB |
+
+Each is the time and the peak of one `lake build` of the module with its
+imports built, on an EPYC 7763
+([workflow run 51540100468](https://github.com/Ming-Research/Whitefoot/actions/runs/51540100468)).
 
 ### The waiting context across the root context's steps (#1197)
 
@@ -757,7 +838,20 @@ run saw only on this program. So `relayWaitingChildKept`
 proves `RelayWaitingChildKept` with no premise.
 [Fixtures/WaitingChild.lean](../../../proof/Fixtures/WaitingChild.lean) runs
 the same check natively on the relay program that writes 0 for 7 and with one
-level too few, which it refuses, and counts the 828 machines and 46 levels.
+level too few, which it refuses, and counts the machines and the levels.
+
+**On the corrected rows (#1942).** An assignment now reads and releases the
+value it displaces, a return makes its releases before it takes its result
+back, and an edge releases every live binding, the `u8`s `seen` of `consume`
+and `code` of `main` among them. There are 1081 distinct machines in 56
+levels. `relay_levels` took 27.2 s and its process peaked at 5 180 592 KiB
+(4.94 GiB) on an EPYC 7763
+([workflow run 51600201582](https://github.com/Ming-Research/Whitefoot/actions/runs/51600201582)):
+within the 60 s, and 986 288 KiB over the 4 GiB this experiment set itself
+before the check was taken. No check enforces that figure. The proof build's
+own limit, 13 935 MiB for all its processes together, holds: the `proof`
+check of the same rows used 9 088 MiB at most
+([run 51600197774](https://github.com/Ming-Research/Whitefoot/actions/runs/51600197774)).
 
 ## What other items use of this work
 

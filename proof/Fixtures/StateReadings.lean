@@ -122,6 +122,39 @@ theorem misfilled_not_reading (bound : List (String × Owned)) :
     decide +kernel
   · exact absurd h (by simp)
 
+/-! ## Conditions -/
+
+/-- The items of a program whose condition is a `u64`, as a literal. Nothing is
+passed on in it but the condition and the returned value. -/
+def numberedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let x = 1_u64;",
+  "  if x {",
+  "    let y = 2_u64;",
+  "  }",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]))
+
+/-- Its source. -/
+def numbered : Source := readSource (.node "program" (CTree.toTreeList numberedItems))
+
+/-- Each other value the program passes on has the type of where it goes, by
+its own reading. -/
+theorem numbered_rest : (numbered.fns.all fun f =>
+    fixesB ((passedEquations firstCaseParams (stateParamsOf firstCaseParams numbered) numbered f).filter
+      fun x => decide (x.1 ≠ some firstCaseStateSetting.truth))) = true := by
+  decide +kernel
+
+/-- A reading whose condition is no `Bool` is not true. The machine tests the
+form of the value alone, so another enum of two variants without payloads
+would enter a block over an edge whose act takes a `Bool`. -/
+theorem numbered_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading numbered firstCaseParams (stateParamsOf firstCaseParams numbered) bound := by
+  intro reading
+  have all := passed_of_reading reading
+  revert all
+  decide +kernel
+
 /-! ## Borrows and places -/
 
 /-- The lines of a program that borrows a binding and does not use the
@@ -241,8 +274,8 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
       have unmeasured : measured? secondCaseParams secondCaseSource (.node "place" ks) = none := by
         unfold measured?
         cases namedLast? (.node "place" ks) <;> rfl
-      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
-      have none_reached : reachedTy (σ := elementless) (some ty) true [.index "*"] = none := by
+      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
+      have none_reached : reachedTy (σ := elementless) pageTy (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
       rw [none_reached] at reached
@@ -316,7 +349,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
     subst hn'
     subst ht'
     obtain ⟨⟨pos, e⟩, hx, hr⟩ := List.any_eq_true.mp h₂
-    obtain ⟨rootTy, given, places⟩ := reading.places.places f hf
+    obtain ⟨rootTy, _, _, given, places⟩ := reading.places.places f hf
     have root := given.parameter he hb
     unfold elementStep? at hr
     split at hr
@@ -348,6 +381,8 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
               exact (Option.some.inj reached).symm
             subst ht
             have bracketed : oneSubscript s = true := hr
+            have unpaged : pagedAt reversed valuesTy = false := by decide +kernel
+            rw [stepsSelect_cons (pageStep_unpaged unpaged s)] at steps
             have step := steps.1
             unfold StepSelects at step
             unfold oneSubscript at bracketed

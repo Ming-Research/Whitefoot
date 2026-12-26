@@ -18,9 +18,7 @@ with a handle that has not ended:
 - the completion of an atomic statement ends the handle the statement counts
   as, of the one object its strand holds (`CountControls.ended_statement`).
 
-A count that is not zero also says that the object exists. With this group the
-rows and the releases alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of_open`).
+A count that is not zero also says that the object exists.
 -/
 
 namespace Kernel
@@ -79,10 +77,25 @@ theorem share_names {o : ObjId} {dest : Place} {n : P} {a : AState Ty}
     · cases names
   · cases hk
 
+/-- An object of which the store holds a handle after a row exists and has a
+handle that has not ended, where the row's control carries none. -/
+theorem named_object (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node none none m) {o : ObjId}
+    (none_ : ctl.carriedHandles.count o = 0) {q : Place} (get : store.get? q = some (.owned (.handle o))) :
+    ∃ ob, M1.obj? o = some ob ∧ ob.handles ≠ 0 := by
+  obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
+    (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
+  have held : 0 < (storeHandles store).count o :=
+    List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
+  have moved : M1.outstanding o + (storeHandles m.store).count o + 0 =
+      m.outstanding o + (storeHandles M1.store).count o + ctl.carriedHandles.count o := T.moves.balance o
+  rw [T.row.hM1, none_] at moved
+  have before := T.count.balance o
+  exact counted_object (m := M1) (o := o) (by omega)
+
 /-- The control of a completed row is not stuck for a reason of the group of
 handles. -/
 theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
-    (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node)
+    (T : CountControls.Taken R m st f callers store evs ctl M1 fn j b node none none m)
     (step : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
       .stop (.stuck why)) {site : StopSite} (hsite : controlSite ctl = some site) :
     siteGroup site why ≠ .handles := by
@@ -93,15 +106,7 @@ theorem control_excluded {env : Env} {accs : List Access} {eff : List Effect}
     cases hsite
     obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
     obtain ⟨q, get⟩ := share_names J
-    obtain ⟨w, stored, has⟩ := Store.handleAtRoot get
-      (show o ∈ Held.handleList (.owned (.handle o)) from List.mem_singleton.mpr rfl)
-    have held : 0 < (storeHandles store).count o :=
-      List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, stored, has⟩)
-    have moved : M1.outstanding o + (storeHandles m.store).count o + 0 =
-        m.outstanding o + (storeHandles M1.store).count o + 0 := T.moves.balance o
-    rw [T.row.hM1] at moved
-    have before := T.count.balance o
-    obtain ⟨ob, found, pos⟩ := counted_object (m := M1) (o := o) (by omega)
+    obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
     have more : (ob.handles != 0) = true := bne_iff_ne.mpr pos
     simp only [applyControl, share, found, more, ↓reduceIte] at step
     split at step
@@ -190,7 +195,10 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
           simp only [ran] at hsite
           have running : RunningFrame R.code R.env m st.id st f :=
             ⟨reach.2.2.1, live, found, due, mode, callers, frames⟩
-          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken keeps starts reach run count running frames ran
+          have same : StatementBindings.Back R m m :=
+            ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+          obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+            (fun _ h => by cases h) same running frames ran
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step
           rw [reach_] at step
@@ -202,11 +210,5 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
     · simp only [due, mode] at hsite
       cases hsite
       cases group
-
-/-- Chapter 7 excludes its reasons once its two open groups, the rows and the
-releases, exclude theirs. -/
-theorem ownershipStepsProgress_of_open (rows : RowStopsExcluded) (releases : ReleaseStopsExcluded) :
-    OwnershipStepsProgress :=
-  ownershipStepsProgress_of rows handleStopsExcluded releases
 
 end Kernel

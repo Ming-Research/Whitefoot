@@ -494,7 +494,7 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     all_goals first
       | (cases h; done)
       | (cases h; exact hm)
-      | (cases h; exact emit_quiet hm st.id [.scopeEnd ends] (by simp [quiet]))
+      | (cases h; exact emit_quiet hm st.id [.scopeEnd (ends.map (Root.binding f.act))] (by simp [quiet]))
   case create k w v d n =>
     have hf : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ m.objects :=
       fun ob ho => Nat.lt_irrefl _ (hb _ ob ho)
@@ -706,6 +706,7 @@ def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 def ScopeAndReturn : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+  ReturnedCopiesOwnNothing R →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
 /-- The independent count for `StepsFaithful.counted`. Part L2 owes both
@@ -722,7 +723,7 @@ handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
-  programReleasesOwners R.tc R.pr R.prog = true →
+  programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
     (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m

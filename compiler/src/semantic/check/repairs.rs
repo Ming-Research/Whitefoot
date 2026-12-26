@@ -41,7 +41,7 @@ use super::super::model::{
     BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
     CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
-use super::super::permission::visit_read_bindings;
+use super::super::overlap::recognize::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
@@ -58,14 +58,18 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A bare truth value has none: the
-/// one accepted form writes `is True`, which the active grammar does not admit
-/// in a clause, so no program carries that repair out. The switch to the
-/// draft's rules (#480) adds it with the program that does.
+/// refused form that lets the relation form. A relation of too many nodes,
+/// which the active rules accept, has none yet (#480).
 pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
     Some(match reason {
-        RelationRefusal::BareTruth => return None,
+        RelationRefusal::TooManyNodes => return None,
+        RelationRefusal::BareTruth => {
+            "name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation"
+        }
+        RelationRefusal::RelationAsValue => {
+            "combine relations with truth rows, each side being a relation such as `flag is True`: write `bnot(bxor(a, b))` for `a == b`, and `bxor(a, b)` for `a != b`"
+        }
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }
@@ -106,6 +110,9 @@ pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -
     })
 }
 
+/// [REF-4] a relation's range step over a base that is no run of elements.
+pub(super) const RANGE_STEP_OVER_NO_RUN: &str = "delete the range step: a relation reads the value itself, or a field, an element or a measure its type has";
+
 pub(super) mod writer_operations;
 pub(super) mod writer_ownership;
 pub(super) mod writer_references;
@@ -130,13 +137,6 @@ pub(crate) const fn executable_caller_repair() -> &'static str {
 /// [PAR-3] a separation certificate whose two iterations are derived to
 /// reach one place at the two accesses named: that is false wherever the
 /// loop stands, so the repair changes what reaches it, one of the accesses.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's permission, which words this repair, has no consumer outside the compiler's tests until the checker that reads it is built"
-    )
-)]
 pub(crate) fn apart_overlap_repair(first: &str, second: &str) -> String {
     format!(
         "two iterations reach the same place at {first} and {second}: change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
@@ -187,6 +187,68 @@ pub(super) fn text_length_repair(byte_length: u64, declared_length: u64) -> Stri
 pub(super) fn effect_row_repair(expected: &str) -> String {
     format!(
         "declare the row as `{expected}`, which covers every access the body makes and no other"
+    )
+}
+
+/// [EFF-1] a write entry for a measure other than a window's `len`: `instead`
+/// is the entry a function that changes the measure writes in its place, and
+/// none where the row writes that already. Where that is a paged window's
+/// length, `page_count` is the path of its page count, one path with the
+/// length though it is not spelled below it. `windows`
+/// are those of which `instead` names a part or a page and whose length no
+/// entry before this one names.
+pub(super) fn written_measure_repair(
+    path: &str,
+    instead: Option<&str>,
+    page_count: Option<&str>,
+    windows: &[&str],
+) -> String {
+    match instead {
+        Some(instead) => {
+            let count = page_count.map_or_else(String::new, |count| format!(" or for `{count}`"));
+            let lengths = if windows.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", and also name {}, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it",
+                    lengths_of(windows)
+                )
+            };
+            format!(
+                "if the function changes `{path}`, replace this entry with `writes({instead})`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `{instead}`{count}{lengths}; otherwise delete this entry, and write `pure` where no entry is left"
+            )
+        }
+        None => "delete this entry: another `writes` entry of the row covers the change".to_owned(),
+    }
+}
+
+/// The lengths of `windows`, as a sentence lists them.
+fn lengths_of(windows: &[&str]) -> String {
+    windows
+        .iter()
+        .map(|window| format!("`{window}.len`"))
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
+/// [EFF-1] a part or a page of a window whose length the row does not name.
+/// Whether the length is read or written is not told by the entry: a page
+/// written at an index computed in the body only reads it, and a function
+/// that reads a page may also append.
+pub(super) fn unnamed_length_repair(
+    windows: &[&str],
+    reading: &str,
+    writing: &str,
+    entry: &str,
+) -> String {
+    let lengths = lengths_of(windows);
+    let each = if windows.len() > 1 {
+        ", choosing `reads` or `writes` for each of these lengths on its own"
+    } else {
+        ""
+    };
+    format!(
+        "name {lengths}: declare the row as `{reading}` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `{writing}` where it changes the length{each}; or, where the function reaches no such part, delete `{entry}`, and write `pure` where no entry is left"
     )
 }
 
@@ -1089,6 +1151,15 @@ pub(super) fn constant_construction_invariant(text: &str) -> String {
     )
 }
 
+/// [REL-3, REL-6] a type invariant a `const` initializer's construction owes
+/// that what the declaration gives does not decide. A const item holds no
+/// step, guard or requirement, so only its values or its type can change.
+pub(super) fn unproved_constant_invariant(text: &str) -> String {
+    format!(
+        "`{text}` is not proved for the field values this constant writes: write values it follows from, or declare the constant with a struct that states no such invariant"
+    )
+}
+
 /// [TYPE-11] a type invariant of an object's state at an edge that leaves
 /// an atomic block.
 pub(super) fn atomic_exit_invariant(case: &GoalCase<'_>) -> String {
@@ -1189,6 +1260,9 @@ pub(super) fn propagated_postcondition(disposition: Disposition) -> &'static str
         }
     }
 }
+
+/// [OWN-1] a use of a binding a consuming use ended.
+pub(super) const REBIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
 
 /// [FN-9] a clause whose route no normal return selects.
 pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause";
@@ -1939,9 +2013,22 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
     }
 }
 
+/// [FN-4] a supplied function's contract reads a place its formal does not
+/// name.
+pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
+
+/// [EFF-5] a call reads, in a contract, a place below one reference parameter
+/// of the enclosing function that this function does not name, beside a write
+/// through another.
+pub(super) const UNPASSED_CONTRACT_READ: &str = "state the callee's clause that reads the unnamed place in the enclosing function's contract, so that each of its callers compares the two places";
+
 /// [EFF-5] a call writes or consumes a key set that selects the entries one
 /// of its reference arguments names [SHARE-2].
 pub(super) const KEY_SET_OVERLAP: &str = "pass entries selected by a key set this call neither writes nor consumes, or make the write before forming the entries reference";
+
+/// [REF-2, OP-12] a later argument of an in-place update uses a reference
+/// into the target the update took first.
+pub(super) const USE_AFTER_UPDATE_TAKE: &str = "bind the value this argument reads with `let` before the update and pass that binding, or use a reference to storage the update does not take";
 
 /// [EFF-5] one argument's joined places have no separating position.
 pub(super) const fn joined_argument_overlap(unnamed_positions: bool) -> &'static str {
@@ -2014,7 +2101,7 @@ pub(in crate::semantic) fn certificate_repair(
             "in place of `{multiplicity}`, name a live binding or a named const of an unsigned integer type, binding the value with a `let` of that type before the invariant where it is proved nonnegative"
         ),
         Alternative::NameFound { name } => format!(
-            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose header encloses the step, or an invariant the first value's type declares"
+            "in place of `{name}`, name a range requirement of the function, a range invariant of a loop whose body encloses the step, or an invariant the first value's type declares"
         ),
         Alternative::NameOneFact { name } => format!(
             "rename the range fact or the type invariant named `{name}`, so that one lookup finds the name"
@@ -2043,6 +2130,9 @@ pub(in crate::semantic) fn certificate_repair(
             step,
         } => format!(
             "compute the product of `{multiplicity}` with the value of term {term} of `{step}` in a `let` before the invariant, on every path to it, where both operands are bounded so that the product is proved within its type"
+        ),
+        Alternative::BindBodyProduct { multiplicity } => format!(
+            "compute the product of `{multiplicity}` with the loop's binder in a `let` of the loop's body, with both bounded before the loop or in its header so that the product is proved within its type where the body begins"
         ),
         Alternative::AddStep { clause } => format!(
             "add a step that, with the entering state, derives `{clause}`, or establish what it reads by an earlier invariant or a `requires` clause"

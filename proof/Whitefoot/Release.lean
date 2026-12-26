@@ -24,10 +24,13 @@ variable {Ty : Type} [DecidableEq Ty]
 -- spec LIV-1 1ea3c178512a006d
 -- spec PROV-6 f79159d0554d8069
 /-- The releases an edge that leaves scopes carries, derived from the checked
-program and fixed by it: the scopes are listed innermost first, each with its
-bindings in declaration order, and each own-mode binding live on the edge
-takes its derived release, innermost scope first and in reverse declaration
-order within a scope; a dead binding takes none. Liveness agrees at every
+program and fixed by it: the scopes are listed innermost first, and each
+own-mode binding live on the edge takes its derived release, innermost scope
+first and in reverse of the listed order within a scope; a dead binding takes
+none. A body read off the derivation tree lists one scope for each binding,
+the last declared first (`releaseParam`), and one written by hand may list a
+block's bindings as one scope in declaration order. Both give the releases in
+reverse declaration order. Liveness agrees at every
 join, so whether a release runs is no runtime state. The edges are the
 structural graph's: a guaranteed self-tail transfer's edge is the scope exit
 its node holds after capturing its arguments, so its releases run before the
@@ -84,7 +87,7 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
       match tc.elem t with
       | some e =>
         match ps with
-        | .full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) .nil))) =>
+        | .full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) (.full (.keyed _) .nil)))) =>
           Sparse.walk tc.entryOrder (walkF tc n e) s
         | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) _))) =>
           let sub := tc.subscript t

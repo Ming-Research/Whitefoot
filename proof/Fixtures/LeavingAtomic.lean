@@ -285,12 +285,13 @@ private def edgeMissing (what : String) (pos : SPos) (phase : Nat) : List String
 
 /-- The first case's parameters with the provisional resolution of the
 prelude's variants and of a propagation's outcome. -/
-private def withVariants (handles : List (String × String)) : RowParams :=
+def withVariants (handles : List (String × String)) : RowParams :=
   { releasing handles with
     callee := fun src path =>
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
       | c => c
+    arm := Fixture.params.arm
     outcome := Fixture.outcome }
 
 /-! ## A failure propagated out of the block [ERR-3] -/

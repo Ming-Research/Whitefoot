@@ -125,7 +125,7 @@ private theorem cells_walk {g : Owned → List ObjId} {e : Ty}
       ((s.cells start).flatMap fun c => match c.2 with
         | .nil => []
         | _ => g (.agg false 1 c.2)).Perm s.handles
-  | .nil, _, _ => .refl _
+  | .nil _, _, _ => .refl _
   | .cell k ps tail, start, h => by
     simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
       show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
@@ -173,7 +173,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           | some us =>
             simp only [ht] at shape
             simp only [ht, Option.getD_some]
-            exact fields_walk ih 0 _ _ shape
+            exact fields_walk ih 0 _ _ (Bool.and_eq_true_iff.mp shape).2
       | some e =>
         simp only [he, pathsUnder, List.filterMap_nil] at shape
         cases hk : tc.keyed t with
@@ -181,7 +181,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           simp only [hk, ↓reduceIte] at shape
           split at shape <;> try contradiction
           have fit := (Bool.and_eq_true_iff.mp shape).2
-          simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
+          simpa only [Parts.handles, Owned.handles, Sparse.handles, List.nil_append, List.append_nil]
             using keyed_walk tc.entryOrder (ih e) _ fit
         | false =>
           simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape

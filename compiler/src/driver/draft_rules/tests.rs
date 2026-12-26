@@ -9,28 +9,53 @@ mod boxed_contents;
 mod carried_limit;
 mod carried_limit_corners;
 mod carried_positions;
+mod certificates;
 mod changed_places;
+mod computed_values;
+mod condition_corners;
+mod conditions;
 mod constants;
+mod contract_check_corners;
 mod contract_subscript_corners;
+mod contradictory_contracts;
 mod corners;
+mod effect_order;
 mod expansion;
 mod given_and_ranged;
+mod grammars;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
+mod library;
+mod library_programs;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;
+mod moved_clause_corners;
+mod moved_clauses;
+mod misplaced_types;
 mod measures;
+mod nested_definitions;
+mod nested_invariants;
 mod nested_map_key_sets;
 mod nested_subscripts;
+mod node_forms;
+mod node_limit;
+mod permissions;
 mod postcondition_subscripts;
 mod range_clauses;
 mod refusals;
+mod relation_shape_corners;
 mod relation_subscripts;
 mod requirement_subscripts;
+mod result_names;
+mod ring_element_corners;
+mod ring_elements;
+mod row_length_corners;
+mod row_lengths;
 mod self_containment;
 mod sources;
+mod truth_values;
 mod type_invariants;
 mod variants;
 mod window_measures;
@@ -41,13 +66,12 @@ use crate::{
     SourceInput,
 };
 
-/// A loop whose separation certificate leaves a function that writes the
-/// range `out` to the active verdict [PAR-3].
-const APART: &str = "  for (
-    spot in 0_u64..2_u64,
-    apart(one, two) {
-    }
-  ) {
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict, and a write of the range `out`.
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }
@@ -425,8 +449,9 @@ const KEY_SET_TARGET: &str =
 }
 ";
 
-/// [SHARE-2] under the draft's rules a statement names one target, a handle
-/// place alone: a second target is refused at its place, and an entry or a
+/// [SHARE-2] under the draft's rules a statement names one target whose state
+/// may change more than once, each target a handle place alone: a second such
+/// target is refused at its place, and an entry or a
 /// key-set target at its index atom. The active rules accept all three.
 #[test]
 fn draft_rules_refuse_a_second_target_and_a_target_that_names_entries() {
@@ -1009,8 +1034,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: BareTruth\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{contract}{text}");
     }
     for contract in [
@@ -1038,7 +1069,10 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
 }
@@ -1052,7 +1086,7 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
 fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
     let source = |body: &str| {
         format!(
-            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn append_row(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: Option<u64> writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures when Some(value: v): v <= entry(rows)^[i].len;\n}} {{\n{body}}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         )
     };
     let append = "    let fresh = slots_new::<u8, 8>();\n    place_back(window: rows, value: move fresh);\n";
@@ -1071,14 +1105,15 @@ fn draft_rules_prove_an_entry_subscript_at_every_selected_exit() {
 }
 
 /// [REL-1, OP-16] the draft reads `!=` of two Bools in a range relation as
-/// the complement of their equality, so the relation forms and the draft's
-/// rules give the active checker's rejection of it.
+/// the complement of their equality, so the relation forms, where the active
+/// formation refuses it.
 #[test]
 fn draft_rules_form_a_range_disequality_of_two_bools() {
     let source =
         include_str!("../../../../tests/conformance/cases/range1-neg-equality-bool-disequality.wf");
-    let (failure, _) = rejected(source, RuleSet::Draft);
+    let (failure, _) = rejected(source, RuleSet::Active);
     assert_eq!(failure.rule_id(), Some("RANGE-1"), "{failure}");
+    assert_accepted(source, RuleSet::Draft);
 }
 
 /// [REL-3] a generic function's relation is formed at its symbolic instance,
@@ -1371,13 +1406,30 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
 #[test]
 fn the_draft_cites_the_specific_pending_read() {
     for (case, read, join) in [
-        ("neg-different-pending-starts", "later", "let extra = later;"),
-        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
-        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
-        ("neg-one-pending-range-header", "earlier", "join:"),
+        (
+            "cases/wait3-neg-different-pending-starts",
+            "later",
+            "let extra = later;",
+        ),
+        (
+            "cases/wait3-neg-proof-only-loop-header",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "next/cases/wait3-neg-pending-target-before-step-comparison-step",
+            "pending",
+            "let seen = pending;",
+        ),
+        (
+            "cases/wait3-neg-one-pending-range-header",
+            "earlier",
+            "join:",
+        ),
     ] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+            .join("../tests/conformance")
+            .join(format!("{case}.wf"));
         let source = std::fs::read_to_string(path).unwrap();
         let (failure, at) = rejected(&source, RuleSet::Draft);
         let text = failure.to_string();

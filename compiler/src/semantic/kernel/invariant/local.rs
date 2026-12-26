@@ -13,11 +13,11 @@ use super::super::certificate::recording::NotPosed;
 use super::super::certificate::{self, Outcome as Certificate, Target};
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
-use super::super::sources::contracts::{Binder, Contract, owed_reads, relation_bounds};
+use super::super::sources::contracts::{Binder, Contract, clause_measures, owed_reads, relation_bounds, selection_goal};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{Formed, RecordKind};
+use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use super::super::state::facts::Fact;
+use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::obligations::OwedIn;
@@ -57,6 +57,12 @@ pub(crate) fn record(
             walk.sources.answers[read as usize] = Slot::One(Box::new(answer));
         }
     }
+    // One the active checker has no form of has no record of its reads.
+    let moved = if contract.moved { contract.selections() } else { Vec::new() };
+    for selection in moved {
+        let formed = selection_goal(walk, state, &binder, RelationPlace::LocalInvariant, contract, selection, &[])?;
+        bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedLocalReads, (&entry.site, formed))?;
+    }
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
             Ok(instance) => {
@@ -68,19 +74,22 @@ pub(crate) fn record(
                 return Ok(());
             }
         },
-        FormedRelation::Forall(clause) => (
-            Claim::Clause {
-                clause: clause.clone(),
-                at: point,
-                roots: Vec::new(),
-            },
-            Fact::Clause {
-                lexical: None,
-                clause: clause.clone(),
-                at: point,
-                roots: Vec::new(),
-            },
-        ),
+        FormedRelation::Forall(clause) => {
+            binder.state_measures(state, clause_measures(clause))?;
+            (
+                Claim::Clause {
+                    clause: clause.clone(),
+                    at: point,
+                    roots: Vec::new(),
+                },
+                Fact::Clause {
+                    name: ClauseName::Unnamed,
+                    clause: clause.clone(),
+                    at: point,
+                    roots: Vec::new(),
+                },
+            )
+        }
     };
     let formed = Formed {
         kind: RecordKind::LocalInvariant,
@@ -92,7 +101,6 @@ pub(crate) fn record(
         site: Some(entry.site.clone()),
         clause: Some(contract.spelling.clone()),
         relation: None,
-        drafts: Vec::new(),
         stated: None,
     };
     // [INV-1, PRF-1] a local invariant with a written `use` block is a
@@ -124,8 +132,8 @@ pub(crate) fn record(
     if let Some(slot) = walk.sources.answers.get_mut(record as usize) {
         *slot = Slot::One(Box::new(answer));
     }
-    // [PAR-1] in an iteration judged alone the fact rests on its bounds too.
-    if proved && (bounded || !walk.context.judged_alone(state, point.block)) {
+    // [PAR-1] in a member judged alone the fact rests on its bounds too.
+    if proved && (bounded || !walk.context.judged_alone(state, point)) {
         let after = Point {
             block: point.block,
             index: point.index + 1,
@@ -142,8 +150,8 @@ type Answered = (Outcome, Option<payloads::Payload>);
 /// judged at `point` [PRF-1], the certificate's verdict kept: proved where
 /// the certificate holds, the target's outcome and REL-6's payload where
 /// the steps hold and do not derive it, and open, with no payload of its
-/// own, where the certificate is rejected. In an iteration judged alone a
-/// step that names a range fact the iteration does not have leaves the
+/// own, where the certificate is rejected. In a member judged alone a
+/// step that names a range fact the member does not have leaves the
 /// invariant open, with no verdict kept. `None`, the record stopped, where
 /// the certificate is not judged.
 fn certified(
@@ -167,11 +175,11 @@ fn certified(
         return stop(walk, "the unit's contract table holds no certificate for it".to_owned());
     };
     let verdict = match contracts.steps(function.id, written) {
-        // A step that names a fact the iteration judged alone does not have
+        // A step that names a fact the member judged alone does not have
         // is not derived in it. A fact missing because a source could not
         // form it is listed there with why.
         Ok(steps)
-            if walk.context.judged_alone(state, point.block) && certificate::names_absent_fact(state, point, &steps)? =>
+            if walk.context.judged_alone(state, point) && certificate::names_absent_fact(state, point, &steps)? =>
         {
             return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
         }
@@ -207,7 +215,7 @@ fn certified(
             (judged.outcome, payload)
         }
         Ok(Certificate::Rejected(_)) => (Outcome::Open { undecided: Vec::new() }, None),
-        Ok(Certificate::Unsupported(why)) => return stop(walk, why),
+        Ok(Certificate::Unsupported { stage, why }) => return stop(walk, format!("{why}, {}", stage.words())),
         Err(NotPosed::Retired(retired)) => {
             return stop(walk, format!("a step written {retired:?}, which the draft's grammar does not admit"));
         }

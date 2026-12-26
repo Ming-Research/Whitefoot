@@ -11,7 +11,7 @@ tests the surviving reference passed are read from the final state.
 
 namespace Kernel.RowEditEvents
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {Ty : Type} [DecidableEq Ty]
 
@@ -594,10 +594,10 @@ theorem leaf_cert (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (l : Leaf Ty)
   | use p sp =>
     cases sp with
     | bare =>
-      simp only [leafAccesses, List.mem_append, List.mem_singleton] at hs
+      simp only [leafAccesses, List.mem_append] at hs
       rcases hs with hs | hs
       · exact .of_read (allRead_resolveAccesses c a p sa hs)
-      · subst hs; exact .of_read rfl
+      · exact .of_read (valueRead_read hs)
     | move =>
       simp only [leafAccesses, List.mem_append, List.mem_singleton] at hs
       rcases hs with hs | hs
@@ -1208,7 +1208,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | assign p s => exact cert_assign c a k p s facts clean
   | update p f args ws => exact cert_update c a k p f args ws facts clean
   | swap p q => exact cert_swap c a k p q facts clean
-  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append (AllRead.single rfl))
+  | read p => exact cert_reads c a k _ ((allRead_resolveAccesses c a p).append fun _ h => valueRead_read h)
   | formRef r p => exact cert_formRef c a k r p facts
   | formEntries r m ks i => exact cert_formEntries c a k r m ks i facts
   | formRange r b lo hi => exact cert_formRange c a k r b lo hi facts
@@ -1284,7 +1284,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ k ∈ h.dependencies,
-      mayProperPrefix c.tc c.proves w k.selector = false ∨
+      mayProperPrefixAt c w k.selector = false ∨
         overlapsLoc c.tc c.proves k.selector (w.extend [.part t .filled]) = false := by
   let event : Loc Ty → InvEv (Loc Ty) String := fun w => .other fun l => intoWindow c t w l && !(false : Bool)
   have window : Steps c a (endWindowRefs c a p t (fun _ _ => false)) ((resolve a p).map event) :=
@@ -1297,7 +1297,7 @@ theorem pop_keys (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String)
   have passed := ((window.trans write).bind dest).survive_keys valid kept
   intro w hw k hk
   have test := passed (event w) (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨w, hw, rfl⟩))) k hk
-  cases above : mayProperPrefix c.tc c.proves w k.selector with
+  cases above : mayProperPrefixAt c w k.selector with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [event, invalidates, intoWindow, above] using test)
 

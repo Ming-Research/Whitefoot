@@ -1834,7 +1834,7 @@ pub(super) fn goal_projection_of_step(step: &PlaceStep) -> Option<GoalProjection
         // whose immutable affine image gives the anonymous range its length.
         // Canonicalizing those captures by endpoint spelling would merge two
         // formations that read the same binding at different times.
-        PlaceStep::Range(range) => Some(GoalProjection::Range(*range)),
+        PlaceStep::Range(range) => Some(GoalProjection::Range(range.goal_identity())),
         PlaceStep::Part(_) | PlaceStep::Descendant(_) => None,
     }
 }
@@ -1986,49 +1986,6 @@ pub(super) fn captured_range_length_image(
         .end
         .subtract(&image.start, &mut AffineCheckState::new())
         .ok()
-}
-
-/// [EFF-5] one declared `epsuffix*` as resolved-path steps, with each
-/// index and range position substituted by its own argument's value.
-///
-/// A signature never contains an index expression: an index position
-/// names a value parameter of the same callable [EFF-1], and [EFF-5]
-/// substitutes that parameter's actual at the call, evaluated once.
-/// `offsets` carries the value each such parameter's argument holds. A
-/// position whose argument is no value a place relation can name stays
-/// the unknown offset, which no admitted family separates and which
-/// therefore reaches every element of the indexed base. That is the
-/// conservative direction for a kill.
-pub(super) fn substituted_steps(
-    steps: &[super::super::super::model::CheckedEffectStep],
-    offsets: &HashMap<crate::DeclarationId, CapturedValue>,
-) -> Vec<PlaceStep> {
-    use super::super::super::model::CheckedEffectStep as Step;
-    let offset = |declaration: &crate::DeclarationId| {
-        offsets
-            .get(declaration)
-            .copied()
-            .unwrap_or_else(CapturedValue::unknown)
-    };
-    steps
-        .iter()
-        .map(|step| match step {
-            Step::Field(field) => PlaceStep::Field(*field),
-            Step::Deref => PlaceStep::Deref,
-            Step::Payload { variant, field } => PlaceStep::Payload {
-                variant: *variant,
-                field: *field,
-            },
-            Step::Index(declaration) => PlaceStep::Index(offset(declaration)),
-            Step::Page(declaration) => PlaceStep::Page(offset(declaration)),
-            Step::Range { start, end } => PlaceStep::Range(CapturedRange {
-                start: offset(start),
-                end: offset(end),
-            }),
-            Step::Part(part) => PlaceStep::Part(*part),
-            Step::Measure(measure) => PlaceStep::Measure(*measure),
-        })
-        .collect()
 }
 
 /// The value one call's argument supplies to an [EFF-5] substituted row

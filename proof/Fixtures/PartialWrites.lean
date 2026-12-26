@@ -52,10 +52,12 @@ def setting : StateSetting :=
     measureFacts := fun _ _ _ _ => []
     rowPaths := fun _ _ => []
     rowWrites := fun f => ((spec f).bind Prelude.Specialization.writes).getD []
-    theoryContra := IntervalTheory.contra rel
-    theorySup := IntervalTheory.sup rel }
+    -- Element `k` is slot `k`, so finding it reads the length alone.
+    lookupReads := fun _ k m => k.getD "len" == m
+    theoryContra := ObligationProblem.contra rel
+    theorySup := ObligationProblem.sup rel }
 
-def derives : State setting → Obligation → Bool := IntervalTheory.derives setting
+def derives : State setting → Obligation → Bool := ObligationProblem.derives
 
 def prm : RowParams :=
   { secondCaseParams with
@@ -63,8 +65,8 @@ def prm : RowParams :=
       match src.expand path with
       | [n] => if n == "place_back" || n == "box_slots_new" then .operation n else secondCaseParams.callee src path
       | _ => secondCaseParams.callee src path
-    step := fun _ s => match s with
-      | .field "inner" => some 0
+    step := fun _ s => match s.kids with
+      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else none
       | _ => none }
 
 def tys (fn : String) : List (String × MT) :=
@@ -89,16 +91,8 @@ def atomTy (fn : String) (a : Tree) : Option MT :=
   | [p] => placeTy fn p
   | _ => none
 
-def contractOf (src : Source) (fn result : String) (resultTy : MT) : Option Contract := do
-  let decl ← secondCaseDecl src fn
-  let f := readFn decl
-  let ty := fun x => if x == result then some resultTy else tyOf fn x
-  match decl.kids.find? (·.prod == "contract_block") with
-  | some n =>
-    let c := (← RelRead.contractBlock n).contract f.params result
-    return { c with requires := c.requires.map (·.measures rel ty),
-                    ensures := c.ensures.map fun e => { e with body := e.body.measures rel ty } }
-  | none => return { params := f.params, result, requires := [], ensures := [] }
+def contractOf (src : Source) (fn : String) (params : List (String × MT)) (resultTy : MT) : Option Contract :=
+  (secondCaseDecl src fn).bind fun d => (writtenContract d).map (Contract.measures rel params (some resultTy))
 
 def declared (src : Source) (n : String) : Option (DeclaredFn setting) :=
   if n == "std::process::exit_status" then
@@ -106,7 +100,7 @@ def declared (src : Source) (n : String) : Option (DeclaredFn setting) :=
            resultTy := MT.owned exitStatusTy,
            ctx := { params := [("code", MT.owned u8)], results := [("result", MT.owned exitStatusTy)] } }
   else if n == "total" then
-    (contractOf src "total" "sum" (.owned u8)).map fun c =>
+    (contractOf src "total" [("run", MT.owned box)] (.owned u8)).map fun c =>
       { params := ["run"], contract := c, resultTy := MT.owned u8,
         ctx := { params := [("run", MT.owned box)], results := [("sum", MT.owned u8)] } }
   else (spec n).bind fun s => s.declared setting (fun t => (some t : Option MT))
@@ -128,9 +122,9 @@ def headerInv (fn : String) : HeaderInvariant → HeaderInvariant
 
 def sp (src : Source) : SourceStateParams setting where
   entry f := do
-    let (ps, r, t) := if f.name == "total" then ([("run", MT.owned box, false)], "sum", MT.owned u8)
-      else ([], "status", MT.owned exitStatusTy)
-    let contract ← contractOf src f.name r t
+    let (ps, t) := if f.name == "total" then ([("run", MT.owned box, false)], MT.owned u8)
+      else ([], MT.owned exitStatusTy)
+    let contract ← contractOf src f.name (ps.map fun (x, ty, _) => (x, ty)) t
     return { fn := f.name, params := ps, contract, ctx := {} }
   declared := declared src
   litTy := firstCaseLitTy
@@ -184,9 +178,10 @@ def once : String :=
   "fn main() -> status: std::process::ExitStatus pure {\n  let built = box_slots_new::<u8>(capacity: 4_u64);\n" ++
     "  place_back(window: &built.inner, value: 3_u8);\n  return std::process::exit_status(code: 0_u8);\n}\n"
 
-/-- The elements and the length of the window in `built`. -/
+/-- The length and the elements of the window in `built`, in the order of
+`place_back`'s effect row. -/
 def filled : List ChangedPlace :=
-  [{ path := [.field "inner", .index "*"] }, { path := [.field "inner"], word := some "len" }]
+  [{ path := [.field "inner"], word := some "len" }, { path := [.field "inner", .index "*"] }]
 
 #eval show IO Unit from do
   let heapRun ← IO.FS.readFile "../tests/programs/heap_run.wf"
@@ -233,7 +228,7 @@ def content (places : List ChangedPlace) (before own : Option Owned) : Option Ow
 
 def inner (sel : SRowSelection) : List ChangedPlace :=
   (RowRegion.changed [.field "inner"] { path := [], selection := sel }).toList
-def placed : List ChangedPlace := inner (.window "next") ++ inner (.measure "len")
+def placed : List ChangedPlace := inner (.measure "len") ++ inner (.window "next")
 
 def before : Owned := two (some (win [7, 8] 4)) 5
 def wordOf (o : Option Owned) (q : Path) : Option Int :=

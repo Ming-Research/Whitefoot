@@ -13,9 +13,9 @@ a closed `Prop` of part L12, and the theorems that join them:
   decide of objects and binding scopes (`FrameFromEvents`), each proved whole
   by a walk over every kind of step (`ConcurrencyProof/FrameStep.lean`,
   `ConcurrencyProof/FrameReads.lean`), and that a step is taken alike where
-  what it reads agrees (`FrameRepeats`), with a part for each class of a
-  source's step (`sourceClass`) and a theorem that gives the whole from its
-  three parts, which splits the class and not the step function;
+  what it reads agrees (`FrameRepeats`), proved for each class of a source's
+  step (`sourceClass`) in a file of its own, of machines that need not be
+  reached, and joined in `ConcurrencyProof/FrameRepeated.lean`;
 - this part's invariants;
 - the orders of [EXEC-4] that keep an execution free of races, one statement
   for each class of place, from which `ConcurrencyProof/RaceFree.lean` proves
@@ -54,8 +54,8 @@ transfer, returns, makes or completes a host call, takes an input or ends the
 execution, and the host's production of an outcome or termination (`rows`);
 a step on an object, a scope's exit, or a release, an end of life or the
 drop of a replaced activation that a strand owes (`objects`); and an overlap
-site, a start or a join (`sites`). `FrameRepeats` has a part for each class,
-which one block proves. -/
+site, a start or a join (`sites`). `FrameRepeats` is proved one class at a
+time. -/
 inductive StepClass where
   | rows
   | objects
@@ -261,37 +261,6 @@ def StepCountsFromEvents : Prop :=
       m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
       m'.ends = m.ends + (stepEvents m m').countP Event.ending
 
-/-- An event with the roots a scope's end names left out. -/
-def Event.key (e : Event) : Event :=
-  match e.kind with
-  | .scopeEnd _ => { e with kind := .scopeEnd [] }
-  | _ => e
-
-/-- The roots a scope's end names; none for another event. -/
-def Event.scopeRoots (e : Event) : List Root :=
-  match e.kind with
-  | .scopeEnd rs => rs
-  | _ => []
-
-/-- Two lists of events are alike: the same events in the same order, the
-roots a scope's end names in any order. The order a store lists an
-activation's roots in follows the order the roots were written, which two
-executions of independent steps in either order do not share; nothing reads
-it but the roots a scope's end lists. -/
-def EventsAlike (l l' : List Event) : Prop :=
-  l.map Event.key = l'.map Event.key ∧
-    ∀ (i : Nat) (r : Root), (((l.map Event.scopeRoots)[i]?).getD []).count r =
-      (((l'.map Event.scopeRoots)[i]?).getD []).count r
-
-theorem EventsAlike.refl (l : List Event) : EventsAlike l l := ⟨rfl, fun _ _ => rfl⟩
-
-theorem EventsAlike.symm {l l' : List Event} (h : EventsAlike l l') : EventsAlike l' l :=
-  ⟨h.1.symm, fun i r => (h.2 i r).symm⟩
-
-theorem EventsAlike.trans {l l' l'' : List Event} (h₁ : EventsAlike l l') (h₂ : EventsAlike l' l'') :
-    EventsAlike l l'' :=
-  ⟨h₁.1.trans h₂.1, fun i r => (h₁.2 i r).trans (h₂.2 i r)⟩
-
 /-- What the test of a begun atomic statement's guard reads: the statement's
 object, which no other strand may hold; the one-word cells whose words the
 guard has read, whose counts of claims say whether it reads them again; and
@@ -456,20 +425,6 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
 
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
-/-- `FrameRepeats` at the steps of the class of rows; block F1's. -/
-def FrameRepeatsRows : Prop := FrameRepeatsFor (· = .rows)
-/-- `FrameRepeats` at the steps of the class of objects; block F2's. -/
-def FrameRepeatsObjects : Prop := FrameRepeatsFor (· = .objects)
-/-- `FrameRepeats` at the steps of the class of sites; block F3's. -/
-def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
-
-theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
-    FrameRepeats := by
-  intro C P _ c env m m' n s rm rn _ h ha
-  cases hk : sourceClass c m s with
-  | rows => exact h₁ C P c env m m' n s rm rn hk h ha
-  | objects => exact h₂ C P c env m m' n s rm rn hk h ha
-  | sites => exact h₃ C P c env m m' n s rm rn hk h ha
 
 /-! ## The invariants of chapter 12 -/
 
@@ -889,41 +844,6 @@ def HoldersKeepOrder : Prop :=
         ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
 
 /-! ## The exchange of two steps -/
-
-/-- Two machines hold the same state apart from how their lists are ordered
-and how their histories interleave the strands: the same value at each root,
-the same activations, binding ends, objects, walks, strands, counts and members, the same
-end and counts of ordered effects, and each strand's events alike
-(`EventsAlike`). -/
-structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
-  store : SameStore m.store n.store
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
-  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
-  objects : ∀ o, m.obj? o = n.obj? o
-  walks : ∀ o, m.walk? o = n.walk? o
-  strands : ∀ s, m.strand? s = n.strand? s
-  counts : ∀ o, m.counts o = n.counts o
-  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
-  record : m.record = n.record
-  ended : m.ended = n.ended
-  shared : m.shared = n.shared
-  hostDone : m.hostDone = n.hostDone
-  ends : m.ends = n.ends
-  events : ∀ s, EventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
-
-theorem Machine.Alike.refl (m : Machine P) : Machine.Alike m m :=
-  ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
-    fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun _ => EventsAlike.refl _⟩
-
-theorem Machine.Alike.trans {m n k : Machine P} (h₁ : Machine.Alike m n) (h₂ : Machine.Alike n k) :
-    Machine.Alike m k :=
-  ⟨fun r => (h₁.store r).trans (h₂.store r), fun a => (h₁.acts a).trans (h₂.acts a),
-    fun r => (h₁.bindingEnds r).trans (h₂.bindingEnds r),
-    fun o => (h₁.objects o).trans (h₂.objects o), fun o => (h₁.walks o).trans (h₂.walks o),
-    fun s => (h₁.strands s).trans (h₂.strands s), fun o => (h₁.counts o).trans (h₂.counts o),
-    fun x => (h₁.members x).trans (h₂.members x), h₁.record.trans h₂.record, h₁.ended.trans h₂.ended,
-    h₁.shared.trans h₂.shared, h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends,
-    fun s => (h₁.events s).trans (h₂.events s)⟩
 
 /-- What a step shows of itself: its source, the events it made, what the
 test of a guard read, where it tested one (`Machine.guardReads`), and the
@@ -1572,6 +1492,10 @@ def Pending.programPlace (m : Machine P) : Pending → Bool
   | .release p _ => (m.cleanupObject? p).isNone
   | .drop _ => true
 
+/-- Whether strand `z` owes a step of an object's cleanup next. -/
+def Machine.OwesCleanup (n : Machine P) (z : StrandId) : Prop :=
+  ∃ t owed rest, n.strand? z = some t ∧ t.pending = owed :: rest ∧ owed.programPlace n = false
+
 /-- The running control, including the program releases still owed.
 Advance the solo side past any leading object cleanup. The actual
 side can still owe such steps when it ended the last handle. -/
@@ -1989,11 +1913,11 @@ structure JoinReady [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId
   ready : waitingAtJoin m ids = none
   targets : TargetsProtected c env m y b
 
-/-- The values a family can write to a cell of type `T` are entries: an
+/-- A cell of type `T` takes the values a family can write to it: an
 accumulation writes values of `T`, a mark its constant. -/
-def Family.WritesEntries (T : Owned → Prop) : Family → Prop
-  | .op _ _ => ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
-  | .mark x => ∃ e, Sparse.pack (some x) = some e
+def Family.WritesTaken (takes : Owned → Bool) (T : Owned → Prop) : Family → Prop
+  | .op _ _ => ∀ v, T v → takes v = true
+  | .mark x => takes x = true
 
 /-- The inputs the machine needs for reduction. Each target is separate
 from the child activations, including their copies. A child's first
@@ -2020,8 +1944,7 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     ∀ a ∈ cl.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
   /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
-  entries : ∀ cl ∈ b.cells, m.store.selectsEntry (st.reached cl.cell) = true →
-    cl.family.WritesEntries (T cl.cell)
+  entries : ∀ cl ∈ b.cells, cl.family.WritesTaken (m.store.takesAt (st.reached cl.cell)) (T cl.cell)
   children : ∀ z ∈ ids,
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
@@ -2110,17 +2033,17 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
 
 /-- What one path holds apart from the parts below it: an owned value that
 is neither an aggregate nor a map, or a reference, in full; an aggregate by
-its heap bit, its tag and its number of parts; a map by being one, since
-every key names an entry [PRE-1]. -/
+its heap bit, its tag and its number of parts; a keyed component by its
+default alone, since every index names a child [PRE-1]. -/
 inductive HeldShape where
   | whole (h : Held)
   | agg (heap : Bool) (tag : Nat) (width : Nat)
-  | map
+  | map (numbers : Bool)
 
 /-- The shape of a held value (`HeldShape`). -/
 def Held.shape : Held → HeldShape
   | .owned (.agg heap tag ps) => .agg heap tag ps.length
-  | .owned (.keyed _) => .map
+  | .owned (.keyed s) => .map s.numbers
   | h => .whole h
 
 /-- What a store shows at one path: whether the place exists, and the
