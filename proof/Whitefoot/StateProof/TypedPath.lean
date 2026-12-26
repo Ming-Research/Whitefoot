@@ -727,7 +727,7 @@ theorem found_before (w : Wrote tc rt s D t) {x : Sel}
     (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take n))
     (ends : ts.take n = ts ∨ ∀ y, VariantsHeld tc val t x (ts.take n) →
       walkFrom tc val t (some x) (ts.take n) = some y → ∃ c, y = .one c ∧ ∃ d ∈ D, d.covers c = true)
-    {y : ObservedPart} {z : Place} (h : Found tc val t x (ts.take n) y z) : FoundBefore tc rt val s t D x ts y z := by
+    {y : ObservedPart} {z : Place} (h : FoundOn tc val t x (ts.take n) y z) : FoundBefore tc rt val s t D x ts y z := by
   rcases h with lies | ⟨hd, word⟩
   · exact Or.inl (cut_before typed.plain keeps ends lies)
   · rcases word_before w fit typed comes keeps word with word | met

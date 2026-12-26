@@ -73,7 +73,7 @@ def WordOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (z : Place) : Prop :=
 
 /-- The part `y`, observed at the place `z`, lies on the path, or is a word of the
 layout of a window the path passes. -/
-def Found [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
+def FoundOn [DecidableEq T] (x : Sel) (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
   Lies tc val st x ts y.prefixOnly z ∨ y.descriptor = true ∧ WordOn tc val st x ts z
 
 end Lies
@@ -115,9 +115,9 @@ theorem Lies.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {support : Bo
     · exact Or.inl (h.cons bound shaped hx)
     · exact Or.inr ⟨s :: front, t, lo, hi, w, rfl, h.cons bound shaped hx, hy⟩
 
-theorem Found.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : ObservedPart} {z : Place}
+theorem FoundOn.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : ObservedPart} {z : Place}
     (bound : x.stepBound tc val st s = true) (shaped : x.stepShaped tc val st s = true) (variant : tagHeld st x s)
-    (hx : selStep tc val st x s = some x') (h : Found tc val st x' ts y z) : Found tc val st x (s :: ts) y z := by
+    (hx : selStep tc val st x s = some x') (h : FoundOn tc val st x' ts y z) : FoundOn tc val st x (s :: ts) y z := by
   rcases h with h | ⟨word, k, c, r, a, i, rest, hc, vs, hr, hw, ha, hi, e⟩
   · exact Or.inl (h.cons bound shaped variant hx)
   · exact Or.inr ⟨word, k + 1, c, r, a, i, rest, hc.cons bound shaped hx, variants_cons variant hx vs, hr, hw, ha, hi,
@@ -127,7 +127,7 @@ theorem Found.cons {x x' : Sel} {s : StepR T} {ts : List (StepR T)} {y : Observe
 theorem word_here {t : σ.Ty} (words : WordsBesideSlots σ t) {p : Place} {a : Owned} (ha : ownedAt st p = some a)
     {s : StepR T} {ts : List (StepR T)} (hs : s.baseTy?.isSome = true ∨ ∃ m, s = .measure m) {base wd : Path}
     {q : LayoutQuery} (hwd : wd ∈ layoutPaths σ t a q) {x : ObservedPart} (hd : x.descriptor = true)
-    (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) (s :: ts) x (p.below r) := by
+    (hx : x.path = base ++ wd) : ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) (s :: ts) x (p.below r) := by
   obtain ⟨i, rest, rfl, hi⟩ := words a q wd hwd
   exact ⟨_, hx, Or.inr ⟨hd, 0, p, s, a, i, rest, ⟨rfl, rfl⟩, trivial, rfl, hs, ha, hi, rfl⟩⟩
 
@@ -248,17 +248,17 @@ theorem page_counted {B n z : Nat} (hB : 0 < B) (h : z * B < n) : z < pageCount 
   omega
 
 /-- Each part a state observes of the value at `p` is where chapter 9's path from `p`
-goes, or a word of a window the path passes (`Found`). -/
+goes, or a word of a window the path passes (`FoundOn`). -/
 theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike : Seen σ tc Fit idx val t o ts) :
     ∀ {p : Place} {base : Path}, FitsAlong tc val st Fit (.one p) ts →
       ∀ x ∈ observePath σ idx o base t (ownedAt st p) false, x.typed = true →
-        ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) ts x (p.below r) := by
+        ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) ts x (p.below r) := by
   have mark : ∀ {x y : ObservedPart} {p : Place} {base : Path} (ts : List (StepR T)), x = y → y.prefixOnly = true →
-      y.path = base → ∃ r, x.path = base ++ r ∧ Found tc val st (.one p) ts x (p.below r) := by
+      y.path = base → ∃ r, x.path = base ++ r ∧ FoundOn tc val st (.one p) ts x (p.below r) := by
     intro x y p base ts e hs hp
     rw [e]
     refine ⟨[], by rw [hp, List.append_nil], ?_⟩
-    unfold Found
+    unfold FoundOn
     rw [hs, below_nil]
     exact Or.inl (Lies.here p ts)
   have part : ∀ (p : Place) (i : Nat), ownedAt st (p.below [i]) = (ownedAt st p).bind fun a => a.at? [i] :=
@@ -530,7 +530,7 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
     {b : RunBase} {es ks : List Place} (ranged : ∀ c l h, ts = [.range c l h] → b.keyed = false)
     (fits : FitsAlong tc val st Fit (.elems b es) ts) :
     ∀ x ∈ observePath σ idx o [] t (some (projectRange st es)) true, x.typed = true →
-      ∀ z, physicalObservation (.range b es ks) x = some z → Found tc val st (.elems b es) ts x z := by
+      ∀ z, physicalObservation (.range b es ks) x = some z → FoundOn tc val st (.elems b es) ts x z := by
   have at_none : ∀ {x : ObservedPart} {z : Place}, x.path = [] → physicalObservation (.range b es ks) x = some z →
       False := by
     intro x z hp hz
