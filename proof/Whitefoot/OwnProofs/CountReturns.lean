@@ -14,7 +14,7 @@ bindings of its activation without handles, so dropping them loses none.
 namespace Kernel
 namespace CountControls
 
-open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold
+open HandleCount HandleMoves StrandJoins ReturnPlaces Strands StrandCount CountRows Hold HandleTypes
 open CountHost (setL_self)
 
 section Results
@@ -108,6 +108,30 @@ theorem no_work : ∀ (r : List Owned), r.any Owned.releaseWork = false → ∀ 
     rw [List.flatMap_cons, List.count_append, no_work vs h.2 o, no_handles h.1]
     rfl
 
+/-- The store a lifecycle step's write leaves. -/
+theorem wrote_store {M M' : Machine P} {s : StrandId} {hs : List ObjId} {d : Place} {v : Held} {t : Store}
+    (ok : lifecycleWrite M s hs d v = .ok M') (put : M.store.put d (some v) = some t) : M'.store = t := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t' _ hp
+    cases ok
+    rw [Machine.emit_store]
+    exact Option.some.inj (hp.symm.trans put)
+  · cases ok
+
+/-- A typed place under a root but a constant's has a typed root. -/
+theorem typedAt_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {t : Store} {rt : Root → Option Ty} {want : Ty} {q : Place}
+    (h : typedAt tc t rt want q = true) (away : ∀ c, q.root ≠ .constant c) :
+    ∃ T, rt q.root = some T ∧ typeUnder tc t T ⟨q.root, []⟩ q = some want := by
+  cases hq : q.root with
+  | constant c => exact absurd hq (away c)
+  | _ =>
+    simp only [typedAt, hq] at h
+    split at h
+    · rename_i T eq
+      exact ⟨T, eq, by simpa using h⟩
+    · cases h
+
 end Results
 
 section Pairs
@@ -133,22 +157,26 @@ theorem writePairs_roots {held : List ObjId} : ∀ (ws : List (Place × Held)) {
     · cases ok
 
 /-- Values written to places that hold no handle, each apart from the later
-ones, bring their handles into the store and lose none. -/
-theorem writes_into {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
+ones, bring their handles into the store and lose none. What `Θ` says of the
+store is asked of each write by itself, and of a sole one at the store it
+finds. -/
+theorem writes_into {hs held : List ObjId} {Θ : Says} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
       (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       ws.Pairwise (fun w z => w.1.overlaps z.1 = false) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
-      Moves s hs [] [] [] (fun o => (ws.flatMap (·.2.handleList)).count o) (fun _ => 0) M M'
-  | [], M, _, _, ok, _, _, _, _ => by
+      (∀ w ∈ ws, ∀ s t : Store, (ws = [w] → s = M.store) → s.put w.1 (some w.2) = some t → Θ.holds s → Θ.holds t) →
+      Moves s hs [] [] [] (fun o => (ws.flatMap (·.2.handleList)).count o) (fun _ => 0) M M' Θ
+  | [], M, _, _, ok, _, _, _, _, _ => by
     simp only [writePairs] at ok
     cases ok
     exact .still rfl rfl rfl rfl rfl
-  | (d, v) :: ws, M, M', unique, ok, out, mine, apart, empty => by
+  | (d, v) :: ws, M, M', unique, ok, out, mine, apart, empty, typed => by
     simp only [writePairs] at ok
     split at ok
     · rename_i N put
       obtain ⟨away, apart⟩ := List.pairwise_cons.mp apart
-      have first := Moves.write unique put out sub fun a x root _ => mine _ List.mem_cons_self a x root
+      have first := Moves.write unique put out sub (fun a x root _ => mine _ List.mem_cons_self a x root)
+        (typed (d, v) List.mem_cons_self M.store · fun _ => rfl)
       have stored := StoreSame.lifecycleWrite_put put
       have still : ∀ o ∈ hs, N.outstanding o ≠ 0 := by
         intro o ho zero
@@ -159,9 +187,12 @@ theorem writes_into {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
         have := out o ho
         omega
       have rest := writes_into sub ws (first.unique unique) ok still
-        (fun w hw => mine w (List.mem_cons_of_mem _ hw)) apart fun w hw o => by
+        (fun w hw => mine w (List.mem_cons_of_mem _ hw)) apart (fun w hw o => by
           rw [StateProof.get?_put_apart stored (away w hw)]
-          exact empty w (List.mem_cons_of_mem _ hw) o
+          exact empty w (List.mem_cons_of_mem _ hw) o)
+        fun w hw s t _ => typed w (List.mem_cons_of_mem _ hw) s t fun sole => by
+          rw [(List.cons.inj sole).2] at hw
+          cases hw
       refine (first.trans rest).weaken (fun _ h => h) (fun _ h => h) fun o => ?_
       have none_ : heldCount o (M.store.get? d) = 0 := empty _ List.mem_cons_self o
       show v.handleList.count o + (ws.flatMap (·.2.handleList)).count o + 0 =
@@ -185,17 +216,17 @@ end Pairs
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m M1 m₂ : Machine P}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
   {evs : List RowEvent} {r : List Owned} {fn j : Nat} {b : Body Ty} {node : Node Ty} {env : Env}
-  {accs : List Access} {eff e : List Effect}
+  {accs : List Access} {eff e : List Effect} {hist hist' : Option (List (ObjId × Ty))}
 
 /-- No binding of the returning activation owns anything. -/
-theorem ret_quiet {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node)
+theorem ret_quiet {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (h : (M1.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork = false) : Clean u f.act := by
   intro x v root
   rw [T.row.hM1, T.row.hred] at h
   exact clean_held h root
 
 /-- The step after a return owes the drop of no activation but its own. -/
-theorem left_over {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node) {x : ActId}
+theorem left_over {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) {x : ActId}
     (c : StrandCount.Covers m.store st x) : x = f.act ∨ ∃ g ∈ callers, g.act = x := by
   rcases c with ⟨g, hg, act⟩ | c | ⟨c, _⟩
   · rw [T.row.hfr] at hg
@@ -207,20 +238,154 @@ theorem left_over {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn 
   · rw [T.going] at c
     cases c
 
+/-- The binding the strand keeps a result in for its own release is none the
+program names. -/
+theorem Taken.unnamed {ctl : Control P} (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) {t : Ty}
+    (named : Named R fn "%spawn-result" t) : False := by
+  rcases named with ⟨b', body, decl⟩ | ⟨i, eq, _⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := T.reach.1
+    have user := Creation.declared_name formed body decl
+    have machine : machineName "%spawn-result" = true := by
+      first
+        | decide
+        | rfl
+        | simp [machineName]
+    rw [machine] at user
+    cases user
+  · exact ReleaseOwners.discarded_ne_arg i eq
+
+/-- A returned value holds only handles of the list, at the type of the result
+its function returns it for. -/
+theorem Taken.returned {v : Owned} (T : Taken R m st f callers u evs (.ret r) M1 fn j b node hist hist' m₂)
+    {H : List (ObjId × Ty)} (eq : hist' = some H) {i : Nat} {t : Ty} (result : b.results[i]? = some t)
+    (at_ : r[i]? = some v) : GoodHeld R.tc H t (.owned v) := by
+  obtain ⟨_, _, _, last⟩ := T.row.rf.edge
+  intro o u held
+  refine T.handed H eq _ last (o, u) ?_
+  show (o, u) ∈ (b.results.zip r).flatMap fun (t, v) => typedHandles R.tc t v
+  exact List.mem_flatMap.mpr
+    ⟨(t, v), List.mem_iff_getElem?.mpr ⟨i, List.getElem?_zip_eq_some.mpr ⟨result, at_⟩⟩, held⟩
+
+/-- The result a completed strand leaves for its join has the type of the
+binding that receives it. -/
+theorem Taken.joined {v : Owned} (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂)
+    (back : Whole R st.id m m₂ hist') {H : List (ObjId × Ty)} (eq : hist' = some H) {a : ActId} {x : String}
+    (to : st.resultTo = some (Place.binding a x)) (link : ∃ z ∈ m.strands, Linked z a st.id) (at_ : r[0]? = some v) {t : Ty}
+    (root : TypedRoot R H m₂.strands (.binding a x) t) : GoodHeld R.tc H t (.owned v) := by
+  obtain ⟨z, hz, link⟩ := link
+  obtain ⟨g, hg, rfl, fn', k, b', t', point, body, decl, fits⟩ := linked_fits T.reach T.nodup T.row.hmem hz link to
+  rw [((root_named T.reach back.names.1 hz hg point root).decl T.reach body decl).1]
+  obtain ⟨fn₀, b₀, last, body₀, result⟩ := fits.1 T.going
+  have own : lastFn R.nodeOf st.frames = some fn := by
+    rw [T.row.hfr]
+    simp [lastFn, T.row.rf.point]
+  rw [own] at last
+  obtain rfl := Option.some.inj last
+  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body₀)
+  exact T.returned eq (i := 0) (by simp [result]) at_
+
+/-- The place a return of one result writes has the type the function
+returns. -/
+theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ : Ty}
+    (T : Taken R m st f (g :: rest) u evs (.ret r) M1 fn j b node hist hist' m₂) (back : Whole R st.id m m₂ hist')
+    {st' : Strand P} (here : st' ∈ m₂.strands) (frames : st'.frames = g :: rest) {d : Place} (mem : d ∈ f.dests)
+    (target : (∃ a x, d.root = .binding a x) ∨ ∃ o, d.root = .state o) {s t : Store}
+    (dropped : s = u.dropActivation f.act) (written : s.put d (some (.owned v)) = some t) (stored : m₂.store = t)
+    (one : b.results = [t₁]) (good : ∀ H, hist' = some H → GoodHeld R.tc H t₁ (.owned v))
+    (before : (says R hist' m₂.strands).holds s) : (says R hist' m₂.strands).holds t := by
+  -- the waiting frames give the place a type, which is the one the function returns
+  obtain ⟨agrees, waiting⟩ := OpenStates.running_agrees T.run T.running T.row.hfr
+  have after := suspendedFramesAgree C P Ty R m st.id st f (g :: rest) u evs _ T.reach T.running T.row.hfr agrees
+    waiting T.run T.res
+  obtain ⟨fa, ja, b₀, t₀, point, body, result, ready⟩ :=
+    OpenStates.pending_of_suspended (g :: rest) _ f after [] f g rest rfl d mem
+  have point : R.nodeOf f.point = some (fa, ja) := point
+  have body : R.prog[fa]? = some b₀ := body
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans point))
+  obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body)
+  have typed := (Bool.and_eq_true_iff.mp ready).1
+  rw [one] at result
+  rw [Machine.afterRow_store, List.mem_singleton.mp result] at typed
+  obtain ⟨T₀, rooted, under⟩ : ∃ T₀, R.rootTy (g :: rest) u d.root = some T₀ ∧
+      typeUnder R.tc u T₀ ⟨d.root, []⟩ d = some t₁ := by
+    refine typedAt_root typed fun c eq => ?_
+    rcases target with ⟨_, _, root⟩ | ⟨_, root⟩ <;> (rw [root] at eq; cases eq)
+  -- a frame that waits is not the one that returns
+  have order := (waitingStackOrder C P Ty R m T.reach).1 st T.row.hmem
+  rw [T.row.hfr] at order
+  have older : ∀ k ∈ g :: rest, k.act ≠ f.act := fun k hk => ExitActs.older_ne (younger := []) order hk
+  have waits : ∀ k ∈ g :: rest, k ∈ st.frames := fun k hk => by
+    rw [T.row.hfr]
+    exact List.mem_cons_of_mem _ hk
+  have kept : ∀ k ∈ g :: rest, ∀ x, s.root? (.binding k.act x) = u.root? (.binding k.act x) := fun k hk x => by
+    rw [dropped]
+    exact FrameStep.root?_drop_other _ _ fun n eq => older k hk (Root.binding.inj eq).1
+  unfold Realized.rootTy at rooted
+  refine says_put (fun H eq T' root => ?_) written before
+  have good := good H eq
+  rcases target with ⟨a, x, at_⟩ | ⟨o, at_⟩
+  · rw [at_] at rooted root
+    simp only [stackRootTy] at rooted
+    split at rooted
+    · rename_i k found
+      have hk := List.mem_of_find?_eq_some found
+      have act : k.act = a := by simpa using List.find?_some found
+      subst act
+      split at rooted
+      · rename_i tb decl
+        obtain rfl := Option.some.inj rooted
+        obtain ⟨b', body', decl⟩ := Option.bind_eq_some_iff.mp decl
+        obtain ⟨⟨fn', k'⟩, point', body'⟩ := Option.bind_eq_some_iff.mp body'
+        obtain ⟨rfl, _⟩ :=
+          (root_named T.reach back.names.1 T.row.hmem (waits k hk) point' root).decl T.reach body' decl
+        exact ⟨t₁, typeUnder_walk (fun w hw => by rw [at_] at hw ⊢; exact (kept k hk x).trans hw) under, good⟩
+      · cases rooted
+    · cases rooted
+  · rw [at_] at rooted root
+    simp only [stackRootTy] at rooted
+    obtain ⟨k, hk, found⟩ := List.exists_of_findSome?_eq_some rooted
+    obtain ⟨b', body', found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨⟨fn', k'⟩, point', body'⟩ := Option.bind_eq_some_iff.mp body'
+    obtain ⟨x, some_, decl⟩ := Option.bind_eq_some_iff.mp found
+    have names : u.root? (.binding k.act x) = some (.ref ⟨.state o, []⟩) := by simpa using List.find?_some some_
+    split at decl
+    · rename_i tb decl'
+      obtain rfl := Option.some.inj decl
+      -- the binding that gives the state its type is one the list has the type of
+      have binder : StatementBindings.BinderNames R m₂ o (some (tb, .ref)) := by
+        refine ⟨k, b', x, ⟨st', here, by rw [frames]; exact hk, fn', k', point', body',
+          List.mem_of_find?_eq_some some_⟩, ?_, decl'⟩
+        obtain ⟨w, set, _⟩ := put_root_value written
+        rw [stored, set, Store.root?_setRoot_other _ _ (by rw [at_]; exact fun h => nomatch h), kept k hk]
+        exact names
+      obtain ⟨t₂, same, mem'⟩ := (back.typed H eq).binders o _ binder
+      obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj same)
+      obtain ⟨_, grows⟩ := T.grows H eq
+      obtain rfl := grows.once o _ _ mem' root
+      exact ⟨t₁, typeUnder_walk (fun w hw => by
+        rw [at_] at hw ⊢
+        rw [dropped]
+        exact (FrameStep.root?_drop_other _ _ (by intro _ eq; cases eq)).trans hw) under, good⟩
+    · cases decl
+
 theorem caller {g : Frame P} {rest : List (Frame P)}
-    (T : Taken R m st f (g :: rest) u evs (.ret r) M1 fn j b node)
+    (T : Taken R m st f (g :: rest) u evs (.ret r) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
-      accs eff = .next m₂ e) (back : Whole R st.id m m₂) : Count R (fun _ => 0) m₂ := by
+      accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have alone := ret_children hss
   have empty := ret_clean hss (by simp)
   have clean := ret_quiet T empty
   have unreceived := fun h => ret_unreceived hss h
   obtain ⟨y, wrote, eq, _, fits⟩ := applyControl_ret_cons hss
+  have strands := congrArg Machine.strands eq
+  rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
+    T.row.hM1s] at strands
   let N : Machine P := (M1.emit st.id (activationEnd M1 f.act)).dropActivation f.act
   have nstore : N.store = u.dropActivation f.act := by
     show (M1.emit st.id (activationEnd M1 f.act)).store.dropActivation f.act = _
     rw [Machine.emit_store, T.row.hM1]
-  have dropped : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m N := by
+  have dropped : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m N
+      (says R hist' m₂.strands) := by
     have ends := T.moves.trans (.emit M1 st.id (activationEnd M1 f.act))
     refine (ends.trans (.drop (ends.unique T.unique) (T.count.out T.row.hmem (ends.weaken (fun _ h => h) (fun _ h => h)
       (d := fun o => (r.flatMap Owned.handles).count o) fun o => by simp [Control.carriedHandles])) fun x v root => ?_)).weaken
@@ -228,7 +393,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
     rw [Machine.emit_store, T.row.hM1] at root
     exact clean x v root
   have moved : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
-      (fun o => (r.flatMap Owned.handles).count o) m y := by
+      (fun o => (r.flatMap Owned.handles).count o) m y (says R hist' m₂.strands) := by
     have wrote : writePairs N st.id ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).writes
         (if !f.dests.isEmpty then (f.dests.map
           ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).reached).zip (r.map Held.owned)
@@ -250,10 +415,59 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).reached = f.dests from
           (List.map_congr_left fun q _ => Strand.reached_nil
             (st := { st with frames := f :: g :: rest, steps := st.steps + 1 }) T.row.hred q).trans (List.map_id _)] at wrote
-      have saved := (T.reach.savedResults T.live (strand?_of_nodup T.nodup T.row.hmem) T.row.hfr T.row.rf.point
-        T.row.rf.body).1
+      have saved := T.reach.savedResults T.live (strand?_of_nodup T.nodup T.row.hmem) T.row.hfr T.row.rf.point
+        T.row.rf.body
       have target := writePairs_roots _ wrote
       have at' : ∀ w ∈ f.dests.zip (r.map Held.owned), w.1 ∈ f.dests := fun _ h => (List.of_mem_zip h).1
+      -- each result has the type of the binding, or of the one place, that receives it
+      have typed : ∀ w ∈ f.dests.zip (r.map Held.owned), ∀ s t : Store,
+          (f.dests.zip (r.map Held.owned) = [w] → s = N.store) → s.put w.1 (some w.2) = some t →
+          (says R hist' m₂.strands).holds s → (says R hist' m₂.strands).holds t := by
+        rintro ⟨d, h⟩ hw s t only put before
+        have put : s.put d (some h) = some t := put
+        obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp hw
+        obtain ⟨hd, hv⟩ := List.getElem?_zip_eq_some.mp at_
+        have hd : f.dests[i]? = some d := hd
+        have hv : (r.map Held.owned)[i]? = some h := hv
+        rw [List.getElem?_map] at hv
+        obtain ⟨v, hv, held⟩ := Option.map_eq_some_iff.mp hv
+        subst held
+        obtain ⟨t₀, result, site⟩ := saved.2 i d hd
+        have good : ∀ H, hist' = some H → GoodHeld R.tc H t₀ (.owned v) := fun H eq => T.returned eq result hv
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, point, _, body, atNode, _, _, _, _, _, _, alt⟩ := site
+        rcases alt with ⟨_, _, _, name, _, _, decl, place⟩ | ⟨_, _, _, last, _, ty, _⟩
+        · refine says_put (fun H eq T' root => ?_) put before
+          rw [place] at root ⊢
+          have hg : g ∈ st.frames := by
+            rw [T.row.hfr]
+            exact List.mem_cons_of_mem _ List.mem_cons_self
+          have same := ((root_named T.reach back.names.1 T.row.hmem hg point root).decl T.reach body decl).1
+          exact ⟨T', by simp [RowKept.walk, Place.binding], by rw [same]; exact good H eq⟩
+        · have one : b.results = [t₀] := by
+            have typed := (callsTyped_at T.reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+              (List.mem_of_getLast? last)).1
+            simp only [evTyped, T.row.rf.body, ty, Bool.and_eq_true, beq_iff_eq] at typed
+            exact typed.1.1.2
+          obtain ⟨d', hds⟩ := List.length_eq_one_iff.mp ((saved.1.length some_).trans (by simp [one]))
+          obtain ⟨v', hr⟩ := List.length_eq_one_iff.mp (len.trans (by simp [hds]))
+          have all : f.dests.zip (r.map Held.owned) = [(d, .owned v)] := by
+            rw [hds, hr] at hw ⊢
+            have hw : (d, Held.owned v) ∈ [(d', Held.owned v')] := hw
+            exact congrArg (fun z => [z]) (List.mem_singleton.mp hw).symm
+          have from_ := only all
+          subst from_
+          rw [all] at wrote
+          simp only [writePairs] at wrote
+          split at wrote
+          · rename_i made
+            cases wrote
+            refine T.received back (st' := { st with frames := g :: rest, steps := st.steps + 1 }) (by
+                rw [strands]
+                exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩) rfl (List.mem_of_getElem? hd) (target _ hw)
+              nstore put ?_ one good before
+            rw [eq]
+            exact (show y.store = _ from wrote_store made put)
+          · cases wrote
       have all := dropped.trans (writes_into T.writes _ (dropped.unique T.unique) wrote (T.count.out T.row.hmem dropped)
         (fun w hw a x root => by
           have act := return_act T.run T.running T.row.hfr rfl (at' w hw) root
@@ -261,11 +475,11 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
           exact ExitHistory.frame_ids T.reach T.live T.row.hmem k (by
             rw [T.row.hfr]
             exact List.mem_cons_of_mem _ hk))
-        (pairwise_zip _ _ (saved.distinct.imp fun ne => ov_overlaps_of_root ne))
+        (pairwise_zip _ _ (saved.1.distinct.imp fun ne => ov_overlaps_of_root ne))
         (fun w hw o => quiet_count (by
           rw [nstore]
           exact quiet_back (fun _ h => Store.root?_of_dropActivation h)
-            (return_dest_quiet T.reach T.run T.running T.row.hfr rfl T.res (at' w hw) (target w hw))) o))
+            (return_dest_quiet T.reach T.run T.running T.row.hfr rfl T.res (at' w hw) (target w hw))) o) typed)
       refine all.weaken (fun _ h => h) (fun _ h => h) fun o => ?_
       have same : (f.dests.zip (r.map Held.owned)).flatMap (·.2.handleList) = r.flatMap Owned.handles :=
         zip_handles _ _ len.symm
@@ -273,16 +487,15 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         (r.flatMap Owned.handles).count o + ((r.flatMap Owned.handles).count o + 0)
       rw [same]
       omega
-  have strands := congrArg Machine.strands eq
-  rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
-    T.row.hM1s] at strands
   have mv : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
-      (fun o => (r.flatMap Owned.handles).count o) m m₂ := by
+      (fun o => (r.flatMap Owned.handles).count o) m m₂ (says R hist' m₂.strands) := by
+    generalize says R hist' m₂.strands = Θ at moved ⊢
     rw [eq]
     exact (moved.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
   refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
+    (T.linked (congrArg awaited T.row.hmode) fun _ hg => .inl hg) (fun _ _ _ h => .inl h)
   · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq, alone]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
   · rcases left_over T c with rfl | c
@@ -323,9 +536,9 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
     rw [T.row.hmode] at hi
     cases hi
 
-theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.id ≠ [])
+theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂) (inner : st.id ≠ [])
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)
-      accs eff = .next m₂ e) (back : Whole R st.id m m₂) : Count R (fun _ => 0) m₂ := by
+      accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have alone := ret_children hss
   have empty := ret_clean hss (by
     show (st.id.isEmpty && ([] : List (Frame P)).isEmpty) = false
@@ -337,7 +550,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
   rcases ret_done hss inner with ⟨res, eq, out⟩ | ⟨walk, M, to, release_, work, wrote, eq⟩
   · -- the strand completes, and its join takes the result
     have ends : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m
-        (M1.lastReturn st.id f.act) ∧ ((M1.lastReturn st.id f.act).store = u ∨
+        (M1.lastReturn st.id f.act) (says R hist' m₂.strands) ∧ ((M1.lastReturn st.id f.act).store = u ∨
           (M1.lastReturn st.id f.act).store = u.dropActivation f.act) := by
       rcases Machine.lastReturn_cases M1 st.id f.act with ⟨_, same⟩ | ⟨_, same⟩
       · rw [same]
@@ -355,12 +568,24 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
     have store : m₂.store = (M1.lastReturn st.id f.act).store := by rw [eq]; rfl
     have strands := congrArg Machine.strands eq
     rw [setStrand_strands, Machine.lastReturn_strands, T.row.hM1s] at strands
-    have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m m₂ := by
+    have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m m₂
+        (says R hist' m₂.strands) := by
+      generalize says R hist' m₂.strands = Θ at mv ⊢
       rw [eq]
       exact (mv.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
     refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
       (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
       (fun x hx _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
+      (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg)
+      (fun H hist_ v result => .inr fun a x to link t root => by
+        have some_ : res = some v := result
+        rcases out with ⟨_, none_, _⟩ | ⟨_, res_, len⟩
+        · rw [none_] at some_
+          cases some_
+        · obtain ⟨w, only⟩ := List.length_eq_one_iff.mp len
+          rw [res_, only] at some_
+          obtain rfl := Option.some.inj some_
+          exact T.joined back hist_ to link (by simp [only]) root)
     · obtain ⟨st', def_⟩ : ∃ y : Strand P, y = { st with
           frames := [], steps := st.steps + 1, completed := true, result := res } := ⟨_, rfl⟩
       have id : st'.id = st.id := by rw [def_]
@@ -415,6 +640,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
       rw [T.row.hM1] at get
       exact clean "%spawn-result" h get
     have put := T.write T.moves wrote (fun a x root => T.act_of (y := "%spawn-result") rfl root) spare
+      (fun t put before => T.binding back (x := "%spawn-result") (fun _ _ t named => (T.unnamed named).elim) put before)
     have strands := congrArg Machine.strands eq
     rw [setStrand_strands, lifecycleWrite_strands wrote, T.row.hM1s] at strands
     have get : m₂.store.get? (discardedResultPlace f.act) = some (.owned v) := by
@@ -427,7 +653,9 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
         rw [Machine.emit_store]
         exact StateProof.get?_put_self hp
       · cases wrote
-    have mv : Moves st.id st.holding [] [] [] (fun o => v.handles.count o) (fun o => v.handles.count o) m m₂ := by
+    have mv : Moves st.id st.holding [] [] [] (fun o => v.handles.count o) (fun o => v.handles.count o) m m₂
+        (says R hist' m₂.strands) := by
+      generalize says R hist' m₂.strands = Θ at put ⊢
       rw [eq]
       exact (put.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by
         simp [Control.carriedHandles, Held.handleList]
@@ -435,6 +663,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
     refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
       ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
       (fun x _ _ c => ?_) (fun i hi => ?_) (.none rfl) back
+      (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg) (fun _ _ _ h => .inl h)
     · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
     · show StrandCount.Ready (Edged R m₂) st.id m₂.store [.release (discardedResultPlace f.act) (releaseWalk R.tc t), .drop f.act]
@@ -475,10 +704,11 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (inner : st.i
       cases hi
 
 /-- The execution ends with the handles the entry carried in its status. -/
-theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R k m) (live : m.ended = none)
+theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R k m hist) (live : m.ended = none)
     (objects : n.objects = m.objects) (store : n.store = m.store) (walks : n.walks = m.walks)
     (strands : n.strands = m.strands) (source : n.endedByHost = m.endedByHost) (ended : n.ended = v)
-    (more : m.trace.toList <+: n.trace.toList) (sum : ∀ o, heldCount o v = k o) (final : Returned R n) : Count R (fun _ => 0) n := by
+    (more : m.trace.toList <+: n.trace.toList) (sum : ∀ o, heldCount o v = k o) (final : Returned R n) :
+    Count R (fun _ => 0) n hist := by
   cases n
   cases m
   simp only at objects store walks strands source ended live
@@ -501,11 +731,12 @@ theorem ended {k : ObjId → Nat} {n : Machine P} {v : Option Held} (h : Count R
     final := fun _ => final
     live := h.live
     once := h.once
-    released := h.released }
+    released := h.released
+    typed := fun H eq => ⟨(h.typed H eq).roots, (h.typed H eq).binders, (h.typed H eq).results⟩ }
 
 /-- A strand whose last frame returns holds no object: no atomic statement is
 open at a return. -/
-theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) : st.holding = [] := by
+theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂) : st.holding = [] := by
   obtain ⟨_, s0, r0, last⟩ := T.row.rf.edge
   have sh := (hold_inv T.reach).sh st T.row.hmem
   rw [T.row.hfr] at sh
@@ -521,9 +752,9 @@ theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) : st.h
       exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2.2 s0 r0 rfl).elim
   · exact sh
 
-theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.id = [])
+theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m₂) (outer : st.id = [])
     (hss : applyControl env M1 { st with frames := [f], steps := st.steps + 1 } f [] (.ret r)
-      accs eff = .next m₂ e) (back : Whole R st.id m m₂) : Count R (fun _ => 0) m₂ := by
+      accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have alone := ret_children hss
   have began : lastFn R.nodeOf st.frames = some fn := by
     rw [T.row.hfr]
@@ -547,15 +778,19 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.i
     split
     · simp
     · exact List.prefix_refl _
-  have carried : Count R (fun o => (r.flatMap Owned.handles).count o) M1 := by
-    refine T.count.same T.live T.nodup T.moves T.row.hmem rfl rfl
+  have carried : Count R (fun o => (r.flatMap Owned.handles).count o) M1 hist' := by
+    refine T.count.same T.live T.nodup (by rw [← strands]; exact T.moves) T.row.hmem rfl rfl
       (by rw [T.row.hM1s, setL_self T.nodup T.row.hmem]) rfl rfl (.refl _) (fun o => ?_) (fun _ h => h) T.row.hpend0
       T.row.hpend0 T.going (fun g hg => ⟨g, hg, rfl⟩) (fun i hi => by rw [T.row.hmode] at hi; cases hi) ?_
+      (fun _ _ h => h)
     · show _ + (r.flatMap Owned.handles).count o + 0 = _ + 0 + (r.flatMap Owned.handles).count o
       omega
-    · obtain ⟨t0, names⟩ := back.names
-      exact ⟨⟨t0, fun o d h => names o d (StatementBindings.names_congr strands.symm store.symm h)⟩,
-        fun edge => edge.back T.trace, fun y hy ne owes a ha eq => store ▸ back.stays y hy ne owes a ha eq⟩
+    · exact ⟨StatementBindings.back_congr back.names strands.symm store.symm, fun edge => edge.back T.trace,
+        fun y hy ne owes a ha eq => store ▸ back.stays y hy ne owes a ha eq, fun H eq =>
+          ⟨fun r t root => (back.typed H eq).roots r t (strands ▸ root), fun o d h =>
+            (back.typed H eq).binders o d (StatementBindings.names_congr strands.symm store.symm h),
+            fun y hy v result a x to link t root =>
+              (back.typed H eq).results y hy v result a x to link t (strands ▸ root)⟩⟩
   refine ended carried (T.moves.ended.trans T.live) fields.1 store fields.2.1 strands fields.2.2.1 fields.2.2.2
     more (fun o => ?_) (fun y hy id => ?_)
   · match r, few with
@@ -572,11 +807,11 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.i
 /-- A row and its control keep the count of handles, but for a host call that
 ends the execution, of which `CountHost.ended` speaks. -/
 theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
-    (T : Taken R m st f callers u evs ctl M1 fn j b node)
+    (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
     (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
-      accs eff = .next m₂ e) (back : Whole R st.id m m₂) : Count R (fun _ => 0) m₂ := by
+      accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   cases ctl with
   | goto n => exact goto T hss back
   | scopeExit es rs n => exact scopeExit exits T hss back

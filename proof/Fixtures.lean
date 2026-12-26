@@ -308,3 +308,4 @@ import Fixtures.SeveralResults
 import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.HandleTypes

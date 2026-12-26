@@ -366,10 +366,12 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq root
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
-    (count : Count R (fun _ => 0) m) (running : RunningFrame R.code R.env m s st f)
-    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
-    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) := by
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : RowsKeepHandles R)
+    (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
+    (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
+    (typed : Θ.holds m.store → Θ.holds store) :
+    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
   have fid : f.act.1 = s :=
@@ -396,11 +398,11 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
-      ({ m with store := store } : Machine P) := by
+      ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)
       (fun o v root => ?_) (fun o away _ root => (congrArg Option.isSome (apart o away)).trans root)
-      (fun r v root => ?_) (count.out mem still)
+      (fun r v root => ?_) (count.out mem still) typed
     · have eq := perm.count_eq o
       rw [List.count_append] at eq
       show (storeHandles m.store).count o + 0 = (storeHandles store).count o + ctl.carriedHandles.count o
