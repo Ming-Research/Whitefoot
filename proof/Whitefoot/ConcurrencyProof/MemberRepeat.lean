@@ -220,8 +220,7 @@ theorem writeOther {h : Held} (ok : lifecycleWrite m y hs p h = .ok n) {r : Root
   obtain ⟨_, store, put, rfl⟩ := MemberRowControl.writeParts ok
   rw [Machine.emit_store]
   obtain ⟨w, rfl, _, _⟩ := Occupancy.put_root put
-  show (Store.root? _ r).bind _ = (Store.root? _ r).bind _
-  rw [Store.root?_setRoot_other m.store w ne]
+  exact FrameStep.get?_of_root (q := ⟨r, sub⟩) (Store.root?_setRoot_other m.store w ne)
 
 theorem writeAgain {h h' : Held} (ok : lifecycleWrite u y hs p h = .ok u')
     (ok' : lifecycleWrite v y hs' p h' = .ok v') : Again u u' v v' :=
@@ -603,8 +602,17 @@ theorem copies {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mo
     rcases frameWrites C P c env.unordered m m₂ (.strand t) _ A.reach A.second ne with
       ⟨e, he, b, kind, _, over⟩ | ⟨act, name, root, changed⟩
     · have clear : b.place.overlaps (copyPlace (j, 0) i) = false := guard.2 e he b kind (copyName i)
-      rw [clear] at over
-      cases over
+      have root : b.place.root = (copyPlace (j, 0) i).root := by
+        simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at over
+        rcases over with ⟨h, _⟩ | ⟨h, _⟩
+        · exact h.symm
+        · exact h
+      have whole : b.place.overlaps (copyPlace (j, 0) i) = true := by
+        unfold Place.overlaps Place.covers
+        rw [root]
+        simp [copyPlace, Place.binding]
+      rw [clear] at whole
+      cases whole
     · have root : Root.binding (j, 0) (copyName i) = .binding act name := root
       cases root
       exact changed guard.1
@@ -621,8 +629,9 @@ theorem away {ids : List StrandId} {cells : List Cell} {next : P} (mode : x.mode
   have near : Lineage.Local x.origin cl.places.toPlace := places cl (List.mem_of_getElem? at_)
   have pre := (near.part of_.2.2).redirect sound.safe (j, 0) (copyName i) eq.symm
   rw [edge] at pre
-  have := pre.length_le
-  simp at this
+  have le : (x.origin ++ [i']).length ≤ x.origin.length := pre.length_le
+  rw [List.length_append, List.length_singleton] at le
+  omega
 
 /-- The strands `s` joins have the records they had. -/
 theorem children {ids : List StrandId} {cells : List Cell} {next : P} (owes : x.pending = [])

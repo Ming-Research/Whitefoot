@@ -568,10 +568,14 @@ theorem row_touches (h : Runner c env J T L n os o x st k) {f : Frame P} {fs : L
       ({ x with steps := x.steps + 1 } : Strand P).reached :=
     funext fun p => congrArg (fun r : StrandReach => p.redirectBy r.redirect) reach.symm
   have shown := MemberTakes.control_shown recordR now up
+  have fits : ∀ p ∈ MemberTakes.written (env.below (L + 1)).solo f fs ({ t with steps := t.steps + 1 } : Strand P).reached
+      ((ReplaySteps.rowMachine o.actual t.id storeA evs).counts f.origin) ctl,
+      MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n' p := by
+    rw [reached, counts]
+    intro p mem
+    rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
   have log := MemberTakes.control_log (W := MemberTakes.Seen (ReplaySteps.rowMachine n x.id above evs) n')
-    (fun _ _ => rfl) now notEnd memberT toT named (fun p mem => by
-      rw [reached, counts] at mem
-      rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen) ctlA
+    (fun _ _ => rfl) now notEnd memberT toT named fits ctlA
   obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (W := fun _ => True) (fun _ _ => rfl) now notEnd memberX toX
     namedX (fun _ _ => trivial) up
   have follows := MemberTakes.one_follows (e := eA) (e₂ := e) recordA recordN log ⟨ys, eq.symm⟩

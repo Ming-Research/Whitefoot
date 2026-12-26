@@ -682,7 +682,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
     simp only [reduceCell]
     rw [show (acts.any fun a => (m.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome) =
       acts.any fun a => (n.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome from
-        SerialJoins.any_like acts fun a ha => by rw [copy a ha]]
+        SerialJoins.any_like acts fun a ha => congrArg Option.isSome (copy a ha)]
     split
     · exact (h.quiet y reads reads).write target _
     · exact .ok (h.quiet y reads reads)
