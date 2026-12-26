@@ -143,7 +143,8 @@ const one: Shade = Shade(red: 1_u64, blue: 2_u64);
 const other: Shade = Shade(red: 1_u64, blue: {second}_u64);
 
 {}{}fn paint(a: &Array<u64, 8>) -> result: u64 reads(a) {{
-  let cells = array_filled::<Shade, 8>(value: Shade(red: 0_u64, blue: 0_u64));
+  let none = Shade(red: 0_u64, blue: 0_u64);
+  let cells = array_filled::<Shade, 8>(value: none);
   for (k in 0_u64..8_u64) {{
     let x = a^[k];
     if x < 8_u64 {{
