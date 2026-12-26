@@ -2531,7 +2531,7 @@ theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     obtain ⟨miss, keys⟩ := Bool.or_eq_false_iff.mp kept
     refine ⟨hy, fun l hl => ?_, fun k hk => ?_⟩
     · simpa [invalidates, staticRel] using List.any_eq_false.mp miss l hl
-    · simpa [invalidates, staticRel] using List.any_eq_false.mp keys k hk
+    · simpa [invalidates, staticRel] using List.any_eq_false.mp keys _ (Holder.selector_supports hk)
 
 /-- Keep the distinction between a primitive store and a structural
 write when reading the caller's validity test. -/

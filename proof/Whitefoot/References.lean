@@ -180,14 +180,27 @@ theorem access_placed {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : accessRejection c st p = none) : placeRejection c st p = none :=
   (Option.or_eq_none_iff.mp h).1
 
+/-- The places a reference stands on beside its targets: the key sets that
+select it [PRE-1], and the first handle through which a target or one of those
+sets lies in a frozen object's value [SHARE-1]. -/
+def Holder.supports (h : Holder Ty) : List (Loc Ty) :=
+  let sets := h.dependencies.map (·.selector)
+  sets ++ (h.targets ++ sets).filterMap Loc.handlePart
+
+omit [DecidableEq Ty] in
+theorem Holder.selector_supports {h : Holder Ty} {d : SelectionDep Ty} (hd : d ∈ h.dependencies) :
+    d.selector ∈ h.supports :=
+  List.mem_append_left _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
+
 -- spec PRE-1 55d6688b3ba9e87f
 /-- In addition to the ordinary prefix rule for targets, any write of
-the selecting set itself ends a borrow, even if the keys stay equal. -/
+the selecting set itself ends a borrow, even if the keys stay equal. So does
+one of a handle the reference reaches a frozen value through, which ends the
+path below it [REF-2]. -/
 def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
   let rel := staticRel c
   h.targets.any (invalidates rel e) ||
-    h.dependencies.any fun d =>
-      invalidates { rel with properPrefix := rel.prefixOrSelf } e d.selector
+    h.supports.any (invalidates { rel with properPrefix := rel.prefixOrSelf } e)
 
 /-- The state with every reference whose locations an event reaches made
 invalid, recording the event. -/

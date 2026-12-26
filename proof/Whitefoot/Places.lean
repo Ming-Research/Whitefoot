@@ -306,6 +306,27 @@ def Loc.throughContent : Loc Ty → Bool
   | .path p => p.steps.any StepR.isContent
   | .cover a _ suf crossed => crossed.content || (a.steps ++ suf).any StepR.isContent
 
+/-- The steps before the first that enters a frozen object's value, where one
+does. They lead to the handle it enters through. -/
+def beforeContent : List (StepR Ty) → Option (List (StepR Ty))
+  | [] => none
+  | .content :: _ => some []
+  | s :: ss => (beforeContent ss).map (s :: ·)
+
+/-- The location of the handle through which a location enters a frozen
+object's value, the first it crosses [SHARE-1]: its steps before that one. A
+cover of a location that crossed such a handle does not say where below its
+anchor the handle lies, so that is every place there, and no captured target
+is known of it. -/
+def Loc.handlePart : Loc Ty → Option (Loc Ty)
+  | .path p => (beforeContent p.steps).map fun s => .path ⟨p.root, s⟩
+  | .cover a t suf crossed =>
+    match beforeContent a.steps with
+    | some s => some (.path ⟨a.root, s⟩)
+    | none =>
+      if crossed.content then some (.cover a (t.1, "$handle" ++ t.2) [] {})
+      else (beforeContent suf).map fun s => .cover a t s crossed
+
 /-- The readonly restrictions a location crossed, which a summary of it keeps
 [REF-1]. -/
 def Loc.crossed (l : Loc Ty) : Crossed := ⟨l.throughMeasure, l.throughContent⟩

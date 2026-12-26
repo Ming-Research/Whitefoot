@@ -85,7 +85,7 @@ theorem mem_invalidate_selectors {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty
     · rfl
     · have hit : g.endedBy c e = true := by
         simp only [Holder.endedBy, Bool.or_eq_true]
-        exact .inr (List.any_eq_true.mpr ⟨d, hd, hb⟩)
+        exact .inr (List.any_eq_true.mpr ⟨_, Holder.selector_supports hd, hb⟩)
       exact absurd hit hc
 
 theorem SelectorsLive.invalidate {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty)

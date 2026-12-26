@@ -1033,7 +1033,7 @@ theorem invalidate_deps {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String}
     · rfl
     · have hit : g.endedBy c e = true := by
         simp only [Holder.endedBy, Bool.or_eq_true]
-        exact .inr (List.any_eq_true.mpr ⟨dd, hd, hb⟩)
+        exact .inr (List.any_eq_true.mpr ⟨_, Holder.selector_supports hd, hb⟩)
       exact absurd hit hc
 
 /-- The key sets of an entries formation's selecting set, and those it
