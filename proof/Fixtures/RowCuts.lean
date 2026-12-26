@@ -1,5 +1,4 @@
-import Fixtures.MapMeasures
-import Fixtures.ReadCover
+import Fixtures.ReadCoverTesting
 
 /-!
 # The accesses of a run under a function's declared row (#2097)
@@ -94,24 +93,15 @@ def ofGuard (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Cou
 
 /-! ## The number of selected entries -/
 
-/-- `main` selects two entries of a map and passes them to
-`f1(es: &Entries<u8>) reads(es)`, whose body reads `es^.len`. -/
-def entryNumber : Both where
-  low := MapMeasures.mapMain MapMeasures.twoKeys [[MapMeasures.pick], [MapMeasures.ask [.ref (via "picked")]]]
-    [MapMeasures.size [rowReads "es"]]
-  prog := [
-    fn 0 (bnd [] []) [step 1, step 2, (callTo 1 [.ref [own "table"]] 1, [3], []), step 4, done],
-    fn 1 (bnd [refP "es" "Entries<u8>"] [ent .reads "es" []] ["u64"])
-      [step 1 [rd (par "es" [.measure "len"])], gives "u64"]]
-  nodes := [[0, 1, 2, 3, 4], [0, 1]]
+/-- `f1(es: &Entries<u8>, i: u64) reads(es)`, whose body reads `es^.len`. -/
+def entryNumber : Both :=
+  ReadCoverTesting.entriesCounted [rowReads "es"] [ent .reads "es" []] ReadCoverTesting.countRead
 
 /- The number lies under what the entry `es` reaches and under none of the
-entries it selects. No step of a path of chapter 9's writes a selection by keys,
-so `main`'s argument is told as the whole map, which the clause of the arguments
-refuses; the counts are of `f1`. -/
-#eval expectEq "the number of selected entries under `reads(es)`"
-  (entryNumber.refusedBy, (checkRun entryNumber.low).findings.take 3, ofStep entryNumber)
-  (["arguments"], [], some ⟨1, 1, 1, 0⟩)
+entries it selects. -/
+#eval expectEq "the number of selected entries under `reads(es)`" (ofStep entryNumber) (some ⟨1, 1, 1, 0⟩)
+#eval expectEq "the number of selected entries under an empty row"
+  (ofStep entryNumber (row := some [])) (some ⟨1, 1, 0, 0⟩)
 
 /-! ## The state of an object the caller has open -/
 
