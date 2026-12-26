@@ -149,7 +149,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
 /-- That reader in the first case's setting. -/
 def reader (c : SourceCodeK)
     (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader :=
-  readerOver firstCaseStateSetting sp firstCaseDerives (fun _ => ()) c
+  readerOver firstCaseStateSetting sp firstCaseDerives ValidityDigest.ofTrace c
 
 /-! ## A code with no site and its source's code -/
 
@@ -1161,7 +1161,7 @@ host is permitted. -/
 theorem wrongOutcome_not_hostMeets (permits : HostPermits)
     (arguments : Nat → ActId → Store → List (RootEntry firstCaseStateSetting.toRelSetting))
     (inputTy : Nat → Option MT) :
-    ¬ HostMeets permits firstCaseStateSetting (fun _ => ()) readDeclaration arguments inputTy OneCall.mk
+    ¬ HostMeets permits firstCaseStateSetting ValidityDigest.ofTrace readDeclaration arguments inputTy OneCall.mk
       (answering (.owned .unit)) (Machine.start OneCall.mk) := by
   intro h
   have met := (h.outcomes (Machine.start OneCall.mk) [] _ _ _ _ "read" [] true _ [] 1 _ _ _
