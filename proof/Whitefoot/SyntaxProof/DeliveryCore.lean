@@ -18,7 +18,7 @@ namespace DeliveryProof
 
 /-! ## Children of each form -/
 
-theorem size_leaf (t : Tok) : size (.leaf t) = 1 := by simp [size]
+theorem size_leaf (t : Tok) : size (.leaf t) = 1 := rfl
 
 /-- The children of a node outside `T` are inert, and those of `T` are
 children. -/

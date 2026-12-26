@@ -273,7 +273,7 @@ def ArrivalAt.capture {σ : StateSetting} (a : ArrivalAt σ) (d : FormalReads) :
 
 /-- A write can replace neither an observed value nor the prefix
 supporting it. A sibling field can still be written. At a call the length an
-element is looked up by is passed over, since it overlaps no element [WIN-2]:
+element or a segment is looked up by is passed over, since it overlaps neither [WIN-2]:
 `lookupsKept` says that the lookup finds what it found. A write of the
 function's own is compared with it, since no such write reaches a measure
 [TYPE-2]. -/
@@ -795,9 +795,16 @@ substitution. In particular the spellings i and j are distinct
 even when their arguments happen to hold the same integer. -/
 abbrev DeclaredStep := Sum SStep SRowSelection
 
+/-- The step a selection is in a declared path. A segment is written as an
+element is, and two of them are compared by their positions as two elements
+are. -/
+def SRowSelection.declared : SRowSelection → List DeclaredStep
+  | .whole => []
+  | .segment i => [.inl (.index i)]
+  | sel => [.inr sel]
+
 def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
-  r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
-    r.suffix.map Sum.inl
+  r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl
 
 def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y
@@ -1168,11 +1175,12 @@ def shownAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arri
             partAlike (contentValue (evalAll σ v st) ver) (captureContents a.store h) part
     | _, _ => false
 
-/-- Whether each element the state looks up in a formal's referent after a call
-is found where it was found before, or was not found then either. A call may
-write the length by which another reference's element is looked up, which
-`protectedApart` passes over: the element read there lies below the length at
-every point, or the call would bring it into view or take it away. A length
+/-- Whether each element and segment the state looks up in a formal's referent
+after a call is found where it was found before, or was not found then either.
+A call may write the length by which another reference's element or segment is
+looked up, which `protectedApart` passes over: what is read there lies below
+the length at every point, or the call would bring it into view or take it
+away. A length
 the call writes through the same reference is what that reference's version has
 after the call, so the lookup may change with it. -/
 def lookupsKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (written : List (String × Place)) : Bool :=
@@ -1709,12 +1717,14 @@ is at most its greatest, a type's variants are distinct names, a part of a
 value is a value of the part's type, a measure's facts hold of the value it
 measures, an integer type has no referent, a type with elements has the
 measure `len`, outside which a subscript selects no slot, the length lies where
-the type says and bears on a subscript only by whether it admits the position,
+the type says and bears on a subscript, of an element or a segment, only by
+whether it admits the position,
 a measure lies in a word inside its value, the parts of a value lie apart from one another and
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, a lookup reads only the words the setting says it may, the words of a
+fields, two values of an equality type that hold the same variants and
+integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, and a named const's bounds hold its folded value
 (L3);
 `sameTy` is
@@ -1783,6 +1793,12 @@ structure StateLaws (σ : StateSetting) : Prop where
     (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
     (∀ p ∈ layoutPaths σ ty a (.slot z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
     SameLayout σ ty a b (.slot z)
+  /-- So does the count of the segments on the lookup of a segment: the slots
+  of a position below it are told by the boundaries [OP-13] (L3). -/
+  segment_admitted : ∀ (ty : σ.Ty) (a b : Owned) (z : Int), a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ p, σ.measurePath ty a "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z) →
+    (∀ p ∈ layoutPaths σ ty a (.segment z), σ.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) →
+    SameLayout σ ty a b (.segment z)
   /-- L3 lays the parts of a value out apart from one another and from the
   words a lookup reads, so a write of a part changes no other part and
   no layout; and it gives a type with elements neither fields nor payload
@@ -1855,14 +1871,27 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
-  /-- In a value of a type with elements each offset below the measure `len`
-  selects a slot [TYPE-12] (L3). -/
+  /-- In a value of a type whose subscript selects one element, each offset
+  below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
+  segments counts segments, each of which may be empty. -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.selectsElement ty = true →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+  /-- Two values of an equality type are equal [OP-16] where, along the steps
+  into fields and payload fields, they hold the same variants and the same
+  integers, and those steps reach all they hold, no part having elements (L3).
+  An equality type has no float among its parts, and a float is not told from
+  another by what the steps compare. -/
+  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
+    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
+    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
+    eqValue a b = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

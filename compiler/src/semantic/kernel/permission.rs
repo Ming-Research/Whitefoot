@@ -22,7 +22,8 @@
 //! - [`apart`] judges a counted loop's separation certificate [PAR-3].
 //! - [`alone`] judges what a member establishes itself, and whether its
 //!   obligations rest on more [PAR-1].
-//! - [`layers`] finds which statements and loops may be overlapped together.
+//! - [`layers`] finds which statements and loops may be overlapped together,
+//!   and answers for them what lowering asks beside.
 //! - `coverage` compares the access list with the active checker's
 //!   footprints, in the compiler's tests.
 //! - [`report`] writes the permissions a function was given.
@@ -55,6 +56,8 @@ use super::state::{State, StateFailure, Types};
 use super::state::accesses::AccessKind;
 use crate::NodePath;
 use crate::ir::IrFunction;
+use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
+use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
@@ -72,6 +75,9 @@ pub(crate) struct Program<'p> {
     /// object, by nominal id, as the type property table answers it [TYPE-12]:
     /// a type it cannot answer holds one.
     pub(crate) handles: &'p [bool],
+    /// What each function's boundary says of the storage it borrows and
+    /// releases, by function id.
+    pub(crate) rows: &'p [CalleeBoundary],
 }
 
 impl Program<'_> {
@@ -162,6 +168,42 @@ pub(crate) struct Permissions {
     /// granted loops are permitted together, and a granted pair that no one
     /// run holds in place of the runs its statements are in.
     pub(crate) runs: Vec<Vec<NodePath>>,
+    /// The boundary of each call in a run, or in a granted pair no one run
+    /// holds, and every later statement there: whether one of the two releases
+    /// storage the other borrows. Two statements with none here may not be
+    /// handed out together.
+    pub(crate) storage: Vec<CallStoragePair>,
+    /// How many ends of that storage the state named no place for.
+    pub(crate) unplaced: usize,
+}
+
+impl Permissions {
+    /// What lowering's table is formed from: only what is granted, and
+    /// nothing of why another is not.
+    pub(crate) fn permitted(&self) -> Permitted {
+        Permitted {
+            pairs: self
+                .pairs
+                .iter()
+                .filter(|pair| pair.verdict == Verdict::Granted)
+                .map(|pair| [pair.first.clone(), pair.second.clone()])
+                .collect(),
+            runs: self.runs.clone(),
+            storage: self.storage.clone(),
+            loops: self
+                .loops
+                .iter()
+                .filter(|counted| counted.verdict == Verdict::Granted)
+                .map(|counted| PermittedLoop {
+                    statement: counted.node.clone(),
+                    shared: counted.shared.clone(),
+                    outlives: counted.outlives,
+                    // #2079 takes them out of what lowering reads.
+                    written_places: None,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -179,6 +221,13 @@ pub(crate) struct LoopPermission {
     /// The cells the iterations accumulate, each with the access that
     /// writes it first [PAR-4].
     pub(crate) cells: Vec<Cell>,
+    /// The writes that accumulate a cell two iterations may both access, so
+    /// that iterations overlapped each need one of their own: every one that
+    /// accumulates, also where the loop is not granted or nothing shows that
+    /// no two iterations do.
+    pub(crate) shared: Vec<SharedWrite>,
+    /// Whether an iteration writes storage it does not create.
+    pub(crate) outlives: bool,
     /// The loop's separation certificate's verdict, where it carries one
     /// [PAR-3].
     pub(crate) apart: Option<Apart>,

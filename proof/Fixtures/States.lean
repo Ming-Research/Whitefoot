@@ -727,6 +727,13 @@ def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit
 #guard formsOver [("a", "b")] [("a", "A1"), ("a", "A2"), ("b", "B1"), ("b", "B2")] ==
   [("A1", "B1"), ("A1", "b"), ("A2", "B1"), ("A2", "b"), ("A1", "B1"), ("a", "B1"), ("A1", "B2"), ("a", "B2")]
 #guard formsOver [("a", "b")] [("a", "A1"), ("c", "C1")] == [("A1", "b"), ("A1", "b")]
+/- What a measure's cell states of it gives an arm form and no state form. -/
+#guard !(stateForms stSetting (atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .row)
+  [{ x0 := some "vy", v := "Y", ends := [] }] []).all fun f => f.F.terms.length != 2
+#guard (stateForms stSetting (atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .measure)
+  [{ x0 := some "vy", v := "Y", ends := [] }] []).all fun f => f.F.terms.length != 2
+#guard (armForms stSetting atFork
+  [(0, atFork.addFact "m" [] (.rel (.cmp .le (n "vy") (n "vx"))) .measure)]).any fun f => f.F.terms.length == 2
 #guard (declaredOrder onEdge onEdge.roots).map (·.1) == ["x", "y"] && onEdge.roots.map (·.1) == ["x", "y"]
 #guard (declaredOrder yLast yLast.roots).map (·.1) == ["x", "y"] && yLast.roots.map (·.1) == ["y", "x"]
 #guard covered joined aOn vOn

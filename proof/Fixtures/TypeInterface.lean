@@ -403,6 +403,12 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 -- Offsets below one set's entries name distinct keys; two keys of a map may be one.
 #guard (cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
 #guard !(cells.subscript (Ty.prelude "ConcurrentHashMap" [Ty.u8])).injective
+-- A reference holds a captured length where it names a run of elements, and
+-- there alone: a storage has a word for its own.
+#guard [Ty.run false Ty.u8, .run true Ty.u8].all cells.run
+#guard ["Array", "Slots", "Ring", "Paged", "Segments", "Entries", "ConcurrentHashMap"].all fun shape =>
+  !cells.run (Ty.prelude shape [Ty.u8])
+#guard !cells.run Ty.u64
 
 namespace ReleaseProjection
 
