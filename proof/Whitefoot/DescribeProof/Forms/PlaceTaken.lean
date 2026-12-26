@@ -14,7 +14,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof DescribeProof.Formed StateProof.Extend
+open DescribeProof DescribeProof.Formed StateProof.Extend StateProof.ValueActs
 
 section Quiet
 
@@ -248,7 +248,7 @@ theorem does_parts (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
     List.append_assoc _ _ _
   rw [regroup] at value1 values1
   have all_ : ActsTaken (R.setting src) (st0.applyAll done) (value :: xs.map PartTaken.act) b b held last := by
-    refine ActsTaken.append (acts := [value]) taken0 ?_
+    refine ActsTaken.append (xs := [value]) taken0 ?_
     rw [State.applyAll_append] at taken1
     exact taken1
   have along1 := found.along.step all_
