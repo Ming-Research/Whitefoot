@@ -53,9 +53,12 @@ def stepIn (t : T) : RStep → Option (StepR T)
   | .page k => (positionSym k).map (.page t)
   | .below _ _ => none
 
-/-- `stepIn`, an index into a run of segments selecting a segment [REF-4]. -/
+/-- `stepIn`, an index into a run of segments selecting a segment [REF-4] and
+the position `keys` of a map the entries the key set `keys` selects, at the
+symbol 9 [PRE-1]. -/
 def stepOf (tc : TypeCells T) (t : T) (s : RStep) : Option (StepR T) :=
   match s, tc.segmented t with
+  | .index "keys", _ => if tc.keyed t then some (.keys 9) else none
   | .index i, true => (positionSym i).map (.segment t)
   | s, _ => stepIn t s
 
