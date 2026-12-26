@@ -62,7 +62,8 @@ theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : Takin
       · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
-  intro covered formed typed ways references writes expressions others started parts R w permits src env h free m prior so
+  intro covered formed typed ways references writes expressions others started parts R w permits src env h free m prior
+    so
   have step :=
     steps covered formed typed ways references writes expressions others R w permits src env h free m prior so
   exact {

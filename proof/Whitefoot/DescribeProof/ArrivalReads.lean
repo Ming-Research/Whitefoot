@@ -404,7 +404,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
 it has at the activation's bindings, under a valuation each name of a value
 stands for the same as. -/
 theorem slots_back {σ : StateSetting} {S T : State σ} {u w : SValuation} {a b : ArrivalAt σ} {act : ActId}
-    {slots : List (String × String × Option Nat)}
+    {slots : List (String × String × Option (Nat × Nat))}
     (store : ∀ x, b.store.get? (Place.binding act x) = a.store.get? (Place.binding act x))
     (names : ∀ x h, contentIn (evalAll σ u S) (S.canon x) = some h → contentIn (evalAll σ w T) (T.canon x) = some h)
     (agree : slotsAgree σ S u a act slots = true) : slotsAgree σ T w b act slots = true := by

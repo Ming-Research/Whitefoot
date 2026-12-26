@@ -436,8 +436,8 @@ theorem edgesReachArrivals
   obtain ⟨n1, strand, store, events, ctl, sub1, step, live1, running, row, goes⟩ := next_point h free ex ready arrives left
   have soMade := soFar_before so left.1
   have describedMade := so.before _ left.1
-  have stepsMade := steps covered formed typed ways references writes expressions others R w permits src env h free made
-    earlier soMade
+  have stepsMade := steps covered formed typed ways references writes expressions others R w permits src env h free made earlier
+    soMade
   have callRow : CallRow R src prior s f.readAct made earlier g strand store events ctl :=
     ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩
   have none1 : NoneTaken n1 := noneTaken_suffix prior m n1 (made :: earlier) ex so.inOrder sub1
@@ -559,8 +559,7 @@ theorem edgesReachArrivals
         unfold Strand.goesOn
         rw [modeM, framesM]
         rfl
-      have stepsZ := steps covered formed typed ways references writes expressions others R w permits src env h free z
-        rest
+      have stepsZ := steps covered formed typed ways references writes expressions others R w permits src env h free z rest
         (soFar_before so (List.suffix_refl _))
       obtain ⟨inputs, _, edge⟩ := stepsZ.enters (so.before _ (List.suffix_refl _)) s g stz callers o hd seen next foundZ
         pendZ modeZ framesZ m stm f stepZ foundM goesOn
