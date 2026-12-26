@@ -78,7 +78,7 @@ def required : String := program ("fn toward(part: &[u64], i: u64) -> made: u64 
   (runs ++ ["  let e = toward(part: &v[0_u64..3_u64], i: 2_u64);", "  let g = e;"])
 
 /-- `r^[i]` read after a write through `x`. -/
-def written : String := program ("fn across(x: &[u64], r: &[u64], i: u64) -> made: u64 reads(r) writes(x) contract {\n" ++
+def written : String := program ("fn across(x: &[u64], r: &[u64], i: u64) -> made: u64 reads(r), writes(x) contract {\n" ++
     "  requires i < r^.len;\n  requires i < x^.len;\n} {\n  set x^[i] = 9_u64;\n  let e = r^[i];\n  return e;\n}\n\n")
   (runs ++ ["  let e = across(x: &v[0_u64..3_u64], r: &w[1_u64..3_u64], i: 1_u64);", "  let g = e;"])
 
@@ -95,7 +95,7 @@ def written : String := program ("fn across(x: &[u64], r: &[u64], i: u64) -> mad
 open StoreWays in
 /-- Whether `&r^[0]` is led alike after the write through `x`. -/
 def handwritten (zs : List Int) : Option Bool :=
-  let before := replaced zs ++ [.lit "i" (StateProbe.u 0) RelProbe.u64]
+  let before := replaced zs ++ [.lit "i" (RelProbe.u 0) RelProbe.u64]
   (StatementInstances.takeActs (values zs) start before entered (values zs)).map fun (b, w) =>
     ledAlike StoreWays.σ (start.applyAll before) w b [.form "b" "r^" [.index "i"] (RelProbe.T.ref RelProbe.u64) none]
 

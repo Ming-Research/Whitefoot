@@ -47,7 +47,7 @@ def ofText (text : String) : List (String × List (String × String) × List (St
 private def two := ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let n = 2_u64;"]
 
 /-- Two parameters, one a run, their copies, and a loop that writes through both. -/
-def parameters : String := program ("fn fill(slot: &u64, part: &[u64]) -> made: u64 writes(slot, part) {\n" ++
+def parameters : String := program ("fn fill(slot: &u64, part: &[u64]) -> made: u64 writes(slot), writes(part) {\n" ++
     "  let s = slot;\n  let q = part;\n  let t = &slot^;\n  for (i in 0_u64..2_u64) {\n    set q^[i] = 7_u64;\n" ++
     "    set t^ = i;\n    let u = s;\n    set u^ = 3_u64;\n  }\n  let e = s^;\n  return e;\n}\n\n")
   (two ++ ["  let e = fill(slot: &n, part: &v[0_u64..3_u64]);", "  let g = e;"])
@@ -60,7 +60,7 @@ def borrowed : String := program choiceDecl (two ++ ["  let r = &n;", "  let o =
   "      let h = &a;", "      set r^ = h^;", "    }", "  }", "  set w = r;", "  let e = w^;", "  set o^[1_u64] = e;"])
 
 /-- A parameter that is assigned another reference. -/
-def assigned : String := program ("fn other(slot: &u64, last: &u64) -> made: u64 reads(slot, last) {\n" ++
+def assigned : String := program ("fn other(slot: &u64, last: &u64) -> made: u64 reads(slot), reads(last) {\n" ++
     "  let kept = last;\n  let k = 5_u64;\n  set slot = &k;\n  let e = slot^;\n  let g = kept^;\n  return g;\n}\n\n")
   (two ++ ["  let k = 6_u64;", "  let e = other(slot: &n, last: &k);", "  let g = e;"])
 
