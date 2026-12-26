@@ -72,6 +72,7 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
     (group : openingGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt = .plain)
     (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
+    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0)
     (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   obtain ⟨name, pos, phase, caller⟩ := pt
@@ -141,7 +142,7 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
       exact set_takes row kind target (place_walked here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some target) live rfl) rfl expr (kid_typed here stands whole
         (by rw [← stmt]; exact List.mem_of_find?_eq_some expr) live rfl) update call declared object (spare kind0)
-        (fun r there => (unnamed r there).1) begun
+        (fun r there => (unnamed r there).1) (fits kind0) begun
   · obtain ⟨ks, eq⟩ := node_of_prod (by decide) kind
     have one : formOf (.node "let_stmt" ks) = none := by rw [← eq]; exact form
     obtain ⟨x, y, z, v, cs, rfl, _, _, _, right⟩ := let_kids (grown' _ _ eq) one
@@ -234,7 +235,8 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
     (source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .plain)
-    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0) :
+    (spare : s0.stmt.prod = "set_stmt" → Spare R src m f strand) (unnamed : SlotsApart st0)
+    (fits : s0.stmt.prod = "set_stmt" → WritesFit R src f st0) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
@@ -254,7 +256,7 @@ theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       · exact opening
     obtain ⟨_, _, here⟩ := h.listed premises.accepts premises.reads (match_arms premises.reads h.mem h.stands)
     have takes := opening_takes row first (read.whole first).1 (grown_at premises.reads h.mem h.stands) here h.stands
-      premises.reads.types h.mem rfl opening spare unnamed begun
+      premises.reads.types h.mem rfl opening spare unnamed fits begun
     rw [source, read.row, read.edges, ← h.own]
     exact takes
   · obtain ⟨pi, rd, fuel, written, read⟩ := plain_row (sp := R.stateParams src) h.caller h.fn_ h.stands group
