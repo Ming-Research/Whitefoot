@@ -325,7 +325,15 @@ def machineNamed : EntryStart :=
 theorem machineNamed_formed : machineNamed.Formed := formed_of_check (by decide +kernel)
 example : ¬ StartFormed cells writesThrough.prog[0]? machineNamed := by
   intro ⟨_, _, _, _, typed, _⟩
-  exact absurd (typed.caller "$k" _ List.mem_cons_self).2 (by decide +kernel)
+  exact absurd (typed.caller "$k" _ List.mem_cons_self).2.1 (by decide +kernel)
+
+-- The same under the name of a temporary that no reference is formed of.
+def temporaryNamed : EntryStart :=
+  { args := passes "r" (lent "#result"), caller := [("#result", .int 8 false 4)] }
+theorem temporaryNamed_formed : temporaryNamed.Formed := formed_of_check (by decide +kernel)
+example : ¬ StartFormed cells writesThrough.prog[0]? temporaryNamed := by
+  intro ⟨_, _, _, _, typed, _⟩
+  exact (typed.caller "#result" _ List.mem_cons_self).2.2.apart "#result" (by decide +kernel) (List.prefix_refl _)
 
 -- A `u64` for a `u8` parameter.
 def wideNumber : EntryStart := { args := [("x", .owned (u 7))] }

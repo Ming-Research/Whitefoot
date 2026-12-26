@@ -1,0 +1,44 @@
+import Fixtures.ArrivalMoments
+import Fixtures.CountedEndpoints
+
+/-!
+# The groups of the forms
+
+`FormsReachEdges` is proved in four groups (`RowGroup`), and a point's group is
+read off its statement and its phase. The guards name the points of a few
+programs, among them each phase whose number two kinds of statement share.
+-/
+
+namespace RowGroups
+
+open Kernel Fixture DeclaredPlaces
+
+/-- The groups of these points of a function. -/
+def groupsOf (text : String) (fn : String) (points : List (SPos × Nat)) : List RowGroup :=
+  (treeOf text).toList.flatMap fun tree =>
+    points.map fun (pos, phase) =>
+      pointGroup DeclaredPlaces.params (declaredParams tree none) (readSource tree) { fn, pos, phase }
+
+-- A call; both rows of a part's move; an expression of its own.
+#guard groupsOf ArrivalMoments.parted "main" [([0], 0), ([0], 1), ([1], 0), ([2], 0), ([2], 11), ([3], 0)] ==
+  [.taking, .taking, .plain, .taking, .taking, .plain]
+-- A loop's entry, header and update; its body.
+#guard groupsOf CountedEndpoints.counted "main" [([1], 0), ([1], 2), ([1], 3), ([1, 0, 0], 0)] ==
+  [.taking, .taking, .taking, .plain]
+-- A destructuring, and a match with the phases by which its arms are left.
+#guard groupsOf CountedEndpoints.destructured "main" [([1], 0)] == [.taking]
+#guard groupsOf CountedEndpoints.matched "main" [([2], 0), ([2], 20), ([2], 21), ([2, 0, 0], 0)] ==
+  [.taking, .plain, .plain, .plain]
+-- A propagation at either phase, a return, and a return's phases after it.
+#guard groupsOf ArrivalMoments.propagated "go" [([6], 0), ([6], 1), ([6], 4), ([6], 13), ([7], 0), ([7], 4), ([7], 9)] ==
+  [.returning, .returning, .returning, .returning, .returning, .returning, .returning]
+
+/-- The groups of these points of the first case's `main`: an object's
+creation, a start, an atomic statement's entry, end and completion. -/
+def firstGroups : List RowGroup :=
+  [([0], 0), ([1, 0, 1], 0), ([1, 0, 2], 0), ([1, 0, 2], 7), ([1, 0, 2], 8)].map fun (pos, phase) =>
+    pointGroup firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseSource { fn := "main", pos, phase }
+
+#guard firstGroups == [.sharing, .sharing, .sharing, .sharing, .plain]
+
+end RowGroups

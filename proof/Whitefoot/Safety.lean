@@ -253,13 +253,15 @@ theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : Stra
     stepStrand c env m s = stepStrand c.code env m s :=
   stepStrand_of_rows (fun _ _ => rfl) env m s
 
+theorem stepBy_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
+    stepBy c env m s = stepBy c.code env m s := by
+  unfold stepBy
+  rw [stepStrand_started]
+
 theorem stepAt_started (c : Started C) (env : Env) (m : Machine P) (src : StepSource) :
     stepAt c env m src = stepAt c.code env m src := by
   cases src with
-  | strand s =>
-    show stepBy c env m s = stepBy c.code env m s
-    unfold stepBy
-    rw [stepStrand_started]
+  | strand s => exact stepBy_started c env m s
   | host s => rfl
   | terminate => rfl
 

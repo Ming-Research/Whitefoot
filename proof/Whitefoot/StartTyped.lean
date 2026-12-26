@@ -1,5 +1,6 @@
 import Whitefoot.Start
 import Whitefoot.Realizes
+import Whitefoot.CopyNames
 
 /-!
 # The types of what the entry receives (PROG-3)
@@ -160,7 +161,8 @@ its types [PROG-3], where the caller's binding `x` is of type `callerTy x`
 and object `i` holds a value of type `objectTy i`: each object's value is of
 its type and its walk is that type's derived walk [STOR-3], each binding of
 the caller holds a value of its type under a name the machine gives no
-binding of its own, each value parameter's argument is of the parameter's
+binding of its own and no member's copy or temporary (`OpenName`), which the
+implementation is free to choose, since no rule observes it, each value parameter's argument is of the parameter's
 type, and each reference parameter's selects what a call may pass it
 (`startSelects`). -/
 structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : EntryStart)
@@ -168,11 +170,20 @@ structure StartTyped (tc : TypeCells Ty) (entry : Option (Body Ty)) (start : Ent
   objects : ∀ (i : Nat) (x : StartObject), start.objects[i]? = some x →
     startValue tc start.objects objectTy (objectTy i) x.value = true ∧ x.walk = releaseWalk tc (objectTy i)
   caller : ∀ (x : String) (v : Owned), (x, v) ∈ start.caller →
-    startValue tc start.objects objectTy (callerTy x) v = true ∧ machineName x = false
+    startValue tc start.objects objectTy (callerTy x) v = true ∧ machineName x = false ∧ OpenName x
   args : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.own) ∈ b.params →
     ∃ v, (x, Held.owned v) ∈ start.args ∧ startValue tc start.objects objectTy t v = true
   refs : ∀ b, entry = some b → ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
     ∀ h, (x, h) ∈ start.args → startSelects tc start callerTy objectTy b x t h = true
+
+/-- The caller of a typed start keeps no binding under the name of a member's
+copy of a cell or of a temporary. -/
+theorem StartTyped.callerPlain {tc : TypeCells Ty} {entry : Option (Body Ty)} {start : EntryStart}
+    {callerTy : String → Ty} {objectTy : Nat → Ty} (typed : StartTyped tc entry start callerTy objectTy) :
+    start.CallerPlain := by
+  intro x mem
+  obtain ⟨⟨y, v⟩, held, rfl⟩ := List.mem_map.mp mem
+  exact (typed.caller y v held).2.2
 
 /-- The places the `writes` entries of body `b`'s row select through the
 arguments of the start, as `writeEntryPlaces` reads them in a store. -/

@@ -3,24 +3,20 @@ import Whitefoot.DescribeProof.Others
 import Whitefoot.OwnProofs.RowNext
 
 /-!
-# What is valid at an arrival was valid at its moment (part L8)
+# What a strand's owed steps leave (part L8)
 
 The way to an arrival counts references as valid as the trace of a moment does
 (`Moment`, `ValidIn`), and the machine at the arrival has a longer trace. From
 that moment on the strand runs in the activation without coming to a row of it,
 so it makes only steps it owes (`own_step`), and the other steps are of other
 strands (`source_elsewhere`): none puts a reference into a binding of the
-activation (`runs_since`). So a reference valid at the machine was valid at the
-moment, and what the moment adds to the trace, the ends of scopes and the
-consumptions the strand owed then, did not end it: each of these events is in the
-machine's trace too, since the strand owes nothing when it comes to a row
-(`moment_from`).
+activation (`runs_since`). What the moment of a row that ends scopes adds to the
+trace, the ends of the scopes and the consumptions the strand owed then, is in
+the machine's trace too, since the strand owes nothing when it comes to a row.
 
 The same way back holds of what a binding of the activation holds. A step the
 strand owes takes a place out of the store and puts nothing in (`RootSince`),
-and the other strands leave the binding alone. So what a binding holds at the
-arrival's machine it held at the moment, an owned value perhaps with more parts
-(`moment_back`).
+and the other strands leave the binding alone. `Moments` puts both together.
 -/
 
 namespace Kernel
@@ -473,6 +469,76 @@ private theorem noteClaims_record {P : Type} (as : List Access) (m : Machine P) 
     rw [List.foldl_cons, ih]
     split <;> (try split) <;> rfl
 
+/-- The step that executes a row is what the row's control does in the machine
+that has the row's store and records. -/
+theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
+    (step : stepBy c env n s = some n1) :
+    strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
+      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+        callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
+  obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
+  obtain rfl := Option.some.inj (running.symm.trans hz)
+  have sid : strand.id = s := ExitOthers.strand_id running
+  obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
+  rw [stepStrand_row live running going room pending mode] at raw
+  unfold rowStep at raw
+  rw [show ({ strand with steps := strand.steps + 1 } : Strand P).reach = strand.reach from rfl] at raw
+  simp only [frames, row] at raw
+  rw [← frames] at raw
+  subst sid
+  exact ⟨rfl, mode, pending, callers, _, N, es, raw, rfl⟩
+
+/-- After a row that goes on at a point the strand runs there and owes nothing,
+and the machine has the row's store and records. -/
+theorem goto_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {next : P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.goto next))
+    (step : stepBy c env n s = some n1) :
+    ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { g with point := next } :: callers ∧
+      st1.pending = [] ∧ n1.store = store ∧ n1.trace = (n.afterRow s store events).trace := by
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  simp only [applyControl] at raw
+  injection raw with raw _
+  subst raw
+  have kept : (n.afterRow s store events).strand? s = some strand := by
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  refine ⟨{ strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }, callers, ?_, mode,
+    rfl, pending, Machine.afterRow_store n s store events, rfl⟩
+  rw [ExitOthers.commit_strand?]
+  exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
+
+/-- After a row that joins the contexts its activation started the strand waits
+for them, to go on at a point, and owes nothing; the machine has the row's store
+and records. -/
+theorem join_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {next : P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.join next))
+    (step : stepBy c env n s = some n1) :
+    ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .joining g.children [] next ∧
+      st1.frames = { g with children := [] } :: callers ∧ st1.pending = [] ∧ n1.store = store ∧
+      n1.trace = (n.afterRow s store events).trace := by
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
+  simp only [applyControl] at raw
+  injection raw with raw _
+  subst raw
+  have kept : (n.afterRow s store events).strand? s = some strand := by
+    unfold Machine.strand?
+    rw [Machine.afterRow_strands]
+    exact running
+  refine ⟨{ strand with
+      steps := strand.steps + 1, mode := .joining g.children [] next, frames := { g with children := [] } :: callers },
+    callers, ?_, rfl, rfl, pending, Machine.afterRow_store n s store events, rfl⟩
+  rw [ExitOthers.commit_strand?]
+  exact FrameStep.strand?_setStrand_self _ (y := strand) sid kept
+
 /-- The first machine after a row that ends scopes or leaves releases: the
 strand runs in the activation still, its store is the row's, its trace has the
 row's events and then the end of the scopes, and it owes the releases. -/
@@ -483,33 +549,18 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events (.scopeExit gone rel next))
     (step : stepBy c env n s = some n1) :
     ∃ st1 callers, n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { g with point := next } :: callers ∧
-      (∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ st1.pending) ∧
+      st1.pending = (rel.map fun x => Pending.release (x.1.redirectBy strand.reach.redirect) x.2) ∧
       n1.store = store ∧
       ∃ new : List Event, n1.trace = (n.afterRow s store events).trace ++ new.toArray ∧
         (∀ e ∈ new, Unbinding e) ∧
         (gone ≠ [] → ∃ e ∈ new, e.kind = .scopeEnd (gone.map (Root.binding g.act))) := by
-  obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
-  obtain rfl := Option.some.inj (running.symm.trans hz)
-  have sid : strand.id = s := ExitOthers.strand_id running
-  obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
-  obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-  rw [stepStrand_row live running going room pending mode] at raw
-  unfold rowStep at raw
-  rw [show ({ strand with steps := strand.steps + 1 } : Strand P).reach = strand.reach from rfl] at raw
-  simp only [frames, row] at raw
+  obtain ⟨sid, mode, pending, callers, eff, N, es, raw, rfl⟩ := row_step ready running row step
   have strands : ∀ M : Machine P, M.strands = n.strands → M.strand? s = some strand := by
     intro M same
     unfold Machine.strand?
     rw [same]
     exact running
-  have base : (((({ n with store := store } : Machine P).emit strand.id (events.map RowEvent.toEvKind)).noteClaims
-      (RowEvent.accesses events))) = n.afterRow s store events := by
-    rw [sid]
-    rfl
-  rw [base] at raw
-  have kept : (n.afterRow s store events).strands = n.strands := by
-    unfold Machine.afterRow
-    rw [Machine.noteClaims_strands, Machine.emit_strands]
+  have kept : (n.afterRow s store events).strands = n.strands := Machine.afterRow_strands n s store events
   have record : (n.afterRow s store events).record = true := by
     unfold Machine.afterRow
     rw [noteClaims_record]
@@ -524,11 +575,11 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
         pending := strand.pending ++ (rel.map fun (p, w) =>
           (({ strand with steps := strand.steps + 1 } : Strand P).reached p, w)).map fun (p, w) =>
             Pending.release p w } := ⟨_, rfl⟩
-    have owes : ∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ X.pending := by
-      intro x hx
+    have owes : X.pending = rel.map fun x => Pending.release (x.1.redirectBy strand.reach.redirect) x.2 := by
       rw [hX]
-      refine List.mem_append_right _ (List.mem_map.mpr ⟨(x.1.redirectBy strand.reach.redirect, x.2), ?_, rfl⟩)
-      exact List.mem_map.mpr ⟨x, hx, rfl⟩
+      show strand.pending ++ _ = _
+      rw [pending, List.nil_append, List.map_map]
+      rfl
     have run : X.mode = .run := by
       rw [hX]
       exact mode
@@ -570,175 +621,6 @@ theorem owed_places {r : StrandReach} {gone : List Root} {rel : List (Place × (
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp he
   obtain rfl := Option.some.inj eq
   exact ⟨z, (List.mem_filter.mp hz).1, rfl⟩
-
-/-- A binding of the activation at an arrival's machine and at its moment.
-
-- A reference valid at the machine was valid at the moment, with the ends of
-  the scopes that a state on the way has no more.
-- What the binding holds at the machine it held at the moment, or both hold an
-  owned value. -/
-theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
-    (moment : R.Moment src m prior s f t ends) (state : State (R.setting src)) (x : String) :
-    (Kernel.refValid m.trace (.binding f.readAct x) = true →
-      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x) = true) ∧
-    ∀ held, m.store.root? (.binding f.readAct x) = some held →
-      RootAlike (t.store.root? (.binding f.readAct x)) (some held) := by
-  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
-  -- A row of the activation is of its own frame.
-  have coming : ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)), (n :: rest) <:+ prior → ∀ g : Frame SourcePt,
-      Ready n s g → g.readAct = g.act := fun n rest sub g there =>
-    read_ready h free (newest_reached (execution_suffix (m :: prior) n rest ex (sub.trans (List.suffix_cons _ _)))) there
-  -- A moment whose trace the machine's goes on from, no scope left to end.
-  have plain : ∀ (t : Array Event) (new : List Event), m.trace = t ++ new.toArray →
-      (∀ e ∈ new, Elsewhere f.readAct e) → Kernel.refValid m.trace (.binding f.readAct x) = true →
-      Kernel.refValid (t.push ⟨[], .scopeEnd (endedIn state f.readAct []), [], false⟩) (.binding f.readAct x) = true := by
-    intro t new trace quiet now
-    rw [trace] at now
-    obtain ⟨old, _⟩ := valid_since new t (fun e he q ts b kind => quiet e he q ts b kind x) now
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
-    have silent : Unbinding (⟨[], .scopeEnd (endedIn state f.readAct []), [], false⟩ : Event) := fun _ _ _ kind => by
-      cases kind
-    exact Creation.valid_push last old _ (last_unbinding silent) (spares_none rfl)
-      (Creation.completes_none fun _ kind => by cases kind)
-  rcases moment with ⟨_, rfl, rfl⟩ | ⟨n, earlier, g, strand, store, events, c, row, what⟩
-  · exact ⟨plain m.trace [] (by simp) fun _ he => (by cases he), fun _ there => .inl there⟩
-  by_cases exits : ∃ names rel next, c = .scopeExit names rel next
-  · obtain ⟨names, rel, next, rfl⟩ := exits
-    obtain ⟨rfl, rfl⟩ := what
-    obtain ⟨n1, from_, sub, step, live1, changed⟩ :=
-      left_changed ex ⟨row.before, row.ready, row.own, row.last⟩ (arrives_any arrives) ready.1
-    have sub0 := row.before.trans (List.suffix_cons m prior)
-    have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
-    have owned := (good n reach).1
-    have record := ExitHistory.recording owned
-    have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
-    have mine : stepBy (R.started src start received) env n s = some n1 := by
-      by_cases same : from_ = .strand s
-      · subst same
-        exact step
-      · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-        exact absurd (record_kept (R := w.realized src env start received) owned row.running same away step live1) changed
-    obtain ⟨st1, callers, found1, mode1, frames1, owes, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
-      exit_step record row.ready row.running row.row mine
-    obtain ⟨st2, found2, _, _, since, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env start received) (act := f.readAct) good found1 mode1 frames1 own prior m ex sub ready.1
-        fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega) g2
-          ((coming n2 rest sub2 g2 there).trans own2) there
-    have nothing : st2.pending = [] := by
-      obtain ⟨_, z, hz, _, pending, _⟩ := ready
-      obtain rfl := Option.some.inj (found2.symm.trans hz)
-      exact pending
-    obtain ⟨left, shape, emptied⟩ : ∃ left,
-        (R.leftView src n s f strand.reach store events (names.map (Root.binding f.readAct)) rel).trace =
-          (n.afterRow s store (events ++ owedConsumes strand.reach left rel)).trace ∧
-        (R.leftView src n s f strand.reach store events (names.map (Root.binding f.readAct)) rel).store =
-          store.emptied ((RowEvent.accesses (owedConsumes strand.reach left rel)).map (·.place)) := ⟨_, rfl, rfl⟩
-    refine ⟨fun now => ?_, fun held there => ?_⟩
-    rotate_left
-    · have since := since x
-      rw [store1, nothing] at since
-      have alike := since.held.resolve_left fun none_ => by
-        rw [there] at none_
-        cases none_
-      rw [emptied]
-      rw [there] at alike
-      refine (emptied_alike _ store fun p hp whole => ?_).symm.trans alike
-      obtain ⟨z, hz, eq⟩ := owed_places hp
-      have due := owes z hz
-      rw [← eq, whole] at due
-      rcases since.released _ due with due | none_
-      · cases due
-      · rw [there] at none_
-        cases none_
-    have whole : m.trace = (n.afterRow s store events).trace ++ (scopes ++ new).toArray := by
-      rw [trace2, trace1, Array.append_assoc]
-      simp
-    rw [whole] at now
-    obtain ⟨old, spared⟩ := valid_since (scopes ++ new) _ (fun e he q ts b kind => by
-      rcases List.mem_append.mp he with he | he
-      · exact (quiet1 e he q ts b kind).elim
-      · exact quiet2 e he q ts b kind x) now
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid old
-    have spared := spared i ts base last
-    have joined : ∀ (T : Array Event) (A : List Event) (e : Event),
-        (T ++ A.toArray).push e = T ++ (A ++ [e]).toArray := by
-      intro T A e
-      apply Array.ext'
-      simp
-    rw [shape, afterRow_more record, joined]
-    refine (valid_quiet _ _ last fun e he => ?_).mpr ⟨old, fun e he => ?_⟩
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
-        obtain ⟨z, _, rfl⟩ := List.mem_map.mp hy
-        intro _ _ _ kind
-        cases kind
-      · rw [List.mem_singleton.mp he]
-        intro _ _ _ kind
-        cases kind
-    · rcases List.mem_append.mp he with he | he
-      · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp he
-        obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-        refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
-        rcases owed _ _ (owes z (List.mem_filter.mp hz).1) with due | ⟨e', he', kind⟩
-        · rw [nothing] at due
-          cases due
-        · refine spares_kind (e := e') (by rw [kind]; rfl) (spared e' (List.mem_append_right _ he') ?_).1
-          intro _ _ _ binds
-          rw [kind] at binds
-          cases binds
-      · rw [List.mem_singleton.mp he]
-        refine ⟨?_, Creation.completes_none fun _ kind => by cases kind⟩
-        by_cases some_ : names = []
-        · subst some_
-          exact spares_none rfl
-        · obtain ⟨e', he', kind⟩ := scopeEnds some_
-          refine spares_scopes kind rfl (fun y hy => ?_)
-            (spared e' (List.mem_append_left _ he') (quiet1 e' he')).1
-          rw [own]
-          exact (List.mem_filter.mp hy).1
-  · have what : ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧
-        Reader.RunsIn n' s f.readAct ∧
-        (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
-          between.length < later.length → ¬ Reader.RunsIn x s f.readAct) ∧ t = n'.view := by
-      split at what
-      · exact absurd ⟨_, _, _, rfl⟩ exits
-      · exact what
-    obtain ⟨rfl, n', later, sub, after, ⟨st, g', callers, found, mode, frames, read⟩, _, rfl⟩ := what
-    have own : g'.act = f.readAct := by
-      have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
-      rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), read]
-    obtain ⟨_, _, _, _, since, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env start received) (act := f.readAct) good found mode frames own prior m ex sub ready.1
-        fun n2 rest sub2 size g2 own2 there => row.last n2 rest sub2 (by omega) g2
-          ((coming n2 rest sub2 g2 there).trans own2) there
-    refine ⟨plain n'.trace new trace quiet, fun held there => ?_⟩
-    have alike := (since x).held.resolve_left fun none_ => by
-      rw [there] at none_
-      cases none_
-    rw [there] at alike
-    exact alike
-
-/-- A reference of the state's roots that is valid at an arrival's machine is
-valid at each arrival that counts references as its moment does. -/
-theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (arrives : Reader.Arrives (m :: prior) s f) {t : MomentView} {ends : List Root}
-    (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
-    (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
-    R.ValidFrom src f.readAct (SPt.of f.point) a (R.reading src m prior s f) := by
-  intro state at_ x hx now
-  have here : (R.setting src).refValid a.history (.binding f.readAct x.1) =
-      Kernel.refValid (t.trace.push ⟨[], .scopeEnd (endedIn state f.readAct ends), [], false⟩) (.binding f.readAct x.1) :=
-    beq_iff_eq.mp (List.all_eq_true.mp (valid state at_).2.1 x hx)
-  rw [here]
-  have now : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := now
-  rw [(h.validity m.trace (.binding f.readAct x.1)).1] at now
-  exact (moment_back h free ex ready arrives moment state x.1).1 now
 
 end DescribeProof
 end Kernel

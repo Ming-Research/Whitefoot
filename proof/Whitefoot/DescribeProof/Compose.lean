@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Since
+import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.StartedCalls
 
 /-!
@@ -186,7 +186,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   have took := joins.took s f ready arrives start from_ a0 from0 last to_ traced before
     (stepWay_mono (fun _ _ _ => trivial) way) settles
   refine ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives moment way rfl traced begun settles)
-    ready rfl settles (since t ends moment last (stepWay_last way)) took, follow, slots, ?_⟩
+    (.inl ready) rfl settles (since t ends moment last (stepWay_last way)) took, follow, slots, ?_⟩
   intro n later g args acts info row reach
   obtain ⟨first, near, came⟩ := way_begins ex from_ row reach
   have reached : Reader.startReach (SPt.of g.point) (SPt.of f.point) = true := by
@@ -278,7 +278,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f ready0
     obtain ⟨settles, valid, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
     subst eq
-    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) ready rfl settles
+    exact ⟨inputs, .settles m _ f _ inputs (.later m (m0 :: before) _ _ inputs traced) (.inl ready) rfl settles
       valid took, keeps follow, held slots, started_same same started⟩
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
     have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
@@ -288,7 +288,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
     rw [point] at settles
     have followed := follows follow
     rw [point] at followed
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles valid took, followed, held slots,
+    refine ⟨inputs, .settles m prior f _ inputs ?_ (.inl ready) rfl settles valid took, followed, held slots,
       starts started⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
