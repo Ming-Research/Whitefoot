@@ -151,6 +151,91 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// [MSR-3] the steps inside the entry former apply before those after it, so
+/// `entry(xs^)[j]`, `entry(xs)^[j]` and `entry(xs^[j])` are one read: under
+/// either rule set a postcondition over them has one verdict, whether the body
+/// keeps the element, writes it, or a caller takes the fact.
+#[test]
+fn the_spellings_of_a_read_at_entry_have_one_verdict() {
+    let body = "  requires 4_u64 <= xs^.len;\n";
+    let probe = |ensures: &str| {
+        format!(
+            "fn probe(xs: &[u64], m: u64) -> r: unit writes(xs) contract {{\n{body}  ensures {ensures};\n}} {{\n  set xs^[0_u64] = m;\n  return unit;\n}}\n"
+        )
+    };
+    let called = |ensures: &str, kept: &str| {
+        format!(
+            "{}\nfn caller(xs: &[u64]) -> r: unit writes(xs) contract {{\n{body}  ensures {kept};\n}} {{\n  probe(xs: xs, m: 7_u64);\n  return unit;\n}}\n",
+            probe(ensures)
+        )
+    };
+    let mut wrong = Vec::new();
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        for (name, expected) in [
+            ("a kept element", true),
+            ("a written element", false),
+            ("a kept range", true),
+            ("a range over a written element", false),
+            ("a caller of a kept range", true),
+            ("a caller that asks for a written element", false),
+        ] {
+            for (before, after) in [("entry(xs)^[", "]"), ("entry(xs^[", "])"), ("entry(xs^)[", "]")] {
+                let at = |index: &str| format!("{before}{index}{after}");
+                let range = |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
+                let one = |index: &str| format!("xs^[{index}] == {}", at(index));
+                let source = match name {
+                    "a kept element" => probe(&one("1_u64")),
+                    "a written element" => probe(&one("0_u64")),
+                    "a kept range" => probe(&range("1_u64")),
+                    "a range over a written element" => probe(&range("0_u64")),
+                    "a caller of a kept range" => called(&range("1_u64"), &one("2_u64")),
+                    _ => called(&range("1_u64"), &one("0_u64")),
+                };
+                let verdict = judge(&format!("{source}{MAIN}"), rules);
+                // What the body or the caller cannot prove is refused as a
+                // postcondition, not as a read that does not form.
+                let right = match &verdict {
+                    Ok(()) => expected,
+                    Err(failure) => {
+                        !expected && matches!(failure.rule_id(), Some("FN-9" | "RANGE-3" | "RANGE-4" | "RANGE-2" | "REL-6"))
+                    }
+                };
+                if !right {
+                    let found = verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+                    wrong.push(format!("{name}, {rules:?}, {}: {found}\n", at("j")));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [MSR-3; draft REL-5 condition 2] the entry former reads a reference
+/// parameter the row writes. Steps inside it make neither a parameter passed
+/// by value nor an unwritten one such a parameter, and none stops the
+/// compiler.
+#[test]
+fn an_entry_former_with_steps_reads_a_written_reference_alone() {
+    let source = |parameter: &str, clause: &str| {
+        format!(
+            "struct Pair {{\n  low: u64;\n}}\n\nfn probe({parameter}) -> r: unit pure contract {{\n{clause}}} {{\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let mut wrong = Vec::new();
+    for (parameter, read) in [("p: Pair", "entry(p.low)"), ("p: &Pair", "entry(p^.low)"), ("p: &[u64]", "entry(p^).len")] {
+        for clause in [format!("  ensures {read} == {read};\n"), format!("  define old = iand({read}, 3_u64);\n  ensures old <= old;\n")] {
+            for rules in [RuleSet::Active, RuleSet::Draft] {
+                let found = judge(&source(parameter, &clause), rules);
+                if !found.as_ref().is_err_and(|failure| failure.rule_id().is_some()) {
+                    let found = found.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+                    wrong.push(format!("{parameter}, {rules:?}, {clause}{found}\n"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 const PRODUCT: &str = "write the sum as one product by a constant";
 const PARAMETER: &str = "take it as a parameter of its own";
 const TRUTH: &str = "take it as a `Bool` parameter";
