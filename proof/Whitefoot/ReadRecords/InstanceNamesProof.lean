@@ -23,8 +23,8 @@ theorem frame_injective {α : Type} {write : α → List Char → List Char}
   | _ :: _, [], _, _, e => by simp [frame] at e
   | x :: xs, y :: ys, a, b, e => by
     simp only [frame, List.cons.injEq, true_and] at e
-    obtain ⟨rfl, e⟩ := element x y _ _ e
-    obtain ⟨rfl, rfl⟩ := frame_injective element xs ys a b e
+    obtain ⟨rfl, e'⟩ := element x y _ _ e
+    obtain ⟨rfl, rfl⟩ := frame_injective element xs ys a b e'
     exact ⟨rfl, rfl⟩
 
 theorem component_injective {x y : String} {a b : List Char} (e : component x a = component y b) : x = y ∧ a = b := by
@@ -42,11 +42,8 @@ theorem text_injective : ∀ {r s : DeclRef}, r.text = s.text → r = s
     obtain ⟨rfl, rfl⟩ := L3.Names.key_injective (show Modules.declarationKey m x = Modules.declarationKey n y from e)
     rfl
   | .prel x, .prel y, e => by
-    have e : "prelude::" ++ x ++ "" = "prelude::" ++ y ++ "" := e
     have chars := congrArg String.toList e
-    simp only [String.toList_append, List.append_assoc] at chars
-    have chars := List.append_cancel_left chars
-    simp only [show "".toList = [] from rfl, List.append_nil] at chars
+    simp only [DeclRef.text, toString, String.toList_append, List.append_cancel_left_eq] at chars
     rw [String.toList_injective chars]
   | .decl m x, .prel y, e => by
     have chars := congrArg List.head? (congrArg String.toList e)
@@ -56,25 +53,25 @@ theorem text_injective : ∀ {r s : DeclRef}, r.text = s.text → r = s
     simp [DeclRef.text, Modules.declarationKey, String.toList_append, toString] at chars
 
 theorem token_injective (x y : TyTok) (a b : List Char) (e : tokenChars x a = tokenChars y b) : x = y ∧ a = b := by
-  cases x <;> cases y <;> simp only [tokenChars, List.cons.injEq, true_and] at e <;>
+  cases x <;> cases y <;> (simp only [tokenChars] at e; have parts := List.cons.inj e) <;>
     first
-    | (exact absurd e.1 (by decide))
-    | skip
+    | exact absurd parts.1 (by decide)
+    | (replace e := parts.2; clear parts)
   · obtain ⟨rfl, rfl⟩ := natChars_injective e
     exact ⟨rfl, rfl⟩
-  · obtain ⟨rfl, e⟩ := component_injective e
-    obtain ⟨rfl, rfl⟩ := natChars_injective e
-    exact ⟨rfl, rfl⟩
-  · obtain ⟨rfl, rfl⟩ := natChars_injective e
-    exact ⟨rfl, rfl⟩
-  · obtain ⟨rfl, e⟩ := component_injective e
-    obtain ⟨rfl, rfl⟩ := natChars_injective e
+  · obtain ⟨rfl, e'⟩ := component_injective e
+    obtain ⟨rfl, rfl⟩ := natChars_injective e'
     exact ⟨rfl, rfl⟩
   · obtain ⟨rfl, rfl⟩ := natChars_injective e
     exact ⟨rfl, rfl⟩
-  · obtain ⟨r, e⟩ := component_injective e
-    obtain ⟨rfl, e⟩ := natChars_injective e
-    obtain ⟨rfl, rfl⟩ := natChars_injective e
+  · obtain ⟨rfl, e'⟩ := component_injective e
+    obtain ⟨rfl, rfl⟩ := natChars_injective e'
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨rfl, rfl⟩ := natChars_injective e
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨r, e1⟩ := component_injective e
+    obtain ⟨rfl, e2⟩ := natChars_injective e1
+    obtain ⟨rfl, rfl⟩ := natChars_injective e2
     rw [text_injective r]
     exact ⟨rfl, rfl⟩
 
@@ -82,10 +79,10 @@ mutual
 theorem instance_injective : ∀ (i j : Inst) (a b : List Char), instanceChars i a = instanceChars j b → i = j ∧ a = b
   | ⟨f, tys, fns⟩, ⟨g, uys, gns⟩, a, b, e => by
     simp only [instanceChars] at e
-    obtain ⟨r, e⟩ := component_injective e
-    obtain ⟨rfl, e⟩ := frame_injective (write := typeChars)
-      (fun x y a b => frame_injective token_injective x y a b) tys uys _ _ e
-    obtain ⟨rfl, rfl⟩ := instances_injective fns gns a b e
+    obtain ⟨r, e1⟩ := component_injective e
+    obtain ⟨rfl, e2⟩ := frame_injective (write := typeChars)
+      (fun x y a b => frame_injective token_injective x y a b) tys uys _ _ e1
+    obtain ⟨rfl, rfl⟩ := instances_injective fns gns a b e2
     rw [text_injective r]
     exact ⟨rfl, rfl⟩
 
@@ -96,8 +93,8 @@ theorem instances_injective : ∀ (is js : List Inst) (a b : List Char),
   | _ :: _, [], _, _, e => by simp [instancesChars] at e
   | i :: is, j :: js, a, b, e => by
     simp only [instancesChars, List.cons.injEq, true_and] at e
-    obtain ⟨rfl, e⟩ := instance_injective i j _ _ e
-    obtain ⟨rfl, rfl⟩ := instances_injective is js a b e
+    obtain ⟨rfl, e'⟩ := instance_injective i j _ _ e
+    obtain ⟨rfl, rfl⟩ := instances_injective is js a b e'
     exact ⟨rfl, rfl⟩
 end
 

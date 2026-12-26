@@ -27,8 +27,8 @@ theorem modulePath_words {n : Tree} (h : Good n) (hq : n.prod = "module_path") :
   obtain ⟨m, b, rfl, hm, hb⟩ := inv_seqCons hb
   cases inv_seqNil hb
   have words := names_ident (ks := m)
-    (fun x hx => (kid_of hm x hx).mono (fun y hy => by simp [termsE, termsL] at hy ⊢; exact hy.symm)
-      (fun q hq => by simp [refsE, refsL] at hq))
+    (fun x hx => (kid_of hm x hx).mono (fun y hy => by simp [termsE, termsL, k] at hy ⊢; exact hy.symm)
+      (fun q hq => by simp [refsE, refsL, k] at hq))
     (fun x hx => h.leaf (by simp [Tree.kids, hx]))
   have e : pathNames (leaves (.node "module_path" ([Tree.leaf t] ++ (m ++ [])))) = t :: pathNames (toksOf m) := by
     rw [leaves_node, show toksOf ([Tree.leaf t] ++ (m ++ [])) = [t] ++ toksOf m by simp, names_append, names_root root]
@@ -74,9 +74,11 @@ theorem mem_treesOf {src : SourceProgram} {kind : RecordKind} {f : FileId} {t : 
   obtain ⟨⟨g, k', bs⟩, _, e⟩ := List.mem_filterMap.mp h
   dsimp only at e
   split at e
-  · obtain ⟨t', ht, e⟩ := Option.map_eq_some_iff.mp e
+  · rename_i same
+    obtain ⟨t', ht, e⟩ := Option.map_eq_some_iff.mp e
     cases e
-    exact ⟨bs, ht⟩
+    refine ⟨bs, ?_⟩
+    cases k' <;> cases kind <;> first | exact absurd same (by decide) | exact ht
   · cases e
 
 /-- Every module path the graph records register is lowercase words. -/
@@ -162,9 +164,9 @@ theorem interfaces (src : SourceProgram) (n : ModId) : interfaceRecorded (readPr
       rw [Bool.and_eq_true] at own
       have at' := List.all_eq_true.mp own.2 n (mem_modulesOf (p := frameOf src) reg)
       rw [file] at at'
-      have rec : (((readProgram src).recordsOf n).contains n.interfaceFile) = true := by
-        have at' : ((n.interfaceFile != n.interfaceFile) || ((readProgram src).recordsOf n).contains n.interfaceFile) = true := at'
-        simpa using at'
-      rw [rec, Bool.or_true]
+      have has : (((readProgram src).recordsOf n).contains n.interfaceFile) = true := by
+        have eq : ((n.interfaceFile != n.interfaceFile) || ((readProgram src).recordsOf n).contains n.interfaceFile) = true := at'
+        simpa using eq
+      rw [has, Bool.or_true]
 
 end Kernel.ReadRecords

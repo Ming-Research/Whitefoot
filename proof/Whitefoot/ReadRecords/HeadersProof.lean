@@ -301,7 +301,7 @@ theorem single_binder {t : TyW} {s : String} (h : Fills t) (e : singleArgument t
   · rename_i q
     simp only [L3.SourceRecord.arguments, Bool.and_eq_true] at one
     have tp := one.1
-    unfold typePath pathShape at tp
+    unfold typePath L3.SourceRecord.pathShape at tp
     obtain ⟨root, comps⟩ := q
     unfold Modules.Path.single? at e
     split at e
@@ -525,12 +525,12 @@ theorem client_covers {f : FileId} {m : Met} (fine : Fine f m) {r : RecordView} 
   dsimp only at e
   split at e
   · rename_i dom q hk
-    split at e
-    · cases e
-    · cases e
-      dsimp only
-      rw [hk]
-      exact fine.covers hr hu hk
+    have own : (u, field) = x := by
+      cases dom <;> (dsimp only at e; split at e) <;> first | (exact Option.some.inj e) | (cases e)
+    rw [← own]
+    dsimp only
+    rw [hk]
+    exact fine.covers hr hu hk
   · cases e
 
 end Kernel.ReadRecords
