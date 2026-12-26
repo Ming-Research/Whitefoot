@@ -698,7 +698,7 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
   refine ⟨mine, ?_⟩
   rintro (⟨st, ids, cells, next, look₂, _, mode, cl, mem, _⟩ | ⟨_, ⟨k, o, eq, zero⟩, _⟩)
   · rw [no_cells run none_ t' le' st (List.mem_of_find?_eq_some look₂) ids cells next mode] at mem
-    cases mem
+    exact (CellPart.in_nil cl).mp mem
   · have is : a.place.root = k.root o := by rw [root, eq]
     have is' : a.place.root = .state o := by
       rcases passed.kind with ⟨b, i, h⟩ | ⟨o', h⟩
