@@ -1568,8 +1568,8 @@ or nothing: a primitive holds a scalar of its own type (`TypeCells.scalar`),
 a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose words are
 values of the word's type (`wordsFit`) and of its type (`headerFits`) and whose initialized slots fit its
-element type, or a map whose entries do and whose
-lengths are as it was made with (`Layout.lengths`), a key set its keys, with
+element type, or a map whose entries do, whose capacity is a value of the
+word's type and whose lengths are as it was made with (`Layout.lengths`), a key set its keys, with
 words of the word's type too, an enum the payload fields of the
 variant its discriminant selects, in place, since only a box is an allocation
 of its own [STOR-8], and a struct its fields, each part present and fitting
@@ -1597,7 +1597,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          if tc.keyed t then
            match parts with
            | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) (.full (.keyed (.nil true)) .nil)))) =>
-             decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
+             (decide (0 ≤ cap) && tc.scalar tc.word (.int 64 false cap)) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&

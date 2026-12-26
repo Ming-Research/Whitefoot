@@ -68,6 +68,7 @@ private def boxT : Ty := Ty.prelude "Box" [Ty.u8]
 private def pairT : Ty := .named (.program bundleModule "Pair") [] [] []
 private def neverT : Ty := .named (.program bundleModule "Never") [] [] []
 private def optT : Ty := Ty.prelude "Option" [Ty.u8]
+private def mapT : Ty := Ty.prelude "ConcurrentHashMap" [Ty.u8]
 private def two : List (Option Owned) := [some (b8 1), some (b8 2)]
 
 -- Boundaries start at zero, never go back and end at the number of elements,
@@ -105,6 +106,9 @@ private def two : List (Option Owned) := [some (b8 1), some (b8 2)]
 #guard !fitsTy program pairT (node false 1 two)
 #guard fitsTy program optT (node false 1 [some (b8 1)])
 #guard !fitsTy program optT (node true 1 [some (b8 1)])
+-- A map's capacity is a `u64` [MAP-1].
+#guard fitsTy program mapT (.emptyMap (2 ^ 64 - 1))
+#guard !fitsTy program mapT (.emptyMap (2 ^ 64))
 -- An enum without variants has no value, and neither has the run a reference
 -- to elements names.
 #guard !fitsTy program neverT (node false 0 [])
