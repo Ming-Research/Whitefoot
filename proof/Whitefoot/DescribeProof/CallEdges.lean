@@ -24,7 +24,7 @@ variable {σ : StateSetting}
 /-- The acts `acts` evaluate the arguments of the call `dc` of a declared
 function, each by what `value` gives it, and the call is given `info`. -/
 def GivenBy (sp : SourceStateParams σ) (dc : DeclaredCall σ) (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
-  sp.declared dc.callee = some dc.decl ∧ ∃ value nm result site, Evaluates value ∧
+  sp.declared dc.callee = some dc.decl ∧ ∃ value nm result site, EvaluatesArguments value ∧
     callInfoBy value dc nm result site = some (acts, info)
 
 /-- `GivenBy` for some call of a declared function. -/

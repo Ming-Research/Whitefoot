@@ -358,17 +358,17 @@ theorem atom_gives (rd : ActReads σ) (fuel : Nat) (name : String) (a : Tree) :
 
 /-- The evaluation `value` of an argument is by acts of an evaluation, one of
 which gives the value. -/
-def Evaluates (value : String → Tree → Option (List (Act σ) × String)) : Prop :=
+def EvaluatesArguments (value : String → Tree → Option (List (Act σ) × String)) : Prop :=
   ∀ name a, Gives (value name a) fun x => OperandActs x.1 ∧ GivesValue x.1 x.2
 
-theorem atoms_evaluate (rd : ActReads σ) (fuel : Nat) : Evaluates fun name a => atomActs rd name fuel a :=
+theorem atoms_evaluate (rd : ActReads σ) (fuel : Nat) : EvaluatesArguments fun name a => atomActs rd name fuel a :=
   fun name a x h => ⟨(walks_of_operands rd fuel).atom name a x h, atom_gives rd fuel name a x h⟩
 
 /-- So is that of an in-place update's arguments, the first a read of the
 target. -/
 theorem update_evaluates {rd : ActReads σ} {fuel : Nat} {acts : List (Act σ)} {take : Act σ} {old : String}
     (h : OperandActs acts) (is : operandAct take = true) (named : valueName? take = some old) :
-    Evaluates fun name a => if name == old then some (acts ++ [take], old) else atomActs rd name fuel a := by
+    EvaluatesArguments fun name a => if name == old then some (acts ++ [take], old) else atomActs rd name fuel a := by
   intro name a
   dsimp only
   split
@@ -383,7 +383,7 @@ theorem operand_flat {α : Type _} {l : List α} {f : α → List (Act σ)} (h :
 
 /-- A call's arguments are evaluated by acts of an evaluation, one of which
 gives each reference it is passed. -/
-theorem call_evaluates {value : String → Tree → Option (List (Act σ) × String)} (each : Evaluates value)
+theorem call_evaluates {value : String → Tree → Option (List (Act σ) × String)} (each : EvaluatesArguments value)
     {dc : DeclaredCall σ} {nm : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
     (h : callInfoBy value dc nm result site = some (acts, info)) :
     OperandActs acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r := by
