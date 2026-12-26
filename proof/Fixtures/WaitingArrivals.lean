@@ -26,12 +26,15 @@ namespace WaitingArrivals
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
 /-- `main` starts a context that waits until the cell is not zero and then
-writes 2, writes 1 itself, and returns. -/
+writes 2, writes 1 itself, and returns. The status is bound before, so that the
+way of the return has no call's end on it, whose store would stand for the
+arrival's. -/
 def guarded : String :=
   "fn wait_until_set(cell: Shared<u64>) -> result: unit pure waits {\n  atomic value = &cell when value^ != 0_u64 {\n" ++
     "    set value^ = 2_u64;\n  }\n  return unit;\n}\n\n" ++
-  waiting "" ["  let cell = shared_new::<u64>(value: 0_u64);", "  let handle = shared_share::<u64>(shared: &cell);",
-    "  spawn wait_until_set(cell: move handle);", "  atomic value = &cell {", "    set value^ = 1_u64;", "  }"]
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++ "".intercalate (["  let cell = shared_new::<u64>(value: 0_u64);", "  let handle = shared_share::<u64>(shared: &cell);",
+    "  spawn wait_until_set(cell: move handle);", "  atomic value = &cell {", "    set value^ = 1_u64;", "  }",
+    "  let done = std::process::exit_status(code: 0_u8);", "  return done;", "}"].map (· ++ "\n"))
 
 def guardedParams : RowParams :=
   LeavingAtomic.withVariants [("main", binderName "cell" [0]), ("wait_until_set", "cell")]
@@ -153,25 +156,28 @@ def same : Compared := { agrees := true, settles := true, states := true }
 -- The context waits while the cell is 0, and `main` sets it. The way from the
 -- machine that tested the guard agrees with the arrival. The row's own machine
 -- has 0 in the cell, so the acts of the edge into the block are not taken from
--- it; nor is the edge taken whose test is false. With another state that the
--- guard lets in, the arrival does not agree.
+-- it; nor are they from a reading with another state, or where the edge is that
+-- of a false test.
 #eval expectRun "guard" (fun
     | [x] => x.atGuard && x.changed && x.right == some same && x.other.isNone && x.edge.isNone &&
-        x.store == some { agrees := false, settles := false, states := false }
+        x.store.isNone
     | _ => false)
   (.ok (waitsOf guardedParams guarded [[0], []] [0]) : Except String (List Waited))
--- `main` waits at its return while the context writes the cell. The way agrees
+-- `main`'s own atomic statement has no guard, and the cell is as it was when it
+-- enters its block. It waits at its return while the context writes the cell. The way agrees
 -- with the machine right after the row at every object's state, and with the one
 -- in which `main` goes on it does not.
 #eval expectRun "join" (fun
-    | [x] => !x.atGuard && x.changed && x.right == some same && x.other.any (!·.states) && x.store.any (!·.states)
+    | [first, x] => first.atGuard && !first.changed && first.right == some same && !x.atGuard && x.changed && x.right == some same && x.other.any (!·.states) && x.store.any (!·.states)
     | _ => false)
   (.ok (waitsOf guardedParams guarded [[], [0]] []) : Except String (List Waited))
 
 /-! ## A loop whose body begins with an invariant -/
 
-/-- A loop gone round twice, whose body begins with an invariant. -/
-def led : String := program "" ["  let n = 0_u64;", "  loop {", "    invariant bounded: n <= 1_u64;", "    set n = 1_u64;", "  }"]
+/-- A loop gone round twice, whose header has an invariant and whose body begins
+with an invariant statement. -/
+def led : String := program "" ["  let n = 0_u64;", "  loop (", "    invariant bounded: n <= 1_u64",
+  "  ) {", "    invariant steady: n <= 1_u64;", "    set n = 1_u64;", "  }"]
 
 def ledSteps : List (Except String ArrivalMoments.Step) := stepsOf DeclaredPlaces.params led 10
 
@@ -189,8 +195,9 @@ def ledStated : Bool :=
       | _ => false
 
 #guard ledStated
--- The header is passed as the loop is entered and as it is gone round.
-#eval expectRun "led" (fun (tags, failed) => failed.isEmpty && (tags.filter (·.contains "header")).length ≥ 3)
+-- The header and the statement are passed as the loop is entered and as it is
+-- gone round.
+#eval expectRun "led" (fun (tags, failed) => failed.isEmpty && (tags.filter fun ts => ts.contains "header" && ts.length ≥ 2).length ≥ 3)
   (.ok ledSeen : Except String (List (List String) × List String))
 
 end WaitingArrivals
