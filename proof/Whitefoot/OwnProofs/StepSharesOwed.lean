@@ -158,7 +158,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
           extends'.strands ho'
       rcases origin with ⟨k, o, place⟩ | ⟨f, callers, hfr, binding⟩ | ⟨a, gone, own, place, _⟩
       · subst place
-        obtain ⟨plain, unread⟩ := ConsumeKeeps.object_unheld exitStackOrigins stateRootsHeld reach live hs hp
+        obtain ⟨plain, unread⟩ := ConsumeKeeps.object_unheld exitStackOrigins stateRootsHeld awaitedStatesHeld reach live hs hp
         exact released_keep hfrom released plain stacks unread
       · have plain : ConsumeKeeps.NoRef p.root m.store := by
           by_cases whole : p.path = []
@@ -166,7 +166,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
               binding whole
           · exact OwedBinding.noRef_of_part hfrom hp whole
         exact released_keep hfrom released plain stacks
-          (ConsumeKeeps.rootUnheld_binding exitStackOrigins reach live hs hfr binding)
+          (ConsumeKeeps.rootUnheld_binding exitStackOrigins reach live hs (by rw [hp]; simp) hfr binding)
       · subst place
         refine frameless_keep hfrom gone stacks (released_ranges released) fun t held r ne reads => ?_
         refine released.root r ?_

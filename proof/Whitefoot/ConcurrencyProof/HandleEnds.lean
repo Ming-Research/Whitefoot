@@ -162,7 +162,7 @@ theorem endsRunning (live : src ≠ .terminate) (ends : 0 < ended m n o) : n.end
     · subst eq
       obtain ⟨b, es, raw, _, _, mem⟩ := endsRaw reach step ends
       rcases ranControl look ⟨owes, mode, frames, row⟩ raw mem with ⟨_, _, _, is⟩ | ⟨_, is, _⟩ <;>
-        rcases how with ⟨_, _, _, is'⟩ | ⟨_, _, _, is'⟩ <;>
+        rcases how with ⟨_, _, _, is'⟩ | ⟨_, _, _, _, is'⟩ <;>
         · rw [is] at is'
           cases is'
 

@@ -2,7 +2,6 @@ import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.ShareStep
 
 /-!

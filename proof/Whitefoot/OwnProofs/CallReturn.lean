@@ -52,14 +52,14 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 omit [Code C P] in
 private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames)
-    (ha : R.StackAgrees m' [] frames) : R.AllAgree m' := by
-  obtain ⟨hr, x, found, hp, _, hx⟩ := hi
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
+    (ha : R.StackAgrees m' [] [] frames) : R.AllAgree m' := by
+  obtain ⟨hr, x, found, hp, mode, hx⟩ := hi
   refine ⟨hr, fun live t y hy => ?_⟩
   by_cases same : t = s
   · subst t
     obtain rfl := Option.some.inj (hy.symm.trans found)
-    rw [hp, hx]
+    rw [Strand.awaited_run mode, hp, hx]
     exact ha
   · exact others live t y same hy
 
@@ -159,7 +159,7 @@ private theorem Realized.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Fr
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
   obtain ⟨_, t, hs, _, _, hf⟩ := hi
-  exact (capturesKept_of_realizes h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
+  exact (capturesKept_step h.1.1 m m' s s s st t x y h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs0]; exact List.mem_cons_of_mem _ hx) hs ha).2.2 x0 rest f fs hs0 hx hf hy
 
 /-- A call leaves its caller waiting at the resume node, whose valuation
@@ -172,7 +172,7 @@ private theorem Realized.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hu : R.stateAt fn k = some u) :
     CapturesCarried R.tc (reboundAt b k) u (R.val m f) (R.val m' g) m'.store g.act := by
   obtain ⟨_, t, hst, _, _, hf⟩ := hi
-  exact ((capturesKept_of_realizes h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
+  exact ((capturesKept_step h.1.1 m m' s s s st t f g h.1.2.2.1 h.2.2.2.1
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
@@ -279,78 +279,92 @@ theorem UpdatePush.oldValue (u : UpdatePush R) :
       exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
   exact ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, same⟩
 
-/-- The target and each reference argument are compared at the same
-boundary, with the same interpretation of covers. Taking a value compares
-the whole argument. Copying compares only the storage its write selects. -/
-private theorem UpdatePush.matchWrites (u : UpdatePush R)
-    (selected : resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
-      some (.one u.dest)) :
-    u.writeSelections := by
+/-- The place an update writes last is apart from each place an entry `r` of its
+function's row may write through the argument it is passed. The call compared the two at the boundary before
+the update: taking a value compares the whole argument, copying one compares
+only the storage the write selects. Sharing at later boundaries alone would
+lose a holder invalidated by this very event. -/
+theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
+    {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {cb : Body Ty} {args : List (String × Held)}
+    {dest w : Place} {old : Owned} {r : RowEntry} {i : Nat} {q : RPlace Ty} {v : Held}
+    (last : d.node.evs.getLast? = some (.update p fa actuals ws)) (body : d.R.prog[fa]? = some cb)
+    (call : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
+    (hr : r ∈ cb.row) (cat : r.cat = .writes)
+    (a : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb actuals 1 r i q v)
+    (written : w ∈ heldRowPlaces r.path (some v)) (pending : d.ctl.pendingDest = [dest])
+    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
+    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
+    dest.overlaps w = false := by
+  obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
+  have ready := updateReady (accepted_last_event d.reached.1.1 d.toRowWhole.nodeAtNode last)
+  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (old := old)
+    (split_last last) cut good shared ready pending selected matched
+  have formed := call.rowBefore (d := d) (e := .update p fa actuals ws) last (fa := fa) (ws := ws) rfl body cut
+    _ _ _ _ a
+  have entry := a.substituted hr
+  rw [cat] at entry
+  obtain ⟨_, _, apart, _, _, _, _, compared, _⟩ := d.reached.1
+  unfold refArgsApart at compared
+  obtain ⟨ha, checked⟩ := checkedLast apart compared d.toRowWhole.nodeAtNode last
+  simp only [Ev.calledRow, body, Option.map_some, Bool.and_eq_true] at checked
+  cases take : targetConsumed d.context p with
+  | true =>
+    obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target written
+    obtain ⟨l', hl', x, hx, right⟩ := a.baseOperand call good shared formed
+    have targets : v.targets = some x.places := by
+      cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
+    rw [targets, Option.getD_some] at hz
+    have sep := consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
+    exact ov_apart_of_covers (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz)
+      (ov_covers_refl _) (ov_covers_below z _)
+  | false =>
+    obtain ⟨l', hl', x, hx, right⟩ := a.operand call good shared formed written
+    have h := checked.1.2
+    simp only [copyTargetApart, Bool.or_eq_true] at h
+    have cmp := List.all_eq_true.mp (List.all_eq_true.mp (h.resolve_left (by simp [take])) l hl)
+      (i, .writes, r.path.subst q) entry
+    simp only [show (RowCat.writes != .writes) = false from rfl, Bool.false_or] at cmp
+    have sep : overlapsLoc d.context.tc d.context.proves l (l'.extend (r.path.steps.map RowStep.toStepR)) =
+        false := by
+      simpa using List.all_eq_true.mp cmp _ (by
+        rw [RowComparison.resolve_row_subst]
+        exact List.mem_map_of_mem hl')
+    exact ((RowComparison.compare facts left right).2.2 sep).1 dest includes w hx
+
+/-- Strict separation at each update push (`RowDone.updateApart`). -/
+theorem updateEntryApart : UpdateEntryApart := by
+  intro C P Ty _ _ R u
+  have selected := u.selected
   obtain ⟨names, matched⟩ := u.checkedArgs
   obtain ⟨b, hb, hin, hn, ctx⟩ := nodeAt?_some u.lookup
-  let c := ctxAt R.tc (R.pr u.fn) b u.j
-  change u.ctx = c at ctx
+  change u.ctx = ctxAt R.tc (R.pr u.fn) b u.j at ctx
   have ha := Realized.stateAt_of (R := R) hb hin
-  rw [ctx] at matched
+  obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
+  rw [ctx] at matched selected valid
   obtain ⟨cb, hcb, sub, bind, _, call⟩ := u.step.checkedEntry u.pending u.mode u.frames u.result
     hb hn ha u.last (fa := u.fa) (ws := u.written) rfl names matched
-  have eq := Option.some.inj (hcb.symm.trans u.declared)
-  subst cb
-  have params := (u.step.1.comparedRows hb hn ha u.last u.declared sub).1
-  have attr := u.step.1.attributedWrites hb hn ha u.last sub
+  obtain rfl := Option.some.inj (hcb.symm.trans u.declared)
   obtain ⟨_, store, _, x, sx, fx⟩ := u.step.callControl u.pending u.mode u.frames u.result
   obtain ⟨y, sy, fy⟩ := u.pushed
-  have eq := Option.some.inj (sy.symm.trans sx)
-  subst y
+  obtain rfl := Option.some.inj (sy.symm.trans sx)
   have act := congrArg Frame.act (List.cons.inj (fy.symm.trans fx)).1
-  dsimp only [UpdatePush.writeSelections]
-  rw [ctx] at selected ⊢
   obtain ⟨node, hn', _, ctrl, _⟩ :=
     u.step.realizedNode u.pending u.mode u.frames u.result u.point hb ha
-  have eq := Option.some.inj (hn'.symm.trans hn)
-  subst node
+  obtain rfl := Option.some.inj (hn'.symm.trans hn)
   obtain ⟨k, _, _, _, _, edge, _⟩ := callEdge (R := R) (m := u.before) (f := u.caller) hn ctrl
   obtain ⟨_, out, _⟩ := u.step.1.edgeStates hb hn ha u.last edge
   let row := u.step.callContext u.pending u.mode u.frames u.result u.point hb hn ha out
     u.last (fa := u.fa) (ws := u.written) rfl
-  obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := row.sharedBeforeLast u.last
-  have ready := updateReady (accepted_last_event u.step.1.1.1 u.lookup u.last)
-  rw [ctx] at ready
-  obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
-  rw [ctx] at valid
-  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row.toRowContext) (old := old)
-    (split_last u.last) cut good shared ready rfl selected valid
-  have formed := call.rowBefore (d := row) (e := .update u.target u.fa u.actuals u.written)
-    u.last (fa := u.fa) (ws := u.written) rfl u.declared cut
-  intro w hw
+  refine List.all_eq_true.mpr fun w hw => ?_
   rw [store, act] at hw
-  obtain ⟨d, i, p, v, _, hd, cat, sel, hwritten, _⟩ :=
-    call.writeActual bind params attr hw
-  have a := sel.toRowActual
-  have entry := a.substituted hd
-  rw [cat] at entry
-  refine ⟨i, d.path.subst p, l, entry, hl, ?_⟩
-  split
-  · obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
-    obtain ⟨r, hr, x, hx, right⟩ := a.baseOperand call good shared (formed _ _ _ _ a)
-    have targets : v.targets = some x.places := by
-      cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
-    rw [targets, Option.getD_some] at hq
-    refine ⟨p, r, q, a.actual, hr, ov_covers_below q _, ?_⟩
-    intro sep
-    exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes q hq
-  · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (formed _ _ _ _ a) hwritten
-    refine ⟨r.extend (d.path.steps.map RowStep.toStepR), ?_, ?_⟩
-    · rw [RowComparison.resolve_row_subst]
-      exact List.mem_map_of_mem hr
-    · intro sep
-      exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes w hw'
-
-/-- Both sides of the call-site comparison are interpreted at the
-boundary before the update. Sharing at later boundaries alone would
-lose a holder invalidated by this very event. -/
-theorem updateEntryApart : UpdateEntryApart :=
-  fun _ _ _ _ _ _ u => updateEntryApart_of_push u u.matchWrites
+  have params := (row.reached.comparedRows hb hn ha u.last hcb sub).1
+  have attr := row.reached.attributedWrites hb hn ha u.last sub
+  obtain ⟨_, _, _, _, _, mem, cat, sel, written, _⟩ := call.writeActual bind params attr hw
+  have apart := row.updateApart (old := old) u.last hcb call mem cat sel.toRowActual written rfl selected valid
+  simpa [apartFromDest] using apart
 
 /-- After a call each root outside the new activation has the type it had
 after the row. The new activation holds no reference in a statement binding,
@@ -432,7 +446,7 @@ private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
     (hu : R.stateAt fn k = some a) (callee : Frame P)
     (hi : Installed m' s (callee :: g :: fs))
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames)
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (head : R.FrameAgreesAt m' (callee :: g :: fs) callee [] [])
     (caller : frameAgrees R.tc (R.val m' g) m'.store m'.trace (R.rootTy (callee :: g :: fs) m'.store)
       b g.act callee.dests [] a = true)
@@ -442,7 +456,7 @@ private theorem Realized.StepFrom.callVal (h : R.StepFrom m s st m')
   have hrest : ∀ x ∈ fs, R.val m' x = R.val m x := by
     intro x hx
     exact h.waitingVal hs hi hx (List.mem_cons_of_mem _ hx) rfl
-  apply hi.agree others
+  apply Installed.agree hi others
   refine ⟨head, ⟨fn, k, b, a, hk, hb, hu, caller⟩, waits, pending, ?_⟩
   exact (Realized.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m')
     (frames := callee :: g :: fs) rfl rfl callee.dests g fs hrest).mp older
@@ -502,7 +516,7 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
     exact hlt z (by rw [hs]; exact List.mem_cons_of_mem _ hz)
   have carried := h.resumeCarried (g := caller) hs hi rfl hk hb hu
   have others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
-      R.StackAgrees m' (pendingPlaces y.pending) y.frames := by
+      R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames := by
     intro live t y ne found
     rw [h.callOthers hp hm hs hr ne] at found
     exact (hothers C P Ty R m m' s t st y h live ne found).2
@@ -719,69 +733,6 @@ theorem Realized.ReachedWith.receiver {fi j k fn : Nat} {node : Node Ty} {b : Bo
     rw [hu] at hz
     apply Creation.survives (c := ctxAt R.tc (R.pr fi) b j) resolved root
     exact Creation.valid_after_write (c := ctxAt R.tc (R.pr fi) b j) (st := u) hd np hz valid hl
-
-/-- A single-place holder can keep naming the binding. A range with
-that base would lose its selection, including when the range is empty. -/
-private def SelectsInside (r : Root) : Held → Prop
-  | .owned _ => False
-  | .ref q _ => q.root = r ∧ q.path ≠ []
-  | .range q _ _ => q.root = r
-
-/-- What would leave a reference selecting the old contents of a binding
-is what a waiting frame keeps clear of its pending destinations. -/
-theorem SelectsInside.selectsInside {act : ActId} {name : String} {x : Held}
-    (sel : SelectsInside (.binding act name) x) : x.selectsInside (Place.binding act name) = true := by
-  cases x with
-  | owned => exact sel.elim
-  | ref q =>
-    obtain ⟨r, path⟩ := q
-    obtain ⟨hr, hp⟩ := sel
-    change r = _ at hr
-    subst hr
-    simpa [Held.selectsInside, Place.covers, Place.binding] using hp
-  | range q es =>
-    obtain ⟨⟨r, path⟩, _⟩ := q
-    change r = _ at sel
-    subst sel
-    simp [Held.selectsInside, Place.covers, Place.binding]
-
-omit [Code C P] in
-/-- A write of a whole binding leaves selecting the binding, of the references
-the analysis holds valid, only those to the whole of it, where none of them
-selects inside it. -/
-theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : ActId} {name : String}
-    {tc : TypeCells Ty} {val : Valuation} {u : Store}
-    (hg : Joins.Good allow a) (off : ∀ r, allow r → r ≠ .state name)
-    (clear : ∀ z ∈ a.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
-      x.selectsInside (Place.binding act name) = false) :
-    Creation.WholeTargets tc val u act a name := by
-  intro z hz hv l hl
-  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
-  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
-  intro same x ts hx ht hit
-  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
-  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
-    (rootSel u act l.known.root) nd encl
-  rw [same] at start
-  have roots : Creation.RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
-    Creation.RootsAt.one (p := Place.binding act name) rfl
-  have avoid : ¬ SelectsInside (.binding act name) x := fun sel => by
-    have hit := sel.selectsInside
-    rw [clear z hz hv x hx] at hit
-    cases hit
-  cases x with
-  | owned => cases ht
-  | range q es => exact (avoid (roots q (start.2 q rfl))).elim
-  | ref q =>
-    have eq : [q] = ts := Option.some.inj ht
-    subst ts
-    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self))
-    have hp : q.path = [] := Classical.byContradiction fun ne => avoid ⟨hr, ne⟩
-    obtain ⟨r, path⟩ := q
-    change r = Root.binding act name at hr
-    change path = [] at hp
-    subst r path
-    exact ⟨rfl, rfl⟩
 
 end
 

@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.StepHistory
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.OwnProofs.Strands
 import Whitefoot.RowActsStatements
 
 /-!
@@ -50,16 +51,7 @@ theorem waits_before {m n : Machine P} {src : StepSource} {X : Strand P} {o : Ob
     | host s' =>
       exfalso
       obtain rfl : s = s' := same
-      simp only [stepAt] at step
-      split at step <;> try contradiction
-      unfold produceStep at step
-      split at step <;> try contradiction
-      rename_i x found
-      split at step <;> try contradiction
-      split at step <;> try contradiction
-      dsimp only at step
-      split at step <;> try contradiction
-      cases step
+      obtain ⟨x, k, dest, writes, resume, _, _, found, _, _, _, rfl⟩ := Strands.stepAt_host step
       rw [show ∀ (u : Machine P) (es : List Effect), (commit u es).strand? s = u.strand? s from
         fun _ _ => rfl] at look
       have id : x.id = s := StepWalk.found_id found
