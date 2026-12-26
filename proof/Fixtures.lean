@@ -198,7 +198,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
-import Fixtures.SharedInputs
+import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
 import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
@@ -269,6 +269,7 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances

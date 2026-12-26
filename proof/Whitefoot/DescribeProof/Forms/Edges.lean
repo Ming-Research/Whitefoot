@@ -58,9 +58,9 @@ theorem through_twice (body : List Tree) (pos : SPos) (phase : Nat) (t : Arrival
 
 /-- Where a test's row goes on is where its edge arrives: the edge passes no
 further completion of an atomic statement. -/
-theorem target_through {fn : SourceFn} {pos : SPos} {phase i : Nat} {established : List String}
+theorem target_through {fn : SourceFn} {pos : SPos} {stmt : Tree} {phase i : Nat} {established : List String}
     {target : Option Arrival} {q : Arrival} (stays : leavesAtomic fn.body pos pos (leavePhase i) = false)
-    (h : testTarget posInfo fn pos phase established i target = some q) :
+    (h : testTarget posInfo fn pos phase established stmt i target = some q) :
     throughCompletion fn.body pos phase q = q := by
   unfold testTarget at h
   obtain ⟨t, _, eq⟩ := Option.map_eq_some_iff.1 h
@@ -159,15 +159,15 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
     · exact does_finish (went _ (.inr ⟨_, _, rfl⟩))
 
 /-- A test's row goes on by the edge it chose. -/
-theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {k i : Nat}
+theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
     {target : Option Arrival} {owns : List (String × String)} {es : List (SymEdge (R.setting src))}
     {acc : List RowEvent} (valid : ValidAs m s f.act acc (st0.applyAll done) a)
     (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
     (along : Along R src m prior s f st0 inputs done a held)
-    (made : ∀ e ∈ mkEdge fn P [] k (testTarget posInfo fn P.pos P.phase [] i target) done none owns, e ∈ es) :
+    (made : ∀ e ∈ mkEdge fn P [] k (testTarget posInfo fn P.pos P.phase [] stmt i target) done none owns, e ∈ es) :
     Does r (Went R src m prior s f st0 inputs es) Site
-      (goOn P (testTarget posInfo fn P.pos P.phase [] i target)) a.store acc := by
-  cases h : testTarget posInfo fn P.pos P.phase [] i target with
+      (goOn P (testTarget posInfo fn P.pos P.phase [] stmt i target)) a.store acc := by
+  cases h : testTarget posInfo fn P.pos P.phase [] stmt i target with
   | none => exact does_outside fun owner => absurd owner normalExit_apart
   | some q =>
     obtain ⟨⟨pos, phase⟩, passed⟩ := q
