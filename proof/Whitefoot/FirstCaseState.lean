@@ -1,7 +1,7 @@
 import Whitefoot.FirstCase
 import Whitefoot.StateSourceCode
 import Whitefoot.Typing
-import Whitefoot.ObligationProblem.Derives
+import Whitefoot.ChapterSetting
 
 /-!
 # The first concurrent case's symbolic code
@@ -36,13 +36,6 @@ namespace Kernel
 
 /-! ## The setting -/
 
-/-- An integer type's least and greatest value. -/
-def mtRange : MT → Option (Int × Int)
-  | .owned (.int bits signed) =>
-    if signed then some (-((2 : Int) ^ (bits - 1)), (2 : Int) ^ (bits - 1) - 1)
-    else some (0, (2 : Int) ^ bits - 1)
-  | _ => none
-
 /-- The type of `std::process::ExitStatus`. -/
 def exitStatusTy : Ty := .named (.host "std::process::ExitStatus") [] [] []
 
@@ -52,7 +45,7 @@ its type's width, signedness and range, a `Bool`, `unit`, a handle of a
 def mtTyped : Owned → MT → Bool
   | .int b s z, .owned (.int t u) =>
     b == t && s == u &&
-      match mtRange (MT.owned (.int t u)) with
+      match MT.range (MT.owned (.int t u)) with
       | some (lo, hi) => decide (lo ≤ z) && decide (z ≤ hi)
       | none => false
   | .agg false k .nil, .owned t => t == Ty.bool && decide (k ≤ 1)
@@ -64,7 +57,7 @@ def mtTyped : Owned → MT → Bool
 /-- What the relation language reads of the first case's types. -/
 def firstCaseRelSetting : RelSetting where
   Ty := MT
-  sameTy := MT.agrees
+  sameTy := MT.same
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
   float w := some (MT.owned (.float w))
@@ -96,8 +89,8 @@ def firstCaseRelSetting : RelSetting where
   slot _ _ _ := none
   hasMeasure _ _ := false
   measure _ _ _ := none
-  History := Unit
-  refValid _ _ := true
+  History := ValidityDigest
+  refValid := ValidityDigest.valid
   rowType r targs tys :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
     | some ts, some us => (opRowType (Inventory.of []) [] r ts us).map MT.owned
@@ -119,8 +112,9 @@ def firstCaseRelSetting : RelSetting where
 def firstCaseStateSetting : StateSetting :=
   { toRelSetting := firstCaseRelSetting
     truth := MT.owned Ty.bool
+    rangeBinding := ValidityDigest.range
     typed := mtTyped
-    range := mtRange
+    range := MT.range
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
@@ -139,6 +133,8 @@ def firstCaseStateSetting : StateSetting :=
     -- No type of the first case has a field, a payload field or a `Box`'s content.
     partSteps := fun _ => []
     partDepth := 0 }
+
+instance : DecidableEq firstCaseStateSetting.History := inferInstanceAs (DecidableEq ValidityDigest)
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version

@@ -83,7 +83,8 @@ theorem begin_names {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node 
 /-- A statement begins outside every other, on an object that has a handle. -/
 theorem begins {R : SeqRun C P Ty} (keeps : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (exits : R.ExitsWalkTheirType) (starts : R.StartsWalkTheirType)
-    (reach : R.Reached m) (run : R.AgreedRun m) (unheld : BeginsUnheld R m) (running : R.Running m s st f) (frames : st.frames = f :: callers)
+    (reach : R.Reached m) (run : R.AgreedRun m) (unheld : BeginsUnheld R m) (running : R.Running m s st f)
+    (frames : st.frames = f :: callers)
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n)) :
     st.reach.holding = [] ∧ ∀ w, beginStatement (m.afterRow st.id store evs) st.id o ≠ .error w := by
   obtain rfl : st.id = s := ExitOthers.strand_id running.2.2.1
