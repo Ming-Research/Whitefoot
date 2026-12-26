@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use super::RepairPair;
 use super::super::check_under;
-use super::harness::{contradictory_successes_under, declared_functions};
+use super::harness::{contradictory_successes, declared_functions};
 use crate::{CompilerLimits, RuleSet, SourceInput};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -2140,7 +2140,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let (contradictions, decided) =
-        decisions(|| contradictory_successes_under("guarded-refuted-goal.wf", uninhabited, RuleSet::Draft));
+        decisions(|| contradictory_successes("guarded-refuted-goal.wf", uninhabited));
     let contradictions = contradictions.expect("a guard in a contradictory entering state is accepted");
     assert!(
         decided

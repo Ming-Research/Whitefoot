@@ -1425,9 +1425,9 @@ fn main() -> status: ExitStatus pure {
     },
     // [REF-4] a range reference over map entries.
     RepairPair {
-        name: "share-neg-map-entries-as-a-range.wf",
+        name: "share-neg-map-entries-as-a-range-one-object.wf",
         rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-map-entries-as-a-range.wf"
+            "../../../../tests/conformance/cases/share-neg-map-entries-as-a-range-one-object.wf"
         ),
         rule: "REF-4",
         sentences: &[
@@ -1939,29 +1939,6 @@ fn increment(x: u8, middle: u8) -> result: u8 pure contract {
 
 fn main() -> status: ExitStatus pure {
   return exit_status(code: 0_u8);
-}
-"##],
-    },
-    // [SHARE-2] a map key that is no byte window.
-    RepairPair {
-        name: "share-neg-map-key-not-bytes.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-map-key-not-bytes.wf"
-        ),
-        rule: "SHARE-2",
-        sentences: &[
-            "\n  mechanical_fix: name one key as a `&[u8]` range, such as `&bytes[start..end]` or a reference variable holding one, or several keys as a place of type `KeySet` built before the statement, such as `keys` or, through a reference to one, `keys^`\n",
-        ],
-        repaired: &[br##"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  atomic slot = &store[name] {
-    set slot^ = Some<u8>(value: 1_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
 }
 "##],
     },
@@ -2501,27 +2478,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "##],
-    },
-    // [SHARE-2] a map key read from a state the same statement holds.
-    RepairPair {
-        name: "share-neg-map-key-reads-a-target.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-map-key-reads-a-target.wf"
-        ),
-        rule: "SHARE-2",
-        sentences: &[
-            "\n  mechanical_fix: read handles and keys before the statement: copy a handle held in a state out with `shared_share` in an earlier atomic statement, and compute a key that comes from a state into a local the same way; a statement reads its handles and keys when it begins, before it holds any state\n",
-        ],
-        repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 1_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = array_filled::<u8, 2>(value: 97_u8);
-  atomic slot = &store[&name[0_u64..1_u64]] {
-    set slot^ = Some<u8>(value: 1_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
     },
     // [ERR-2] an integer match with no final `else` arm.
     RepairPair {

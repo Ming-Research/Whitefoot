@@ -608,7 +608,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
-    // [REF-4] the pair `share-neg-map-entries-as-a-range.wf` with the entries borrowed in the block.
+    // [REF-4] the pair `share-neg-map-entries-as-a-range-one-object.wf` with the entries borrowed in the block.
     RepairPair {
         name: "draft-map-entries-as-a-range.wf",
         rejected: br#"const names: Array<u8, 2> =[97_u8, 98_u8];

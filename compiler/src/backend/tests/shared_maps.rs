@@ -427,9 +427,9 @@ fn entries_witness_detects_selection_of_one_slot_for_every_set_index() {
 #[test]
 fn entries_references_formed_again_take_no_more_stack() {
     for (name, transfers) in [
-        ("share2-pos-entries-reference-kept-across-loop-rounds", false),
-        ("share2-pos-entries-reference-written-across-loop-rounds", false),
-        ("share2-pos-entries-reference-through-musttail-call", true),
+        ("share2-pos-entries-reference-kept-across-loop-rounds-one-object", false),
+        ("share2-pos-entries-reference-written-across-loop-rounds-one-object", false),
+        ("share2-pos-entries-reference-through-musttail-call-one-object", true),
     ] {
         for overlap in [OverlapLowering::Off, OverlapLowering::On] {
             let module = with_mutated_ir_lowering(&corpus_source(name), overlap, |program| {

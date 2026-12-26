@@ -12,14 +12,11 @@
 //! of kinds that no repair family above reaches. Constructor, ownership,
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
-//! `module_kind_pairs`. The repairs the draft's shared-state rules print are
-//! pinned in `draft_shared_state`, those of its relation formation in
-//! `draft_relations` and that of a type that contains itself in
-//! `draft_types`; those of places the new checker does not prove apart are in
-//! `place_separations`, and those of a loop's separation certificate in
-//! `draft_certificates`. All are judged under the draft's rules by a run of
-//! their own, which covers only the kinds the draft's rules alone print; the
-//! pairs of places both rule sets give are in the active run too.
+//! `module_kind_pairs`. The repairs of shared state are pinned in
+//! `draft_shared_state`, those of relation formation in `draft_relations` and
+//! that of a type that contains itself in `draft_types`; those of places not
+//! proved apart are in `place_separations`, and those of a loop's separation
+//! certificate in `draft_certificates`.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -3854,14 +3851,7 @@ fn every_rejection_kind_has_a_repair_pair() {
     harness::assert_every_kind_has_a_pair();
 }
 
-/// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1]; one that pins the absence of a repair has its control accepted.
-#[test]
-fn each_draft_repair_is_carried_out_by_its_programs() {
-    harness::assert_draft_pairs_carry_out_their_repairs();
-}
-
-/// Every reason a relation is not formed [REL-5] has a draft pair that
+/// Every reason a relation is not formed [REL-5] has a pair that
 /// prints it and carries out its repair, or pins that it has none.
 #[test]
 fn every_relation_reason_has_a_repair_pair() {

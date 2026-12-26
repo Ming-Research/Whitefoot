@@ -35,7 +35,7 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "counted-header-out-of-scope-auto.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-header-name-after-loop.wf"),
+        rejected: include_bytes!("../../../../tests/conformance/cases/inv1-neg-loop-range-invariant-name-after-loop.wf"),
         rule: "INV-1",
         sentences: &[
             "]: InvisibleUse\n",

@@ -2510,7 +2510,7 @@ const SEGMENT_MEASURES: &[u8] =
 
 /// Entries a key-set target names: one written, and one matched by
 /// reference through the entries' binding.
-const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row.wf");
+const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row-one-object.wf");
 
 #[test]
 fn segment_and_entry_elements_are_rewritten() {
@@ -2548,9 +2548,9 @@ fn moves_out_of_a_box_are_rewritten() {
 /// Entries of a map a statement holds whole: matched, written and borrowed
 /// by key.
 const HELD_ENTRIES: [&[u8]; 3] = [
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry.wf"),
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes.wf"),
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry-one-object.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes-one-object.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear-one-object.wf"),
 ];
 
 #[test]
@@ -2720,7 +2720,7 @@ fn a_continue_that_leaves_an_atomic_statement_is_rewritten() {
 /// whole map [SHARE-2], with the records numbered for them in statement
 /// order.
 const KEY_SET_ENTRIES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf");
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set-one-object.wf");
 
 #[test]
 fn entries_of_a_key_set_in_a_held_map_are_rewritten() {
@@ -2826,7 +2826,7 @@ fn places_through_a_page_are_rewritten() {
 /// The entries of a key set borrowed through a map reference outside any
 /// atomic statement, with the records numbered for them in statement order
 /// [SHARE-2].
-const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set.wf");
+const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set-one-object.wf");
 
 #[test]
 fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
@@ -2836,7 +2836,7 @@ fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
 /// A split loop inside an atomic statement's block, and atomic statements
 /// after it: the chunk is a function of its own, whose records start again
 /// from the first [PAR-2, SHARE-2].
-const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf");
+const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries-one-object.wf");
 
 #[test]
 fn a_split_loop_in_an_atomic_statement_is_rewritten() {
@@ -2920,7 +2920,7 @@ fn helpers_are_numbered_in_the_order_of_their_statements() {
 /// take are entered with no parameter for each binding, so the chunk still
 /// gets the function's read-only reference parameters as such.
 const READ_ONLY_PAST_A_TAKE: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference.wf");
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference-one-object.wf");
 
 #[test]
 fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {

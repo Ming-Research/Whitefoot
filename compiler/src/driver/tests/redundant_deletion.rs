@@ -314,8 +314,8 @@ fn the_certificates_the_ready_lines_delete_are_deleted() {
         ("ent5-neg-header-frozen-nested-release", "ent5-pos-header-frozen-nested-release", "invariant third:"),
         ("ent5-pos-header-real-boundary", "ent5-pos-header-real-boundary", "invariant third:"),
         (
-            "msr4-pos-shift-quotient-digit-stored-as-byte",
-            "msr4-pos-shift-quotient-digit-stored-as-byte",
+            "msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted",
+            "msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted",
             "invariant total_bound:",
         ),
     ] {
@@ -1304,7 +1304,7 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
     for id in [
         "inv1-neg-false-target-with-range-fact",
         "range4-pos-use-in-local-invariant",
-        "share2-pos-binding-named-only-in-inactive-range-use",
+        "share2-pos-binding-named-only-in-inactive-range-use-one-object",
     ] {
         let bytes = case(id);
         let states = Recording::keeping_all();
@@ -1331,8 +1331,8 @@ fn the_certificates_of_three_programs_reach_a_verdict() {
         [
             "inv1-neg-false-target-with-range-fact bounded: not derived",
             "range4-pos-use-in-local-invariant bounded: holds",
-            "share2-pos-binding-named-only-in-inactive-range-use combined: rejected",
-            "share2-pos-binding-named-only-in-inactive-range-use combined: holds",
+            "share2-pos-binding-named-only-in-inactive-range-use-one-object combined: rejected",
+            "share2-pos-binding-named-only-in-inactive-range-use-one-object combined: holds",
         ]
     );
 }

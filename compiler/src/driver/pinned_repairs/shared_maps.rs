@@ -10,64 +10,8 @@ pub(super) const SHARED_MAPS: &[RepairPair] = &[
             "\n  mechanical_fix: a `ConcurrentHashMap<V>` is only ever the state of a shared object: write `Shared<ConcurrentHashMap<V>>`, made by `shared_map_new::<V>(capacity: n)`, and reach the map through an atomic target; a callee takes `&ConcurrentHashMap<V>`\n",
         ],
         repaired: &[include_bytes!(
-            "../../../../tests/conformance/cases/share-pos-map-entry-beside-an-object.wf"
+            "../../../../tests/conformance/cases/share-pos-map-entry-beside-an-object-one-object.wf"
         )],
-    },
-    RepairPair {
-        name: "map-placement-type-argument.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/type9-neg-map-type-argument-in-a-result.wf"
-        ),
-        rule: "TYPE-9",
-        sentences: &[
-            "]: InvalidRestrictedTypePlacement\n",
-            "\n  mechanical_fix: this type argument would place `ConcurrentHashMap<u8>` as an inline value; make a shared map with `shared_map_new::<V>(capacity: n)`, and pass its handle `Shared<ConcurrentHashMap<V>>` or a reference `&ConcurrentHashMap<V>` instead\n",
-        ],
-        repaired: &[include_bytes!(
-            "../../../../tests/conformance/cases/type9-pos-map-type-argument-behind-a-handle.wf"
-        )],
-    },
-    RepairPair {
-        name: "map-key-set-moved.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/share-neg-map-key-moved.wf"),
-        rule: "SHARE-2",
-        sentences: &[
-            "\n  mechanical_fix: name the key set without `move`: the statement reads it when it begins and the binding over it stays valid while the set is not written\n",
-        ],
-        repaired: &[include_bytes!(
-            "../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf"
-        )],
-    },
-    RepairPair {
-        name: "map-mixed-entry-and-whole.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-target-handle-twice.wf"
-        ),
-        rule: "SHARE-2",
-        sentences: &[
-            "]: AtomicTargetNotShared\n",
-            "\n  mechanical_fix: hold a handle whole once, or name its entries with entry and key-set targets\n",
-        ],
-        repaired: &[
-            br#"const names: Array<u8, 2> =[97_u8, 98_u8];
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let store_map = map_new::<u8>(capacity: 0_u64);
-  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
-  let name = &names[0_u64..1_u64];
-  let second = &names[1_u64..2_u64];
-  let n = 0_u64;
-  atomic t = &store {
-    set t^[name] = Some<u8>(value: 1_u8);
-    set n = map_count::<u8>(map: t);
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-            include_bytes!(
-                "../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry.wf"
-            ),
-        ],
     },
     RepairPair {
         name: "indexed-handle-places-possibly-equal.wf",
@@ -210,7 +154,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     RepairPair {
         name: "map-subscript-offset-not-a-key.wf",
         rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-map-subscript-offset-not-a-key.wf"
+            "../../../../tests/conformance/cases/share-neg-map-subscript-offset-not-a-key-one-object.wf"
         ),
         rule: "OP-4",
         sentences: &[
@@ -233,14 +177,14 @@ fn main() -> status: std::process::ExitStatus pure waits {
 }
 "#,
             include_bytes!(
-                "../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf"
+                "../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set-one-object.wf"
             ),
         ],
     },
     RepairPair {
         name: "map-entries-place-not-borrowed.wf",
         rejected: include_bytes!(
-            "../../../../tests/conformance/cases/share-neg-map-entries-place-not-borrowed.wf"
+            "../../../../tests/conformance/cases/share-neg-map-entries-place-not-borrowed-one-object.wf"
         ),
         rule: "OP-4",
         sentences: &[

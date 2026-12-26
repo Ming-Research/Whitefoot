@@ -745,11 +745,11 @@ fn case_loops(id: &str) -> Vec<(String, bool, String)> {
 #[test]
 fn the_loops_of_the_named_cases_keep_their_permission() {
     for id in [
-        "prf1-pos-binder-multiplicity",
-        "share-pos-map-entries-through-a-set-reference",
-        "share-pos-map-key-set-counts",
-        "share-pos-map-key-set-entries",
-        "share-pos-map-whole-target-entries-over-set",
+        "prf1-pos-binder-multiplicity-comparison-step",
+        "share-pos-map-entries-through-a-set-reference-one-object",
+        "share-pos-map-key-set-counts-one-object",
+        "share-pos-map-key-set-entries-one-object",
+        "share-pos-map-whole-target-entries-over-set-one-object",
         "type9-pos-segments-fill-and-join",
         "par2-pos-paged-element-subtree",
         "par2-pos-paged-page-subscript",
@@ -766,7 +766,7 @@ fn the_loops_of_the_named_cases_keep_their_permission() {
 /// their offsets, and one offset is one entry.
 #[test]
 fn a_loop_writes_the_entries_formed_before_it_each_at_its_binder() {
-    let source = case_source("share-pos-map-key-set-entries");
+    let source = case_source("share-pos-map-key-set-entries-one-object");
     let fixed = replaced(&source, "      set entries^[at] = Some<u64>(value: payload);\n", "      set entries^[0_u64] = Some<u64>(value: payload);\n");
     for (source, expected) in [(source.as_str(), true), (&fixed, false)] {
         let (outcome, groups) = judged(source);

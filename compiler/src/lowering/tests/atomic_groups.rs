@@ -131,7 +131,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 #[test]
 fn a_proof_only_key_set_target_keeps_its_descriptor_and_hold() {
     let source = include_bytes!(
-        "../../../../tests/conformance/cases/share2-pos-binding-named-only-in-invariant-stmt.wf"
+        "../../../../tests/conformance/cases/share2-pos-binding-named-only-in-invariant-stmt-one-object.wf"
     );
     with_ir(source, |program| {
         let mut filled = Vec::new();

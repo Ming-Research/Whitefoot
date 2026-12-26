@@ -439,7 +439,7 @@ fn measured_place_headers_retain_base_and_backedge_evidence() {
     for (source, expected_count) in [
         (
             include_bytes!(
-                "../../../../tests/conformance/cases/inv1-pos-key-set-entry-length-call.wf"
+                "../../../../tests/conformance/cases/inv1-pos-key-set-entry-length-call-one-object.wf"
             )
             .as_slice(),
             1,
@@ -483,7 +483,7 @@ fn key_set_writes_reject_the_stale_equality_at_the_backedge() {
             "../../../../tests/conformance/cases/inv1-neg-key-set-insert-stale-length.wf"
         )
         .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/inv1-neg-key-set-scan-stale-length.wf")
+        include_bytes!("../../../../tests/conformance/cases/inv1-neg-key-set-scan-stale-length-one-object.wf")
             .as_slice(),
     ] {
         assert_invariant_required_relation(source, "keys.len == original");

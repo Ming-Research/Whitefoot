@@ -356,7 +356,7 @@ fn generic_host_instances_call_one_host_symbol() {
 #[test]
 fn key_set_bytes_calls_the_retained_storage_bridge() {
     let source =
-        include_bytes!("../../../../tests/conformance/cases/share-pos-key-set-bytes-read.wf");
+        include_bytes!("../../../../tests/conformance/cases/share-pos-key-set-bytes-read-one-object.wf");
     let llvm = super::emit(source);
     assert!(llvm.contains("call i64 @wf__key_set_bytes(ptr "), "{llvm}");
     assert_eq!(

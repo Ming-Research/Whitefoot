@@ -166,7 +166,7 @@ fn ineligible_unmarked_calls_keep_their_ordinary_lowering() {
         ),
         (
             include_str!(
-                "../../../../tests/conformance/cases/share2-pos-entries-reference-over-a-local-set-through-self-call.wf"
+                "../../../../tests/conformance/cases/share2-pos-entries-reference-over-a-local-set-through-self-call-one-object.wf"
             ),
             "walk",
             "walk",

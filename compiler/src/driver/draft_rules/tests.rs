@@ -24,7 +24,6 @@ mod effect_order;
 mod expansion;
 mod function_parameters;
 mod given_and_ranged;
-mod grammars;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
@@ -1180,7 +1179,7 @@ fn cited_span(source: &str, rule_set: RuleSet) -> (Option<&'static str>, Range<u
 /// draft's REL-2, which states no rejection, so its relations cite REL-5.
 /// Every case's outcome is compared before any is reported.
 ///
-/// `type7-neg-atomic-entries-implicit-header-measure` makes its map with
+/// `type7-neg-atomic-entries-implicit-header-measure-one-object` makes its map with
 /// `shared_map_new`, which the draft's prelude does not have, so under the
 /// draft's rules it stops at OP-1 before its relation. Its entries are read
 /// under the draft's rules in the draft's spelling, a map made by `map_new`
@@ -1220,7 +1219,7 @@ fn draft_rules_cite_an_earlier_rule_at_the_same_node() {
             ));
         }
     }
-    let (name, source) = case!("type7-neg-atomic-entries-implicit-header-measure");
+    let (name, source) = case!("type7-neg-atomic-entries-implicit-header-measure-one-object");
     let (active, at) = cited_span(source, RuleSet::Active);
     if active != Some("TYPE-7") || &source[at.clone()] != "es.len" {
         wrong.push(format!("{name}: active {active:?} at `{}`", &source[at]));
