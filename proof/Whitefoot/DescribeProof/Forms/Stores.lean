@@ -3,9 +3,8 @@ import Whitefoot.OwnProofs.StrandLocal
 /-!
 # Stores that hold the same (part L8, #2000)
 
-A row that moves out of a place it then takes apart consumes first and binds
-the parts after, while its edge binds first and consumes last; and a guard is
-tested in a store the row has written already what the acts write again. The
+A guard is tested in a store the row has written already what the acts write
+again, and an assignment's row keeps the displaced value before it writes. The
 two stores hold the same at every root (`Alike`), though not as one list.
 Two writes to different roots come out alike in either order (`put_comm`), a
 write keeps stores alike (`Alike.put`), and a guard's test answers alike in

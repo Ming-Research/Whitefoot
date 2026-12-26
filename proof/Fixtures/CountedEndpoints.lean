@@ -1,69 +1,113 @@
 import Fixtures.EdgesTaken
 
 /-!
-# The upper endpoint of a counted loop
+# The order of evaluation in a row and in its edge
 
-The row of a counted loop keeps the lower endpoint's value in its hidden
-binding before it evaluates the upper endpoint. [GRAM-13] evaluates both and
-then copies their values, and so does the statement's edge. Where the row comes
-to the walk of the upper endpoint, its store therefore has a complete value
-that the arrival's lacks, and the condition `ExpressionsTake.values` puts on a
-walk (`KeepsComplete`) fails there: no proof of the statement's form can use
-that walk (#2025).
+A counted loop evaluates both endpoints and then copies their values
+[GRAM-13]. A destructuring and a `match` that move their operand read it whole,
+consume it, and then make the bindings of its parts [OWN-13, WIN-3]. The row
+and the edge of each do so in this order: the condition
+`ExpressionsTake.values` puts on a walk (`KeepsComplete`) asks that the
+arrival's store has the complete values the row can read, so an earlier write
+of the row that the edge makes later would keep the walk from being used.
 
-The guard says what the two are now. Once the row evaluates both endpoints
-before it writes, the first store it leaves is after both walks.
+Each guard has a control in which the order is another.
 -/
 
 namespace CountedEndpoints
 
 open Kernel Fixture DeclaredPlaces
 
-/-- The stores a row that only reads and writes leaves by each of its writes. -/
-def storesOf {P : Type} : Row P → Store → List Store
+/-! ## A counted loop -/
+
+/-- What a row that only reads and writes does, in order: whether it writes,
+and where. -/
+def accesses {P : Type} : Row P → Store → List (Bool × Place)
   | .read p k, s =>
     match s.get? p with
-    | some h => storesOf (k h) s
+    | some h => (false, p) :: accesses (k h) s
     | none => []
   | .write p v next, s =>
     match s.put p (some v) with
-    | some t => t :: storesOf next t
+    | some t => (true, p) :: accesses next t
     | none => []
   | _, _ => []
-
-/-- Whether an act declares a binding, and whether it reads one. -/
-def declares {σ : StateSetting} : Act σ → Bool
-  | .declare .. => true
-  | _ => false
-
-def reads {σ : StateSetting} : Act σ → Bool
-  | .read .. => true
-  | _ => false
 
 /-- A loop whose upper endpoint reads a binding. -/
 def counted : String := program "" ["  let n = 2_u64;", "  for (i in 0_u64..n) {", "    let t = i;", "  }"]
 
-/-- At the loop's entry in the run: the hidden bindings the row has written
-where it comes to the upper endpoint, with whether the value is complete, that
-the arrival's store lacks; and whether the edge reads the upper endpoint before
-it declares a binding. -/
-def found : List (List (String × Bool) × Bool) :=
+/-- The accesses of the row at the loop's entry in the run, by the names of
+their bindings. -/
+def entered : List (List (Bool × String)) :=
   (treeOf counted).toList.flatMap fun tree =>
-    let src := readSource tree
-    let code : SourceCode := { source := src, params := DeclaredPlaces.params }
+    let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
     (DeclaredPlaces.machines code).filterMap fun m => do
       let f ← StatementInstances.atPoint m
       guard (f.point.pos == [1] && f.point.phase == 0)
-      let row : Row SourcePt := Code.rowAt code f.point f.act
-      let s ← (storesOf row m.store).head?
-      let fn ← src.fn? f.point.fn
-      let e ← (symEdgesOf DeclaredPlaces.params (declaredParams tree none) src fn f.point).head?
-      let lacking := [hiddenName "lower" [1], hiddenName "upper" [1]].filterMap fun x => do
-        let h ← s.get? (Place.binding f.act x)
-        guard (m.store.get? (Place.binding f.act x)).isNone
-        return (x, h.complete)
-      return (lacking, (e.acts.takeWhile fun act => !declares act).any reads)
+      let names := [binderName "n" [0], hiddenName "lower" [1], hiddenName "upper" [1], binderName "i" [1, 0]]
+      return (accesses (Code.rowAt code f.point f.act) m.store).map fun (write, p) =>
+        (write, (names.find? fun x => Place.binding f.act x == p).getD "")
 
-#guard found == [([(hiddenName "lower" [1], true)], true)]
+-- The upper endpoint is read first, and then the three bindings are written,
+-- the last from the first.
+#guard entered == [[(false, binderName "n" [0]), (true, hiddenName "lower" [1]), (true, hiddenName "upper" [1]),
+  (false, hiddenName "lower" [1]), (true, binderName "i" [1, 0])]]
+
+/-! ## An operand that is moved and taken apart -/
+
+section Order
+
+variable {σ : StateSetting}
+
+/-- Whether an act consumes a place. -/
+def consumes : Act σ → Bool
+  | .write _ _ .consumed _ => true
+  | _ => false
+
+/-- Whether an act declares a binding of the program. -/
+def binds : Act σ → Bool
+  | .declare x .. => !x.startsWith "%"
+  | _ => false
+
+/-- Whether an act reads a part of a value. -/
+def readsPart : Act σ → Bool
+  | .read _ _ path => !path.isEmpty
+  | _ => false
+
+/-- The acts read parts, then consume once, then declare the parts' bindings. -/
+def inOrder (acts : List (Act σ)) : Bool :=
+  let before := acts.takeWhile fun a => !consumes a
+  let after := (acts.dropWhile fun a => !consumes a).drop 1
+  (acts.filter consumes).length == 1 && before.any readsPart && !before.any binds && after.any binds &&
+    !after.any readsPart
+
+/-- The acts with the consumption after all others. -/
+def consumedLast (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter (fun a => !consumes a) ++ acts.filter consumes
+
+end Order
+
+/-- For each edge of a statement of `main` that declares a binding, whether
+its acts, as `change` gives them, are in order. -/
+def ordered (text : String) (pos : SPos) (change : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id) :
+    List Bool :=
+  (treeOf text).toList.flatMap fun tree =>
+    let src := readSource tree
+    ((src.fn? "main").toList.flatMap fun fn =>
+      symEdgesOf DeclaredPlaces.params (declaredParams tree none) src fn { fn := "main", pos, phase := 0 }).filterMap
+        fun e => if e.acts.any binds then some (inOrder (change e.acts)) else none
+
+def destructured : String := program purseDecl ["  let s = make_purse(first: 6_u64);",
+  "  let Purse(count: c, token: t) = move s;", "  let x = c;"]
+
+def matched : String := program folderDecl ["  let o = make_ticket(first: 6_u64);", "  let k = 0_u64;",
+  "  match move o {", "    Blank() => {", "      set k = 1_u64;", "    }", "    Issued(serial: n, seat: w) => {",
+  "      set k = w;", "      set k = n;", "    }", "  }", "  let e = k;"]
+
+#guard ordered destructured [1] == [true]
+#guard ordered matched [2] == [true]
+-- The order in which the bindings are made before the operand is consumed.
+#guard ordered destructured [1] (change := consumedLast) == [false]
+#guard ordered matched [2] (change := consumedLast) == [false]
 
 end CountedEndpoints

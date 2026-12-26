@@ -208,9 +208,10 @@ valid, where a walk's reads through one could not be taken. Where the row left
 releases of owners the next state still has, which the last acts make, the
 records before each of these acts have those before it too (`RowReleases`).
 
-The other direction does not hold part of the way: a row that consumes first
-has ended a reference that the acts, which consume last, have not. The acts
-that read then read what the row read before it. -/
+The other direction is not asked. Between the parts of a row it holds as well:
+each leaves exactly the references valid that its records do (`ValidOn`), and
+an operand is consumed where the edge's acts consume it. Inside one evaluation
+the row may have ended a reference that the acts so far have not. -/
 def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
@@ -551,9 +552,8 @@ def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine So
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
 
-/-- Each form of a statement's row is its walks and writes in an order its
-edge's acts allow, among them the forms whose row consumes first; and each
-return and failed propagation is at its end. Its proof gives the parts before
+/-- Each form of a statement's row is its walks and writes in the order of its
+edge's acts; and each return and failed propagation is at its end. Its proof gives the parts before
 it which records the row made by an act (`InRow`), that it came to the walk or
 the write (`RowPrefix`, `RowWrites`) or left the release (`RowReleases`), that
 the arrival has the complete values the row can read at a walk
