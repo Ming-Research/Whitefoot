@@ -1,4 +1,5 @@
 import Whitefoot.OpProof.Accumulate
+import Whitefoot.Concurrency
 
 /-!
 # The operands of a row with an accumulation identity [PAR-4, OP-17]
