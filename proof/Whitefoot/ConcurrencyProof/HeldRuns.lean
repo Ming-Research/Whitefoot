@@ -9,7 +9,7 @@ are then (`Kept.assign`). So does the release of a temporary (`Kept.release`),
 after which the runs agree at it again.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-for part L12.
+for the comparison of runs in part L12 (#2186).
 -/
 
 namespace Kernel

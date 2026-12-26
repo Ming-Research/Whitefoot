@@ -14,7 +14,7 @@ and says what temporaries there are after it (`held_step`), and so the runs go o
 together (`follow_held`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-for part L12.
+for the comparison of runs in part L12 (#2186).
 -/
 
 namespace Kernel

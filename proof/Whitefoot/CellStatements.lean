@@ -30,25 +30,27 @@ def Use.accumulates : Use → Bool
   | .cellRead _ onlyOld => onlyOld
   | _ => true
 
-private theorem foldl_none {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
+/-- A fold that keeps `none` gives `none` from it. -/
+theorem foldl_kept_none {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
     ∀ l : List A, l.foldl f none = none
   | [] => rfl
-  | a :: l => by rw [List.foldl_cons, kept, foldl_none kept l]
+  | a :: l => by rw [List.foldl_cons, kept, foldl_kept_none kept l]
 
-private theorem foldl_some {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
+/-- Where such a fold gives a value, each step of it does. -/
+theorem foldl_each_some {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
     ∀ (l : List A) (b : B) (r : B), l.foldl f (some b) = some r → ∀ a ∈ l, ∃ b' r', f (some b') a = some r'
   | [], _, _, _, _, h => absurd h List.not_mem_nil
   | a :: l, b, r, h, x, hx => by
     rw [List.foldl_cons] at h
     cases step : f (some b) a with
     | none =>
-      rw [step, foldl_none kept] at h
+      rw [step, foldl_kept_none kept] at h
       cases h
     | some b' =>
       rw [step] at h
       rcases List.mem_cons.mp hx with same | later
       · exact ⟨b, b', by rw [same, step]⟩
-      · exact foldl_some kept l b' r h x later
+      · exact foldl_each_some kept l b' r h x later
 
 /-- Where a cell is accepted, each use of it accumulates it. -/
 theorem cellAcc_accumulates {Q : Type} {J : Judges Q} {serves : Serves} {uses : List Use} {i : Nat} {w : AccBy}
@@ -58,7 +60,7 @@ theorem cellAcc_accumulates {Q : Type} {J : Judges Q} {serves : Serves} {uses : 
   dsimp only at h
   split at h
   · rename_i ways
-    obtain ⟨xs, ys, step⟩ := foldl_some (fun _ => rfl) uses [] _ ways u hu
+    obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) uses [] _ ways u hu
     dsimp only at step
     rw [cell] at step
     cases u with

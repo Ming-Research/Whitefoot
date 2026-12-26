@@ -11,7 +11,7 @@ that differ at `V` such a step is one step, after which they differ at the
 bindings of `V` in the other activations alone (`leaving`, `endsAlike`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L1's machine, for part L12.
+over part L1's machine, for the comparison of runs in part L12 (#2186).
 -/
 
 namespace Kernel

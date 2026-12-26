@@ -10,7 +10,7 @@ that displaces nothing (`Kept.toTemp`), or to a cell whose present value it keep
 until the statement's release (`Kept.toCell`), and to a temporary in the same way (`Kept.toTempOver`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-for part L12.
+for the comparison of runs in part L12 (#2186).
 -/
 
 namespace Kernel

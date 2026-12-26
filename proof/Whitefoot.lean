@@ -1354,6 +1354,7 @@ import Whitefoot.SourceLaunches
 import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CellStatements
+import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings
 import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof

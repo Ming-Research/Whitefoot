@@ -16,7 +16,7 @@ cell leaves each temporary of it varied (`Temps.spoil`), and so is the temporary
 that keeps a displaced value.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-for part L12.
+for the comparison of runs in part L12 (#2186).
 -/
 
 namespace Kernel
