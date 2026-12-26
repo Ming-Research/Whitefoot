@@ -977,8 +977,7 @@ private theorem beginRefs [Named] [Code C P] (d : RowWhole C P Ty) (h : Refs d.m
       rw [only] at mem
       cases List.mem_singleton.mp mem
       simp [Ev.boundRefs] at binder
-  refine ⟨?_, fun r ts base mem => ?_⟩
-  swap
+  refine And.symm ⟨fun r ts base mem => ?_, ?_⟩
   · have reach : ∀ e ∈ d.events, ∃ w : RowAccess d.toRowRun, e ∈ w.added := by
       refine execRow_induction d.st.reach d.start d.m.store d.store d.events d.ctl d.result
         (fun _ acc => ∀ e ∈ acc, ∃ w : RowAccess d.toRowRun, e ∈ w.added)
@@ -2458,8 +2457,9 @@ theorem unnamedArgs {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith 
   rcases passes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
   · obtain ⟨selected, keys⟩ := pushed.1 z mem
     have bounded := (selected_iff ht).mp selected
-    exact Limits.unnamed (a := (f.act.1, f.act.2 + 1)) (x := z.1)
-      (bounded.passed keys rfl (Nat.lt_succ_self _) z.1)
+    have lim : Limits (f.act.1, f.act.2 + 1) z.1 ts z.2.support :=
+      bounded.passed keys rfl (Nat.lt_succ_self f.act.2) z.1
+    exact lim.unnamed
   · rw [show z.2.targets = none from pushed z mem] at ht
     cases ht
 
