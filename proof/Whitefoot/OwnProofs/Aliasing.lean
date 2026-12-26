@@ -42,7 +42,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
       simp only [hu] at byStep
       split at byStep
       · cases byStep
-        exact strandStep (u := u) here live hb hu deep
+        exact strandStep (u := u) here live hu deep
       · cases byStep
     | host s => exact hostStep here live step deep
     | terminate =>

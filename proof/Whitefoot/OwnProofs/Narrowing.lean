@@ -36,23 +36,6 @@ def Within (chosen : Place → Prop) (b : Body Ty) (act : ActId) (s : Store) : P
   ∀ e ∈ b.row, e.cat = .writes → ∀ h, s.root? (.binding act (entryName e.path.param)) = some h →
     ∀ q ∈ ovPlaces (rowSels e.path.steps h.sel?), Under chosen q
 
-/-- The entries read of a body `b`: those of its whole row or its structural
-ones. -/
-inductive Part (tc : TypeCells Ty) (b : Body Ty) : Body Ty → Prop
-  | whole : Part tc b b
-  | structural : Part tc b (b.structuralRow tc)
-
-omit [DecidableEq Ty] in
-theorem Part.params {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) : part.params = b.params := by
-  cases h <;> rfl
-
-omit [DecidableEq Ty] in
-theorem Part.rows {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) {e : RowEntry}
-    (he : e ∈ part.row) : e ∈ b.row := by
-  cases h with
-  | whole => exact he
-  | structural => exact (List.mem_filter.mp he).1
-
 private theorem sels_none (steps : List RowStep) : rowSels steps none = none := by
   induction steps with
   | nil => rfl
@@ -568,7 +551,7 @@ def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty
   Within chosen b w.act m.store ∧ Located w R.nodeOf m.strands
 
 theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
-    (hb : R.prog[w.fn]? = some b) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (hu : stepStrand R.code R.env m sid = .next u effects)
     (deep : Deep w u.strands) : Live w R chosen b u := by
   obtain ⟨old, loc⟩ := live
   have shape := reached_strands h.1 h.2.2.1

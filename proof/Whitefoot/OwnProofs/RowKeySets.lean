@@ -203,7 +203,7 @@ theorem selecting_key {pre post : List (Ev Ty)} {y : String} {m keys : RPlace Ty
   obtain ⟨t, placed, isSet, fresh, typed⟩ := d.toRowRun.keys_checked events boundary set
   obtain ⟨l, hl, selected, known, bases⟩ := RowBinding.selecting_location boundary he
     (shared_of_witnesses atBoundary) (show y ∈ (Ev.formEntries y m keys i).boundRefs by simp [Ev.boundRefs])
-    (fun x root => typed_user placed root) set fresh (FirstEvent.formation checked)
+    set fresh (FirstEvent.formation checked)
   have good := RowEdit.prefix_good (d := d.toRowRun) hp
   have paths := good.resolve (c := d.context) (p := keys)
     (by simpa using RowBinding.fresh_suffix fresh) trivial access l hl

@@ -555,7 +555,7 @@ outside `act`, where `passedOutside` holds of it. -/
 theorem ov_passedOutside_entry {act : ActId} {n : String} {h : Held} (hn : isEntryName n = true)
     (hp : passedOutside act (.binding act n, h) = true) : (h.targets.getD []).all (outsideAct act) = true := by
   have hne : (act != act) = false := by simp
-  simp only [passedOutside, hne, hn, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hp
+  simp only [passedOutside, hne, hn, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hp
   exact hp.1
 
 /-- The targets a reference parameter was passed on entry lie outside the

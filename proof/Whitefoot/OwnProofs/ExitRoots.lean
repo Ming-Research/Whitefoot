@@ -153,7 +153,7 @@ private theorem selected_base {r : SRoot} {q : RunBase} (outside : passedRefsOut
         have h : passedOutside act (.binding act (entryName name), .range b ps ks) = true :=
           List.all_eq_true.mp outside _ (ov_root?_mem get)
         have hne : (act != act) = false := by simp
-        simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+        simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
           Bool.false_or, Bool.and_eq_true] at h
         have out : outsideAct act b = true :=
           List.all_eq_true.mp h.2 b (by simp [Held.support, RefSupport.places, Held.base])
@@ -176,7 +176,7 @@ private theorem inherited_apart {q : Place} {r : SRoot} {x : String}
       have h : passedOutside act (.binding act (entryName y), held) = true :=
         List.all_eq_true.mp outside _ (ov_root?_mem get)
       have hne : (act != act) = false := by simp
-      simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+      simp only [passedOutside, ov_isEntryName, Bool.not_true, hne,
         Bool.false_or, Bool.and_eq_true] at h
       have out : outsideAct act q = true :=
         List.all_eq_true.mp h.2 q (by simp [Held.support, RefSupport.places, hq])

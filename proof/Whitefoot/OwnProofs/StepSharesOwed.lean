@@ -76,7 +76,7 @@ theorem released_keep (hfrom : R.StepFrom m s st m') {d : Root}
   have wf' : rangesWellFormed m'.store = true := released_ranges h wf
   have away : ∀ r, Named R m.store g r → r ≠ d := by
     rintro r ⟨x, held, ts, root, targets, sel, fn, j, b, a, point, body, state, reads⟩ same
-    obtain ⟨_, _, here⟩ := unread.unread t o ho g mem
+    obtain ⟨_, here⟩ := unread.unread t o ho g mem
     obtain ⟨_, _, holders, _⟩ := here fn j b a point body state
     have avoids : ConsumeKeeps.HeldAvoids d held := by
       obtain ⟨z, hz, valid, rfl⟩ := reads

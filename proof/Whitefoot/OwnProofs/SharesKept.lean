@@ -604,7 +604,7 @@ theorem named_at (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s
   have states := (stateRootsHeld C P Ty R m s st reach live hs g mem).2 fn j b a point body state
   have inside : ExitFacts.selectionHeld m.store st.holding g.act x := by
     obtain ⟨z, hz, valid, rfl⟩ := reads
-    exact states z hz valid
+    exact states.1 z hz valid
   exact ⟨of_points (StackOrder.targetsAt reach root targets) sel, of_points (inside held ts root targets) sel⟩
 
 omit [Code C P] in

@@ -177,7 +177,7 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     d.body d.state
   have fresh : ∀ g ∈ d.input.holders, g.invalid = none → g.name ≠ x := by
     intro g hg valid name
-    have opened := (tracked.2.2.1 x binder g hg name valid).1
+    have opened := (tracked.2.1 x binder g hg name valid).1
     rw [label] at opened
     cases opened
   have output : d.output = d.input.bindRef x [.path ⟨.state x, []⟩] := by

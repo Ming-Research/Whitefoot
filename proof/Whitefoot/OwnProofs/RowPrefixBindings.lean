@@ -1279,9 +1279,7 @@ theorem RowRun.source_records (d : RowRun C P Ty) : d.sourceRecords := by
   intro w r ts base record
   cases other : d.otherBinding r ts base with
   | true =>
-    rcases Bool.or_eq_true_iff.mp other with ht | ha
-    · exact .inl ht
-    · exact .inr (.inl ha)
+    exact .inl other
   | false =>
     have added := (w.advance.binding_write record).2.2
     obtain ⟨tail, all⟩ := own_execRow_extends _ _ _ _ _ _ _ w.rest
@@ -1297,8 +1295,8 @@ theorem RowRun.source_records (d : RowRun C P Ty) : d.sourceRecords := by
     rw [← same.2, added] at recorded
     have eq : Root.binding d.f.act x = r ∧ ts' = ts ∧ base' = base := by simpa using recorded
     obtain ⟨eq, rfl, rfl⟩ := eq
-    refine .inr (.inr ⟨pre, e, post, i, x, he, hi, eq.symm,
-      src.1, hn, ?_, src.2.2.2⟩)
+    refine .inr ⟨pre, e, post, i, x, he, hi, eq.symm,
+      src.1, hn, ?_, src.2.2.2⟩
     rw [eq]
     exact record
 

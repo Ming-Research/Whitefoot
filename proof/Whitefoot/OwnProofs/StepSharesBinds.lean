@@ -125,7 +125,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     have now : m'.store.root? (.binding f'.act z.name) = some held := by
       rw [act, name]
       exact there _ _ _ root targets
-    have inside := states z hz zvalid held ts now targets
+    have inside := states.1 z hz zvalid held ts now targets
     rw [holding] at inside
     exact same r (of_points (StackOrder.targetsAfterRow reach run hres root targets) sel) (of_points inside sel)
   · intro g hg

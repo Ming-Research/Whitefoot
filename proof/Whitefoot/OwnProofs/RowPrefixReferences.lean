@@ -648,9 +648,7 @@ private theorem atomic_ref {e : List (Ev Ty)} {act : ActId} {r : Root} {h : Held
 
 private theorem new_reference {x : RowAccess d.toRowRun} {h : Held} {ts : List Place}
     (record : .refBind x.access.place.root ts h.support ∈ x.added)
-    (targets : h.targets = some ts) (write : x.access.kind = .write)
-    (installed : x.after.root? x.access.place.root = some h)
-    (source : d.sourceRecords) (earlier : Earlier d (RowEvent.accesses x.prior).length) :
+    (targets : h.targets = some ts) (source : d.sourceRecords) (earlier : Earlier d (RowEvent.accesses x.prior).length) :
     passedOutside d.f.act (x.access.place.root, h) = true ∧ rangeHeldOk (x.access.place.root, h) = true := by
   rcases source.2 x _ ts h.support record with atomic | ⟨pre, e, post, i, name, events, binder, root, form⟩
   · exact atomic_ref atomic targets
@@ -659,23 +657,17 @@ private theorem new_reference {x : RowAccess d.toRowRun} {h : Held} {ts : List P
     obtain ⟨siblings, distinct⟩ := shape sel hs
     exact ⟨by simp [root, passedOutside, special], shape_of_held selected siblings distinct⟩
 
-private theorem whole_place (p : Place) (whole : p.path = []) : p = ⟨p.root, []⟩ := by
-  obtain ⟨r, path⟩ := p
-  cases whole
-  rfl
-
 private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} {act : ActId}
     {access : Access} {records : List RowEvent}
     (advance : RowAdvance r row s access records next t) (old : heldWellFormed s act = true)
     (claimOwned : ∀ h, access.claim = true → .access access (some h) ∈ records → h.targets = none)
     (newRef : ∀ h ts, .refBind access.place.root ts h.support ∈ records → h.targets = some ts →
-      access.kind = .write → t.root? access.place.root = some h →
       passedOutside act (access.place.root, h) = true ∧ rangeHeldOk (access.place.root, h) = true) :
     heldWellFormed t act = true := by
   cases advance with
   | read => exact old
   | consume _ _ _ put => exact put_held put old (by simp)
-  | @write _ value _ _ _ _ eq _ put =>
+  | @write _ value _ _ _ _ _ _ put =>
     apply put_held put old
     intro h whole written
     have same : value = h := Option.some.inj written
@@ -688,12 +680,7 @@ private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} 
     | some ts =>
       have bind : .refBind access.place.root ts value.support ∈ RowEvent.ofWrite access access.place value := by
         simp [RowEvent.ofWrite, whole, ht]
-      have installed : t.root? access.place.root = some value := by
-        have flat := whole_place access.place whole
-        rw [flat, Store.put_root] at put
-        cases put
-        exact Store.root?_setRoot_self _ _ _
-      exact newRef value ts bind ht (by rw [eq]) installed
+      exact newRef value ts bind ht
   | @claim _ _ _ _ _ _ value _ eq _ _ _ put =>
     cases value with
     | none => cases put; exact old
@@ -741,7 +728,7 @@ private theorem step_facts (d : RowContext C P Ty) (source : d.sourceRecords)
     (y : RowAccess d.toRowRun) (earlier : Earlier d (RowEvent.accesses y.prior).length) : Facts d y.after := by
   have before := earlier _ (Nat.le_refl _) _ y.path.storeBefore
   exact ⟨entry_selection d y before.1, advance_held y.advance before.2 (claim_owned y)
-    (fun _ _ mem targets write installed => new_reference mem targets write installed source earlier)⟩
+    (fun _ _ mem targets => new_reference mem targets source earlier)⟩
 
 theorem references (d : RowContext C P Ty) (source : d.sourceRecords)
     (x : RowAccess d.toRowRun) : Facts d x.before := by

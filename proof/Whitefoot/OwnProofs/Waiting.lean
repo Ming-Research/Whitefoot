@@ -317,7 +317,7 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
     simp only [hu] at step
     split at step
     · cases step
-      exact CallScope.strandStep (u := u) reach ⟨within_writes, loc⟩ body hu deep
+      exact CallScope.strandStep (u := u) reach ⟨within_writes, loc⟩ hu deep
     · cases step
   obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
   have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)

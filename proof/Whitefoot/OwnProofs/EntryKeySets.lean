@@ -328,7 +328,8 @@ theorem source_keys (stack : d.st.frames = d.f :: callers) {live : List String} 
       ⟨[], stack.symm⟩ (HostPlaces.source_apart d stack src) suf
     obtain ⟨fn, r, b, a, here, ⟨G, shared⟩, _⟩ := Suspended.here_at d stack callers [] d.f ⟨[], stack.symm⟩
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
-      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) waiting suf
+      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+      (WaitingWrites.entry_not_constant d stack waiting) waiting suf
     obtain ⟨_, _, passed⟩ := shared
     have foot : WaitingWrites.Foot d.R (g :: rest) q.root := .accessible near fun o root => by
       obtain ⟨x, hx, opened⟩ := WaitingWrites.named_open d.reached d.running here.suf (names o root)
@@ -399,8 +400,8 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
   have mine := old st mem
   rw [stack] at mine
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  have came : ∀ g ∈ callers, EntriesFrom m.store store g.act := fun g hg =>
-    CallScope.EntriesFrom.row reach running res (lower_act reach mem stack hg)
+  have came : ∀ g ∈ callers, EntriesFrom m.store store g.act := fun g _ =>
+    CallScope.EntriesFrom.row reach running res g.act
   have whole : (∀ g ∈ callers, ∀ q, Key R m.store g q → Backed m.store q → Backed store q) →
       (∀ q, Key R store f q → Backed store q) → StackKeys R store (f :: callers) := fun low top =>
     (mine.tail.keep came low).push top fun g hg q key d hd => mine.below g hg q (key.back (came g hg)) d hd
@@ -432,14 +433,8 @@ theorem row_others (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R
     (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id) :
     (∀ g ∈ y.frames, EntriesFrom m.store store g.act) ∧ StackKeys R store y.frames := by
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
-  have top : f ∈ st.frames := by
-    rw [stack]
-    exact List.mem_cons_self
-  have came : ∀ g ∈ y.frames, EntriesFrom m.store store g.act := fun g hg =>
-    CallScope.EntriesFrom.row reach running res fun same => ne
-      ((ExitHistory.frame_ids reach running.2.1 hy g hg).symm.trans
-        ((congrArg Prod.fst same).trans (ExitHistory.frame_ids reach running.2.1 mem f top)))
+  have came : ∀ g ∈ y.frames, EntriesFrom m.store store g.act := fun g _ =>
+    CallScope.EntriesFrom.row reach running res g.act
   exact ⟨came, (old y hy).keep came fun g hg q key back =>
     back.same (row_other reach run running stack res hy ne (key_readable reach run running.2.1 hy hg key))⟩
 
@@ -647,17 +642,16 @@ theorem waiting_off {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) 
         .host k' dest' writes' next' p' := eq
     cases same
     have off := call_off here now made.running made.frames made.row
-    have mem : st ∈ m.strands := List.mem_of_find?_eq_some made.running.2.2.1
     intro p hp g hg q key
     rw [OtherRoots.made_store made step] at key
     obtain ⟨fn, j, b, node, rf⟩ := row_facts here made.running made.row
     have came : ∀ g ∈ f :: callers, EntriesFrom m.store store g.act := by
       intro g hg
-      rcases List.mem_cons.mp hg with top | low
+      rcases List.mem_cons.mp hg with top | _
       · rw [top]
         exact HostPlaces.with_call (Q := fun _ m f _ t => EntriesFrom m.store t f.act)
           (fun row _ _ => running_entries row) here now made.running made.frames made.row
-      · exact CallScope.EntriesFrom.row here made.running made.row (lower_act here mem made.frames low)
+      · exact CallScope.EntriesFrom.row here made.running made.row g.act
     obtain ⟨_, _, at_, _⟩ := rf.edge
     rcases List.mem_cons.mp hg with rfl | low
     · exact off p hp f (by rw [made.frames]; exact List.mem_cons_self) q
@@ -726,10 +720,10 @@ theorem host_keys {name : String} {args : List Owned} {waits : Bool} {d : Place}
     exact nc c (root.symm.trans eq)
   have all : ∀ g ∈ f :: callers, EntriesFrom m.store u g.act := by
     intro g hg
-    rcases List.mem_cons.mp hg with top | low
+    rcases List.mem_cons.mp hg with top | _
     · rw [top]
       exact base.entries
-    · exact CallScope.EntriesFrom.row reach running res (lower_act reach S.hmem stack low)
+    · exact CallScope.EntriesFrom.row reach running res g.act
   have stay : StackKeys R m₂.store (f :: callers) :=
     base.held.keep (fun g hg => control_entries reach S vals hss S.hmem (by rw [stack]; exact hg))
       fun g hg q key back => wrote.backed
@@ -762,8 +756,8 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
   have low : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by
     rw [stack]
     exact List.mem_cons_of_mem _ hg
-  have came : ∀ g ∈ callers, EntriesFrom m.store u g.act := fun g hg =>
-    CallScope.EntriesFrom.row reach running res (lower_act reach S.hmem stack hg)
+  have came : ∀ g ∈ callers, EntriesFrom m.store u g.act := fun g _ =>
+    CallScope.EntriesFrom.row reach running res g.act
   -- the frames of the other strands
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames := by
     intro y hy ne

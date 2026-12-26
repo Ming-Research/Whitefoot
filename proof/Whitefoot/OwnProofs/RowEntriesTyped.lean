@@ -288,9 +288,8 @@ theorem entry_protected {b : Body Ty} {s : Store} {act : ActId} (apart : rowsApa
     have h2 := (Bool.or_eq_true_iff.mp h1).resolve_left (by decide)
     have h3 := List.all_eq_true.mp h2 e' he'
     have h4 := (Bool.or_eq_true_iff.mp h3).resolve_left (by rw [hx, beq_iff_eq]; exact fun h => hp h.symm)
-    have h5 := List.all_eq_true.mp h4 (entryName e.path.param, entryName e'.path.param) (by simp)
     have h6 : rowApartFrom r (s.root? (.binding act (entryName e'.path.param))) e'.path = true :=
-      List.all_eq_true.mp h5 r hr
+      List.all_eq_true.mp h4 r hr
     rw [hx, saved] at h6
     exact rowApartFrom_protected h6 cover hz
 
@@ -400,9 +399,9 @@ theorem entry_after (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty}
     argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (entryName x) = true := by
   obtain ⟨_, entries, _⟩ := inputFacts d
   have before := List.all_eq_true.mp entries k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
-  simp only [param, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at before
+  simp only [param, row, Bool.not_true, Bool.false_or] at before
   have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 x
-  rcases Bool.or_eq_true_iff.mp before.1 with b0 | word
+  rcases Bool.or_eq_true_iff.mp before with b0 | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨q, sel, word⟩ := entry_selWord.mp word

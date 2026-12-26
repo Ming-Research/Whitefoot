@@ -821,22 +821,11 @@ theorem startShares : StartShares := by
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)
-  refine ⟨⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl, ?_, ?_⟩, ?_⟩
+  refine ⟨0, 0, b, {}, fun _ => none, he, hb, hin, rfl, ?_, ?_⟩
   · intro _ member
     cases member
   · rintro q ⟨x, member, _⟩
     rw [hem] at member
     cases member
-  · intro fn j b' point body
-    have point : R.nodeOf (Code.entry R.code) = some (fn, j) := point
-    rw [he] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [hb] at body
-    obtain rfl := Option.some.inj body
-    refine ⟨fun i x t param => ?_, fun _ _ _ _ _ i u param => ?_⟩
-    · rw [hem] at param
-      cases param
-    · rw [hem] at param
-      cases param
 
 end Kernel

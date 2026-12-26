@@ -381,7 +381,7 @@ theorem write_one (reach : R.Reached m₀) (S : T.Static R) (at' : Level R T N L
       (fun above g rest suf => ?_) T.callers L₀ L T.f (List.suffix_refl _) sub sup
       (fun x special => w.root_kept (site.dead x (facts.machine x special))) (fun p hp => w.settled (aside p hp)) at'.low
     have mem := mem_below suf
-    obtain ⟨⟨fn, r, b, a, _, point, body, state, _⟩, _⟩ := rests.keeps g mem
+    obtain ⟨fn, r, b, a, _, point, body, state, _⟩ := rests.keeps g mem
     have here : T.At R g b a := .inr ⟨mem, fn, r, point, body, state⟩
     exact ⟨fn, r, b, a, point, body, state, rests.facts g b a here, place.site g b a here, fun p hp _ _ =>
       ⟨w.settled (place.aside above g rest suf p hp), rests.roots above g rest suf p hp⟩⟩

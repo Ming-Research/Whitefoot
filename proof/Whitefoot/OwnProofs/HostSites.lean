@@ -530,7 +530,7 @@ theorem low_clear {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc 
   have low := here.low g List.mem_cons_self
   cases prim : d.R.tc.primitive t with
   | true =>
-    obtain ⟨⟨fn', r', b', a', G, point', body', state', shared⟩, _⟩ := (after stack h).keeps g low
+    obtain ⟨fn', r', b', a', G, point', body', state', shared⟩ := (after stack h).keeps g low
     obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point' body' state'
     obtain ⟨⟨x, known, _⟩, _⟩ := SharesKept.holder_of_frame shared hz valid
     obtain rfl := Option.some.inj (root.symm.trans known.1)
@@ -647,7 +647,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
     · obtain ⟨T, decl⟩ := live_own h (live x root).2
       have top := top_row stack h
       simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at top
-      have fits := top.1.1.1.1.1 x (live x root).2
+      have fits := top.1.1.1.1 x (live x root).2
       rw [decl] at fits
       have found := StackOrder.find_frame (stack_order stack) d.f List.mem_cons_self
       have address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) (Place.binding d.f.act x) =

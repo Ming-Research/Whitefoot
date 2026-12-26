@@ -1090,8 +1090,8 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
   obtain ⟨rfl, _⟩ := start_cut cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
-  have live := agrees.1.1.1.1.1
-  have entries := agrees.1.1.1.1.2
+  have live := agrees.1.1.1.1
+  have entries := agrees.1.1.1.2
   have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
   have shape (holes : boundaryHoles d [] = []) : BoundaryShaped d [] d.m.store := by
     unfold BoundaryShaped

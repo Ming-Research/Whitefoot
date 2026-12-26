@@ -3962,7 +3962,7 @@ theorem entryWrite {b : Body Ty} {e : RowEntry} {store : Store} {act : ActId}
     z ∈ writeEntryPlaces store b act := by
   refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
   simp only [hw, beq_self_eq_true, ↓reduceIte]
-  exact List.mem_flatMap.mpr ⟨entryName e.path.param, List.mem_cons_self, hz⟩
+  exact hz
 
 /-! ## The row and its control -/
 

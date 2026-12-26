@@ -336,7 +336,7 @@ theorem ended_level
     exact k.facts h' share
   · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here
     exact k.names h'
-  · obtain ⟨⟨_, _, _, _, G, point₂, body₂, state₂, held⟩, _⟩ := keeps g List.mem_cons_self
+  · obtain ⟨_, _, _, _, G, point₂, body₂, state₂, held⟩ := keeps g List.mem_cons_self
     rw [point] at point₂
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
     rw [body] at body₂

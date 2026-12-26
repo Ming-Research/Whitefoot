@@ -327,7 +327,7 @@ private theorem owner_cases {b : Body Ty} {a : AState Ty} {holes releasing : Lis
     List.mem_filterMap.mpr ⟨(_, _), ov_root?_mem hx, by simp⟩
   have hr := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 _ hm
   simp only [hx, Held.releaseWork, hw, Bool.not_true, Bool.false_or, Bool.or_eq_true,
-    Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hr
+    List.any_eq_true, beq_iff_eq] at hr
   rcases hr with hl | hq
   · left
     cases hd : b.decl? x with
@@ -595,7 +595,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
       have eq : q = p := by simpa [he, Held.targets] using hq
       subst q
       simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he] at hty
-      rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hty).1 with part | word
+      rcases Bool.or_eq_true_iff.mp hty with part | word
       · exact typed_ordinary hn part
       · obtain ⟨z, _, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
         rw [eq]
@@ -604,7 +604,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Na
       have mem : q ∈ es := by simpa [he, Held.targets] using hq
       simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he, Bool.and_false,
         Bool.or_false] at hty
-      have held := (Bool.and_eq_true_iff.mp hty).1
+      have held := hty
       cases hel : tc.elem t with
       | none => simp [hel] at held
       | some u =>
@@ -1023,7 +1023,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | call g args ws d tail => exact targets_args c a args
   | pop p x =>
     have hp : Joins.Allowed Written p.root := fun y hy => hs y (by simp [Ev.names, hy, SRoot.name?])
-    have hx : Destination c.body (.pop p x) x := .source (hs x (by simp [Ev.names]))
+    have hx : Destination x := .source (hs x (by simp [Ev.names]))
     simp only [evAccesses, targets_append]
     refine ⟨targets_resolve c a p, ?_⟩
     simp [wordRead, hx]
@@ -1130,7 +1130,7 @@ theorem apart_from_parameters {x : String}
     simp at ht
 
 private theorem Destination.not_entry {x : String} (h : Destination x) (y : String) : x ≠ entryName y := by
-  refine apart_from_parameters ?_
+  refine apart_from_parameters ?_ y
   cases h with
   | source hw => exact .inl hw
   | old k => exact .inr (.inl ⟨k, rfl⟩)
@@ -1828,7 +1828,7 @@ private theorem route (hr : R.Reached m)
     exact (Root.binding.inj hy).2 ▸ hw
   case host name args waits d ws p =>
     exact ⟨goes (controlMatches_host whole).1, host_dests hr hb hj ha entries ht whole passed⟩
-  all_goals first | exact True.intro |  case endExecution => exact True.intro
+  case endExecution => exact True.intro
   all_goals contradiction
 
 /-- The same row facts are used before committing a control and in

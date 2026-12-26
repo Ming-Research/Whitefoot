@@ -360,7 +360,7 @@ theorem argument_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = 
 theorem call_keeps {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) : CallScope.EntriesFrom d.m.store d.store d.f.act ∧
       ∀ y p g, Ev.atomicBegin y p g ∉ d.node.evs := by
-  refine ⟨CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran), fun y p g begins => ?_⟩
+  refine ⟨CallScope.EntriesFrom.row d.reached d.running (by rw [← ctl]; exact d.ran) _, fun y p g begins => ?_⟩
   cases (StateHeld.call_edge d ctl).2 _ begins
 
 /-- The place an update saves for its result lies in a state that the row's
@@ -501,7 +501,7 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := by
-    refine ⟨fun _ _ _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
+    refine ⟨fun _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
     rw [start_unrecorded] at last
     cases last
   landing {m s st f callers u es ctl} reach run stack res idle input := by
@@ -522,10 +522,7 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
       fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
     have edge := rf.edge
     cases ctl
-    case goto n =>
-      rcases edge.2 with ⟨_, _, _, hn⟩ | next
-      · exact go n ⟨0, hn⟩
-      · exact to next
+    case goto => exact to edge.2
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
@@ -545,7 +542,7 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
     all_goals exact edge.elim
   call reach run stack res input reachN hN _ := call_kept readOnly reach run stack res input reachN hN
   start {m s st f callers u es entry n args dest walk N} reach run stack res _ _ _ passed := by
-    refine ⟨fun _ _ _ _ _ _ _ _ x _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
+    refine ⟨fun _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
     obtain ⟨v, mem, ht, _⟩ := passed _ k ts base last
     have owned := (StateHeld.row_leaves atomicStackHolds reach run stack res).starts entry args dest n walk rfl _ mem
     rw [show v.targets = none from owned] at ht

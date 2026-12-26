@@ -437,7 +437,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
   have names : args.map Prod.fst = cb.boundNames := by
     rw [hcb] at hnames
     exact hnames
-  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
   have pend : ctx.ctl.pendingDest = name.map (Place.binding ctx.f.act) := pendingDest_of_call ctrl he
   have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
@@ -501,7 +501,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have names : args.map Prod.fst = cb.boundNames := by
     rw [hcb] at hnames
     exact hnames
-  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast he
   have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
     simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, ctxAt]

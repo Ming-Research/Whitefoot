@@ -64,7 +64,7 @@ theorem entry_place {s : Store} {b : Body Ty} {act : ActId} {e : RowEntry} (mem 
     q ∈ writeEntryPlaces s b act := by
   refine List.mem_flatMap.mpr ⟨e, mem, ?_⟩
   simp only [writes, beq_self_eq_true, ↓reduceIte]
-  exact List.mem_flatMap.mpr ⟨_, List.mem_cons_self, selected⟩
+  exact selected
 
 /-- A reference the binding holds is the one it held when the row started. -/
 private def BinderKept (d : RowRun C P Ty) (y : String) (u : Store) : Prop :=
@@ -438,10 +438,7 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     · exact .nil
   | call f args ws dest tail =>
     simp only [evAccesses, Ev.operands]
-    refine .append (taken_args c a args) ?_
-    split
-    · exact writes _ _ (fun _ => rfl) _
-    · exact .nil
+    exact taken_args c a args
   | selectRef p v bs =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (writes _ _ (fun _ => rfl) _)

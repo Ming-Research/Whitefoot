@@ -81,7 +81,7 @@ theorem live_fits {tc : TypeCells Ty} {val : Valuation} {u : Store} {tr : Histor
     (agree : frameAgrees tc val u tr rt b act holes releasing a = true) (live : x ∈ a.live)
     (decl : b.decl? x = some (t, .own)) : holdsFitExcept tc u t (Place.binding act x) holes = true := by
   simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agree
-  have fits := agree.1.1.1.1.1 x live
+  have fits := agree.1.1.1.1 x live
   rw [decl] at fits
   exact fits
 
@@ -468,9 +468,8 @@ theorem produce_lands (headers : HeadersMatchTheirStatements R)
       ((writes.map x.reached).zip (R.env.inputs.hostWrites x.origin k)) = .ok m' := by
   have run := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
-  obtain ⟨bare, _, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨_, ready⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have all : writes.map x.reached = writes :=
     (List.map_congr_left fun p _ => Strand.reached_nil red p).trans (List.map_id _)
@@ -491,9 +490,8 @@ theorem resume_lands (headers : HeadersMatchTheirStatements R)
     ∃ m', lifecycleWrite (m.emit s [.hostResume k]) s x.writes (x.reached dest) w = .ok m' := by
   have run := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨f, callers, b, a, stands, _⟩ := stands_waiting reach run live mem mode
-  obtain ⟨bare, ⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨⟨td, v, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   have value : w = .owned v := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'

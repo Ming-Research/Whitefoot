@@ -1920,8 +1920,7 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
     intro name x ks root stored
-    have user := d.formed_root_written he place root
-    rw [← d.written_lookup before source user]
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready noDeref saved lookup fresh
@@ -1966,8 +1965,7 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
         s.root? (.binding d.f.act name) = some (x.capture ks) →
         (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
       intro name x ks root stored
-      have user := d.formed_root_written he place root
-      rw [← d.written_lookup before source user]
+      rw [← d.written_lookup before source]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
     exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
       shared ready.1 noDeref written lookup fresh word
@@ -1979,7 +1977,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (bound : name ∈ e.boundRefs) (user : ∀ x, p.root = .binding x → machineName x = false)
+    (bound : name ∈ e.boundRefs)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
       (d.captures pre).refs p = some sel)
@@ -1998,8 +1996,8 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   have lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
       s.root? (.binding d.f.act name) = some (x.capture ks) →
       (d.captures pre).refs.lookup name = none ∨ (d.captures pre).refs.lookup name = some (some x) := by
-    intro name x ks root stored
-    rw [← d.written_lookup before source (user name root)]
+    intro name x ks _ stored
+    rw [← d.written_lookup before source]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
     good shared ready (fresh_suffix fresh) saved lookup fresh

@@ -333,7 +333,7 @@ theorem holder_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s s
   subst eq
   have here : g ∈ st.frames := suf.subset List.mem_cons_self
   rcases frameStateOrigins atomicStackHolds C P Ty R m s st reach run.2.1 run.2.2.1 g here fn j b a
-      point body state o (.inl ⟨h, mem, valid, v, ts, root, ht, sel⟩) with ⟨x, label, _⟩ | ⟨x, k, ts', base, last, sel'⟩
+      point body state o ⟨h, mem, valid, v, ts, root, ht, sel⟩ with ⟨x, label, _⟩ | ⟨x, k, ts', base, last, sel'⟩
   · exact ⟨g, List.mem_cons_self, fn, j, b, x, point, body, label⟩
   · obtain ⟨y, hy, opened⟩ := named_open reach run suf (o := o) (.inl ⟨x, k, ts', base, last, sel'⟩)
     exact ⟨y, List.mem_cons_of_mem _ hy, opened⟩

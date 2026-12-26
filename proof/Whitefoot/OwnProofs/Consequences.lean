@@ -509,7 +509,7 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     have hag := frameAgrees_running hF hr hb ha
     unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
-    have hfit := hag.1.1.1.1.1 x hx
+    have hfit := hag.1.1.1.1 x hx
     simp only [hd] at hfit
     exact holds_of_holdsFitExcept_nil hfit
 

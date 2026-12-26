@@ -332,7 +332,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
       obtain ⟨u, decl⟩ := h.live_own live
       unfold frameAgrees fitsIn at held
       simp only [Bool.and_eq_true] at held
-      have one := List.all_eq_true.mp held.1.1.1.1.1 x live
+      have one := List.all_eq_true.mp held.1.1.1.1 x live
       simp only [decl] at one
       refine ⟨u, holes ++ above.dests, ?_, ?_, clear'⟩
       · rw [root]
@@ -490,7 +490,7 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
         obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point₁ body₁ state₁
         unfold frameAgrees fitsIn at held
         simp only [Bool.and_eq_true] at held
-        have one := List.all_eq_true.mp held.1.1.1.1.1 x alive
+        have one := List.all_eq_true.mp held.1.1.1.1 x alive
         simp only [decl] at one
         refine ⟨u, d.f.dests, ?_, ?_, clear⟩
         · rw [root]

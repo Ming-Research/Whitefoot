@@ -154,10 +154,10 @@ theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr 
   have h := List.all_eq_true.mp edges j (List.mem_range.mpr lt)
   simp only [hn, Bool.and_eq_true] at h
   rcases edge with mem | back
-  · have le := List.all_eq_true.mp h.1 k mem
+  · have le := List.all_eq_true.mp h.1.1 k mem
     simp only [Bool.and_eq_true, decide_eq_true_eq] at le
     exact le.2
-  · have le : k ≤ j := by simpa [back] using h.2
+  · have le : k ≤ j := by simpa [back] using h.1.2
     exact Nat.lt_of_le_of_lt le lt
 
 private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : String}

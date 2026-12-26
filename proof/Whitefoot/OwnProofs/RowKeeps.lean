@@ -278,8 +278,8 @@ theorem Here.whole_entry (H : Here d pre e post s prior) {p : String} {tp : Ty}
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  have bt := ok.1
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  have bt := ok
   have start : placeTyped d.R.tc d.m.store (RowKept.startTy d) v l = true := by
     rcases Bool.or_eq_true_iff.mp bt with bt | word
     case inr =>

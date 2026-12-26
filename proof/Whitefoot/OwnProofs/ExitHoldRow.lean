@@ -112,6 +112,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   have hcm := acts.2
   have edge := controlMatches_edge hnd hcm
   have closed := closed_of_form reach.1.2.1 hb
+  have ct := reach.1.2.2.2.1
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,

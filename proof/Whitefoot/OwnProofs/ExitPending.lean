@@ -347,7 +347,7 @@ omit [Code C P] in
 private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
     (h : DueBinding R f q ps) (tracked : Aligned R u f) :
     ExitFacts.bindingRelease R u f q ps := by
-  obtain ⟨x, eq, entry, arg, later, _, safe⟩ := h
+  obtain ⟨x, eq, entry, arg, later, safe⟩ := h
   refine ⟨x, eq, entry, arg, later, ?_⟩
   intro fn j b a pt body state
   obtain ⟨dead, misses⟩ := safe fn j b a pt body state

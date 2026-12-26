@@ -164,7 +164,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
     exact Nat.lt_irrefl _ lt
   refine ⟨w, ?_, ht, rfl⟩
   rw [store] at get
-  exact CallScope.EntriesFrom.calls reach run res x w _ (CallScope.EntriesFrom.bind ne args x w _ get ht) ht
+  exact CallScope.EntriesFrom.row reach run res _ x w _ (CallScope.EntriesFrom.bind ne args x w _ get ht) ht
 
 /-- The function a start names takes only values [WAIT-2]. -/
 private theorem start_values {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -202,7 +202,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts w
   At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
-  keep hk _ k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
+  keep hk k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
   keepWait hk k := CalledBy.keep k fun x hx => hk x (List.mem_cons_of_mem _ hx)
   children _ k := k
   childrenWait _ k := k

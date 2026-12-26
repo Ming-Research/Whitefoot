@@ -151,7 +151,7 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
+    CallScope.EntriesFrom.row d.reached d.running (by rw [← ctl]; exact d.ran) _
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root

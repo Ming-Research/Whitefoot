@@ -995,7 +995,6 @@ theorem cert_update (c : Ctx Ty) (a : AState Ty) (k : Nat) (p : RPlace Ty) (f : 
 
 theorem cert_call (c : Ctx Ty) (a : AState Ty) (k : Nat) (f : Nat) (args : List (Arg Ty))
     (writes : List (RPlace Ty)) (dest : List String) (tail : Bool)
-    (facts : EvFacts c a (.call f args writes dest tail))
     (clean : (evStep c a (.call f args writes dest tail)).2 = []) :
     ∃ evs, Survives c a (.call f args writes dest tail) evs ∧
       ∀ sa ∈ evAccesses kw c a k (.call f args writes dest tail), ∀ l' ∈ sa.locs,
@@ -1208,7 +1207,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | selectRef p v bs => exact cert_selectRef c a k p v bs facts
   | select l v bs cov => exact cert_select c a k l v bs cov facts clean
   | destructure l bs cov => exact cert_destructure c a k l bs cov facts clean
-  | call f args ws dest tail => exact cert_call c a k f args ws dest tail facts clean
+  | call f args ws dest tail => exact cert_call c a k f args ws dest tail clean
   | ret s r => exact cert_ret c a k s r clean
   | storeRef r into => exact cert_reads c a k _ AllRead.nil
   | pop b x => exact absurd rfl (notPop b x)

@@ -549,7 +549,7 @@ theorem holds_same {u v : Store} {t t' : History} (same : v = u) (quiet : Silent
   exact ⟨fun _ _ h => h, quiet.quiet a⟩
 
 theorem kept_of {over : List ActId} {u v : Store} {t t' : History} (steps : StackOrder.Filled over u v)
-    (quiet : Silent t t') {a : ActId} (ne : a ∉ over) : Holds u t v t' a :=
+    (quiet : Silent t t') (a : ActId) : Holds u t v t' a :=
   holds_of (Keeps.plain steps.plain) quiet a
 
 theorem kept_same {u v : Store} {t t' : History} (same : v = u) (quiet : Silent t t') (a : ActId) :
@@ -839,10 +839,9 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
     (apart : ∀ g ∈ fs, g.act ≠ f.act)
     (hc : applyControl env m st f fs (.ret r) accs eff = .next n e) (live : n.ended = none) :
     All T n.store n.trace n.strands := by
-  have k {a : ActId} (ne : a ≠ f.act) : Holds m.store m.trace n.store n.trace a :=
-    kept_of (StackOrder.ret_filled hc) (ret_silent hc) fun mem => ne (List.mem_singleton.mp mem)
-  have rest := old.keep fun _ _ ne a ha _ => k fun eq => ne (ha.symm.trans ((congrArg Prod.fst eq).trans id))
-  have tail := below.keep fun x hx _ => k (apart x hx)
+  have k := kept_of (StackOrder.ret_filled hc) (ret_silent hc)
+  have rest := old.keep fun _ _ _ a _ _ => k a
+  have tail := below.keep fun x _ _ => k x.act
   cases fs <;> simp only [applyControl] at hc
   all_goals
     repeat' split at hc
@@ -1004,7 +1003,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       cases hc
       have steps : StackOrder.Filled [] m.store y.store :=
         .put (.put .refl (Store.put_root _ _ _) rfl) (create_ok_store hy) rfl
-      have k := fun a => kept_of steps (created_silent hy) (List.not_mem_nil (a := a))
+      have k := kept_of steps (created_silent hy)
       rw [installed, installed_trace, counts_store, counts_trace, setStrand_strands, setCounts_strands,
         create_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl
@@ -1015,8 +1014,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     split at hc
     · rename_i y hy
       cases hc
-      have k := fun a => kept_of (StackOrder.Filled.share (over := []) .refl hy) (shared_silent hy)
-        (List.not_mem_nil (a := a))
+      have k := fun a => kept_of (StackOrder.Filled.share (over := []) .refl hy) (shared_silent hy) a
       rw [installed, installed_trace, setStrand_strands, OwnStep.share_strands hy]
       exact (old.keep fun _ _ _ a _ _ => k a).set rfl
         (Ready.run mode ((goes p land).keep fun x _ _ => k x.act))
@@ -1054,13 +1052,13 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · cases hc
   case input dest p =>
     obtain ⟨steps, quiet⟩ := input_step vals hc
-    have k := fun a => kept_of steps quiet (List.not_mem_nil (a := a))
+    have k := kept_of steps quiet
     rw [ctlInput_strands hc]
     exact (old.keep fun _ _ _ a _ _ => k a).set rfl
       (Ready.run mode ((goes p land).keep fun x _ _ => k x.act))
   case host name args waits dest writes p =>
     obtain ⟨steps, quiet⟩ := host_step vals hc
-    have k := fun a => kept_of steps quiet (List.not_mem_nil (a := a))
+    have k := kept_of steps quiet
     obtain ⟨mode', h2, now⟩ := ctlHost_strands hc
     rw [h2]
     refine (old.keep fun _ _ _ a _ _ => k a).set rfl ?_
@@ -1108,13 +1106,12 @@ private theorem pending {p : Pending} (old : Others T m.store m.trace m.strands 
     split at step
     · cases step
     · cases step
-      obtain ⟨none_, id, _⟩ : st.frames = [] ∧ act.1 = st.id ∧ st.pending = [] := due 0 _ _ rfl
-      have k {a : ActId} (ne : a ≠ act) :=
-        kept_of (over := [act]) (.drop (StackOrder.Filled.refl (s := m.store)) (List.mem_singleton_self act))
-          (drop_silent m st.id act) fun mem => ne (List.mem_singleton.mp mem)
+      obtain ⟨none_, _, _⟩ : st.frames = [] ∧ act.1 = st.id ∧ st.pending = [] := due 0 _ _ rfl
+      have k := kept_of (over := [act]) (.drop (StackOrder.Filled.refl (s := m.store)) (List.mem_singleton_self act))
+        (drop_silent m st.id act)
       rw [installed, installed_trace, Machine.dropActivation_store, Machine.emit_store,
         setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]
-      refine (old.keep fun _ _ ne a ha _ => k fun eq => ne (ha.symm.trans ((congrArg Prod.fst eq).trans id))).set
+      refine (old.keep fun _ _ _ a _ _ => k a).set
         rfl (Ready.run mode (frames.keep fun x hx _ => ?_))
       rw [none_] at hx
       cases hx
@@ -1525,7 +1522,7 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
            first | exact ready.2.1 | exact ⟨rfl, ready.2.1, ready.2.2⟩ | exact ready)
     · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
       have hk := fun a => kept_of (StackOrder.Filled.resume (over := []) .refl hend hs hc hex hp mode vals given step)
-        (resume_silent hend hs hc hex hp mode vals given step) (List.not_mem_nil (a := a))
+        (resume_silent hend hs hc hex hp mode vals given step) a
       simp only [Ready, mode] at ready
       rw [resumed_strands hend hs hc hex hp hfr mode step]
       exact (old.keep fun _ _ _ a _ _ => hk a).set rfl (Ready.run rfl (ready.2.keep fun x _ _ => hk x.act))
@@ -1545,7 +1542,7 @@ private theorem reached (reach : R.ReachedWith K m) :
       (HostCalls.supplied_waiting reach.1 path (List.mem_of_find?_eq_some hz) (k := k) (dest := d)
         (writes := w) (next := n) (produced := none) mode).1
     have hk := fun a => kept_of (StackOrder.Filled.production (over := []) .refl step vals)
-      (production_silent step vals) (List.not_mem_nil (a := a))
+      (production_silent step vals) a
     obtain ⟨z, k', dest, writes, next, on, _, mem, _, _, mode, strands⟩ := HostCalls.produced_strands step
     have before := k on
     have waits := before z mem

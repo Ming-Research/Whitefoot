@@ -1121,8 +1121,8 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
     ∃ ty, typedAt tc s rt ty q = true ∨ (b.writesParam name = false ∧ wordTyped tc s rt ty q = true) := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  rcases Bool.or_eq_true_iff.mp ok.1 with typed | word
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  rcases Bool.or_eq_true_iff.mp ok with typed | word
   case inr =>
     obtain ⟨unwritten, word⟩ := Bool.and_eq_true_iff.mp word
     obtain ⟨p, ks, root, word⟩ := bindingWord_iff.mp word

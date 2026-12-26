@@ -1572,7 +1572,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
     · obtain rfl := List.mem_singleton.mp h
       obtain rfl := List.mem_singleton.mp hl
       obtain rfl := binding_root hy
-      exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
+      exact .inr (.inr (List.mem_append_left _ (List.mem_singleton_self _)))
   | formEntries r m keys i =>
     rcases List.mem_append.mp hsa with h | h
     · rcases List.mem_append.mp h with h | h
@@ -1583,7 +1583,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
       · obtain rfl := List.mem_singleton.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
+        exact .inr (.inr (List.mem_append_left _ (List.mem_singleton_self _)))
   | formRange r b lo hi =>
     cases hpt : c.body.placeTy c.tc b with
     | none => simp [evAccesses, hpt] at hsa
@@ -1594,14 +1594,14 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
       · obtain rfl := List.mem_singleton.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_singleton_self _))))
+        exact .inr (.inr (List.mem_append_left _ (List.mem_singleton_self _)))
   | selectRef p v bs =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
     · obtain ⟨⟨z, i⟩, hzi, rfl⟩ := List.mem_map.mp h
       obtain rfl := List.mem_singleton.mp hl
       obtain rfl := binding_root hy
-      exact .inr (.inr (.inl (List.mem_append_left _ (List.mem_map.mpr ⟨(_, i), hzi, rfl⟩))))
+      exact .inr (.inr (List.mem_append_left _ (List.mem_map.mpr ⟨(_, i), hzi, rfl⟩)))
   | select l' v bs cov =>
     have hb' := (binders c bs (useLeaf c a l').1).2.1
     rcases List.mem_append.mp hsa with h | h
@@ -1934,8 +1934,7 @@ private theorem dead_quiet {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val :
     {e : Ev Ty} (he : evs = evs.dropLast ++ [e]) (hse : ∀ sc, e ≠ .scopeExit sc)
     (hquiet : NoWrites (nodeAccessesFrom (keyWidths val) c (0 + evs.dropLast.length)
       (evs.dropLast.foldl (fun u e => (evStep c u e).1) a) [e]))
-    {y : String} (hy : c.body.isOwn y = true)
-    (hdead : y ∉ (evs.dropLast.foldl (fun u e => (evStep c u e).1) a).live)
+    {y : String} (hdead : y ∉ (evs.dropLast.foldl (fun u e => (evStep c u e).1) a).live)
     {v : Owned} (hv : store.root? (.binding act y) = some (.owned v)) : v.releaseWork = false := by
   cases hw : v.releaseWork with
   | false => rfl
@@ -2406,7 +2405,7 @@ theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
     List.mem_filterMap.mpr ⟨(_, _), ov_root?_mem hx, by simp⟩
   have hr := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hl).1 _ hm
   simp only [hx, hw, Bool.not_true, Bool.false_or, Bool.or_eq_true,
-    Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hr
+    List.any_eq_true, beq_iff_eq] at hr
   rcases hr with hl | hq
   · left
     cases hd : b.decl? x with
@@ -2444,7 +2443,7 @@ theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing :
           cases hw : h.releaseWork with
           | false => simp [hw]
           | true =>
-            simp only [hw, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true,
+            simp only [hw, Bool.not_true, Bool.false_or, Bool.or_eq_true,
               List.any_eq_true, beq_iff_eq]
             rcases hroot x h hv hw with ⟨t, hd, hl⟩ | ⟨q, hq, hqr⟩
             · exact .inl (by rw [hd]; exact List.contains_iff_mem.mpr hl)
@@ -2606,15 +2605,13 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
       have hrel := rels_empty hc (fun es rs n he => by rw [he] at hq; simp [Control.pendingDest] at hq)
       rcases pending_shape hc hq with ⟨e, y, hl, hre, rfl⟩ | ⟨p, f, args, ws, hl, hpd, -⟩
       · have he := split_last _ hl
-        have hmem : e ∈ d.node.evs := by rw [he]; simp
-        have hy : d.b.isOwn y = true := (hok _ hmem).values y (result_writes hre)
         by_cases hlv : y ∈ (d.node.evs.dropLast.foldl
             (fun s e => (evStep (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) s e).1) d.input).live
         · obtain ⟨t, m, hd, hpr⟩ := land_live hland d.body d.atNode ins he hre hlv
           exact primitive_quiet law hpr (fit_live hfit hl hre
             (fun _ _ _ _ eq => pendingDest_of_call hc (by rw [hl, eq])) hlv hd hpr hq hh)
         · exact dead_quiet F (fun z => tracked run _) hseed hrel (refs_quiet hbr hc F.mid)
-            he (result_not_exit hre) (result_quiet _ _ _ hre) hy hlv hh
+            he (result_not_exit hre) (result_quiet _ _ _ hre) hlv hh
       · have he := split_last _ hl
         have hfit' := hfit
         rw [hpd] at hfit'

@@ -226,7 +226,7 @@ theorem start_filled (d : RowContext C P Ty) {h : Holder Ty}
       (by simp [Body.isOwn, declared])
     have agree := d.agrees
     simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
-    have bound := List.all_eq_true.mp agree.1.1.1.1.1 n live
+    have bound := List.all_eq_true.mp agree.1.1.1.1 n live
     have fitT : holdsFitExcept d.R.tc d.m.store u (Place.binding d.f.act n) [] = true := by
       simpa only [declared] using bound
     exact whole u hu (by rw [root]; exact fitT)

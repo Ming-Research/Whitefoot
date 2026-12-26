@@ -605,9 +605,9 @@ end Walks
 section Frame
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
 
-theorem or_last {a b c e e' : Bool} (h : (a || b || c || e) = true) (he : e = true → e' = true) :
-    (a || b || c || e') = true := by
-  cases a <;> cases b <;> cases c <;> cases e <;> cases e' <;> simp_all
+theorem or_last {a b e e' : Bool} (h : (a || b || e) = true) (he : e = true → e' = true) :
+    (a || b || e') = true := by
+  cases a <;> cases b <;> cases e <;> cases e' <;> simp_all
 
 theorem any_root_transfer {releasing releasing' : List Place} {d : Root}
     (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root) {r' : Root} (hne : r' ≠ d)

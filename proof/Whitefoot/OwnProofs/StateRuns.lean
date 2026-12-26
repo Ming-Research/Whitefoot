@@ -101,7 +101,9 @@ private theorem no_atomic (h : b.hasAtomic = false) {node : Node Ty} (hn : node 
   have h2 := h' node hn
   rw [Bool.not_eq_true, List.any_eq_false] at h2
   have h3 := h2 e he
-  cases e <;> simp [Ev.openAfter] at h3 ⊢
+  cases e
+  case call _ _ _ _ tail => cases tail <;> rfl
+  all_goals simp [Ev.openAfter] at h3 ⊢
 
 private theorem node_closed (h : b.hasAtomic = false) {node : Node Ty} (hn : node ∈ b.nodes) :
     node.openAfter none = some none := by

@@ -100,10 +100,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
       fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
     have edge := rf.edge
     cases ctl
-    case goto n =>
-      rcases edge.2 with ⟨_, _, _, hn⟩ | next
-      · exact go n ⟨0, hn⟩
-      · exact to next
+    case goto => exact to edge.2
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro

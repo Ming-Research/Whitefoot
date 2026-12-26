@@ -222,7 +222,7 @@ theorem inputStepShares : InputStepShares := by
   rw [Machine.afterRow_store] at stored
   cases step
   subst place
-  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last rfl rfl (fun _ _ eq => by cases eq)
+  exact bound_row hfrom hp hm hfr hres at' (fun _ _ _ eq => by cases eq) last
     List.mem_cons_self (fun before => ⟨before, rfl⟩) next (RowControl.edge_cases edge) strands id rfl rfl
     (fun _ _ _ _ _ => rfl) (fun z hz => .inl hz) stored
 

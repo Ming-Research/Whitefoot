@@ -435,12 +435,10 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     obtain ⟨lp, hedge⟩ := rf.edge
     have h2 := goto_strands hss
     rw [hM1s] at h2
-    refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
-    · rcases hedge with ⟨f', k', _, hn0⟩ | he
-      · exact head_moved hmem hfr hc rfl rf.point hn0
-      · exact moved n he c hc
-    · rw [← hM1t, ← goto_store hss]
-      exact hr
+    refine back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    rw [← hM1t, ← goto_store hss]
+    exact hr
   | scopeExit es rs n =>
     obtain ⟨lp, hedge⟩ := rf.edge
     obtain ⟨ps, h2⟩ := scopeExit_strands hss

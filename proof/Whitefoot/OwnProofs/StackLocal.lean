@@ -237,8 +237,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
 
 omit [Code C P] in
 theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Frame P}
-    (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
-    (nd' : (m'.store.roots.map (·.1)).Nodup) (hg : ∀ n, Z (.binding g.act n))
+    (h : SameOn Z m.store m'.store) (hg : ∀ n, Z (.binding g.act n))
     (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
     R.WaitsHeldAt m' g above := by
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw

@@ -1309,7 +1309,7 @@ theorem lookup_ne_none {V : Type} (r : String) (v : V) :
 boundary, the binding it held when the row started. -/
 theorem snapshot_binding (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {source : String} (hs : source ∈ e.boundRefs)
-    {r : String} (user : machineName r = false) (miss : (d.captures pre).refs.lookup r = none)
+    {r : String} (miss : (d.captures pre).refs.lookup r = none)
     {now : Store} (snap : d.snapshot (d.captures pre).accesses = some now)
     {held : Held} {ts : List Place} (get : now.root? (.binding d.f.act r) = some held)
     (ht : held.targets = some ts) : d.m.store.root? (.binding d.f.act r) = some held := by
@@ -1321,7 +1321,7 @@ theorem snapshot_binding (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev T
   have src : source ∈ d.node.evs.flatMap Ev.boundRefs := by
     rw [he]
     exact List.mem_flatMap.mpr ⟨e, by simp, hs⟩
-  have written := d.written_lookup bd src user
+  have written := d.written_lookup bd src
   rw [miss] at written
   have claims := d.cut_claims bd
   obtain ⟨_, _, row, path, _⟩ := bd
@@ -1416,9 +1416,6 @@ theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
       held.targets = some ts → d.m.store.root? (.binding d.f.act g'.name) = some held := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   have gname : g'.name = r := by simpa using List.find?_some hf
-  obtain ⟨_, _, isRef⟩ := RowBinding.holder_shape hh
-  obtain ⟨_, decl⟩ := RowOperands.isRef_decl isRef
-  have user : machineName r = false := RowOperands.decl_not_machine d decl
   have free : g'.name ∉ pre.flatMap refWrites := by
     intro mem
     obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
@@ -1431,7 +1428,7 @@ theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
       simp [Ev.boundRefs] at hx
   have prev : g' ∈ d.input.holders := EntryHolder.earlier_of_unbound d.context pre free valid'
     (by rw [← (d.capturePositions pre).2.2.1]; exact List.mem_of_find?_eq_some hf)
-  exact ⟨prev, fun held ts get ht => by rw [gname]; exact snapshot_binding d he hx user look snap get ht⟩
+  exact ⟨prev, fun held ts get ht => by rw [gname]; exact snapshot_binding d he hx look snap get ht⟩
 
 /-- A capture's start is a reference variable the node has not bound yet. -/
 theorem unbound_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
@@ -1674,7 +1671,7 @@ theorem boundary_src (d : RowRun C P Ty) (tin : TrackedIn d) {g : Holder Ty}
     obtain ⟨b, found⟩ := bound_found d bound
     obtain ⟨_, ⟨now, sel, reads⟩, form⟩ :=
       capture_matched d (List.prefix_refl _) (List.mem_of_find?_eq_some found)
-    have look := d.written_lookup d.finalBoundary bound user
+    have look := d.written_lookup d.finalBoundary bound
     unfold CaptureState.refs at look
     rw [lookup_of_find _ g.name b found, form] at look
     have look : (boundSoFar d.f.act d.events).lookup g.name = some (some sel) := look

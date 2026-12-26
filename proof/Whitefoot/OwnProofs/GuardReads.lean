@@ -212,7 +212,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have fits : liveFit R.tc m.store b f.act [] a = true := by
     unfold frameAgrees fitsIn at agree
     simp only [Bool.and_eq_true] at agree
-    exact agree.1.1.1.1.1
+    exact agree.1.1.1.1
   have owned : ∀ y ∈ a.live, b.isOwn y = true := by
     unfold nodeFormed at formed
     exact fun y hy => List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 y hy

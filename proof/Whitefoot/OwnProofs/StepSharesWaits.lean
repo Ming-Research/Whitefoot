@@ -32,7 +32,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
     (top : Keeps R (R.val m f) m'.store st.frames f)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) m'.store st.frames g) :
     ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
-  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := top.1
+  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := top
   have types : R.rootTy X.frames = R.rootTy st.frames := by
     rw [stack, hfr]
     exact rootTy_top act atPoint (by rw [point]; exact atPoint)
@@ -200,7 +200,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
     exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
       List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
   have tracked : ExitFacts.trackedFrame R m.store m.trace st.holding f := ready.1.2.2
-  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2.1 n binder h mem named valid
+  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.1 n binder h mem named valid
   obtain ⟨o, after⟩ := StateLanding.closed_out (StateLanding.closed_of_formed reach.1.2.1 body) atNode label
   unfold Node.openAfter at after
   rw [only] at after
@@ -515,7 +515,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   let u : Store := dropped (ids.map fun i => (i, 0)) m.store
   have below := same_keeps reach live hfrom.2.1 shares hs (u := u) fun r reads => lower m.store s st.holding notMine r reads
   have ranges : rangesWellFormed u = true := dropped_ranges (ranges_at live hfrom.2.1 hs top)
-  obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := (below g top).1
+  obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := below g top
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   rw [body] at body'
@@ -721,7 +721,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
     have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
     have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
     have below := same_keeps reach live hfrom.2.1 shares hs (u := m.store) fun _ _ => rfl
-    obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := (below g top).1
+    obtain ⟨fn', j', b', a, G, point', body', state, shared⟩ := below g top
     rw [point] at point'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
     rw [body] at body'

@@ -637,7 +637,7 @@ private theorem bindingWords (tc : TypeCells Ty) (t : Ty) (x : String) :
 
 include ha hr in
 omit [DecidableEq Ty] in
-private theorem fits (hk : KeysBelow n u) {extra : List Place} (outside : Outside n extra)
+private theorem fits {extra : List Place} (outside : Outside n extra)
     {b : Body Ty} {a : AState Ty} {holes : List Place}
     (hf : fitsIn tc u b act (extra ++ holes) a = true) : fitsIn tc v b act holes a = true := by
   have same (x : String) := h.fit outside (q := Place.binding act x) ha tc holes
@@ -683,7 +683,7 @@ theorem frame (hk : KeysBelow n u) {extra : List Place} (outside : Outside n ext
   have old := hag
   simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at old ⊢
   obtain ⟨⟨⟨hf, ho⟩, ⟨⟨hap, hty⟩, hp, _⟩⟩, _⟩ := old
-  refine ⟨⟨⟨h.fits ha hr hk outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
+  refine ⟨⟨⟨h.fits ha hr outside hf, h.owners ha (extra := extra) ho⟩, ⟨⟨?_, ?_⟩, h.passed ha hp, hw⟩⟩,
     List.all_eq_true.mpr ?_⟩
   · simpa only [rowsApartHeld, h.binding ha] using hap
   · simpa only [refsTyped, entriesTyped, holderTyped, argTyped, h.bindingType ha hr ht,
@@ -1012,7 +1012,7 @@ private theorem ownerRoot (h : R.Reached m) {now : Store} {frames : List (Frame 
             exact Option.some.inj ha
           subst same
           simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agrees
-          have fitY := agrees.1.1.1.1.1 y live
+          have fitY := agrees.1.1.1.1 y live
           rw [decl] at fitY
           have allClear : ∀ d ∈ holes ++ above.dests, d.covers z = false := by
             intro d hd
@@ -1280,7 +1280,7 @@ theorem RowDone.entryValue (d : RowDone C P Ty) {name : String} {t : Ty} {E : Pl
     (d.m.store.get? E).isSome = true := by
   have ag := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at ag
-  have fit := List.all_eq_true.mp ag.1.1.1.1.2 _ param
+  have fit := List.all_eq_true.mp ag.1.1.1.2 _ param
   have own : (BindMode.ref == BindMode.own) = false := by decide
   simp only [own, inRow, Bool.not_true, Bool.false_or] at fit
   rw [← entrySel] at fit

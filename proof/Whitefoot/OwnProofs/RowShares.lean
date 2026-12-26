@@ -686,13 +686,10 @@ theorem placed_other (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   | pop b x => exact (np b x rfl).elim
   | call f args ws dest tail =>
     simp only [evAccesses]
-    refine .append (.flatMap fun arg _ => ?_) ?_
-    · cases arg with
-      | own l => exact placed_leaf c a l
-      | ref q => exact placed_resolve c a a q
-    · split
-      · exact .map fun _ _ => placed_none
-      · exact .nil
+    refine .flatMap fun arg _ => ?_
+    cases arg with
+    | own l => exact placed_leaf c a l
+    | ref q => exact placed_resolve c a a q
   | update p f args ws =>
     simp only [evAccesses]
     refine .append (.append (placed_resolve c a a p) (.cons placed_at .nil)) (.flatMap fun arg _ => ?_)
@@ -784,13 +781,10 @@ theorem moved_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     · exact .nil
   | call f args ws dest tail =>
     simp only [evAccesses, Ev.operands]
-    refine .append (.flatMap fun arg mem => ?_) ?_
-    · cases arg with
-      | own l => exact moved_leaf c a (List.mem_filterMap.mpr ⟨.own l, mem, rfl⟩)
-      | ref q => exact moved_resolve c _ a q
-    · split
-      · exact .map fun _ _ => moved_none
-      · exact .nil
+    refine .flatMap fun arg mem => ?_
+    cases arg with
+    | own l => exact moved_leaf c a (List.mem_filterMap.mpr ⟨.own l, mem, rfl⟩)
+    | ref q => exact moved_resolve c _ a q
   | _ =>
     simp only [evAccesses]
     repeat' first

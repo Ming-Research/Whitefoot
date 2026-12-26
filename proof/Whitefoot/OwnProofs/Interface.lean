@@ -1255,7 +1255,7 @@ theorem shares_of_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {
   have hf : f ∈ st.frames := by
     rw [hfr]
     exact List.mem_cons_self
-  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := (hsh hend s st hs f hf).1
+  obtain ⟨fn', j', b', a', G, hp', hb', ha', hG⟩ := hsh hend s st hs f hf
   rw [hp] at hp'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hp')
   obtain rfl := Option.some.inj (hb'.symm.trans hb)
@@ -1470,8 +1470,8 @@ theorem rowEventsAgree_of_shared (row : RowEventsAgreeShared)
     (history : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P),
       R.Reached m → R.AgreedRun m) :
     RowEventsAgree := by
-  intro C P Ty _ _ R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag hok
-  exact row C P Ty R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ht ha ho hag
+  intro C P Ty _ _ R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ha ho hag hok
+  exact row C P Ty R m s st f fn j b node a o store evs ctl hr hrun hp hb hn ha ho hag
     (Realized.shares_of_running (history C P Ty R m hr).share hrun hp hb ha) (history C P Ty R m hr) hok
 
 /-! ## Block D, the row and its obligations

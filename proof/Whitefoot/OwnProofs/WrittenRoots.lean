@@ -175,12 +175,9 @@ private theorem rooted_event (bindings : ∀ y, allow (.binding y)) {c : Ctx Ty}
       (.map fun z _ _ => binder z.1)) (covered l cov)
   | call fn args ws dest tail =>
     simp only [evAccesses]
-    refine .append (rooted_args good fun q sp mem => places q ?_) ?_
-    · simp only [Ev.places]
-      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
-    · split
-      · exact .map fun i _ _ => binder _
-      · exact .nil
+    refine rooted_args good fun q sp mem => places q ?_
+    simp only [Ev.places]
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
   | ret s r =>
     simp only [evAccesses]
     exact rooted_leaves good fun p hp => places p (List.mem_append_left _ (Src.mem_places.mpr hp))

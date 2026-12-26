@@ -497,7 +497,7 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
   obtain ⟨v, m₁, given', wrote, rfl⟩ := HostCalls.resume_step live found going more owes mode taken
   have red : x.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 x mem).redirect
   rw [Strand.reached_nil red] at wrote
-  obtain ⟨bare, ⟨td, w, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
+  obtain ⟨⟨td, w, out, fit, lands⟩, _⟩ := awaits_waiting reach run mem mode f callers b a stands
   have value : v = .owned w := by
     rcases (HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode).2 with none' | some'
     · cases none'.symm.trans given'
@@ -505,7 +505,6 @@ theorem resumed {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pending =
       exact out
   rw [value] at wrote
   have level := level_waiting reach run live mem mode stands
-    (bare (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1)
   have after := write_outcome reach (stands.static reach mem) (Level.emit level s (k := .hostResume k) trivial)
     (by rw [Machine.emit_store]; exact lands) fit wrote
   exact ⟨m₁, f, callers, b, a, stands, after, by rw [eq]; rfl, by rw [eq]; rfl, by rw [eq]; exact strands⟩

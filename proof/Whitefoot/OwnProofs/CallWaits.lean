@@ -695,13 +695,11 @@ theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.pending 
 def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
     (hr : R.result m st f = .ok store evs (.call entry args dests resume))
-    {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty} {e : Ev Ty}
-    {ws : List (RPlace Ty)}
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty} {e : Ev Ty}
     (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
-      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1)
-    (he : node.evs.getLast? = some e) (hc : e.callee = some (fa, ws)) : RowDone C P Ty := by
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1) : RowDone C P Ty := by
   have entryAgrees :
       frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
     obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
@@ -952,9 +950,8 @@ private theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
     CopyAt tc store rt dest t sel ∧ ∀ b es, sel = .elems b es → (tc.elem t).isSome = true := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp param
   have ok := List.all_eq_true.mp entries i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, hit, argTyped, written, Bool.not_true, Bool.false_or, Bool.false_and, Bool.or_false,
-    Bool.and_eq_true] at ok
-  have typed := ok.1
+  simp only [hi, hit, argTyped, written, Bool.not_true, Bool.false_or, Bool.false_and, Bool.or_false] at ok
+  have typed := ok
   cases get : store.root? (.binding act (entryName name)) with
   | none => simp [rootSel, get] at root
   | some v =>
@@ -1740,7 +1737,7 @@ private theorem CheckedCall.localArgument
       d.store d.events d.ctl d.reached d.running d.point d.body d.atNode
       d.state d.out d.agrees d.shared d.history d.ran
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
-    have fit := ag.1.1.1.1.1 x survives
+    have fit := ag.1.1.1.1 x survives
     rw [decl] at fit
     exact fit
   have keep (t : Store)
@@ -3583,8 +3580,8 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
       have ne : (e'.path.param == e.path.param) = false := by
         rw [px']
         exact beq_false_of_ne same
-      simp only [ne, Bool.false_or, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h2
-      have h3 := List.all_eq_true.mp h2.1 z hz
+      simp only [ne, Bool.false_or] at h2
+      have h3 := List.all_eq_true.mp h2 z hz
       rw [px', hr] at h3
       cases v with
       | owned => simp [Held.targets] at here
@@ -3843,7 +3840,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     Joins.Transfer k ((evStep c before e).1.atHeader k (reboundAt b k)) u →
     waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k f.act fa fresh dests = true := by
   intro c before call tr
-  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho
   have params := (h.1.comparedRows hb hn ha he hcb hrow).1
   have attr := h.1.attributedWrites hb hn ha he hrow
   -- The state a row entry writes in is one its reference reaches, and so one

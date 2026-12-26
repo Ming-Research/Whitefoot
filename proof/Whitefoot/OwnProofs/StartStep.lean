@@ -49,7 +49,7 @@ theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g �
     (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
-    (fun _ _ _ _ => h.named g mem _) (fun z _ _ => h.named g mem z.name) h.ranges
+    (fun z _ _ => h.named g mem z.name) h.ranges
     (hloc_of_eq h.walk h.same (h.own g mem) fun z _ _ => h.named g mem z.name)
     (fun _ _ _ _ _ _ _ valid => valid) old
 
@@ -68,7 +68,7 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
     rw [val g, trace, h.types (R := R)]
     exact h.agrees (sub g hg) agree
   · intro g hg above ha
-    exact waitsHeldAt_local (R := R) h.same h.distinct h.distinct' (h.own g (sub g hg)) (h.own above ha)
+    exact waitsHeldAt_local (R := R) h.same (h.own g (sub g hg)) (h.own above ha)
   · rintro g hg above ha rest hs more ⟨⟨fn, j, b, a, hn, hb, hst, free⟩, ready, distinct⟩
     refine ⟨⟨fn, j, b, a, hn, hb, hst, fun z hz valid v hv => free z hz valid v ?_⟩, fun i p hp => ?_, distinct⟩
     · rw [← h.same.root _ (h.own g (sub g hg) z.name)]

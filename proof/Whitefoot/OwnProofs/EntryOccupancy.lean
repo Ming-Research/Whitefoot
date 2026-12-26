@@ -275,7 +275,7 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   have agree := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agree
   have fit : selFitsExcept d.R.tc d.m.store [] u (rootSel d.m.store d.f.act (.refParam x)) = true := by
-    have h := List.all_eq_true.mp agree.1.1.1.1.2 _ hp
+    have h := List.all_eq_true.mp agree.1.1.1.2 _ hp
     simpa [row] using h
   have sel : rootSel d.m.store d.f.act (.refParam x) = v.sel? := by
     simp only [rootSel, saved]
@@ -284,8 +284,8 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
   have ok := List.all_eq_true.mp (EntriesTyped.inputFacts d).2.1 i
     (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
-  simp only [hi, row, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ok
-  exact target_fit saved ((Bool.or_eq_true_iff.mp ok.1).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
+  simp only [hi, row, Bool.not_true, Bool.false_or] at ok
+  exact target_fit saved ((Bool.or_eq_true_iff.mp ok).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
 
 /-- An entry target holds a value when the row starts. -/
 theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :

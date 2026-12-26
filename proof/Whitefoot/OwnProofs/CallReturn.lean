@@ -357,7 +357,6 @@ theorem updateEntryApart : UpdateEntryApart := by
   obtain ⟨k, _, _, _, _, edge, _⟩ := callEdge (R := R) (m := u.before) (f := u.caller) hn ctrl
   obtain ⟨_, out, _⟩ := u.step.1.edgeStates hb hn ha u.last edge
   let row := u.step.callContext u.pending u.mode u.frames u.result u.point hb hn ha out
-    u.last (fa := u.fa) (ws := u.written) rfl
   refine List.all_eq_true.mpr fun w hw => ?_
   rw [store, act] at hw
   have params := (row.reached.comparedRows hb hn ha u.last hcb sub).1

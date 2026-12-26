@@ -201,22 +201,11 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
         simp only [eq]
   | _ => rfl
 
-/-- What the entries, or the structural ones, of a frame of the running strand
-select only narrows at the strand's row. -/
-theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat}
-    {b part : Body Ty} (of : CallScope.Part R.tc b part) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
-    WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
-  have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
-  have top : f ∈ st.frames := by
-    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
-    rw [stack]
-    exact List.mem_cons_self
-  refine narrow_of_within (within_writes.row of body reach run ?_ res)
-  intro act
-  rw [(ExitActs.frames_unique reach strand strand top mem act).2]
-  exact ⟨ja, point⟩
+/-- What the entries, or the structural ones, of a frame select only narrows at the strand's row. -/
+theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} (part : Body Ty) (a : ActId)
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
+    WritesNarrow (writeEntryPlaces m.store part a) (writeEntryPlaces u part a) :=
+  narrow_of_within (within_writes.row reach run res)
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
@@ -235,8 +224,8 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
   | some ba =>
     refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
-    have whole := above_narrow (R := R) .whole reach run res mem pointA body
-    have parts := above_narrow (R := R) .structural reach run res mem pointA body
+    have whole := above_narrow (R := R) ba above.act reach run res
+    have parts := above_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
     exact waits_same w.body body (Realized.ins_of_stateAt w.body w.state) same (holders fn r b a w) whole parts held
 
 omit [Code C P] [DecidableEq Ty] in
@@ -831,8 +820,8 @@ theorem entry_no_begin {k : Nat} {x : String} {t : Ty} (param : b.params[k]? = s
   refine Bool.eq_false_iff.mpr fun begins => ?_
   have all := (Bool.and_eq_true_iff.mp (h.outside_state begins)).1
   have one := List.all_eq_true.mp all k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp param).1)
-  simp only [param, root, Option.all_some, Bool.and_eq_true] at one
-  have no : false = true := Held.allStates_at one.1 (.inl hq) state
+  simp only [param, root, Option.all_some] at one
+  have no : false = true := Held.allStates_at one (.inl hq) state
   cases no
 
 theorem holder_no_begin {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) {v : Held}

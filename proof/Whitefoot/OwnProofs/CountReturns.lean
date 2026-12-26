@@ -518,7 +518,7 @@ theorem ret_holding (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) : st.h
     · exact sh.elim
     · exact sh
     · rename_i x eq
-      exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2.2 s0 r0 rfl).elim
+      exact ((T.row.rf.quiet x eq (Ev.ret s0 r0) (List.mem_of_getLast? last)).2 s0 r0 rfl).elim
   · exact sh
 
 theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node) (outer : st.id = [])
