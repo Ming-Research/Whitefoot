@@ -431,12 +431,12 @@ one.
   call [PROG-3].
 - `host`: the host's execution histories meet appendix B, and the outcomes it
   produces its declarations [HOST-2, HOST-3]. The construct table's rows
-  make no host call, receive no host input and end no execution yet, so it
-  constrains no step of `Reader.code` beyond the history.
+  call the host where the reader names a host function's instance
+  (`RowParams.target`).
 - `supplied` and `definitions`: each definition the build supplies implements
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
-  of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
-  `StopOwner.unmodeled`.
+  of `Prelude/Supplied.lean` yet: a call of one stops at the definition's
+  entry (`whyUnlinked`), a reason of `StopOwner.unmodeled`.
 - `choice`: at each launch an execution reaches, the compiler overlaps only
   what the judgment permits of the place it is made from [PAR-1].
 
