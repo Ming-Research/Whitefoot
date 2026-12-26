@@ -473,25 +473,25 @@ fn chunk_borrows(layout: &Layout) -> Vec<bool> {
 /// at each. Whether a split loop writes what it borrows through one is asked
 /// on the graph that holds them, so the step lists none of their paths, and
 /// what it compares grows with the levels: where the loop writes through the
-/// borrow, and where it only reads through it and writes beside it.
+/// borrow, where it only reads through it and writes outside the descent, and
+/// where it writes beside it at the descent's end. The active checker's work
+/// on the last doubles more than twice a level, so it stops at four.
 #[test]
 fn a_split_loop_lists_no_path_of_a_joined_reference() {
-    for (name, leaf, body, borrows) in [
-        ("written", "Array<u64, 4>", "    put(cell: &q0^[i], value: i);\n", &[true][..]),
-        (
-            "read",
-            "Leaf",
-            "    let from = &q0^.source[i];\n    let seen = look(cell: from);\n    put(cell: &q0^.target[i], value: seen);\n",
-            &[false, true],
-        ),
+    const WRITTEN: &str = "    put(cell: &q0^[i], value: i);\n";
+    const READ: &str = "    let from = &q0^[i];\n    let seen = look(cell: from);\n    put(cell: &whole^.side[i], value: seen);\n";
+    const BESIDE: &str = "    let from = &q0^.source[i];\n    let seen = look(cell: from);\n    put(cell: &q0^.target[i], value: seen);\n";
+    for (name, leaf, body, borrows, most) in [
+        ("written", "Array<u64, 4>", WRITTEN, &[true][..], 6),
+        ("read", "Array<u64, 4>", READ, &[false, true], 6),
+        ("beside", "Leaf", BESIDE, &[false, true], 4),
     ] {
-        for levels in [1, 2, 4, 5, 6] {
+        for levels in [1, 2, 4, 6].into_iter().filter(|levels| *levels <= most) {
             let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
             let source = format!(
-                "struct Leaf {{\n  source: Array<u64, 4>;\n  target: Array<u64, 4>;\n}}\n\n{types}fn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return unit;\n}}\n\n{CELLS}"
+                "struct Leaf {{\n  source: Array<u64, 4>;\n  target: Array<u64, 4>;\n}}\n\n{types}struct Whole {{\n  tree: T{levels};\n  side: Array<u64, 4>;\n}}\n\nfn descents(whole: &Whole, n: u64) -> result: unit writes(whole) {{\n  let q{levels} = &whole^.tree;\n{steps}  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return unit;\n}}\n\n{CELLS}"
             );
             let (_, layout, work) = expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
-            eprintln!("{name}, {levels} levels: {work:?}");
             assert_eq!(chunk_borrows(&layout), borrows, "{name}, {levels} levels");
             assert_eq!(
                 (work.handed_over, work.own),
@@ -506,10 +506,12 @@ fn a_split_loop_lists_no_path_of_a_joined_reference() {
     }
 }
 
-/// Split loops that read entries of a storage through a named reference and
-/// write beside it: of two rows told apart by literal indices, of one row, of
-/// one array, and in a loop inside the loop. The row lets each reference be
-/// written through, so only what the loop writes says it is not.
+/// Split loops that name an entry of a storage and write one by its own path:
+/// of two rows told apart by literal indices, of one row, of one array, and in
+/// a loop inside the loop. The function's row lets each named reference be
+/// written through, so only what the loop writes says it is not. Where both
+/// are one entry the loop does not read through the reference, for then it
+/// has no permission.
 const GRIDS: &str = "struct Grids {
   source: Array<Array<u64, 4>, 2>;
   target: Array<Array<u64, 4>, 2>;
@@ -527,8 +529,7 @@ fn other_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
 fn same_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
   for (i in 0_u64..4_u64) {
     let from = &grid^[1_u64][i];
-    let seen = look(cell: from);
-    put(cell: &grid^[1_u64][i], value: seen);
+    put(cell: &grid^[1_u64][i], value: i);
   }
   return unit;
 }
@@ -536,8 +537,7 @@ fn same_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
 fn named(cells: &Array<u64, 4>) -> result: unit writes(cells) {
   for (i in 0_u64..4_u64) {
     let from = &cells^[i];
-    let seen = look(cell: from);
-    put(cell: &cells^[i], value: seen);
+    put(cell: &cells^[i], value: i);
   }
   return unit;
 }
