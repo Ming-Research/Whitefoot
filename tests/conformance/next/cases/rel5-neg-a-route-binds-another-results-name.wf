@@ -1,0 +1,15 @@
+enum Span {
+  Range(low: u64, high: u64);
+  Empty();
+}
+
+fn cut(n: u64) -> (kept: Span, spare: u64) pure contract {
+  requires n <= 9_u64;
+  ensures when kept is Range(low: spare): spare == 5_u64;
+} {
+  return Span::Range(low: 1_u64, high: n), 5_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
