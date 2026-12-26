@@ -224,7 +224,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) ⟨hs, hk⟩
+        refine set (keep hm ?_) ⟨cons hk hc, hk⟩
         exact (Machine.emit_strands _ _ _).trans rfl
     · split at h
       · cases h
@@ -236,7 +236,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
             ((Machine.emit_strands _ _ _).trans rfl)))) ⟨cons hk hc, mode⟩
         · cases h
   | input => exact hk.elim
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · cases h
@@ -667,7 +667,7 @@ private theorem control_reason {env : Env} {st : Strand P} {f : Frame P} {caller
         | (cases h; done)
         | (cases h; exact write_fine (by assumption))
         | (cases h; exact writes_fine (by assumption))
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     simp only [applyControl] at h
     split at h
     · rename_i member
