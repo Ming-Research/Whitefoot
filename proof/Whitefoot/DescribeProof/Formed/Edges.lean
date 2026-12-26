@@ -304,7 +304,7 @@ theorem goes_header (counted : prodAt f.body pt.pos = some "for_stmt") :
     Goes f pt (some ((pt.pos, 2), [.header pt.pos])) := by
   intro a h run
   cases h
-  refine ⟨⟨?_, run⟩, later_phase (by decide), enters_own (by decide) (by decide)⟩
+  refine ⟨⟨?_, run⟩, later_phase (by decide), enters_own (p := 2) (by decide) (by decide)⟩
   simp [headerOf, entryLoop, counted]
 
 /-- The loop a `break` or `continue` leaves or continues is a statement that
