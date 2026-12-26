@@ -166,7 +166,7 @@ private theorem saved_present (at' : w.At m) (h : R.StepFrom m s st m')
       · cases rest : above ++ g :: w.below with
         | nil => simp at rest
         | cons x xs =>
-          rw [rest] at was
+          have was : st.frames = _ :: x :: xs := was.trans (congrArg (List.cons _) rest)
           obtain ⟨_, ⟨none, _⟩ | ⟨p, v, saved, _, _, put, _⟩⟩ := ReturnStep.returned h pending mode was res
           · rw [none] at dest
             cases dest
@@ -272,7 +272,7 @@ theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.Agreed
       ∀ q, q.root = r → Spared w.chosen q → w.Present n q → store.holds q = true := by
   have bound := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).bound
   have edits := (FrameStep.execRow_frame _ _ _ _ _ _ res bound).2.2 r
-  have under : ∀ p v, (∃ a u, RowEvent.access a u ∈ evs ∧ a.writes = true ∧ a.place = p ∧
+  have under : ∀ (p : Place) (v : Option Held), (∃ a u, RowEvent.access a u ∈ evs ∧ a.writes = true ∧ a.place = p ∧
       (v = none → a.kind = .consume)) → p.root = r → ∃ a u c, RowEvent.access a u ∈ evs ∧ a.place = p ∧
       (v = none → a.kind = .consume) ∧ w.chosen c ∧ c.covers p = true ∧
       (a.kind = .consume → a.updateTarget = false → c.path.length < p.path.length) := by
