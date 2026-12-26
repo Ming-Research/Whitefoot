@@ -435,6 +435,8 @@ def cells : TypeCells T where
   scalar _ _ := false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 abbrev within (tc : TypeCells T) : StateSetting := { stSetting with rangeCells := some tc }
 abbrev runs : StateSetting := within cells
 

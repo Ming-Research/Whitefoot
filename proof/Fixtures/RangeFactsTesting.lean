@@ -38,6 +38,8 @@ def cells : TypeCells T where
   scalar _ _ := false
   releaseAction _ := false
   word := u64
+  size _ := none
+  noValue _ := false
 abbrev runs : StateSetting := { stSetting with rangeCells := some cells }
 abbrev Runs := State runs
 
