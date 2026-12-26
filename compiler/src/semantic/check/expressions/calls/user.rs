@@ -1049,7 +1049,8 @@ impl<'unit> Checker<'_, 'unit> {
         // several where a joined reference names the target. Both are
         // resolved before any effect of the call, so a subscript read in each
         // from one source holds one value.
-        let copies = !first_value.is_empty() && first_value.provably_same_while(&target.members, true);
+        let copies =
+            !first_value.is_empty() && first_value.provably_same_while(&target.members, true);
         if !self.body.takes_update_target(call) && !copies {
             return Ok(());
         }

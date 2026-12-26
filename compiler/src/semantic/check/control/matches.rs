@@ -20,8 +20,7 @@ use super::super::super::places::{PlaceRoot, PlaceStep, Places};
 use super::super::super::tree::ConditionalAlternative;
 use super::super::references::{ReferenceInfo, RequiredReferent};
 use super::super::{
-    CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, TypedExpression,
-    selected_places,
+    CheckStop, Checker, EffectSet, LocalBinding, RefinementWitness, selected_places,
 };
 use super::{BlockResult, ControlCounters, ControlScope, GiveContext, LoopTransferState};
 use crate::syntax::views::MatchArmHeader;
