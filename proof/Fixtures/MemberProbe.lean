@@ -201,12 +201,12 @@ def twoIfs := mainOf ["  let x = 0_u64;", "  let y = 0_u64;",
   "  if 0_u64 == 0_u64 {", "    let k = 5_u64;", "    set x = k;", "  }",
   "  if 0_u64 == 0_u64 {", "    let k = 6_u64;", "    set y = k;", "  }"]
 def twoLoops := mainOf ["  let x = 0_u64;", "  let y = 0_u64;",
-  "  for i in 0_u64..2_u64 {", "    set x = i;", "  }",
-  "  for i in 0_u64..2_u64 {", "    set y = i;", "  }"]
-def sameCell := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    set a[0_u64] = i;", "  }"]
+  "  for (i in 0_u64..2_u64) {", "    set x = i;", "  }",
+  "  for (i in 0_u64..2_u64) {", "    set y = i;", "  }"]
+def sameCell := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[0_u64] = i;", "  }"]
 def sameSet := mainOf ["  let x = 0_u64;", "  set x = 1_u64;", "  set x = 2_u64;"]
-def fill := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    set a[i] = 7_u64;", "  }"]
-def computed := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    let k = i + 1_u64;",
+def fill := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[i] = 7_u64;", "  }"]
+def computed := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    let k = i + 1_u64;",
   "    set a[k] = i;", "  }"]
 
 #eval show IO Unit from do
@@ -227,6 +227,6 @@ def computed := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    le
     if runs d env (some [0, 0]) 60 false [main "a" [0]] [cells vs] == expected then []
     else [s!"iterations that write one element, {what}: ended otherwise"]
   let problems := all.flatten ++ apart ++ ends "in order" {} [1, 0] true ++ ends "taken" overlapTaken [1, 0] false
-  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+  unless problems.isEmpty do throw <| IO.userError (" | ".intercalate problems)
 
 end MemberProbe
