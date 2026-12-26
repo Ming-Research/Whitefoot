@@ -36,6 +36,7 @@ import Whitefoot.Prelude.Records
 import Whitefoot.Prelude.Boundary
 import Whitefoot.Prelude.Storage
 import Whitefoot.Prelude.Supplied
+import Whitefoot.Prelude.LinkedSource
 import Whitefoot.Prelude.Statements
 import Whitefoot.Prelude.ReadData
 import Whitefoot.Prelude.ReadBytes
@@ -514,6 +515,7 @@ import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
@@ -589,6 +591,7 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceRowsRealize
 import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.PremiseForms
@@ -1250,6 +1253,7 @@ import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
