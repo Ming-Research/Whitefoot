@@ -192,6 +192,7 @@ pub(super) fn check_correspondence<'a>(
                     spelling: declarations[*definition].spelling().to_owned(),
                     reason: "the definition repeats its interface declaration's complete signature and contract: equal parameters, results, generics, effect row and clauses, compared by resolved identity",
                 },
+                unformed: None,
             });
         }
     }
