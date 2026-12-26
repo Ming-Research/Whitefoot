@@ -831,7 +831,7 @@ theorem edge_lands (reach : R.Reached m) (step : R.Goes m (.strand s) m') {t t' 
     rw [List.mem_singleton.mp mem']
     exact (shared a state y hy valid kept).1
   · intro x hx valid held root q hq
-    simp only [SeqRun.outAt, Realized.analysis, body, Option.map_some, Option.bind_some] at left
+    simp only [Realized.outAt, Realized.analysis, body, Option.map_some, Option.bind_some] at left
     have tr := Joins.edge_transfer pass reach.1.2.1 body atNode edge left ins
     obtain ⟨y, hy, name, yvalid, keep⟩ := KeySets.transfer (rt := R.rootTy o'.frames m'.store) (G := G) tr
       (SelectorIdentities.analysis_separate (named_body reach body) ins) carry

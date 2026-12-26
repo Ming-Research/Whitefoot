@@ -138,7 +138,7 @@ private theorem edge (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.
   cases hb
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have out := d.out
-  simp only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
+  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
   have post := run_tracks d (input d.fn d.j d.b d.input d.point d.body d.state)
   exact post.transfer (Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode follows out
     (Realized.ins_of_stateAt d.body ha))

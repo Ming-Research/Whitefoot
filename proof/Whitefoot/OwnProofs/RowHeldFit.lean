@@ -1735,7 +1735,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
     have ho : ((analyzeBody d.R.tc (d.R.pr d.fn) d.b).pass.outs[d.j]?).bind id = some d.output := by
       have := d.out
-      simpa only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
+      simpa only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
     have good := pass.outGood lt ho
     have resolved := (good.holders.paths h hm w.loc hloc).known
     have outside : passedRefsOutside d.store d.f.act = true :=
@@ -1954,7 +1954,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
     have ltj := (List.getElem?_eq_some_iff.mp d.atNode).1
     have ho : ((analyzeBody d.R.tc (d.R.pr d.fn) d.b).pass.outs[d.j]?).bind id = some d.output := by
       have := d.out
-      simpa only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
+      simpa only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] using this
     have good := pass.outGood ltj ho
     have resolved := (good.holders.paths h hm w.loc hloc).known
     have outside : passedRefsOutside d.store d.f.act = true :=

@@ -24,7 +24,7 @@ private theorem liveAtEndpoint {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (hb : R.prog[fn]? = some b) (hs : R.stateAt fn j = some a ∨ R.outAt fn j = some a) :
     TrackedLive (fun x => b.isOwn x = true) a := by
   obtain ⟨extra, hp⟩ := final_pass hc hf hb
-  simp only [Realized.stateAt, SeqRun.outAt, Realized.analysis, hb, Option.map_some,
+  simp only [Realized.stateAt, Realized.outAt, Realized.analysis, hb, Option.map_some,
     Option.bind_some] at hs
   have hj : j < b.nodes.length := by
     apply Nat.lt_of_not_ge

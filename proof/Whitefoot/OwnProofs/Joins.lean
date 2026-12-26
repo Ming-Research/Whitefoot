@@ -2698,7 +2698,7 @@ def EdgeKeepsSelectors : Prop :=
 theorem edgeKeepsSelectors : EdgeKeepsSelectors := by
   intro C P Ty code dec R fn j k b node o a x hc hf hb hn he ho ha hx hv
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
-  simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
   obtain ⟨y', hy', name, valid, kept⟩ := tr.refs x hx hv
   let rb := reboundAt b k
@@ -2725,7 +2725,7 @@ theorem edgeKeepsAgreement : EdgeKeepsAgreement := by
     hc hf hb hn he ho ha hcarry hagree
   obtain ⟨ex, hp⟩ := Joins.final_pass hc hf hb
   obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
-  simp only [SeqRun.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
+  simp only [Realized.outAt, Realized.analysis, hb, Option.map_some, Option.bind_some] at ho
   have tr := Joins.edge_transfer hp hf hb hn he ho (Realized.ins_of_stateAt hb ha)
   exact tr.agrees (hp.outGood hj ho) hcarry hagree
 

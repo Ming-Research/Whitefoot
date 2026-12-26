@@ -173,7 +173,7 @@ theorem onward (d : RowDone C P Ty) {n : P} (goes : Strands.EdgeTo d.R.nodeOf d.
   have inside := ExitHistory.edge_lt (R := d.R) d.reached.1.2.1 d.body d.atNode edge
   have state := Realized.stateAt_of (R := d.R) d.body (pass.atNode inside).before
   have left := d.out
-  simp only [SeqRun.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at left
+  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at left
   exact ⟨k, _, next, edge, state,
     Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge left (Realized.ins_of_stateAt d.body state)⟩
 
