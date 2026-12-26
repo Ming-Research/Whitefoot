@@ -2276,7 +2276,7 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} (real : 
       · exact stk.floor.2 sh.f top root
       · exact stk.floor.2 g (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg) root
 
-private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) : 
+private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 R.order m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2 R.order)
     (inv_start h.2.2.1.lawful R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_

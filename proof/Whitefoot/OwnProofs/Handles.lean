@@ -995,7 +995,7 @@ def TerminalHandles : Prop :=
   programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing → R.MembersEnded →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀) → 
+    (∀ m₀, R.PassesThrough m m₀ → HandlesCountedIn m₀) →
     HandlesEndedOrKept (Code.entryStart (P := P) R.code) m
 
 end SeqRun
