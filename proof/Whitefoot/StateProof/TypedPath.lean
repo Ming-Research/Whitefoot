@@ -549,14 +549,15 @@ theorem FromTyped.plain {u : T} {x : Sel} {ts : List (StepR T)} (h : FromTyped t
   cases x with
   | one c => exact PathTyped.plain h
   | elems b es =>
-    have h : RunTyped tc u ts := h
+    have run : RunTyped tc u ts := h
+    clear h
     intro r hr
-    cases h with
+    cases run with
     | nil => cases hr
-    | index h =>
+    | index rest =>
       rcases List.mem_cons.1 hr with rfl | hr
       · rfl
-      · exact h.plain r hr
+      · exact PathTyped.plain rest r hr
     | range | measure =>
       rw [List.mem_singleton.1 hr]
       rfl
