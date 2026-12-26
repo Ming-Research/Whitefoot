@@ -1436,6 +1436,7 @@ import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
+import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.StrandStacks

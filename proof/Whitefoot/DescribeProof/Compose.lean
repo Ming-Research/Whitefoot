@@ -475,7 +475,7 @@ theorem piecesDescribe : PiecesDescribe := by
       rows := rows covered formed typed others R w permits src env start received h free m prior so
       objects := objects covered formed typed others rows R w permits src env start received h free m prior so
       reads := reads covered formed R w permits src env start received h free m prior so
-      enters := enters covered formed typed others rows reads R w permits src env start received h free m prior so
+      enters := enters covered formed typed others rows reads parts R w permits src env start received h free m prior so
       joins := joins covered formed typed others rows R w permits src env start received h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from h free so.execution ready arrives moment valid
       sites := sites formed parts R w permits src env start received h free m prior so }
