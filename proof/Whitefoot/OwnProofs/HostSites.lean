@@ -687,7 +687,7 @@ variable (stack : d.st.frames = d.f :: callers) (below : d.R.SuspendedAgree d.m 
 include stack in
 /-- The place the outcome goes to is typed as the host function's result, and
 no reference still valid after the call selects a place strictly inside it. -/
-theorem dest_ready : ∃ td, h.cb.result = some td ∧
+theorem dest_ready : ∃ td, h.cb.results = [td] ∧
     pendingPosition d.R.tc d.store (d.R.rootTy d.st.frames d.store) td dest = true ∧
     ∀ z ∈ d.output.holders, z.invalid = none → ∀ w, d.store.root? (.binding d.f.act z.name) = some w →
       w.selectsInside dest = false := by
@@ -695,25 +695,14 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
   have last := h.last
   rcases h.kind with ⟨eargs, x, ev, rfl⟩ | ⟨p, eargs, v, ev, sel, matched, tags, x, u, mode, first, fit⟩
   · rw [ev] at typed last
-    obtain ⟨td, decl, result⟩ : ∃ td, d.b.decl? x = some (td, .own) ∧ h.cb.result = some td := by
-      cases de : d.b.decl? x with
-      | none => simp [evTyped, h.body, de] at typed
-      | some pair =>
-        obtain ⟨ty, mode⟩ := pair
-        cases mode with
-        | ref => simp [evTyped, h.body, de] at typed
-        | own =>
-          cases res : h.cb.result with
-          | none => simp [evTyped, h.body, de, res] at typed
-          | some r =>
-            simp only [evTyped, h.body, de, res, Bool.and_eq_true, beq_iff_eq] at typed
-            exact ⟨ty, rfl, congrArg some typed.2.1.symm⟩
+    simp only [evTyped, h.body, List.isEmpty_cons, Bool.false_or, Bool.and_eq_true] at typed
+    obtain ⟨td, result, decl⟩ := resultsTyped_one typed.2.1
     refine ⟨td, result, ?_, ?_⟩
     · simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, stack,
         d.point, d.body, decl, ov_covers_refl]
     · have out : ∃ u, d.output = (writeEffect d.context u (wholeOf x)).bind x := by
         rw [h.output, ev]
-        show ∃ u, (callStep d.context _ eargs h.ws (some x)).1 = (writeEffect d.context u (wholeOf x)).bind x
+        show ∃ u, (callStep d.context _ eargs h.ws [x]).1 = (writeEffect d.context u (wholeOf x)).bind x
         unfold callStep
         generalize eargs.foldl _ (_, ([] : List OwnRejection)) = z
         cases z
@@ -731,7 +720,7 @@ theorem dest_ready : ∃ td, h.cb.result = some td ∧
       exact SharesKept.surviving_clear (c := d.context) decl hz valid hy resolved held.2 receives.stack held.1
   · rw [ev] at typed last
     obtain ⟨td, type, layout, result, param⟩ : ∃ td, d.b.placeTy d.R.tc p = some td ∧
-        argumentLayoutTyped d.R.tc d.b p = true ∧ h.cb.result = some td ∧ u = td := by
+        argumentLayoutTyped d.R.tc d.b p = true ∧ h.cb.results = [td] ∧ u = td := by
       cases hp : d.b.placeTy d.R.tc p with
       | none => simp [evTyped, h.body, hp] at typed
       | some td =>
@@ -773,7 +762,8 @@ theorem beside {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
     exact no
   rcases h.kind with ⟨eargs, x, ev, rfl⟩ | ⟨p, eargs, v', ev, sel, matched, _⟩
   · rw [ev] at last
-    have apart := d.reached.landApart (act := d.f.act) d.body d.atNode d.state last h.body (q := y.1)
+    have apart := d.reached.landApart (act := d.f.act) d.body d.atNode d.state last (List.mem_singleton_self x) h.body
+      (q := y.1)
       fun n root => ((h.writes_from mem).1.2 n root).1
     by_cases prot : Place.binding d.f.act x ∈ protectedDest d.R.tc d.b d.f.act [Place.binding d.f.act x]
     · have no := List.all_eq_true.mp apart _ prot
@@ -811,7 +801,7 @@ theorem beside {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
 
 include stack below in
 /-- The place of the outcome takes a value of the host function's result type. -/
-theorem lands_dest : ∃ td, h.cb.result = some td ∧ Lands d.R (rowFrames d callers) d.store dest td := by
+theorem lands_dest : ∃ td, h.cb.results = [td] ∧ Lands d.R (rowFrames d callers) d.store dest td := by
   obtain ⟨td, result, position, clear⟩ := dest_ready stack h
   have low := low_row stack below h
   have store : (RowControl.rowMachine d).store = d.store := Machine.afterRow_store _ _ _ _
@@ -857,7 +847,7 @@ function's result type, and each value the host writes of its place's. -/
 theorem given (h : HostCall d dest writes) (live : d.st.completed = false) :
     let o := d.f.origin
     let k := (d.m.counts d.f.origin).hostCalls
-    (∃ td v, h.cb.result = some td ∧ d.R.env.inputs.hostOutcome o k = .owned v ∧ fitsTy d.R.tc td v = true) ∧
+    (∃ td v, h.cb.results.head? = some td ∧ d.R.env.inputs.hostOutcome o k = .owned v ∧ fitsTy d.R.tc td v = true) ∧
       ∀ x ∈ (hostWriteTargets d.R.tc h.cb h.hs).zip (d.R.env.inputs.hostWrites o k),
         ∃ t w, x.1.2 = some t ∧ x.2 = .owned w ∧ fitsTy d.R.tc t w = true := by
   obtain ⟨name, args, waits, n, ctl⟩ := h.control
@@ -893,7 +883,9 @@ theorem ready_row (stack : d.st.frames = d.f :: callers)
       (d.R.env.inputs.hostOutcome d.f.origin (d.m.counts d.f.origin).hostCalls) := by
   obtain ⟨⟨td, v, result, outcome, fit⟩, values⟩ := given h live
   obtain ⟨td', result', lands⟩ := lands_dest stack below h
-  obtain rfl := Option.some.inj (result.symm.trans result')
+  obtain rfl : td = td' := by
+    rw [result'] at result
+    exact (Option.some.inj result).symm
   obtain ⟨ps, targets⟩ := typed_pairs (hostWriteTargets d.R.tc h.cb h.hs) fun y hy =>
     let ⟨t, _, type, _⟩ := h.holds y hy
     ⟨t, type⟩
