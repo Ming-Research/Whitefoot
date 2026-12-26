@@ -217,20 +217,31 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
         | some ty' =>
           obtain ⟨tv, typedV', refV⟩ := Option.bind_eq_some_iff.1 typedV
           rw [contentV, typedV] at spot
-          split at spot
-          · next t'' oneV =>
+          cases oneV : (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v (evalAll σ v st)) with
+          | nil =>
+            rw [oneV] at spot
+            cases spot
+          | cons t'' more =>
+          cases more with
+          | cons _ _ =>
+            rw [oneV] at spot
+            cases spot
+          | nil =>
+            rw [oneV] at spot
+            dsimp only at spot
             split at spot
             · next cond =>
               rw [Bool.and_eq_true, Bool.and_eq_true] at cond
               obtain ⟨p, at_, still⟩ := (Option.any_eq_true _ _).1 cond.1.1
               obtain ⟨tg, oneV', settled⟩ := al.held r ver p root at_ still h' tv ty' contentV typedV' refV cond.1.2
-              obtain rfl : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1
-              have same : t''.root = t.root := eq_of_beq cond.2
+              have eq : t'' = tg := (List.cons.inj (oneV.symm.trans oneV')).1
+              have same : tg.root = t.root := by
+                rw [← eq]
+                exact eq_of_beq cond.2
               rcases settled.places u spot with up | word
               · exact .inl up
               · exact .inr ⟨word, by rw [← same]; exact settled.word u spot word⟩
             · cases spot
-          · cases spot
   · have valid' : heldReferenceValid st a v ref = true := by
       unfold referenceValid at valid
       rcases Bool.or_eq_true_iff.1 valid with one | one

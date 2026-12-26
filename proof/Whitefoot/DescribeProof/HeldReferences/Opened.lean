@@ -46,8 +46,7 @@ theorem away_inside {S : State σ} {u : SValuation} {a : ArrivalAt σ} (cover : 
     ∀ x tx, A x tx → x.root ≠ r := by
   intro x tx one
   obtain ⟨y, mem, over⟩ := al.inside x tx one
-  rw [(covers_iff.1 over).1.symm]
-  exact Others.cover_roots (Z := (· ≠ r)) cover away y mem
+  exact fun eq => Others.cover_roots (Z := (· ≠ r)) cover away y mem ((covers_iff.1 over).1.symm.trans eq)
 
 theorem carried_open {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
     (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (formals : ∀ r, T.formal? r = S.formal? r) {u w : SValuation}
@@ -163,7 +162,7 @@ theorem agree_put {s t : Store} {p : Place} {h : Option Held} (put : s.put p h =
   intro q ne
   refine get?_put_apart put ?_
   have none_ : ∀ {x y : Place}, x.root ≠ y.root → x.covers y = false := fun ne =>
-    Bool.eq_false_iff.2 fun one => ne (covers_iff.1 one).1
+    Bool.eq_false_iff.2 fun one => ne (covers_iff.1 one).1.symm
   rw [Place.overlaps, none_ ne, none_ ne.symm]
   rfl
 
@@ -222,7 +221,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have away : Away S a p.root := by
     intro rv mem q at' eq
     have over := beside rv mem q at'
-    have here : p.covers q = true := covers_iff.2 ⟨eq.symm, by rw [empty]; exact List.nil_prefix⟩
+    have here : p.covers q = true := covers_iff.2 ⟨eq, by rw [empty]; exact List.nil_prefix⟩
     rw [Place.overlaps, here, Bool.or_true] at over
     cases over
   have agree := agree_put put
@@ -244,7 +243,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have carried := carried_open wS wT sub formals output.1 took' place entry (A := A) cover away agree stay ty
   have typed : T.tyOf ver = some ty := Extend.tyOf_of_node? node
   refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
-    own rootsT typed (fresh_ne_entry h1 root) ?_ ⟨?_, ?_⟩, fun z has _ was =>
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) ?_ ⟨?_, ?_⟩, fun z has _ was =>
       carried.tracked z has (fun _ _ => trivial) was⟩
   · intro rv mem q h at' held refers valid
     unfold historyAfter at hist
@@ -264,7 +263,7 @@ theorem alive_declare (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     obtain ⟨targets, same⟩ := passes_on wT (node?_mem node).1 (.inr (.inl rfl))
     have still := carried.tracked _ hasS (fun _ _ => trivial) (gives ty ht ref)
     have contents : contentIn (evalAll σ w T) ver = contentIn (evalAll σ w T) (S.canon y) :=
-      content_node (wellFormed_iff.1 wT) w node rfl
+      Writes.content_node (wellFormed_iff.1 wT) w node rfl
     have typeT : T.tyOf (S.canon y) = some ty := by
       rw [tyOf_cases wS wT sub (.inl hasS)]
       exact ht
@@ -356,7 +355,7 @@ theorem alive_atomic (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = t
     exact (lookup_filter_ne root r ne _).trans here
   have carried := carried_open wS wT sub formals output.1 took' place entry (A := A) cover away agree stay ty
   refine ⟨With p ty A, alive_open wS wT sub formals output.1 took' entry cover coverT al empty at_ places away agree newRoot
-    own rootsT typed (fresh_ne_entry h1 root) ?_ ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩, fun z has _ was =>
+    own rootsT typed (ValueActs.fresh_ne_entry h1 root) ?_ ⟨?_, .inl (unknown_of_kind wT mem trivial)⟩, fun z has _ was =>
       carried.tracked z has (fun _ _ => trivial) was⟩
   · intro rv here q h at' held refers valid
     have one := List.all_eq_true.1 hist rv here
@@ -460,7 +459,7 @@ theorem alive_leave {S : State σ} (wS : S.WellFormed = true) {root : String}
   have same' : ∀ x tx, x.root ≠ p.root → (B x tx ↔ A x tx) := by
     refine fun x tx ne => ⟨And.left, fun one => ⟨one, ?_⟩⟩
     obtain ⟨y, mem, over⟩ := al.inside x tx one
-    exact ⟨y, covered mem fun eq => ne ((covers_iff.1 over).1.symm.trans eq), over⟩
+    exact ⟨y, covered mem fun eq => ne ((covers_iff.1 over).1.trans eq), over⟩
   have agree : AgreeOff p.root a.store b.store := fun q _ => by rw [store]
   have carried : Carried σ S u a A T w b B fun h => h.endedBy (.scopeEnd [p.root]) = false := by
     refine ⟨wT, sub, output.1, entry, fun x has kept was => ?_, fun h kept _ ty' y mem one => ?_⟩

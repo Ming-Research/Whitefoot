@@ -218,8 +218,8 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
       (decide es.Nodup && (σ.element ty).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
-        ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-        es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+        ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+        es.all fun q => b.covers q &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true →
       b.root = p.root ∧ ∀ e ∈ es, e.root = p.root := by
     intro b es ty found
@@ -227,8 +227,8 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
     have base := known _ b (fun _ to_ => leadsTo_covers to_) found.1.1.2
     refine ⟨base, fun e among => ?_⟩
     have inside := List.all_eq_true.1 found.2 e among
-    rw [Bool.and_eq_true, Bool.and_eq_true] at inside
-    exact (covers_iff.1 inside.1.1).1.trans base
+    rw [Bool.and_eq_true] at inside
+    exact (covers_iff.1 inside.1).1.trans base
   cases h with
   | owned _ => simp [hp, hr, hv, hty, hb] at at_
   | ref q ks =>
@@ -282,8 +282,8 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
                 (if tg.path.isEmpty then some p
                   else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any
                     ((Capture.element par way).leadsTo · b) &&
-                ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-                es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+                ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+                es.all fun q => b.covers q &&
                   ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) &&
                 b.toPlace != q)) = true := by
             simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_ ⊢
@@ -295,8 +295,8 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
     have was : (tg.capture.isRun && (decide es.Nodup && (σ.element target).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
-        ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-        es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+        ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+        es.all fun q => b.covers q &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome)) = true := by
       simp [hp, hr, hv, hty, hb] at at_ ⊢
       exact at_

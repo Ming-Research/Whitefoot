@@ -77,14 +77,14 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
       (decide es.Nodup && (σ.element ty).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
-        ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-        es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+        ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+        es.all fun q => b.covers q &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true →
       (decide es.Nodup && (σ.element ty).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s' (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
-        ((st.projectionOf tg.root).isSome || (ownedAt s' b).isSome) &&
-        es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+        ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s' b).isSome) &&
+        es.all fun q => b.covers q &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
     intro b es ty x mem over off found
     rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at found ⊢
@@ -165,8 +165,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
                 (if tg.path.isEmpty then some p
                   else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any
                     ((Capture.element par way).leadsTo · b) &&
-                ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-                es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+                ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+                es.all fun q => b.covers q &&
                   ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) &&
                 b.toPlace != q)) = true := by
             simp [hp, hr, hv, hty, hb, hc, hg, hrt, Capture.isSaved] at at_ ⊢
@@ -177,8 +177,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
                 (if tg.path.isEmpty then some p
                   else selectedPlace σ s' (contentIndex (evalAll σ v st)) baseTy parent tg.path).any
                     ((Capture.element par way).leadsTo · b) &&
-                ((st.projectionOf tg.root).isSome || (ownedAt s' b).isSome) &&
-                es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+                ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s' b).isSome) &&
+                es.all fun q => b.covers q &&
                   ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) &&
                 b.toPlace != q)) = true := by
             rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true (_ && _) (b.toPlace != q), beq_iff_eq] at was ⊢
@@ -188,9 +188,9 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
             obtain ⟨e, among, eq⟩ := List.mem_map.1 one
             subst eq
             have inside := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h3).2 e among
-            rw [Bool.and_eq_true, Bool.and_eq_true] at inside
+            rw [Bool.and_eq_true] at inside
             exact ⟨⟨h1, below par way sourceTy _ q ks hc hrt hg rfl h2⟩,
-              runs b es sourceTy q mem (covers_through inside.1.1 over)
+              runs b es sourceTy q mem (covers_through inside.1 over)
                 (fun q' ks0 same eq => by cases same; exact bne_iff_ne.1 h4 eq) h3, h4⟩
           simp [hv, hty, hb, hg, hrt] at now ⊢
           exact now
@@ -199,8 +199,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
     have was : (tg.capture.isRun && (decide es.Nodup && (σ.element target).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
-        ((st.projectionOf tg.root).isSome || (ownedAt s b).isSome) &&
-        es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
+        ((tg.path.isEmpty && (st.projectionOf tg.root).isSome) || (ownedAt s b).isSome) &&
+        es.all fun q => b.covers q &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome)) = true := by
       simp [hp, hr, hv, hty, hb] at at_ ⊢
       exact at_

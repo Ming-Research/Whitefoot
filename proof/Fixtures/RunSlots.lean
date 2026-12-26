@@ -99,6 +99,14 @@ def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n
     "  return 3_u64;\n}\n\n")
   (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
 
+/-- A run of the array that an element of a parameter's run is, in one borrow and
+through a reference to the element. -/
+def ofElement (forms : List String) := program ("fn edit(part: &[Array<u64, 4>], i: u64) -> made: u64 writes(part)" ++
+    " contract {\n  requires i < part^.len;\n} {\n" ++
+    "".intercalate (lines (forms ++ ["set tail^[0_u64] = 9_u64;", "return tail^[1_u64];"]) |>.map (· ++ "\n")) ++ "}\n\n")
+  (lines ([four, "let grid = array_filled::<Array<u64, 4>, 2>(value: v);",
+    "let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ reads))
+
 /-- Each run lies in slots, and some run is as `seen` asks. Where the path
 leads to such storage, words of the length in their place would not lie so.
 `called` says that the run also has the runs a parameter was given. -/
@@ -111,6 +119,10 @@ def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : 
   [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
 #eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
 #eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved] (called := true)
+#eval expectSlots "ofElement" (ofElement ["let tail = &part^[i][1_u64..3_u64];"])
+  [fun r => r.placed && !r.ofReference && r.size == 2] (called := true)
+#eval expectSlots "ofElement, through a reference" (ofElement ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"])
+  [fun r => r.ofReference && r.size == 2] (called := true)
 
 end RunSlots
 
