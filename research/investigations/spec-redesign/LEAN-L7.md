@@ -231,8 +231,8 @@ formation produces, or outside what the parts that fill the interface give:
   setting whose measure read an integer's width then told them apart. TYPE-12
   gives measures only to types with parts, so the part that builds the setting
   proves the hypothesis once.
-- **A range clause's bound variable starts no read** (`readAt`; sections 7
-  and 8). `readAt` of a name looked only at the roots, so a step from a bound
+- **A range clause's bound variable starts no read** (`readAt`; sections 5
+  and 6). `readAt` of a name looked only at the roots, so a step from a bound
   variable read a root of the same name. A substitution, which renames bound
   variables apart, then changed a relation's meaning. A bound variable is an
   integer, which no place holds (REL-3), and TYPE-6 forbids the shadowing in a
