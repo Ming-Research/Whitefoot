@@ -102,7 +102,7 @@ fn every_external_shape_is_classified_context_free() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 9 },
     ) else {
         panic!("external predicates must classify");
@@ -135,7 +135,7 @@ fn generic_numeric_suffixes_classify_without_declared_type_or_bound_context() {
     let lexed = lexed(&bundle).expect("generic identities must remain complete numeric tokens");
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 4 },
     ) else {
         panic!("generic identities must classify without inspecting declarations");
@@ -175,7 +175,7 @@ fn retired_statement_spellings_are_ordinary_identifiers() {
         let lexed = lexed(&bundle).expect("identifier must remain one lower-word token");
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("retired statement spelling must classify as an ordinary identifier");
@@ -213,7 +213,7 @@ fn the_heap_declaration_atoms_leave_ident_and_the_view_atoms_rejoin_typeid() {
         let lexed = lexed(&bundle).expect("atom must remain one word token");
         let TerminalOutcome::Complete(classified) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("atom must classify: {spelling:?}");
@@ -235,7 +235,7 @@ fn unit_retains_fixed_and_literal_memberships() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 1 },
     ) else {
         panic!("unit must classify");
@@ -276,7 +276,7 @@ fn operator_suffix_membership_admits_exactly_the_infix_op_list() {
         };
         let TerminalOutcome::Complete(_) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("{spelling:?} is an infix_op row and must pass membership");
@@ -305,7 +305,7 @@ fn operator_suffix_membership_admits_exactly_the_infix_op_list() {
         };
         let TerminalOutcome::SourceIssue(issue) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("{spelling:?} must fail terminal membership");
@@ -333,7 +333,7 @@ fn malformed_numeric_membership_stops_at_first_source_then_byte() {
     };
     let TerminalOutcome::SourceIssue(issue) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 4 },
     ) else {
         panic!("the first invalid numeric candidate must be rejected");
@@ -380,7 +380,7 @@ fn malformed_literal_and_remainder_fixes_keep_membership_owners_and_tokens() {
         };
         let TerminalOutcome::SourceIssue(issue) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("malformed spelling must fail membership");
@@ -416,7 +416,7 @@ fn malformed_numeric_language_is_rejected_without_rescanning() {
         };
         let TerminalOutcome::SourceIssue(issue) = classify_terminals(
             &lexed,
-            ACTIVE_KERNEL_SPEC_HASH,
+            lexed.source_bundle().rule_set().grammar_hash(),
             TerminalLimits { max_tokens: 1 },
         ) else {
             panic!("malformed numeric spelling must fail terminal membership");
@@ -442,7 +442,7 @@ fn form7_only_numeric_defects_remain_literal_members() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 6 },
     ) else {
         panic!("FORM-7-only defects must survive terminal membership");
@@ -469,7 +469,7 @@ fn source_boundaries_and_empty_partitions_survive_classification() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 3 },
     ) else {
         panic!("source partitions must classify");
@@ -535,7 +535,7 @@ fn token_limit_is_inclusive_and_precedes_membership_work() {
         actual,
     }) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 1 },
     )
     else {
@@ -557,12 +557,12 @@ fn repeated_classification_is_deterministic() {
     };
     let first = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 7 },
     );
     let second = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 7 },
     );
     let (TerminalOutcome::Complete(first), TerminalOutcome::Complete(second)) = (first, second)
@@ -596,7 +596,7 @@ fn active_contract_reserves_fixed_spellings_and_frees_retired_effect_words() {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 6 },
     ) else {
         panic!("reserved spellings must classify under the active contract");

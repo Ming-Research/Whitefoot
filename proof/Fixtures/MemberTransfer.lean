@@ -1095,10 +1095,10 @@ theorem copy_start {b : MemberSite Point} {s : StrandId} {store : Store}
     exact eq
 
 theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m) :
-    b.Targets view den types ∧ b.Contributions code env types := by
+    b.Targets code env view den types ∧ b.Contributions code env types := by
   obtain ⟨cells, start⟩ := site_shape launch
   constructor
-  · simp [MemberSite.Targets, cells]
+  · exact MemberSite.targets_none cells
   · intro s k mem _
     rw [start] at mem
     refine ⟨?_, ⟨.inl rfl, ?_⟩, ?_⟩

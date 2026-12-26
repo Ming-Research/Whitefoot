@@ -227,7 +227,7 @@ end steps
 
 section running
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
-  {m n n' m₁ n₁ v₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P}
+  {m n m₁ n₁ v₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P}
   {later : List (Strand P)} {k : MemberKey} {q : Pending} {rest : List Pending} {e : List Effect}
 
 /-- No drop the running member owes is of its first activation, which its
@@ -282,10 +282,11 @@ took the same program step, or none beside an object's cleanup. -/
 theorem owed_beside (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     {a : Strand P} (owes : x.pending = q :: rest)
     (below : pendingStep m a (q.onStack o.site x.id) = .next m₁ e)
+    (whole : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e) (held : o.Holds c env n₁.touches)
     (goes : (n.OwesCleanup x.id ∧ v₁ = o.varied) ∨
       (¬ n.OwesCleanup x.id ∧ stepBy c env.solo o.varied x.id = some v₁)) :
     ∃ log, (∀ a, a ∈ log ↔ ∃ ev ∈ stepEvents o.varied v₁, ev.kind = .access a) ∧
-      o.site.Beside x.id m.store (· ∈ x.activations) log (n.Frees x) m₁.store v₁.store := by
+      o.site.Beside o.parts x.id m.store (· ∈ x.activations) log (n.Frees x) m₁.store v₁.store := by
   obtain ⟨st, k, h⟩ := runner faithful run
   have start := beside_start h (running_between faithful run) run.listed run.first
   have calm := owed_calm h owes
@@ -299,7 +300,7 @@ theorem owed_beside (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
       cases no
     obtain ⟨_, step⟩ := goes.resolve_left fun h => quiet h.1
     obtain ⟨⟨v, tail, lookV, owesV⟩, releases, _⟩ :=
-      memberPendingLowers C P Q c env J T L m n os o x later y q rest faithful run owes program
+      memberPendingLowers C P Q c env J T L m n n₁ os o x later y q rest e faithful run owes program whole held
     obtain ⟨w, eV, raw, rfl⟩ := ReplayControl.soloStepBy step
     obtain ⟨hend, ⟨v', lookV', liveV⟩, room⟩ := stepStrand_next_shape raw
     obtain rfl := Option.some.inj (lookV.symm.trans lookV')
@@ -382,20 +383,21 @@ theorem owed_beside (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
 /-- A step the running member owes is its starter's below. -/
 theorem member_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
     (frames : x.frames ≠ []) (early : ¬ AfterIncomplete n (n.originOf x.id)) (owes : x.pending = q :: rest)
-    (step : stepBy c (env.below (L + 1)) n x.id = some n') :
+    (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e) {ps : List Place}
+    (held : ∀ q ∈ os, q.Holds c env ps) (sub : ∀ p ∈ n₁.touches, p ∈ ps) :
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧
-        LevelRelated c env T L m' n' := by
-  obtain ⟨n₁, e, raw⟩ := stepBy_next step
-  obtain rfl := ReplaySteps.commitOf step raw
-  obtain ⟨m₁, low⟩ := SerialMemberEffect.of_owed faithful run owes raw
+        LevelRelatedAt c env T L ps m' (commit n₁ e) := by
+  have listed : o.Holds c env n₁.touches := (held o run.listed).mono sub
+  obtain ⟨m₁, low⟩ := SerialMemberEffect.of_owed faithful run owes raw listed
   obtain ⟨st, k, h⟩ := runner faithful run
   obtain ⟨_, framesY, ⟨_, pendingY, liveY⟩, _⟩ := memberStands C P Q c env J T L m n os o x later y faithful run
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
   have above := raw
   rw [stepStrand_pending hend h.look h.live full owes] at above
   have below := low
-  rw [stepStrand_pending (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [stepStrand_pending (run.pair.related.shared.ended.1.trans run.unended) run.starter liveY
     (SerialMemberStep.room faithful run.pair.inside.reaches) (p := q.onStack o.site x.id)
     (rest := rest.map (Pending.onStack o.site x.id)) (by rw [pendingY, owes]; rfl)] at below
   have framesM : y.frames ≠ [] := by
@@ -415,13 +417,13 @@ theorem member_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runn
     rw [List.map_append, List.map_congr_left (g := id) fun p hp => (plain p hp).1, List.map_id]
   refine member_lowers (x' := { x with steps := x.steps + 1, pending := pend ++ rest })
     (y' := { y with steps := y.steps + 1, pending := pend ++ rest.map (Pending.onStack o.site x.id) })
-    faithful run early step raw low (by rw [eqU, eqV]; exact like_shared both _ _ e)
+    faithful run early step raw held sub low (by rw [eqU, eqV]; exact like_shared both _ _ e)
     (by rw [eqU, eqV]; exact both.members) ?_ h.live (fun v₁ goes => ?_)
     (fun r freed => owed_freed faithful run owes below above freed) ?_ ?_ fun s ne => ?_
   · rw [eqV]
     exact FrameStep.strand?_setStrand_self v rfl ((StrandOrigins.strand?_same strandsV _).trans h.look)
   · rw [acts]
-    exact owed_beside faithful run owes below goes
+    exact owed_beside faithful run owes below raw listed goes
   · rw [eqU]
     exact FrameStep.strand?_setStrand_self u idY ((StrandOrigins.strand?_same strandsU _).trans run.starter)
   · show _ = ({ y with
@@ -486,10 +488,12 @@ theorem serialPending : SerialPending := by
       cases owes
     | true =>
       obtain ⟨n₁, e, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
-      obtain ⟨os, o, x, later, y, run, rfl, frames, _⟩ :=
-        SerialMemberEffect.runs_member faithful pair level early raw
+      obtain rfl := ReplaySteps.commitOf step raw
+      refine LevelRelated.of_each_over n₁.touches fun ps sub => ?_
+      obtain ⟨os, o, x, later, y, run, rfl, frames, _, held⟩ :=
+        SerialMemberEffect.runs_member faithful pair level early raw ps
       obtain ⟨_, _, h⟩ := SerialMember.runner faithful run
       obtain ⟨_, _, owes⟩ := kind_owes h.look kind
-      exact member_owed faithful run frames early owes step
+      exact member_owed faithful run frames early owes step raw held sub
 
 end Kernel
