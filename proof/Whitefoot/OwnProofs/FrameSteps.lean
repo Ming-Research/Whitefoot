@@ -1461,7 +1461,7 @@ theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
+        have run : RunningFrame R.code R.env m st.id st f :=
           ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
