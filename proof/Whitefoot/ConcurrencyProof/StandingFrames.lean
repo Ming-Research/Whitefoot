@@ -353,7 +353,8 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     split at h
     · rename_i hc
       cases h
-      exact .inr (Beside.set (beside.keep ((OwnStep.setCounts_strands _ _ _).trans (create_strands hc))) id (at_run run (above leads)))
+      exact .inr (Beside.set (beside.keep ((OwnStep.setCounts_strands _ _ _).trans (create_strands hc))) id
+        (at_run run (above leads)))
     · cases h
   case share o dest next =>
     split at h
@@ -455,7 +456,8 @@ variable [Code C P] {c : C} {env : Env}
 private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env m s = .next n e) (on : On K m)
     (kept : rowFrame? m (.strand s) = none → ∀ act p, K act p → K' act p)
     (others : ∀ f, rowFrame? m (.strand s) = some f → ∀ act p, act ∈ m.store.acts → act ≠ f.act → K act p → K' act p)
-    (row : ∀ f, rowFrame? m (.strand s) = some f → f.act ∈ m.store.acts → K f.act f.point → RowFinishes (Control.LeadsTo (K' f.act)
+    (row : ∀ f, rowFrame? m (.strand s) = some f → f.act ∈ m.store.acts → K f.act f.point →
+      RowFinishes (Control.LeadsTo (K' f.act)
       (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = false → K' act p)
       (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = true → K' act p))
       (Code.rowAt c f.point f.act)) : n.ended ≠ none ∨ On K' n := by
@@ -509,7 +511,8 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
           have here : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
           have alive := struct.alive x hx _ (owns here)
           have leads := own_execRow_finishes _ (row f frame alive (mine f here)) ran
-          refine control (s := s) (old := m.store.acts) (K := K') ?_ (by exact named) (by first | exact hm | rfl) (by exact frames)
+          refine control (s := s) (old := m.store.acts) (K := K') ?_ (by exact named) (by first | exact hm | rfl)
+            (by exact frames)
             (fun g hg => ?_) (fun act ha => ?_) (by rw [members]; exact leads) h
           · refine Beside.keep (m := m) (fun y hy ne g hg => ?_) (FrameSample.afterRow_strands m x.id t evs)
             obtain ⟨g', hg', same⟩ := facing_frame hg
@@ -581,7 +584,8 @@ member it begins. -/
 theorem step {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h : stepAt c env m src = some n)
     (on : On K m) (kept : rowFrame? m src = none → ∀ act p, K act p → K' act p)
     (others : ∀ f, rowFrame? m src = some f → ∀ act p, act ∈ m.store.acts → act ≠ f.act → K act p → K' act p)
-    (row : ∀ f, rowFrame? m src = some f → f.act ∈ m.store.acts → K f.act f.point → RowFinishes (Control.LeadsTo (K' f.act)
+    (row : ∀ f, rowFrame? m src = some f → f.act ∈ m.store.acts → K f.act f.point →
+      RowFinishes (Control.LeadsTo (K' f.act)
       (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = false → K' act p)
       (fun p => ∀ act, act ∉ m.store.acts → firstAmong (n.members.drop m.members.length) act = true → K' act p))
       (Code.rowAt c f.point f.act)) : n.ended ≠ none ∨ On K' n := by

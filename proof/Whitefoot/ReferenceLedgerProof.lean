@@ -658,6 +658,7 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
           rw [List.dropLast_concat, List.getLast?_concat, Option.getD_some] at on
           exact on
       have arrives := before _ (.inr (FlowRows.to_after (c := FnReads.of prm src f0) at' next_))
+      dsimp only at arrives
       rw [FlowRows.node_plain (by omega)] at arrives
       exact on lt arrives fun r => step_later (by omega) at' runs _ _
   intro p hp
@@ -1050,7 +1051,7 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
         | launch range _ _ =>
           cases range <;> first
             | (simp [form, caller] at role; done)
-            | (simp [form, caller]; done)
+            | exact trivial
             | (simp [form, caller] at role ⊢; exact role)
     · rw [params, source]
       exact M.of_callRow
@@ -1283,5 +1284,9 @@ theorem boundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base
     rw [same]
     exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, mem, rfl⟩)
   · exact .inl rfl
+
+-- The axioms the theorems depend on, printed where they are built.
+#print axioms referencesFollowed
+#print axioms boundIsListed
 
 end Kernel
