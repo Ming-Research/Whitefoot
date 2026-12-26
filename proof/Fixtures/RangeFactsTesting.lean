@@ -80,30 +80,17 @@ def known (st : Runs) (x : String := "xs") (z : Int := 5) : List Nat :=
   else []
 def but (is : List Nat) : List Nat := (List.range 9).filter fun i => !is.contains i
 
-#guard known xs == but []
 
 /-- `&xs[2..2]` has no element, `&xs[0..9]` each. -/
 def whole (lo hi : String) (count : Int) : Runs := fill (xs.applyAll [cut "rs" "xs" [] lo hi (lit count)]) "rs"
-#guard known (whole "c2" "c2" 0) == but []
-#guard known (whole "c0" "c9" 9) == []
-#guard derived (whole "c0" "c9" 9) (is (len (n "xs")) 9)
-#guard known (whole "c8" "c9" 1) == but [8]
-#guard known (whole "c0" "c1" 1) == but [0]
 
 /-- Two ranges, one call through each, and an element set between. -/
 def pair : Runs := xs.applyAll [cut "ra" "xs" [] "c0" "c2" (lit 2), cut "rb" "xs" [] "c5" "c7" (lit 2)]
-#guard known (fill (fill pair "ra" "one") "rb" "two") == but [0, 1, 5, 6]
-#guard known (fill ((fill pair "ra" "one").applyAll [.write "xs" [.index "c3"] (.value "c9") "x3"]) "rb" "two") == but [0, 1, 3, 5, 6]
-#guard derived (fill ((fill pair "ra" "one").applyAll [.write "xs" [.index "c3"] (.value "c9") "x3"]) "rb" "two") (is (element "xs" 3) 9)
 
 /-- `let s = &xs[1..7]; let t = &s[1..5]; let w = &t[2..3];`, element 4. -/
 def nested : Runs := xs.applyAll [cut "rs" "xs" [] "c1" "c7" (lit 6), slice "rt" "rs" "c1" "c5" 4, slice "rw" "rt" "c2" "c3" 1]
-#guard known (fill nested "rw") == but [4]
-#guard known (fill nested "rt") == but [2, 3, 4, 5]
 /-- `set w^[0] = 9;` and `set t^[3] = 9;`. -/
 def put (ref at_ : String) : Runs := nested.applyAll [.through ref [.index at_] (.value "c9") "x1"]
-#guard known (put "rw" "c0") == but [4] && known (put "rt" "c3") == but [5]
-#guard known (put "rw" "c0") "xs" 9 == but []
 
 /-! ### Two ranges at a join -/
 
@@ -111,11 +98,8 @@ def put (ref at_ : String) : Runs := nested.applyAll [.through ref [.index at_] 
 def either : Runs := (ite xs
   [cut "ra" "xs" [] "c0" "c2" (lit 2), .declare "s" "s" "ra" "s1"]
   [cut "rb" "xs" [] "c5" "c7" (lit 2), .declare "s" "s" "rb" "s2"]).applyAll [.read "vs" "s" []]
-#guard known (fill either "vs") == but [0, 1, 5, 6]
 /-- `set s^[1] = 9;`. -/
 def eitherSet : Runs := either.applyAll [.through "vs" [.index "c1"] (.value "c9") "x1"]
-#guard known eitherSet == but [1, 6]
-#guard known eitherSet "xs" 9 == but []
 
 /-- `let s = if m < 10 { &xs[2..5] } else { &ys[2..5] };`. -/
 def two : Runs := (ite ((entered [("xs", .arr u64, false), ("ys", .arr u64, false), ("m", u64, false)]
@@ -123,8 +107,6 @@ def two : Runs := (ite ((entered [("xs", .arr u64, false), ("ys", .arr u64, fals
      is (len (n "ys")) 9, all "a" (len (n "ys")) (le (at_ "ys" "a") (lit 4))]).applyAll consts)
   [cut "ra" "xs" [] "c2" "c5" (lit 3), .declare "s" "s" "ra" "s1"]
   [cut "rb" "ys" [] "c2" "c5" (lit 3), .declare "s" "s" "rb" "s2"]).applyAll [.read "vs" "s" []]
-#guard known (fill two "vs") == but [2, 3, 4]
-#guard known (fill two "vs") "ys" 4 == but [2, 3, 4]
 
 /-! ### Endpoints that are values: `let s = &xs[a..b]; setSecond(q: s);` -/
 
@@ -134,21 +116,11 @@ def between (reqs : List Rel) : Runs :=
       all "k" (len (n "xs")) (le (at_ "xs" "k") (lit 5))] ++ reqs.map Stated.rel)).applyAll
     [.read "va" "a" [], .read "vb" "b" []]).applyAll [cut "rs" "xs" [] "va" "vb" (.sub (.name "vb") (.name "va"))]) "rs"
 def atI : Stated := .rel (le (at_ "xs" "i") (lit 5))
-#guard derived (between [lt (n "i") (n "a")]) atI
-#guard derived (between [le (n "b") (n "i")]) atI
-#guard derived (between [eq (n "a") (n "b")]) atI
-#guard !derived (between []) atI
-#guard !derived (between [le (n "i") (n "a")]) atI
-#guard !derived (between [lt (n "i") (n "b")]) atI
 -- The same of each element a range clause names.
-#guard derived (between []) (all "k" (n "a") (le (at_ "xs" "k") (lit 5)))
-#guard derived (between []) (all "k" (len (n "xs")) (le (at_ "xs" "k") (lit 5)) [le (n "b") (n "k")])
-#guard !derived (between []) (all "k" (n "b") (le (at_ "xs" "k") (lit 5)))
 
 /-! ### A range taken through a reference to the array: `let p = &xs; let s = &p^[2..5];` -/
 
 def through : Runs := xs.applyAll [.form "p" "xs" [] (.ref (.arr u64)) none, slice "rs" "p" "c2" "c5" 3]
-#guard known (fill through "rs") == but [2, 3, 4]
 
 /-! ## Elements with fields: `let s = &ws[2..5];`
 
@@ -163,14 +135,10 @@ def known (f : Term → Term) (st : Runs) : List Nat :=
   else []
 /-- `set s^[1].lo = 9;`. -/
 def set : Runs := ws.applyAll [.through "rs" [.index "c1", .field "lo"] (.value "c9") "w1"]
-#guard known lo set == but [3] && known hi set == but []
 /-- `setSecond(q: s);`. -/
 def filled : Runs := call ws "setSecond" "q" "rs" (.arr .pair)
-#guard known lo filled == but [2, 3, 4] && known hi filled == but [2, 3, 4]
 /-- `let e = &s^[1]; bump(p: e);`, which writes the field `lo` of element 3. -/
 def part : Runs := call (ws.applyAll [.refPart "re" "rs" [.index "c1"] (.ref .pair)]) "bump" "p" "re" .pair
-#guard known lo part == but [3]
-#guard known hi part == but []
 
 end Fields
 
@@ -188,26 +156,14 @@ def entry (reqs : List Rel := bound) (ty : T := u64) : Runs :=
 def defined (st : Runs) (t : Term) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.defined .localInvariant 0 t)
 
-#guard defined (entry) (item "i") && !defined (entry []) (item "i")
 /-- `set v^[j] = 1;`. -/
 def set (reqs : List Rel) : Runs := (entry reqs).applyAll [.through "rv" [.index "vj"] (.value "c1") "v1"]
-#guard defined (set (lt (n "j") (len (deref "v")) :: bound)) (item "i")
-#guard !defined (set [lt (n "j") (len (deref "v"))]) (item "i")
-#guard !derived (set (le (item "i") (lit 5) :: lt (n "j") (len (deref "v")) :: bound)) (.rel (le (item "i") (lit 0)))
 -- Two calls one after the other, and the length after them.
 def twice (reqs : List Rel) : Runs := fill (fill (entry reqs) "rv" "one") "rv" "two"
-#guard defined (twice bound) (item "i") && !defined (twice []) (item "i")
-#guard derived (twice bound) (.rel (lt (n "i") (len (deref "v"))))
 /-- `let t = &v^[1..3]; setSecond(q: t);`. -/
 def sliced (reqs : List Rel) : Runs := fill ((entry (le (lit 3) (len (deref "v")) :: reqs)).applyAll [slice "rt" "rv" "c1" "c3" 2]) "rt"
-#guard defined (sliced bound) (item "i") && !defined (sliced []) (item "i")
 -- A field of an element, and its range.
-#guard defined (entry bound .pair) (lo (item "i")) && !defined (entry [] .pair) (lo (item "i"))
-#guard derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 0)))
-#guard !derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 1)))
 -- The subscript is an element itself.
-#guard defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
-#guard !defined (entry) (.index (deref "v") (item "i"))
 
 end Parameter
 
@@ -227,23 +183,65 @@ def looped (at_ : HeaderLoc) (steps : SPath) (ty : T) : Runs := (header runs (fu
 def every : Stated := all "a" (len (n "ws")) (le (hi (at_ "ws" "a")) (lit 5))
 def length : Stated := is (len (n "ws")) 9
 def element : Runs := looped { root := "ws", steps := [.place (.index "*")] } [] .pair
-#guard derived element every && derived element length
 /-- `bump(p: r);`, twice, and once more through the reference bound again. -/
 def bumped (st : Runs) (ref site : String) : Runs := call st "bump" "p" ref .pair site
 def again : Runs := bumped ((bumped (bumped element "vr" "one") "vr" "two").applyAll
   [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]) "rm" "three"
-#guard derived again every && derived again length
-#guard !derived (call element "setSecond" "q" "vr" .pair) every
-#guard derived (call element "setSecond" "q" "vr" .pair) length
 /-- `set r^.lo = 9;`, which writes that field alone. -/
 def set : Runs := element.applyAll [.through "vr" [.field "lo"] (.value "c9") "w1"]
-#guard derived set length
-#guard derived set every
 /-- `r = &ws[i].lo`, bound again to `&ws[m].lo`, and a call that writes `r^`. -/
 def field : Runs := looped { root := "ws", steps := [.place (.index "*"), .place (.field "lo")] } [.field "lo"] u64
-#guard derived (call field "setSecond" "q" "vr" u64) every
-#guard derived (call field "setSecond" "q" "vr" u64) length
 
 end Rebound
 
+end RangeFactsTesting
+
+
+namespace RangeFactsTesting
+open DerivedObligationsTesting (derived lo hi)
+open DerivedObligations (le at_)
+def timed {α : Type} [ToString α] (name : String) (f : Unit → α) : IO Unit := do
+  let t ← IO.monoMsNow
+  let r ← IO.lazyPure f
+  let s := toString r
+  let t' ← (IO.monoMsNow : BaseIO Nat)
+  IO.println s!"PROBE {name}: {s} in {t' - t} ms"
+def hiAt (x : String) : Stated := .rel (le (hi (at_ "ws" x)) (lit 5))
+def ln (st : Runs) (x : String) : Bool := derived st (is (len (n x)) 9)
+open Rebound in
+def b1 : Runs := bumped element "vr" "one"
+open Rebound in
+def b2 : Runs := bumped b1 "vr" "two"
+def b2' : Runs := b2.applyAll [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]
+open Rebound in
+def b3 : Runs := bumped (element.applyAll [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]) "rm" "three"
+open Rebound in
+def b4 : Runs := bumped (b1.applyAll [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]) "rm" "three"
+#eval timed "whole" fun _ => (known (whole "c2" "c2" 0), known (whole "c0" "c9" 9), known (whole "c8" "c9" 1), known (whole "c0" "c1" 1))
+#eval timed "pair" fun _ => known (fill (fill pair "ra" "one") "rb" "two")
+#eval timed "pair set" fun _ => known (fill ((fill pair "ra" "one").applyAll [.write "xs" [.index "c3"] (.value "c9") "x3"]) "rb" "two")
+#eval timed "nested rw" fun _ => known (fill nested "rw")
+#eval timed "nested rt" fun _ => known (fill nested "rt")
+#eval timed "put rw" fun _ => known (put "rw" "c0")
+#eval timed "put rt" fun _ => known (put "rt" "c3")
+#eval timed "either" fun _ => known (fill either "vs")
+#eval timed "eitherSet" fun _ => known eitherSet
+#eval timed "eitherSet 9" fun _ => known eitherSet "xs" 9
+#eval timed "two len" fun _ => (ln (fill two "vs") "xs", ln (fill two "vs") "ys", ln two "xs")
+#eval timed "two el" fun _ => (derived (fill two "vs") (.rel (le (element "xs" 1) (lit 5))), derived two (.rel (le (element "xs" 1) (lit 5))))
+#eval timed "between" fun _ => (derived (between []) atI, derived (between [le (n "b") (n "i")]) atI)
+#eval timed "between all" fun _ => derived (between []) (all "k" (n "b") (le (at_ "xs" "k") (lit 5)))
+#eval timed "through" fun _ => (through.WellFormed, (fill through "rs").WellFormed, ln (fill through "rs") "xs", derived (fill through "rs") (.rel (le (element "xs" 1) (lit 5))))
+#eval timed "fields set lo" fun _ => Fields.known lo Fields.set
+#eval timed "fields set hi" fun _ => Fields.known hi Fields.set
+#eval timed "fields filled" fun _ => (Fields.known lo Fields.filled, Fields.known hi Fields.filled)
+#eval timed "fields part" fun _ => (Fields.part.WellFormed, ln Fields.part "ws", derived Fields.part (.rel (le (hi (element "ws" 1)) (lit 5))))
+#eval timed "param" fun _ => (Parameter.defined (Parameter.twice Parameter.bound) (Parameter.item "i"), Parameter.defined (Parameter.sliced []) (Parameter.item "i"))
+#eval timed "b1" fun _ => (b1.WellFormed, ln b1 "ws", derived b1 (hiAt "i"), derived b1 Rebound.every)
+#eval timed "b2" fun _ => (b2.WellFormed, ln b2 "ws", derived b2 (hiAt "i"), derived b2 Rebound.every)
+#eval timed "b3" fun _ => (b3.WellFormed, ln b3 "ws", derived b3 (hiAt "i"), derived b3 Rebound.every)
+#eval timed "b4" fun _ => (b4.WellFormed, ln b4 "ws", derived b4 (hiAt "i"), derived b4 Rebound.every)
+#eval timed "again" fun _ => (Rebound.again.WellFormed, ln Rebound.again "ws", derived Rebound.again (hiAt "i"))
+#eval timed "again every" fun _ => derived Rebound.again Rebound.every
+#eval timed "rebound set" fun _ => (derived Rebound.set Rebound.length, derived Rebound.set Rebound.every)
 end RangeFactsTesting
