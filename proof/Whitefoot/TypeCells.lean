@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -66,10 +67,8 @@ state type of a shared object a handle of the type names, and `none` for a
 type that names no shared object [SHARE-1]: the type of the place an atomic
 statement's binding names [SHARE-2]. `content` is, for a handle of a frozen
 object or a one-word cell, the kind of that object and the type of what it
-holds, and `scalar` says whether a value with no parts is a value of a
-primitive type, by width, signedness and range [TYPE-12]. What the entry
-receives is judged by both (`StartTyped`), and cells that leave them out
-admit no such object and no scalar there. `size` is the const argument that a
+holds. What the entry receives is judged by it and by `scalar`
+(`StartTyped`), and cells that leave it out admit no such object there. `size` is the const argument that a
 type's constant `len` or `cap` equals in every state [TYPE-12], and `none` for
 a type whose storage has no constant measure. `noValue` says whether the type
 is an enum that declares no variant, which has no value: its `fields` and
@@ -88,6 +87,10 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
@@ -98,7 +101,6 @@ structure TypeCells (Ty : Type) where
   keySet : Ty → Bool := fun _ => false
   entryView : Ty → Option Ty := fun _ => none
   content : Ty → Option (ObjKind × Ty) := fun _ => none
-  scalar : Ty → Owned → Bool := fun _ _ => false
   size : Ty → Option Nat := fun _ => none
   noValue : Ty → Bool := fun _ => false
   /-- The order in which a release takes the values of a map's entries, an

@@ -485,14 +485,14 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
                   exact old
               rw [ite_eq_right keyed] at data ⊢
               simp only [Bool.and_eq_true] at data ⊢
-              have elements := data.2
+              have elements := data.2.1
               split at elements
               · rename_i x y z sh st vals tail
                 obtain ⟨v, value, lower⟩ := slot_child (hp := hp) (tag := tag) (a := x) (b := y)
                   (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
                 have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
                   simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
-                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_⟩
+                refine ⟨window get base keyed filled ⟨v, value⟩ data.1, ?_, data.2.2⟩
                 apply slots elements
                 intro k eq
                 rw [Nat.zero_add] at eq
