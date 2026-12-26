@@ -105,7 +105,7 @@ def pairs : St := params .pair (eq (deref "a") (deref "b") :: los)
 #guard derived pairs (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived pairs (.rel (eq (hi (deref "r")) (lit 6)))
 -- Clauses that read `a^.lo` alone say nothing of the whole of `a^`, which is
--- what `r^` reads.
+-- what `r^` reads (#2093).
 #guard limit (params .pair los) (.rel (eq (lo (deref "r")) (lit 6)))
 #guard !derived (params .pair los) (.rel (eq (hi (deref "r")) (lit 6)))
 
