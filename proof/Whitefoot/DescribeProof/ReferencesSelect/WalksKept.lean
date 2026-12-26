@@ -74,7 +74,7 @@ theorem walk_cons (idx : String → Option Int) (w : Owned) (ty : σ.Ty) (s : SS
         by_cases hc : (w.tag?.isSome && indexIn vn vs == w.tag?) = true
         · simp only [hc, ↓reduceIte, Option.bind_some, room_one]
           cases w.at? [i] <;> rfl
-        · rw [if_neg hc, if_neg hc]
+        · rw [ite_eq_right hc, ite_eq_right hc]
           rfl
   | index x =>
     rw [part_index]
@@ -187,7 +187,7 @@ theorem walk_put (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : 
         · next hc =>
           obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hc
           have h3 := room_put hset (fun h => n2 (h.trans (List.dropLast_prefix t))) h2
-          rw [if_pos (Bool.and_eq_true_iff.2 ⟨h1, h3⟩)]
+          rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨h1, h3⟩)]
           exact hwalk
         · cases hwalk
     · rcases put_child ht hset with ⟨rfl, hy⟩ | ⟨c, d, hc, hd, _, hin⟩
@@ -212,7 +212,7 @@ theorem walk_put (laws : StateLaws σ) {idx : String → Option Int} : ∀ (p : 
         dsimp only at hwalk ⊢
         obtain ⟨⟨r', t'⟩, h1, h2⟩ := Option.map_eq_some_iff.1 hwalk
         rw [walk_put laws p c d el t' q' r' y (below c hc) hin h1]
-        exact h2
+        exact congrArg some h2
 
 /-! ## A write of a place steps lead to -/
 
