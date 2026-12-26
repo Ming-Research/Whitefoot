@@ -64,9 +64,7 @@ impl TypeContext<'_> {
     /// arguments' boundaries included, reaches a type whose shared-access
     /// cell is a one-word cell, each type answered by the type property table
     /// [TYPE-12] and visited once, a type it cannot answer counted as reaching
-    /// one: the new checker's exclusion, which its permission reads beside
-    /// the active one.
-    #[cfg(test)]
+    /// one: the exclusion the new checker's permission reads.
     pub(super) fn one_word_boundary(&self, root: FunctionId) -> Result<bool, CheckStop> {
         let view = super::property_shadow::PropertyView(self);
         let resolver = super::super::kernel::property::Resolver {

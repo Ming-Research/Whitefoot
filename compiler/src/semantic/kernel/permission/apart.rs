@@ -150,7 +150,7 @@ fn attempt(
         &steps,
         read.names.judged_at_template,
     )?;
-    let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
+    let unformed = judged.unformed.first().map(|gap| format!("{:?}", gap.why));
     let shared = owed.shared.take();
     Ok((settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)), shared))
 }
@@ -191,7 +191,7 @@ pub(crate) fn settled(
 /// Whether a rejection holds whatever facts the function states: what a step
 /// forms as, its multiplicity, its name's lookups, how many steps there are
 /// and whether one repeats another do not read a fact [PRF-1, PRF-2].
-fn fact_free(rejection: &Prf) -> bool {
+pub(crate) fn fact_free(rejection: &Prf) -> bool {
     match rejection {
         Prf::Prf2(_) => true,
         Prf::Prf1(prf1) => matches!(

@@ -1,9 +1,23 @@
 //! The exact domain of a numeric conversion at a constant, read from the
-//! constant's bits: the one answer both checkers use.
+//! constant's bits, and the value those bits hold: the one answer both
+//! checkers use.
 
-use super::entailment::integer_value;
 use super::kernel::state::integer_range;
-use super::model::{CheckedNumericType, CheckedValue, FloatType};
+use super::model::{CheckedNumericType, CheckedValue, FloatType, IntegerType};
+
+/// The mathematical value of one checked integer constant, whose `bits` hold
+/// the type-width two's-complement pattern.
+pub(crate) const fn integer_value(ty: IntegerType, bits: u64) -> i128 {
+    let value = bits as i128;
+    if ty.signed() {
+        let width = ty.width() as u32;
+        let sign_bit = 1_u64 << (width - 1);
+        if bits & sign_bit != 0 {
+            return value - (1_i128 << width);
+        }
+    }
+    value
+}
 
 /// Exact finite decoding after removing powers of two. An all-ones exponent
 /// identifies both infinities and NaNs; OP-6 treats them alike for domain.

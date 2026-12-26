@@ -68,6 +68,22 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
     );
 }
 
+/// [INV-2] a function whose state would take in a type over the limit is
+/// refused at the written type that has it, a contract judged before its body
+/// and one with no body included: one that calls a function before that
+/// function's own refusal, one with a postcondition, and an interface member.
+#[test]
+fn a_type_over_the_limit_is_refused_where_a_contract_writes_it() {
+    let calls = |result: &str| {
+        format!("fn early() -> r: unit pure {{\n  let made = plant();\n  return unit;\n}}\n\nfn plant() -> made: {result} pure {{\n  loop {{\n  }}\n}}\n")
+    };
+    refused(&calls("Fork9"), "Fork9", "fn plant()");
+    let ensures = "contract {\n  ensures r <= 3_u64;\n}";
+    refused(&format!("fn keep(tree: &Fork9) -> r: u64 pure {ensures} {{\n  return 0_u64;\n}}\n"), "Fork9", "tree: &Fork9");
+    let member = "contract {\n    ensures r <= 3_u64;\n  }";
+    refused(&format!("interface Keep {{\n  fn keep(tree: &Fork9) -> r: u64 pure {member};\n}}\n"), "Fork9", "tree: &Fork9");
+}
+
 /// `levels` structs, each of three fields of the one before it, the first of
 /// three leaves: five levels carry the leaf's invariant on 243 paths, where 15
 /// distinct steps allow 240.

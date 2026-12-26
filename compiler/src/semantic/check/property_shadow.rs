@@ -373,7 +373,6 @@ impl TypeContext<'_> {
     /// Whether a value of each nominal type is or holds a handle of a shared
     /// object, by nominal id, as the table answers it [PAR-1]; a type it
     /// cannot answer holds one.
-    #[cfg(test)]
     pub(super) fn nominals_holding_handles(&self) -> Vec<bool> {
         let view = PropertyView(self);
         let resolver = Resolver {
@@ -548,7 +547,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            test(TypeContext::new(&declarations, crate::VerdictScope::BUNDLE));
+            test(TypeContext::new(&declarations, crate::VerdictScope::Bundle));
         });
     }
 

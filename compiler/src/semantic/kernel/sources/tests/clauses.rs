@@ -81,8 +81,8 @@ fn a_header_owes_its_range_endpoint_before_publishing_the_clause() {
 ";
     for (source, valid) in [(items.to_owned(), false), (items.replace("a^[1_u64]", "a^[0_u64]"), true)] {
         with_sources_of(&source, "inner", &mut one(), |kept, state, sources| {
-            let goal = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeHeaderInvariant)
+            let goal = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeHeaderInvariant)
                 .expect("the range header is judged");
             assert_eq!(goal.answer.outcome, if valid { Outcome::Proved } else { Outcome::Refuted });
             if !valid {
@@ -111,8 +111,8 @@ fn the_first_open_endpoint_precedes_a_refuted_one() {
 }
 ";
     with_sources_of(items, "inner", &mut one(), |_, _, sources| {
-        let goal = sources.draft_only.iter()
-            .find(|goal| goal.kind == obligations::DraftKind::RangeHeaderInvariant)
+        let goal = sources.drafted()
+            .find(|goal| goal.kind == obligations::OwnKind::RangeHeaderInvariant)
             .expect("the range header is judged");
         assert!(matches!(goal.answer.outcome, Outcome::Open { .. }), "{goal:?}");
         let payload = goal.answer.payload.as_ref().expect("endpoint rejection");
@@ -172,7 +172,7 @@ fn a_range_end_of_an_entry_element_owes_its_read_at_entry() {
     };
     for (bound, proved) in [("at < rows^.len", true), ("at <= rows^.len", false)] {
         with_sources_of(&items(bound), "inner", &mut one(), |_, _, sources| {
-            let goals = sources.draft_only.iter().filter(|goal| goal.kind == obligations::DraftKind::RangePostcondition).collect::<Vec<_>>();
+            let goals = sources.drafted().filter(|goal| goal.kind == obligations::OwnKind::RangePostcondition).collect::<Vec<_>>();
             let [goal] = goals.as_slice() else {
                 panic!("one exit: {goals:?} {:?}", sources.unformed);
             };
@@ -205,8 +205,8 @@ fn inner(other: &Array<Array<u64, 2>, 2>, cells: &Array<Array<u64, 2>, 1>) -> r:
         (items.replace("i in 0_u64..1_u64", "i in 0_u64..0_u64"), true),
     ] {
         with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
-            let goal = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            let goal = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                 .expect("the range requirement is judged");
             let Claim::Clause { roots, .. } = &goal.answer.goal.claim else {
                 panic!("a range goal: {goal:?}");
@@ -234,8 +234,8 @@ fn inner(a: &Array<u64, 1>) -> r: unit pure {
 ";
     for (source, valid) in [(items.to_owned(), false), (items.replace("..2_u64", "..1_u64"), true)] {
         with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
-            let goal = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            let goal = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                 .expect("the call's range requirement is judged");
             assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
         });
@@ -625,8 +625,8 @@ fn inner(a: &[u64]) -> r: unit pure contract {
 }
 ";
     with_sources_of(items, "inner", &mut one(), |_, _, sources| {
-        let goal = sources.draft_only.iter()
-            .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+        let goal = sources.drafted()
+            .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
             .expect("the range requirement is judged");
         assert_eq!(goal.answer.outcome, Outcome::Proved, "{goal:?}");
     });
@@ -684,8 +684,8 @@ fn inner<const m: u64>(a: &[u64]) -> r: unit writes(a) {
     for (source, valid) in [(items.to_owned(), true), (items.replace("hand::<m / 2>", "hand::<m / 3>"), false)] {
         with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
             assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
-            let goal = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            let goal = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                 .expect("the range requirement is judged");
             assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
         });
@@ -706,7 +706,7 @@ const VALID: &str = "fn need(cells: &Array<u64, 4>, m: u64) -> r: unit pure cont
 /// draft-only ones.
 fn outcomes(sources: &super::super::Sources) -> Vec<Outcome> {
     use super::super::{ExitAnswer, Slot};
-    let mut outcomes = sources.draft_only.iter().map(|goal| goal.answer.outcome.clone()).collect::<Vec<_>>();
+    let mut outcomes = sources.drafted().map(|goal| goal.answer.outcome.clone()).collect::<Vec<_>>();
     for slot in &sources.answers {
         match slot {
             Slot::One(answer) => outcomes.push(answer.outcome.clone()),
@@ -736,8 +736,8 @@ fn a_range_requirement_keeps_the_character_literals_of_its_call() {
         );
         let clause = format!("forall valid(j in 0_u64..t): rows[j] < {passed}, rows[j] <= 'a'_u8");
         with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
-            let payload = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            let payload = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                 .and_then(|goal| goal.answer.payload.as_ref());
             if payload.is_none_or(|payload| payload.repairs != [words::add_range_loop(&call, &clause)]) {
                 wrong.push(format!("{passed}: {payload:?}; unformed {:?}", sources.unformed));
@@ -787,8 +787,8 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
     let mut wrong = Vec::new();
     for (case, (rejected, repairs, repaired)) in cases.iter().enumerate() {
         with_sources_of(rejected, "inner", &mut one(), |_, _, sources| {
-            let payload = sources.draft_only.iter()
-                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            let payload = sources.drafted()
+                .find(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                 .and_then(|goal| goal.answer.payload.as_ref());
             match payload {
                 Some(payload)
@@ -800,8 +800,8 @@ fn a_range_requirements_repair_is_in_its_callers_names() {
         });
         for (index, source) in repaired.iter().enumerate() {
             with_sources_of(source, "inner", &mut one(), |_, _, sources| {
-                let called = sources.draft_only.iter()
-                    .filter(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                let called = sources.drafted()
+                    .filter(|goal| goal.kind == obligations::OwnKind::RangeRequirement)
                     .map(|goal| goal.answer.outcome.clone())
                     .collect::<Vec<_>>();
                 let outcomes = outcomes(sources);

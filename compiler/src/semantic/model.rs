@@ -3327,9 +3327,9 @@ pub(crate) struct MovedClause {
     pub(crate) relation: super::kernel::relation::Formed<super::kernel::relation::Read>,
     /// Each subscript the relation's reads form.
     pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
-    /// What a function that keeps the active verdict reports: the active
-    /// formation's stop, or where it refused the clause that the new checker
-    /// does not judge the function.
+    /// What a place of the clause that the footprint cannot state is reported
+    /// as: the active formation's stop, or where it refused the clause that no
+    /// answer judges it.
     pub(crate) stop: super::SemanticUnsupported,
 }
 
@@ -3394,10 +3394,6 @@ pub(crate) struct CheckedFunction {
     /// the body's invariants only the new checker judges,
     /// each in source order; none under the active rules.
     pub(crate) moved_clauses: Vec<MovedClause>,
-    /// The active formation's stop at the first contract definition it does
-    /// not form and the draft's formation does, which a function that keeps
-    /// the active verdict reports; none under the active rules.
-    pub(crate) stopped_definition: Option<super::SemanticUnsupported>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
@@ -3483,7 +3479,6 @@ impl CheckedFunction {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
-            stopped_definition: None,
             range_facts: super::range_facts::CheckedRangeFacts::default(),
             body: None,
             reference_origins: Vec::new(),
@@ -3645,7 +3640,9 @@ pub(crate) enum CheckedBodyDisposition {
     #[default]
     Inhabited,
     Uninhabited {
-        contradiction: super::entailment::DerivationId,
+        /// The derivation of it, in the retained derivations of the active
+        /// checker's analysis; the new checker keeps none.
+        contradiction: Option<super::entailment::DerivationId>,
     },
 }
 
@@ -3828,9 +3825,6 @@ pub(crate) struct CheckedCallContract {
     pub(crate) requirement_queries: Vec<ContractQueryId>,
     /// Formal relations callers may observe, in formal source order.
     pub(crate) postconditions: Vec<CheckedBoundPostcondition>,
-    /// The first clause of the formal the active checker has no form of, under
-    /// the draft's rules: a caller the new checker does not decide stops there.
-    pub(crate) unjudged: Option<super::SemanticUnsupported>,
 }
 
 /// One formal relation plus the exact accepted implication and actual premise

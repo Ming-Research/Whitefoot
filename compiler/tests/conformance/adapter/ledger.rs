@@ -12,16 +12,13 @@
 //! cited id mapped through the rule map, since the compiler cites the active
 //! specification's ids and a target cites the draft's. A rule the draft
 //! defines and the active specification does not, which the compiler cites
-//! only under the draft's rules, is compared as itself. A `run` target whose
-//! program makes a map with `map_new`, names a cancellation state with
-//! `cancel_state`, or declares a const whose value holds a construction, is
+//! only under the draft's rules, is compared as itself. A `run` target is
 //! built under the draft's rules, sequentially and with the `--par` lowering,
-//! and run, and each exit status is compared: the draft lowers maps its own
-//! way, it relates the targets of a statement that names a cancellation state
-//! by rules of its own [SHARE-2], and it alone admits a const of an enum
-//! [CONST-2], which no active lowering has met. Every other `run` target is
-//! compared as acceptance: its draft lowering is the active one, which the walk
-//! runs.
+//! and each build that is not the active rules' build of the same source is
+//! run, and its exit status compared: the draft lowers maps its own way, takes
+//! the overlaps it hands out from the new checker's permissions, and admits
+//! programs the active rules do not. A build the active rules give too is the
+//! one the walk runs.
 //! A manifest case with neither an entry nor a ready line keeps its verdict,
 //! with its rule's one destination in the rule map. It is judged beside the
 //! entries, as an entry with that target, so that a rule of the draft that
@@ -43,15 +40,18 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use whitefoot::{
-    CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure, OverlapLowering, RuleSet,
-    SourceInput, check_module_entry_under, check_module_program_under, check_under,
-    compile_with_overlap_under, discover_module_sources, form_module_program_graph_under,
+    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, ModuleProgramFailure,
+    OverlapLowering, RuleSet, SourceInput, check_module_entry_using, check_module_program_using,
+    check_using, compile_with_overlap_under, discover_module_sources,
+    form_module_program_graph_under,
 };
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
 use super::super::json::{self, Value};
 use super::{execute, failure_verdict};
 use crate::support::sanitized;
+
+mod receipts;
 
 /// Each active rule id's destinations in the draft: the distinct `new` of its
 /// rows that do not retire, a `keep` row's being the id itself
@@ -68,6 +68,17 @@ struct Entry {
     /// Whether the source is new to the redesigned language, in
     /// `tests/conformance/next/cases/`, and not a manifest case.
     new_case: bool,
+}
+
+impl Entry {
+    /// The directory the entry's source is in.
+    fn directory(&self) -> PathBuf {
+        if self.new_case {
+            corpus::corpus_directory().join("next").join("cases")
+        } else {
+            corpus::corpus_directory().join("cases")
+        }
+    }
 }
 
 /// What judging the entries found.
@@ -448,11 +459,7 @@ fn reached_ready_lines(
 
 /// An entry's source verdict under the draft's rules.
 fn reach_under_draft(entry: &Entry) -> Verdict {
-    let directory = if entry.new_case {
-        corpus::corpus_directory().join("next").join("cases")
-    } else {
-        corpus::corpus_directory().join("cases")
-    };
+    let directory = entry.directory();
     if let Err(failure) = check_under_draft(&directory, &entry.id) {
         return failure_verdict(&failure);
     }
@@ -463,36 +470,38 @@ fn reach_under_draft(entry: &Entry) -> Verdict {
 }
 
 /// The exit status of the case `id` in `directory`, built under the draft's
-/// rules, where its program makes a map, names a cancellation state or
-/// declares a const that holds a construction;
-/// acceptance for any other.
+/// rules, where one of its builds is not the active rules' own; acceptance
+/// for any other, and for a case in module form.
 /// The sequential and the parallel build must reach one status.
 fn run_under_draft(directory: &Path, id: &str) -> Verdict {
     let Ok(source) = std::fs::read(directory.join(format!("{id}.wf"))) else {
         return Verdict::Accept;
     };
-    let text = String::from_utf8_lossy(&source);
-    let constructed = text
-        .split("\nconst ")
-        .skip(1)
-        .any(|declared| declared.split(';').next().is_some_and(|value| value.contains('(')));
-    if !constructed && !["= map_new::<", "::cancel_state("].iter().any(|form| text.contains(form)) {
-        return Verdict::Accept;
-    }
     let logical = format!("{id}.wf");
     let inputs = [SourceInput::new(&logical, &source)];
-    let run = |overlap| {
-        match compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, RuleSet::Draft) {
-            Ok(module) => execute(&sanitized(module), None),
+    let build = |overlap, rules| compile_with_overlap_under(&inputs, CompilerLimits::default(), overlap, rules);
+    let mut builds = Vec::new();
+    let mut own = false;
+    for overlap in [OverlapLowering::Off, OverlapLowering::OnWithCallGrain] {
+        match build(overlap, RuleSet::Draft) {
+            Ok(module) => {
+                own |= build(overlap, RuleSet::Active).map_or(true, |active| active.as_str() != module.as_str());
+                builds.push(module);
+            }
             // The case is accepted, so a stop here is no source verdict.
-            Err(failure) => Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
+            Err(failure) => return Verdict::Stopped(format!("the {overlap:?} build failed: {failure}")),
         }
+    }
+    if !own {
+        return Verdict::Accept;
+    }
+    let mut statuses = builds.into_iter().map(|module| execute(&sanitized(module), None));
+    let (Some(sequential), Some(parallel)) = (statuses.next(), statuses.next()) else {
+        return Verdict::Stopped("two builds were made".to_owned());
     };
-    let sequential = run(OverlapLowering::Off);
     if !matches!(sequential, Verdict::Run(_)) {
         return sequential;
     }
-    let parallel = run(OverlapLowering::OnWithCallGrain);
     if parallel != sequential {
         return Verdict::Stopped(format!(
             "the --par build reached {parallel:?}, the ordinary build {sequential:?}"
@@ -505,6 +514,18 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
 /// a one-record case through the source check, a module-form case through
 /// the program check and then each named entry's.
 pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), CompilationFailure> {
+    check_spelled(directory, id, false, None)
+}
+
+/// [`check_under_draft`], reusing and recording the proof receipts of `cache`.
+/// With `displayed`, every source is shown by its host path, so that nothing a
+/// check reads but the path a diagnostic prints differs.
+fn check_spelled(
+    directory: &Path,
+    id: &str,
+    displayed: bool,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let limits = CompilerLimits::default();
     let root = directory.join(id);
     if !root.join("modules.wfg").is_file() {
@@ -512,11 +533,13 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
         let source = std::fs::read(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let logical = format!("{id}.wf");
-        return check_under(
-            &[SourceInput::new(&logical, &source)],
-            limits,
-            RuleSet::Draft,
-        );
+        let display = path.display().to_string();
+        let input = if displayed {
+            SourceInput::from_host_path(&logical, &display, &source)
+        } else {
+            SourceInput::new(&logical, &source)
+        };
+        return check_using(&[input], limits, RuleSet::Draft, cache);
     }
     let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, RuleSet::Draft) {
         Ok(graph) => graph,
@@ -528,18 +551,27 @@ pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), Compil
     let inputs: Vec<_> = sources
         .iter()
         .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
+            let input = if displayed {
+                SourceInput::from_host_path(
+                    &source.logical_path,
+                    &source.display_path,
+                    &source.bytes,
+                )
+            } else {
+                SourceInput::new(&source.logical_path, &source.bytes)
+            };
+            input.in_module(source.module, source.role)
         })
         .collect();
-    check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)?;
+    check_module_program_using(&graph, &inputs, limits, RuleSet::Draft, cache)?;
     graph.entries().iter().try_for_each(|named| {
-        check_module_entry_under(
+        check_module_entry_using(
             &graph,
             &inputs,
             ModuleEntry::Named(named.name()),
             limits,
             RuleSet::Draft,
+            cache,
         )
     })
 }

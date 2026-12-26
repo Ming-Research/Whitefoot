@@ -273,7 +273,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     if let Some(contradictory) = state.judged.contradictory {
         return Ok((contradictory, Work::default()));
     }
-    let (contradictory, work) = contradictory_from(state, point, &[])?;
+    let (contradictory, work) = contradictory_from(state, point, &[])?.unwrap_or_default();
     #[cfg(test)]
     {
         state.judged.asked += 1;
@@ -284,17 +284,25 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
 
 /// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
-    Ok(contradictory_from(state, point, extra)?.0)
+    Ok(expressed_contradiction(state, point, extra)?.unwrap_or_default())
 }
 
-/// Whether the state's facts at `point` and `extra` are contradictory.
-fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<(bool, Work), StateFailure> {
+/// [`contradictory_with`]; `None` where the problem cannot express a fact, so
+/// that the state may be contradictory without its being found.
+pub(crate) fn expressed_contradiction(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<bool>, StateFailure> {
+    Ok(contradictory_from(state, point, extra)?.map(|(contradictory, _)| contradictory))
+}
+
+/// Whether the state's facts at `point` and `extra` are contradictory; `None`
+/// where the problem cannot express one of them.
+fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<(bool, Work)>, StateFailure> {
     match form(state, point, None, extra, None)? {
-        None | Some(Formed::Over(_)) => Ok((false, Work::default())),
+        None => Ok(None),
+        Some(Formed::Over(_)) => Ok(Some((false, Work::default()))),
         Some(Formed::Problems(problems)) => {
             #[cfg(test)]
             census::problem("contradiction", &problems.negation);
-            Ok(problems.negation.contradictory())
+            Ok(Some(problems.negation.contradictory()))
         }
     }
 }

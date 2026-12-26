@@ -36,7 +36,7 @@ pub(super) fn contradictory_successes(name: &str, source: &[u8]) -> Result<Vec<S
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())
@@ -97,6 +97,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())
+        .chain(super::draft_lost_facts::draft_lost_facts())
 }
 
 /// What a pinned rejection must show [DIAG-1]: a source rejection under the

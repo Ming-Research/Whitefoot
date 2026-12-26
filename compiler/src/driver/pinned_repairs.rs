@@ -15,8 +15,9 @@
 //! `module_kind_pairs`. The repairs of shared state are pinned in
 //! `draft_shared_state`, those of relation formation in `draft_relations` and
 //! that of a type that contains itself in `draft_types`; those of places not
-//! proved apart are in `place_separations`, and those of a loop's separation
-//! certificate in `draft_certificates`.
+//! proved apart are in `place_separations`, those of a loop's separation
+//! certificate in `draft_certificates`, and those that put back what a goal
+//! lost on the way to it in `draft_lost_facts`.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -38,6 +39,7 @@ mod draft_contradictory_contracts;
 mod draft_equalities;
 mod draft_expansion;
 mod draft_loop_headers;
+mod draft_lost_facts;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;

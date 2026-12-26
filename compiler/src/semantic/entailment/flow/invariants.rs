@@ -12,7 +12,7 @@ impl Reasoning<'_, '_, '_> {
         &self,
         state: &ProofFlowState,
         goals: &[ProofGoal<'_>],
-    ) -> Option<super::super::LostHeaderRelationNote> {
+    ) -> Option<crate::semantic::explanations::LostHeaderRelationNote> {
         state.lost_headers.iter().find_map(|loss| {
             let mut vocabulary = self.vocabulary.explanation_copy();
             let mut explanation = Reasoning {
@@ -80,7 +80,7 @@ impl Reasoning<'_, '_, '_> {
             }) {
                 return None;
             }
-            Some(super::super::LostHeaderRelationNote {
+            Some(crate::semantic::explanations::LostHeaderRelationNote {
                 name: loss.name.clone(),
                 relation: loss.relation.clone(),
                 conjunct: loss.conjunct.clone(),

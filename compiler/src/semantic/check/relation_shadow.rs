@@ -30,7 +30,7 @@ use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
 };
 
-use super::super::entailment::integer_value;
+use super::super::constant_conversion::integer_value;
 use super::super::goal::{GoalOperation, widening_integer_conversion};
 use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcome, Site};
 use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};

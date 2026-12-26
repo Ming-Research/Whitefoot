@@ -3,7 +3,7 @@
 //! preserved observable cases execute the same ordinary source as the corpus.
 
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CanonicalOutcome, FinalizeOutcome, IrProgram, LexOutcome,
+    CanonicalOutcome, FinalizeOutcome, IrProgram, LexOutcome,
     OverlapLowering, ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput,
     TerminalLimits, TerminalOutcome, audit_canonical, check_semantics, classify_terminals,
     finalize, lex, lower_checked_with_layout, parse, resolve,
@@ -54,7 +54,7 @@ pub(super) fn with_ir_layout<R>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -75,7 +75,7 @@ pub(super) fn with_ir_layout<R>(
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
         panic!("ordinary ABI test source must resolve");
     };
-    let checked = match check_semantics(&resolved, crate::VerdictScope::BUNDLE) {
+    let checked = match check_semantics(&resolved, crate::VerdictScope::Bundle) {
         SemanticOutcome::Complete(checked) => checked,
         other => panic!("ordinary ABI test source must check: {other:?}"),
     };

@@ -41,7 +41,8 @@
 //! or a chain that returns to itself.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::super::state::accesses::{Access, AccessKind, Accessed};
 use super::super::state::values::{Node, ValueId};
@@ -105,57 +106,169 @@ enum Use {
 }
 
 /// How a callee's body accesses the referent of one of its parameters.
-#[derive(Clone, Debug)]
-struct Summary {
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Summary {
     /// What every write of the referent accumulates by.
-    by: Accumulation,
+    pub(crate) by: Accumulation,
     /// Whether the body, or a call it passes the referent on to, reads a
     /// measure of the referent or of a part of it.
-    reads_measure: bool,
+    pub(crate) reads_measure: bool,
 }
 
-/// The summaries of the calls of one inventory, kept across its functions.
+/// A question about a callee's body: the callee and the position of its
+/// parameter.
+pub(crate) type Question = (u32, usize);
+
+/// Each question a judgment asked with its answer.
+pub(crate) type Asked = BTreeMap<Question, Option<Summary>>;
+
+/// An answer kept by an earlier check, with every answer it was formed from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct KeptAnswer {
+    pub(crate) summary: Option<Summary>,
+    pub(crate) asked: Asked,
+}
+
+/// The answers earlier checks kept, each for exactly the body and the
+/// boundaries its callee has now [MOD-8]. One stands while every answer it was
+/// formed from is the present one.
+pub(crate) trait AnswerRecords: Sync {
+    fn load(&self, question: Question) -> Option<KeptAnswer>;
+    fn store(&self, question: Question, answer: &KeptAnswer);
+}
+
+/// The summaries found of one inventory's calls, by callee and parameter,
+/// which its functions share. An answer does not depend on the order they are
+/// asked in: a callee met while it is visited lies on a cycle of calls, and
+/// every callee on that cycle has none.
+#[derive(Default)]
+pub(crate) struct Answers<'r> {
+    known: Mutex<HashMap<Question, Option<Summary>>>,
+    records: Option<&'r dyn AnswerRecords>,
+}
+
+impl<'r> Answers<'r> {
+    /// No answer yet, and those earlier checks kept in `records`.
+    pub(crate) fn kept_in(records: Option<&'r dyn AnswerRecords>) -> Self {
+        Self {
+            known: Mutex::default(),
+            records,
+        }
+    }
+
+    fn known(&self) -> MutexGuard<'_, HashMap<Question, Option<Summary>>> {
+        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the body being read has asked so far.
+#[derive(Default)]
+struct Reading {
+    asked: Asked,
+    /// Whether a chain of the calls it asked about returned to it: its answer
+    /// then came from where the chain was entered, and is not kept.
+    cyclic: bool,
+}
+
+/// The summaries of the calls of one inventory, as one function asks them.
 pub(crate) struct Summaries<'a, 'p> {
     program: &'a Program<'p>,
-    known: HashMap<(u32, usize), Option<Summary>>,
-    visiting: HashSet<(u32, usize)>,
+    answers: &'a Answers<'a>,
+    /// The questions being answered, each asked by the body of the one before.
+    visiting: Vec<Question>,
+    /// What the function itself asked, then each body being read.
+    readings: Vec<Reading>,
 }
 
 impl<'a, 'p> Summaries<'a, 'p> {
-    pub(crate) fn new(program: &'a Program<'p>) -> Self {
+    pub(crate) fn new(program: &'a Program<'p>, answers: &'a Answers<'a>) -> Self {
         Self {
             program,
-            known: HashMap::new(),
-            visiting: HashSet::new(),
+            answers,
+            visiting: Vec::new(),
+            readings: vec![Reading::default()],
         }
+    }
+
+    /// Every question the function itself asked, with its answer.
+    pub(crate) fn asked(mut self) -> Asked {
+        self.readings.swap_remove(0).asked
+    }
+
+    /// Whether each answer of `asked` is the present one; one that can no
+    /// longer be worked out is not.
+    pub(crate) fn stand(&mut self, asked: &Asked) -> bool {
+        asked
+            .iter()
+            .all(|((callee, position), kept)| self.summary(*callee, *position).is_ok_and(|now| now == *kept))
     }
 
     /// How `callee`'s body accumulates the referent of its parameter at
     /// `position`, if it does.
     fn summary(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
-        let key = (callee, position);
-        if let Some(known) = self.known.get(&key) {
-            return Ok(known.clone());
+        let question = (callee, position);
+        let known = self.answers.known().get(&question).cloned();
+        let summary = match known {
+            Some(known) => known,
+            None => {
+                if let Some(entered) = self.visiting.iter().position(|visited| *visited == question) {
+                    // The readings follow the function's own.
+                    for reading in &mut self.readings[entered + 1..] {
+                        reading.cyclic = true;
+                    }
+                    return Ok(None);
+                }
+                self.visiting.push(question);
+                let summary = self.answered(question);
+                self.visiting.pop();
+                let summary = summary?;
+                self.answers.known().insert(question, summary.clone());
+                summary
+            }
+        };
+        if let Some(reading) = self.readings.last_mut() {
+            reading.asked.insert(question, summary.clone());
         }
-        if !self.visiting.insert(key) {
-            return Ok(None);
+        Ok(summary)
+    }
+
+    /// The answer kept for `question` where it stands, or else the one its
+    /// callee's body gives, which is then kept.
+    fn answered(&mut self, question: Question) -> Result<Option<Summary>, StateFailure> {
+        let records = self.answers.records;
+        if let Some(kept) = records.and_then(|records| records.load(question)) {
+            self.readings.push(Reading::default());
+            let stands = self.stand(&kept.asked);
+            let cyclic = self.readings.pop().is_none_or(|reading| reading.cyclic);
+            if stands && !cyclic {
+                return Ok(kept.summary);
+            }
         }
-        let summary = self.read(callee, position);
-        self.visiting.remove(&key);
+        self.readings.push(Reading::default());
+        let summary = self.read(question.0, question.1);
+        let reading = self.readings.pop().unwrap_or_default();
         let summary = summary?;
-        self.known.insert(key, summary.clone());
+        if let Some(records) = records
+            && !reading.cyclic
+        {
+            let kept = KeptAnswer {
+                summary: summary.clone(),
+                asked: reading.asked,
+            };
+            records.store(question, &kept);
+        }
         Ok(summary)
     }
 
     fn read(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
         let program = self.program;
-        let Some(body) = program.bodies.get(&callee) else {
+        let Some((function, form)) = program.bodies.body(callee)? else {
             return Ok(None);
         };
-        let Some(parameter) = body.function.parameters.get(position) else {
+        let Some(parameter) = function.parameters.get(position) else {
             return Ok(None);
         };
-        let form = &body.form;
+        let form = form.as_ref();
         let key = IrRootKey::Storage(CheckedPlaceRoot::Binding(parameter.binding));
         let Some(root) = form
             .analysis
@@ -166,7 +279,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
         else {
             return Ok(None);
         };
-        let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+        let mut state = State::new(form, function.id, program.callees, program.types)?;
         let (mut points, mut member) = (Vec::new(), Vec::new());
         for (block, instructions) in form.blocks.iter().enumerate() {
             let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);
@@ -351,6 +464,16 @@ fn folding(
         return Ok(None);
     }
     Ok(Some((old, row)))
+}
+
+/// The spellings of the rows that have an accumulation identity [OP-17].
+const IDENTITY_ROWS: [&str; 11] = [
+    "+wrap", "*wrap", "+sat", "imin", "imax", "iand", "ior", "ixor", "band", "bor", "bxor",
+];
+
+/// The row spelled `text`, of those that have an accumulation identity.
+pub(crate) fn identity_row_spelled(text: &str) -> Option<&'static str> {
+    IDENTITY_ROWS.into_iter().find(|row| *row == text)
 }
 
 /// The spelling of a row of the operation table that has an accumulation

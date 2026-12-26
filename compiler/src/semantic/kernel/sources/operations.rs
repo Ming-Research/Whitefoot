@@ -943,7 +943,7 @@ const fn bits_of(ty: IntegerType, z: i128) -> u64 {
 
 /// The value of `ty` congruent to `z` modulo 2^K.
 pub(crate) fn wrapped(ty: IntegerType, z: i128) -> i128 {
-    crate::semantic::entailment::integer_value(ty, bits_of(ty, z))
+    crate::semantic::constant_conversion::integer_value(ty, bits_of(ty, z))
 }
 
 /// The value at constant operands of a row whose own hull states none
@@ -1023,7 +1023,7 @@ pub(crate) fn constant_domain_value(row: &SelectedRow, values: &[CheckedValue]) 
             let values = values
                 .iter()
                 .map(|value| match value {
-                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::entailment::integer_value(*ty, *bits)),
+                    CheckedValue::Integer { ty, bits } => Some(crate::semantic::constant_conversion::integer_value(*ty, *bits)),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;

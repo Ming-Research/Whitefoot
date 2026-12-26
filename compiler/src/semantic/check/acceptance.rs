@@ -16,9 +16,10 @@ use crate::{
 };
 
 use super::super::entailment::{
-    CallGoalDisposition, FunctionEntailment, ObligationFamily, PostconditionDisposition,
-    RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
+    CallGoalDisposition, FunctionEntailment, PostconditionDisposition, RangeEndpointReading,
+    SourceProofCertificateFailure, TermRead, separation_form,
 };
+use super::super::obligations::ObligationFamily;
 use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{
     CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
@@ -473,23 +474,6 @@ impl<'unit> TypeContext<'unit> {
         self.active_rejection(function, &[], &[])
     }
 
-    /// The verdict of a function the analysis judged, after the range walk
-    /// gave `range`, `functions` being the program's by id: under the draft's rules the
-    /// new checker's where it decides the function, and otherwise the
-    /// active checker's [`Self::entailment_rejection`], to which the new
-    /// checker adds a postcondition it finds no exit selects [REL-5].
-    pub(super) fn entailment_rejection_after_range(
-        &self,
-        function: &CheckedFunction,
-        functions: &[&CheckedFunction],
-        range: &crate::semantic::range_judgment::RangeJudgment,
-    ) -> Result<(), CheckStop> {
-        if let Some(verdict) = self.draft_verdict(function, functions, range) {
-            return verdict;
-        }
-        self.active_rejection(function, &range.discharged, &range.inconclusive)
-    }
-
     /// [`Self::entailment_rejection`], with the records the range walk judged
     /// left out.
     pub(super) fn active_rejection(
@@ -595,17 +579,6 @@ impl<'unit> TypeContext<'unit> {
         record: &ObligationRecord,
         answer: RecordAnswer,
     ) -> Result<SemanticIssue, CheckStop> {
-        let issue = self.answered_issue(function, record, answer)?;
-        self.cited(record, issue)
-    }
-
-    /// [`Self::undischarged_issue`] as the active rules cite it.
-    fn answered_issue(
-        &self,
-        function: &CheckedFunction,
-        record: &ObligationRecord,
-        answer: RecordAnswer,
-    ) -> Result<SemanticIssue, CheckStop> {
         match (record.rule, answer) {
             (SemanticRule::Op5, RecordAnswer::Condition(index)) => self
                 .declarations
@@ -653,17 +626,17 @@ impl<'unit> TypeContext<'unit> {
     /// [DIAG-1] the calls among the writes that removed a failed bound's
     /// facts, each with its callee, line and written place; none when any of
     /// the writes is not a call, whose length change no row can deny.
-    fn killing_calls(
+    pub(super) fn killing_calls(
         &self,
         function: &CheckedFunction,
-        notes: &[crate::semantic::entailment::MeasureKillNote],
+        notes: &[crate::semantic::explanations::MeasureKillNote],
     ) -> Result<Vec<repairs::KillingCall>, CheckStop> {
         // [DIAG-1] a repair names a call only where the writer can change
         // what it names: a prelude function's row and contract are not the
         // writer's, so a write by one leaves the ordinary repair.
         let editable = self.editable_functions()?;
         let mut callees = std::collections::HashMap::new();
-        crate::semantic::range_judgment::for_each_call(
+        crate::semantic::calls::for_each_call(
             function.body.as_deref().unwrap_or_default(),
             &mut |callee, call, _| {
                 callees.insert(call.clone(), callee);
@@ -711,10 +684,10 @@ impl<'unit> TypeContext<'unit> {
 
     /// Name the failed incoming relation and the callee contract which can
     /// preserve it, when its measure maps to a simple reference argument.
-    fn lost_header_repair(
+    pub(super) fn lost_header_repair(
         &self,
         function: &CheckedFunction,
-        note: &crate::semantic::entailment::LostHeaderRelationNote,
+        note: &crate::semantic::explanations::LostHeaderRelationNote,
     ) -> Result<String, CheckStop> {
         let (_, line) = self.declarations.tree.source_line(&note.incoming)?;
         let calls = self.killing_calls(function, &note.calls)?;

@@ -473,20 +473,6 @@ pub(crate) const fn type_range(ty: IntegerType) -> (i128, i128) {
     }
 }
 
-/// The mathematical value of one checked integer constant, whose `bits` hold
-/// the type-width two's-complement pattern.
-pub(crate) const fn integer_value(ty: IntegerType, bits: u64) -> i128 {
-    let value = bits as i128;
-    if ty.signed() {
-        let width = ty.width() as u32;
-        let sign_bit = 1_u64 << (width - 1);
-        if bits & sign_bit != 0 {
-            return value - (1_i128 << width);
-        }
-    }
-    value
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

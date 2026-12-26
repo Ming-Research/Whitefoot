@@ -6,9 +6,7 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::nested_subscripts::undecided;
 use super::{MAIN, judge, span};
-use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
 const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64, v: &[u8]";
@@ -74,25 +72,6 @@ fn a_call_owes_a_requirement_that_names_a_nested_definition() {
     ]);
 }
 
-/// The stop is the definition's where one clause or none names it, and every
-/// clause that names it is one the active checker did not judge.
-#[test]
-fn a_function_kept_on_the_active_verdict_stops_at_a_nested_definition() {
-    for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n", ENDS] {
-        let source = undecided(&declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}"))) + MAIN;
-        let (verdict, made) = decisions(|| judge(&source, RuleSet::Draft));
-        let failure = verdict.expect_err(&source);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
-        assert!(
-            made.iter().any(|(name, decision)| name.starts_with("probe") && matches!(decision, Decision::Kept { .. })),
-            "{source}{made:?}"
-        );
-    }
-    let source = undecided(&declared("probe", &format!("{INNER}{OUTER}"))) + MAIN;
-    let verdict = judge(&source, RuleSet::Draft);
-    assert!(verdict.is_ok(), "{source}{verdict:?}");
-}
-
 /// [REL-1, OP-7, OP-17] a definition over a nested definition is judged as one over
 /// a plain one is, by the same rule at the same operation or operand,
 /// whether a requirement, a postcondition or no clause names it.
@@ -129,8 +108,8 @@ fn a_row_over_a_nested_definition_is_typed() {
         ("cvt.wrap::<u32, u8>(width)", Some(("TYPE-5", "width"))),
         ("reinterpret::<u64, i64>(width)", None),
         ("reinterpret::<u64, i32>(width)", Some(("OP-7", "reinterpret::<u64, i32>(width)"))),
-        ("ineg.wrap(width)", Some(("OP-7", "ineg.wrap(width)"))),
-        ("fneg(width)", Some(("OP-7", "fneg(width)"))),
+        ("ineg.wrap(width)", Some(("OP-7", "width"))),
+        ("fneg(width)", Some(("OP-7", "width"))),
         ("iand(width)", Some(("OP-7", "iand(width)"))),
         ("iand(width, 1_u64, 2_u64)", Some(("OP-7", "2_u64"))),
     ] {

@@ -92,7 +92,7 @@ def probeFuel : Nat := 64
 def stdRows : List (List String × List (List String)) :=
   [(["time"], []), (["io"], [["time"]]), (["text"], []), (["fs"], [["io"], ["text"]]),
     (["net"], [["io"], ["time"]]), (["process"], [["io"], ["text"], ["fs"], ["time"]]),
-    (["snapshot"], [["time"]]), (["collections", "vector"], []), (["collections", "deque"], []),
+    (["collections", "vector"], []), (["collections", "deque"], []),
     (["collections", "slab"], []), (["collections", "hash_map"], []),
     (["collections", "priority_queue"], []), (["collections", "ordered_map"], [])]
 

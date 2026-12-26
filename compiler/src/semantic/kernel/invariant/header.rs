@@ -26,8 +26,8 @@
 //! The active checker records a loop's affine header invariants; one
 //! written as a range clause its range judgment judges with no record, and one
 //! it has no form of nothing of it judges, so the walk owes each as a
-//! draft-only goal ([`DraftKind::RangeHeaderInvariant`],
-//! [`DraftKind::MovedHeaderInvariant`]) in the same batch.
+//! record of the checker's own ([`super::super::sources::own`]) in the same
+//! batch.
 
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
@@ -40,7 +40,8 @@ use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
 use super::super::sources::contracts::Binder;
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{self, DraftKind, Formed, RecordKind};
+use super::super::sources::obligations::{self, Formed, RecordKind};
+use super::super::sources::own::{OwnKey, OwnSlot};
 use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
@@ -115,9 +116,9 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
         .flat_map(|counted| counted.invariants.iter().map(|clause| &clause.node).chain(&counted.moved));
     for node in nodes {
         match contracts.header_invariant(function.id, node) {
-            None => walk.open(at, Unsupported::NoContract),
+            None => open(walk, at, node, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
-                Err(why) => walk.open(at, Unsupported::Unformed(why.clone())),
+                Err(why) => open(walk, at, node, Unsupported::Unformed(why.clone())),
                 Ok(relation) => members.push(Member {
                     record: None,
                     site: node,
@@ -137,6 +138,14 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
     members
 }
 
+/// Lists the header invariant written at `node`, which has no shared record
+/// and no relation, as not formed for `why`, at each input that owes it.
+fn open(walk: &mut Walk<'_>, at: Point, node: &NodePath, why: Unsupported) {
+    walk.settle_everywhere(node, &OwnSlot::Unanswered(why.clone()));
+    walk.open(at, Some(node), why.clone());
+    walk.unformed(why, Some(node));
+}
+
 /// The facts `members` are of the values at the start of `header`; a relation
 /// the walk cannot form is listed as unformed.
 fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members: &[Member<'_>]) -> Result<Vec<Fact>, StateFailure> {
@@ -147,7 +156,7 @@ fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members:
         match member.relation {
             FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
                 Ok(instance) => facts.push(Fact::Relation(instance)),
-                Err(unsupported) => walk.sources.unformed.push(unsupported),
+                Err(unsupported) => walk.unformed(unsupported, Some(member.site)),
             },
             FormedRelation::Forall(clause) => {
                 binder.state_measures(state, clause_measures(clause))?;
@@ -275,11 +284,11 @@ fn judge_input(
     let mut proved = Vec::with_capacity(members.len());
     for member in members {
         let mut bounded = true;
-        for (record, selection) in &member.bounds {
+        for (read, (record, selection)) in member.bounds.iter().enumerate() {
             let place = RelationPlace::LoopHeaderInvariant;
             let formed = selection_goal(walk, state, &binder, place, member.contract, *selection, &assuming)?;
             let Some(record) = record else {
-                bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedHeaderReads, (member.site, formed))?;
+                bounded &= walk.draft_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
                 continue;
             };
             let answer = walk.answered(state, derivation, point, *record, formed)?;
@@ -293,7 +302,7 @@ fn judge_input(
             Err(unsupported) => {
                 match member.record {
                     Some(record) => walk.stop(record, unsupported),
-                    None => walk.open(point, unsupported),
+                    None => walk.open_own(&OwnKey::clause(point, member.site), unsupported),
                 }
                 proved.push(false);
                 continue;
@@ -312,11 +321,7 @@ fn judge_input(
             stated: None,
         };
         let Some(record) = member.record else {
-            let kind = match member.relation {
-                FormedRelation::Plain(_) => DraftKind::MovedHeaderInvariant,
-                FormedRelation::Forall(_) => DraftKind::RangeHeaderInvariant,
-            };
-            let outcome = walk.draft(state, derivation, point, kind, formed)?;
+            let outcome = walk.draft(state, derivation, OwnKey::clause(point, member.site), formed)?;
             proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };

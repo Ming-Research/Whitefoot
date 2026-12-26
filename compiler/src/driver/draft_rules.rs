@@ -1,47 +1,66 @@
 //! The front end under a named rule set [`RuleSet`]: the draft's rules run
-//! beside the active ones, which alone are the acceptance path. The entries
-//! here take no build cache, since a proof receipt's key holds no rule set
-//! and one function can have a verdict under each.
+//! beside the active ones, which alone are the acceptance path. The two may
+//! share a build cache: the key of every verdict and receipt holds the rule
+//! set it was judged under [MOD-8].
 
 use super::{
-    BuildCache, CompilationFailure, CompilerLimits, ModuleEntry, admit_entry, composition_inputs,
-    entry_selection, module_check_inputs, registered_module, require_module_verdicts,
+    BuildCache, CheckVerdict, CompilationFailure, CompilerLimits, ModuleCheck, ModuleEntry, admit_entry,
+    composition_inputs, entry_selection, module_check_inputs, module_verdict_using, registered_module,
+    require_module_verdicts,
     with_checked_program_using, with_library_records,
 };
 use crate::{RuleSet, SourceInput, VerdictScope};
 
-/// The rules one front-end run judges under and the cache it may use: the
-/// active rules, reusing and recording proof receipts in a cache when one is
-/// given, or the draft's rules, which no cache serves.
+/// The rules one front-end run judges under and the cache, when one is
+/// given, whose verdicts and proof receipts it reuses and records.
 #[derive(Clone, Copy)]
 pub(super) enum FrontEnd<'cache> {
     Active(Option<&'cache BuildCache>),
-    Draft,
+    Draft(Option<&'cache BuildCache>),
 }
 
 impl<'cache> FrontEnd<'cache> {
     /// The run's rules with no cache.
     pub(super) const fn under(rule_set: RuleSet) -> Self {
+        Self::using(rule_set, None)
+    }
+
+    /// The run's rules with the cache it reads and records.
+    const fn using(rule_set: RuleSet, cache: Option<&'cache BuildCache>) -> Self {
         match rule_set {
-            RuleSet::Active => Self::Active(None),
-            RuleSet::Draft => Self::Draft,
+            RuleSet::Active => Self::Active(cache),
+            RuleSet::Draft => Self::Draft(cache),
         }
     }
 
     /// The cache whose proof receipts the run reuses and records.
     pub(super) const fn cache(self) -> Option<&'cache BuildCache> {
         match self {
-            Self::Active(cache) => cache,
-            Self::Draft => None,
+            Self::Active(cache) | Self::Draft(cache) => cache,
         }
     }
 
     /// The rules the run forms and judges its unit under.
     pub(super) const fn rule_set(self) -> RuleSet {
         match self {
-            Self::Active(_) | Self::Draft => RuleSet::Draft,
+            Self::Active(_) | Self::Draft(_) => RuleSet::Draft,
         }
     }
+}
+
+/// [`super::module_verdict`] of `module`, or of its interface alone, by the
+/// rules and the cache of `front`.
+pub(super) fn module_verdict_under(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    (module, interface_only): (&str, bool),
+    limits: CompilerLimits,
+    front: FrontEnd<'_>,
+) -> Result<CheckVerdict, CompilationFailure> {
+    let inputs = &with_library_records(graph, inputs);
+    let target = registered_module(graph, module)?;
+    let check = ModuleCheck::new(front.rule_set(), graph, inputs, target, interface_only);
+    module_verdict_using(graph, inputs, module, &check, limits, front, None)
 }
 
 /// [`super::check`] under `rule_set`, with no cache.
@@ -55,12 +74,27 @@ pub fn check_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
+    check_using(inputs, limits, rule_set, None)
+}
+
+/// [`check_under`], reusing and recording the proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_using(
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     with_checked_program_using(
         inputs,
         None,
         limits,
-        FrontEnd::under(rule_set),
-        VerdictScope::BUNDLE,
+        FrontEnd::using(rule_set, cache),
+        VerdictScope::Bundle,
         |_, _| Ok(()),
     )
 }
@@ -104,9 +138,26 @@ pub fn check_module_program_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
+    check_module_program_using(graph, inputs, limits, rule_set, None)
+}
+
+/// [`check_module_program_under`], reusing and recording the verdicts and the
+/// proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the program check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_program_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::under(rule_set))
+    require_module_verdicts(graph, inputs, &modules, limits, FrontEnd::using(rule_set, cache))
 }
 
 /// [`super::check_module_entry`] under `rule_set`, with no cache.
@@ -122,7 +173,25 @@ pub fn check_module_entry_under(
     limits: CompilerLimits,
     rule_set: RuleSet,
 ) -> Result<(), CompilationFailure> {
-    let front = FrontEnd::under(rule_set);
+    check_module_entry_using(graph, inputs, entry, limits, rule_set, None)
+}
+
+/// [`check_module_entry_under`], reusing and recording the verdicts and the
+/// proof receipts of `cache`.
+///
+/// # Errors
+///
+/// Returns the entry check's failure under `rule_set`.
+#[doc(hidden)]
+pub fn check_module_entry_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    entry: ModuleEntry<'_>,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
+    let front = FrontEnd::using(rule_set, cache);
     let inputs = &with_library_records(graph, inputs);
     let selection = entry_selection(graph, entry)?;
     let (modules, selected) = composition_inputs(graph, inputs, selection.module);

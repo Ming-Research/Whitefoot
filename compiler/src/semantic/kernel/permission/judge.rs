@@ -29,7 +29,6 @@
 //! adjacent statements that both name: that statement's accesses are every
 //! iteration's, and the other statement reads the last one's.
 
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::derive::instances::Ceiling;
@@ -43,16 +42,17 @@ use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
+use super::alone::Found;
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
+    AccessSite, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::overlap::SharedWrite;
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 
-/// The permissions of one function of `program`.
+/// The permissions of the function of `program` that `read` is of.
 ///
 /// What excludes a member and which accesses surely meet is found first, in a
 /// state no source has added to. What is left is judged over the state of the fact
@@ -60,16 +60,15 @@ use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
 /// is granted.
 pub(crate) fn permissions(
     program: &Program<'_>,
-    body: &Body,
+    read: Read<'_>,
     summaries: &mut Summaries<'_, '_>,
 ) -> Result<Permissions, StateFailure> {
-    let read = Read::of(program, body);
-    let form = read.form;
+    let (function, form) = (read.function, read.form);
     let mut state = read.state()?;
-    let tree = Tree::new(form, &body.function, &state);
+    let tree = Tree::new(form, function, &state);
     let mut permissions = Permissions::default();
-    let contradicted = OnceCell::new();
-    let mut layers = Layers::new(read, &tree, &contradicted);
+    let found = Found::default();
+    let mut layers = Layers::new(read, &tree, &found);
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(
@@ -79,7 +78,7 @@ pub(crate) fn permissions(
         };
         let mut excluded = [first, second]
             .into_iter()
-            .find_map(|region| tree.exclusion(program, &body.function, tree.statement(region), &[region], None));
+            .find_map(|region| tree.exclusion(program, function, tree.statement(region), &[region], None));
         for region in [first, second] {
             if excluded.is_none() && ends_handles(program, &mut state, tree.statement(region))? {
                 excluded = Some(Exclusion::SharedHandle);
@@ -106,7 +105,7 @@ pub(crate) fn permissions(
             continue;
         };
         let points = tree.iteration(region);
-        let excluded = match tree.exclusion(program, &body.function, &points, tree.body(region), Some(id)) {
+        let excluded = match tree.exclusion(program, function, &points, tree.body(region), Some(id)) {
             Some(exclusion) => Some(exclusion),
             None => ends_handles(program, &mut state, &points)?.then_some(Exclusion::SharedHandle),
         };
@@ -132,7 +131,7 @@ fn refuted(verdict: Verdict) -> Option<Verdict> {
 }
 
 fn unjudged() -> Verdict {
-    Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".to_owned()))
+    Verdict::Rests(Resting::Unjudged("the walk of the function did not reach it".into()))
 }
 
 /// What the iterations of a loop write that is not each one's own.

@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::{AnalysisInputs, build};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedStatement, CheckedType};
 use crate::semantic::obligations::ObligationSubject;
 
@@ -135,7 +135,6 @@ fn with_forms_of(
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
-            rule_set: crate::RuleSet::Active,
             constants: &program.data.constants,
             cancel_state: None,
             nominals: &program.data.nominals,

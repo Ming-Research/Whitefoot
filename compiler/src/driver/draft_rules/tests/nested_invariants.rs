@@ -6,9 +6,8 @@
 //! and a function anything else would have to speak for stops as an
 //! unsupported capability.
 
-use super::contract_subscript_corners::Expected::{self, Accepted, Rejected, Stops};
+use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::nested_subscripts::undecided;
 
 const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64";
 const BOUNDS: &str = "  requires i < b^.len;\n  requires b^[i].len < a^.len;\n";
@@ -108,17 +107,4 @@ fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_is_refused()
         ),
         ("its element's", named, Rejected("GRAM-4", ";")),
     ]);
-}
-
-/// The active checker judged neither form, so its verdict does not stand for a
-/// function left to it.
-#[test]
-fn a_function_kept_on_the_active_verdict_stops_at_a_nested_invariant() {
-    assert_verdicts(&[
-        ("a target", undecided(&probe(BOUNDS, &format!("  invariant low: 0_u64 <= {READ};\n"))), Stops),
-        ("a step", undecided(&fitted(&fits(&format!("{READ} <= most")))), Stops),
-    ]);
-    let source = undecided(&probe(BOUNDS, "  invariant low: 0_u64 <= i;\n")) + super::MAIN;
-    let verdict = super::judge(&source, crate::RuleSet::Draft);
-    assert!(verdict.is_ok(), "{source}{verdict:?}");
 }

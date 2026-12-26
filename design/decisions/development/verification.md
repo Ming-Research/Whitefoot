@@ -164,7 +164,7 @@ A new test that compiles WF or runs its output names the missing coverage and th
 - rejected: an agent proposed treating every WF fragment as grounds for another compile-and-run case; the owner rejected it, because repeated end-to-end construction adds up across the suite, and future compiler speedups do not justify redundant cases now.
 
 ### decision receipt-keys-are-checked-across-the-corpus
-A compiler test checks every accepted conformance case twice, the second time under other display paths with only the first check's proof receipts, and requires no analysis to run afresh.
+Tests check every accepted case, by the active rules and by the draft's, a second time under other display paths with only the first check's receipts, and require no analysis to run afresh.
 - rejected: an agent proposed only targeted tests of key spelling and path independence, keeping the gate's time; the owner rejected it, because they cover only the shapes written into them, so another function with no key or a moving key stays unseen until a downstream is measured.
 
 ### decision reverse-receipt-walk-overlaps-preparation

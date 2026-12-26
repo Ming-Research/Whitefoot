@@ -29,20 +29,27 @@
 //! A rejection is never recorded, so a failing function is analyzed afresh
 //! and reported where its current source stands.
 
+mod draft;
 mod format;
+mod permissions;
+
+pub(super) use draft::{DraftReceipts, PermissionRecords, Reach};
+pub(super) use permissions::KeptPermissions;
 
 use crate::semantic::RelationPlace;
 use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::behavior::contracts::FORMED_APART;
 use super::{CheckStop, CheckedFunctionInventory, Checker};
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
-    DerivationId, EntailmentCallee, FunctionEntailment, FunctionPostconditionProof,
-    IterationReliance, PermissionEvidence, PermissionRangePartition, PostconditionAggregate,
-    PostconditionSchedule, Reliance,
+    DerivationId, FunctionEntailment, FunctionPostconditionProof, IterationReliance,
+    PermissionEvidence, PermissionRangePartition, PostconditionAggregate, PostconditionSchedule,
+    Reliance,
 };
 use crate::semantic::model::{
-    CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
+    CheckedBodyDisposition, CheckedConstant, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,
     NominalId,
 };
 use crate::semantic::place_graph::PlaceId;
@@ -76,6 +83,8 @@ pub(super) enum IdKind {
     FormalOffset,
     /// A node of the graph of places references name.
     Place,
+    /// A formal's contract at one actual, which only the draft's rules keep.
+    FormalContract,
 }
 
 impl IdKind {
@@ -98,6 +107,7 @@ impl IdKind {
             "CapturedPlaceId" => Self::CapturedPlace,
             "FormalOffsetId" => Self::FormalOffset,
             "PlaceId" => Self::Place,
+            "FormalContractId" => Self::FormalContract,
             _ => return None,
         })
     }
@@ -316,6 +326,22 @@ impl StableText {
             .collect()
     }
 
+    /// Appends the written integer type of each const parameter the key names
+    /// [MSR-6], which the analysis reads beside the parameter itself.
+    fn const_parameters(&mut self, types: &HashMap<DeclarationId, IntegerType>) {
+        let mut parameters = self
+            .local_declarations()
+            .into_iter()
+            .filter_map(|(declaration, ordinal)| {
+                let declaration = DeclarationId::from_index(usize::try_from(declaration).ok()?)?;
+                types.get(&declaration).map(|ty| (ordinal, *ty))
+            })
+            .collect::<Vec<_>>();
+        parameters.sort_by_key(|(ordinal, _)| *ordinal);
+        self.label("const parameters");
+        self.text.push_str(&format!("{parameters:?}"));
+    }
+
     /// The finished key text.
     pub(super) fn into_text(self) -> String {
         self.text
@@ -384,7 +410,7 @@ fn node_path(bytes: &[u8], index: usize) -> Option<(Vec<u32>, usize)> {
 /// A store returns only what it was given for exactly the same key; the
 /// driver's implementation is the build cache, whose records are checked
 /// byte for byte against their key.
-pub(crate) trait ProofReceipts {
+pub(crate) trait ProofReceipts: Sync {
     /// The receipt recorded for exactly `key`, when one is present.
     fn load(&self, key: &[u8]) -> Option<Vec<u8>>;
     /// Records the receipt of `key`.
@@ -469,7 +495,8 @@ impl SpellingTable {
 /// and a composition that sees an allocating callee's body. The obligation
 /// records are left out too: they are formed from the requirement places,
 /// body, separations and postconditions rendered here, and a receipt stands
-/// for an analysis that discharged every one of them.
+/// for an analysis that discharged every one of them. The draft's key, whose
+/// judgment reads them as its goals, adds them.
 fn analyzed_rendering(function: &CheckedFunction) -> String {
     let CheckedFunction {
         formal_hypothesis,
@@ -498,13 +525,12 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         routed_requirements,
         postconditions,
         moved_clauses,
-        stopped_definition,
         range_facts,
         body,
         reference_origins,
         // Each set above is rendered by its own nodes.
         place_sets: _,
-        // Empty under the active rules, the only ones a receipt is kept for.
+        // Empty under the active rules; the draft's key adds it.
         entry_reference_statements: _,
         reference_key_sets,
         body_disposition,
@@ -521,7 +547,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{moved_clauses:?}\n{stopped_definition:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {postconditions:?}\n{moved_clauses:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
          {reference_key_sets:?}\n\
          {body_disposition:?}\n{call_separations:?}\n{separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
@@ -580,6 +606,9 @@ impl Checker<'_, '_> {
     fn receipt_spelling(&self, kind: IdKind, value: u64) -> Option<Spelling> {
         let index = usize::try_from(value).ok()?;
         match kind {
+            // It names no function: what it was formed from is written beside
+            // it, with the formal's contract at the actual.
+            IdKind::Function if value == u64::from(FORMED_APART.0) => Some(Spelling::Local),
             IdKind::Function => Some(Spelling::Stable(
                 self.types.signatures.get(index)?.symbol.clone(),
             )),
@@ -685,6 +714,13 @@ impl Checker<'_, '_> {
                         ))
                     })
             }
+            // Under the active rules a call names one only where a test
+            // records, and no key stands for that.
+            IdKind::FormalContract => {
+                let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+                let contracts = self.types.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                (draft && contracts.formal(index).is_some()).then_some(Spelling::Numbered)
+            }
             IdKind::DerivedConst
             | IdKind::FunctionReference
             | IdKind::Source
@@ -710,7 +746,7 @@ impl Checker<'_, '_> {
         let mut text = StableText::default();
         let mut spell = |kind, value| self.receipt_spelling(kind, value);
         let mut item = |ordinal| items.key.spelling(ordinal);
-        text.label("function");
+        text.label("active function");
         text.push(
             &analyzed_rendering(&checked.function),
             &mut spell,
@@ -754,10 +790,6 @@ impl Checker<'_, '_> {
                         nominal.kind, nominal.linear, nominal.nocopy, nominal.type_invariant
                     )
                 }
-                IdKind::Element => {
-                    format!("element\n{:?}", self.types.elements.get(position)?)
-                }
-                IdKind::Constant => self.types.receipt_constant(position)?,
                 IdKind::Declaration => {
                     match self
                         .types
@@ -783,43 +815,15 @@ impl Checker<'_, '_> {
                     } = queries.get(position)?;
                     format!("query\n{instance:?}\n{premises:?}\n{goal:?}\n{frame:?}\n{proof:?}")
                 }
-                IdKind::CapturedPlace => {
-                    let id = CapturedPlaceId(u32::try_from(position).ok()?);
-                    format!("place\n{:?}", self.types.captured_places.place(id)?)
-                }
-                IdKind::Place => format!(
-                    "place set\n{}",
-                    self.types
-                        .places
-                        .node_text(PlaceId::from_index(position)?)?
-                ),
-                IdKind::FormalOffset => {
-                    let id = FormalOffsetId(u32::try_from(position).ok()?);
-                    format!(
-                        "formal offset\n{:?}",
-                        self.types.captured_places.formal_offset(id)?
-                    )
-                }
-                _ => continue,
+                _ => match self.types.table_entry(kind, position)? {
+                    Some(entry) => entry,
+                    None => continue,
+                },
             };
             text.label(&format!("expansion {expanded}"));
             text.push(&rendering, &mut spell, &mut item)?;
         }
-        // The written integer type of each const parameter the key names
-        // [MSR-6], which the analysis reads beside the parameter itself.
-        let mut parameters = text
-            .local_declarations()
-            .into_iter()
-            .filter_map(|(declaration, ordinal)| {
-                let declaration = DeclarationId::from_index(usize::try_from(declaration).ok()?)?;
-                const_parameter_types
-                    .get(&declaration)
-                    .map(|ty| (ordinal, *ty))
-            })
-            .collect::<Vec<_>>();
-        parameters.sort_by_key(|(ordinal, _)| *ordinal);
-        text.label("const parameters");
-        text.push(&format!("{parameters:?}"), &mut spell, &mut item)?;
+        text.const_parameters(const_parameter_types);
         let key = text.into_text().into_bytes();
         crate::semantic::places::sets::counted::keyed(key.len());
         Some(key)
@@ -1214,7 +1218,7 @@ impl<'unit> DeclarationInventory<'unit> {
             operation_intervals,
             body_disposition: if *uninhabited {
                 CheckedBodyDisposition::Uninhabited {
-                    contradiction: DerivationId(0),
+                    contradiction: Some(DerivationId(0)),
                 }
             } else {
                 CheckedBodyDisposition::Inhabited
@@ -1309,16 +1313,36 @@ fn unit_path(path: &ReceiptNodePath, items: &ItemSpellings) -> Option<NodePath> 
 }
 
 impl<'unit> TypeContext<'unit> {
+    /// What the program table of `kind` holds at `position`, which a key of
+    /// either rule set expands alike; the inner `None` for a kind with
+    /// nothing to expand.
+    fn table_entry(&self, kind: IdKind, position: usize) -> Option<Option<String>> {
+        Some(Some(match kind {
+            IdKind::Element => format!("element\n{:?}", self.elements.get(position)?),
+            IdKind::Constant => self.receipt_constant(position)?,
+            IdKind::CapturedPlace => {
+                let id = CapturedPlaceId(u32::try_from(position).ok()?);
+                format!("place\n{:?}", self.captured_places.place(id)?)
+            }
+            IdKind::Place => format!("place set\n{}", self.places.node_text(PlaceId::from_index(position)?)?),
+            IdKind::FormalOffset => {
+                let id = FormalOffsetId(u32::try_from(position).ok()?);
+                format!("formal offset\n{:?}", self.captured_places.formal_offset(id)?)
+            }
+            _ => return Some(None),
+        }))
+    }
     fn receipt_constant(&self, position: usize) -> Option<String> {
-        let constant = self.checked_constants.get(position)?;
-        Some(format!(
-            "constant\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
-            constant.declaration,
-            constant.name,
-            constant.declared_type,
-            constant.ty,
-            constant.value
-        ))
+        let CheckedConstant {
+            // The key names it by its declaration.
+            id: _,
+            declaration,
+            name,
+            declared_type,
+            ty,
+            value,
+        } = self.checked_constants.get(position)?;
+        Some(format!("constant\n{declaration:?}\n{name:?}\n{declared_type:?}\n{ty:?}\n{value:?}"))
     }
     /// The stable spelling of one checked type [FN-2].
     fn receipt_type(&self, ty: CheckedType) -> Option<String> {

@@ -2,7 +2,7 @@
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
+    CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
     ParseLimits, ParseOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
     TerminalOutcome, audit_canonical, classify_terminals, finalize, parse,
 };
@@ -87,7 +87,7 @@ fn with_resolution_bundle<ResultValue>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

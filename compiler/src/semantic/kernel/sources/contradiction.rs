@@ -71,10 +71,23 @@ pub(crate) struct Contradicted {
     pub(crate) missing: Option<Missing>,
 }
 
+/// What keeps a contract from being judged: a contradiction it takes part in
+/// is not found.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Unjudged {
+    /// The clause at this node has no fact.
+    Clause(NodePath),
+    /// The derivation does not express every fact.
+    State,
+}
+
 /// The judgment of one contract.
 #[derive(Clone, Debug)]
 pub(crate) struct Judged {
     pub(crate) contradicted: Option<Contradicted>,
+    /// What the judgment is without, where it found no contradiction that
+    /// stands without it.
+    pub(crate) unjudged: Option<Unjudged>,
     /// How many times it asked whether a state is contradictory.
     #[cfg(test)]
     pub(crate) asked: usize,
@@ -138,6 +151,14 @@ pub(crate) fn judge(
     let value = state.class(result)?;
     let mut judged = Judged {
         contradicted: None,
+        unjudged: match &missing {
+            Some(Missing::Written(clause)) => Some(Unjudged::Clause(clause.clone())),
+            _ => walk
+                .sources
+                .unformed
+                .first()
+                .map(|gap| gap.at.clone().map_or(Unjudged::State, Unjudged::Clause)),
+        },
         #[cfg(test)]
         asked: 0,
     };
@@ -157,8 +178,13 @@ pub(crate) fn judge(
         {
             judged.asked += 1;
         }
-        if !derive::contradictory_with(&mut state, after, &holds)? {
-            continue;
+        match derive::expressed_contradiction(&mut state, after, &holds)? {
+            Some(true) => {}
+            Some(false) => continue,
+            None => {
+                judged.unjudged.get_or_insert(Unjudged::State);
+                continue;
+            }
         }
         #[cfg(test)]
         {

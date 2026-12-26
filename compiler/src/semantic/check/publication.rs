@@ -21,7 +21,7 @@
 use super::super::postcondition::{
     NormalizedRelation, PostconditionPlaceRoot, RelationDatum, RelationTemplate, RelationTerm,
 };
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::model::{CheckedMeasure, CheckedValue};
 
 /// The abstract term one operand denotes in the declaration-domain closure:

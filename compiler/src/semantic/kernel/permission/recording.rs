@@ -12,6 +12,7 @@
 //! worker that [`crate::in_parallel`] starts records into the group of the
 //! thread that started it.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -20,13 +21,13 @@ use super::super::sources::Names;
 use super::super::sources::contracts::ContractTable;
 use super::super::state::{StateFailure, Types, facts};
 use crate::semantic::analysis_form::AnalysisInputs;
-use super::accumulate::Summaries;
+use super::accumulate::{Answers, Summaries};
 use super::coverage::{Coverage, coverage};
 use super::judge::permissions;
-use super::{Body, Boundary, Permissions, Program, Sourced};
+use super::{Bodies, Boundary, Permissions, Program, Read};
 use crate::NodePath;
 use crate::ir::IrFunction;
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::permission::own_footprints::OwnFootprint;
 use crate::semantic::overlap::storage::CalleeBoundary;
 use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
@@ -58,6 +59,34 @@ pub(crate) struct OldVerdict {
     /// The kind of a permission's denial, with the statement form it does
     /// not judge where that is why; empty for any other verdict.
     pub(crate) denial: String,
+}
+
+/// One recorded function: its checked form, its analysis phase and what its
+/// fact sources read.
+struct Body {
+    function: CheckedFunction,
+    form: IrFunction,
+    contracts: Arc<ContractTable>,
+    names: Names,
+}
+
+impl Body {
+    fn read<'f>(&'f self, program: &Program<'f>) -> Read<'f> {
+        Read {
+            function: &self.function,
+            form: &self.form,
+            contracts: &self.contracts,
+            names: &self.names,
+            callees: program.callees,
+            types: program.types,
+        }
+    }
+}
+
+impl Bodies for BTreeMap<u32, Body> {
+    fn body(&self, function: u32) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure> {
+        Ok(self.get(&function).map(|body| (&body.function, Cow::Borrowed(&body.form))))
+    }
 }
 
 /// One inventory's inputs.
@@ -93,7 +122,8 @@ struct Lowered {
 #[derive(Debug)]
 pub(crate) struct GroupRecord {
     pub(crate) functions: Vec<FunctionRecord>,
-    /// The active checker's verdicts, where this is the inventory it judged.
+    /// The active checker's verdicts, where this is the concrete inventory:
+    /// under the draft's rules, which it judges nothing by, no verdict.
     pub(crate) old: Option<Vec<OldVerdict>>,
 }
 
@@ -284,7 +314,8 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
             Body {
                 function: function.clone(),
                 form: form.clone(),
-                sourced: Sourced { contracts, names },
+                contracts,
+                names,
             },
         );
     }
@@ -421,13 +452,15 @@ fn judge_group(group: Group) -> GroupRecord {
         rows: group.lowered.as_ref().map_or(&[], |lowered| &lowered.rows),
     };
     let mut functions = Vec::new();
-    let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
+    let (answers, answers_again) = (Answers::default(), Answers::default());
+    let (mut summaries, mut summaries_again) = (Summaries::new(&program, &answers), Summaries::new(&program, &answers_again));
     for (id, body) in &group.bodies {
+        let read = body.read(&program);
         let before = Counts::so_far();
-        let first = permissions(&program, body, &mut summaries);
+        let first = permissions(&program, read, &mut summaries);
         let counts = Counts::so_far().since(before);
         // Counted once [#1751].
-        let again = super::super::derive::census::paused(|| permissions(&program, body, &mut summaries_again));
+        let again = super::super::derive::census::paused(|| permissions(&program, read, &mut summaries_again));
         let permissions = agree(first, again);
         let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
@@ -440,7 +473,7 @@ fn judge_group(group: Group) -> GroupRecord {
             coverage: group
                 .footprints
                 .get(id)
-                .map(|footprints| coverage(&program, body, footprints)),
+                .map(|footprints| coverage(read, footprints)),
             overlaps: None,
             spellings,
         });

@@ -105,7 +105,7 @@ fn an_operand_type_outside_every_row_is_an_op1_rejection() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(source, SemanticRule::Op7, "f + g");
+    assert_rule_at(source, SemanticRule::Op7, "f");
 }
 
 /// A bare exact operator is proof-required for every operand shape and adds no

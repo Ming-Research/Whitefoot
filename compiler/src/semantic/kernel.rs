@@ -3,11 +3,9 @@
 //! acceptance path until one merge makes the new specification active.
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
-//! unit, and the walk's answers decide each function whose goals it all
-//! answers, those with range clauses, those that owe type invariants and those
-//! with separation certificates among them. The active checker
-//! decides the others. `check/draft_acceptance.rs` states the exact
-//! conditions.
+//! unit, and the walk's answers alone accept or reject each function; what it
+//! cannot form or judge stops the function as unsupported.
+//! `check/draft_acceptance.rs` states the exact conditions.
 
 #[cfg_attr(
     not(test),

@@ -585,7 +585,7 @@ pub(crate) const DECLARATIONS: &[Record] = &[
 mod tests {
     #![allow(clippy::panic)]
     use crate::{
-        ACTIVE_KERNEL_SPEC_HASH, CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome,
+        CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome,
         ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput,
         TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex,
         parse, resolve,
@@ -606,7 +606,7 @@ mod tests {
             panic!("ordinary prelude lexing");
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+            classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
         else {
             panic!("ordinary prelude terminals");
         };
@@ -625,7 +625,7 @@ mod tests {
         let ResolutionOutcome::Complete(resolved) = resolved else {
             panic!("ordinary prelude resolution: {resolved:?}");
         };
-        let checked = check_semantics(&resolved, crate::VerdictScope::BUNDLE);
+        let checked = check_semantics(&resolved, crate::VerdictScope::Bundle);
         let SemanticOutcome::Complete(checked) = checked else {
             panic!("ordinary declaration and owned transfer: {checked:?}");
         };

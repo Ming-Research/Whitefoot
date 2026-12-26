@@ -49,7 +49,7 @@ fn an_entry_owes_the_bound_of_every_subscript_its_requirements_write() {
     with_sources_of(&items, "ask", &mut One::new(Shortcuts::On), |_, _, sources| {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        assert!(sources.draft_only.is_empty(), "{:?}", sources.draft_only);
+        assert!(sources.own_answers.is_empty(), "{:?}", sources.own_answers);
     });
 }
 

@@ -8,7 +8,7 @@
 //! and of its reachability, which is what makes a judgment the engine skips a
 //! rejection instead of an acceptance.
 
-use super::super::entailment::ObligationFamily;
+use super::super::obligations::ObligationFamily;
 use super::super::model::{
     CheckedAffineExpressionKind, CheckedAffineRelation, CheckedContainerRoot,
     CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId, CheckedLoopInvariant,
