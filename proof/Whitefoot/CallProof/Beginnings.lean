@@ -88,7 +88,7 @@ theorem Laid.calls (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Co
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
         ⟨site, x, e', args, rel, node, rfl, _⟩ | ⟨vs, rfl, _⟩ | ⟨other, _⟩
     · rcases calls with ⟨_, calls⟩ | ⟨host, e', args, entry, calls⟩
-      · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, rfl⟩ <;> simp [entered] at eq
+      · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, _, rfl⟩ <;> simp [entered] at eq
       · have same : e' = e := by
           rcases calls with ⟨_, dests, resume, rfl, _⟩ | ⟨_, dest, n, walk, rfl, _⟩ <;> exact Option.some.inj eq
         subst same
@@ -124,7 +124,7 @@ theorem Laid.transfers (h : Laid prog c r env)
   | @node fd b i hf hb hs hi =>
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
         ⟨site, facts, e', args', rel', node, eq, _⟩ | ⟨vs, eq, _⟩ | ⟨other, _⟩
-    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
+    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
         cases eq
     · have direct : facts.directSelf = true := by
         have ok := (h.node hf hb hi).2
@@ -160,7 +160,7 @@ theorem Laid.overlaps (h : Laid prog c r env) {f : Frame P} {fn : String} {membe
   | @node fd b i hf hb hs hi =>
     rcases (h.ends f.act hf hb hs hi).exec ran with ⟨site, x, callee, node, found, calls⟩ |
         ⟨site, facts, e', args', rel', node, eq, _⟩ | ⟨vs, eq, _⟩ | ⟨_, calls⟩
-    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
+    · rcases calls with ⟨_, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩⟩ | ⟨_, _, _, _, ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩⟩ <;>
         cases eq
     · cases eq
     · cases eq
@@ -229,10 +229,12 @@ theorem Laid.move_known (h : Laid prog c r env)
     rcases List.mem_cons.mp hg with rfl | hg
     · exact (h.goes_known (head rfl) ends mem).later path
     · exact rest rfl g hg
-  | enter ends mem to _ =>
+  | enter ends mem to _ place =>
     refine ⟨fun g hg => ?_, fun p e f' rest' eq => ?_⟩
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact (head rfl).later path
+      · rcases place with rfl | rfl
+        · exact (head rfl).later path
+        · exact (h.goes_known (head rfl) ends mem).later path
       · exact rest rfl g hg
     · obtain rfl := Option.some.inj (to.symm.trans e)
       obtain ⟨rfl, rfl⟩ := List.cons.inj eq

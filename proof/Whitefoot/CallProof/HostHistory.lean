@@ -269,7 +269,7 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
     {ctl : Control P} {accs : List Access} {eff : List Effect}
     (ok : applyControl env m st f callers ctl accs eff = .next n es)
     (noCall : ∀ fn args w d ws p, ctl ≠ .host fn args w d ws p)
-    (noEnd : ∀ fn args v, ctl ≠ .endExecution fn args v) :
+    (noEnd : ∀ fn args v d, ctl ≠ .endExecution fn args v d) :
     (Calm m n ∧ (Effect.host ∉ eff → Effect.host ∉ es)) ∨
       ∃ v, n = ({ m with ended := some v } : Machine P).emit st.id [.ended] := by
   have h : Calm m m := .refl m
@@ -376,7 +376,7 @@ theorem quietControl {env : Env} {st : Strand P} {f : Frame P} {callers : List (
       cases ok
       exact .inl ⟨Calm.set (Calm.setCounts (h.write hw) (by exact rfl)) still, id⟩
     · cases ok
-  case endExecution => exact absurd rfl (noEnd _ _ _)
+  case endExecution => exact absurd rfl (noEnd _ _ _ _)
 
 /-- A step a strand owes makes no host call. -/
 theorem quietPending {st x : Strand P} {p : Pending} (ok : pendingStep m st p = .next n es) (mem : x ∈ m.strands)
@@ -683,10 +683,9 @@ call. -/
 theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff : List Effect} (record : m.record = true) (h : Live m C O D) (run : st.mode = .run)
     (origin : m.originOf st.id = f.origin) (none : Effect.host ∉ eff)
-    (frames : st.frames = f :: callers)
     (ok : applyControl env m st f callers ctl accs eff = .next n es) : Good n := by
   have quiet (noCall : ∀ fn args w d ws p, ctl ≠ .host fn args w d ws p)
-      (noEnd : ∀ fn args v, ctl ≠ .endExecution fn args v) : Good n := by
+      (noEnd : ∀ fn args v d, ctl ≠ .endExecution fn args v d) : Good n := by
     rcases quietControl run ok noCall noEnd with ⟨calm, silent⟩ | ⟨v, rfl⟩
     · obtain ⟨more, rfl, t⟩ := controls record ok
       have no : Effect.host ∉ more := fun mem => silent none (List.mem_append_right _ mem)
@@ -713,7 +712,9 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
       · cases ok
         refine (h.call (o := f.origin)
           (e := { strand := st.id, kind := .hostCall fn args (m.counts f.origin).hostCalls, origin := f.origin })
-          (st := { st with mode := .host (m.counts f.origin).hostCalls dest ws next Option.none }) ?_ ?_
+          (st := { st with
+            frames := { f with point := next } :: callers
+            mode := .host (m.counts f.origin).hostCalls dest ws next Option.none }) ?_ ?_
           (counted fun o => ?_) ?_ (fun _ => ?_) ?_).good
         · refine (history_emit (m := m.setCounts _ _) record _ _).trans ?_
           rw [FrameStep.emitted, called]
@@ -724,9 +725,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
         · show Strands.setL (Machine.emit _ _ _).strands _ = _
           rw [Machine.emit_strands]
           rfl
-        · show st.origin = f.origin
-          unfold Strand.origin
-          rw [frames]
+        · rfl
         · intro k d ws p v mode
           cases mode
           exact ⟨rfl, rfl⟩
@@ -766,7 +765,7 @@ theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame
             rw [run] at mode
             cases mode
         · cases ok
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok
@@ -819,8 +818,7 @@ theorem strand [Code K P] {c : K} {env : Env} (record : m.record = true) (h : Li
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)) :=
             (Calm.refl m).same (ReplaySteps.rowMachine_strands m x.id store evs)
               fun o => congrArg Counts.hostCalls (ReplaySteps.rowMachine_counts m x.id store evs o)
-          refine control (row.record.trans record) (h.calm calm (history_same row none)) (by rfl) ?_ none
-            (by exact frames) ok
+          refine control (row.record.trans record) (h.calm calm (history_same row none)) (by rfl) ?_ none ok
           have look' : ((({ m with store := store } : Machine P).emit x.id
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strand? x.id = some x := by
             have look : m.strand? x.id = some x := by rw [id_]; exact look
