@@ -425,9 +425,9 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
 }
 
 /// [PRF-1, PRF-2, TYPE-7] a value written after the name of a step's range
-/// fact is read as a side of a comparison is, in a local invariant and in an
-/// `apart` clause, whether the active rules form the fact or the draft alone
-/// does, as one over a constant table.
+/// fact the draft alone forms, as one over a constant table, is read as a side
+/// of a comparison is, in a local invariant and in an `apart` clause. Over a
+/// fact the active rules form too, a run read whole is.
 #[test]
 fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
     let program = |bound: &str, body: &str| {
@@ -438,26 +438,29 @@ fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
     let local = |value: &str| format!("  invariant small: rows^[i] <= 9_u64 {{\n    use low({value});\n  }}\n");
     let apart = |value: &str| format!("  for (\n    k in 0_u64..4_u64,\n    apart(a, b) {{\n      use low({value});\n    }}\n  ) {{\n  }}\n");
     let mut wrong = Vec::new();
-    for bound in ["9_u64", "table[j]"] {
-        for (place, body) in [("local", &local as &dyn Fn(&str) -> String), ("apart", &apart)] {
-            for (value, repair) in [
-                ("n", "write `n^`"),
-                ("xs^", "such as `xs^[i]`, or its length `xs^.len`"),
-                ("xs", "such as `xs^[i]`, or its length `xs^.len`"),
-            ] {
-                let found = text(&program(bound, &body(value)));
-                if !found.contains("[TYPE-7]") || !found.contains(repair) {
-                    wrong.push(format!("{bound}, {place}, {value}: {found}"));
-                }
+    let run = "such as `xs^[i]`, or its length `xs^.len`";
+    let table: &[_] = &[("n", "write `n^`"), ("xs^", run), ("xs", run)];
+    let ordinary: &[_] = &[("xs^", run)];
+    // What a repair names is a value there; the certificate may still be
+    // redundant or fall short.
+    let formed: &[_] = &["n^", "xs^.len"];
+    for (bound, place, body, whole, formed) in [
+        ("table[j]", "local", &local as &dyn Fn(&str) -> String, table, formed),
+        ("table[j]", "apart", &apart, table, formed),
+        ("9_u64", "local", &local, ordinary, formed),
+        ("9_u64", "apart", &apart, ordinary, &["xs^.len"]),
+    ] {
+        for (value, repair) in whole {
+            let found = text(&program(bound, &body(value)));
+            if !found.contains("[TYPE-7]") || !found.contains(repair) {
+                wrong.push(format!("{bound}, {place}, {value}: {found}"));
             }
-            // What the repair names is a value there; the certificate may
-            // still be redundant or fall short.
-            for value in ["n^", "xs^.len"] {
-                let found = text(&program(bound, &body(value)));
-                let judged = found.contains("[PRF-1]") || found.contains("[REL-6]");
-                if found != "accepted" && (!judged || found.contains("InvalidRangeClause")) {
-                    wrong.push(format!("{bound}, {place}, {value}: {found}"));
-                }
+        }
+        for value in formed {
+            let found = text(&program(bound, &body(value)));
+            let judged = found.contains("[PRF-1]") || found.contains("[REL-6]");
+            if found != "accepted" && (!judged || found.contains("InvalidRangeClause")) {
+                wrong.push(format!("{bound}, {place}, {value}: {found}"));
             }
         }
     }
