@@ -511,7 +511,7 @@ Three assumptions that these statements share are stronger since #1205:
   in `Step.lean`, whose `execRow` puts `some v`), and an operand that holds no
   value stops the row at its read, before the write. Only a consumption
   leaves none, and it is a write kind of its own. The match of a row with its
-  acts gives it for a row's writes (#1998, #2025), and the steps about a call
+  acts gives it for a row's writes (#2033, #2025), and the steps about a call
   for theirs (#2063, #1995).
 - `ReadUse.available` asks, of a read that selects no referent, that a name
   whose type has no referent holds an owned value. It reaches the entry's
@@ -2354,7 +2354,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
 (#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #2096, #2010, #2025 and #2026) gives only the evaluation of the call's
+its parts are #2010, #2025, #2026, #2033 and #2096) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
