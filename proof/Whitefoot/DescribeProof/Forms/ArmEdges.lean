@@ -364,17 +364,21 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
         cases eq
         obtain ⟨p, _, pattern⟩ := (mapM_at patterns k).1 a found
         unfold armStep at gives
-        dsimp only at gives
-        split at gives
-        · cases gives
-        · next bound =>
-          cases gives
-          refine ⟨a, [], [], [], found, ⟨by simp, bound, ?_, fun _ => ⟨rfl, rfl⟩, fun ne => absurd rfl ne⟩⟩
-          rw [boundIn_bare self loops holds found bound]
-          rfl
-        · next m' _ _ =>
+        cases m with
+        | none =>
+          cases bound : armBinders a with
+          | cons _ _ =>
+            simp only [bound] at gives
+            cases gives
+          | nil =>
+            simp only [bound, Option.some.injEq] at gives
+            subst gives
+            refine ⟨a, [], [], [], found, ⟨by simp, bound, ?_, fun _ => ⟨rfl, rfl⟩, fun ne => absurd rfl ne⟩⟩
+            rw [boundIn_bare self loops holds found bound]
+            rfl
+        | some m' =>
           obtain ⟨binds, made, eq⟩ := Option.map_eq_some_iff.1 gives
-          cases eq
+          subst eq
           obtain ⟨hold, drop, zs, eq, bound, bare, each⟩ := bound_payloads pattern made
           subst eq
           refine ⟨a, hold, drop, zs, found, ⟨rfl, bound, rfl, bare, fun ne => ?_⟩⟩
