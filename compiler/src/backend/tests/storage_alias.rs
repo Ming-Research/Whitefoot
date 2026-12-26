@@ -175,9 +175,11 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   place_back(window: &window.inner, value: 7_u8);
   for (
     i in 0_u64..16_u64,
-    invariant length: window.inner.len == 1_u64
+    invariant length: window.inner.len == 1_u64,
+    invariant room: window.inner.cap == 17_u64
   ) {
-    if window.inner.len < window.inner.cap {
+    let held = opaque_u64(value: window.inner.len);
+    if held == 1_u64 {
       let observed = observe_and_append(source: &window, target: &window);
       if observed != i {
         return std::process::exit_status(code: 1_u8);
@@ -226,6 +228,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
 }
 
 fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
   return value;
 }
 "#;

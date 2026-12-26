@@ -324,19 +324,15 @@ fn examine(flag: Bool) -> result: unit pure {{
 fn main() -> status: std::process::ExitStatus pure {{
   return std::process::exit_status(code: 0_u8);
 }}
-
-fn opaque_u64(value: u64) -> result: u64 pure {{
-  return value;
-}}
 "#,
         )
     };
     let guarded = source(
-        "  let count = opaque_u64(value: items^.len);\n  if 0_u64 < count {\n    let observed = items^[0_u64].len;\n    if observed == 1_u64 {\n      let answer = needs_one(value: items^[0_u64].len);\n    }\n  }",
+        "  if 0_u64 < items^.len {\n    let observed = items^[0_u64].len;\n    if observed == 1_u64 {\n      let answer = needs_one(value: items^[0_u64].len);\n    }\n  }",
     );
     assert_accepts(guarded.as_bytes());
     let conflicting = source(
-        "  let count = opaque_u64(value: items^.len);\n  if 0_u64 < count {\n    if left[0_u64].len == 1_u64 {\n      if right[0_u64].len == 0_u64 {\n        let answer = needs_one(value: items^[0_u64].len);\n      }\n    }\n  }",
+        "  if 0_u64 < items^.len {\n    if left[0_u64].len == 1_u64 {\n      if right[0_u64].len == 0_u64 {\n        let answer = needs_one(value: items^[0_u64].len);\n      }\n    }\n  }",
     );
     assert_rule_kind(conflicting.as_bytes(), SemanticRule::Fn8, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
@@ -1389,7 +1385,7 @@ fn direct_segment_elements_retain_borrowed_place_identity() {
 } {
   doc "Direct elements and borrowed elements carry one checked storage path.";
   let first_run = &runs^[0_u64];
-  if slot >= first_run^.len {
+  if slot >= runs^[0_u64].len {
     return 0_u64;
   }
   let direct_first = runs^[0_u64][slot];

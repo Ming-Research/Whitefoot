@@ -459,8 +459,8 @@ fn competing_wide_returns_preserve_live_and_referenced_contents() {
     return original;
   }
   let candidate = array_filled::<u64, 512>(value: 37_u64);
-  let _u_probe = opaque_u64(value: original[511_u64]);
-  if _u_probe != seed {
+  let original_probe = opaque_u64(value: original[511_u64]);
+  if original_probe != seed {
     return original;
   }
   return candidate;
@@ -1858,22 +1858,20 @@ void *wf_test_reallocate(void *allocation, uint64_t old_bytes, uint64_t size) {{
 /// The checker proves the wrapped ring's length and capacity and the drained
 /// length, so the full program folds them into its exit status, zero when
 /// they are 3, 3 and 0, and the trace keeps standard output. The fixed-shape
-/// variant keeps its two zero tests on the freshly boxed ring, each on a
-/// copy of the field that passed through a function with no contract, so no
-/// checker decides them.
+/// variant keeps its two zero tests on the boxed ring after it has passed
+/// through a function with no contract, so no checker decides them.
 #[test]
 fn boxed_runtime_ring_wraps_and_releases_each_owner_in_order() {
     let source = include_str!("../../../../tests/programs/runtime_ring_wrap.wf");
     let fixed = source.replace(
         "  let ring = box_ring_new::<Box<u64>>(capacity: 3_u64);",
         r#"  let empty = ring_new::<Box<u64>, 3>();
-  let ring = box_new::<Ring<Box<u64>, 3>>(value: move empty);
-  let len_probe = opaque_u64(value: ring.inner.len);
-  if len_probe != 0_u64 {
+  let made = box_new::<Ring<Box<u64>, 3>>(value: move empty);
+  let ring = passed(value: move made);
+  if ring.inner.len != 0_u64 {
     return std::process::exit_status(code: 12_u8);
   }
-  let head_probe = opaque_u64(value: ring.inner.head);
-  if head_probe != 0_u64 {
+  if ring.inner.head != 0_u64 {
     return std::process::exit_status(code: 13_u8);
   }"#,
     );
@@ -1882,7 +1880,7 @@ fn boxed_runtime_ring_wraps_and_releases_each_owner_in_order() {
         .split_once("  let second_owner = take_front(window: &ring.inner);")
         .expect("the original control drains a second element");
     let partial = format!(
-        "{partial}  return std::process::exit_status(code: 0_u8);\n}}\n\nfn opaque_u64(value: u64) -> result: u64 pure {{\n  return value;\n}}\n"
+        "{partial}  return std::process::exit_status(code: 0_u8);\n}}\n\nfn passed(value: Box<Ring<Box<u64>, 3>>) -> result: Box<Ring<Box<u64>, 3>> pure {{\n  return move value;\n}}\n"
     );
     let host = allocation_observer(5, 0).replace(
         "held[id] = allocation;",
@@ -2145,10 +2143,10 @@ fn boxed_window_contracts_keep_the_content_projection_through_a_holder() {
 fn main() -> status: std::process::ExitStatus pure {
   let initial = array_filled::<u64, 2>(value: 29_u64);
   let values = slots_from_array::<u64, 2>(values: initial);
-  let owner = box_new::<Slots<u64, 2>>(value: move values);
+  let made = box_new::<Slots<u64, 2>>(value: move values);
+  let owner = passed(value: move made);
   let size = owner.inner.len;
-  let size_probe = opaque_u64(value: size);
-  if size_probe > 0_u64 {
+  if size > 0_u64 {
     let observed_state = &owner.inner;
     let observed = first(values: observed_state);
     if observed == 29_u64 {
@@ -2159,8 +2157,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 2_u8);
 }
 
-fn opaque_u64(value: u64) -> result: u64 pure {
-  return value;
+fn passed(value: Box<Slots<u64, 2>>) -> result: Box<Slots<u64, 2>> pure {
+  return move value;
 }
 "#;
     for overlap in [super::OverlapLowering::Off, super::OverlapLowering::On] {

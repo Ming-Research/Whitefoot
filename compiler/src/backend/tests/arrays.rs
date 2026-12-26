@@ -152,8 +152,8 @@ fn main() -> status: std::process::ExitStatus pure {
   } else {
     return std::process::exit_status(code: 3_u8);
   }
-  let _u_probe = opaque_u8(value: twin.values[1_u64]);
-  if _u_probe == 7_u8 {
+  let twin_probe = opaque_u8(value: twin.values[1_u64]);
+  if twin_probe == 7_u8 {
   } else {
     return std::process::exit_status(code: 4_u8);
   }
@@ -373,8 +373,8 @@ fn read_entry(value: &Entry) -> result: u64 reads(value.tag) {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let _u_probe = opaque_u64(value: entries[1_u64].samples[1_u64][1_u64]);
-  if _u_probe != 53_u64 {
+  let sample_probe = opaque_u64(value: entries[1_u64].samples[1_u64][1_u64]);
+  if sample_probe != 53_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   let first = read(values: &entries, outer: 0_u64, row: 0_u64, column: 1_u64);
@@ -1290,8 +1290,8 @@ fn general_run_elements_preserve_array_places_and_standing_extents() {
   if rows[0_u64][0_u64] != 7_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  let _u_probe = opaque_u64(value: rows[0_u64][1_u64]);
-  if _u_probe != 9_u64 {
+  let cell_probe = opaque_u64(value: rows[0_u64][1_u64]);
+  if cell_probe != 9_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let width_code = cvt::<u64, u8>(width);
@@ -1547,16 +1547,16 @@ fn main() -> status: std::process::ExitStatus pure {
   if rows.inner[0_u64][1_u64] != 19_u64 {
     return std::process::exit_status(code: 2_u8);
   }
-  let _u_probe = opaque_u64(value: rows.inner[1_u64][0_u64]);
-  if _u_probe != 11_u64 {
+  let row_probe = opaque_u64(value: rows.inner[1_u64][0_u64]);
+  if row_probe != 11_u64 {
     return std::process::exit_status(code: 3_u8);
   }
   let observed = read(rows: &rows.inner[0_u64..2_u64], index: 1_u64);
   if observed != 19_u64 {
     return std::process::exit_status(code: 4_u8);
   }
-  let _u_probe2 = opaque_u64(value: seed[0_u64]);
-  if _u_probe2 != 7_u64 {
+  let seed_probe = opaque_u64(value: seed[0_u64]);
+  if seed_probe != 7_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   let empty = box_array_filled::<Array<u64, 2>>(count: 0_u64, value: seed);

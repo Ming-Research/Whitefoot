@@ -1330,12 +1330,12 @@ fn main() -> status: std::process::ExitStatus pure {
   if x[1_u64] != 8_u32 {
     return std::process::exit_status(code: 2_u8);
   }
-  let _u_probe = opaque_u32(value: x[9_u64]);
-  if _u_probe != 5_u32 {
+  let first_probe = opaque_u32(value: x[9_u64]);
+  if first_probe != 5_u32 {
     return std::process::exit_status(code: 3_u8);
   }
-  let _u_probe2 = opaque_u32(value: y[15_u64]);
-  if _u_probe2 != 2_u32 {
+  let second_probe = opaque_u32(value: y[15_u64]);
+  if second_probe != 2_u32 {
     return std::process::exit_status(code: 4_u8);
   }
   let first = box_new::<u64>(value: 1_u64);

@@ -14,7 +14,7 @@ pub(super) const RECURSIVE_EFFECTS: &[RepairPair] = &[
   Branch(zero: Frozen<Node>, one: Frozen<Node>);
 }
 
-fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
+fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
   match &root^.inner {
     Empty() => {
       return None<u8>();
@@ -120,7 +120,7 @@ fn main() -> status: std::process::ExitStatus pure {
   Branch(zero: Box<Node>, one: Box<Node>);
 }
 
-fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
+fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
   match &root^.inner {
     Empty() => {
       return None<u8>();

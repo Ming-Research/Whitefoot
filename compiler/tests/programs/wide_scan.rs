@@ -101,7 +101,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   if chosen >= 1_u64 {
     set selector = choice[0_u64];
   }
-  let data = array_filled::<u8, 37>(value: 97_u8);
+  let data_fill = opaque_u8(value: 97_u8);
+  let data = array_filled::<u8, 37>(value: data_fill);
   set data[0_u64] = 88_u8;
   set data[1_u64] = 88_u8;
   set data[15_u64] = 88_u8;
@@ -161,7 +162,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   } else {
     return std::process::exit_status(code: 6_u8);
   }
-  let blank = array_filled::<u8, 40>(value: 97_u8);
+  let blank_fill = opaque_u8(value: 97_u8);
+  let blank = array_filled::<u8, 40>(value: blank_fill);
   let blank_stop = blank.len;
   let blank_cursor = 0_u64;
   loop @second_walk {
@@ -271,7 +273,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
   if selector == 109_u8 {
-    let field = array_filled::<u8, 37>(value: 97_u8);
+    let field_fill = opaque_u8(value: 97_u8);
+    let field = array_filled::<u8, 37>(value: field_fill);
     set field[21_u64] = 88_u8;
     set field[36_u64] = 89_u8;
     let scratch = array_filled::<u8, 1>(value: 0_u8);
@@ -315,6 +318,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   }
   return std::process::exit_status(code: 0_u8);
+}
+
+fn opaque_u8(value: u8) -> result: u8 pure {
+  return value;
 }
 "#;
 

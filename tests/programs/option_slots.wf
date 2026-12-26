@@ -172,8 +172,8 @@ fn run_boxes(first: Box<u64>, second: Box<u64>, replacement: Box<u64>, inserted:
       return 22_u8;
     }
   }
-  let _u_probe = opaque_u64(value: states[1_u64]);
-  if _u_probe == 2_u64 {
+  let state_probe = opaque_u64(value: states[1_u64]);
+  if state_probe == 2_u64 {
   } else {
     return 30_u8;
   }
