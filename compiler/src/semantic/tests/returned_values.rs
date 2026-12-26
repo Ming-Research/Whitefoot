@@ -158,7 +158,7 @@ fn relay(value: u64) -> result: u64 pure contract {
   return same(value: value);
 }
 "#,
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
         SemanticIssueKind::InvalidPostconditionReturn,
     );
 }

@@ -132,7 +132,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(unproved_bound, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -249,7 +249,7 @@ fn assert_partial_consume(source: &[u8], place: &str, expected_obligation: &str)
         let crate::SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected a source rejection at {place}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        assert_eq!(issue.rule(), SemanticRule::Prov7);
         let super::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
@@ -289,7 +289,7 @@ fn a_field_consume_cannot_hide_a_linear_residual_without_a_drop_action() {
         let source = format!(
             "{declarations}struct Holder{generic} {{\n  value: Box<u64>;\n  residual: {residual};\n}}\n\nfn take{generic}(holder: Holder{generic}) -> value: Box<u64> pure {{\n  return move holder.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Prov6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Prov7, |kind| {
             matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. })
         });
     }
@@ -307,8 +307,8 @@ fn boxed_field_consumes_judge_linear_residuals_before_empty_releases() {
         let source = format!(
             "{declaration}struct Holder {{\n  value: Box<u64>;\n  residual: {residual};\n}}\n\nfn take(holder: Box<Holder>) -> value: Box<u64> pure {{\n  return move holder.inner.value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_at(source.as_bytes(), SemanticRule::Prov6, "holder.inner.value");
-        assert_rule_kind(source.as_bytes(), SemanticRule::Prov6, |kind| {
+        assert_rule_at(source.as_bytes(), SemanticRule::Prov7, "holder.inner.value");
+        assert_rule_kind(source.as_bytes(), SemanticRule::Prov7, |kind| {
             matches!(
                 kind,
                 SemanticIssueKind::LinearValuePartiallyConsumed {
@@ -370,7 +370,7 @@ fn copy_destructuring_preserves_its_source_and_noncopy_requires_move() {
         include_bytes!("../../../../tests/conformance/cases/own1-neg-linear-destructuring-without-move.wf").as_slice(),
         include_bytes!("../../../../tests/conformance/cases/own1-neg-affine-destructuring-reference-without-move.wf").as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Own1, |kind| {
+        assert_rule_kind(source, SemanticRule::Own16, |kind| {
             matches!(kind, SemanticIssueKind::BareAffineUse { .. })
         });
     }

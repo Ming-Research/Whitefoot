@@ -118,7 +118,7 @@ fn signed_struct_reconstruction_uses_all_positive_or_any_negative_field() {
         );
         assert_rule_at(
             missing.as_bytes(),
-            crate::SemanticRule::Fn8,
+            crate::SemanticRule::Rel6,
             "need(a: a, b: b)",
         );
     }

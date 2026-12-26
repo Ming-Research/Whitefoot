@@ -1640,7 +1640,7 @@ fn repeated_header_and_local_invariant_names_are_reported_by_type6() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("a repeated invariant name must reject: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Inv1);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
             assert!(matches!(
                 issue.kind(),
                 ResolutionIssueKind::DeclarationCollision { spelling, .. }
@@ -2721,7 +2721,7 @@ fn probe() -> result: unit pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("mutated call must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Op1);
+        assert_eq!(issue.rule(), ResolutionRule::Op7);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::UnresolvedUse { spelling, .. } if spelling == "missing"

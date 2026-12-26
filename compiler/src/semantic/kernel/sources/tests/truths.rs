@@ -11,7 +11,7 @@ use super::super::derivation::One;
 use super::super::obligations::{self, RecordKind};
 use super::with_sources_of;
 
-const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag;\n} {\n  return unit;\n}\n\n";
+const NEED: &str = "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag is True;\n} {\n  return unit;\n}\n\n";
 
 /// The truth the new checker derives for each call of `need` in `probe` of
 /// `items`, in source order; `None` where it derives neither.
@@ -226,7 +226,7 @@ fn a_loop_carried_truth_value_is_what_its_test_says() {
 #[test]
 fn a_contract_and_a_computed_truth_value_agree() {
     truths(
-        "fn probe(flag: Bool, other: Bool) -> result: unit pure contract {\n  requires flag;\n  requires bnot(other);\n} {\n  let both = band(flag, other);\n  let one = bxor(flag, other);\n  need(flag: flag);\n  need(flag: other);\n  need(flag: both);\n  need(flag: one);\n  return unit;\n}\n",
+        "fn probe(flag: Bool, other: Bool) -> result: unit pure contract {\n  requires flag is True;\n  requires other is False;\n} {\n  let both = band(flag, other);\n  let one = bxor(flag, other);\n  need(flag: flag);\n  need(flag: other);\n  need(flag: both);\n  need(flag: one);\n  return unit;\n}\n",
         &[T, F, F, T],
     );
 }

@@ -273,10 +273,10 @@ fn pair(read: Step, written: Step, same: &dyn Fn(ValueId) -> bool) -> (Pair, boo
         }
         (
             Step::Measure(_),
-            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. },
         )
         | (
-            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::Part { .. },
+            Step::Index(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. },
             Step::Measure(_),
         ) => Pair::Disjoint,
         // A read of every element contains a written element or run.

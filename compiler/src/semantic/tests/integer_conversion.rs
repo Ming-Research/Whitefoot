@@ -138,7 +138,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         let source = format!(
             "fn main() -> status: std::process::ExitStatus pure {{\n  let value = {operation}::<i32, i64>(1_i16);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Type5, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op7, |kind| {
             matches!(kind, SemanticIssueKind::TypeMismatch { .. })
         });
         let source = format!(
@@ -146,7 +146,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Type5,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
         let source = format!(
@@ -154,7 +154,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
         let source = format!(
@@ -162,7 +162,7 @@ fn conversion_shape_and_operand_failures_keep_their_rule_owners() {
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             SemanticIssueKind::invalid_operation(),
         );
     }
@@ -185,7 +185,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         assert_rule_kind(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
         );
     }
@@ -207,7 +207,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         assert_rule_kind(
             source.as_bytes(),
-            SemanticRule::Op1,
+            SemanticRule::Op7,
             |kind| matches!(kind, SemanticIssueKind::InvalidOperation { .. }),
         );
     }
@@ -384,11 +384,11 @@ fn conversion_diagnostics_distinguish_refutation_from_missing_or_stale_evidence(
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected conversion-domain rejection, got {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Op6);
+            assert_eq!(issue.rule(), SemanticRule::Op17);
             assert!(
                 matches!(
                     issue.kind(),
-                    SemanticIssueKind::UndischargedConversionDomainObligation { disposition: actual, residual, .. }
+                    SemanticIssueKind::UnprovedObligation { disposition: actual, obligation: residual, .. }
                         if *actual == disposition && residual.contains("cvt.defined")
                 ),
                 "unexpected issue: {issue:?}"

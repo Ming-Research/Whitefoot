@@ -64,7 +64,7 @@ fn retains_the_complete_nonfloating_integer_family() {
 
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = ibswap(1_i8);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
     assert_rule_kind(

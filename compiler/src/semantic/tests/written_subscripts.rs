@@ -12,7 +12,7 @@ enum Want {
     Rejected(SemanticRule),
 }
 
-use SemanticRule::{Eff2, Eff5, Fn4, Op4, Range3, Ref1, Ref2};
+use SemanticRule::{Eff2, Eff5, Fn4, Op4, Rel6, Ref1, Ref2};
 use Want::{Accepted, Rejected};
 
 const MAIN: &str = "
@@ -995,7 +995,7 @@ fn probe(ids: &{kind}, xs: &[u64], k: u64) -> result: unit reads(ids), writes(xs
         ),
         (
             "element: a value it does not",
-            Rejected(Range3),
+            Rejected(Rel6),
             source(
                 "[u64]",
                 r#"  requires k < ids^.len;
@@ -1007,7 +1007,7 @@ fn probe(ids: &{kind}, xs: &[u64], k: u64) -> result: unit reads(ids), writes(xs
         ),
         (
             "element: a value it does not, through a reference",
-            Rejected(Range3),
+            Rejected(Rel6),
             source(
                 "[u64]",
                 r#"  requires k < ids^.len;
@@ -1031,7 +1031,7 @@ fn probe(ids: &{kind}, xs: &[u64], k: u64) -> result: unit reads(ids), writes(xs
         ),
         (
             "length: a value it does not",
-            Rejected(Range3),
+            Rejected(Rel6),
             source(
                 "Slots<u64, 8>",
                 r#"  requires ids^.len < xs^.len;
@@ -1042,7 +1042,7 @@ fn probe(ids: &{kind}, xs: &[u64], k: u64) -> result: unit reads(ids), writes(xs
         ),
         (
             "length: a value it does not, through a reference",
-            Rejected(Range3),
+            Rejected(Rel6),
             source(
                 "Slots<u64, 8>",
                 r#"  requires ids^.len < xs^.len;

@@ -70,7 +70,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "ensures values^.len == entry(values)^.len + 1_u64;",
             )
             .as_bytes(),
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
     );
     // Without the published relation the caller's own `take_back` has no
     // length fact left, and the PRE-1 row's requirement is undischarged at
@@ -81,7 +81,7 @@ fn main() -> status: std::process::ExitStatus pure {
         source
             .replace("  ensures values^.len == entry(values)^.len;\n", "")
             .as_bytes(),
-        SemanticRule::Fn8,
+        SemanticRule::Rel6,
     );
     // Unit is still not an admitted result datum.
     assert_rule(
@@ -91,7 +91,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "ensures result == unit;",
             )
             .as_bytes(),
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
     );
 }
 
@@ -193,12 +193,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(read_only.as_bytes(), SemanticRule::Msr3);
+    assert_rule(read_only.as_bytes(), SemanticRule::Rel5);
     assert_rule(
         read_only
             .replace("entry(values)^.len", "entry(values^.len)")
             .as_bytes(),
-        SemanticRule::Msr3,
+        SemanticRule::Rel5,
     );
 }
 
@@ -207,7 +207,7 @@ fn a_writing_call_without_ensures_requires_a_runtime_reread() {
     let source = PUSH
         .replace("  ensures values^.len == entry(values)^.len + 1_u64;\n", "")
         .replace("  ensures values^.cap == entry(values)^.cap;\n", "");
-    assert_rule(source.as_bytes(), SemanticRule::Inv1);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
     let guarded = source.replace(
         "  invariant upper: values.len <= 1_u64;\n  invariant lower: values.len >= 1_u64;\n  let last = take_back(window: &values);\n  invariant empty: values.len <= 0_u64;",
         "  let size = values.len;\n  if size > 0_u64 {\n    let last = take_back(window: &values);\n  }",
@@ -234,7 +234,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(source.as_bytes(), SemanticRule::Fn8);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#
     );
-    assert_rule(source.as_bytes(), SemanticRule::Fn8);
+    assert_rule(source.as_bytes(), SemanticRule::Rel6);
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
     ] {
         let missing_direction = source.replace(header, "").replace(fact, "");
-        assert_rule(missing_direction.as_bytes(), SemanticRule::Fn9);
+        assert_rule(missing_direction.as_bytes(), SemanticRule::Rel6);
     }
 }
 

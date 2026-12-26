@@ -291,7 +291,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         // PROV-6 precedes WIN-3 under DIAG-1 at this same consumed place:
         // a residual linear value has no derived release, even under Box.
-        SemanticRule::Prov6,
+        SemanticRule::Prov7,
         |kind| matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. }),
     );
 }
@@ -343,7 +343,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Win3,
+        SemanticRule::Win4,
         SemanticIssueKind::LinearAssignmentTarget {
             target_type: "Token".to_owned(),
             mechanical_fix: "take the linear value out and consume it before writing this place",

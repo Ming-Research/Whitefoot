@@ -168,7 +168,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn float_bound_rejects_a_non_float_explicit_argument_under_fn3() {
+fn float_bound_rejects_a_non_float_explicit_argument_under_fn2() {
     let source = br#"fn identity<T: Float>(value: T) -> result: T pure {
   return value;
 }
@@ -178,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn3, |kind| {
+    assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::TypeMismatch { .. })
     });
 }
@@ -232,10 +232,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::UndischargedConversionDomainObligation { .. }
+                SemanticIssueKind::UnprovedObligation { .. }
             )
         });
     }
@@ -410,11 +410,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(exact, SemanticRule::Op6, |kind| {
+    assert_rule_kind(exact, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedConversionDomainObligation {
-                disposition: crate::StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
                 ..
             }
         )
@@ -429,10 +429,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(positive_requirement, SemanticRule::Op6, |kind| {
+    assert_rule_kind(positive_requirement, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedConversionDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
     let negative_requirement = br#"fn require_inexact<D: Float>() -> result: unit pure contract {
@@ -450,8 +450,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(negative_requirement, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement { .. })
+    assert_rule_kind(negative_requirement, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -472,10 +472,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Op6, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::UndischargedConversionDomainObligation { residual, .. }
+                SemanticIssueKind::UnprovedObligation { obligation: residual, .. }
                     if residual == "cvt.defined::<S, D>(value)"
             )
         });
@@ -495,7 +495,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
 }
@@ -541,8 +541,8 @@ fn main() -> status: std::process::ExitStatus pure {
     let out_of_range = std::str::from_utf8(source)
         .unwrap()
         .replace("forward::<7>", "forward::<256>");
-    assert_rule_kind(out_of_range.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(out_of_range.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -595,7 +595,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         assert_rule(
             source.as_bytes(),
-            SemanticRule::Fn8,
+            SemanticRule::Rel5,
             SemanticIssueKind::InvalidRequires,
         );
     }
@@ -615,13 +615,13 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
         SemanticIssueKind::InvalidPostconditionRelation,
     );
 }
 
 #[test]
-fn int_bound_rejects_a_non_integer_explicit_argument_under_fn3() {
+fn int_bound_rejects_a_non_integer_explicit_argument_under_fn2() {
     let source = br#"fn identity<T: Int>(value: T) -> result: T pure {
   return value;
 }
@@ -632,7 +632,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn3, |kind| {
+    assert_rule_kind(source, SemanticRule::Fn2, |kind| {
         matches!(kind, SemanticIssueKind::TypeMismatch { .. })
     });
 }
@@ -1126,7 +1126,7 @@ fn the_canonical_generic_body_still_rejects_copy_moves_and_repeated_consumes() {
         let source = format!(
             "fn invalid<{parameters}>(value: {value_type}) -> result: {value_type} pure {{\n  return move value;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule_kind(source.as_bytes(), SemanticRule::Own1, |kind| {
+        assert_rule_kind(source.as_bytes(), SemanticRule::Own16, |kind| {
             matches!(kind, SemanticIssueKind::MoveOfCopy { .. })
         });
     }
@@ -1144,7 +1144,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Own1, |kind| {
+    assert_rule_kind(source, SemanticRule::Own16, |kind| {
         matches!(kind, SemanticIssueKind::UseAfterMove { .. })
     });
 }
@@ -1342,8 +1342,8 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
                 );
-                assert_rule_kind(source.as_bytes(), SemanticRule::Inv1, |kind| {
-                    matches!(kind, SemanticIssueKind::UndischargedLocalInvariant { .. })
+                assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+                    matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LocalInvariant, .. })
                 });
             }
         }
@@ -1367,10 +1367,10 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "
             );
-            assert_rule_kind(source.as_bytes(), SemanticRule::Op2, |kind| {
+            assert_rule_kind(source.as_bytes(), SemanticRule::Op17, |kind| {
                 matches!(
                     kind,
-                    SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+                    SemanticIssueKind::UnprovedObligation { .. }
                 )
             });
         }
@@ -1650,7 +1650,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #[test]
 fn recursive_generic_nominal_layouts_stop_before_concrete_enumeration() {
-    assert_unsupported(
+    assert_rule_kind(
         br#"struct Recursive<T: drop> {
   next: Recursive<T>;
 }
@@ -1659,7 +1659,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        UnsupportedSemanticFeature::RecursiveNominalLayout,
+        SemanticRule::Type2,
+        |kind| matches!(kind, SemanticIssueKind::NominalContainsItself { .. }),
     );
 }
 

@@ -144,7 +144,7 @@ fn a_value_if_holds_its_deliveries_to_one_exact_type() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Give1, |kind| {
+    assert_rule_kind(source, SemanticRule::Give2, |kind| {
         matches!(kind, SemanticIssueKind::TypeMismatch { .. })
     });
 }

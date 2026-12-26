@@ -1057,6 +1057,10 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
             return Ok(text);
         }
     }
+    // An array's length is a constant no read of the program gives a type.
+    if let Node::Constant(constant) = *state.node(value) {
+        return Ok(side_literal(integer_type_of(state, [value]), &Num::from(constant)));
+    }
     if let Node::ConstGeneric(declaration) = state.node(value)
         && let Some(name) = walk.context.names.const_generics.get(declaration)
     {
@@ -1274,6 +1278,19 @@ fn current_text(
     Ok(None)
 }
 
+/// The source text that gave the value of `origin`. A counted loop reads its
+/// binder at its own node, whose text is the whole statement, so that read
+/// is named by the binder, and what the loop computes from it by nothing.
+fn written_by(walk: &Walk<'_>, origin: &Origin) -> Option<String> {
+    let text = walk.context.names.nodes.get(origin.node.index())?.as_ref()?;
+    let Some(header) = text.strip_prefix("for ") else {
+        return Some(text.clone());
+    };
+    origin.place?;
+    let (binder, _) = header.split_once('(')?.1.trim_start().split_once(" in ")?;
+    Some(binder.to_owned())
+}
+
 /// The source text of one origin of a value, where it still names the
 /// value at `point`.
 fn origin_text(
@@ -1283,7 +1300,7 @@ fn origin_text(
     origin: Origin,
     depth: usize,
 ) -> Result<Option<String>, StateFailure> {
-    let Some(text) = walk.context.names.nodes.get(origin.node.index()).cloned().flatten() else {
+    let Some(text) = written_by(walk, &origin) else {
         return Ok(None);
     };
     let value = state.class(origin.result)?;
@@ -1368,7 +1385,7 @@ pub(crate) fn place_named(
 /// Words for a value with no source spelling at the point.
 fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
     if let Some(origin) = walk.origins.get(&value).and_then(|origins| origins.first())
-        && let Some(Some(text)) = walk.context.names.nodes.get(origin.node.index())
+        && let Some(text) = written_by(walk, origin)
     {
         return format!("the value {text} held before a later write");
     }

@@ -119,7 +119,7 @@ fn group_contracts_publish_only_after_implied_actual_proofs() {
     );
     assert_behavior_rule(
         &BOUNDED_GROUP.replace("return 17_u64;", "return 100_u64;"),
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
     );
 }
 
@@ -154,13 +154,13 @@ binding Refinement : Refined {
     // establish this stronger actual requirement.
     assert_behavior_rule(
         &source.replace("requires value <= 11_u64;", "requires value <= 9_u64;"),
-        SemanticRule::Fn4,
+        SemanticRule::Rel6,
     );
     // The actual's independently proved `result <= 11` does not establish
     // the tighter promise exposed by the interface.
     assert_behavior_rule(
         &source.replace("ensures result <= 9_u64;", "ensures result <= 11_u64;"),
-        SemanticRule::Fn4,
+        SemanticRule::Rel6,
     );
 }
 
@@ -187,7 +187,7 @@ binding CountedGrow : Grower {
 "#;
     // The supplied body proves its own exit-state relation, but that relation
     // does not imply the interface's entry-state promise.
-    assert_behavior_rule(source, SemanticRule::Fn4);
+    assert_behavior_rule(source, SemanticRule::Rel6);
 }
 
 #[test]
@@ -260,7 +260,7 @@ binding RoutedPairChoice : RoutedPair {
   pair = pair;
 }
 "#;
-    assert_behavior_rule(source, SemanticRule::Fn4);
+    assert_behavior_rule(source, SemanticRule::Rel6);
 }
 
 #[test]
@@ -614,7 +614,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Stor8,
+        SemanticRule::Prog5,
     );
 }
 
@@ -799,7 +799,7 @@ fn main() -> status: std::process::ExitStatus pure {
         &String::from_utf8(source.to_vec())
             .expect("source text")
             .replace("requires value <= 10_u64;", "requires value <= 9_u64;"),
-        SemanticRule::Fn8,
+        SemanticRule::Rel6,
     );
 }
 
@@ -1495,7 +1495,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "-> result: u64 reads(value);",
             "-> result: u64 reads(value) contract {\n    requires entry(value)^.payload == entry(value)^.payload;\n  };",
         ),
-        SemanticRule::Msr3,
+        SemanticRule::Rel5,
     );
 }
 
@@ -1596,7 +1596,7 @@ fn migrated_group_rejections_keep_their_selected_rules() {
         include_str!("../../../../tests/conformance/cases/fn4-neg-requires-mismatch.wf"),
         include_str!("../../../../tests/conformance/cases/fn4-neg-formal-row-coverage.wf"),
     ] {
-        assert_behavior_rule(source, SemanticRule::Fn4);
+        assert_behavior_rule(source, SemanticRule::Rel6);
     }
 }
 

@@ -34,7 +34,7 @@ fn not_apart(source: &str) -> String {
                 matches!(outcome, SemanticOutcome::Complete(_))
             );
         };
-        assert_eq!(issue.rule(), SemanticRule::Range5, "{issue:?}\n{source}");
+        assert_eq!(issue.rule(), SemanticRule::Par3, "{issue:?}\n{source}");
         let SemanticIssueKind::UndischargedApart { pair, .. } = issue.kind() else {
             panic!("expected an unproved certificate, got {issue:?}");
         };

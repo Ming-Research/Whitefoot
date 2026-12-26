@@ -565,6 +565,20 @@ impl CompilationFailure {
         }
     }
 
+    /// A capability stop of the semantic checker: never a source verdict, but
+    /// the node that needed the capability is still where the writer looks.
+    fn unsupported(unsupported: &crate::semantic::SemanticUnsupported, bundle: &SourceBundle) -> Self {
+        let coordinate = unsupported.node.coordinate();
+        Self {
+            stage: CompilationStage::Semantics,
+            kind: CompilationFailureKind::Unsupported,
+            rule_id: None,
+            record: Box::new(Record::located(unsupported, bundle, coordinate, Anchor::Start)),
+            coordinate: Some(coordinate),
+            additional: Vec::new(),
+        }
+    }
+
     /// One source-language rejection carrying the rule its stage attributed,
     /// or, when the offending bytes belong to a compiler-supplied prelude
     /// declaration, the pipeline defect that is instead.
@@ -3641,21 +3655,7 @@ where
             ));
         }
         SemanticOutcome::Unsupported { unsupported, .. } => {
-            // A capability stop is never a source verdict, but the node
-            // that needed the capability is still where the writer looks.
-            return Err(CompilationFailure {
-                stage: CompilationStage::Semantics,
-                kind: CompilationFailureKind::Unsupported,
-                rule_id: None,
-                record: Box::new(Record::located(
-                    &unsupported,
-                    &bundle,
-                    unsupported.node.coordinate(),
-                    Anchor::Start,
-                )),
-                coordinate: Some(unsupported.node.coordinate()),
-                additional: Vec::new(),
-            });
+            return Err(CompilationFailure::unsupported(&unsupported, &bundle));
         }
         SemanticOutcome::CompilerFailure { failure, .. } => {
             return Err(CompilationFailure::new(

@@ -42,8 +42,8 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn a_failed_actual_prevents_its_recursive_formal_component_from_publishing() {
     let source = CALLBACK.replace("  return value;", "  return 0_i32;");
-    assert_rule_kind(source.as_bytes(), SemanticRule::Fn9, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedPostcondition(_))
+    assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
     });
     with_semantics_dark(source.as_bytes(), |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {

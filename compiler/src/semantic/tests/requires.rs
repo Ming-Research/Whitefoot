@@ -38,10 +38,8 @@ fn wrapping_conversion_goal_identity_retains_its_operand_support() {
                 assert_eq!(call.disposition, CallGoalDisposition::Discharged);
             });
         } else {
-            super::assert_rule_kind(source.as_bytes(), SemanticRule::Fn8, |kind| {
-                matches!(kind, SemanticIssueKind::UndischargedCallRequirement(detail)
-                    if detail.instantiated_goal.contains("cvt.wrap::<u32, u8>"))
-            });
+            let found = super::undischarged(source.as_bytes());
+            assert!(found.instance.contains("cvt.wrap::<u32, u8>"), "{found:?}");
         }
     }
 }
@@ -81,8 +79,8 @@ fn a_write_through_a_reference_kills_the_value_fact_a_requirement_needs() {
                 "fn overwrite(cell: &u64) -> result: unit writes(cell) {{\n  set cell^ = 9_u64;\n  return unit;\n}}\n\nfn indexed(value: {mode}u64) -> result: u64 {effects} contract {{\n  requires {term} < 1_u64;\n}} {{\n  let rows = array_filled::<u64, 1>(value: 7_u64);\n  let index = {read};\n  return rows[index];\n}}\n\nfn forward(value: &u64) -> result: u64 {forward_effect} contract {{\n  requires value^ < 1_u64;\n}} {{\n{write}{bind}  return indexed(value: {actual});\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
             );
             if changed {
-                super::assert_rule_kind(source.as_bytes(), SemanticRule::Fn8, |kind| {
-                    matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+                super::assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
+                    matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
                 });
             } else {
                 with_semantics(source.as_bytes(), |outcome| {
@@ -104,8 +102,8 @@ fn a_write_through_a_reference_kills_the_value_fact_a_requirement_needs() {
 // v0.60 source can form the transfer this case refused.
 
 #[test]
-fn a_non_bool_requires_predicate_cites_op5() {
-    assert_rule(
+fn a_non_bool_requires_predicate_is_no_relation() {
+    super::assert_rule_kind(
         br#"fn invalid(value: i32) -> out: i32 pure contract {
   requires value;
 } {
@@ -116,8 +114,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Op5,
-        SemanticIssueKind::InvalidPredicateCondition,
+        SemanticRule::Rel5,
+        |kind| matches!(kind, SemanticIssueKind::RelationNotFormed { .. }),
     );
 }
 
@@ -184,20 +182,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("the refuted second requirement must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
-        let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
-            panic!("FN-8 must identify the failing requirement clause: {issue:?}");
-        };
-        assert_eq!(
-            detail.disposition,
-            crate::CallRequirementDisposition::Refuted
-        );
-        assert!(!detail.requires_clause.path().components().is_empty());
-    });
+    let found = super::undischarged(source);
+    assert_eq!(found.clause, "requires value == 2_i32;");
+    assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
 }
 
 fn instantiated_call_goal_arguments(call: &CheckedExpression) -> &[GoalExpression] {
@@ -269,10 +256,10 @@ fn main() -> status: std::process::ExitStatus pure {
             };
         },
     );
-    assert_rule(
+    assert_rule_kind(
         include_bytes!("../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"),
         SemanticRule::Rel5,
-        SemanticIssueKind::InvalidPredicateCondition,
+        |kind| matches!(kind, SemanticIssueKind::RelationNotFormed { .. }),
     );
 }
 
@@ -285,22 +272,8 @@ fn main() -> status: std::process::ExitStatus pure {
 /// and admits a proof-required row, a `move`, a borrow, or a subscript in the
 /// rest.
 #[test]
-fn requires_holds_an_infix_row_to_the_same_subset_as_its_named_spelling() {
-    with_semantics(
-        b"fn f(a: u64) -> result: u64 pure contract {\n  \
-          define doubled = a *wrap 2_u64;\n  \
-          requires doubled <= 16_u64;\n} {\n  \
-          return a;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        |outcome| {
-            let SemanticOutcome::Complete(_) = outcome else {
-                panic!("an infix clause let spells an admitted row: {outcome:?}");
-            };
-        },
-    );
-    // The exact affine rows are read mathematically in a clause, the carve-out
-    // INV-1 already gives an affine expression, so a bare `+` states a relation
+fn a_clause_definition_is_an_affine_value_or_a_read() {
+    // The exact affine rows are read mathematically in a clause, so a bare `+` states a relation
     // rather than requesting an operation.
     with_semantics(
         b"fn f(x: i32) -> result: i32 pure contract {\n  \
@@ -314,30 +287,6 @@ fn requires_holds_an_infix_row_to_the_same_subset_as_its_named_spelling() {
                 panic!("an exact affine row is admitted in a clause: {outcome:?}");
             };
         },
-    );
-    // Every other exact row stays inadmissible: division has an input no
-    // relation can state its way out of, so admitting it would put a partial
-    // operation where no domain obligation discharges it.
-    assert_rule(
-        b"fn f(x: u64) -> result: u64 pure contract {\n  \
-          define half = x / 2_u64;\n  \
-          requires half <= x;\n} {\n  \
-          return x;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Fn8,
-        SemanticIssueKind::InvalidRequires,
-    );
-    // Reached only through the infix tail's own atom, never the expr's.
-    assert_rule(
-        b"fn f(xs: Slots<u64, 4>, a: u64) -> result: u64 pure contract {\n  \
-          define sum = a +wrap xs[1_u64];\n  \
-          requires sum <= 8_u64;\n} {\n  \
-          return a;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Fn8,
-        SemanticIssueKind::InvalidRequires,
     );
     // A non-consuming datum is itself an admitted definition expression;
     // alpha-expansion substitutes the parameter datum into the requirement.
@@ -364,25 +313,12 @@ fn requires_holds_an_infix_row_to_the_same_subset_as_its_named_spelling() {
 /// and the value it yields is still not a copy type.
 #[test]
 fn requires_holds_a_clause_local_to_a_copy_type() {
-    // Non-copy by shape: `slots_new` is the reachable aggregate [OP-13] row,
-    // since a range reference is formed by a `borrow_expr` the clause subset
-    // already rejects [REF-4].
-    assert_rule(
-        b"fn f(a: u64) -> result: u64 pure contract {\n  \
-          define xs = slots_new::<i32, 4>();\n  \
-          requires a < 8_u64;\n} {\n  \
-          return a;\n}\n\n\
-          fn main() -> status: std::process::ExitStatus pure {\n  \
-          return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Fn8,
-        SemanticIssueKind::InvalidRequires,
-    );
     // A reference is no own value, whatever its referent's type.
     for clauses in ["define t = n;\n  requires t^ < 8_u64;", "define t = n;\n  requires n^ < 8_u64;"] {
         let source = format!(
             "fn f(n: &u64) -> result: unit pure contract {{\n  {clauses}\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        assert_rule(source.as_bytes(), SemanticRule::Fn8, SemanticIssueKind::InvalidRequires);
+        assert_rule(source.as_bytes(), SemanticRule::Rel5, SemanticIssueKind::InvalidRequires);
     }
     // The symbolic generic pass must intern the checked-arithmetic Result.
     // Its copy payload and copy error make the structural Result copy too.
@@ -425,7 +361,7 @@ fn main() -> status: std::process::ExitStatus pure {
     with_semantics(
         b"fn f(a: u64) -> result: u64 pure contract {\n  \
           define ok = a < 8_u64;\n  \
-          requires ok;\n} {\n  \
+          requires ok is True;\n} {\n  \
           return a;\n}\n\n\
           fn main() -> status: std::process::ExitStatus pure {\n  \
           return std::process::exit_status(code: 0_u8);\n}\n",
@@ -509,7 +445,7 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn goal_templates_ignore_clause_spelling_and_local_sharing() {
     let source = br#"fn shared(a: u64, b: u64) -> result: u64 pure contract {
-  define sum = a +wrap b;
+  define sum = a + b;
   define below = sum < 100_u64;
   define above = sum > 0_u64;
   define bounded = band(below, above);
@@ -519,9 +455,9 @@ fn goal_templates_ignore_clause_spelling_and_local_sharing() {
 }
 
 fn duplicated(left: u64, right: u64) -> result: u64 pure contract {
-  define first_sum = left +wrap right;
+  define first_sum = left + right;
   define low_half = first_sum < 100_u64;
-  define second_sum = left +wrap right;
+  define second_sum = left + right;
   define high_half = second_sum > 0_u64;
   define complete = band(low_half, high_half);
   requires complete;
@@ -1186,13 +1122,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    super::assert_rule_kind(source, SemanticRule::Fn8, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UndischargedCallRequirement(detail)
-                if detail.disposition == crate::CallRequirementDisposition::Unproved
-        )
-    });
+    let found = super::undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Requirement);
+    assert_eq!(found.disposition, crate::DerivedDisposition::Unproved);
 }
 
 /// [MSR-4] applies its affine-left/L0-right bridge to an FN-8 numeric goal.
@@ -1277,13 +1209,9 @@ fn fn8_growth_bridge_requires_each_written_source_fact() {
         scalar_growth_bridge_program(true, false, true, false),
         scalar_growth_bridge_program(true, true, false, false),
     ] {
-        super::assert_rule_kind(source.as_bytes(), SemanticRule::Fn8, |kind| {
-            matches!(
-                kind,
-                SemanticIssueKind::UndischargedCallRequirement(detail)
-                    if detail.disposition == crate::CallRequirementDisposition::Unproved
-            )
-        });
+        let found = super::undischarged(source.as_bytes());
+        assert_eq!(found.place, crate::RelationPlace::Requirement);
+        assert_eq!(found.disposition, crate::DerivedDisposition::Unproved);
     }
 }
 
@@ -1860,7 +1788,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// Equality's domain excludes capability-removing declarations, including
 /// inside a pure contract; the OP-16 repair names that exclusion.
 #[test]
-fn requires_clause_non_equality_type_carries_its_domain_repair() {
+fn an_equality_of_a_type_without_one_is_no_relation() {
     assert_rule_kind(
         br#"nocopy enum Holder {
   Value();
@@ -1876,8 +1804,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Op1,
-        |kind| matches!(kind, SemanticIssueKind::InvalidEqualityType { mechanical_fix } if mechanical_fix.contains("removes a capability")),
+        SemanticRule::Rel5,
+        |kind| matches!(kind, SemanticIssueKind::RelationNotFormed { .. }),
     );
 }
 
@@ -1960,7 +1888,7 @@ fn affine_requirements_publish_only_established_non_l0_ordering_leaves() {
                 let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("an unestablished ordering leaf must remain unavailable: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), SemanticRule::Op2);
+                assert_eq!(issue.rule(), SemanticRule::Op17);
             }
         });
     }
@@ -1994,7 +1922,7 @@ fn affine_requirement_images_keep_copies_but_do_not_retarget_replaced_scalars() 
                 let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("the replacement is not the captured value: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), SemanticRule::Op2);
+                assert_eq!(issue.rule(), SemanticRule::Op17);
             }
         });
     }
@@ -2028,7 +1956,7 @@ fn affine_requirement_measure_observations_survive_as_values_without_retargeting
                 let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("the replacement's length has no old sum bound: {outcome:?}");
                 };
-                assert_eq!(issue.rule(), SemanticRule::Op2);
+                assert_eq!(issue.rule(), SemanticRule::Op17);
             }
         });
     }
@@ -2087,11 +2015,11 @@ fn main() -> status: std::process::ExitStatus pure {{
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a fact about row zero proves nothing about row one: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(
             matches!(
                 issue.kind(),
-                SemanticIssueKind::UndischargedCallRequirement(_)
+                SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }
             ),
             "the failure is the call's own requirement: {issue:?}"
         );

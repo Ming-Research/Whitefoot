@@ -35,7 +35,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -50,10 +50,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Op2, |kind| {
+    rejects_as(source, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
 }
@@ -76,8 +76,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -103,8 +103,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn9, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedPostcondition(_))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
     });
 }
 
@@ -127,8 +127,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Inv1, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedLoopInvariant { .. })
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::LoopHeaderInvariant, .. })
     });
 }
 
@@ -157,8 +157,8 @@ fn main(output: std::io::OutputStream) -> status: std::process::ExitStatus pure 
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    rejects_as(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(..))
+    rejects_as(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -173,7 +173,7 @@ fn main(args: std::text::Args) -> status: std::process::ExitStatus pure {
 }
 "#;
     rejects_as(direct, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 
     let guarded = br#"const bytes: Array<u8, 4> =[0_u8, 0_u8, 0_u8, 0_u8];
@@ -208,8 +208,8 @@ fn an_external_call_actual_needs_a_real_control_flow_fact() {
     let direct = format!(
         "{function}fn main(args: std::text::Args) -> status: std::process::ExitStatus pure {{\n  let index = std::text::args_count(args: &args);\n  let bytes = array_filled::<u8, 4>(value: 0_u8);\n  let value = read_at_index(bytes: bytes, index: index);\n  return std::process::exit_status(code: value);\n}}\n"
     );
-    rejects_as(direct.as_bytes(), SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    rejects_as(direct.as_bytes(), SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 
     let guarded = format!(

@@ -63,11 +63,11 @@ fn constant_typed_places_remain_immutable_and_proof_checked() {
         matches!(kind, SemanticIssueKind::ImmutableSetTarget)
     });
     for (action, rule) in [
-        ("let taken = move rows;", SemanticRule::Own1),
+        ("let taken = move rows;", SemanticRule::Own16),
         // Structural copy makes this array element a copy place, so [OWN-1]
         // refuses the unnecessary `move` before [WIN-3] is relevant.
-        ("let taken = move rows[0_u64];", SemanticRule::Own1),
-        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own1),
+        ("let taken = move rows[0_u64];", SemanticRule::Own16),
+        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own16),
         ("let value = rows[1_u64][0_u64];", SemanticRule::Op4),
     ] {
         let source = format!(
@@ -208,7 +208,7 @@ fn generic_struct_constants_match_phantom_arguments_and_require_explicit_lists()
     let source = format!(
         "{declarations}const marker: Marker<u64, 3> = Marker<3, u64>();\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
     );
-    super::assert_rule_at(source.as_bytes(), SemanticRule::Type5, "3");
+    super::assert_rule_at(source.as_bytes(), SemanticRule::Type5, "Marker<3, u64>()");
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn generic_struct_constants_check_instantiated_fields_and_bounds() {
         ),
         (
             "Pair<Box<u64>>(left: 3_u64, right: 2_u64)",
-            SemanticRule::Prov6,
+            SemanticRule::Fn2,
         ),
     ] {
         let source = format!(
@@ -242,19 +242,19 @@ fn generic_struct_constants_check_instantiated_fields_and_bounds() {
 #[test]
 fn generic_struct_constant_eligibility_follows_fields_not_phantom_arguments() {
     let declarations = "enum Flag {\n  On();\n  Off();\n}\n\nopaque struct Token {\n}\n\nstruct Cell<T> {\n  value: T;\n}\n\nstruct Phantom<T> {\n}\n\n";
-    for argument in [
-        "Box<u64>",
-        "Slots<u64, 2>",
-        "Ring<u64, 2>",
-        "Flag",
-        "Token",
-        "Array<Box<u64>, 0>",
+    for (argument, cited) in [
+        ("Box<u64>", "Cell<Box<u64>>"),
+        ("Slots<u64, 2>", "Cell<Slots<u64, 2>>"),
+        ("Ring<u64, 2>", "Cell<Ring<u64, 2>>"),
+        ("Flag", "unit"),
+        ("Token", "Cell<Token>"),
+        ("Array<Box<u64>, 0>", "Cell<Array<Box<u64>, 0>>"),
     ] {
         let ty = format!("Cell<{argument}>");
         let source = format!(
             "{declarations}const cell: {ty} = {ty}(value: unit);\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
-        super::assert_rule_at(source.as_bytes(), SemanticRule::Const2, &ty);
+        super::assert_rule_at(source.as_bytes(), SemanticRule::Const2, cited);
     }
     let source = format!(
         "{declarations}const marker: Phantom<Box<u64>> = Phantom<Box<u64>>();\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
@@ -291,32 +291,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn constant_array_eligibility_closes_recursive_types_before_checking_the_value() {
-    let source = br#"struct Recursive {
-  children: Array<Recursive, 0>;
-}
-
-const invalid: Recursive = Recursive(children:[unit]);
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("finite malformed constant must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Const2);
-        assert_eq!(issue.kind(), &SemanticIssueKind::InvalidConstValue);
-        let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-        let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-        assert_eq!(
-            &source[start..end],
-            b"[unit]",
-            "the initializer has one entry for a zero-extent field"
-        );
-    });
+fn a_constant_array_of_no_elements_keeps_its_element_type_s_eligibility() {
     let forbidden = br#"const forbidden: Array<Array<Box<u64>, 0>, 1> =[unit];
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -350,8 +325,8 @@ fn full_array_conversion_requires_fullness_and_preserves_linear_obligations() {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Fn8,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_)),
+        SemanticRule::Rel6,
+        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }),
     );
     assert_rule_kind(
         br#"nodrop struct Token {
@@ -527,18 +502,16 @@ fn main() -> status: std::process::ExitStatus pure {
 /// which admits no reference kind in an element or type-argument position at
 /// all, so no source program reaches that judgment.
 #[test]
-fn full_arrays_keep_their_inline_layout_boundaries() {
-    super::assert_unsupported(
-        b"struct Recursive {\n  values: Array<Recursive, 1>;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        crate::UnsupportedSemanticFeature::RecursiveNominalLayout,
-    );
-    with_semantics(
-        b"struct Empty {\n  values: Array<Empty, 0>;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else { panic!("zero extent has no recursive layout edge: {outcome:?}"); };
-            crate::lower_checked(*checked, crate::lowering::OverlapLowering::Off).expect("zero extent recursive type lowers");
-        },
-    );
+fn a_struct_may_not_hold_an_array_of_itself() {
+    // The element type is contained whatever the extent [TYPE-2].
+    for extent in ["0", "1"] {
+        let source = format!(
+            "struct Recursive {{\n  values: Array<Recursive, {extent}>;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        assert_rule_kind(source.as_bytes(), SemanticRule::Type2, |kind| {
+            matches!(kind, SemanticIssueKind::NominalContainsItself { .. })
+        });
+    }
 }
 
 /// [TYPE-9, MSR-1] a cell's content is the field `inner`, and a measure over
@@ -617,7 +590,7 @@ fn passed(value: Box<Slots<u8, 1>>) -> result: Box<Slots<u8, 1>> pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -746,7 +719,7 @@ fn const_expression_and_const_value_failures_keep_their_rule_owners() {
     );
     assert_rule_kind(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let items = slots_new::<u8, 2>();\n  let value = items[0_u32];\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Type5,
+        SemanticRule::Op4,
         |kind| matches!(kind, SemanticIssueKind::TypeMismatch { .. }),
     );
 }
@@ -883,7 +856,7 @@ fn indexed_set_rechecks_type_effect_and_root_liveness() {
     );
     assert_rule(
         b"fn consume(values: Slots<u8, 2>) -> result: u8 pure {\n  return 1_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let base = array_filled::<u8, 2>(value: 0_u8);\n  let values = slots_from_array::<u8, 2>(values: base);\n  set values[0_u64] = consume(values: move values);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: "introduce a new `let` binding before reuse",
         },
@@ -973,7 +946,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: "introduce a new `let` binding before reuse",
         },

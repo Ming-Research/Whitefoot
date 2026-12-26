@@ -85,7 +85,7 @@ fn written_instance() {
 fn written_wrong_arity() {
     check(
         &written("t < 4_u64", "use valid(i, i);"),
-        Some(SemanticRule::Range4),
+        Some(SemanticRule::Prf2),
     );
 }
 
@@ -93,7 +93,7 @@ fn written_wrong_arity() {
 fn false_local_target() {
     check(
         &written("t < 0_u64", "use valid(i);").replace(" {\n    use valid(i);\n  }", ";"),
-        Some(SemanticRule::Inv1),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -162,7 +162,7 @@ fn exact_overflow_negative() {
   }
   return unit;
 }",
-        Some(SemanticRule::Op2),
+        Some(SemanticRule::Op17),
     );
 }
 
@@ -207,15 +207,7 @@ fn wrong_fact_name() {
     check(
         &written("t < 4_u64", "use previous(i);")
             .replace("  let t =", "  invariant previous: i < 4_u64;\n  let t ="),
-        Some(SemanticRule::Range4),
-    );
-}
-
-#[test]
-fn instance_multiplicity() {
-    check(
-        &written("t < 4_u64", "use 2 times valid(i);"),
-        Some(SemanticRule::Range4),
+        Some(SemanticRule::Prf2),
     );
 }
 
@@ -239,8 +231,8 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("{outcome:?}")
         };
         assert_eq!(issue.rule(), SemanticRule::Op4);
-        let crate::SemanticIssueKind::UndischargedBoundsObligation {
-            residual,
+        let crate::SemanticIssueKind::UnprovedObligation {
+            obligation: residual,
             mechanical_fix,
             ..
         } = issue.kind()
@@ -311,9 +303,9 @@ fn nonlinear_exact_result_stays_unproved() {
                 let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                     panic!("{outcome:?}");
                 };
-                assert_eq!(issue.rule(), SemanticRule::Op2, "{issue:?}");
-                let crate::SemanticIssueKind::UndischargedIntegerDomainObligation {
-                    residual, ..
+                assert_eq!(issue.rule(), SemanticRule::Op17, "{issue:?}");
+                let crate::SemanticIssueKind::UnprovedObligation {
+                    obligation: residual, ..
                 } = issue.kind()
                 else {
                     panic!("{issue:?}");
@@ -330,24 +322,20 @@ fn nonlinear_exact_result_stays_unproved() {
 fn a_false_boolean_requirement_keeps_fn8_when_only_array_filled_participates() {
     check(
         "fn need(flag: Bool) -> result: unit pure contract {\n  requires flag;\n} {\n  return unit;\n}\n\nfn probe() -> result: unit pure {\n  let xs = array_filled::<u64, 1>(value: 0_u64);\n  let flag = False();\n  need(flag: flag);\n  return unit;\n}",
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel5),
     );
 }
 
 #[test]
-fn a_type_invariant_is_not_an_ordinary_call_requirement() {
-    // TYPE-11 shares the call-goal record representation, but it is not one
-    // of RANGE-2's deferred ordinary families, even in an excluded arm.
+fn an_excluded_arm_discharges_a_type_invariant() {
     check(
         "enum Route {\n  Live();\n  Dead();\n}\n\nstruct Guard {\n  value: u64;\n  invariant small(g): g.value < 4_u64;\n}\n\nfn probe(value: u64) -> result: unit pure {\n  let xs = array_filled::<u64, 1>(value: 0_u64);\n  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      let guarded = Guard(value: value);\n    }\n  }\n  return unit;\n}",
-        Some(SemanticRule::Type11),
+        None,
     );
 }
 
 #[test]
-fn a_scalar_field_requirement_keeps_ordinary_fn8() {
-    // RANGE-1 admits an integer field below an element, not a bare struct's
-    // scalar field. The range state knowing the field does not change its shape.
+fn a_scalar_field_requirement_uses_a_range_fact() {
     check(
         "struct Bound {
   value: u64;
@@ -368,30 +356,25 @@ fn probe(xs: &[u64]) -> result: unit reads(xs) contract {
   }
   return unit;
 }",
-        Some(SemanticRule::Fn8),
+        None,
     );
 }
 
 #[test]
-fn a_scalar_field_subscript_keeps_ordinary_op4() {
-    // The field is outside RANGE-1 even when its value comes from a range fact.
+fn a_scalar_field_keeps_the_value_a_range_fact_bounds() {
     check(
         "struct Holder {\n  index: u64;\n}\n\nfn probe(xs: &Array<u64, 1>, table: &Array<u8, 4>) -> result: unit reads(xs), reads(table) contract {\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  let holder = Holder(index: xs^[0_u64]);\n  let value = table^[holder.index];\n  return unit;\n}",
-        Some(SemanticRule::Op4),
+        None,
     );
 }
 
 #[test]
-fn call_requirements_select_ring_elements_after_substitution() {
-    // Instantiation encodes the projected actual as a datum, without the
-    // intermediate Ring type. RANGE-1 still excludes this first element
-    // selection; exclusion by the range walk cannot discharge its FN-8 goal.
+fn an_excluded_arm_discharges_a_requirement_over_a_ring_element() {
+    // The arm is never taken, so every goal in it holds.
     check(
         "enum Route {\n  Live();\n  Dead();\n}\n\nfn need(value: u64) -> result: unit pure contract {\n  requires value < 4_u64;\n} {\n  return unit;\n}\n\nfn probe(rows: &Ring<Slots<u8, 8>, 8>, xs: &Array<u64, 1>) -> result: unit reads(rows) contract {\n  requires 0_u64 < rows^.len;\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      need(value: rows^[0_u64].len);\n    }\n  }\n  return unit;\n}",
-        Some(SemanticRule::Fn8),
+        None,
     );
-    // After substitution the Ring subscript follows an Array element, which
-    // RANGE-1 admits. A selected goal in the excluded arm holds vacuously.
     check(
         "enum Route {\n  Live();\n  Dead();\n}\n\nfn need(rows: &Ring<Slots<u8, 8>, 8>) -> result: unit reads(rows) contract {\n  requires 0_u64 < rows^.len;\n  requires rows^[0_u64].len < 4_u64;\n} {\n  let length = rows^[0_u64].len;\n  return unit;\n}\n\nfn probe(table: &Array<Ring<Slots<u8, 8>, 8>, 1>, xs: &Array<u64, 1>) -> result: unit reads(table) contract {\n  requires 0_u64 < table^[0_u64].len;\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      need(rows: &table^[0_u64]);\n    }\n  }\n  return unit;\n}",
         None,
@@ -399,25 +382,21 @@ fn call_requirements_select_ring_elements_after_substitution() {
 }
 
 #[test]
-fn a_requirement_subscript_keeps_its_actuals_shape() {
-    // A projected actual becomes an unknown captured offset in the ordinary
-    // goal. Selection must still see that holder.index is not a range term.
+fn an_excluded_arm_discharges_a_requirement_over_a_field_offset() {
     check(
         "enum Route {\n  Live();\n  Dead();\n}\n\nstruct Holder {\n  index: u64;\n}\n\nfn need(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> result: unit reads(rows) contract {\n  requires i < 4_u64;\n  requires rows^[i].len < 4_u64;\n} {\n  let length = rows^[i].len;\n  return unit;\n}\n\nfn probe(rows: &Array<Slots<u8, 8>, 4>, holder: Holder, xs: &Array<u64, 1>) -> result: unit reads(rows) contract {\n  requires holder.index < 4_u64;\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n} {\n  let route = Route::Live();\n  match route {\n    Live() => {\n    }\n    Dead() => {\n      need(rows: rows, i: holder.index);\n    }\n  }\n  return unit;\n}",
-        Some(SemanticRule::Fn8),
+        None,
     );
 }
 
 #[test]
-fn a_reference_requirement_preserves_the_actuals_binding_mode() {
-    // A reference scalar read is not a live own integer binding. An own
-    // scalar reached by the explicit borrow actual is still a range term.
+fn a_requirement_over_a_referent_uses_a_range_fact_of_its_target() {
     let need = "fn need(value: &u64) -> result: unit pure contract {\n  requires value^ < 4_u64;\n} {\n  return unit;\n}\n";
     check(
         &format!(
             "{need}\nenum Route {{\n  Live();\n  Dead();\n}}\n\nfn probe(value: &u64, xs: &Array<u64, 1>) -> result: unit pure contract {{\n  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_u64;\n}} {{\n  let route = Route::Live();\n  match route {{\n    Live() => {{\n    }}\n    Dead() => {{\n      need(value: value);\n    }}\n  }}\n  return unit;\n}}"
         ),
-        Some(SemanticRule::Fn8),
+        None,
     );
     check(
         &format!(
@@ -433,8 +412,8 @@ fn borrowed_scalar_requirements_read_the_current_value() {
     // forget it, while an ordinary assignment supplies the new current value.
     for (update, expected) in [
         ("  set value = xs^[0_u64];", None),
-        ("  set value = 4_u64;", Some(SemanticRule::Fn8)),
-        ("  overwrite(value: &value);", Some(SemanticRule::Fn8)),
+        ("  set value = 4_u64;", Some(SemanticRule::Rel6)),
+        ("  overwrite(value: &value);", Some(SemanticRule::Rel6)),
     ] {
         check(
             &format!(
@@ -490,7 +469,7 @@ fn substituted_requirement_elements_keep_their_projection_paths() {
             ""
         };
         let caller_bound = bound.replace("value^", "xs^");
-        for (value, expected) in [(0, None), (4, Some(SemanticRule::Fn8))] {
+        for (value, expected) in [(0, None), (4, Some(SemanticRule::Rel6))] {
             check(
                 &format!(
                     "fn need(value: &{parameter}) -> result: unit pure contract {{
@@ -514,7 +493,7 @@ fn probe(xs: &{storage}) -> result: unit pure contract {{
 
 #[test]
 fn substituted_requirement_measures_use_the_selected_storage() {
-    for (value, expected) in [(1, None), (0, Some(SemanticRule::Fn8))] {
+    for (value, expected) in [(1, None), (0, Some(SemanticRule::Rel6))] {
         check(
             &format!(
                 "fn need(values: &Array<u64, 1>, limit: u64) -> result: unit pure contract {{
@@ -572,7 +551,7 @@ fn bad_continue_is_not_assumed() {
     }
     set pc = targets^[pc];
   }
-}", Some(SemanticRule::Inv1));
+}", Some(SemanticRule::Rel6));
 }
 
 #[test]
@@ -593,7 +572,7 @@ fn bad_loop_entry_is_not_assumed() {
   }
   return unit;
 }",
-        Some(SemanticRule::Inv1),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -619,7 +598,7 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("{outcome:?}")
         };
         assert_eq!(issue.rule(), SemanticRule::Op4);
-        let crate::SemanticIssueKind::UndischargedBoundsObligation { residual, .. } = issue.kind()
+        let crate::SemanticIssueKind::UnprovedObligation { obligation: residual, .. } = issue.kind()
         else {
             panic!("{issue:?}")
         };
@@ -693,9 +672,9 @@ fn symbolic_generic_body_defers() {
 #[test]
 fn generic_integer_domains_keep_their_ordinary_verdict() {
     for (operation, expected) in [
-        ("let y = x + x;", SemanticRule::Op2),
-        ("let y = cvt::<T, u8>(x);", SemanticRule::Op6),
-        ("let y = cvt::<u64, T>(wide);", SemanticRule::Op6),
+        ("let y = x + x;", SemanticRule::Op17),
+        ("let y = cvt::<T, u8>(x);", SemanticRule::Op17),
+        ("let y = cvt::<u64, T>(wide);", SemanticRule::Op17),
     ] {
         check(
             &format!(
@@ -717,7 +696,7 @@ fn free_empty_requirement_is_discharged_only_by_a_range_fact() {
         ("Slots<u64, 4>", "w.len"),
         ("Box<Slots<u64>>", "w.inner.len"),
     ] {
-        for (observed, expected) in [(0, None), (1, Some(SemanticRule::Op14))] {
+        for (observed, expected) in [(0, None), (1, Some(SemanticRule::Rel6))] {
             // An element read in the guard triggers the instance relating
             // the observed value to the consumed window's length. Ordinary
             // entailment knows the guard, but has no relation to that length.
@@ -822,7 +801,7 @@ fn scalar_written_by_a_call_through_its_reference() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -837,7 +816,7 @@ fn reference_parameter_written_by_a_call() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -853,7 +832,7 @@ fn reference_parameter_written_through_a_reborrow() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -872,7 +851,7 @@ fn owned_locals_exchanged_by_swap() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -891,7 +870,7 @@ fn scalar_written_through_a_reference_the_loop_body_takes() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -912,7 +891,7 @@ fn scalar_written_through_a_reference_rebound_to_it_in_the_loop() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -934,7 +913,7 @@ fn scalar_written_through_a_joined_reference() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -953,7 +932,7 @@ fn scalar_written_through_a_reference_inside_an_atomic_statement() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -970,7 +949,7 @@ fn struct_written_after_a_copy_of_it() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -987,7 +966,7 @@ fn struct_field_written_through_a_reference() {
   return unit;
 }",
         ),
-        Some(SemanticRule::Fn8),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -1047,7 +1026,7 @@ fn caller(xs: &Array<u64, 4>) -> result: unit writes(xs) {
   need(xs: xs, n: n);
   return unit;
 }",
-        Some(SemanticRule::Range3),
+        Some(SemanticRule::Rel6),
     );
 }
 
@@ -1055,11 +1034,11 @@ fn caller(xs: &Array<u64, 4>) -> result: unit writes(xs) {
 fn function_kind_calls_discharge_the_formal_requirement() {
     for (value, requirement, expected) in [
         (0, "requires value < 4_u64;", None),
-        (4, "requires value < 4_u64;", Some(SemanticRule::Fn8)),
+        (4, "requires value < 4_u64;", Some(SemanticRule::Rel6)),
         (
             0,
             "define low = value < 4_u64;\n  define high = value > 4_u64;\n  requires bor(low, high);",
-            Some(SemanticRule::Fn8),
+            Some(SemanticRule::Rel6),
         ),
     ] {
         // The actual has no requirement. The selected concrete call must
@@ -1092,59 +1071,11 @@ fn probe(xs: &Array<u64, 1>) -> result: unit reads(xs) contract {{
 }
 
 #[test]
-fn overflowing_exact_goal_formation_reports_range_arithmetic() {
-    let prefix = "fn need_sum(value: i64) -> result: unit pure contract {
-  requires value + value == 0_i64;
-} {
-  return unit;
-}
-
-fn need_difference(left: i64, right: i64) -> result: unit pure contract {
-  requires left - right == 0_i64;
-} {
-  return unit;
-}
-
-fn probe(xs: &Array<i64, 1>) -> result: unit reads(xs) contract {
-  requires forall zero(k in 0_u64..xs^.len): xs^[k] == 0_i64;
-} {
-  let x = xs^[0_u64];
-  let first = x * 9223372036854775807_i64;
-  let second = first * 9223372036854775807_i64;
-  let large = second + second;
-  let negative = 0_i64 - large;";
-    // The same prefix is representable; only forming the final add/subtract
-    // exceeds i128. All runtime values are zero under the range requirement.
-    check(&format!("{prefix}\n  return unit;\n}}"), None);
-    for goal in [
-        "let overflow = large + large;",
-        "let overflow = large - negative;",
-        "need_sum(value: large);",
-        "need_difference(left: large, right: negative);",
-        "invariant zero_sum: large + large == 0_i64;",
-        "invariant zero_difference: large - negative == 0_i64;",
-    ] {
-        let source = format!(
-            "{prefix}\n  {goal}\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
-        );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Unsupported { unsupported, .. } = outcome else {
-                panic!("{outcome:?}");
-            };
-            assert_eq!(
-                unsupported.feature(),
-                crate::UnsupportedSemanticFeature::RangeArithmetic
-            );
-        });
-    }
-}
-
-#[test]
 fn written_premise_measure_subscripts_receive_their_own_range_verdict() {
-    for (index, expected) in [(0, None), (4, Some(SemanticRule::Op4))] {
-        // Three independent premises make the certificate nonredundant.
-        // The two measures cancel in the last premise, but their subscripts
-        // still owe their own OP-4 records, separately from proving c<=c_limit.
+    for (index, expected) in [(0, SemanticRule::Prf1), (4, SemanticRule::Rel6)] {
+        // The two measures cancel in the last step, but their subscripts
+        // still owe their own bounds, before the certificate is judged
+        // redundant.
         check(
             &format!(
                 "fn probe(indices: &Array<u64, 1>, rows: &Array<Slots<u8, 8>, 4>, a: u64, a_limit: u64, b: u64, b_limit: u64, c: u64, c_limit: u64) -> result: unit reads(indices) contract {{
@@ -1162,7 +1093,7 @@ fn written_premise_measure_subscripts_receive_their_own_range_verdict() {
   return unit;
 }}"
             ),
-            expected,
+            Some(expected),
         );
     }
 }
@@ -1284,7 +1215,7 @@ fn joined_value_is_free_where_its_join_was_bypassed() {
     // join's bypass: the middle join's own bypasses alone ask its selector
     // to be both arms. The direct bypass is the range2 bypassed-join cases.
     let nested = "    if x < 10_u64 {\n      if x == 1_u64 {\n        set v = 1_u8;\n      } else if x == 2_u64 {\n        set v = 2_u8;\n      } else {\n        return 100_u8;\n      }\n    } else {\n      set v = 9_u8;\n      if x == 11_u64 {\n        set v = 3_u8;\n      } else if x == 12_u64 {\n        set v = 4_u8;\n      } else {\n        return 100_u8;\n      }\n    }";
-    check(&bypassed_join(nested, "5"), Some(SemanticRule::Op2));
+    check(&bypassed_join(nested, "5"), Some(SemanticRule::Op17));
     // On the paths through the inner joins their arms still bound `v`.
     check(&bypassed_join(nested, "4"), None);
 }

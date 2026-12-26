@@ -152,7 +152,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
                 one,
                 "for (k in 0_u64..count) {\n let v = at_most(at: k, data: data);\n SPIN }\n",
             ),
-            SemanticRule::Fn8,
+            SemanticRule::Rel6,
         ),
         (
             "an exact subtraction",
@@ -160,7 +160,7 @@ fn no_way_to_end_the_body_makes_its_binder_the_first_value() {
                 &[],
                 "for (k in 0_u64..count) {\n let v = 5_u64 - k;\n SPIN }\n",
             ),
-            SemanticRule::Op2,
+            SemanticRule::Op17,
         ),
         (
             "a copy of the binder",
@@ -185,7 +185,7 @@ fn a_range_requirement_does_not_take_the_binder_as_the_first_value() {
             &["count <= data^.len"],
             "for (k in 0_u64..count) {\n let v = small_below(at: k, data: data);\n SPIN }\n",
         ),
-        SemanticRule::Range3,
+        SemanticRule::Rel6,
     )];
     let wrong = not_rejected(&cases);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -316,7 +316,7 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
                     "{header} invariant again: k <= 0_u64;\n let v = data^[0_u64];\n set out^[0_u64] = v;\n SPIN }}\n"
                 ),
             ),
-            SemanticRule::Range5,
+            SemanticRule::Par3,
         ),
         (
             "an operand's range",
@@ -326,7 +326,7 @@ fn no_certificate_rests_on_a_first_value_in_its_own_header() {
                     "{header} let v = data^[0_u64];\n let square = k *wrap k;\n let r = k -wrap square;\n set out^[r] = v;\n SPIN }}\n"
                 ),
             ),
-            SemanticRule::Range5,
+            SemanticRule::Par3,
         ),
     ];
     let wrong = not_rejected(&cases);

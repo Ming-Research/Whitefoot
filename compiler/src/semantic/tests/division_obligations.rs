@@ -26,8 +26,8 @@ fn assert_integer_domain(
     expected_disposition: StaticObligationDisposition,
     route: &str,
 ) {
-    let SemanticIssueKind::UndischargedIntegerDomainObligation {
-        residual,
+    let SemanticIssueKind::UnprovedObligation {
+        obligation: residual,
         disposition,
         mechanical_fix,
     } = kind
@@ -155,7 +155,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unconstrained divisor must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "n /defined d",
@@ -191,7 +191,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unconstrained remainder divisor must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "n %defined d",
@@ -242,7 +242,7 @@ fn a_constant_zero_divisor_is_rejected_everywhere() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a constant zero divisor must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "x /defined 0_i32",
@@ -271,7 +271,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unconstrained dividend over -1 must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "n /defined -1_i32",
@@ -377,7 +377,7 @@ fn the_default_checker_rejects_a_constant_zero_divisor() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the default path rejects a constant zero divisor: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "x /defined 0_i32",
@@ -563,10 +563,10 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("signed truncation does not imply quotient <= dividend: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedPostcondition(_)
+            SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
         ));
     });
 }
@@ -586,11 +586,11 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("zero remains outside the exact unsigned division domain: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation {
-                disposition: StaticObligationDisposition::Refuted,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Refuted,
                 ..
             }
         ));
@@ -615,7 +615,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the old dividend value must not constrain its replacement: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         let SemanticLocation::SourceNode(_, coordinate) = issue.location();
         let start = usize::try_from(coordinate.start().value()).expect("offset fits");
         let end = usize::try_from(coordinate.end().value()).expect("offset fits");
@@ -687,7 +687,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("without either route the conjunct must stay undischarged: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "100_i32 /defined d",
@@ -873,11 +873,11 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a collection write must kill the old indexed goal: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation {
-                disposition: StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
                 ..
             }
         ));
@@ -1011,12 +1011,12 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("different index identities must not share a defined fact: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation {
-                disposition: StaticObligationDisposition::Unproved,
-                residual,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
+                obligation: residual,
                 ..
             } if residual == "values[1_u64] +defined 1_u8"
         ));
@@ -1044,12 +1044,12 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an index write must kill the old indexed goal: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation {
-                disposition: StaticObligationDisposition::Unproved,
-                residual,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
+                obligation: residual,
                 ..
             } if residual == "values[offset] +defined 1_u8"
         ));

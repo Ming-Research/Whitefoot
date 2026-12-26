@@ -365,7 +365,7 @@ fn nodes(relation: &Relation<Read>) -> usize {
 /// in nodes that grow with n.
 #[test]
 fn a_nested_exclusive_or_and_a_truth_equality_form_their_sides_once() {
-    for combined in ["bxor(allBELOW, sideAT)", "allBELOW == sideAT"] {
+    for combined in ["bxor(allBELOW, sideAT)", "bnot(bxor(allBELOW, sideAT))"] {
         let formed = [8, 16, 32].map(|depth| {
             let mut defines = "  define all0 = x == 1_u64;\n".to_owned();
             for at in 1..=depth {

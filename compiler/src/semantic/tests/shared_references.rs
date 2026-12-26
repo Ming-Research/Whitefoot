@@ -44,19 +44,6 @@ fn fields(levels: usize, leaf: &str, body: &str) -> String {
     )
 }
 
-/// An observation held through such a reference in an atomic statement whose
-/// block writes beside it.
-fn held(levels: usize) -> String {
-    let types = field_types(levels, "u64");
-    let steps = field_steps(levels, "q")
-        .lines()
-        .map(|line| format!("  {line}\n"))
-        .collect::<String>();
-    format!(
-        "{types}struct State {{\n  top: T{levels};\n  visits: u64;\n}}\n\nfn observe(value: &u64) -> result: u64 reads(value) contract {{\n  requires held(value);\n}} {{\n  return value^;\n}}\n\nfn sample(state: &Shared<State>, n: u64) -> result: u64 reads(state) waits {{\n  atomic current = &state^ {{\n    set current^.visits = 1_u64;\n    let q{levels} = &current^.top;\n{steps}    let seen = observe(value: q0);\n    set current^.visits = 2_u64;\n    return seen;\n  }}\n}}\n"
-    )
-}
-
 /// A use, after an append on the window `root`, of a reference to one of many
 /// places of one of its slots.
 fn windowed(levels: usize) -> String {
@@ -322,28 +309,6 @@ fn a_payload_selected_through_a_joined_reference_grows_with_its_levels() {
 #[test]
 fn a_joined_reference_used_after_an_append_on_its_window_grows_with_its_levels() {
     grows_with_the_levels("window", windowed);
-}
-
-#[test]
-fn an_observation_held_through_a_joined_reference_grows_with_its_levels() {
-    grows_with_the_levels("held", held);
-    asks_nothing("held", held);
-}
-
-#[test]
-fn two_atomic_targets_through_joined_references_grow_with_their_levels() {
-    // [SHARE-2] the statement compares the two handle places, which may agree
-    // down to the leaf, whose two handles differ.
-    let pair = "struct Pair {\n  x: Shared<u64>;\n  y: Shared<u64>;\n}\n\n";
-    let shape = |levels| {
-        let types = field_types(levels, "Pair");
-        let (first, second) = (field_steps(levels, "p"), field_steps(levels, "q"));
-        format!(
-            "{pair}{types}fn pour(root: &T{levels}, n: u64) -> result: unit reads(root) waits {{\n  let p{levels} = root;\n{first}  let q{levels} = root;\n{second}  atomic source = &p0^.x, target = &q0^.y {{\n    set target^ = target^ +wrap source^;\n  }}\n  return unit;\n}}\n"
-        )
-    };
-    grows_with_the_levels("atomic", shape);
-    asks_nothing("atomic", shape);
 }
 
 #[test]

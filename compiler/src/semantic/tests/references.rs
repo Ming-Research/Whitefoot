@@ -828,25 +828,15 @@ fn an_entry_another_entry_covers_is_refused_at_the_row() {
             "writes(pair)",
         ),
         (
-            "writes(pair.first), writes(pair)",
-            "writes(pair.first)",
-            "writes(pair)",
-        ),
-        (
             "reads(pair), reads(pair.first)",
             "reads(pair.first)",
             "reads(pair)",
         ),
+        // The first covered entry is named, with the entry that covers it.
         (
-            "reads(pair.first), reads(pair)",
-            "reads(pair.first)",
+            "reads(pair), reads(pair.first), writes(pair)",
             "reads(pair)",
-        ),
-        // Both later entries cover the first one; the earlier cover is named.
-        (
-            "reads(pair.first), reads(pair), writes(pair)",
-            "reads(pair.first)",
-            "reads(pair)",
+            "writes(pair)",
         ),
     ] {
         let source = PAIR_ACT.replace("ROW", row).replace("BODY", body);
@@ -1092,12 +1082,14 @@ fn an_undischarged_call_separation_names_the_captured_indices() {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
+fn probe(i: u64, j: u64) -> result: unit pure {
   let window = slots_new::<u8, 2>();
   place_back(window: &window, value: 7_u8);
-  let i = 0_u64;
-  let j = 0_u64;
   write_two(window: &window, first: i, second: j);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
@@ -1178,19 +1170,22 @@ fn substituted_index_values_do_not_inherit_their_actual_storage_separation() {
   return unit;
 }
 
-fn main() -> status: std::process::ExitStatus pure {
-  let indices = array_filled::<u64, 2>(value: 0_u64);
+fn probe(indices: Array<u64, 2>) -> result: unit pure {
   let window = slots_new::<u8, 2>();
   place_back(window: &window, value: 7_u8);
   write_two(window: &window, first: indices[0_u64], second: indices[1_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
     assert_rule_kind(source, SemanticRule::Eff5, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::OverlappingCallEffects { mechanical_fix, .. }
-                if mechanical_fix.starts_with("these two entries of the callee's row may reach overlapping places through one argument, and no fact names the positions this call passes for them")
+            SemanticIssueKind::UndischargedCallSeparation { residual, .. }
+                if residual == "window[indices[0_u64]] and window[indices[1_u64]] require their captured indices to be distinct"
         )
     });
 }
@@ -1660,8 +1655,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -1697,10 +1692,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |kind| {
+    assert_rule_kind(source, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         )
     });
 }
@@ -1763,7 +1758,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |_| true);
+    assert_rule_kind(source, SemanticRule::Op17, |_| true);
 }
 #[test]
 fn a_written_reference_cannot_select_named_constant_storage() {

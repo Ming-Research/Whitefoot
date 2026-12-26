@@ -370,7 +370,8 @@ fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
   let source = std::time::cancel_source();
   let watch = std::time::cancel_watch(source: &source);
   let stop = std::time::cancel_state(watch: &watch);
-  let ready = shared_new::<Bool>(value: False());
+  let initial = False();
+  let ready = shared_new::<Bool>(value: initial);
   atomic work = &ready, state = &stop when work^ {
     set work^ = state^.fired;
   }

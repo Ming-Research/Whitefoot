@@ -87,7 +87,7 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
                 APART,
                 "    invariant first: k <= 0_u64;\n    let v = data^[0_u64];\n    set out^[0_u64] = v;\n",
             ),
-            SemanticRule::Inv1,
+            SemanticRule::Rel6,
         ),
         (
             "a certificate from an operand's interval",
@@ -123,7 +123,7 @@ fn no_obligation_rests_on_the_binder_being_its_first_value() {
                 PLAIN,
                 &either,
             ),
-            SemanticRule::Inv1,
+            SemanticRule::Rel6,
         ),
     ];
     let wrong = cases
@@ -148,8 +148,8 @@ fn the_rejection_leads_to_a_guard_on_the_binder() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected a rejection, got {outcome:?}");
         };
-        let SemanticIssueKind::UndischargedBoundsObligation {
-            residual,
+        let SemanticIssueKind::UnprovedObligation {
+            obligation: residual,
             mechanical_fix,
             ..
         } = issue.kind()

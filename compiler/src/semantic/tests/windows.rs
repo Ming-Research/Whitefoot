@@ -89,7 +89,7 @@ fn a_subscript_above_the_length_is_undischarged() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/win1-neg-subscript-above-len.wf");
     assert_rule_kind(source, SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -343,7 +343,7 @@ fn place_back_on_a_full_window_is_an_undischarged_requirement() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/op10-neg-place-back-full-window.wf");
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement { .. })
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -527,7 +527,7 @@ fn free_empty_of_a_nonempty_window_is_refused() {
         "../../../../tests/conformance/cases/op14-neg-free-empty-nonempty-window.wf"
     );
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedEmptyRunRelease { .. })
+        matches!(kind, SemanticIssueKind::UndischargedRelation { .. })
     });
 }
 
@@ -629,8 +629,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Op14, |kind| {
-            matches!(kind, SemanticIssueKind::UndischargedEmptyRunRelease { .. })
+        assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+            matches!(kind, SemanticIssueKind::UndischargedRelation { .. })
         });
     }
 
@@ -653,7 +653,7 @@ fn main() -> status: std::process::ExitStatus pure {
         .as_slice(),
     ] {
         // The shape refusal carries its repair [OP-14, DIAG-1].
-        assert_rule_kind(source, SemanticRule::Op14, |kind| {
+        assert_rule_kind(source, SemanticRule::Rel6, |kind| {
             matches!(kind, SemanticIssueKind::UnadmittedOperandShape { .. })
         });
     }
@@ -808,7 +808,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(field, SemanticRule::Stor8, "Box<u64>");
+    assert_rule_at(field, SemanticRule::Prog5, "Box<u64>");
     let payload = br#"program no_heap;
 
 enum Chain {
@@ -822,7 +822,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(payload, SemanticRule::Stor8, "Box<Chain>");
+    assert_rule_at(payload, SemanticRule::Prog5, "Box<Chain>");
     for source in [field.as_slice(), payload.as_slice()] {
         let declaration = b"program no_heap;\n\n";
         assert!(source.starts_with(declaration));

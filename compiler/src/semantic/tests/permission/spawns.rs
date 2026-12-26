@@ -200,7 +200,7 @@ fn pending_read_diagnostics_point_to_their_own_branch_end() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected a premature read: {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Inv1);
+            assert_eq!(issue.rule(), SemanticRule::Rel5);
             let SemanticIssueKind::PendingSpawnResult { binding, join, .. } = issue.kind() else {
                 panic!("expected a pending binding: {issue:?}");
             };

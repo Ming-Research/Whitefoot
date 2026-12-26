@@ -5,9 +5,6 @@ use super::super::model::{
 };
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
-const ENDPOINT_TERM_FIX: &str =
-    "bind the computed u64 value with one preceding ordinary let and use that term as the endpoint";
-
 /// [SET-1]'s closed writability relation, as the diagnostic names it. There is
 /// no permission marker on a reference any more, so the required classes are a
 /// live own-mode binding and a path below `^` of a reference whose row
@@ -173,7 +170,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn counted_endpoints_require_a_preceding_term_or_constant() {
+fn a_counted_endpoint_is_any_expression_read_once() {
     let subscript = br#"const bounds: Array<u64, 2> =[0_u64, 0_u64];
 
 fn probe() -> result: unit pure {
@@ -186,14 +183,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        subscript,
-        SemanticRule::Ent2,
-        SemanticIssueKind::InvalidCountedEndpoint {
-            mechanical_fix: ENDPOINT_TERM_FIX,
-        },
-    );
-    super::assert_rule_at(subscript, SemanticRule::Ent2, "bounds[0_u64]");
+    assert_checks(subscript);
 
     // [EFF-1] a by-value parameter has no effect entry at all, so the row
     // names only the reference endpoint. The v0.59 spelling declared
@@ -272,13 +262,10 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     check_records_client(program("i").as_bytes()).expect("a bare binding offset is admitted");
+    // The bound of a subscript inside the endpoint is owed as any other.
     let failure = check_records_client(program("slots[0_u64]").as_bytes())
-        .expect_err("an element offset is no term");
-    assert_eq!(failure.rule_id(), Some("ENT-2"), "{failure}");
-    assert!(
-        failure.to_string().contains("InvalidCountedEndpoint"),
-        "{failure}"
-    );
+        .expect_err("nothing bounds the element");
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
     check_records_client(program("cursor.at").as_bytes())
         .expect("a tracked field offset is admitted");
 }

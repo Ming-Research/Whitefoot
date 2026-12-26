@@ -9367,7 +9367,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn8, |kind| {
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
         matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
     });
 }
@@ -10121,7 +10121,7 @@ fn one_ordinary_call_retains_two_independent_ordered_range_requirements() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("an unproved ordinary call range must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::UndischargedCallRequirement(..)
@@ -11515,7 +11515,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the written endpoint must be reread and refute the call: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
             panic!("expected FN-8 detail, got {:?}", issue.kind());
         };
@@ -12394,7 +12394,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unproved complete goal must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
             panic!(
                 "FN-8 must carry the ordinary-call payload: {:?}",
@@ -12443,7 +12443,7 @@ fn a_call_requirement_names_the_generic_instance_as_written() {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the partial freeze must reject at FN-8: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
             panic!("expected FN-8 payload, got {:?}", issue.kind());
         };
@@ -13106,7 +13106,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("writing the origin operand must prevent exclusion transport: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::UndischargedCallRequirement(_)

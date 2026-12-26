@@ -251,7 +251,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Prov6,
+        SemanticRule::Prov7,
         |kind| matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. }),
     );
 }
@@ -433,8 +433,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Fn8,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_)),
+        SemanticRule::Rel6,
+        |kind| matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. }),
     );
     assert_complete(
         br#"fn convert(values: Slots<u64, 1>) -> result: Array<u64, 1> pure contract {
@@ -773,7 +773,7 @@ fn a_linear_field_refuses_the_assignment_and_takes_the_exchange_instead() {
     // Assigning over an owned place releases the old value when it is affine;
     // a linear value has no release, so [WIN-3] refuses the write outright.
     let refused = FIELD_ASSIGNMENT.replace("Box<u64>", "std::fs::ReadFile");
-    assert_rule_kind(refused.as_bytes(), SemanticRule::Win3, |kind| {
+    assert_rule_kind(refused.as_bytes(), SemanticRule::Win4, |kind| {
         matches!(kind, SemanticIssueKind::LinearAssignmentTarget { .. })
     });
     assert_complete(

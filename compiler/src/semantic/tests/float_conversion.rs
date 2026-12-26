@@ -53,11 +53,11 @@ fn only_whole_type_conversion_domains_need_no_operand_evidence() {
                     let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                         panic!("partial {source_name} -> {destination_name}: {outcome:?}");
                     };
-                    assert_eq!(issue.rule(), SemanticRule::Op6);
+                    assert_eq!(issue.rule(), SemanticRule::Op17);
                     assert!(matches!(
                         issue.kind(),
-                        SemanticIssueKind::UndischargedConversionDomainObligation {
-                            disposition: StaticObligationDisposition::Unproved,
+                        SemanticIssueKind::UnprovedObligation {
+                            disposition: crate::DerivedDisposition::Unproved,
                             ..
                         }
                     ));
@@ -162,7 +162,7 @@ fn every_float_endpoint_pair_has_uniform_exact_checked_and_defined_interfaces() 
 fn float_conversion_operand_failures_keep_their_rule_owners() {
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = cvt::<f32, Bool>(1.0_f32);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
     assert_rule_kind(
@@ -222,11 +222,11 @@ fn main() -> status: std::process::ExitStatus pure {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected conversion-domain rejection, got {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Op6);
+            assert_eq!(issue.rule(), SemanticRule::Op17);
             assert!(
                 matches!(
                     issue.kind(),
-                    SemanticIssueKind::UndischargedConversionDomainObligation { disposition: actual, .. }
+                    SemanticIssueKind::UnprovedObligation { disposition: actual, .. }
                         if *actual == disposition
                 ),
                 "unexpected issue: {issue:?}"
@@ -280,7 +280,7 @@ fn rounding_conversion_admits_exactly_the_float_destination_pairs() {
                             "integer destination {source_name} -> {destination_name}: {outcome:?}"
                         );
                     };
-                    assert_eq!(issue.rule(), SemanticRule::Op1);
+                    assert_eq!(issue.rule(), SemanticRule::Op7);
                     assert!(matches!(
                         issue.kind(),
                         SemanticIssueKind::InvalidOperation { .. }
@@ -298,7 +298,7 @@ fn rounding_conversion_admits_exactly_the_float_destination_pairs() {
 fn rounding_conversion_is_admitted_in_contracts_and_proves_no_exact_domain() {
     let source = br#"fn nonnegative<T: Int>(value: T) -> result: T pure contract {
   define rounded = cvt.nearest::<T, f64>(value);
-  requires fge(rounded, 0.0_f64);
+  requires fge(rounded, 0.0_f64) is True;
 } {
   return value;
 }
@@ -315,7 +315,7 @@ fn main() -> status: std::process::ExitStatus pure {
     });
     assert_rule_kind(
         b"fn narrow(value: u64) -> result: f32 pure {\n  let rounded = cvt.nearest::<u64, f32>(value);\n  let back = cvt.nearest::<f32, f64>(rounded);\n  return cvt::<u64, f32>(value);\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op6,
-        |kind| matches!(kind, SemanticIssueKind::UndischargedConversionDomainObligation { .. }),
+        SemanticRule::Op17,
+        |kind| matches!(kind, SemanticIssueKind::UnprovedObligation { .. }),
     );
 }

@@ -2,7 +2,7 @@
 
 use crate::{SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule};
 
-use super::{assert_rule, with_semantics, with_semantics_dark};
+use super::{assert_rule, undischarged, with_semantics, with_semantics_dark};
 
 #[test]
 fn separate_fields_retain_distinct_route_identities_and_verified_summaries() {
@@ -101,30 +101,11 @@ fn a_variant_owned_by_another_enum_is_an_fn9_selector_issue() {
 }
 
 #[test]
-fn a_nondata_generic_instance_is_refused_at_its_route_and_names_its_request() {
+fn a_truth_value_payload_is_a_route_datum() {
     let source = include_bytes!(
         "../../../../tests/conformance/cases/fn9-neg-enum-generic-nondata-instance.wf"
     );
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("Bool route admission must be an FN-9 source issue: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        assert_eq!(
-            issue.kind(),
-            &SemanticIssueKind::invalid_postcondition_selector()
-        );
-        let cited = |coordinate: crate::SyntaxCoordinate| {
-            let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-            let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-            &source[start..end]
-        };
-        let SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        assert_eq!(cited(*coordinate), b"Held(data: payload)");
-        let request = issue.request.expect("concrete Bool instance requester");
-        assert_eq!(request.source(), coordinate.source());
-        assert_eq!(cited(request), b"retain::<Bool>(value: flag)");
-    });
+    super::assert_accepts(source);
 }
 
 #[test]
@@ -204,10 +185,10 @@ fn read(value: u64, unknown: Outcome) -> result: u8 pure {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the unproved narrowing must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op6);
-        let SemanticIssueKind::UndischargedConversionDomainObligation {
+        assert_eq!(issue.rule(), SemanticRule::Op17);
+        let SemanticIssueKind::UnprovedObligation {
             disposition,
-            residual,
+            obligation: residual,
             ..
         } = issue.kind()
         else {
@@ -257,25 +238,10 @@ fn caller() -> result: u64 pure {
             "  let made = Some<Span>(value: span);",
             "  set span.low = 10_u64;\n  let made = Some<Span>(value: span);",
         );
-    with_semantics(unordered.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("the invalid copied payload must reject at its call: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
-        let SemanticIssueKind::UndischargedCallRequirement(detail) = issue.kind() else {
-            panic!("expected the routed call requirement, got {:?}", issue.kind());
-        };
-        assert_eq!(detail.concrete_callee, "take");
-        let cited = |location: &SemanticLocation| {
-            let SemanticLocation::SourceNode(_, coordinate) = location;
-            let start = usize::try_from(coordinate.start().value()).expect("offset fits");
-            let end = usize::try_from(coordinate.end().value()).expect("offset fits");
-            &unordered.as_bytes()[start..end]
-        };
-        assert_eq!(cited(issue.location()), b"take(value: copied)");
-        assert_eq!(
-            cited(&detail.requires_clause),
-            b"invariant ordered(span): span.low <= span.high;"
-        );
-    });
+    let found = undischarged(unordered.as_bytes());
+    assert_eq!(found.site, "take(value: copied)");
+    assert_eq!(
+        found.clause,
+        "invariant ordered(span): span.low <= span.high;"
+    );
 }

@@ -14,6 +14,11 @@ use super::only_value;
 
 const ITEMS: &str = "struct Pair {\n  a: Cell;\n  b: Cell;\n}\n\nstruct Padded {\n  x: Pair;\n  y: Pair;\n  pad: u64;\n}\n\n";
 
+/// A loop that chooses `r` again has it name some place below `root` at its
+/// header [REF-1], so a write through it ends `q` and `p` [REF-2], which this
+/// forms again.
+const PAIRS: &str = "set q = &root^.x;\nset p = &root^.y;";
+
 /// A program of references to pairs, to their cells and to a cell's fields,
 /// each chosen or chosen again in branches and loops that also write through
 /// them or beside them, and of reads through them.
@@ -138,9 +143,14 @@ impl Choosing {
             _ => {
                 let step = self.bindings;
                 self.put(2, &format!("for (t{step} in 0_u64..n) {{"));
+                self.put(4, PAIRS);
                 self.put(4, &first);
+                self.put(4, PAIRS);
                 self.branch(4, &format!("t{step} > 3_u64"), &[chosen, &second]);
                 self.put(2, "}");
+                self.read("s^");
+                self.put(2, PAIRS);
+                self.put(2, "set r = &q^.a;\nset s = &r^.f;");
             }
         }
         self.read("s^");

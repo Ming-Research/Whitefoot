@@ -26,8 +26,8 @@ const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &H
 const BUILD: &str = "fn build(leaf: Leaf) -> made: Mid pure {\n  let made = Mid(pad: 1_u64, leaf: leaf);\n  return made;\n}\n";
 
 /// An atomic statement whose second target's state alone declares
-/// invariants, its block left by a return and at its end.
-const SETTLE: &str = "fn settle(first: Shared<u64>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic a = &first, c = &capped {\n    set c^.a = 0_u64;\n    if early {\n      return 0_u64;\n    }\n    set a^ = 1_u64;\n  }\n  return 0_u64;\n}\n";
+/// invariants, beside a cancellation state, its block left by a return and at its end.
+const SETTLE: &str = "fn settle(stop: SharedRead<std::time::CancelState>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic s = &stop, c = &capped {\n    set c^.a = 0_u64;\n    if early {\n      return 0_u64;\n    }\n    set c^.b = 1_u64;\n  }\n  return 0_u64;\n}\n";
 
 /// A function that breaks a part's invariant, leaves by a propagation and,
 /// once it has mended the part, by a return.

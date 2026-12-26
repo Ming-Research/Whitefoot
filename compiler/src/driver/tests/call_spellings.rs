@@ -54,7 +54,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let inputs = module_inputs(&graph, &records);
         let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
             .expect_err("twelve exceeds the called function's requirement");
-        assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
         let detail = failure.to_string();
         assert!(
             detail.contains(&format!("\n  concrete_callee: {path}\n")),
@@ -106,7 +106,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let inputs = module_inputs(&graph, &records);
     let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("twelve exceeds the concrete instance's bound");
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     let detail = failure.to_string();
     assert!(
         detail.contains("\n  concrete_callee: stats::take::<2>\n"),
@@ -192,7 +192,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let inputs = module_inputs(&graph, &records);
     let failure = crate::check_module_program(&graph, &inputs, CompilerLimits::default())
         .expect_err("the returned value exceeds the constant bound");
-    assert_eq!(failure.rule_id(), Some("FN-9"), "{failure}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert!(
         failure.to_string().contains("\n  clause: 20_u64 < bounds\n"),
         "{failure}"

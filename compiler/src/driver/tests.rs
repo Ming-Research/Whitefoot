@@ -1876,7 +1876,7 @@ fn a_reference_parameter_keeps_its_later_call_requirement() {
         CompilerLimits::default(),
     )
     .expect_err("the unchanged source still lacks the file-name range proof");
-    assert_eq!(failure.rule_id(), Some("FN-8"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     assert!(
         failure.detail().contains("1_u64 <= name^.len"),
         "{}",
@@ -1920,7 +1920,7 @@ fn main() -> status: std::process::ExitStatus pure {
         CompilerLimits::default(),
     )
     .expect_err("a bare affine use is rejected");
-    assert_eq!(failure.rule_id(), Some("OWN-1"));
+    assert_eq!(failure.rule_id(), Some("OWN-16"));
     let rendered = failure.to_string();
     assert!(
         rendered.starts_with(&format!("{host}:7:16: error[OWN-1]: BareAffineUse\n")),

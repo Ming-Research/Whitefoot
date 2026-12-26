@@ -105,7 +105,7 @@ fn an_operand_type_outside_every_row_is_an_op1_rejection() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(source, SemanticRule::Op1, "f + g");
+    assert_rule_at(source, SemanticRule::Op7, "f + g");
 }
 
 /// A bare exact operator is proof-required for every operand shape and adds no
@@ -125,10 +125,10 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unproved exact operation must be rejected statically: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
+            SemanticIssueKind::UnprovedObligation { .. }
         ));
     });
 }

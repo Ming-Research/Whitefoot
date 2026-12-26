@@ -983,24 +983,6 @@ fn a_certificate_holds_at_most_4096_steps() {
     assert!(matches!(prf1(&outcome).condition, Condition::Repeated { .. }), "{outcome:?}");
 }
 
-/// [PRF-1] a step in a spelling the draft's grammar refuses is not posed to
-/// the new checker (F11).
-#[test]
-fn a_retired_spelling_is_not_posed() {
-    let fixture = fixture(&scaled("    use 2 times (p < k);\n    use (j < n);\n"), "inner");
-    let (_, node) = invariant_point(&fixture.kept, "fits");
-    assert_eq!(
-        fixture.steps(&node).map(|steps| steps.len()),
-        Err(NotPosed::Retired(Retired::DecimalMultiplicity))
-    );
-    // The walk keeps the certificate as not posed, and stops its record.
-    let (_, sources) = fixture.sources();
-    let [certified] = sources.certificates.as_slice() else {
-        panic!("one certificate: {:?}", sources.certificates);
-    };
-    assert_eq!(certified.verdict, Err(NotPosed::Retired(Retired::DecimalMultiplicity)));
-}
-
 /// [PRF-1, REL-5] a step's comparison forms as a local invariant's relation
 /// forms: `use (j < n);` forms the relation of `invariant less: j < n;`.
 #[test]

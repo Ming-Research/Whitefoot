@@ -154,7 +154,7 @@ fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
 fn a_range_end_of_an_entry_element_owes_its_read_at_entry() {
     let items = |bound: &str| {
         format!(
-            "fn inner(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {{
+            "fn inner(rows: &Slots<Slots<u8, 8>, 4>, at: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {{
   requires rows^.len < rows^.cap;
   requires {bound};
   ensures forall below(k in 0_u64..entry(rows)^[at].len): k == k;

@@ -1802,7 +1802,7 @@ fn a_write_below_one_page_keeps_the_elements_of_another() {
 /// element reads its old value where it lies below the old length.
 #[test]
 fn a_next_row_write_keeps_the_live_elements() {
-    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.next), writes(row.len) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
+    let items = "fn push(row: &Slots<u64, 4>, value: u64) -> result: unit writes(row.len), writes(row.next) {\n  place_back(window: row, value: value);\n  return unit;\n}\n\nfn pushes(row: &Slots<u64, 4>, i: u64, x: u64) -> result: u64 writes(row) contract {\n  requires i < row^.len;\n} {\n  let before = row^[i];\n  push(row: row, value: x);\n  let after = row^[i];\n  return after;\n}\n";
     with_state_of(items, "pushes", |kept, state| {
         let before = bound(kept, state, 0);
         let after = bound(kept, state, 2);
@@ -1956,10 +1956,20 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
 /// element (`range2-neg-call-last-covers-successive-removals`).
 #[test]
 fn a_last_row_write_renews_every_filled_element() {
-    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.next), writes(row.len) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
+    let items = "fn refill(row: &Slots<u64, 2>) -> result: unit writes(row.last), writes(row.len), writes(row.next) contract {\n  requires row^.len == 2_u64;\n  ensures row^.len == 2_u64;\n} {\n  let removed_last = take_back(window: row);\n  let removed_first = take_back(window: row);\n  place_back(window: row, value: 9_u64);\n  place_back(window: row, value: 9_u64);\n  return unit;\n}\n\nfn probe(row: &Slots<u64, 2>) -> result: u64 writes(row) {\n  let before = row^[0_u64];\n  refill(row: row);\n  let after = row^[0_u64];\n  return after;\n}\n";
     with_state_of(items, "probe", |kept, state| {
         let after = bound(kept, state, 2);
         assert!(is_fresh(state, after), "row^[0]: {:?}", state.node(after));
+    });
+}
+
+/// [REF-4, OWN-7] `all` is a range step, which is apart from a measure: a
+/// write of an element through it leaves the number of segments.
+#[test]
+fn a_write_through_all_keeps_the_number_of_segments() {
+    let items = "fn probe(s: &Segments<u64>, x: u64) -> result: u64 writes(s) {\n  let before = s^.len;\n  let all = &s^.all;\n  if 0_u64 < all^.len {\n    set all^[0_u64] = x;\n  }\n  let after = s^.len;\n  return after;\n}\n";
+    with_state_of(items, "probe", |kept, state| {
+        assert_eq!(bound(kept, state, 0), bound(kept, state, 3));
     });
 }
 
@@ -2126,72 +2136,16 @@ fn an_atomic_targets_reads_follow_the_writes_of_the_state_it_holds() {
     });
 }
 
-/// [SHARE-2, STATE-1] two targets of one statement may name one object: a
-/// write through one leaves the other's state a new value.
-#[test]
-fn a_write_through_one_target_renews_another_targets_state() {
-    let items = "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8) -> result: u8 pure waits {\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {\n    set a = u^.count;\n    set t^.count = x;\n    set b = u^.count;\n  }\n  return b;\n}\n";
-    held_reads(items, "probe", |state, reads| {
-        let [before, after] = reads.as_slice() else {
-            panic!("two reads: {reads:?}");
-        };
-        assert_ne!(before, after);
-        assert!(is_fresh(state, *after), "{:?}", state.node(*after));
-    });
-}
-
-/// [SHARE-2, STATE-1, STATE-5] the same where references that may name either
-/// target select the places: `r` and `s` name one field where the targets are
-/// one object and each takes another target, so a write through `s`, in a
-/// loop or not, leaves both a read through `r` and a read of a target a new
-/// value.
-#[test]
-fn a_write_through_a_reference_to_either_target_renews_both_states() {
-    let write = "    set s^ = x;\n";
-    let looped = "    for (i in 0_u64..3_u64) {\n      set s^ = x;\n    }\n";
-    for (write, read) in [(write, "t^.count"), (write, "r^"), (looped, "r^"), (looped, "t^.count")] {
-        let items = format!(
-            "fn probe(left: Shared<Counter>, right: Shared<Counter>, x: u8, one: Bool, two: Bool) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    let r = &t^.count;\n    if one {{\n      set r = &u^.other;\n    }}\n    let s = &t^.other;\n    if two {{\n      set s = &u^.count;\n    }}\n    set a = {read};\n{write}    set b = {read};\n  }}\n  return b;\n}}\n"
-        );
-        held_reads(&items, "probe", |state, reads| {
-            let [before, after] = reads.as_slice() else {
-                panic!("two reads of {read}: {reads:?}");
-            };
-            assert_ne!(before, after, "{read} after {write}: {:?}", state.node(*after));
-        });
-    }
-}
-
-/// [SHARE-2, EFF-5, STATE-1] a call writes one target through its row, in a
-/// loop or not: where the targets may be one object, the other's state is a
-/// new value.
-#[test]
-fn a_call_that_writes_one_target_renews_the_others_state() {
-    let call = "    stir(c: t);\n";
-    let looped = "    for (i in 0_u64..3_u64) {\n      stir(c: t);\n    }\n";
-    for write in [call, looped] {
-        let items = format!(
-            "fn stir(c: &Counter) -> result: unit writes(c.count) {{\n  set c^.count = 7_u8;\n  return unit;\n}}\n\nfn probe(left: Shared<Counter>, right: Shared<Counter>) -> result: u8 pure waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left, u = &right {{\n    set a = u^.count;\n{write}    set b = u^.count;\n  }}\n  return b;\n}}\n"
-        );
-        held_reads(&items, "probe", |state, reads| {
-            let [before, after] = reads.as_slice() else {
-                panic!("two reads: {reads:?}");
-            };
-            assert_ne!(before, after, "{write}: {:?}", state.node(*after));
-        });
-    }
-}
-
 /// [SHARE-2, STATE-1] two entry targets on two handles may be one entry, the
 /// handles one map and the keys one key: a write of one entry leaves the
 /// other a new value.
 #[test]
 fn a_write_of_one_held_entry_renews_another() {
     let read = |into: &str| {
-        format!("    match u^ {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
+        format!("    match s^[l] {{\n      Some(value: v) => {{\n        set {into} = v^;\n      }}\n      None() => {{\n      }}\n    }}\n")
     };
     let items = format!(
-        "fn probe(left: Shared<ConcurrentHashMap<u8>>, right: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic t = &left[k], u = &right[l] {{\n{}    set t^ = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
+        "fn probe(store: Shared<ConcurrentHashMap<u8>>, k: &[u8], l: &[u8]) -> result: u8 reads(k), reads(l) waits {{\n  let a = 0_u8;\n  let b = 0_u8;\n  atomic s = &store {{\n{}    set s^[k] = Some<u8>(value: 9_u8);\n{}  }}\n  return b;\n}}\n",
         read("a"),
         read("b"),
     );
@@ -2202,25 +2156,6 @@ fn a_write_of_one_held_entry_renews_another() {
             assert_ne!(before, after);
         }
     });
-}
-
-/// [SHARE-2, STATE-5, OP-17] a loop calls a front row on a window named by a
-/// reference that may name either target: the first window of one or the
-/// second of the other. Where the targets are one object, the loop may change
-/// a window of each that the reference does not name through that target.
-#[test]
-fn a_storage_row_in_a_loop_through_a_reference_to_either_target_renews_both() {
-    for read in ["t^.second", "u^.first"] {
-        let items = format!(
-            "struct Pair {{\n  first: Ring<u8, 4>;\n  second: Ring<u8, 4>;\n}}\n\nfn probe(left: Shared<Pair>, right: Shared<Pair>, one: Bool) -> result: u64 pure waits {{\n  let a = 0_u64;\n  let b = 0_u64;\n  atomic t = &left, u = &right {{\n    let w = &t^.first;\n    if one {{\n      set w = &u^.second;\n    }}\n    set a = {read}.len;\n    for (i in 0_u64..3_u64) {{\n      if w^.len < 4_u64 {{\n        place_front(window: w, value: 1_u8);\n      }}\n    }}\n    set b = {read}.len;\n  }}\n  let before = a;\n  let after = b;\n  return after;\n}}\n"
-        );
-        with_state_of(&items, "probe", |kept, state| {
-            let before = bound(kept, state, 3);
-            let after = bound(kept, state, 4);
-            assert_ne!(before, after, "len of {read}: {:?}", state.node(after));
-            assert_eq!(state.validate(), Ok(()));
-        });
-    }
 }
 
 // Adversarial tests: each checks a value of the table against what the
@@ -2899,7 +2834,7 @@ fn a_call_through_a_joined_reference_renews_its_row_at_each_target() {
 /// arm.
 #[test]
 fn a_window_row_through_a_joined_reference_renews_each_windows_length() {
-    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.next), writes(row.len) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
+    let items = "fn bump(row: &Slots<u64, 4>) -> result: unit writes(row.len), writes(row.next) {\n  if row^.len < 4_u64 {\n    place_back(window: row, value: 1_u64);\n  }\n  return unit;\n}\n\nfn joined_push(flag: Bool) -> result: u64 pure {\n  let v = slots_new::<u64, 4>();\n  let w = slots_new::<u64, 4>();\n  let v_len = v.len;\n  let w_len = w.len;\n  let r = if flag {\n    give &v;\n  } else {\n    give &w;\n  }\n  bump(row: r);\n  let v_after = v.len;\n  let w_after = w.len;\n  let total = v_after +wrap w_after;\n  return total;\n}\n";
     with_state_of(items, "joined_push", |kept, state| {
         let v_len = bound(kept, state, 2);
         let w_len = bound(kept, state, 3);

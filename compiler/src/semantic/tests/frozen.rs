@@ -102,7 +102,7 @@ fn frozen_content_consumes_follow_diag1_rule_definition_order() {
             let expected_rule = if expected_kind == "FrozenContentConsume" {
                 "SHARE-1"
             } else {
-                "OWN-1"
+                "OWN-16"
             };
             assert_eq!(issue.rule_id(), expected_rule);
             match expected_kind {
@@ -287,7 +287,7 @@ fn frozen_new_owes_its_argument_type_invariants() {
             panic!("{outcome:?}");
         };
         // [TYPE-11]: a frozen_new argument owes its struct's invariants.
-        assert_eq!(issue.rule_id(), "FN-8");
+        assert_eq!(issue.rule_id(), "REL-6");
     });
 }
 

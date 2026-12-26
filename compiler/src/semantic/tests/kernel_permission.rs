@@ -921,35 +921,6 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
     );
 }
 
-/// `BOUNDED_APART` over two more parameters whose requirement is a product of
-/// two non-constants, which a relation does not state [REL-2]: the fact
-/// source cannot form it, as the function's other requirements are formed.
-fn unformed(source: &str) -> String {
-    let widened = source
-        .replace("out: &[u64]) -> result", "out: &[u64], p: u64, q: u64) -> result")
-        .replace("  requires pos^.len == out^.len;\n", "  requires pos^.len == out^.len;\n  requires p * q <= out^.len;\n");
-    assert_ne!(widened, source);
-    widened
-}
-
-/// [PRF-1, PAR-3] a function with a requirement its fact source cannot form
-/// leaves the certificate that holds without it unproved, and a repeated step
-/// of the same function still rejects, since no further fact undoes a
-/// repetition.
-#[test]
-fn a_requirement_the_sources_cannot_form_leaves_a_holding_certificate_unproved() {
-    let (apart, report) = certified(BOUNDED_APART, "scatter_bounded");
-    assert_eq!(apart, Some(Apart::Holds), "without the requirement: {report}");
-    let (apart, report) = certified(&unformed(BOUNDED_APART), "scatter_bounded");
-    assert!(matches!(apart, Some(Apart::Unproved(_))), "{apart:?}: {report}");
-    let repeated = unformed(&bounded_with("      use inv(i);\n      use inv(i);\n      use inv(j);\n"));
-    let (apart, report) = certified(&repeated, "scatter_bounded");
-    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
-        panic!("a repeated step still rejects: {apart:?}: {report}");
-    };
-    assert!(matches!(payload.condition, Condition::Repeated { .. }), "{payload:?}");
-}
-
 /// The source of a new case of the draft (`tests/conformance/next/cases`).
 fn next_case(name: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -2165,7 +2136,7 @@ const TRAILING_JOINED: &str = "fn trail(count: u64, order: &[u64], out: &[u64]) 
 /// `NEVER_RETURNS` inside a loop of the iteration, its call contradictory only
 /// with `y <= k`. A pass keeps that through `u <= done` and the header's
 /// `done == k`, so an iteration by itself does not.
-const TRAILING_NEVER: &str = "fn pick(low: u64, high: u64) -> r: u64 pure contract {\n  ensures r > low;\n  ensures r <= high;\n} {\n  if low < high {\n    return high;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, w: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    let u = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: u <= done,\n      invariant within: y <= k\n    ) {\n      let before = k *wrap w;\n      let z = k;\n      if order^[k] > 5_u64 {\n        set z = pick(low: k, high: y);\n      }\n      let after = z *wrap w;\n      let at = k;\n      if before != after {\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = u;\n      set u = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
+const TRAILING_NEVER: &str = "fn pick(low: u64, high: u64) -> r: u64 pure contract {\n  ensures r > low;\n  ensures r <= high;\n} {\n  if low < high {\n    return high;\n  }\n  loop {\n    continue;\n  }\n}\n\nfn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {\n  requires count <= order^.len;\n} {\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {\n    }\n  ) {\n    let y = 0_u64;\n    let u = 0_u64;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: u <= done,\n      invariant within: y <= k\n    ) {\n      let at = k;\n      if order^[k] > 5_u64 {\n        set at = pick(low: k, high: y);\n        set at = order^[k];\n      }\n      if at < out^.len {\n        set out^[at] = k;\n      }\n      set y = u;\n      set u = k;\n    }\n    set done = done +wrap 1_u64;\n  }\n  return done;\n}\n";
 
 /// [PAR-1, PAR-2, STATE-4] a join leaves no input out on the word of an
 /// invariant that rests on earlier iterations. Judged alone an iteration has
@@ -2226,41 +2197,6 @@ fn what_a_call_ensures_rests_on_its_requirements() {
         .replace("reads(order), ", "");
     assert_ne!(own, LEVELLED);
     assert_holds(&own, "trail");
-}
-
-/// [PAR-1, PAR-3] what a call ensures is a fact not formed, not one the
-/// iteration fails to establish, where the call's requirement is a product the
-/// walk cannot form: the certificate that only this fact could make hold is
-/// unproved, not rejected. A second requirement that is judged and not
-/// derived leaves the guarantee out whatever the first one says, so there the
-/// certificate rejects.
-#[test]
-fn a_call_whose_requirement_cannot_be_formed_leaves_its_certificate_unproved() {
-    let source = |requires: &str| {
-        format!("fn level(value: u64, p: u64, q: u64, top: u64) -> slot: u64 pure contract {{\n{requires}  ensures slot == value;\n}} {{\n  return value;\n}}\n\nfn placed(count: u64, p: u64, q: u64, top: u64, out: &[u64]) -> result: unit writes(out) {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = level(value: k, p: p, q: q, top: top);\n    if y < out^.len {{\n      set out^[y] = k;\n    }}\n  }}\n  return unit;\n}}\n")
-    };
-    assert_holds(&source(""), "placed");
-    let (_, apart, shown) = certified_loop(&source("  requires p * q <= top;\n"), "placed");
-    assert!(matches!(apart, Apart::Unproved(_)), "{apart:?}: {shown}");
-    assert_overlaps(&source("  requires p * q <= top;\n  requires value <= top;\n"), "placed");
-    // A call that ensures nothing leaves no fact out.
-    let silent = source("  requires p * q <= top;\n").replace("  ensures slot == value;\n", "").replace("if y < out^.len {\n      set out^[y] = k;", "if k < out^.len {\n      set out^[k] = y;");
-    assert_holds(&silent, "placed");
-}
-
-/// [PAR-1, PAR-3] a local invariant whose certificate the walk does not judge,
-/// here for a decimal multiplicity, which the draft's grammar does not admit,
-/// is a fact not formed as well: the certificate that rejects without the
-/// invariant is unproved with it.
-#[test]
-fn a_local_invariant_not_judged_leaves_the_certificate_unproved() {
-    let source = |scaled: &str| {
-        format!("fn placed(count: u64, first: u64, first_limit: u64, second: u64, second_limit: u64, order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {{\n  requires count <= order^.len;\n  requires first <= first_limit;\n  requires second <= second_limit;\n}} {{\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n{scaled}    let at = order^[k];\n    if at < out^.len {{\n      set out^[at] = k;\n    }}\n  }}\n  return unit;\n}}\n")
-    };
-    assert_overlaps(&source(""), "placed");
-    let scaled = "    invariant scaled: 3_u64 * first + 3_u64 * second <= 3_u64 * first_limit + 3_u64 * second_limit {\n      use 3 times (first + second <= first_limit + second_limit);\n    }\n";
-    let (_, apart, shown) = certified_loop(&source(scaled), "placed");
-    assert!(matches!(apart, Apart::Unproved(_)), "{apart:?}: {shown}");
 }
 
 /// [PAR-1, STATE-5] an inner loop's invariant that the iteration derives

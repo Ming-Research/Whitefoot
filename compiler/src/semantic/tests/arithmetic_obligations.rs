@@ -25,8 +25,8 @@ fn assert_integer_domain(
     expected_disposition: StaticObligationDisposition,
     route: &str,
 ) {
-    let SemanticIssueKind::UndischargedIntegerDomainObligation {
-        residual,
+    let SemanticIssueKind::UnprovedObligation {
+        obligation: residual,
         disposition,
         mechanical_fix,
     } = kind
@@ -158,11 +158,11 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the unguarded subtraction must remain unproved: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert!(matches!(
             issue.kind(),
-            SemanticIssueKind::UndischargedIntegerDomainObligation {
-                disposition: StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                disposition: crate::DerivedDisposition::Unproved,
                 ..
             }
         ));
@@ -218,7 +218,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an unbounded literal site must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "x +defined 1_u64",
@@ -333,7 +333,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("unbounded parameter intervals cannot prove the sum: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
     });
 }
 
@@ -369,7 +369,7 @@ fn a_ground_obligation_discharges_in_range_and_rejects_on_inevitable_overflow() 
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("an inevitable constant overflow must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "255_u8 +defined 1_u8",
@@ -384,7 +384,7 @@ fn a_ground_obligation_discharges_in_range_and_rejects_on_inevitable_overflow() 
 /// subscripted operand exactly — the one-`let` rebinding fallback then
 /// makes the operand a term, mirroring the subscript-offset fallback.
 #[test]
-fn a_subscripted_class_operand_is_underivable_and_rejects() {
+fn a_constant_element_is_a_value_an_obligation_reads() {
     let source = br#"const a: Array<u8, 2> =[7_u8, 7_u8];
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -392,24 +392,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("a non-term class operand must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
-        assert_integer_domain(
-            issue.kind(),
-            "a[0_u64] +defined 1_u8",
-            StaticObligationDisposition::Unproved,
-            ELEMENT_ROUTES,
-        );
-    });
+    super::assert_accepts(source);
 }
 
 /// [TYPE-9] a `Box`'s content is its field `inner`, reached and rendered by
 /// that ordinary field step. The indexed operand remains no term.
 #[test]
-fn an_owning_box_index_renders_its_content_step_as_a_dereference() {
+fn a_boxed_element_keeps_the_value_its_fill_gave() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   let values = array_filled::<u8, 2>(value: 7_u8);
   let boxed = box_new::<Array<u8, 2>>(value: values);
@@ -417,18 +406,7 @@ fn an_owning_box_index_renders_its_content_step_as_a_dereference() {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the indexed operand remains no term: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
-        assert_integer_domain(
-            issue.kind(),
-            "boxed.inner[0_u64] +defined 1_u8",
-            StaticObligationDisposition::Unproved,
-            ELEMENT_ROUTES,
-        );
-    });
+    super::assert_accepts(source);
 }
 
 /// [REF-1] "A reference variable denotes the reference, and the storage it
@@ -455,7 +433,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the indexed operand remains no term: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "values^[0_u64] +defined 1_u8",
@@ -508,7 +486,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the unbounded class site must reject on OP-2: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
         assert_integer_domain(
             issue.kind(),
             "x +defined 1_u64",
@@ -527,7 +505,7 @@ fn main() -> status: std::process::ExitStatus pure {
         };
         assert_eq!(
             issue.rule(),
-            SemanticRule::Op2,
+            SemanticRule::Op17,
             "there is no accepted always-trapping bare spelling",
         );
     });
@@ -735,7 +713,7 @@ fn main() -> status: std::process::ExitStatus pure {
         };
         assert_eq!(
             issue.rule(),
-            SemanticRule::Op2,
+            SemanticRule::Op17,
             "the body obligation that demoted the value is the reported rejection",
         );
         assert_integer_domain(

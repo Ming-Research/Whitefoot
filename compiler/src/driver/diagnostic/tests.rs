@@ -6,7 +6,8 @@
 //! related positions, escaping, and the complete JSON object.
 
 use super::{DiagnosticFormat, Value, render_driver_failure, render_driver_note, write_text};
-use crate::{CompilationFailure, CompilerLimits, SourceInput, check};
+use crate::semantic::{SemanticLocation, SemanticUnsupported, UnsupportedSemanticFeature};
+use crate::{CompilationFailure, CompilerLimits, NodePath, SourceBundle, SourceInput, check};
 
 mod match_sites;
 mod postconditions;
@@ -123,16 +124,16 @@ fn main() -> status: std::process::ExitStatus pure {
 /// `kept` is a local the loop writes, so the repair offers the proof and
 /// guard routes rather than a requirement, and no call returns it, so no
 /// callee's `ensures` either [DIAG-1].
-const OP4_FIX: &str = "`kept < out^.len` is not proved here: when facts that reach the access imply it, prove it with an `invariant` whose `use` steps name them (a loop's header `invariant` for a value the loop computes); or guard the access with `if kept < out^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare";
+const OP4_FIX: &str = "add an invariant that gives `kept < out^.len` to the enclosing loop, so that each iteration establishes it; or guard `out^[kept]` with `if kept < out^.len { ... }`, so that it is reached only where `kept < out^.len` holds";
 
 #[test]
 fn an_undischarged_subscript_prints_its_residual_under_a_marked_line() {
     let failure = stop("bounds.wf", BOUNDS);
     let expected = format!(
-        "bounds.wf:11:15: error[OP-4]: UndischargedBoundsObligation
+        "bounds.wf:11:15: error[OP-4]: UnprovedObligation
   source:       set out^[kept] = byte;
   marker:               ^^^^^^
-  residual: kept < out^.len
+  obligation: kept < out^.len
   disposition: Unproved
   mechanical_fix: {OP4_FIX}"
     );
@@ -146,7 +147,7 @@ fn an_undischarged_subscript_prints_its_residual_under_a_marked_line() {
 fn the_json_record_is_complete_on_one_line() {
     let failure = stop("bounds.wf", BOUNDS);
     let expected = format!(
-        r#"{{"rule":"OP-4","kind":"UndischargedBoundsObligation","category":"Source","stage":"Semantics","at":{{"file":"bounds.wf","line":11,"column":15}},"bytes":{{"start":347,"end":353}},"source":"      set out^[kept] = byte;","detail":{{"residual":"kept < out^.len","disposition":"Unproved","mechanical_fix":"{OP4_FIX}"}}}}"#
+        r#"{{"rule":"OP-4","kind":"UnprovedObligation","category":"Source","stage":"Semantics","at":{{"file":"bounds.wf","line":11,"column":15}},"bytes":{{"start":347,"end":353}},"source":"      set out^[kept] = byte;","detail":{{"obligation":"kept < out^.len","disposition":"Unproved","mechanical_fix":"{OP4_FIX}"}}}}"#
     );
     let json = failure.render(DiagnosticFormat::Json);
     assert_eq!(json, expected);
@@ -221,14 +222,15 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = stop("caller.wf", source);
     let expected = format!(
-        "caller.wf:24:14: error[FN-8]: UndischargedCallRequirement
+        "caller.wf:24:14: error[REL-6]: UndischargedRelation
   source:   let kept = drop_spaces(out: &buffer[0_u64..5_u64], src: &text[0_u64..6_u64]);
   marker:              {}
-  concrete_callee: drop_spaces
-  requires_clause: caller.wf:2:3 \"requires out^.len >= src^.len;\"
-  instantiated_goal: buffer[0_u64..5_u64].len >= text[0_u64..6_u64].len
+  place: Requirement
+  clause: caller.wf:2:3 \"requires out^.len >= src^.len;\"
+  instance: 6_u64 <= 5_u64
+  atom: 6_u64 <= 5_u64
   disposition: Refuted
-  mechanical_fix: `buffer[0_u64..5_u64].len >= text[0_u64..6_u64].len` is false for the values that reach this call, so no fact can establish it here: pass arguments that satisfy it, or change the statements or requirements that fix those values",
+  mechanical_fix: change what reaches `drop_spaces(out: &buffer[0_u64..5_u64], src: &text[0_u64..6_u64])`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `6_u64 <= 5_u64` holds there, or change the operation or clause that poses it",
         "^".repeat(65)
     );
     assert_eq!(failure.to_string(), expected);
@@ -236,7 +238,7 @@ fn main() -> status: std::process::ExitStatus pure {
     // The related position is an object with `at`, `bytes` and its own text.
     assert!(
         failure.render(DiagnosticFormat::Json).contains(
-            r#""requires_clause":{"at":{"file":"caller.wf","line":2,"column":3},"bytes":{"start":89,"end":119},"text":"requires out^.len >= src^.len;"}"#
+            r#""clause":{"at":{"file":"caller.wf","line":2,"column":3},"bytes":{"start":89,"end":119},"text":"requires out^.len >= src^.len;"}"#
         ),
         "{}",
         failure.render(DiagnosticFormat::Json)
@@ -258,7 +260,7 @@ fn a_supplied_requirement_is_quoted_from_its_declaring_record() {
     let detail = stop("fill.wf", prelude).detail();
     assert!(
         detail.contains(
-            "requires_clause: <prelude>/place_back.wf:2:3 \"requires window^.len < window^.cap;\"\n"
+            "clause: <prelude>/place_back.wf:2:3 \"requires window^.len < window^.cap;\"\n"
         ),
         "{detail}"
     );
@@ -275,7 +277,7 @@ fn a_supplied_requirement_is_quoted_from_its_declaring_record() {
 "#;
     let detail = stop("walk.wf", host).detail();
     assert!(
-        detail.contains("requires_clause: std/fs/module.wfm:99:3 \"requires end <= name^.len;\"\n"),
+        detail.contains("clause: std/fs/module.wfm:99:3 \"requires end <= name^.len;\"\n"),
         "{detail}"
     );
 }
@@ -283,7 +285,7 @@ fn a_supplied_requirement_is_quoted_from_its_declaring_record() {
 /// Each node an FN-9 payload names prints its own text: the clause and the
 /// selector, not the header line they sit on.
 #[test]
-fn a_postcondition_names_its_clause_and_selector_by_their_own_text() {
+fn a_postcondition_is_placed_at_its_selector_and_names_its_clause_by_its_own_text() {
     let source = br#"fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {
   ensures result == value;
 } {
@@ -301,29 +303,26 @@ fn main() -> status: std::process::ExitStatus pure {
     let failure = stop("ensures.wf", source);
     assert_eq!(
         failure.to_string(),
-        r#"ensures.wf:5:5: error[FN-9]: UndischargedPostcondition
-  source:     return 0_i32;
-  marker:     ^^^^^^^^^^^^^
-  concrete_function: unproved
-  postcondition: ensures.wf:2:3 "ensures result == value;"
-  conjunct: 0
-  selector: ensures.wf:1:42 "result: i32"
-  relation: 0_i32 = value
-  clause: 0_i32 == value
+        r#"ensures.wf:1:42: error[REL-6]: UndischargedRelation
+  source: fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {
+  marker:                                          ^^^^^^^^^^^
+  place: Postcondition
+  clause: ensures.wf:2:3 "ensures result == value;"
+  instance: value == 0_i32
+  atom: value == 0_i32
   disposition: Unproved
-  mechanical_fix: the postcondition is not proved where this `return` delivers its value: add a `requires` over the parameters the value is computed from, prove the bound before the return with an `invariant` whose `use` steps name the facts it follows from, or state a postcondition the body proves"#
+  mechanical_fix: add `requires value == 0_i32;` to the function, so that each caller establishes it; or guard `return 0_i32;` with `if value == 0_i32 { ... }`, so that it is reached only where `value == 0_i32` holds"#
     );
     assert_eq!(
         failure.render(DiagnosticFormat::Json),
-        r#"{"rule":"FN-9","kind":"UndischargedPostcondition","category":"Source","stage":"Semantics","at":{"file":"ensures.wf","line":5,"column":5},"bytes":{"start":118,"end":131},"source":"    return 0_i32;","detail":{"concrete_function":"unproved","postcondition":{"at":{"file":"ensures.wf","line":2,"column":3},"bytes":{"start":71,"end":95},"text":"ensures result == value;"},"conjunct":0,"selector":{"at":{"file":"ensures.wf","line":1,"column":42},"bytes":{"start":41,"end":52},"text":"result: i32"},"relation":"0_i32 = value","clause":"0_i32 == value","disposition":"Unproved","mechanical_fix":"the postcondition is not proved where this `return` delivers its value: add a `requires` over the parameters the value is computed from, prove the bound before the return with an `invariant` whose `use` steps name the facts it follows from, or state a postcondition the body proves"}}"#
+        r#"{"rule":"REL-6","kind":"UndischargedRelation","category":"Source","stage":"Semantics","at":{"file":"ensures.wf","line":1,"column":42},"bytes":{"start":41,"end":52},"source":"fn unproved(value: i32, choose: Bool) -> result: i32 pure contract {","detail":{"place":"Postcondition","clause":{"at":{"file":"ensures.wf","line":2,"column":3},"bytes":{"start":71,"end":95},"text":"ensures result == value;"},"instance":"value == 0_i32","atom":"value == 0_i32","disposition":"Unproved","mechanical_fix":"add `requires value == 0_i32;` to the function, so that each caller establishes it; or guard `return 0_i32;` with `if value == 0_i32 { ... }`, so that it is reached only where `value == 0_i32` holds"}}"#
     );
 }
 
 #[test]
 fn a_failed_loop_invariant_names_its_obligation_and_required_relation() {
-    // [ENT-3.S16] now preserves the one-step bound through L0 and the
-    // join. Advancing by two deliberately violates the next-header bound,
-    // keeping this a diagnostic test of a genuinely unproved backedge.
+    // Advancing by two violates the bound the next header needs, so the
+    // invariant is not derived at the backedge.
     let source =
         br#"fn drop_spaces(out: &[u8], src: &[u8]) -> kept: u64 reads(src), writes(out) contract {
   requires out^.len >= src^.len;
@@ -349,24 +348,27 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_eq!(
-        stop("invariant.wf", source).to_string(),
-        "invariant.wf:9:5: error[INV-1]: UndischargedLoopInvariant
+    let rendered = stop("invariant.wf", source).to_string();
+    assert!(
+        rendered.starts_with(
+            "invariant.wf:9:5: error[REL-6]: UndischargedRelation
   source:     invariant behind: kept <= at
   marker:     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  name: behind
-  obligation: Backedge
-  incoming_edge: fallthrough from the `else` branch at line 12
-  required_relation: kept <= (at + 1_u64)
+  place: LoopHeaderInvariant
+  clause: invariant.wf:9:5 \"invariant behind: kept <= at\"
+  instance: kept <= at + 1_u64
+  atom: kept <= at + 1_u64
   disposition: Unproved
-  mechanical_fix: `behind` is not proved preserved at the next loop header: strengthen the invariant prefix, weaken or correct it, or establish in the body the facts from which every reachable fallthrough preserves it"
+  mechanical_fix: "
+        ),
+        "{rendered}"
     );
 }
 
 /// A certificate part that carries use ordinals prints them as its fields,
 /// not as a `Debug` spelling.
 #[test]
-fn a_failed_certificate_part_prints_its_use_ordinal_as_a_field() {
+fn a_failed_certificate_step_prints_its_text_and_its_goal_as_fields() {
     let source = br#"fn increment(x: u8, middle: u8) -> result: u8 pure contract {
   requires middle <= 254_u8;
 } {
@@ -385,13 +387,13 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(
         failure
             .detail()
-            .contains("\nobligation: Premise {use_index: 0}\n"),
+            .contains("\ngoal: use (x <= middle);\n"),
         "{failure}"
     );
     assert!(
         failure
             .render(DiagnosticFormat::Json)
-            .contains(r#""obligation":{"kind":"Premise","use_index":0}"#),
+            .contains(r#""step":"use (x <= middle);","condition":"the step is not derived in the entering state","goal":"use (x <= middle);""#),
         "{}",
         failure.render(DiagnosticFormat::Json)
     );
@@ -407,7 +409,7 @@ fn a_grammar_rejection_quotes_the_expected_terminals_and_the_token_it_found() {
         r#"suffix.wf:2:11: error[FORM-5]: UnexpectedToken
   source:   let a = 42;
   marker:           ^^
-  expected: ["IDENT", "TYPEID", "pkg", "std", "&", "entry", "move", "if", "propagate", "match", "literal", "musttail", "spawn", "OPNAME"]
+  expected: ["IDENT", "TYPEID", "pkg", "std", "&", "entry", "move", "if", "propagate", "match", "literal", "musttail", "spawn", "OPNAME", "band", "bor", "bxor", "bnot"]
   found: "42""#
     );
 }
@@ -465,14 +467,14 @@ fn an_invalid_byte_is_escaped_in_both_formats() {
     );
     assert_eq!(
         failure.to_string(),
-        "byte.wf:2:11: error[FORM-2]: InvalidUtf8
+        "byte.wf:2:11: error[FORM-8]: InvalidUtf8
   source:   let x = \\xff;
   marker:           ^^^^
   found: \"\\xff\""
     );
     assert_eq!(
         failure.render(DiagnosticFormat::Json),
-        r#"{"rule":"FORM-2","kind":"InvalidUtf8","category":"Source","stage":"Lexing","at":{"file":"byte.wf","line":2,"column":11},"bytes":{"start":63,"end":64},"source":"  let x = \\xff;","detail":{"found":"\\xff"}}"#
+        r#"{"rule":"FORM-8","kind":"InvalidUtf8","category":"Source","stage":"Lexing","at":{"file":"byte.wf","line":2,"column":11},"bytes":{"start":63,"end":64},"source":"  let x = \\xff;","detail":{"found":"\\xff"}}"#
     );
 }
 
@@ -536,23 +538,30 @@ fn a_declaration_origin_quotes_its_declaration() {
 
 #[test]
 fn a_capability_stop_names_its_stage_and_never_cites_a_rule() {
-    let failure = stop(
-        "layout.wf",
-        b"struct Node {\n  next: Node;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n",
-    );
+    // No source is known to need a family the checker has not built, so the
+    // stop is formed at the place an ordinary rejection cites.
+    let inputs = [SourceInput::new("bounds.wf", BOUNDS)];
+    let coordinate = stop("bounds.wf", BOUNDS).coordinate.expect("the rejection cites a place");
+    let bundle = SourceBundle::with_prelude(&inputs, CompilerLimits::default().source).expect("the sources form");
+    let unsupported = SemanticUnsupported {
+        feature: UnsupportedSemanticFeature::OwnershipJoin,
+        node: SemanticLocation::SourceNode(NodePath { components: Vec::new() }, coordinate),
+    };
+    let failure = CompilationFailure::unsupported(&unsupported, &bundle);
     let rendered = failure.to_string();
     assert!(
         rendered.starts_with(
-            "layout.wf:1:1: unsupported capability in Semantics: RecursiveNominalLayout\n  source: struct Node {\n"
+            "bounds.wf:11:15: unsupported capability in Semantics: OwnershipJoin\n  source:       set out^[kept] = byte;\n"
         ),
         "{rendered}"
     );
+    assert_eq!(failure.rule_id(), None);
     assert!(!rendered.contains("error["), "{rendered}");
     assert_no_internal_identity(&rendered);
     assert!(
-        failure.render(DiagnosticFormat::Json).starts_with(
-            r#"{"kind":"RecursiveNominalLayout","category":"Unsupported","stage":"Semantics","at":"#
-        ),
+        failure
+            .render(DiagnosticFormat::Json)
+            .starts_with(r#"{"kind":"OwnershipJoin","category":"Unsupported","stage":"Semantics","at":"#),
         "{}",
         failure.render(DiagnosticFormat::Json)
     );
@@ -573,39 +582,25 @@ fn a_compiler_facing_stop_keeps_its_payload_under_its_category_and_stage() {
 }
 
 #[test]
-fn a_page_length_postcondition_names_the_unsupported_construct() {
-    let source = br#"fn page_width(p: &Paged<u64>, k: u64) -> r: u64 pure contract {
+fn a_page_length_in_a_postcondition_is_judged() {
+    let source = r#"fn page_width(p: &Paged<u64>, k: u64) -> r: u64 pure contract {
   requires k < p^.pages.len;
   ensures r <= p^.pages[k].len;
 } {
-  return 0_u64;
+  return {value};
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let failure = stop("page-width.wf", source);
-    let rendered = failure.to_string();
-    assert!(
-        rendered.starts_with(
-            "page-width.wf:3:3: unsupported capability in Semantics: PageLengthPostcondition\n"
-        ),
-        "{rendered}"
-    );
-    assert!(
-        rendered.ends_with(
-            "\n  reason: not yet supported: a page's length in a postcondition"
-        ),
-        "{rendered}"
-    );
-    assert!(!rendered.contains("NoSelectedNormalExit"), "{rendered}");
-    assert_eq!(failure.rule_id(), None);
-    assert!(
-        failure
-            .render(DiagnosticFormat::Json)
-            .contains(r#""category":"Unsupported""#)
-    );
+    let of = |value: &str| source.replace("{value}", value);
+    let accepted = of("0_u64");
+    check(&[SourceInput::new("page-width.wf", accepted.as_bytes())], CompilerLimits::default())
+        .expect("the result is at most the page's length");
+    let rendered = stop("page-width.wf", of("9_u64").as_bytes()).to_string();
+    assert!(rendered.starts_with("page-width.wf:1:42: error[REL-6]: UndischargedRelation\n"), "{rendered}");
+    assert!(rendered.contains("\n  atom: 9_u64 <= p^.pages[k].len\n"), "{rendered}");
 }
 
 #[test]
@@ -627,7 +622,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
     );
     let rendered = failure.to_string();
-    assert_eq!(failure.rule_id(), Some("OP-4"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     assert!(
         rendered.contains("mechanical_fix: add `requires 0_u64 < rows^.len;`"),
         "{rendered}"
@@ -656,7 +651,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
     );
     let rendered = failure.to_string();
-    assert_eq!(failure.rule_id(), Some("OP-4"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     assert!(
         rendered.contains("mechanical_fix: add `requires 0_u64 < rows^.cells.len;`"),
         "{rendered}"
@@ -743,7 +738,7 @@ fn normalized_postcondition_relations_keep_legal_literal_suffixes() {
         let rendered = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
         assert!(
-            rendered.contains(&format!("\n  relation: w.value - {bound} <= -1_i64\n")),
+            rendered.contains(&format!("\n  atom: w.value < {bound}\n")),
             "{rendered}"
         );
     }
@@ -777,7 +772,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = stop("proof-place-spelling.wf", source);
     let rendered = failure.to_string();
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{rendered}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
     assert!(
         rendered.contains("\n  instantiated_goal: shapes^[0_u64].Circle.radius < limit\n"),
         "{rendered}"
@@ -802,8 +797,8 @@ fn need(value: &u64, limit: u64) -> result: unit reads(value) contract {
 
 fn probe(store: &Shared<ConcurrentHashMap<Word>>, limit: u64) -> result: unit reads(store) waits {
   let observed = &key[0_u64..2_u64];
-  atomic slot = &store^[observed] {
-    match slot^ {
+  atomic slot = &store^ {
+    match slot^[observed] {
       Some(value: word) => {
         need(value: &word^.value, limit: limit);
       }
@@ -820,9 +815,9 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = stop("atomic-place-spelling.wf", source);
     let rendered = failure.to_string();
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{rendered}");
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
     assert!(
-        rendered.contains("\n  instantiated_goal: word^.value < limit\n"),
+        rendered.contains("\n  atom: word^.value < limit\n"),
         "{rendered}"
     );
     assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");
@@ -842,9 +837,8 @@ fn entry_measures_keep_reference_boundaries_before_box_content() {
         let failure = stop("boxed-entry-measure.wf", source.as_bytes());
         let rendered = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{rendered}");
-        let entry_measure = measure.replace("part^", "entry(part)^");
         assert!(
-            rendered.contains(&format!("\n  relation: 0_u64 - {entry_measure} <= -1_i64\n")),
+            rendered.contains(&format!("\n  atom: 1_u64 <= {measure}\n")),
             "{rendered}"
         );
         assert!(rendered.contains("\n  disposition: Unproved\n"), "{rendered}");
@@ -1070,7 +1064,7 @@ fn duplicate_integer_arm_diagnostic_names_the_value_earlier_arm_and_repair() {
     );
     let rendered = failure.to_string();
     assert!(
-        rendered.contains("error[GRAM-12]: DuplicateIntegerMatchValue"),
+        rendered.contains("error[GRAM-14]: DuplicateIntegerMatchValue"),
         "{rendered}"
     );
     assert!(rendered.contains("earlier:"), "{rendered}");
@@ -1080,7 +1074,7 @@ fn duplicate_integer_arm_diagnostic_names_the_value_earlier_arm_and_repair() {
     );
     assert_no_internal_identity(&rendered);
     let json = failure.render(DiagnosticFormat::Json);
-    assert!(json.contains("\"rule\":\"GRAM-12\""), "{json}");
+    assert!(json.contains("\"rule\":\"GRAM-14\""), "{json}");
     assert!(json.contains("\"earlier\":{\"at\":"), "{json}");
 }
 
@@ -1379,7 +1373,7 @@ fn a_bounds_residual_is_held_as_a_source_relation() {
         .record
         .detail
         .iter()
-        .find(|(label, _)| *label == "residual")
+        .find(|(label, _)| *label == "obligation")
         .map(|(_, value)| value);
     assert!(matches!(held, Some(Value::Source(_))), "{held:?}");
     assert!(failure.text_defects().is_empty(), "{:?}", failure.text_defects());

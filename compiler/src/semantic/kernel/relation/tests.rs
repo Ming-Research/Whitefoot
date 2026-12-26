@@ -653,7 +653,7 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
             };
             let node = env
                 .tree
-                .descendants_with(env.tree.root(), Production::ClauseExpr)
+                .descendants_with(env.tree.root(), Production::Relation)
                 .expect("the clauses")
                 .into_iter()
                 .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text.contains(written)))
@@ -703,7 +703,7 @@ fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
         };
         let node = env
             .tree
-            .descendants_with(env.tree.root(), Production::ClauseExpr)
+            .descendants_with(env.tree.root(), Production::Relation)
             .expect("the clauses")
             .into_iter()
             .find(|node| env.tree.source_spelling(*node).is_ok_and(|text| text == clause))

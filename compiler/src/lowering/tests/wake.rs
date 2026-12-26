@@ -914,7 +914,7 @@ fn two_targets(guard: &str) -> String {
   ready: Bool;
 }}
 
-fn main() -> status: std::process::ExitStatus pure waits {{
+fn wait(early: Bool) -> result: unit pure waits {{
   let no = False();
   let first = Left(n: 0_u64, ready: no);
   let left = shared_new::<Left>(value: first);
@@ -922,10 +922,16 @@ fn main() -> status: std::process::ExitStatus pure waits {{
   let watch = std::time::cancel_watch(source: &source);
   let right = std::time::cancel_state(watch: &watch);
   atomic p = &left, q = &right when {guard} {{
-    if q^.fired {{
+    if early {{
       set p^.n = 1_u64;
     }}
   }}
+  return unit;
+}}
+
+fn main() -> status: std::process::ExitStatus pure waits {{
+  let yes = True();
+  wait(early: yes);
   return std::process::exit_status(code: 0_u8);
 }}
 "#

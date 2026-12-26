@@ -146,7 +146,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 /// the clause is unproved at every return. Without the requirement the
 /// entry value is unbounded and [DIAG-1] reports the subscript first.
 #[test]
-fn a_rebound_offset_formal_leaves_its_postcondition_place_unavailable() {
+fn a_rebound_offset_formal_leaves_its_postcondition_place_at_entry() {
     let bounded =
         br#"fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {
   requires i < 4_u64;
@@ -160,14 +160,14 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(bounded);
+    // The relation reads `i` at entry, and zero is at most every length.
+    assert_complete(bounded);
     let unbounded = String::from_utf8(bounded.to_vec())
         .expect("fixture is text")
         .replace("  requires i < 4_u64;\n", "");
-    assert_rule_at(unbounded.as_bytes(), SemanticRule::Op4, "[i]");
-    // A range element place is judged the same way, where before its
-    // subscript was judged on the rebound value and refused under [OP-4].
-    assert_fn9_unproved(
+    assert_rule_at(unbounded.as_bytes(), SemanticRule::Rel6, "[i]");
+    // A range element place is judged the same way.
+    assert_complete(
         br#"fn span(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
   requires i < rows^.len;
   ensures r <= rows^[i].len;
@@ -208,7 +208,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Op4,
+        SemanticRule::Rel6,
         "[j]",
     );
 }
@@ -236,7 +236,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(appended, SemanticRule::Op4, "[i]");
+    assert_rule_at(appended, SemanticRule::Rel6, "[i]");
     let owned = br#"fn grow_own(rows: Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 pure contract {
   requires i == rows.len;
   requires rows.len < rows.cap;
@@ -251,7 +251,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(owned, SemanticRule::Op4, "[i]");
+    assert_rule_at(owned, SemanticRule::Rel6, "[i]");
     assert_complete(
         br#"fn shrink_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.last), writes(rows.len) contract {
   requires rows^.len > 0_u64;
@@ -293,7 +293,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "#
         )
     };
-    assert_rule_at(source("other").as_bytes(), SemanticRule::Op4, "[i]");
+    assert_rule_at(source("other").as_bytes(), SemanticRule::Rel6, "[i]");
     assert_complete(source("rows").as_bytes());
 }
 
@@ -327,7 +327,7 @@ fn main() -> status: std::process::ExitStatus pure {{
     );
     assert_rule_at(
         source("  requires k == p^.pages.len;\n").as_bytes(),
-        SemanticRule::Op4,
+        SemanticRule::Rel6,
         "[k]",
     );
 }

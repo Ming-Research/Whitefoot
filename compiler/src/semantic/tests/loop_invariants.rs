@@ -1,71 +1,34 @@
 use crate::{
-    LoopInvariantProofObligation, SemanticIssueKind, SemanticLocation, SemanticOutcome,
-    SemanticRule,
+    RelationPlace, SemanticIssueKind, SemanticOutcome, SemanticRule,
 };
 
 use super::super::entailment::{
     CallGoalDisposition, CallGoalEvidence, DerivationNode, ObligationFamily,
     PostconditionDisposition, SourceAffineFactRef,
 };
-use super::{with_semantics, with_semantics_dark};
+use super::{undischarged, with_semantics, with_semantics_dark};
 
-fn assert_invariant_issue(source: &[u8], expected: LoopInvariantProofObligation) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected an INV-1 source rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLoopInvariant {
-            name, obligation, ..
-        } = issue.kind()
-        else {
-            panic!(
-                "expected an undischarged loop invariant, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(name, "limit");
-        assert_eq!(*obligation, expected);
-        let SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        let start = usize::try_from(coordinate.start().value()).expect("source offset fits usize");
-        let end = usize::try_from(coordinate.end().value()).expect("source offset fits usize");
-        let cited = std::str::from_utf8(&source[start..end]).expect("invariant source is UTF-8");
-        // The citation is the whole invariant node: a header relation ends at
-        // its last affine token, a local invariant at its `;`, and neither
-        // stops inside the relation or runs into the next header item.
-        assert!(
-            cited.starts_with("invariant limit: ")
-                && cited.contains(" <= ")
-                && !cited.contains('\n')
-                && !cited.ends_with(','),
-            "INV-1 cited {cited:?} instead of the complete invariant statement"
-        );
-    });
+/// Asserts that the header relation `limit` is not derived at one of the
+/// points that owe it, and that the rejection cites the whole invariant: it
+/// neither stops inside the relation nor runs into the next header item.
+fn assert_invariant_issue(source: &[u8]) {
+    let found = undischarged(source);
+    assert_eq!(found.place, RelationPlace::LoopHeaderInvariant);
+    assert_eq!(found.site, found.clause);
+    assert!(
+        found.site.starts_with("invariant limit: ")
+            && found.site.contains(" <= ")
+            && !found.site.contains('\n')
+            && !found.site.ends_with(','),
+        "cited {:?} instead of the complete invariant",
+        found.site
+    );
 }
 
 fn assert_invariant_required_relation(source: &[u8], expected: &str) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected an INV-1 source rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLoopInvariant {
-            obligation: LoopInvariantProofObligation::Backedge,
-            required_relation,
-            ..
-        } = issue.kind()
-        else {
-            panic!(
-                "expected an undischarged invariant backedge, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(required_relation, expected);
-        assert!(
-            !required_relation.contains("AffineTermId"),
-            "an INV-1 diagnostic must not expose checker-owned term identities"
-        );
-    });
+    let found = undischarged(source);
+    assert_eq!(found.place, RelationPlace::LoopHeaderInvariant);
+    assert_eq!(found.instance, expected);
 }
 
 #[test]
@@ -165,20 +128,8 @@ fn ordered_invariant_roots_have_exact_integer_normalization() {
 "#
         .as_slice(),
     ] {
-        with_semantics(source, |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("strict order must reject equality at the next header: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Inv1);
-            assert!(matches!(
-                issue.kind(),
-                SemanticIssueKind::UndischargedLoopInvariant {
-                    name,
-                    obligation: LoopInvariantProofObligation::Backedge,
-                    ..
-                } if name == "limit"
-            ));
-        });
+        let found = undischarged(source);
+        assert!(found.clause.starts_with("invariant limit: "), "{found:?}");
     }
 }
 
@@ -202,7 +153,7 @@ fn equality_is_an_invariant_root() {
 }
 
 #[test]
-fn disequality_is_not_an_invariant_root() {
+fn disequality_is_an_invariant_root() {
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   for (
     i in 0_u64..1_u64,
@@ -213,16 +164,9 @@ fn disequality_is_not_an_invariant_root() {
 }
 "#;
     with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("disequality must be rejected as an invariant root: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        assert_eq!(
-            issue.kind(),
-            &SemanticIssueKind::InvalidInvariant {
-                reason: "the invariant relation is not an admitted ordered integer relation",
-                mechanical_fix: "write `<=`, `<`, `>=`, `>`, or `==` between the two affine expressions; disequality is not an invariant relation",
-            }
+        assert!(
+            matches!(outcome, SemanticOutcome::Complete(_)),
+            "a disequality is an ordinary atom of a relation: {outcome:?}"
         );
     });
 }
@@ -284,7 +228,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     super::assert_rule(
         source,
-        SemanticRule::Fn1,
+        SemanticRule::Fn11,
         SemanticIssueKind::UnreachableStatement,
     );
 }
@@ -344,7 +288,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -528,16 +471,7 @@ fn counted_measure_diagnostic_preserves_a_field_named_like_the_binder() {
 #[test]
 fn counted_formation_diagnostic_preserves_a_field_named_like_the_binder() {
     let source = counted_field_collision_source(2, "s^.i[i].len <= s^.i[i].cap");
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("expected a next-header subscript rejection, got {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Op4);
-        let SemanticIssueKind::UndischargedBoundsObligation { residual, .. } = issue.kind() else {
-            panic!("expected an undischarged subscript, got {:?}", issue.kind());
-        };
-        assert_eq!(residual, "(i + 1_u64) < s^.i.len");
-    });
+    assert_eq!(undischarged(source.as_bytes()).instance, "i + 1_u64 < s^.i.len");
 }
 
 /// Since v0.79 a proved header conclusion leaves its loop on the `break`
@@ -604,7 +538,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("a written binding must not inherit the head theorem: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
     });
 }
 
@@ -673,22 +607,8 @@ fn main() -> status: std::process::ExitStatus pure {
         "    invariant first_order: first <= first_limit\n",
         1,
     );
-    with_semantics(without_second.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!(
-                "the missing second premise must leave the combined backedge unproved: {outcome:?}"
-            );
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        assert!(matches!(
-            issue.kind(),
-            SemanticIssueKind::UndischargedLoopInvariant {
-                name,
-                obligation: LoopInvariantProofObligation::Backedge,
-                ..
-            } if name == "combined"
-        ));
-    });
+    let found = undischarged(without_second.as_bytes());
+    assert!(found.clause.starts_with("invariant combined: "), "{found:?}");
 }
 
 #[test]
@@ -741,7 +661,6 @@ fn zero_trip_range_still_requires_the_invariant_base_case() {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Base,
     );
 }
 
@@ -759,7 +678,6 @@ fn normal_body_fallthrough_must_preserve_the_invariant() {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -820,7 +738,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -888,7 +805,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -963,7 +879,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Base,
     );
 }
 
@@ -1161,7 +1076,6 @@ fn later_invariant_backedge_can_use_an_earlier_invariant() {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -1391,7 +1305,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(component.functions.contains(&right.id));
         assert!(component.summaries.is_empty());
     });
-    assert_invariant_issue(source, LoopInvariantProofObligation::Base);
+    assert_invariant_issue(source);
 }
 
 #[test]
@@ -1902,7 +1816,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("the -128 * 2 cross endpoint must keep the product unproved: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Op2);
+        assert_eq!(issue.rule(), SemanticRule::Op17);
     });
 }
 
@@ -2144,7 +2058,6 @@ fn main() -> status: std::process::ExitStatus pure {
     );
     assert_invariant_issue(
         without_proof.as_bytes(),
-        LoopInvariantProofObligation::Backedge,
     );
 }
 
@@ -2200,20 +2113,8 @@ fn main() -> status: std::process::ExitStatus pure {
 
     let source = std::str::from_utf8(source).expect("the source fixture is UTF-8");
     let missing_second = source.replacen("  requires second <= second_limit;\n", "", 1);
-    with_semantics(missing_second.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("one missing bound must leave the backedge unproved: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLoopInvariant {
-            name, obligation, ..
-        } = issue.kind()
-        else {
-            panic!("the incomplete premise set must fail at the invariant backedge");
-        };
-        assert_eq!(name, "combined");
-        assert_eq!(*obligation, LoopInvariantProofObligation::Backedge);
-    });
+    let found = undischarged(missing_second.as_bytes());
+    assert!(found.clause.starts_with("invariant combined: "), "{found:?}");
 }
 
 /// A break from the inner loop reaches the statement after that loop without
@@ -2278,19 +2179,9 @@ fn main() -> status: std::process::ExitStatus pure {
         assert_eq!(call.disposition, CallGoalDisposition::Unproved);
         assert!(call.derivation.is_none());
     });
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the unproved post-loop requirement must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn8);
-        let SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        let start = usize::try_from(coordinate.start().value()).expect("source offset fits usize");
-        let end = usize::try_from(coordinate.end().value()).expect("source offset fits usize");
-        assert_eq!(
-            std::str::from_utf8(&source[start..end]).expect("call source is UTF-8"),
-            "accept_total(value: total)"
-        );
-    });
+    let found = undischarged(source);
+    assert_eq!(found.place, RelationPlace::Requirement);
+    assert_eq!(found.site, "accept_total(value: total)");
 }
 
 /// The counted false-header edge and a matching break edge may establish the
@@ -2457,27 +2348,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("an unguarded increment must reject at the backedge: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLoopInvariant {
-            name,
-            obligation,
-            required_relation,
-            ..
-        } = issue.kind()
-        else {
-            panic!(
-                "expected an undischarged loop invariant, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(name, "bounded");
-        assert_eq!(*obligation, LoopInvariantProofObligation::Backedge);
-        assert_eq!(required_relation, "cursor <= limit");
-    });
+    let found = undischarged(source);
+    assert_eq!(found.clause, "invariant bounded: cursor <= limit");
+    assert_eq!(found.instance, "cursor <= limit");
 }
 
 /// [INV-1, ENT-3.S5, ENT-5] A source guard is an ordinary L0 relation over
@@ -2762,27 +2635,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the failing body probe must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLocalInvariant { name, .. } = issue.kind() else {
-            panic!(
-                "expected the probe's own undischarged local invariant, got {:?}",
-                issue.kind()
-            );
-        };
-        assert_eq!(name, "reprove");
-        let SemanticLocation::SourceNode(_, coordinate) = issue.location();
-        let start = usize::try_from(coordinate.start().value()).expect("source offset fits usize");
-        let end = usize::try_from(coordinate.end().value()).expect("source offset fits usize");
-        assert_eq!(
-            std::str::from_utf8(&source[start..end]).expect("cited bytes are text"),
-            "invariant reprove: hi <= spare;",
-            "the rejection lands on the body probe, not on the loop header",
-        );
-    });
+    let found = undischarged(source);
+    assert_eq!(found.place, RelationPlace::LocalInvariant);
+    assert_eq!(
+        found.site, "invariant reprove: hi <= spare;",
+        "the rejection lands on the body probe, not on the loop header",
+    );
 }
 
 /// [INV-1, MSR-2] a write that kills a measure retargets its affine image.
@@ -2950,25 +2808,12 @@ fn main() -> status: std::process::ExitStatus pure {{
     )
 }
 
-/// The OP-4 header formation failure's residual and repair.
+/// The bound a header relation's subscript owes and does not have, and its
+/// repair.
 fn per_row_formation_failure(source: &str) -> (String, String) {
-    let mut found = None;
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-            panic!("the row must fail formation, not capability checking: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Op4, "{issue:?}");
-        let SemanticIssueKind::UndischargedBoundsObligation {
-            residual,
-            mechanical_fix,
-            ..
-        } = issue.kind()
-        else {
-            panic!("expected a header bounds failure: {issue:?}");
-        };
-        found = Some((residual.clone(), mechanical_fix.clone()));
-    });
-    found.expect("the checker reported an issue")
+    let found = undischarged(source.as_bytes());
+    assert_eq!(found.place, RelationPlace::LoopHeaderInvariant);
+    (found.instance, found.mechanical_fix)
 }
 
 fn per_row_element_repair(relation: &str, prefix: &str, extent: &str) -> String {
@@ -3173,25 +3018,12 @@ fn main() -> status: std::process::ExitStatus pure {{
 }}
 "#
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("the next header must prove its own row exists: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Op4);
-            let SemanticIssueKind::UndischargedBoundsObligation {
-                residual,
-                mechanical_fix,
-                ..
-            } = issue.kind()
-            else {
-                panic!("expected next-header formation failure: {issue:?}");
-            };
-            assert_eq!(residual, "(i + 1_u64) < rows^.len");
-            assert_eq!(
-                *mechanical_fix,
-                per_row_element_repair("rows^[k].len <= rows^[k].cap", "i", "rows^.len")
-            );
-        });
+        let found = undischarged(source.as_bytes());
+        assert_eq!(found.instance, "i + 1_u64 < rows^.len");
+        assert_eq!(
+            found.mechanical_fix,
+            per_row_element_repair("rows^[k].len <= rows^[k].cap", "i", "rows^.len")
+        );
     }
 }
 

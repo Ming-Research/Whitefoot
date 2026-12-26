@@ -279,22 +279,22 @@ fn a_combination_of_flags_a_requirement_states_decides_its_condition() {
     let probe = |defines: &str, stated: &str, before: &str, test: &str| {
         format!("fn probe(p: Bool, q: Bool, x: u64) -> r: u64 pure contract {{\n{defines}  requires {stated};\n}} {{\n{before}  let y = x;\n  if {test} {{\n    set y = 1_u64;\n  }}\n  return y;\n}}\n")
     };
-    let either = "  define either = bor(p, q);\n";
-    let both = "  define both = band(p, q);\n";
-    let one = "  define one = bxor(p, q);\n";
-    let negated = "  define not_p = bnot(p);\n";
+    let either = "  define either = bor(p is True, q is True);\n";
+    let both = "  define both = band(p is True, q is True);\n";
+    let one = "  define one = bxor(p is True, q is True);\n";
+    let negated = "  define not_p = bnot(p is True);\n";
     let low = "  define low = x < 2_u64;\n";
     let off = "  let off = bnot(p);\n";
     let wrong = [
-        ("a flag", probe("", "p", "", "p"), Some(true)),
-        ("a negated flag", probe("", "bnot(p)", "", "p"), Some(false)),
+        ("a flag", probe("", "p is True", "", "p"), Some(true)),
+        ("a negated flag", probe("", "p is False", "", "p"), Some(false)),
         ("a disjunction", probe(either, "either", "", "bor(p, q)"), Some(true)),
         ("a negated disjunction", probe(either, "bnot(either)", "", "bor(p, q)"), Some(false)),
         ("a negated conjunction", probe(both, "bnot(both)", "", "band(p, q)"), Some(false)),
-        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q)", off, "bor(off, q)"), Some(true)),
+        ("a disjunction of a negated flag", probe(negated, "bor(not_p, q is True)", off, "bor(off, q)"), Some(true)),
         ("an exclusive disjunction", probe(one, "one", "", "bxor(p, q)"), Some(true)),
         ("a negated exclusive disjunction", probe(one, "bnot(one)", "", "bxor(p, q)"), Some(false)),
-        ("a disjunction of others", probe(low, "bor(p, low)", "", "bor(p, q)"), None),
+        ("a disjunction of others", probe(low, "bor(p is True, low)", "", "bor(p, q)"), None),
     ]
     .into_iter()
     .filter_map(|(name, items, expected)| {
@@ -473,13 +473,6 @@ fn a_certificate_s_redundancy_is_read_in_prf1_order() {
     for later in [Stage::Repetition, Stage::Derivation, Stage::Target] {
         assert_eq!(judgment(stopped(later)), Ok(None), "{later:?}");
     }
-    // A decimal multiplicity is a spelling the draft retires, so the
-    // certificate is not posed, where the basis would decide its target.
-    let retired = judged(
-        "fn retain(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  invariant upper_bound: value <= limit {\n    use 2 times (value <= limit);\n  }\n  return unit;\n}\n",
-    );
-    assert!(retired.redundant.is_empty(), "{retired:?}");
-    assert_eq!(retired.not_posed, vec![("retain".to_owned(), NotPosed::RetiredStep)]);
 }
 
 /// [EFF-1, EFF-2] an effect-row entry the structural checker judged

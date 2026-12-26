@@ -615,7 +615,7 @@ fn main() -> status: std::process::ExitStatus pure {
         super::CompilerLimits::default(),
     )
     .expect_err("the caller cannot prove its postcondition over replacement");
-    assert_eq!(failure.rule_id(), Some("FN-9"));
+    assert_eq!(failure.rule_id(), Some("REL-6"));
     let rendered = failure.to_string();
     assert!(rendered.contains("concrete_function: caller::<T>"), "{rendered}");
     assert!(rendered.contains("disposition: Unproved"), "{rendered}");

@@ -120,7 +120,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_bool_result_field_is_no_postcondition_datum() {
+fn a_bool_result_field_is_a_postcondition_datum() {
     let source = br#"struct Block {
   count: u64;
   sealed: Bool;
@@ -129,18 +129,14 @@ fn a_bool_result_field_is_no_postcondition_datum() {
 fn pass_block(block: Block) -> result: Block pure contract {
   ensures result.sealed == block.sealed;
 } {
-  return move block;
+  return block;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_complete(source);
 }
 
 #[test]
@@ -158,18 +154,19 @@ struct Slot {
 fn pass_slot(slot: Slot) -> result: Slot pure contract {
   ensures result.observed.Full.count == 3_u64;
 } {
-  return move slot;
+  return slot;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_rule_kind(source, SemanticRule::Rel6, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
+        )
+    });
 }
 
 #[test]
@@ -198,17 +195,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: code);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Fn9, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::InvalidPostconditionSelector { .. }
-                | SemanticIssueKind::InvalidPostconditionRelation
-        )
-    });
+    assert_rule_kind(source, SemanticRule::Rel5, |_| true);
 }
 
 #[test]
-fn a_scaled_result_field_is_outside_the_relation_fragment() {
+fn a_postcondition_scales_a_result_field() {
     let source = br#"struct Row {
   width: u64;
   stride: u64;
@@ -226,11 +217,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::InvalidPostconditionRelation,
-    );
+    assert_complete(source);
 }
 
 const HEADER_PRELUDE: &str = "struct Header {\n  width: u32;\n  height: u32;\n}\n\nenum PngError {\n  Malformed();\n}\n\nfn parse_header(width: u32, height: u32) -> result: Result<Header, PngError> pure contract {\n  ensures when Ok(value: header): header.width >= 1_u32;\n  ensures when Ok(value: header): header.width <= 16384_u32;\n  ensures when Ok(value: header): header.height <= 16384_u32;\n} {\n  let width_ok = width >= 1_u32;\n  let width_small = width <= 16384_u32;\n  let height_small = height <= 16384_u32;\n  let sizes = band(width_ok, width_small);\n  let valid = band(sizes, height_small);\n  if valid {\n    let header = Header(width: width, height: height);\n    return Ok<Header, PngError>(value: header);\n  }\n  let error = PngError::Malformed();\n  return Err<Header, PngError>(error: error);\n}\n\n";
@@ -363,7 +350,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_constructed_field_carry_judges_its_complete_written_destination() {
+fn a_constructed_field_is_read_back_from_its_written_destination() {
     let source = |placement: &str| {
         format!(
             "struct Cell {{
@@ -387,20 +374,14 @@ fn main() -> status: std::process::ExitStatus pure {{
 "
         )
     };
-    // [ENT-2, MSR-3] the constructor's `.cell` step precedes the carried
-    // `.value` suffix. Only the unsubscripted written destination admits it,
-    // even though both reference reads resolve to the same indexed storage.
-    let indexed = source(
+    // The written element and the referent are one place, so either write
+    // gives the read its value.
+    for placement in [
         "set cells^[0_u64] = Envelope(cell: cell);\n  let ref = &cells^[0_u64];",
-    );
-    assert_rule_kind(indexed.as_bytes(), SemanticRule::Op2, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UndischargedIntegerDomainObligation { .. }
-        )
-    });
-    let reference = source("let ref = &cells^[0_u64];\n  set ref^ = Envelope(cell: cell);");
-    assert_complete(reference.as_bytes());
+        "let ref = &cells^[0_u64];\n  set ref^ = Envelope(cell: cell);",
+    ] {
+        assert_complete(source(placement).as_bytes());
+    }
 }
 
 #[test]
@@ -422,7 +403,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: code);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op2, |_| true);
+    assert_rule_kind(source, SemanticRule::Op17, |_| true);
 }
 
 const RESULT_FIELD_CALLER: &str = "struct Atom {\n  index: u64;\n  serial: u64;\n}\n\nfn first(length: u64) -> atom: Atom pure contract {\n  requires length >= 1_u64;\n  ensures atom.index < length;\n} {\n  return Atom(index: 0_u64, serial: 0_u64);\n}\n\n";
@@ -493,7 +474,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn indexed_and_consumed_destinations_keep_no_result_field_relation() {
+fn an_indexed_destination_keeps_a_result_field_relation_and_a_silent_call_drops_it() {
     let indexed = format!(
         "{RESULT_FIELD_CALLER}fn main() -> status: std::process::ExitStatus pure {{
   let table = box_array_filled::<u8>(count: 4_u64, value: 5_u8);
@@ -506,7 +487,7 @@ fn indexed_and_consumed_destinations_keep_no_result_field_relation() {
 }}
 "
     );
-    assert_rule_kind(indexed.as_bytes(), SemanticRule::Op4, |_| true);
+    assert_complete(indexed.as_bytes());
 
     let consumed = format!(
         "{RESULT_FIELD_CALLER}fn pass(atom: Atom) -> result: Atom pure {{
@@ -703,7 +684,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         none_route,
-        SemanticRule::Fn9,
+        SemanticRule::Rel6,
         SemanticIssueKind::InvalidPostconditionFields {
             required_fields: Vec::new(),
         },
@@ -731,7 +712,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(only_none, SemanticRule::Fn9, |kind| {
+    assert_rule_kind(only_none, SemanticRule::Rel6, |kind| {
         matches!(kind, SemanticIssueKind::NoSelectedNormalExit { .. })
     });
 }
