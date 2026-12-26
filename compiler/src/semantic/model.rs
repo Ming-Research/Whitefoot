@@ -1574,13 +1574,6 @@ impl CheckedIntegerOperation {
         )
     }
 
-    pub(crate) const fn is_comparison(self) -> bool {
-        matches!(
-            self,
-            Self::Equal | Self::NotEqual | Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual
-        )
-    }
-
     pub(crate) const fn operand_count(self) -> usize {
         match self {
             Self::AbsoluteWrap
