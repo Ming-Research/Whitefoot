@@ -170,7 +170,7 @@ theorem selected_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.Well
             (guard (b = true) >>= fun _ => pure x : Option String) = some c → x = c := by
           intro b x h
           cases b with
-          | false => exact Option.noConfusion (show (none : Option String) = some c from h)
+          | false => cases (show (none : Option String) = some c from h)
           | true => exact Option.some.inj h
         have hdc : d.capture = c := guarded d.mode.isSome d.capture hc
         rw [← hdc]

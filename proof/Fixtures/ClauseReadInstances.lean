@@ -414,9 +414,11 @@ def errors (steps : List (Except String (List Shown))) : List String :=
 from the header's formation (`HeaderInfo.keptBy`). -/
 
 /-- An invariant reads a reference one arm of an `if` has bound again, the arm
-run or not. -/
-def afterArm (taken : Bool) : String := program ""
-  ["  let k = 1_u64;", "  let m = 2_u64;", "  let r = &k;", s!"  if m == {if taken then 2 else 3}_u64 \{",
+run or not. The state does not know what `four` returns, so it leaves neither
+arm out of the join. -/
+def afterArm (taken : Bool) : String := program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+  ["  let k = 1_u64;", "  let m = 2_u64;", "  let r = &k;", "  let c = four();",
+    s!"  if c == {if taken then 4 else 3}_u64 \{",
     "    set r = &m;", "  }", "  invariant after: r^ <= 9_u64;", "  let e = m;"]
 
 /-- One arm of a loop's body binds `r` again, and neither loop binds `p`. -/
@@ -430,17 +432,21 @@ def afterTaken := shownOf DeclaredPlaces.params (afterArm true)
 def afterOther := shownOf DeclaredPlaces.params (afterArm false)
 def shownAround := shownOf DeclaredPlaces.params aroundLoops
 
+/-- The places of a run where a clause reads through a reference: the return of
+`four` has no clause. -/
+def readings (steps : List (Except String (List Shown))) : List Shown := (all steps).filter (·.through)
+
 #guard errors afterTaken == [] && errors afterOther == [] && errors shownAround == []
 -- The joined version is what is read after either arm, at the end of the body,
 -- and on the way round to the outer header.
 #guard [afterTaken, afterOther].all fun steps =>
-  (all steps).map (fun s => (s.text.endsWith "invariant after", s.joined)) == [(true, true)]
+  (readings steps).map (fun s => (s.text.endsWith "invariant after", s.joined)) == [(true, true)]
 #guard (all shownAround).any fun s => s.joined && s.text.endsWith "invariant body"
 #guard (all shownAround).any fun s => s.joined && s.text.endsWith "the header gone round to"
 -- `p`, which the inner loop reads, is no join's at its header.
 #guard (all shownAround).any fun s => !s.joined && s.text.endsWith "the header gone round to"
 -- Every conclusion holds at each of these arrivals, and none at a wrong one.
-#guard (all afterTaken ++ all afterOther ++ all shownAround).all fun s => s.through && s.covered && s.holds.all id
-#guard (all afterTaken ++ all afterOther ++ all shownAround).all fun s => s.wrong.all (!·)
+#guard (readings afterTaken ++ readings afterOther ++ all shownAround).all fun s => s.through && s.covered && s.holds.all id
+#guard (readings afterTaken ++ readings afterOther ++ all shownAround).all fun s => s.wrong.all (!·)
 
 end ClauseReadInstances
