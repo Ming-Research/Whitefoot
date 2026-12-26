@@ -563,7 +563,8 @@ private theorem called {entry resume : SourcePt} {args : List (String × Held)} 
     (stack : Stack c ({ f with point := resume } :: callers)) : AllStand c O n := by
   simp only [applyControl] at h
   cases h
-  refine set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))) ?_
+  refine set (keep hm ?_) ?_
+  · rw [OwnStep.setCounts_strands, Machine.emit_strands]
   refine hst.above (g := { f with point := resume })
     (fs := [{ point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }])
     fr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_

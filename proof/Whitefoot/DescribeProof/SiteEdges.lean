@@ -270,7 +270,9 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
     {pt : SourcePt} {s0 : Tree} (fn : (R.source src).fn? pt.fn = some f) (phase : pt.phase = 0)
     (member : MemberStatement (R.params src) (R.source src) s f pt.pos s0) : (R.symbolic src).opens pt = [] := by
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
-  have named : f.name = pt.fn := beq_iff_eq.1 (List.find?_some fn)
+  have named : f.name = pt.fn := by
+    have found := List.find?_some (p := fun g : SourceFn => g.name == pt.fn) fn
+    exact beq_iff_eq.1 found
   have opened : (R.symbolic src).opened = (R.source src).fns.flatMap fun f => (partOf R src f).opened := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.opened) = _
     rw [List.flatMap_map]
