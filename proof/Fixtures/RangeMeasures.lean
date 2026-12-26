@@ -39,8 +39,8 @@ def rangeMain (lo hi : Nat) (steps : List (List (Ev T))) (others : List (Body T)
                   nd [.formRange "run" (B "bytes") lo hi] [2]] ++
                 (steps.zipIdx.map fun (evs, i) => stmt evs (i + 3)) ++
                 [nd [.scopeExit [names.map (·.1)]] [steps.length + 3], nd [retStatus 0] []] } :: others,
-    facts := [(0, .le lo hi), (0, .leLen hi (B "bytes")), (0, .le 0 1)],
-    nodeFacts := if lo < hi then [((0, 2), .leLen 1 (via "run"))] else [],
+    facts := [(0, .le lo hi), (0, .leLen hi (B "bytes")), (0, .le 0 1)] ++
+      if lo < hi then [(0, .leLen 1 (at_ "bytes" [.range "Array<u8>" lo hi]))] else [],
     patch }
 
 /-! ## Read -/
