@@ -13,7 +13,7 @@ namespace Kernel.DescribeProof.RootTypes
 
 open DeliveryProof (production_mem kid_ref)
 open StateProof StateProof.Extend
-open _root_.Kernel.DescribeProof.Formed (To to_nil to_flat to_mk stays_here)
+open _root_.Kernel.DescribeProof.Formed (To to_nil to_flat to_mk stays_here prodAt)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn} {pt : SourcePt}
   {s : Tree}
@@ -123,6 +123,12 @@ def AimsOff (pt : SourcePt) (q : Option Arrival) : Prop := ∀ a, q = some a →
 
 theorem off_phase {pos : SPos} {phase : Nat} (ne : phase ≠ 1) : Off pt pos phase := fun h => ne h.2
 
+theorem off_ite {c : Prop} [Decidable c] {a b : Arrival} (h : Off pt a.1.1 a.1.2) (h' : Off pt b.1.1 b.1.2) :
+    Off pt (if c then a else b).1.1 (if c then a else b).1.2 := by
+  split
+  · exact h
+  · exact h'
+
 theorem off_through {a : Arrival} (h : Off pt a.1.1 a.1.2) : Off pt (throughCompletion f.body pt.pos pt.phase a).1.1
     (throughCompletion f.body pt.pos pt.phase a).1.2 := by
   unfold throughCompletion
@@ -172,13 +178,10 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · exact off_between still (fun a h => resume_between _ _ _ _ _ a h) t found
       · exact hNext t found
     dsimp only at eq
-    split at eq
-    · subst eq
-      exact off_through aims
-    · subst eq
-      refine off_phase fun e => ?_
-      have e : 20 + k = 1 := e
-      omega
+    subst eq
+    refine off_ite (off_through aims) (off_phase fun e => ?_)
+    have e : 20 + k = 1 := e
+    omega
   have hArms : ∀ acts after v m, To (Off pt) (armEdges acts after v m) := by
     intro acts after v m
     simp only [armEdges]
@@ -188,8 +191,10 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     cases e
     simp only [returned, List.mem_map, Option.mem_toList] at hx
     obtain ⟨p, via, rfl⟩ := hx
-    refine off_phase ?_
-    rcases Formed.leavesVia_cases via with h | h | h | h | h <;> subst h <;> decide
+    rcases Formed.leavesVia_cases via with h | h | h | h | h <;> subst h
+    exacts [off_phase (show (13 : Nat) ≠ 1 by decide), off_phase (show (14 : Nat) ≠ 1 by decide),
+      off_phase (show (9 : Nat) ≠ 1 by decide), off_phase (show (4 : Nat) ≠ 1 by decide),
+      off_phase (show (12 : Nat) ≠ 1 by decide)]
   have hEnding : ∀ (k : Nat) acts call, To (Off pt) (ending k acts call) := by
     intro k acts call e he none1
     simp only [ending, List.mem_map] at he
@@ -230,6 +235,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       unfold mkEdge at he
       obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, rfl⟩ := List.mem_map.1 he
       obtain ⟨a, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
+      have found : (some ((pt.pos, 1), []) : Option Arrival) = some a := found
       cases found
       obtain ⟨result, ty⟩ := info_result made
       refine ⟨?_, _, rfl, result, fun t v => gives t (v.trans (congrArg some ty))⟩

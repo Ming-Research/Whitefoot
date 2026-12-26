@@ -60,11 +60,13 @@ include reads hf map here
 theorem scope_rooted (w : WF st) (typed : Typed (Want prm sp src f pos phase) st) :
     Rooted (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) st :=
   rooted_names (words reads hf) here (roots_typed reads hf map.toMapGiven w typed)
-    ⟨HeldAtoms.nil, fun x h => by
-      have h : x ∈ ([] : List (String × Tree)) := h
-      cases h, fun _ a h => by
-      have h : (none : Option Tree) = some a := h
-      cases h⟩ (.inr rfl) (fun _ => rfl) rfl
+    { atoms := HeldAtoms.nil
+      typed := fun x h => by
+        have h : x ∈ ([] : List (String × Tree)) := h
+        cases h
+      same := fun _ a h => by
+        have h : (none : Option Tree) = some a := h
+        cases h } (.inr rfl) (fun _ => rfl) rfl
 
 theorem second_rooted (w : WF st) (typed : Typed (Want prm sp src f pos phase) st)
     (hm : m ∈ heldMoves prm src f pos phase) (H : HeldRead prm sp src f pos m) :
@@ -180,11 +182,8 @@ theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, 
   subst same
   cases called : e.call with
   | none =>
-    refine ⟨fun _ => (h.acts called).leaving sub gone, fun c e' => ?_, fun c e' => ?_, fun _ c e' => ?_,
-      fun x e' => (h.start x e').mono sub⟩
-    · cases called.symm.trans e'
-    · cases called.symm.trans e'
-    · cases called.symm.trans e'
+    exact ⟨fun _ => (h.acts called).leaving sub gone, fun _ e' => (nomatch e'), fun _ e' => (nomatch e'),
+      fun _ _ e' => (nomatch e'), fun x e' => (h.start x e').mono sub⟩
   | some c =>
     refine ⟨fun e' => (nomatch e'), fun _ _ => (h.before c called).mono sub, fun c' e' h1 h2 => ?_, fun e' c' e2 t => ?_,
       fun x e' => (h.start x e').mono sub⟩
