@@ -174,6 +174,7 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | start f as d => simp [evWrites, evAccesses, leaves]
   | join => rfl
   | joinOne x => rfl
+  | input x t => rfl
   | handle x h => simp [evWrites, evAccesses, resolve]
   | atomicEnd x => rfl
 

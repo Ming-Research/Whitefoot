@@ -19,7 +19,7 @@ step that a storage it does not keep (`Store.KeepsStorage`) is one a write
 shown at a node names, the window's last elements among what may name it
 (`OverlapAt.NamesStorage`): a row that only writes `len` is judged beside
 `a[3]` as one that keeps the elements [WIN-2]. `ReferencesKept` and
-`PassedStatesHeld` say what a frame's references are while it lives, and
+`PassedStatesHeldAt` say what a frame's references are while it lives, and
 the premises on the runs of an execution (`PermittedChoice`, `RunsRead`) say of
 the members of an overlapped run what no row says: where they may overlap, the
 judgment of the run keeps their accesses apart (`SiblingsKeepArguments`).
@@ -108,10 +108,12 @@ the strand reaches under an atomic statement [SHARE-2, SHARE-3], since an
 immutable root admits reads only [EXEC-2], and one of these holds.
 
 - The storage lies in a binding of the activation at the strand's head, or a
-  write shown at that frame's node names it (`Realization.WriteNames`), as the
-  frame ran the node: at this turn, or at an earlier one, where the frame has
-  waited there since for a host's outcome, which the host produces, or for a
-  join.
+  write shown at the node that activation last ran names it
+  (`Realization.WriteNames`), as its frame ran the node: at this turn, or at an
+  earlier one, where the strand has waited since for a host's outcome, which
+  the host produces, or for a join. The frame that waits for a host already
+  stands at the point it goes on at, so its point does not say which node made
+  the call.
 - The frame runs code of a definition the build supplies, which is at no node,
   and a write shown at the call on the same strand that began its activation
   names it [PRE-1]. A start passes only values [WAIT-3], so code it runs
@@ -130,7 +132,8 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
       ((∃ d x, w.root = .binding d x) ∨ ∃ o, w.root = .state o ∧ o ∈ st.reach.holding) ∧
       ((∃ x, w.root = .binding fr.act x) ∨
         (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ p ∧ RunningFrame c env (ms q) s st₀ g ∧
-          g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms p).store w) ∨
+          g.act = fr.act ∧ (∀ q' z h, q < q' → q' ≤ p → RunningFrame c env (ms q') s z h → h.act ≠ fr.act) ∧
+          r.WriteNames prog (ms q) g (ms p).store w) ∨
         ∃ (j : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
           j < p ∧ BeginsAt c env (ms j) s st₀ g (ms (j + 1)) next ∧
           ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
@@ -142,7 +145,7 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
 def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act
 
 /-- Owed by part L4's frame invariant (#814) and the reading of a program
-(#762): what the references of an execution's activations are up to its turn
+(#2081): what the references of an execution's activations are up to its turn
 `p` [REF-1].
 
 - `entries`: while an activation has a frame, each binding that keeps what a
@@ -163,7 +166,7 @@ structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : R
     rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
 
 /-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
-body (#762) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
+body (#2081) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
 parameter of an activation refers to is one an atomic statement below the
 activation holds, and it holds it while the activation is in use. So at turn
 `p`, each strand of the activation's context that has a frame begun from the

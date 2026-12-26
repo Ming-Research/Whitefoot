@@ -364,7 +364,7 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain
       rw [show ts = (rd.stepsAt true f.boundary (selfArgs f.boundary)
         ((rd.param, ⟨.refParam rd.param, []⟩) :: own)).map placed from steps_of h]
       exact kept_shapes _ _ _
-  called gn g gb k site f b i a e l l' _ _ _ _ _ _ _ _ h h' := by
+  called gn g gb k site f b i paths a e l l' _ _ _ _ _ _ _ _ _ _ h h' := by
     refine ⟨_, exact_of (p := { a with steps := a.steps ++ e.steps.map (substStep f.boundary site.args) }) ?_⟩
     rw [List.any_append, (exact_some h').1, Bool.false_or, List.any_map]
     have no : e.steps.any RStep.isBelow = false := (exact_some h).1

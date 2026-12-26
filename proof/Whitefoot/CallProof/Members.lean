@@ -176,8 +176,8 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (opens : MembersOpenNoSt
       obtain ⟨_, ch, linked⟩ := H.linked begins₁ at₀ reached₀ node lt' le used run at' reached
       obtain ⟨a, ha, write, ⟨z, paths, arg, start⟩, there⟩ := linked.touch
         (fun w hw => .inl ⟨w, hw, rfl⟩)
-        (fun en hen l l' res res' => H.paths.called gn gf gb k' site fd bd i (ch en.root) en l l' at₀.fn at₀.body
-          reached₀ node at'.fn at'.body reached hen res res')
+        (fun en hen paths arg l l' res res' => H.paths.called gn gf gb k' site fd bd i paths (ch en.root) en l l' at₀.fn
+          at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res')
         (fun x paths l arg res => H.paths.passed gn gf gb k' site paths (ch x) l at₀.fn at₀.body reached₀ node
           (argument_mem arg) (linked.chosen x paths arg) res) touches
       refine H.enter opens const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)

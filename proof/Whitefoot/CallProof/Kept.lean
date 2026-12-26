@@ -487,7 +487,8 @@ theorem Given.own (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept pro
     (frames : sty.frames = fr :: rest) (from_ : BegunFrom c env ms n act fr.act)
     (how : (∃ i, w.root = .binding fr.act i) ∨
       (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ n ∧ RunningFrame c env (ms q) y st₀ g ∧
-        g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms n).store w) ∨
+        g.act = fr.act ∧ (∀ q' z h, q < q' → q' ≤ n → RunningFrame c env (ms q') y z h → h.act ≠ fr.act) ∧
+          r.WriteNames prog (ms q) g (ms n).store w) ∨
       ∃ (i : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
         i < n ∧ BeginsAt c env (ms i) y st₀ g (ms (i + 1)) next ∧
         ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
@@ -567,7 +568,8 @@ theorem Given.beside (G : Given prog c r J R env e ms n) (old : PathsKept prog c
     (all : ∀ a ∈ framed sty, BegunFrom c env ms n (v, 0) a) (pre : BegunFrom c env ms n (v', 0) act)
     (how : (∃ i, w.root = .binding fr.act i) ∨
       (∃ (q : Nat) (st₀ : Strand P) (g : Frame P), q ≤ n ∧ RunningFrame c env (ms q) y st₀ g ∧
-        g.act = fr.act ∧ g.point = fr.point ∧ r.WriteNames prog (ms q) g (ms n).store w) ∨
+        g.act = fr.act ∧ (∀ q' z h, q < q' → q' ≤ n → RunningFrame c env (ms q') y z h → h.act ≠ fr.act) ∧
+          r.WriteNames prog (ms q) g (ms n).store w) ∨
       ∃ (i : Nat) (st₀ : Strand P) (g : Frame P) (next : ActId),
         i < n ∧ BeginsAt c env (ms i) y st₀ g (ms (i + 1)) next ∧
         ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
@@ -745,7 +747,7 @@ theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : Pa
   obtain ⟨reach₀, _, look₀, _, _, _, frames₀⟩ := id begins.running
   have formed := G'.formed_at usedn (Nat.le_of_lt lt') begins.running
   have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
-  have inside : Inside u w := inside_begins pre inside'
+  have inside : Inside u w := inside'.begins pre
   have free : ∀ q, q ≤ n + 1 → (ms q).store.holdsReference w.root = false := fun q le =>
     inside_root (ok := fun R => (ms q).store.holdsReference R = false) inside
       (G.refs.referents (j + 1) q act x u lt le begins.begun hu)

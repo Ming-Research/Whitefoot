@@ -420,8 +420,9 @@ the caller's node touches it too, under the argument passed for the cover's
 parameter. -/
 theorem Linked.touch {k : Bool} (L : Linked ok og vg S ga tg callee args o v s a ch)
     (named : ∀ e ∈ callee.row, ok e.root) {w : Place}
-    (called : ∀ en ∈ callee.row, ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l →
-      og.resolve (ch en.root) = some l' → ∃ l'', og.resolve { ch en.root with
+    (called : ∀ en ∈ callee.row, ∀ paths, callee.argument args en.root = some (.ref paths) →
+      ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l → og.resolve (ch en.root) = some l' →
+      ∃ l'', og.resolve { ch en.root with
         steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } = some l'')
     (lent : ∀ x paths l, callee.argument args x = some (.ref paths) → og.resolve (ch x) = some l →
       PlainSteps l.allSteps)
@@ -438,7 +439,7 @@ theorem Linked.touch {k : Bool} (L : Linked ok og vg S ga tg callee args o v s a
     obtain ⟨_, u, hu, _⟩ := steps_of_stands hX
     obtain ⟨⟨paths, arg⟩, _, selects⟩ := L.passed _ _ en.root u (row_cover he) rfl hu
     obtain ⟨l, u', hl, held, target, sel, pre⟩ := selects (named en he)
-    obtain ⟨l', hl'⟩ := called en he _ _ res hl
+    obtain ⟨l', hl'⟩ := called en he paths arg _ _ res hl
     obtain ⟨us, rfl, shapes, nd, go⟩ := L.goes (.row en he) (row_cover he) rfl res hu hl held target sel pre hl'
     obtain ⟨X', held', target', sel', pX⟩ := go n X hX
     obtain ⟨e, shown, is⟩ := row_access he arg (L.chosen _ _ arg)
@@ -477,8 +478,8 @@ theorem lent_touches {P : Type} {prog : Prog T K} {r : Realization T P} {pt : P}
   have entry := entry_reachable b
   obtain ⟨lc, res₀⟩ := byStep.covers site.callee f b b.entry _ _ hf hb entry (row_cover he) (written.1 en he)
   obtain ⟨ts, rfl, _⟩ := byStep.own site.callee f b b.entry _ _ en.root lc hf hb entry (row_cover he) rfl res₀
-  obtain ⟨l', res'⟩ := byStep.called gn gf gb k site f b b.entry (ch en.root) en _ l at₀.fn at₀.body reached node hf hb
-    entry he res₀ res
+  obtain ⟨l', res'⟩ := byStep.called gn gf gb k site f b b.entry paths (ch en.root) en _ l at₀.fn at₀.body reached node
+    hf hb entry he arg (chosen _ _ arg) res₀ res
   obtain ⟨l₀, us, resl, rfl, shapes⟩ := byStep.call gn gf gb k site f b b.entry ch _ _ _ en.root ts l' at₀.fn at₀.body
     reached node hf hb entry (.row en he) rfl chosen res₀ res'
   obtain rfl := Option.some.inj (res.symm.trans resl)

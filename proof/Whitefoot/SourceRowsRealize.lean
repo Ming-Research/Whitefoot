@@ -549,7 +549,7 @@ private theorem enterTarget_host {fn : HostFn} {writes : List String} {ends : Bo
   · rename_i over
     split
     · rw [host.name]
-      exact .finish _ (Or.inr ⟨host.waits over, _, _, rfl⟩)
+      exact .finish _ (Or.inr ⟨host.waits over, _, _, _, rfl⟩)
     · exact .outside _ (by unfold L6Stuck; decide)
   · rw [host.name, call.waits]
     exact .finish _ (Or.inl ⟨_, _, _, _, rfl⟩)
@@ -841,7 +841,7 @@ private theorem enterTarget_control {hs : List Held}
       split at hx
       · split at hx
         · cases finish_ok hx
-          exact True.intro
+          exact dests
         · exact (outside_not_ok hx).elim
       · cases finish_ok hx
         refine And.intro dests fun g hg => ?_

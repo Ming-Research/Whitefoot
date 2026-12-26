@@ -1800,7 +1800,7 @@ call, whose result goes to `dest`. A host call is given its value
 arguments and writes the places its written parameters' references select; its
 outcome is one value, a result list packed. A call whose permitted histories
 end with its context's end event ends the execution with the status it is
-passed [EXEC-8, HOST-2]. -/
+passed [EXEC-8, HOST-2]; it names `dest` too, and writes nothing there. -/
 def enterTarget {Q : Type} (mk : SourcePt → List Passed → Q) (t : CallTarget) (hs : List Held) (dest : Place)
     (resume : Option Q) : Row Q :=
   withPassed t.params hs fun args =>
@@ -1815,7 +1815,7 @@ def enterTarget {Q : Type} (mk : SourcePt → List Passed → Q) (t : CallTarget
           | _ => none
         if ends then
           match values with
-          | [status] => .finish (.endExecution fn values (.owned status))
+          | [status] => .finish (.endExecution fn values (.owned status) (some dest))
           | _ => .outside "the end of the execution by a call without one status"
         else .finish (.host fn values t.waits dest (writes.flatMap fun x => ((args.lookup x).bind (·.targets)).getD []) r)
 

@@ -2,6 +2,7 @@ import Whitefoot.ArgumentStatements
 import Whitefoot.LaunchViews
 import Whitefoot.Prelude.Supplied
 import Fixtures.Dedup
+import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ViewsAgree
 import Fixtures.WindowVectors
 
@@ -17,11 +18,28 @@ premise that said nothing of the case would show. `Case.brokenBy` does the same
 for the statement on the members of a run (`SiblingsKeepArguments`), of which a
 case gives the sites and what each member's view lists.
 
-Two premises hold of every case by construction and are evaluated in one part
-only or not at all: a path resolves step by step from a table of its roots'
-types (`PathsResolveByStep`, whose fields `passed` and `opened` are evaluated), and each
-position has one value throughout (`CoverPositionsKeptAt`). Each entry takes
-no argument, so the call that starts the execution passes nothing.
+`LawfulCells` is proved, of the one table every case reads (`states_lawful`).
+Each other premise is evaluated, except where this list says why it holds:
+
+- A premise that speaks of every way a row ends (`RealizesCalls`,
+  `ControlCellsStructural`, `MembersRealized`, `SuppliedCodeConfined`,
+  `StartArgsAreValues`) is evaluated at the steps the executions take. Every row
+  runs in some execution (`Case.idleRows`), but for `endsWithin`, whose
+  execution stops. The rows' other ends are the
+  `outside` reasons `into` and `inState` write, no reason chapter 9's judgments
+  exclude (`l6Reasons`), and those of the build's own `place_back`, whose code
+  is confined by proof (`linkedEntriesConfined`).
+- `RealizesCalls` also fixes a start's release walk and a guard's test, which
+  are functions: the one start carries the walk of its callee's results, and
+  each guard is the constant true.
+- Of `PathsResolveByStep`, `cells`, `rooted`, `resolved`, `appended` and `cut`:
+  `Case.states` reads one table, keeps the root, gives no referent step and
+  resolves the steps one after another. It gives every node of a function the
+  same paths, so the other fields are evaluated at one node of the callee.
+- `CoverPositionsKeptAt`: `values` gives a position one value throughout. That
+  no compared cover has a position is evaluated.
+- `EntryCallMade`: each entry takes no argument, so the call that starts the
+  execution passes nothing.
 -/
 
 namespace ArgumentRuns
@@ -74,8 +92,11 @@ def values : Valuation
   | .at 104 => 1
   | _ => 0
 
+/-- What a host's call gives: a window of two elements. -/
+def outcome : Held := .owned (storage 2 8 0 ((List.range 8).map fun k => if k < 2 then some (u k) else none))
+
 /-- Every overlapped run is taken; a case with none has no choice to make. -/
-def env : Env := { overlap := fun _ _ => true }
+def env : Env := { overlap := fun _ _ => true, inputs := { hostOutcome := fun _ _ => outcome } }
 
 namespace Case
 
@@ -99,7 +120,7 @@ def states (x : Case) (fn : String) (i : Nat) : OverlapAt T where
 def real (x : Case) : Realization T Pt where
   site := x.site
   entry := fun fn => if x.number fn < x.prog.length then some (x.number fn, 0) else none
-  supplied := fun pt => (x.prog[pt.1]?).bind fun f => if f.body.isNone then some f.name else none
+  supplied := fun pt => (x.prog[pt.1]?).bind fun f => if f.body.isNone && !f.host then some f.name else none
   inMember := fun pt => if x.inRun.contains pt then some (fnName pt.1) else none
   memberEnd := fun pt => if x.ends.contains pt then some (fnName pt.1) else none
   states := x.states
@@ -171,8 +192,8 @@ structure Taken where
 def runsFrom (c : Rows) : Nat → Machine Pt → List (List Taken)
   | 0, _ => [[]]
   | n + 1, m =>
-    let next := m.strands.filterMap fun st =>
-      (stepAt c env m (.strand st.id)).map fun m' => (StepSource.strand st.id, m')
+    let next := m.strands.flatMap fun st => [StepSource.strand st.id, .host st.id].filterMap fun src =>
+      (stepAt c env m src).map fun m' => (src, m')
     if next.isEmpty then [[]]
     else next.flatMap fun (src, m') => (runsFrom c n m').map (⟨m, src, m'⟩ :: ·)
 
@@ -375,7 +396,9 @@ def Case.changeNamed (x : Case) (ms : List (Machine Pt)) (bs : List Beginning) (
         | _ => false
       let on := fun (m : Machine Pt) (g : Frame Pt) =>
         (running m).any fun y => y.1.id == st.id && y.2.act == g.act && y.2.point == g.point
-      let ran := (ms.take (p + 1)).any fun m => on m fr && x.writeNames m fr t.before.store w
+      let last := ((ms.take (p + 1)).filterMap fun m =>
+        ((running m).find? fun y => y.1.id == st.id && y.2.act == fr.act).map fun y => (m, y.2)).getLast?
+      let ran := last.any fun (m, g) => x.writeNames m g t.before.store w
       held && (own || ran || bs.any fun b => decide (b.index ≤ p) && on b.before b.frame &&
         ((b.act == fr.act && (x.real.supplied fr.point).isSome) ||
           (returns && (rest.head?).any fun g => g.act == b.frame.act)) &&
@@ -473,16 +496,53 @@ def Case.siblingsKeep (x : Case) (bs : List Beginning) (t : Taken) (p : Nat) : B
     (lost p t.before).contains act || !members.any fun (y, key) => members.any fun (z, key') =>
       y != z && key.origin == key'.origin && key.site == key'.site && y.isPrefixOf s && z.isPrefixOf act.1
 
-/-- What the control of a step at a call node passes is what the node's
-arguments name (`RefArgsRealized`), and it goes on where the body does. -/
+/-- A control no node kind owns (`ownedByNoKind`). -/
+def kindless : Control Pt → Bool
+  | .call .. | .start .. | .host .. | .endExecution .. | .ret .. | .tail .. => false
+  | _ => true
+
+/-- The control is one the kind of its node ends with (`NodeRealized`). A host
+function of the cases has no row, so the host writes only the outcome. -/
+def Case.kindRealized (x : Case) (f : Fn T Clause) (node : NodeView T) (ctl : Control Pt) : Bool :=
+  match node, ctl with
+  | .call site _, .host fn _ waits _ writes _ => (x.prog.fn? site.callee).any fun g =>
+      g.host && fn == g.name && waits == g.boundary.waits && g.boundary.row.isEmpty && writes.isEmpty
+  | .call site _, .call e _ dests _ => (x.prog.fn? site.callee).any fun g =>
+      !g.host && !site.starts && x.real.entry site.callee == some e && dests.length == g.boundary.results.length
+  | .call site _, .start e _ dest _ walk => (x.prog.fn? site.callee).any fun g =>
+      site.starts && x.real.entry site.callee == some e && (dest.isNone || g.boundary.results.length == 1) &&
+        walk.isSome == dest.isNone
+  | .ret _, .ret rs => rs.length == f.boundary.results.length
+  | .tail _ _, .tail e _ _ => x.real.entry f.name == some e
+  | .other, ctl => kindless ctl
+  | _, _ => false
+
+/-- A call's results go where its node says (`ResultsTo`). -/
+def resultsTo (places : CodePath → List Place) (act : ActId) (contrib : List PathAccess) (dests : List Place) :
+    Bool :=
+  let targets := contrib.filter (·.write)
+  if targets.isEmpty then
+    dests.all fun d => d.path.isEmpty && match d.root with
+      | .binding a _ => a == act
+      | _ => false
+  else dests.length == targets.length && (dests.zip targets).all fun (d, a) => (places a.path).contains d
+
+/-- `RealizesCalls` at a step: the control is one of the node's kind, its
+results go where the node says, and what it passes is what the node's arguments
+name (`RefArgsRealized`, `ValueArgsRealized`). -/
 def Case.controlRealized (x : Case) (t : Taken) : Bool :=
   match t.frame?, t.control? x.rows with
   | some (_, fr), some ctl =>
     match x.nodeAt fr.point with
     | none => true
-    | some (fn, i, _, b) =>
-      let goesOn := ctl.continuations.all fun n => x.real.memberEnd n == some fn ||
-        (x.site n).any fun (gn, j) => gn == fn && (b.succ i).contains j
+    | some (fn, i, f, b) =>
+      let resultsGo := fun (dests : List Place) =>
+        resultsTo (x.real.placesAt t.before fr fn i) fr.act (b.contributes i) dests
+      let returned := match ctl with
+        | .call _ _ dests _ => resultsGo dests
+        | .start _ _ dest _ _ => resultsGo dest.toList
+        | .host _ _ _ dest _ _ => resultsGo [dest]
+        | _ => true
       let passed : Option (List (String × Held)) :=
         match ctl with
         | .call _ args _ _ => some args
@@ -497,12 +557,115 @@ def Case.controlRealized (x : Case) (t : Taken) : Bool :=
               | .ref paths, some (_, h), some q =>
                 paths.any (fun a => h.targets == some (x.real.placesAt t.before fr fn i a)) &&
                   args.contains (entryName q.name, h)
-              | .byValue .., some (_, .owned _), some _ => true
+              | .byValue _ _ _ y, some (_, .owned v), some _ => match v with
+                | .int _ _ z => (ViewsFixture.positionSym y).all fun s => (values s : Int) == z
+                | _ => true
               | _, _, _ => false
         | none, none => true
+        | some _, none => match ctl with
+          | .host .. => true
+          | _ => false
         | _, _ => false
-      goesOn && b.numbered && named
+      x.kindRealized f (b.node i) ctl && returned && named
   | _, _ => true
+
+/-- `ControlCellsStructural` of the entries: the code starts at a function with
+a body, and each such function starts at its body's entry. -/
+def Case.entriesPlaced (x : Case) : Bool :=
+  Code.entry x.rows == (0, 0) && (x.prog[0]?).any (·.body.isSome) && x.prog.zipIdx.all fun (f, k) =>
+    f.body.all fun b => b.numbered && x.real.entry f.name == some (k, 0) && x.site (k, 0) == some (f.name, b.entry)
+
+/-- `ControlCellsStructural` at a step: it goes on at a successor of its node or
+at a member's end, and members start at nodes the entry reaches or there. -/
+def Case.goesOn (x : Case) (t : Taken) : Bool :=
+  match t.frame?, t.control? x.rows with
+  | some (_, fr), some ctl => (x.nodeAt fr.point).all fun (fn, i, _, b) =>
+      let within := fun (js : List Nat) (n : Pt) => x.real.memberEnd n == some fn ||
+        (x.site n).any fun (gn, j) => gn == fn && js.contains j
+      ctl.continuations.all (within (b.succ i)) && ctl.memberEntries.all (within (reachableVertices b))
+  | _, _ => true
+
+/-- `MembersRealized` of the points: a member's end returns nothing, members
+run at nodes of their function, and no function starts at either. -/
+def Case.membersPlaced (x : Case) : Bool :=
+  let neither := fun (pt : Pt) => (x.real.inMember pt).isNone && (x.real.memberEnd pt).isNone
+  (x.ends.all fun pt => (x.site pt).isNone && (x.real.supplied pt).isNone && (x.real.inMember pt).isNone &&
+    match Code.rowAt x.rows pt ([], 0) with
+    | .finish (.ret []) => true
+    | _ => false) &&
+  (x.inRun.all fun pt => (x.site pt).any (·.1 == fnName pt.1)) &&
+  (List.range x.prog.length).all fun k => neither (k, 0)
+
+/-- `MembersRealized` at a step: members start and stay at member points, and
+no other row goes on at one. -/
+def Case.membersStay (x : Case) (t : Taken) : Bool :=
+  match t.frame?, t.control? x.rows with
+  | some (_, fr), some ctl => (x.nodeAt fr.point).all fun (fn, _, _, _) =>
+      let member := fun (n : Pt) => x.real.inMember n == some fn || x.real.memberEnd n == some fn
+      ctl.memberEntries.all member &&
+        if x.real.inMember fr.point == some fn then !ctl.leaves && ctl.continuations.all member
+        else ctl.continuations.all fun n => (x.real.inMember n).isNone && (x.real.memberEnd n).isNone
+  | _, _ => true
+
+/-- `SuppliedCodeConfined` of the points: a function with no body starts at a
+point of its own, which is no node's. -/
+def Case.suppliedPlaced (x : Case) : Bool :=
+  x.prog.zipIdx.all fun (f, k) => f.body.isSome || f.host ||
+    x.real.entry f.name == some (k, 0) && x.real.supplied (k, 0) == some f.name && (x.site (k, 0)).isNone
+
+/-- `SuppliedCodeConfined` at a step: supplied code returns its results or
+stays among its points. -/
+def Case.suppliedConfined (x : Case) (t : Taken) : Bool :=
+  match t.frame?, t.control? x.rows with
+  | some (_, fr), some ctl => (x.real.supplied fr.point).all fun fn => (x.prog.fn? fn).any fun f =>
+      match ctl with
+      | .ret rs => rs.length == f.boundary.results.length
+      | ctl => kindless ctl && ctl.memberEntries.isEmpty && ctl.continuations.all fun n => x.real.supplied n == some fn
+  | _, _ => true
+
+/-- `Boundary.NamesNoSummary` of every function. -/
+def Case.namesNoSummary (x : Case) : Bool :=
+  x.prog.all fun f => (f.boundary.row.all fun e => !e.steps.any RStep.isBelow) &&
+    (f.boundary.requires ++ f.boundary.ensures).all fun k => (ContractReads.reads k).all fun rd =>
+      !rd.steps.any FootStep.isBelow
+
+/-- The covers of each body resolve (`PathsResolveByStep.covers`, `own`); a call
+substitutes each entry of its callee's row into a path that resolves to the
+argument's location and steps of the entry's shapes (`call`, `called`); and a
+self-tail transfer names its function (`selfTail`). -/
+def Case.pathsSubstitute (x : Case) : Bool :=
+  x.prog.all fun f => f.body.all fun b =>
+    ((comparedCovers f.boundary).all fun (_, c) => ((x.states f.name b.entry).resolve c).isSome) &&
+    (List.range b.nodes.length).all fun i =>
+      (match b.node i with
+        | .tail site facts => !facts.directSelf || site.callee == f.name
+        | _ => true) &&
+      (b.node i).callSite?.all fun site => (x.prog.fn? site.callee).all fun g => g.body.isNone ||
+        g.boundary.row.all fun e => match g.boundary.argument site.args e.root with
+          | some (.ref paths) => paths.all fun a =>
+              let o := x.states f.name i
+              match (x.states g.name 0).resolve ⟨.refParam e.root, e.steps⟩, o.resolve a,
+                o.resolve { a with steps := a.steps ++ e.steps.map (substStep g.boundary site.args) } with
+              | some (.path c), some (.path p), some (.path q) => q.root == p.root &&
+                  q.steps.take p.steps.length == p.steps &&
+                  (q.steps.drop p.steps.length).map StepR.shape == c.steps.map StepR.shape
+              | some _, some _, _ => false
+              | _, _, _ => true
+          | _ => true
+
+/-- No compared cover has a position for `CoverPositionsKeptAt` to speak of. -/
+def Case.coversPlain (x : Case) : Bool :=
+  x.prog.all fun f => (comparedCovers f.boundary).all fun (_, c) =>
+    ((x.states f.name 0).resolve c).all fun l => l.allSteps.all fun s => s.syms.isEmpty
+
+/-- `ParametersMissOpenedStatesAt`. -/
+def Case.parametersMiss (x : Case) (m : Machine Pt) : Bool :=
+  (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, f, _) => f.boundary.refParams.all fun y =>
+    (x.states fn i).opened.all fun a => (rootSel m.store fr.act (.refParam y)).all fun u =>
+      (rootSel m.store fr.act (.state a)).all fun w => rootsIn u fun r => rootsIn w fun r' => r != r'
+
+/-- `LawfulCells` of every node of every case. -/
+theorem states_lawful (x : Case) (fn : String) (i : Nat) : LawfulCells (x.states fn i).tc := OwnFixture.cells_lawful
 
 /-- `StartArgsAreValues`, of the starts that ran. -/
 def Case.startsPassValues (x : Case) (t : Taken) : Bool :=
@@ -632,7 +795,14 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("ends", ms.getLast?.any fun m => m.ended.isSome),
     ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
     ("RealizesCalls", h.all x.controlRealized),
-    ("PathsResolveByStep", x.pathsPlain),
+    ("ControlCellsStructural", x.entriesPlaced && h.all x.goesOn),
+    ("MembersRealized", x.membersPlaced && h.all x.membersStay),
+    ("SuppliedCodeConfined", x.suppliedPlaced && h.all x.suppliedConfined),
+    ("ConstArgsUnwritten", constArgsUnwritten x.prog),
+    ("PathsResolveByStep", x.pathsPlain && x.pathsSubstitute),
+    ("NamesNoSummary", x.namesNoSummary),
+    ("CoverPositionsKeptAt", x.coversPlain),
+    ("ParametersMissOpenedStatesAt", ms.all x.parametersMiss),
     ("StorageChangesNamedAt", steps.all fun (t, p) => x.changesNamed ms bs t p),
     ("StartArgsAreValues", h.all x.startsPassValues),
     ("RowsStayLocalIn", h.all (·.staysLocal x.rows)),
@@ -663,6 +833,12 @@ def Case.brokenBy (x : Case) : List (List String) :=
 some execution does not meet. -/
 def Case.failures (x : Case) : List String :=
   (if x.lost then ["the conclusion"] else []) ++ (x.runs.flatMap x.refused).eraseDups
+
+/-- The points whose rows run in no execution. -/
+def Case.idleRows (x : Case) : List Pt :=
+  let ran := (x.runs.flatMap fun h => h.filterMap fun t => t.frame?.map (·.2.point)).eraseDups
+  (x.code.zipIdx.flatMap fun (rows, k) => (List.range rows.length).map fun i => (k, i)).filter fun pt =>
+    !ran.contains pt
 
 /-! ## Rows of code -/
 
@@ -941,7 +1117,8 @@ def startedWithReference : Case where
       (NodeView.call { callee := fnName 1, args := [.ref [own "a" [.index "i"]]], starts := true } 0, [2], []),
       node [3] (takes (own "a")), node [4]], readsOne]
   code := [[initial (window 4 8),
-      fun a => .finish (.start (1, 0) (bound [("x", .ref (slot (v a "a") 3))]) none (0, 2) (some fun _ => [])),
+      fun a => .finish (.start (1, 0) (bound [("x", .ref (slot (v a "a") 3))]) none (0, 2)
+        (some (resultListWalk cells []))),
       fun a => takeFrom (v a "a") (goTo (0, 3)), fun _ => .finish (.join (0, 4)), exit], readsOneCode]
   roots := readsOneRoots
   facts := [((0, 1), .ltLen (.at 100) ⟨.binding "a", []⟩)]
@@ -962,16 +1139,29 @@ def suppliedLowers : Case :=
 def suppliedOverwrites : Case :=
   viaSupplied ring4 [into "window" fun w => .write w (.owned wider) (.finish (.ret [.unit]))]
 
-/-- `f(x, w)` makes the call `w^ = g()`, which returns a window of two elements,
-and shows `shown` beside an append. -/
+/-- `f(x, w)` appends and then makes the call `w^ = g()`, which returns a
+window of two elements, at a node that shows `shown`. -/
 def returnsInto (shown : List PathAccess) : Case :=
   pairWith slots4
     { pairFn 1 "Slots<u64>" appendRow with
-      body := bodyOf [(callTo 2 [] 1, [1], rd (par "x") :: appends (par "w") ++ shown), finished] }
-    [into "w" fun w => call 2 [] (1, 1) [w], leave]
+      body := bodyOf [node [1] (rd (par "x") :: appends (par "w")), (callTo 2 [] 1, [2], shown), finished] }
+    [into "w" fun w => appendTo w (goTo (1, 1)), into "w" fun w => call 2 [] (1, 2) [w], leave]
     [{ name := fnName 2, boundary := bnd [] [] ["Slots<u64>"],
        body := bodyOf [(.ret [(.owned, "Slots<u64>")], [], [])] }]
     [[fun _ => .finish (.ret [window 2 8])]]
+
+/-- `returnsInto` with a host function in place of `g`, whose call waits. While
+it waits, the frame of `f` stands at the point after the call. -/
+def hostReturnsInto (shown : List PathAccess) : Case :=
+  let x := returnsInto shown
+  { x with
+    prog := x.prog.map fun f =>
+      { f with
+        body := if f.name == fnName 2 then none else f.body
+        host := f.name == fnName 2
+        boundary := { f.boundary with waits := true } }
+    code := [(x.code[0]?).getD [], [into "w" fun w => appendTo w (goTo (1, 1)),
+      into "w" fun w => .finish (.host (fnName 2) [] true w [] (1, 2)), leave]] }
 
 /-- The callee's code sets what its first parameter was passed to the window. -/
 def retargets : Case :=
@@ -1001,9 +1191,42 @@ def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (3, 3))
 #eval expectEq "a statement ended by the call within it" (endsWithin.failures.contains "PassedStatesHeldAt") true
 
 /- The write of a call's result is named at the call, so a body whose row leaves
-it out is refused by EFF-2. Where no node shows it, the premise refuses it. -/
+it out is refused by EFF-2. Where the call's node shows no write, the code
+realizes no such call, whose result would go to a binding of the caller
+(`ResultsTo`), and the change of the window is one no node names. -/
 #eval expectEq "a shorter window returned into the parameter"
-  ((returnsInto [wr (par "w")]).refusals, (returnsInto []).refusals) ([["Accepted"]], [["StorageChangesNamedAt"]])
+  ((returnsInto [wr (par "w")]).refusals, (returnsInto []).refusals)
+  ([["Accepted"]], [["RealizesCalls", "StorageChangesNamedAt"]])
+/- The write a host makes is named at the node that made the call. -/
+#eval expectEq "a shorter window a host returns into the parameter"
+  ((hostReturnsInto [wr (par "w")]).refusals, (hostReturnsInto []).refusals)
+  ([["Accepted"]], [["RealizesCalls", "StorageChangesNamedAt"]])
+
+#eval expectNone "rows of a case that no execution runs"
+  ((kept.map (·.2) ++ [onlyLen, onlyHead appendRow, startedWithReference, lowersInState appendRow, overwritesInState,
+    suppliedLowers, suppliedOverwrites, returnsInto [], hostReturnsInto [], retargets, memberTakes, takenAfter]).zipIdx.flatMap
+      fun (x, k) => x.idleRows.map fun pt => s!"case {k}: {pt}")
+
+/-- Cases that break a premise no case above does: a callee that goes on where
+its body does not, a member that starts at no member point, supplied code that
+goes on in its caller, a cover that resolves nowhere, a row that names an unknown
+descendant, one that names a position, and a callee that opens again the state
+it was passed. -/
+def broken : List (String × Case) :=
+  [("ControlCellsStructural", pairWith slots4
+      { pairFn 1 "Slots<u64>" appendRow with
+        body := bodyOf [node [2] (rd (par "x") :: appends (par "w")), finished, finished] } (appending 1)),
+    ("MembersRealized", { memberAppends with inRun := [(1, 1), (1, 2)] }),
+    ("SuppliedCodeConfined", viaSupplied slots4 [fun _ => goTo (1, 1)]),
+    ("PathsResolveByStep", { appendOnce with roots := appendOnce.roots.take 1 }),
+    ("NamesNoSummary", pairOn slots4 (ent .writes "w" [.below 0 "r"] :: appendRow) (appending 1)),
+    ("CoverPositionsKeptAt", pairOn slots4 (ent .reads "w" [.index "i"] :: appendRow) (appending 1)),
+    ("ParametersMissOpenedStatesAt", { inState "Shelf" slots4 [] appendRow
+      [fun a => into "w" (fun w => .write (v a "s") (.ref ⟨w.root, []⟩) (goTo (1, 1))) a, leave] with
+        opened := [(0, "s"), (1, "s")] })]
+
+#eval expectNone "premises that do not refuse the case that breaks them"
+  ((broken.filter fun x => !x.2.failures.contains x.1).map (·.1))
 
 /- The caller may take the element once the call has returned. Asked of every
 activation that ever ran, the conclusion would be false of this program, which

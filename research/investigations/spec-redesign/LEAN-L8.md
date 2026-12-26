@@ -161,11 +161,12 @@ read premise of `DerivesSound`.
   read, so L8 does not read them. `SymCode` gives how each point's state
   arises (`Into`: an entry, a step with its acts, a join, a header, a call's
   continuation, a local invariant), and `statesOf` computes every point's
-  state from it. `Describes` (`ReadyArrivals.lean`) states that a symbolic
-  code is faithful to the machine: at every machine of every execution,
-  every strand that executes a row next is reached by a `SymRun` at its
+  state from it. `ArrivalsDescribedIn` (`ReadyArrivals.lean`) states that a
+  symbolic code is faithful to the machine in one execution: at every machine
+  of it, every strand that executes a row next is reached by a `SymRun` at its
   point. `DescribedRunsCovered` turns it, with `StepStaysCovered`, into
-  `CoveredRuns`, and `StateLaws` has no field for it. The construct table's
+  `ArrivalsCoveredIn` of that execution, `Describes` and `CoveredRuns` say the
+  two of every execution of a code, and `StateLaws` has no field for it. The construct table's
   parts give only its steps: each machine row taken from an arrival is its
   symbolic step's acts. L8 gives the `SymCode` of L2's `Source`
   (`srcCode`, `StateSourceCode.lean`): its edges are those `sourceRowWith`
@@ -180,12 +181,14 @@ read premise of `DerivesSound`.
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
   [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
   [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
-- **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
-  premises.** A `SymRun`'s entry takes the callee's requirements as holding
+- **SAFE-2's assembly (L14 by the skeleton): `ArrivalsDescribedIn` of each
+  execution that overlaps no members, and the contract premises.** SAFE-2
+  speaks of no other execution, and the assembly takes the premise as
+  `StatePremises.inOrder` (`DescribedInOrder`). A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
-  (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. For the executions that take no parallel
-  group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  (`PostconditionsAtReturn`), so the premise also says that they hold at
+  every real entry and return of such an execution. `piecesDescribe`
+  (`DescribeProof/Compose.lean`) concludes `DescribedInOrder` by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
   [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
@@ -2089,7 +2092,7 @@ the whole array, where the old conjunct holds and the corrected one fails
 returns (`selection_returned`).
 
 The correction strengthens a premise of `CallContinuationCovered` and of
-`SymRun`'s continuation case. `Describes` now has one more obligation at
+`SymRun`'s continuation case. `ArrivalsDescribedIn` now has one more obligation at
 every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
 resolution and validity of the selections that L4 supplies (see the
 hand-offs above), and the composition of part L8 (#893) does not.
@@ -2352,8 +2355,8 @@ The model stays stricter than EFF-5 in one case. It refuses a call that
 writes `len` of a window through one argument and accesses an element of the
 window through another.
 
-**What an assembly owes.** Whoever proves `Describes` for a program supplies
-the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
+**What an assembly owes.** Whoever proves `ArrivalsDescribedIn` of a
+program's executions supplies the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
@@ -2527,8 +2530,8 @@ takes that the fact's route is selected, as `JoinBoundsAtArrivals` does, and
 `State.WellFormed` admits a route on a fact of the join's source.
 
 `JoinBoundsAtArrivals` says what this gives of whole executions: at each
-ready strand of each execution, every bound of a join whose condition holds
-is true and every carried form is true. It is proved from
+ready strand of an execution the symbolic code describes, every bound of a
+join whose condition holds is true and every carried form is true. It is proved from
 `StepStaysCovered`, as `DescribedRunsCovered` is, and takes the same
 premises. Three of them are open where it is used: `StepStaysCovered`, which
 the composition proves; `DerivesSound`, which speaks of every frame the
@@ -2581,11 +2584,11 @@ had left open whether a clause reads the store through a value. It does not:
 `State.WellFormed` asks that each fact and carried form is stable, a stable
 term selects no referent, and `factsHold_of_agreement` and
 `carriedHold_of_agreement` carry such clauses across any history and any
-store that keeps the named constants. An assembly that proves `Describes`
-therefore owes neither comparison.
+store that keeps the named constants. An assembly that proves
+`ArrivalsDescribedIn` therefore owes neither comparison.
 
 **Affected blocks.** Only the composition (item 893) and the assemblies that
-prove `Describes` read `Untouched`. The statements of the other pieces are
+prove `ArrivalsDescribedIn` read `Untouched`. The statements of the other pieces are
 unchanged.
 
 ### The places a loop's header takes as changed (item 1771)
@@ -3077,8 +3080,9 @@ any machine after it (O4721).
   states `others`'s case of `StepStaysCovered`: the valuation that covered
   the arrival before the step covers it after, and the carried forms still
   hold.
-- `DescribedRunsCovered` (proved) gives `CoveredRuns` from `Describes`,
-  `StepStaysCovered` and its premises. `FirstCaseFactsOfDescribed`
+- `DescribedRunsCovered` (proved) gives `ArrivalsCoveredIn` from
+  `ArrivalsDescribedIn`, `StepStaysCovered` and its premises, execution by
+  execution, and so `CoveredRuns` from `Describes`. `FirstCaseFactsOfDescribed`
   (proved) gives the first case's `FirstCaseFacts` by that route. The
   kernel's walk still proves `FirstCaseFacts` on its own.
 
@@ -3105,8 +3109,8 @@ Checking the coverage of real frames after a host's production waits for a
 program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
-**What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#2021, open), which
+**What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
+of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (#1993 and #2063, open):
 
@@ -3220,13 +3224,15 @@ whose members are the adjacent call statements of one block; no row of the
 construct table (`sourceRowWith`, `Rows.lean`), a loop's among them, makes one. So a loop [PAR-2] runs as any other loop, whose
 states the symbolic code has, and needs no form of its own here.
 
-What an overlapped member's arrival reads is not settled. It has the bindings
+SAFE-2 does not speak of an execution that overlaps members, and nothing
+covers an overlapped member's arrival: it may come before an earlier member has
+written what the state records (`Fixtures/OverlapFacts.lean`). What it reads
+matters only to the proof that no member is stuck (#893). It has the bindings
 of the activation that reached the site, but its strand is its own, and its
 strand's record begins at the launch: it lacks that activation's store at entry
 and the edges its joins took. A referent of a rebound parameter, or a state
-that rests on an earlier join, is misread there. It is to be settled with what
-SAFE-2 says of overlapped members (#893). Their reads may also need a finer
-comparison than a root's whole place: the paths a reference parameter's row
+that rests on an earlier join, is misread there. Their reads may also need a
+finer comparison than a root's whole place: the paths a reference parameter's row
 reads. That would change only `coverPlaces` and `UntouchedKeepsCovered`.
 
 ### The atomic statement and the scope end
@@ -3844,8 +3850,8 @@ where the binding pointed as the block was entered. `ReadyArrivalsProof.lean` pr
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
-counting; and `ArrivalsCovered`, where `CoveredRuns` holds every arrival
-`arrivalsOf` reads is covered. The statements import no proof file, so a
+counting; and `ArrivalsCovered`, where an execution's ready strands are covered
+(`ArrivalsCoveredIn`) every arrival `arrivalsOf` reads of it is. The statements import no proof file, so a
 statement that reads them needs none of part L12's proofs.
 
 `arrivalRecords` keeps comparable data. The list `ArrivalState` maps each
