@@ -57,9 +57,9 @@ def noted : List String :=
 def through (x : String) : Source :=
   mainOf ([array "a" 3, "  let r = &a;"] ++ times 3 [s!"    set {x}[i] = i;"])
 
-/-- `copy` has the lines `body` over two reference parameters. -/
-def copy (row : String) (body : List String) : Source :=
-  programOf ([s!"fn copy(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
+/-- `pour` has the lines `body` over two reference parameters. -/
+def pour (row : String) (body : List String) : Source :=
+  programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
     ["  return unit;", "}"])
 
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
@@ -101,11 +101,15 @@ def expected : List (String × Source × List Listed) := [
   ("an iteration that leaves the loop",
     mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      break;", "    }", "    set a[i] = 1_u64;"]), []),
   ("each iteration copies its element of another parameter",
-    copy "reads(b), writes(a)" (times 3 ["    let x = b^[i];", "    set a^[i] = x;"]), [([0], 1, .loop)]),
+    pour "reads(b), writes(a)" (times 3 ["    let x = b^[i];", "    set a^[i] = x;"]), [([0], 1, .loop)]),
   ("the same into one element",
-    copy "reads(b), writes(a)" (times 3 ["    let x = b^[i];", "    set a^[0_u64] = x;"]), []),
-  ("two parameters", copy "writes(a), writes(b)" ["  set a^[0_u64] = 1_u64;", "  set b^[0_u64] = 2_u64;"],
+    pour "reads(b), writes(a)" (times 3 ["    let x = b^[i];", "    set a^[0_u64] = x;"]), []),
+  ("two parameters", pour "writes(a), writes(b)" ["  set a^[0_u64] = 1_u64;", "  set b^[0_u64] = 2_u64;"],
     [([0], 2, .run)]),
+  ("a fixed element below the range",
+    mainOf (array "a" 3 :: ["  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];", "    set a[i] = x;", "  }"]),
+    [([1], 1, .loop)]),
+  ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
   ("two elements", two 0 1, [([1], 2, .run)]),
   ("one element twice", two 1 1, []),
   ("a conditional beside an assignment",

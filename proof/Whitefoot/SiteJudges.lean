@@ -111,7 +111,7 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
 
 /-- The state both accesses are made in. `points` are the points of each member
-whose states enter it. `lower` says which iteration's binder is the lower. It
+whose states enter it, after an iteration's header, which has its binder. `lower` says which iteration's binder is the lower. It
 is none where a point has no state. -/
 def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteStateSetting src)) := do
   let (st, binder) ← s.launch prm src
@@ -119,9 +119,12 @@ def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteState
     | some (v, ver) => [v, ver]
     | none => []
   let shared := fun x => st.has x && !own.contains x
+  let header : List SPt := match s.first.getLast? with
+    | some (.iteration q) => [{ fn := s.f.name, pos := q, tag := "header" }]
+    | _ => []
   let side := fun (st : State (siteStateSetting src)) (second : Bool) =>
     let states := s.states prm src second
-    (points second).foldlM (init := st) fun st p =>
+    (header ++ points second).foldlM (init := st) fun st p =>
       (states.lookup p).map (addSide shared (sideTag second) st)
   let st ← side st false
   let st ← side st true
@@ -375,7 +378,7 @@ def state : Option (State (siteStateSetting src)) := do
   let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let (_, binder) ← s.launch prm src
   let (binder, _) ← binder
-  let st ← s.state prm src (fun _ => [{ fn := l.f.name, pos := l.loop, tag := "header" }]) false
+  let st ← s.state prm src (fun _ => []) false
   l.named prm src binder st
 
 /-- The value a term names in a state, where it is a name. -/
