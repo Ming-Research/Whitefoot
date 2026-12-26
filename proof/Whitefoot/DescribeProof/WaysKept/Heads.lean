@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowKept
+import Whitefoot.RowPrefix
 
 /-! # What a step keeps above a place it does not write
 
@@ -11,7 +12,8 @@ events writes or consumes at that place or above it (`stepAt_heads`), and
 between two machines of one execution so does the whole trace between them
 (`reaches_heads`). An event at a strict ancestor of a place ends every
 reference to the place [REF-2]; the heads above a place that no event ended are
-therefore the ones they were (`headsAbove`).
+therefore the ones they were (`Path.above`), and so are those above each
+place a reference refers to that is still valid (`Path.valid`).
 
 The proof is an instance of the walk over every kind of step (`StepWalk`)
 beside the one of `FrameStep`, whose relation gives the trace, the activations
@@ -52,14 +54,14 @@ def Heads (a m : Machine P) : Prop :=
   ∀ q, Alive a m q → SameHead (a.store.get? q) (m.store.get? q) ∨ Covered (stepEvents a m) q
 
 /-- The relation of `FrameStep` with the heads. -/
-def Kept (s : StrandId) (a m : Machine P) : Prop := Rel s a m ∧ Heads a m
+def Kept (s : StrandId) (a m : Machine P) : Prop := FrameStep.Rel s a m ∧ Heads a m
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
 
 theorem Kept.refl (h : Inv a) : Kept s a a := ⟨.refl h, fun _ _ => .inl (.same _)⟩
 
 /-- The heads go on from `m` to `n`, which appends the events `new`. -/
-theorem Kept.go (h : Kept s a m) (rel : Rel s a n) (new : List Event)
+theorem Kept.go (h : Kept s a m) (rel : FrameStep.Rel s a n) (new : List Event)
     (trace : n.trace.toList = m.trace.toList ++ new)
     (acts : ∀ act ∈ n.store.acts, act ∈ a.store.acts → act ∈ m.store.acts)
     (store : ∀ q, Alive a n q → SameHead (m.store.get? q) (n.store.get? q) ∨ Covered new q) :
@@ -74,12 +76,12 @@ theorem Kept.go (h : Kept s a m) (rel : Rel s a n) (new : List Event)
   · exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, more⟩
 
 /-- A machine with the store of `m`. -/
-theorem Kept.still (h : Kept s a m) (rel : Rel s a n) (new : List Event)
+theorem Kept.still (h : Kept s a m) (rel : FrameStep.Rel s a n) (new : List Event)
     (trace : n.trace.toList = m.trace.toList ++ new) (store : n.store = m.store) : Kept s a n :=
   h.go rel new trace (fun act ha _ => by rw [store] at ha; exact ha)
     (fun q _ => .inl (by rw [store]; exact .same _))
 
-theorem Kept.quiet (h : Kept s a m) (rel : Rel s a n) (trace : n.trace = m.trace) (store : n.store = m.store) :
+theorem Kept.quiet (h : Kept s a m) (rel : FrameStep.Rel s a n) (trace : n.trace = m.trace) (store : n.store = m.store) :
     Kept s a n :=
   h.still rel [] (by rw [trace, List.append_nil]) store
 
@@ -95,7 +97,7 @@ theorem put_heads {t t' : Store} {p : Place} {w : Option Held} (put : t.put p w 
 
 /-- A store whose heads change only where the events `ks` cover. -/
 theorem Kept.stores (h : Kept s a m) (t : Store) (y : StrandId) (ks : List EvKind)
-    (acts : t.acts = m.store.acts) (rel : Rel s a (({ m with store := t } : Machine P).emit y ks))
+    (acts : t.acts = m.store.acts) (rel : FrameStep.Rel s a (({ m with store := t } : Machine P).emit y ks))
     (changed : ∀ q, SameHead (m.store.get? q) (t.get? q) ∨
       ∃ x, EvKind.access x ∈ ks ∧ x.writes = true ∧ x.place.covers q = true) :
     Kept s a (({ m with store := t } : Machine P).emit y ks) := by
@@ -142,15 +144,15 @@ theorem Kept.drop (h : Kept s a m) (act : ActId) : Kept s a (m.dropActivation ac
   rw [same]
   exact .same _
 
-theorem Kept.set (h : Kept s a m) (rel : Rel s a (m.setStrand st)) : Kept s a (m.setStrand st) :=
+theorem Kept.set (h : Kept s a m) (rel : FrameStep.Rel s a (m.setStrand st)) : Kept s a (m.setStrand st) :=
   h.quiet rel rfl rfl
 
-theorem Kept.setCounts (h : Kept s a m) {o : StrandId} {k : Counts} (rel : Rel s a (m.setCounts o k)) :
+theorem Kept.setCounts (h : Kept s a m) {o : StrandId} {k : Counts} (rel : FrameStep.Rel s a (m.setCounts o k)) :
     Kept s a (m.setCounts o k) :=
   h.quiet rel rfl rfl
 
 /-- A machine that begins one activation, which `a` does not have. -/
-theorem Kept.begun (h : Kept s a m) (rel : Rel s a n) {act : ActId} {args : List (String × Held)}
+theorem Kept.begun (h : Kept s a m) (rel : FrameStep.Rel s a n) {act : ActId} {args : List (String × Held)}
     (new : List Event) (trace : n.trace.toList = m.trace.toList ++ new)
     (store : n.store = bindArgs m.store act args) (fresh : act ∉ a.store.acts) : Kept s a n := by
   obtain ⟨hacts, hroots⟩ := bindArgs_roots m.store act args
@@ -173,7 +175,7 @@ theorem Kept.memberNext (h : Kept s a m) {o : StrandId} (ho : a.originOf s = o) 
   have rel := h.1.memberNext ho hx y site cells r k entry args
   have hr : (startBase m y o site cells r k entry args).record = true := h.1.now.record
   revert rel
-  show Rel s a ((startBase m y o site cells r k entry args).emit y _) →
+  show FrameStep.Rel s a ((startBase m y o site cells r k entry args).emit y _) →
     Kept s a ((startBase m y o site cells r k entry args).emit y _)
   rw [emit_eq _ y _ hr]
   intro rel
@@ -300,7 +302,7 @@ theorem Kept.complete : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pendi
 
 /-- A put whose access is among the events. -/
 theorem Kept.put (h : Kept s a m) {t : Store} {p : Place} {w : Option Held} (y : StrandId) (ks : List EvKind)
-    (put : m.store.put p w = some t) (bound : Bound t) {x : Access} (mem : EvKind.access x ∈ ks)
+    (put : m.store.put p w = some t) (bound : FrameStep.Bound t) {x : Access} (mem : EvKind.access x ∈ ks)
     (writes : x.writes = true) (at_ : x.place = p) :
     Kept s a (({ m with store := t } : Machine P).emit y ks) := by
   refine h.stores t y ks (put_acts put)
@@ -557,7 +559,7 @@ theorem headsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
                        resultTo := dest, resultRelease := walk }] } : Machine P).setCounts o
         { m.counts o with started := (m.counts o).started + 1 }
       have hr : N.record = true := h.1.now.record
-      change Rel s a (N.emit y _) at rel
+      change FrameStep.Rel s a (N.emit y _) at rel
       show Kept s a (N.emit y _)
       rw [emit_eq N y _ hr] at rel ⊢
       exact h.begun rel _ (trace_toList_append _ _) rfl (h.1.freshChild o)
@@ -604,41 +606,58 @@ and the heads. -/
 structure Path (m n : Machine P) : Prop where
   trace : m.trace.toList <+: n.trace.toList
   numbered : ∀ act ∈ n.store.acts, act ∈ m.store.acts ∨ ¬ Allocated m act
+  grow : ∀ act, Allocated m act → Allocated n act
   heads : Heads m n
+
+theorem Path.refl (m : Machine P) : Path m m :=
+  ⟨List.prefix_refl _, fun _ ha => .inl ha, fun _ al => al, fun _ _ => .inl (.same _)⟩
+
+theorem Kept.path (h : Kept s m n) : Path m n where
+  trace := h.1.trace
+  numbered := h.1.numbered
+  grow := fun _ al =>
+    ⟨Nat.lt_of_lt_of_le al.1 (h.1.grow _).1, reservedGrow al.2 (fun y => (h.1.grow y).2)⟩
+  heads := h.2
+
+theorem Path.trans {k : Machine P} (h : Inv m) (p : Path m n) (r : Path n k) : Path m k := by
+  refine ⟨p.trace.trans r.trace, ?_, fun act al => r.grow act (p.grow act al), ?_⟩
+  · intro act ha
+    rcases r.numbered act ha with mid | new
+    · exact p.numbered act mid
+    · exact .inr fun al => new (p.grow act al)
+  · intro q live
+    have mid : Alive m n q := fun act name root => by
+      obtain ⟨old, now⟩ := live act name root
+      refine ⟨old, ?_⟩
+      rcases r.numbered act now with yes | new
+      · exact yes
+      · exact absurd (p.grow act (h.acts act old)) new
+    obtain ⟨es, eq⟩ := r.trace
+    have ev : stepEvents m k = stepEvents m n ++ es := stepEvents_extend p.trace eq.symm
+    have ev' : stepEvents n k = es := by
+      unfold stepEvents
+      rw [← eq, ← Array.length_toList, List.drop_left]
+    rcases p.heads q mid with same | ⟨e, he, more⟩
+    · rcases r.heads q (fun act name root => ⟨(mid act name root).2, (live act name root).2⟩) with
+        same' | ⟨e, he, more⟩
+      · exact .inl (same.trans same')
+      · rw [ev'] at he
+        exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, more⟩
+    · exact .inr ⟨e, by rw [ev]; exact List.mem_append_left _ he, more⟩
 
 theorem reaches_heads {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (path : Reaches c env m n) (h : Inv m) : Path m n := by
   induction path with
-  | refl => exact ⟨List.prefix_refl _, fun _ ha => .inl ha, fun _ _ => .inl (.same _)⟩
+  | refl => exact .refl _
   | step m m' m'' src first _ ih =>
-    have rel := stepAt_rel h first
-    have ih := ih rel.now
-    have grow : ∀ act, Allocated m act → Allocated m' act := fun act al =>
-      ⟨Nat.lt_of_lt_of_le al.1 (rel.grow _).1, reservedGrow al.2 (fun y => (rel.grow y).2)⟩
-    refine ⟨rel.trace.trans ih.trace, ?_, ?_⟩
-    · intro act ha
-      rcases ih.numbered act ha with mid | new
-      · exact rel.numbered act mid
-      · exact .inr fun al => new (grow act al)
-    · intro q live
-      have mid : Alive m m' q := fun act name r => by
-        obtain ⟨old, now⟩ := live act name r
-        refine ⟨old, ?_⟩
-        rcases ih.numbered act now with yes | new
-        · exact yes
-        · exact absurd (grow act (h.acts act old)) new
-      obtain ⟨es, eq⟩ := ih.trace
-      have ev : stepEvents m m'' = stepEvents m m' ++ es := stepEvents_extend rel.trace eq.symm
-      have ev' : stepEvents m' m'' = es := by
-        unfold stepEvents
-        rw [← eq, ← Array.length_toList, List.drop_left]
-      rcases stepAt_heads h first q mid with same | ⟨e, he, more⟩
-      · rcases ih.heads q (fun act name r => ⟨(mid act name r).2, (live act name r).2⟩) with
-          same' | ⟨e, he, more⟩
-        · exact .inl (same.trans same')
-        · rw [ev'] at he
-          exact .inr ⟨e, by rw [ev]; exact List.mem_append_right _ he, more⟩
-      · exact .inr ⟨e, by rw [ev]; exact List.mem_append_left _ he, more⟩
+    have kept := (headsWalk c env src.concerns).source (headsHost src.concerns) (Kept.refl h) first
+    exact kept.path.trans h (ih kept.1.now)
+
+/-- The machine just after a row's events is on the way too. -/
+theorem Path.row (h : Inv m) (p : Path m n) (now : Inv n) {r : StrandReach} {code : Row P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (ok : execRow r code n.store [] = .ok t evs ctl) (y : StrandId) :
+    Path m (n.afterRow y t evs) :=
+  p.trans h ((Kept.refl (s := y) now).row (y := y) ok).path
 
 /-- An event that writes or consumes a strict ancestor of `z` ends a reference
 to `z` [REF-2]. -/
@@ -665,21 +684,50 @@ theorem covered_ends {e : Event} {x : Access} {q z : Place} (kind : e.kind = .ac
     · exact proper
     · exact eaten
 
-/-- Between two machines of an execution, the head of every place above `z` is
+/-- On the way from one machine to another, the head of every place above `z` is
 kept where no event between them ends a reference to `z`. -/
-theorem headsAbove {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
-    (path : Reaches c env m n) (h : Inv m) {z : Place} (live : Alive m n z)
-    (open_ : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e = some ev →
+theorem Path.above (path : Path m n) {z : Place} (live : Alive m n z)
+    (spared : ∀ e ∈ stepEvents m n, ∀ ev, invEvOf (fun _ => none) e = some ev →
       invalidates machineRel ev z = false)
     {q : Place} (above : q.covers z = true) (lt : q.path.length < z.path.length) :
     SameHead (m.store.get? q) (n.store.get? q) := by
   have root := (ov_covers_iff.mp above).1
-  rcases (reaches_heads path h).heads q (fun act name r => live act name (root.trans r)) with
+  rcases path.heads q (fun act name r => live act name (root.trans r)) with
     same | ⟨e, he, x, kind, writes, covers⟩
   · exact same
   · obtain ⟨ev, is, ends⟩ := covered_ends kind writes covers above lt
-    rw [open_ e he ev is] at ends
+    rw [spared e he ev is] at ends
     cases ends
+
+/-- No event after a reference was put into a root ends it, where the root's
+reference is valid [REF-2]. -/
+theorem spared_after {h : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid h r = true) (last : lastBind h r = some (i, ts, base)) {k : Nat} (later : i < k)
+    {e : Event} (at_ : h[k]? = some e) {ev : InvEv Place Root} (is : invEvOf (fun _ => none) e = some ev)
+    {z : Place} (mem : z ∈ ts) : invalidates machineRel ev z = false := by
+  simp only [refValid, refValidWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
+  have inside : k < h.size := (Array.getElem?_eq_some_iff.1 at_).1
+  have here := valid k ⟨inside, decide_eq_true later⟩
+  rw [at_] at here
+  simp only [is, Bool.and_eq_true, Bool.not_eq_true'] at here
+  exact Bool.eq_false_iff.2 (List.any_eq_false.1 here.2.1.1 z mem)
+
+/-- A reference that a root had at the machine `m` and that is valid at a later
+one keeps the head of every value above each place it refers to. -/
+theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
+    {z : Place} (mem : z ∈ ts) (live : Alive m n z) {q : Place} (above : q.covers z = true)
+    (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) := by
+  refine path.above live (fun e he ev is => ?_) above lt
+  obtain ⟨j, at_⟩ := List.getElem?_of_mem he
+  unfold stepEvents at at_
+  rw [List.getElem?_drop, Array.getElem?_toList] at at_
+  exact spared_after valid last (Nat.lt_of_lt_of_le old (Nat.le_add_right _ _)) at_ is mem
+
+/-- The tag of the value at a place is part of its head. -/
+theorem head_tag {x y : Option Held} (h : SameHead x y) :
+    (match y with | some (.owned w) => w.tag? | _ => none) = (match x with | some (.owned w) => w.tag? | _ => none) := by
+  cases h <;> rfl
 
 end StepHeads
 end Kernel

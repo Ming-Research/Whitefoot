@@ -201,8 +201,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
         suffices look : I.payloadField (.owned (.named id ts cs fs)) (((d.variantsByTag id).map (·.name))[tag]'lt)
             ((var.fields.map (·.name))[i]'inside) = some (i, .owned v) from .payload _ _ _ i _ names look rfl idx
         unfold payloadField
-        rw [tagged_]
-        simp only [Option.bind_some, idx, held, fieldIdx, variant, at_, mode, Option.map_some]
+        simp only [tagged_, Option.bind_some, idx, held, fieldIdx, variant, at_, mode, Option.map_some]
       | _ => simp [L3.payloadTypes, parts] at listed
   | _ =>
     unfold L3.payloadTypes at listed

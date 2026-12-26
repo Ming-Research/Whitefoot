@@ -78,14 +78,14 @@ theorem callPlaces_mem {s : Store} {w : String × RowRegion} {t : RefTarget} {qs
 theorem ancestors_written (h : CallReturned σ st info v a a' params result) {w : String × Place}
     (mem : w ∈ callPlaces σ st info v a.store) : ancestorsKept a.store a'.store w.2 = true := by
   unfold callPlaces at mem
-  obtain ⟨x, write, mem⟩ := List.mem_flatMap.1 mem
-  obtain ⟨t, selected, mem⟩ := List.mem_flatMap.1 mem
-  obtain ⟨q, mem, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨x, write, rest⟩ := List.mem_flatMap.1 mem
+  obtain ⟨t, selected, more⟩ := List.mem_flatMap.1 rest
+  obtain ⟨q, listed, rfl⟩ := List.mem_map.1 more
   obtain ⟨t', qs, one, rows, all⟩ := h.2.2.2.1 x write
   rw [one] at selected
   obtain rfl := List.mem_singleton.1 selected
-  rw [rows] at mem
-  exact (all q mem).2.2.2
+  rw [rows] at listed
+  exact (all q listed).2.2.2
 
 /-- What a place holds that overlaps no written one is what it held. -/
 theorem held_unwritten (h : CallReturned σ st info v a a' params result) {p : Place}
