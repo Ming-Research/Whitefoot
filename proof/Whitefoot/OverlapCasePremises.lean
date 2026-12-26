@@ -18,9 +18,9 @@ machine under the two choices the case's one site admits, `PremiseWalk.lean`
 carries them to every environment that chooses alike at the site, and the
 forms' soundness (`PremiseFormsProof.lean`) gives the premises.
 
-The premises the statements take of every point of the code, whatever the
-store (`StartArgsAreValues`, `CellsAccumulate`), hold of every code with
-sites from a source (`SourceRowsProof.lean`). An environment whose trusted
+That every argument a start passes is a value (`StartArgsAreValues`), at every
+point of the code and whatever the store, holds of every code with sites from
+a source (`SourceRowsProof.lean`). An environment whose trusted
 base reports no exhaustion is a hypothesis where a statement takes one.
 `OverlapCaseTrees.lean` applies the statements to the case.
 
