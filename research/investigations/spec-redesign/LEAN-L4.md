@@ -2400,14 +2400,15 @@ statements read of code:
   - after the step the activation's values fit their types as conjuncts 1, 3
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
-  - a return carries a value exactly where its node's return has one
-    (`controlMatches`), and the value fits the function's declared result
-    type (`Body.result`, `retFits`);
+  - a return carries one value for each source its node's return has
+    (`controlMatches`), and each value fits the declared result of its place
+    in the list (`Body.results`, `retFits`);
 - every creation carries the derived walk of its type as a function
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`);
+- the entry takes no parameter (`entryTakesNothing`) and has at most one
+  result (`entryReturnsOne`);
 - each step carries the captured symbols of a frame's valid references
   (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
   first frame or a caller newly waiting, `CapturesCarried` relates the
@@ -2542,9 +2543,9 @@ both option 1, `StartsWalkTheirType` since item 1798, and
 `ReturnedCopiesOwnNothing` since item 1918). A sixth,
 `HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
 handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
-program calls owe it. The independent count `Realized.CountHandles` also takes
-the first three and this one, which must be supplied before race freedom is
-available.
+program calls owe it. The independent count `Realized.CountHandles` takes the
+first three and the sixth, and what it takes must be supplied before race
+freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -10895,10 +10896,11 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. Since #1952 it also takes that the rows
-  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
-  literal holds a handle (`literalsWithoutHandles`), which the count alone does
-  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes
+  that the rows keep the types of the handles they hand on
+  (`RowsKeepHandleTypes`) and that no literal holds a handle
+  (`literalsWithoutHandles`), which the count alone does not
+  ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11621,12 +11623,12 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
-functions wait
-(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
-Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
-rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
-program that no literal holds a handle (`literalsWithoutHandles`). It
-only protects the objects of unfinished statements. The release and counting statements still need their own
+functions wait (`WaitsFormed`) and the fit of the states' contents
+(`StateContentsFit`). Since #1952 ([its record](LEAN-L4/1952.md)) the provider
+also owes that its rows keep the types of the handles they hand on
+(`RowsKeepHandleTypes`), and the program that no literal holds a handle
+(`literalsWithoutHandles`). It only protects the objects of unfinished
+statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements
@@ -16085,9 +16087,10 @@ in a step of its own (`discardPhase`), where the parameters give the releases
   (REF-1), so after one the parameter's own binding no longer gives the target
   the first two rules speak of.
 - **Several results.** The rows give one value for each declared result, as
-  chapter 9 asks. Chapter 7's bodies name at most one result and
-  `controlMatches` compares a return's values with it, so a function with
-  several results realizes no body. #1891 owns this.
+  chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
+  compares a return's values and a call's destinations with them in order
+  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
+  #2017).
 
 **What stays open.** Every other program (#1225), the constructs
 `controlMatches` does not admit (#1876, #1889, #1890), and bodies read off

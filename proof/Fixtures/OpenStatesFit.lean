@@ -81,11 +81,11 @@ def opened (inside : Ev T) (callees : List (Body T)) : Lowered :=
 
 /-- `f(&v)` writes the word of the state and passes the other field on to
 `g`, which writes it whole. -/
-def nestedWrites : Lowered := opened (.call 1 [.ref (via "v")] [via "v"] none false) [
+def nestedWrites : Lowered := opened (.call 1 [.ref (via "v")] [via "v"] [] false) [
   { params := [("p", "Outer", .ref)], row := [rowWrites "p"]
     nodes := [
       nd [.assign (via "p" [.field 1]) (.leaf (lit (u 5))), .scopeExit []] [1],
-      nd [.call 2 [.ref (via "p" [.field 0])] [via "p" [.field 0]] none false] [2],
+      nd [.call 2 [.ref (via "p" [.field 0])] [via "p" [.field 0]] [] false] [2],
       nd [retUnit] []] },
   { params := [("q", "Inner", .ref)], row := [rowWrites "q"]
     nodes := [
@@ -95,12 +95,12 @@ def nestedWrites : Lowered := opened (.call 1 [.ref (via "v")] [via "v"] none fa
 /-- `f(true, &v)` writes the word of the state and transfers to itself with
 `false`, where it writes the other field. -/
 def selfTransfer : Lowered :=
-  opened (.call 1 [.own (lit (bool true)), .ref (via "v")] [via "v"] none false) [
+  opened (.call 1 [.own (lit (bool true)), .ref (via "v")] [via "v"] [] false) [
     { params := [("more", "bool", .own), ("p", "Outer", .ref)], row := [rowWrites "p"]
       nodes := [
         nd [.branch (B "more")] [1, 4],
         nd [.assign (via "p" [.field 1]) (.leaf (lit (u 5))), .scopeExit []] [2],
-        nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p"] none true,
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p"] [] true,
           .scopeExit [["more", "p"]]] [3],
         nd [.transfer 1 2] [],
         nd [.assign (via "p" [.field 0]) (.leaf (lit (strct [u 8]))), .scopeExit []] [5],
@@ -109,14 +109,14 @@ def selfTransfer : Lowered :=
 
 /-- An identity function of an `Inner`. -/
 def keep : Body T :=
-  { params := [("old", "Inner", .own)], result := some "Inner"
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+  { params := [("old", "Inner", .own)], results := ["Inner"]
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }
 
 /-- `set v^.0 = keep(move v^.0)` in the opening frame. -/
 def updateHere : Lowered := opened (.update (via "v" [.field 0]) 1 [] []) [keep]
 
 /-- `f(&v)`, whose body is `set p^.0 = keep(move p^.0)`. -/
-def updateBelow : Lowered := opened (.call 1 [.ref (via "v")] [via "v" [.field 0]] none false) [
+def updateBelow : Lowered := opened (.call 1 [.ref (via "v")] [via "v" [.field 0]] [] false) [
   { params := [("p", "Outer", .ref)], row := [rowWrites "p" [.field 0]]
     nodes := [
       nd [.update (via "p" [.field 0]) 2 [] []] [1],
