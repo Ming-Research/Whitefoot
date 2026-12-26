@@ -928,8 +928,9 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
 
 private theorem memberCallRow_ends {pt : SourcePt} (held : c.callHeld pt.fn pt.pos = true) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (memberCallRow c.base.params c.base.source pt caller) := by
+  have whole := held
   unfold SiteCode.callHeld at held
-  obtain ⟨run, held⟩ := Bool.and_eq_true_iff.mp held
+  have held := (Bool.and_eq_true_iff.mp held).2
   cases info : (c.base.source.fn? pt.fn).bind fun f => posInfo f pt.pos with
   | none =>
     rw [info] at held
@@ -947,10 +948,7 @@ private theorem memberCallRow_ends {pt : SourcePt} (held : c.callHeld pt.fn pt.p
   refine ends_callRow (mk := fun q _ => q) (fun q _ none => placed_source none) ?_
   intro r resumed
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
-  refine ⟨.inr rfl, ?_⟩
-  show (c.inRun pt.fn pt.pos && _) = true
-  rw [run, info]
-  exact held
+  exact ⟨.inr rfl, whole⟩
 
 end RowReasons
 
