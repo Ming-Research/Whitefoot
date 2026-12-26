@@ -1256,14 +1256,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         let operator = self.infix_operator_node(tail)?;
         let operation = self.infix_operation(operator)?;
-        // [REL-1] the draft writes a definition as a relation, whose only
-        // infix operators are the mathematical three, the comparisons and
-        // the domain queries: any other infix row derives from no relation.
-        let derives = self.rule_set() == crate::RuleSet::Active
-            || Checker::clause_affine_operation(operation)
-            || operation.is_comparison()
-            || operation.is_defined_query();
-        if !derives || !Checker::clause_admits_integer_row(operation) {
+        if !Checker::clause_admits_integer_row(operation) {
             return self.invalid_clause(clause, entry);
         }
         let left = self
