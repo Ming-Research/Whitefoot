@@ -21,6 +21,12 @@ variable {T K C P : Type}
 theorem roots_imp {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (imp : ∀ R, A R → B R) : x.RootsIn B :=
   ⟨fun p hp => imp _ (h.1 p hp), fun b hb => imp _ (h.2 b hb)⟩
 
+theorem argument_mem {callee : Boundary T K} {args : List CallArg} {x : String} {a : CallArg}
+    (h : callee.argument args x = some a) : a ∈ args := by
+  unfold Boundary.argument at h
+  obtain ⟨i, _, supplied⟩ := Option.bind_eq_some_iff.mp h
+  exact List.mem_of_getElem? supplied
+
 /-- A call node's call passes no constant to a parameter its callee writes. -/
 theorem constArgs_site {prog : Prog T K} (h : ConstArgsUnwritten prog) {fn : String} {f : Fn T K} {b : BodyView T}
     {k : Nat} {site : CallSite} (hf : prog.fn? fn = some f) (hb : f.body = some b)
@@ -131,12 +137,17 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
     have here₀ : Reaches c env (ms n) (ms p) := H.run.reaches path (Nat.le_refl _)
     have to_ : Reaches c env (ms (j + 1)) (ms n) := H.run.reaches after path
     have I := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
-    have rows : RowApartOn gf.boundary (r.states gn k) (r.val (ms j) g) ((ms j).store.recall (ms p).store g.act)
-        g.act := by
-      refine rowApartOn I (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_
+    have rooted : ∀ w cv x l, (w, cv) ∈ comparedCovers gf.boundary → cv.root = .refParam x →
+        (r.states gn k).resolve cv = some l → l.known.root = .refParam x :=
+      fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root
+    have misses : ∀ x a u v, gf.boundary.refParams.contains x = true → (r.states gn k).opened.contains a = true →
+        rootSel ((ms j).store.recall (ms p).store g.act) g.act (.refParam x) = some u →
+        rootSel ((ms j).store.recall (ms p).store g.act) g.act (.state a) = some v →
+        u.RootsIn fun R => v.RootsIn fun R' => R ≠ R' := by
       intro x a u v param opened hu hv
       rw [rootSel_recall] at hu hv
       exact (H.kept _ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
+    have rows := rowApartOn I rooted misses
     obtain ⟨held, ch, named, through⟩ :=
       (H.passed.called _ used n s st fr site.callee i f b path run rfl at').1 j s₀ st₀ g gn k gf gb site begins after at₀ node
         rfl
@@ -169,7 +180,11 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
         refine ⟨(deref_of (p := ⟨.refParam x, ts⟩)).mp (H.paths.resolved _ _ _ _ res), l, us, hl, rfl, shapes, ?_⟩
         exact ((H.kept _ here₀).1 s st fr site.callee i f b run at').1 _ s₀ st₀ g _ gn k gf gb site ch w cv q x ts l
           us begins to_ at₀ node rfl named compared root res hl hq
-    exact linked.coversApart facts.1 facts.2 ok (fun _ _ res => H.paths.rooted _ _ _ _ res)
+    have plain : ∀ x paths l, f.boundary.argument site.args x = some (.ref paths) →
+        (r.states gn k).resolve (ch x) = some l → PlainSteps l.allSteps := fun x paths l arg res =>
+      H.paths.passed gn gf gb k site paths (ch x) l at₀.fn at₀.body reached₀ node (argument_mem arg)
+        (chosen x paths arg) res
+    exact linked.coversApart facts.1 facts.2 (rowsRemoved I rooted misses) plain ok (fun _ _ res => H.paths.rooted _ _ _ _ res)
       (passed_roots (constArgs_site H.consts at₀.fn at₀.body node) resolved
         (accepted_row H.laid.accepted at₀.fn at₀.body) node chosen I.constant)
   | @member j n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>

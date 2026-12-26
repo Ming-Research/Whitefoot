@@ -198,6 +198,9 @@ exactly these across two arguments [EFF-5].
   (`Sel.beside`).
 - `around`: where one of the two ends sooner, what the other selects clears the
   storage it ends at (`Sel.clears`).
+- `removed`: where one of the two ends in a window's last or filled part, what
+  the other selects lies nowhere below the window and is no range of its
+  elements, an empty one included (`Sel.Outside`).
 - `constant`: a parameter the row writes refers to no named constant. -/
 structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop where
@@ -207,6 +210,10 @@ structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o 
   around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
     (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
+  removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
+    (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
+    (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
+      ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.beside (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
     u.RootsIn fun R => ∀ k, R ≠ .constant k
 
