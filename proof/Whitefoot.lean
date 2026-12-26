@@ -868,6 +868,7 @@ import Whitefoot.OwnProofs.OtherStrands
 import Whitefoot.OwnProofs.RowStepsAgree
 import Whitefoot.OwnProofs.UpdateTarget
 import Whitefoot.OwnProofs.UpdateReturn
+import Whitefoot.OwnProofs.HoldingEnds
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.HostWrites
