@@ -103,6 +103,10 @@ A Lean call comparison takes of the length an element or a segment is looked up 
 - replaced: a limit that left out rows naming a window part, page or segment, or an element beside another written measure, was on main; the owner changed it, because refusing at the declaration entries no function performs gives the limit from acceptance, with the states' versions kept.
 - replaced: comparing the length as a word of an element's lookup, with a limit leaving those calls out, was on main; the architect changed it for the owner, because the specification holds a length and an element apart and accepts such calls [WIN-2].
 
+### decision l8-a-called-functions-window-parts-are-every-slot-it-reaches
+In the Lean state a call that runs a body reads its row's `last` as every filled slot and `next` as every free one, as the caller's row that covers it; an operation table row's part is one slot.
+- rejected: an agent proposed widening the two parts in chapters 7 and 9 as well; the architect rejected it for the owner, because those chapters judge each access at the length it is made at, which is right, and would lose exact answers and need merged proofs redone.
+
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
 - rejected: a reviewer agent proposed that a call's version take newly shown parts from the returned store, sparing the premise `shownAlike`; the architect rejected it for the owner, because STATE-3 reads the old version apart from the written place, and versions would need formals' observations.
