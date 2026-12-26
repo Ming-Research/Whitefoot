@@ -94,7 +94,24 @@ def RegionAlike (σ : StateSetting) (tc : TypeCells T) (pos : String → Sym →
   ∃ front back base, steps = front ++ back ∧ PathAlike σ tc pos t (r.path ++ r.suffix) front base ∧
     SelectionAlike σ tc pos base r.selection back ∧ (r.selection = .whole ∨ r.suffix = [])
 
+/-- An entry through a reference to a range, as the states and as chapter 9 read
+it: the whole range, a part of it by its ends, or what goes on from one of its
+elements. The slots of the storage the range was taken of have no say. -/
+inductive RunAlike (σ : StateSetting) (tc : TypeCells T) (pos : String → Sym → Prop) (t : σ.Ty) :
+    RowRegion → List (StepR T) → Prop
+  | whole : RunAlike σ tc pos t ⟨[], .whole, []⟩ []
+  | interval {lo hi : String} {b : T} {l h : Sym} : pos lo l → pos hi h →
+      RunAlike σ tc pos t ⟨[], .interval lo hi, []⟩ [.range b l h]
+  | element {r : RowRegion} {x : String} {rest : SPath} {b : T} {s : Sym} {u v : σ.Ty} {front back : List (StepR T)} :
+      r.path ++ r.suffix = .index x :: rest → (r.selection = .whole ∨ r.suffix = []) → σ.element t = some u →
+      pos x s → PathAlike σ tc pos u rest front v → SelectionAlike σ tc pos v r.selection back →
+      RunAlike σ tc pos t r (.index b s :: (front ++ back))
+
 /-! ## The store and a value in it -/
+
+theorem below_twice (p : Place) (q r : Path) : (p.below q).below r = p.below (q ++ r) := by
+  unfold Place.below
+  simp only [List.append_assoc]
 
 /-- What a place below one that holds a value holds. -/
 theorem owned_below {st : Store} {p : Place} {a : Owned} (h : ownedAt st p = some a) (q : Path) :
@@ -259,7 +276,7 @@ theorem step_place (laws : StateLaws σ) (named : ∀ x s, pos x s → idx x = s
         observePath σ idx (stepSeen idx s :: rest) base t (some a) false =
           S ++ observePath σ idx rest (base ++ q) u (some b) false := by
   cases alike with
-  | @field _ _ f i hf =>
+  | @field _ f i hf =>
     have part : ObservationStep.part σ a t (.field f) = some ([i], u) := by
       simp only [ObservationStep.part, hf, Option.map_some]
     obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 (laws.part_present t u a _ _ ht part)
@@ -269,7 +286,7 @@ theorem step_place (laws : StateLaws σ) (named : ∀ x s, pos x s → idx x = s
     · show observePath σ idx (.field f :: rest) base t (some a) false = _
       rw [observe_field idx f rest base t u i (some a) hf, List.nil_append]
       simp only [Option.isSome_some, ↓reduceIte, Option.bind_some, hb]
-  | @payload _ _ vn f vs v i hv hn hf =>
+  | @payload _ vn f vs v i hv hn hf =>
     have tag := variant v i rfl
     have tagged : (a.tag?.isSome && indexIn vn vs == a.tag?) = true := by
       rw [tag, hn]
@@ -287,7 +304,7 @@ theorem step_place (laws : StateLaws σ) (named : ∀ x s, pos x s → idx x = s
     · show observePath σ idx (.payload vn f :: rest) base t (some a) false = _
       rw [observe_payload idx vn f rest base t u i vs (some a) hv hf]
       simp only [Option.bind_some, tagged, ↓reduceIte, hb, List.singleton_append]
-  | @index _ _ y b s hs plain he =>
+  | @index _ y b s hs plain he =>
     have shown : stepSeen idx (.index y) = .index ((val s : Nat) : Int) := by
       simp only [stepSeen, named y s hs, Option.map_some, Option.getD_some]
     obtain ⟨n, h, c, hd, wn, wh, wc⟩ :=
@@ -375,10 +392,7 @@ theorem path_place [DecidableEq T] (laws : StateLaws σ)
         exact tag
       have below : ownedAt st (p.below q1) = some b1 := (owned_below ha q1).trans hb1
       obtain ⟨q2, b2, hb2, ht2, walked, held2, seen2⟩ := ih below ht1 held (onward _ hx) hX
-      have twice : (p.below q1).below q2 = p.below (q1 ++ q2) := by
-        unfold Place.below
-        simp only [List.append_assoc]
-      rw [twice] at walked held2
+      rw [below_twice] at walked held2
       refine ⟨q1 ++ q2, b2, ?_, ht2, walked, held2, fun base rest => ?_⟩
       · rw [rel_at?_append, hb1]
         exact hb2
@@ -581,8 +595,8 @@ theorem entry_places [DecidableEq T] (laws : StateLaws σ)
   obtain ⟨qs, places, lists⟩ :=
     end_places (idx := idx) laws named alike selects ((owned_below ha q).trans hb) tb held' walked
   refine ⟨qs.map (q ++ ·), ?_, fun base => ?_⟩
-  · rw [places]
-    simp only [List.map_map, Function.comp_def, Place.below, List.append_assoc]
+  · rw [places, List.map_map]
+    exact List.map_congr_left fun x _ => below_twice p q x
   · obtain ⟨S, hS, e⟩ := seen base (endSeen sel)
     have paths : (qs.map (q ++ ·)).map (base ++ ·) = qs.map ((base ++ q) ++ ·) := by
       simp only [List.map_map, Function.comp_def, List.append_assoc]
@@ -590,6 +604,8 @@ theorem entry_places [DecidableEq T] (laws : StateLaws σ)
     exact ListsParts.support hS (lists (base ++ q))
 
 /-! ## The places of a region -/
+
+theorem append_same {α : Type} {a b c d : List α} (h : a = b) (k : c = d) : a ++ c = b ++ d := by rw [h, k]
 
 /-- The region of a row, its positions read by `idx`. -/
 theorem region_seen (r : RowRegion) :
@@ -599,7 +615,7 @@ theorem region_seen (r : RowRegion) :
   have steps : ∀ (F : SStep → ObservationStep) (l : SPath), (∀ s, F s = stepSeen idx s) →
       l.map F = l.map (stepSeen idx) := fun F l h => List.map_congr_left fun s _ => h s
   unfold RowRegion.region
-  refine congrArg₂ (· ++ ·) (congrArg₂ (· ++ ·) (steps _ path fun s => ?_) ?_) (steps _ suffix fun s => ?_)
+  refine append_same (append_same (steps _ path fun s => ?_) ?_) (steps _ suffix fun s => ?_)
   · cases s <;> rfl
   · cases sel <;> rfl
   · cases s <;> rfl
@@ -609,22 +625,20 @@ theorem mapM_places {f : Path → Option Place} : ∀ L : List ObservedPart,
   | [] => rfl
   | x :: L => by simp only [List.map_cons, List.mapM_cons, mapM_places L]
 
-/-- The places of a list whose parts that are no support are at the paths. -/
-theorem places_listed {r : RowRegion} {t : σ.Ty} {h : Held} {w : Option Owned} {paths : List Path} {ps : List Place}
-    (lists : ListsParts (r.parts σ idx t w (match h with | .range .. => true | _ => false)) paths)
-    (placed : paths.mapM (placeOf h) = some ps) : r.places σ idx t h w = some ps := by
-  have all : (r.parts σ idx t w (match h with | .range .. => true | _ => false)).all
-      (fun part => part.typed && part.backed) = true :=
+/-- The places of a list whose parts that are no support are at the paths;
+`ranged` is whether the reference holds a range. -/
+theorem places_listed {r : RowRegion} {t : σ.Ty} {h : Held} {w : Option Owned} {ranged : Bool} {paths : List Path}
+    {ps : List Place} (opened : r.places σ idx t h w =
+      ((guard ((r.parts σ idx t w ranged).all (fun part => part.typed && part.backed) = true) : Option Unit).bind
+        fun _ => ((r.parts σ idx t w ranged).filter fun x => !x.support).mapM (physicalObservation h)))
+    (lists : ListsParts (r.parts σ idx t w ranged) paths) (placed : paths.mapM (placeOf h) = some ps) :
+    r.places σ idx t h w = some ps := by
+  have all : (r.parts σ idx t w ranged).all (fun part => part.typed && part.backed) = true :=
     List.all_eq_true.2 fun x hx => Bool.and_eq_true_iff.2 (lists.1 x hx)
-  have at_ : ((r.parts σ idx t w (match h with | .range .. => true | _ => false)).filter fun x => !x.support).mapM
-      (physicalObservation h) = some ps := by
+  have at_ : ((r.parts σ idx t w ranged).filter fun x => !x.support).mapM (physicalObservation h) = some ps := by
     rw [show physicalObservation h = fun x => placeOf h x.path from funext (physical_placeOf h), mapM_places, lists.2]
     exact placed
-  show ((guard ((r.parts σ idx t w (match h with | .range .. => true | _ => false)).all
-      (fun part => part.typed && part.backed) = true) : Option Unit).bind fun _ =>
-    ((r.parts σ idx t w (match h with | .range .. => true | _ => false)).filter fun x => !x.support).mapM
-      (physicalObservation h)) = some ps
-  rw [all, at_]
+  rw [opened, all, at_]
   rfl
 
 theorem placed_below (p : Place) (ks : List Place) : ∀ qs : List Path,
@@ -675,7 +689,165 @@ theorem region_places [DecidableEq T] (laws : StateLaws σ)
   have same : qs.map (([] : Path) ++ ·) = qs := by simp only [List.nil_append, List.map_id']
   rw [same] at listed
   rw [places]
-  exact places_listed listed (placed_below p ks qs)
+  exact places_listed (ranged := false) rfl listed (placed_below p ks qs)
+
+/-! ## Through a reference to a range -/
+
+theorem ListsParts.map {α : Type} {f : α → ObservedPart} {g : α → Path} : ∀ {ks : List α},
+    (∀ k ∈ ks, (f k).support = false ∧ (f k).typed = true ∧ (f k).backed = true ∧ (f k).path = g k) →
+      ListsParts (ks.map f) (ks.map g)
+  | [], _ => ⟨fun _ h => absurd h List.not_mem_nil, rfl⟩
+  | k :: ks, h => by
+    obtain ⟨plain, typed, backed, path⟩ := h k List.mem_cons_self
+    have rest := ListsParts.map (ks := ks) fun j hj => h j (List.mem_cons_of_mem k hj)
+    refine ⟨fun x hx => ?_, ?_⟩
+    · rcases List.mem_cons.1 hx with rfl | hx
+      · exact ⟨typed, backed⟩
+      · exact rest.1 x hx
+    · rw [List.map_cons, List.filter_cons_of_pos (by rw [plain]; rfl), List.map_cons, List.map_cons, path, rest.2]
+
+theorem run_part (st : Store) (es : List Place) (i : Nat) :
+    (projectRange st es).at? [i] = es[i]?.bind (ownedAt st) := by
+  rw [projectRange_at]
+  simp only [List.append_nil]
+
+/-- Consecutive offsets of a range lead to its elements there. -/
+theorem placed_run (b : RunBase) (es ks : List Place) : ∀ (n lo : Nat), lo + n ≤ es.length →
+    ((List.range' lo n).map fun k => [k]).mapM (placeOf (.range b es ks)) = some ((es.drop lo).take n)
+  | 0, _, _ => by
+    rw [List.take_zero]
+    rfl
+  | n + 1, lo, h => by
+    have inside : lo < es.length := by omega
+    have here : placeOf (.range b es ks) [lo] = some es[lo] := by
+      show es[lo]?.map (fun p => (⟨p.root, p.path ++ []⟩ : Place)) = _
+      rw [List.getElem?_eq_getElem inside]
+      simp only [Option.map_some, List.append_nil]
+    rw [List.range'_succ, List.map_cons, List.mapM_cons, here, placed_run b es ks n (lo + 1) (by omega),
+      List.drop_eq_getElem_cons inside, List.take_succ_cons]
+    rfl
+
+theorem placed_element {b : RunBase} {es ks : List Place} {i : Nat} {e : Place} (he : es[i]? = some e) :
+    ∀ qs : List Path, (qs.map ([i] ++ ·)).mapM (placeOf (.range b es ks)) = some (qs.map e.below)
+  | [] => rfl
+  | q :: qs => by
+    have here : placeOf (.range b es ks) ([i] ++ q) = some (e.below q) := by
+      show es[i]?.map (fun p => (⟨p.root, p.path ++ q⟩ : Place)) = _
+      rw [he]
+      rfl
+    rw [List.map_cons, List.mapM_cons, here, placed_element he qs]
+    rfl
+
+/-- What a subscript of a range observes: its element, after a mark. -/
+theorem observe_run (st : Store) (es : List Place) {t u : σ.Ty} (hu : σ.element t = some u) (rest : ObservationPath)
+    (base : Path) {i : Nat} (inside : i < es.length) :
+    observePath σ idx (.index (Int.ofNat i) :: rest) base t (some (projectRange st es)) true =
+      { absentPart base with number := some (Int.ofNat i) } ::
+        observePath σ idx rest (base ++ [i]) u ((projectRange st es).at? [i]) false := by
+  have ok : 0 ≤ Int.ofNat i ∧ (Int.ofNat i).toNat < (projectRange st es).partCount :=
+    ⟨Int.natCast_nonneg i, by rw [projectRange_count]; exact inside⟩
+  rw [observe_slot idx _ rest base t u _ hu, ite_eq_left ok]
+  rfl
+
+/-- `region_places` through a reference to a range whose elements hold values
+of the element type. -/
+theorem run_places [DecidableEq T] (laws : StateLaws σ)
+    (named : ∀ x s, pos x s → idx x = some ((val s : Nat) : Int)) {t u : σ.Ty} {r : RowRegion}
+    {steps : List (StepR T)} (alike : RunAlike σ tc pos t r steps) (selects : r.Selects σ t)
+    (hu : σ.element t = some u) {b : RunBase} {es ks : List Place}
+    (full : ∀ e ∈ es, ∃ w, ownedAt st e = some w ∧ σ.typed w u = true)
+    (held : stepsHeld tc val st (.elems b es) steps = true) (variants : VariantsHeld tc val st (.elems b es) steps)
+    {X : Sel} (hX : walkFrom tc val st (some (.elems b es)) steps = some X) :
+    r.places σ idx t (.range b es ks) (some (projectRange st es)) = some X.places := by
+  have typed : ∀ i x, (projectRange st es).at? [i] = some x → σ.typed x u = true := by
+    intro i x hx
+    rw [run_part] at hx
+    obtain ⟨e, he, hx⟩ := Option.bind_eq_some_iff.1 hx
+    obtain ⟨w, hw, tw⟩ := full e (List.mem_of_getElem? he)
+    rw [hw] at hx
+    cases hx
+    exact tw
+  cases alike with
+  | whole =>
+    cases (hX : some (Sel.elems b es) = some X)
+    have listed : ListsParts (observePath σ idx [] [] t (some (projectRange st es)) true)
+        ((List.range' 0 es.length).map fun k => [k]) := by
+      rw [observePath]
+      simp only [↓reduceIte, hu, projectRange_count, List.range_eq_range', List.nil_append]
+      refine ListsParts.map fun k _ => ⟨rfl, ?_, rfl, rfl⟩
+      cases hv : (projectRange st es).at? [k] with
+      | none => rfl
+      | some x => exact typedHeld_of_typed laws (typed k x hv)
+    have placed := placed_run b es ks es.length 0 (by omega)
+    rw [List.drop_zero, List.take_length] at placed
+    exact places_listed (ranged := true) rfl listed placed
+  | @interval lo hi c l h hl hh =>
+    simp only [stepsHeld, Bool.and_eq_true] at held
+    obtain ⟨⟨bound, shaped⟩, _⟩ := held
+    have inside : val h ≤ es.length := of_decide_eq_true (show decide (val h ≤ es.length) = true from bound)
+    have order : val l ≤ val h := of_decide_eq_true (Bool.and_eq_true_iff.1
+      (show ((Sel.elems b es).lenShaped tc st c && decide (val l ≤ val h)) = true from shaped)).2
+    have sel : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) = some X := hX
+    split at sel
+    · cases sel
+    · cases sel
+      have listed : ListsParts
+          (observePath σ idx [.group (.interval lo hi)] [] t (some (projectRange st es)) true)
+          ((List.range' (val l) (val h - val l)).map fun k => [k]) := by
+        rw [observe_interval, interval_offsets named hl hh order]
+        refine ListsParts.cons (supports_absent []) (ListsParts.flatMap fun k hk => ?_)
+        have below : k < es.length := by
+          have := List.mem_range'_1.1 hk
+          omega
+        rw [observe_run st es hu [] [] below]
+        exact ListsParts.cons (supports_marked [] _) (lists_whole laws idx [k] u _ (typed k))
+      exact places_listed (ranged := true) rfl listed (placed_run b es ks (val h - val l) (val l) (by omega))
+  | @element x rest c s u' v front back split_ ends hu' hs walk last =>
+    cases hu.symm.trans hu'
+    simp only [stepsHeld, Bool.and_eq_true] at held
+    obtain ⟨⟨bound, _⟩, held⟩ := held
+    have inside : val s < es.length := of_decide_eq_true (show decide (val s < es.length) = true from bound)
+    have at_ : es[val s]? = some es[val s] := List.getElem?_eq_getElem inside
+    have first : selStep tc val st (.elems b es) (.index c s) = some (.one es[val s]) := by
+      show es[val s]?.map Sel.one = _
+      rw [at_]
+      rfl
+    rw [walk_cons, first] at hX
+    rw [first] at held
+    obtain ⟨w, hw, tw⟩ := full es[val s] (List.getElem_mem inside)
+    have here : r.selection.SelectsAt σ v := by
+      rcases ends with whole | none_
+      · rw [whole]
+        trivial
+      · rw [none_, List.append_nil] at split_
+        refine (selects.2 v ?_).1
+        rw [split_]
+        simp only [pathTy, hu, Option.bind_some, path_type walk]
+    obtain ⟨qs, places, lists⟩ :=
+      entry_places (idx := idx) laws named walk last here hw tw held (variants.2 _ first) hX
+    have seen : r.region (fun t => match t with | .name x => idx x | _ => none) =
+        .index (Int.ofNat (val s)) :: (rest.map (stepSeen idx) ++ endSeen r.selection) := by
+      have joined : r.region (fun t => match t with | .name x => idx x | _ => none) =
+          (r.path ++ r.suffix).map (stepSeen idx) ++ endSeen r.selection := by
+        rw [region_seen]
+        rcases ends with whole | none_
+        · rw [whole]
+          simp only [endSeen, List.append_nil, List.map_append]
+        · rw [none_]
+          simp only [List.map_nil, List.append_nil]
+      rw [joined, split_, List.map_cons, List.cons_append]
+      simp only [stepSeen, named x s hs, Option.map_some, Option.getD_some]
+      rfl
+    have part : (projectRange st es).at? [val s] = some w := by
+      rw [run_part, at_]
+      exact hw
+    have listed : ListsParts (observePath σ idx
+        (r.region (fun t => match t with | .name x => idx x | _ => none)) [] t (some (projectRange st es)) true)
+        (qs.map ([val s] ++ ·)) := by
+      rw [seen, observe_run st es hu _ [] inside, part]
+      exact ListsParts.cons (supports_marked [] _) (lists [val s])
+    rw [places]
+    exact places_listed (ranged := true) rfl listed (placed_element at_ qs)
 
 end Walk
 
