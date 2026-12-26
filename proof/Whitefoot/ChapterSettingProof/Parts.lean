@@ -99,11 +99,15 @@ open StateProof.Parts (indexIn_get)
 variable {I : ChapterInput}
 
 /-- What the program's records owe the laws: its inventory is the prelude's,
-the hosts' and its own declarations, and no enum declares a variant twice
-[TYPE-6]. -/
+the hosts' and its own declarations; no enum declares a variant twice, and no
+struct or variant a field [TYPE-6]; and a constant's name holds none of the
+characters the names of a state's symbols have. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
+  fieldNames : ∀ id d, I.inv.find? id = some d →
+    (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
+  constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
 
 /-! ## Which types have which parts -/
 
@@ -239,6 +243,18 @@ theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = s
         omega
     | _ => cases h'
   | _ => cases h'
+
+/-- A constant's bounds are the integer it folds to. -/
+theorem const_bounds (k : String) (lo hi : Int) (h : I.chapterSetting.constBounds k = some (lo, hi)) :
+    ∃ ty z, I.chapterSetting.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi := by
+  have h' : ((I.consts k).bind fun (_, z) => z.map fun z => (z, z)) = some (lo, hi) := h
+  obtain ⟨⟨ty, o⟩, hk, h'⟩ := Option.bind_eq_some_iff.1 h'
+  have h' : o.map (fun z => (z, z)) = some (lo, hi) := h'
+  obtain ⟨n, hn, eq⟩ := Option.map_eq_some_iff.1 h'
+  have eq : (n, n) = (lo, hi) := eq
+  subst hn
+  cases eq
+  exact ⟨ty, n, hk, Int.le_refl _, Int.le_refl _⟩
 
 theorem truth_variants (L : I.Lawful) :
     I.chapterSetting.variants I.chapterSetting.truth = some ["False", "True"] := by

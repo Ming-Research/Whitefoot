@@ -1280,6 +1280,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 
 /-!
