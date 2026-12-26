@@ -17,6 +17,8 @@ namespace Kernel
 
 namespace DescribeProof
 
+open OwedRows
+
 /-- The expression `e` is one whose call the first row of the statement `s`
 makes, by the statement's form. -/
 inductive RowCall (s : Tree) : Tree → Prop
@@ -160,12 +162,11 @@ theorem called_startTargetRow {t : CallTarget} (supplies : Supplies src t) {ts :
     | host fn writes ends => cases resume <;> exact .outside _
 
 theorem finishes_apply {Q : Control SourcePt → Prop} {op : ObjectOp} {h : Held} {dest : Place} {n : SourcePt}
-    (go : Q (.goto n)) (create : ∀ kind walk v, Q (.create kind walk v dest n)) (share : ∀ o, Q (.share o dest n)) :
+    (create : ∀ kind walk v, Q (.create kind walk v dest n)) (share : ∀ o, Q (.share o dest n)) :
     RowFinishes Q (op.apply h dest n) := by
   unfold ObjectOp.apply
   repeat' first
     | exact .outside _
-    | exact .finish _ go
     | exact .finish _ (create _ _ _)
     | exact .finish _ (share _)
     | (apply RowFinishes.read; intro)
@@ -232,7 +233,7 @@ theorem stmtRow_called (texts : ReaderTexts prm src) :
     | (with_reducible show RowFinishes _ (updateRow _ _ _ _ _ _ _ _)
        exact called_updateRow (by assumption) (by assumption))
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
-       exact finishes_apply True.intro (fun _ _ _ => True.intro) fun _ => True.intro)
+       exact finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro)
     | (with_reducible refine .finish _ ?_
        first
          | exact True.intro
@@ -290,7 +291,7 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
     | (with_reducible apply RowFinishes.of_takeOne; intro)
     | (with_reducible apply RowFinishes.of_propagateCont <;> intro)
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
-       exact finishes_apply True.intro (fun _ _ _ => True.intro) fun _ => True.intro)
+       exact finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro)
     | (with_reducible refine .finish _ ?_
        exact True.intro)
     | (first
@@ -378,7 +379,7 @@ theorem listRow_called (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} 
               | split
         · split
           · exact RowFinishes.of_withAtom fun h =>
-              finishes_apply True.intro (fun _ _ _ => True.intro) fun _ => True.intro
+              finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro
           · exact .outside _
           · exact RowFinishes.of_withExpr fun h => .write _ _ _ (.finish _ True.intro)
     dsimp only

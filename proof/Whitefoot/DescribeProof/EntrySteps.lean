@@ -278,7 +278,7 @@ theorem own_frames (noTail : ∀ {s st f callers store events entry args rel},
               | (cases raw; done)
               | contradiction
               | (cases raw
-                 exact Strands.pick (by rw [Machine.emit_strands, Strands.setCounts_strands]) (same rfl rfl))
+                 exact Strands.pick (by rw [Machine.emit_strands, Strands.setCounts_strands]) (.top frames rfl rfl rfl))
           exact keep hs kept
       | input dest next => exact keep (ReplaySteps.input_strands raw) (.top frames rfl rfl rfl)
       | endExecution fn args status =>
