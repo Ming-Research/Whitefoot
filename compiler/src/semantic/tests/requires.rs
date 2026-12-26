@@ -1596,9 +1596,9 @@ fn positive(value: u8) -> result: unit pure contract {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let held = passed(value: values);
-  if held[0_u64] < 10_u8 {
-    positive(value: held[0_u64]);
+  let chosen = passed(value: values);
+  if chosen[0_u64] < 10_u8 {
+    positive(value: chosen[0_u64]);
   }
   return std::process::exit_status(code: 0_u8);
 }

@@ -111,7 +111,7 @@ fn conditional_call_is_published_and_preserves_both_outcomes() {
         } else {
             CONDITIONAL_CALL_PAIR
                 .replace("let go = True()", "let go = False()")
-                .replace("cells[0_u64] == 7_u64", "cells[0_u64] == 0_u64")
+                .replace("cell_probe == 7_u64", "cell_probe == 0_u64")
         };
         let module = emit_with_overlap(source.as_bytes());
         let both = function_body(&module, "@wf_both");

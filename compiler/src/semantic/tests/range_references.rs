@@ -1385,7 +1385,7 @@ fn direct_segment_elements_retain_borrowed_place_identity() {
 } {
   doc "Direct elements and borrowed elements carry one checked storage path.";
   let first_run = &runs^[0_u64];
-  if slot >= runs^[0_u64].len {
+  if slot >= first_run^.len {
     return 0_u64;
   }
   let direct_first = runs^[0_u64][slot];

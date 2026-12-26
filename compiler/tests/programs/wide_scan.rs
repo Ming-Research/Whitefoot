@@ -251,7 +251,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     if given > 2_u64 {
       set empty_length = given - 2_u64;
     }
-    let empty = box_array_filled::<u8>(count: empty_length, value: 0_u8);
+    let empty_fill = opaque_u8(value: 0_u8);
+    let empty = box_array_filled::<u8>(count: empty_length, value: empty_fill);
     let empty_room = empty.inner.len;
     let empty_bound = 5_u64;
     let empty_cursor = 0_u64;

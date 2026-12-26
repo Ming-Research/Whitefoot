@@ -178,8 +178,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     invariant length: window.inner.len == 1_u64,
     invariant room: window.inner.cap == 17_u64
   ) {
-    let held = opaque_u64(value: window.inner.len);
-    if held == 1_u64 {
+    let length_now = opaque_u64(value: window.inner.len);
+    if length_now == 1_u64 {
       let observed = observe_and_append(source: &window, target: &window);
       if observed != i {
         return std::process::exit_status(code: 1_u8);

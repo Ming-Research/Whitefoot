@@ -1341,8 +1341,8 @@ fn main() -> status: std::process::ExitStatus pure {
   let first = box_new::<u64>(value: 1_u64);
   let second = box_new::<u64>(value: 2_u64);
   swap(first: &first, second: &second);
-  let first_probe = opaque_u64(value: first.inner);
-  if first_probe != 2_u64 {
+  let swapped_probe = opaque_u64(value: first.inner);
+  if swapped_probe != 2_u64 {
     return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
@@ -1740,7 +1740,9 @@ fn a_measured_range_element_has_its_observable_inner_length() {
 /// both possible targets rather than accepting an unused semantic join.
 #[test]
 fn joined_range_element_measures_select_each_runtime_target() {
-    let source = br#"fn observe(flag: Bool, expected: u64) -> result: u8 pure {
+    let source = br#"fn observe(flag: Bool, expected: u64, end: u64) -> result: u8 pure contract {
+  requires end <= 1_u64;
+} {
   let left_row = slots_new::<u64, 3>();
   place_back(window: &left_row, value: 11_u64);
   let right_row = slots_new::<u64, 3>();
@@ -1753,7 +1755,7 @@ fn joined_range_element_measures_select_each_runtime_target() {
   let items = if flag {
     give &left[0_u64..1_u64];
   } else {
-    give &right[0_u64..1_u64];
+    give &right[0_u64..end];
   }
   if 0_u64 < items^.len {
     let observed = items^[0_u64].len;
@@ -1766,12 +1768,12 @@ fn joined_range_element_measures_select_each_runtime_target() {
 
 fn main() -> status: std::process::ExitStatus pure {
   let selected_left = 0_u64 == 0_u64;
-  let left_status = observe(flag: selected_left, expected: 1_u64);
+  let left_status = observe(flag: selected_left, expected: 1_u64, end: 1_u64);
   if left_status != 0_u8 {
     return std::process::exit_status(code: 1_u8);
   }
   let selected_right = 0_u64 != 0_u64;
-  let right_status = observe(flag: selected_right, expected: 2_u64);
+  let right_status = observe(flag: selected_right, expected: 2_u64, end: 1_u64);
   if right_status != 0_u8 {
     return std::process::exit_status(code: 2_u8);
   }
