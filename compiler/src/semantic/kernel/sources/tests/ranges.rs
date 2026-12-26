@@ -5,7 +5,7 @@
 
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
-use super::super::obligations::{DraftKind, RecordKind};
+use super::super::obligations::{OwnKind, RecordKind};
 use super::super::{Claim, Drafted, Sources, Unsupported};
 use super::{answer_of, forms_of, instructions, kept, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction};
@@ -16,9 +16,14 @@ fn one() -> One {
     One::new(Shortcuts::On)
 }
 
+/// Why each fact or goal the walk lists was not formed.
+fn reasons(sources: &Sources) -> Vec<Unsupported> {
+    sources.unformed.iter().map(|gap| gap.why.clone()).collect()
+}
+
 /// The range requirements judged, in the order of the calls that owe them.
 fn required(sources: &Sources) -> Vec<&Drafted> {
-    let found = sources.draft_only.iter().filter(|goal| goal.kind == DraftKind::RangeRequirement);
+    let found = sources.drafted().filter(|goal| goal.kind == OwnKind::RangeRequirement);
     found.collect()
 }
 
@@ -188,8 +193,8 @@ fn a_range_goal_s_outcome_rests_on_no_earlier_goal() {
 }
 
 /// [REL-3, REL-6] A callee's range requirement whose relation is not formed
-/// is listed as unformed, never dropped, so that the function keeps the
-/// active verdict.
+/// is listed as unformed, never dropped, so that the function stops as
+/// unsupported.
 #[test]
 fn a_range_requirement_that_is_not_formed_is_reported() {
     let forms = forms_of(&after_writes(1, "  need(v: a);\n"), &["written"]);
@@ -212,8 +217,8 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
     form.contracts = contracts;
     let mut state = form.state().expect("the state forms");
     let sources = form.sources(&mut state, &mut one()).expect("the sources form");
-    assert_eq!(sources.unformed, [Unsupported::Unformed("over a limit".to_owned())]);
-    assert!(required(&sources).is_empty(), "{:?}", sources.draft_only);
+    assert_eq!(reasons(&sources), [Unsupported::Unformed("over a limit".to_owned())]);
+    assert!(required(&sources).is_empty(), "{:?}", sources.own_answers);
 }
 
 /// [REL-3, REL-6] A range clause of the function's own contract whose
@@ -244,7 +249,7 @@ fn an_own_range_clause_that_is_not_formed_is_reported() {
         form.contracts = contracts;
         let mut state = form.state().expect("the state forms");
         let sources = form.sources(&mut state, &mut one()).expect("the sources form");
-        assert_eq!(sources.unformed, [Unsupported::Unformed("over a limit".to_owned())], "{unformed:?}");
+        assert_eq!(reasons(&sources), [Unsupported::Unformed("over a limit".to_owned())], "{unformed:?}");
         assert!(sources.unselected_clauses.is_empty(), "{unformed:?}: {:?}", sources.unselected_clauses);
     }
 }

@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.WritesUnder
 import Whitefoot.OwnProofs.CallWrites
+import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.ConcurrencyProof.StepCounts
 
@@ -135,6 +136,26 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m') (old : w.O
     rw [calleeAct] at later
     exact Nat.not_lt.mpr later old.2
 
+/-- Each of the places a return writes, at roots of their own, holds a value
+after the writes. -/
+private theorem written_held {holding : List ObjId} : ∀ (ws : List (Place × Held)) {x y : Machine P},
+    ws.Pairwise (fun p q => p.1.root ≠ q.1.root) → writePairs x s holding ws = .ok y →
+      ∀ w ∈ ws, y.store.holds w.1 = true
+  | [], _, _, _, _, _, mem => by cases mem
+  | (p, v) :: ws, x, y, distinct, wrote, w, mem => by
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp distinct
+    simp only [writePairs] at wrote
+    split at wrote
+    · rename_i z one
+      rcases List.mem_cons.mp mem with rfl | mem
+      · unfold Store.holds
+        have kept := ReturnPlaces.writePairs_get (q := p) ws wrote fun x hx => ov_overlaps_of_root (first x hx).symm
+        show (y.store.get? p).isSome = true
+        rw [kept, StateProof.get?_put_self (StoreSame.lifecycleWrite_put one)]
+        rfl
+      · exact written_held ws later wrote w mem
+    · cases wrote
+
 /-- A frame above the callee's that saves the place keeps it saved until its
 return, which writes a value there. -/
 private theorem saved_present (h : R.StepFrom m s st m')
@@ -170,15 +191,17 @@ private theorem saved_present (h : R.StepFrom m s st m')
         | nil => simp at rest
         | cons x xs =>
           have was : st.frames = _ :: x :: xs := was.trans (congrArg (List.cons _) rest)
-          obtain ⟨_, ⟨none, _⟩ | ⟨p, v, saved, _, _, put, _⟩⟩ := ReturnStep.returned h pending mode was res
-          · rw [none] at dest
-            cases dest
-          · rw [saved] at dest
-            obtain rfl := List.mem_singleton.mp dest
-            refine .inl ?_
-            unfold Store.holds
-            rw [StateProof.get?_put_self put]
-            rfl
+          obtain ⟨⟨fn, j, b, _, point, body, _⟩, _⟩ := h.beforeRow pending mode was
+          obtain ⟨one, two, _⟩ := h.received pending mode was res point body (List.ne_nil_of_mem dest)
+          have apart := (h.1.savedResults h.live h.2.2.1 was point body).1.distinct
+          obtain ⟨_, _, _, wrote, stored, _⟩ := ReturnStep.returned h pending mode was res
+          have places : (k.dests.zip (out.map Held.owned)).map Prod.fst = k.dests :=
+            List.map_fst_zip (by rw [List.length_map, one, two]; exact Nat.le_refl _)
+          rw [← places] at apart dest
+          obtain ⟨x, hx, rfl⟩ := List.mem_map.mp dest
+          refine .inl ?_
+          rw [stored]
+          exact written_held _ (List.pairwise_map.mp apart) wrote x hx
       · exact .inr (.inl ⟨X, above, g, k, now, frames, mem, dest⟩)
 
 /-- A place the call's strand awaits a value for from the host stays awaited

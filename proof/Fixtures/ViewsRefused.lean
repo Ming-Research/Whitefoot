@@ -169,7 +169,7 @@ def elementNamed (gives : List Clause) : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" (.at 104)]), .ref (B "a"), .own (lit (u 0))] [B "a"]
-          none false] [2],
+          [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
       { params := [("x", "u64", .ref), ("v", "Array<u64>", .ref), ("i", "u64", .own)],

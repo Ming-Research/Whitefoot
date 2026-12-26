@@ -93,7 +93,7 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
     ReturnArgs (R.setting src) (st.applyAll before) info v params →
     ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
     a2.history = R.history src atEnd.trace →
-    (∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
+    (∀ e ∈ params, info.readsThrough e.name → ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
       ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
         PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
