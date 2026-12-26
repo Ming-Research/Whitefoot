@@ -1,0 +1,16 @@
+interface Pick<T> {
+  fn pick(value: T) -> result: T pure;
+}
+
+struct Holder<interface Pick<T>> {
+  value: T;
+}
+
+fn build() -> result: unit pure {
+  let kept = Holder<u64, u64>(value: 1_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

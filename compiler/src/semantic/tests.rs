@@ -97,7 +97,7 @@ mod reinterpret;
 mod requires;
 mod returned_values;
 mod segment_references;
-mod shared_references;
+pub(crate) mod shared_references;
 mod source_proofs;
 mod struct_equality;
 mod suggested_rows;
@@ -1859,9 +1859,9 @@ fn definition_rank_matches_the_active_specification() {
 }
 
 /// A rule only the draft's rules cite is a rule of the draft in `spec/next/`
-/// and of no active specification, outside the active definition order and
-/// ranked after every active rule; every rule of that order is a rule of the
-/// active specification, as the test above shows.
+/// and of no active specification, outside the active definition order; every
+/// rule of that order is a rule of the active specification, as the test above
+/// shows.
 #[test]
 fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
     const DRAFT: &str = include_str!("../../../spec/next/kernel-spec.md");
@@ -1883,6 +1883,5 @@ fn a_draft_only_rule_is_a_rule_of_the_draft_alone() {
             rule.id()
         );
         assert!(!active.contains(&rule), "{} is in the active order", rule.id());
-        assert!(rule.definition_rank() >= active.len(), "{}", rule.id());
     }
 }

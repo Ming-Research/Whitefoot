@@ -13,7 +13,7 @@ use crate::graph::{
     form_package_graph, graph_bindings, registered_paths,
 };
 use crate::{
-    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package,
+    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package, RuleSet,
     discover_module_sources, read_graph_record,
 };
 
@@ -98,7 +98,7 @@ fn compute_module_program_format(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<Vec<FormattedFile>, ModuleProgramFailure> {
-    let (graph, mut files) = load_module_program_graph(graph_path, limits, true)?;
+    let (graph, mut files) = load_module_program_graph(graph_path, limits, RuleSet::Active, true)?;
     let root = program_root(graph_path);
     let sources = discover_module_sources(&root, &graph)?;
     let inputs = sources
@@ -160,13 +160,24 @@ pub fn form_module_program_graph(
     graph_path: &Path,
     limits: CompilerLimits,
 ) -> Result<ModuleGraph, ModuleProgramFailure> {
-    load_module_program_graph(graph_path, limits, false).map(|(graph, _)| graph)
+    form_module_program_graph_under(graph_path, limits, RuleSet::Active)
+}
+
+/// [`form_module_program_graph`] citing the rules of `rule_set`.
+#[doc(hidden)]
+pub fn form_module_program_graph_under(
+    graph_path: &Path,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<ModuleGraph, ModuleProgramFailure> {
+    load_module_program_graph(graph_path, limits, rule_set, false).map(|(graph, _)| graph)
 }
 
 /// The package walk and graph judgments shared by checking and formatting.
 fn load_module_program_graph(
     graph_path: &Path,
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<(ModuleGraph, Vec<FormattedFile>), ModuleProgramFailure> {
     let root = program_root(graph_path);
@@ -179,10 +190,11 @@ fn load_module_program_graph(
         graph_path,
         &bytes,
         limits,
+        rules,
         formatting,
     )?];
     let mut walking = vec![0];
-    walk(&mut packages, 0, &mut walking, limits, formatting)?;
+    walk(&mut packages, 0, &mut walking, limits, rules, formatting)?;
     assign_labels(&mut packages);
 
     let registered = packages
@@ -241,6 +253,7 @@ fn walk(
     place: usize,
     walking: &mut Vec<usize>,
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<(), ModuleProgramFailure> {
     let written = packages[place].written.clone();
@@ -304,11 +317,12 @@ fn walk(
                 &graph_path,
                 &bytes,
                 limits,
+                rules,
                 formatting,
             )?;
             packages.push(loaded);
             walking.push(target);
-            walk(packages, target, walking, limits, formatting)?;
+            walk(packages, target, walking, limits, rules, formatting)?;
             walking.pop();
         }
     }
@@ -344,7 +358,8 @@ fn assign_labels(packages: &mut [LoadedPackage]) {
 }
 
 /// Reads one graph record through the syntax stages and its bindings'
-/// forms [MOD-1, MOD-11].
+/// forms [MOD-1, MOD-11], its rejections citing `rules`.
+#[allow(clippy::too_many_arguments)]
 fn load(
     root: PathBuf,
     identity: PathBuf,
@@ -352,6 +367,7 @@ fn load(
     graph_path: &Path,
     bytes: &[u8],
     limits: CompilerLimits,
+    rules: RuleSet,
     formatting: bool,
 ) -> Result<LoadedPackage, ModuleProgramFailure> {
     let display = graph_path.display().to_string();
@@ -376,7 +392,7 @@ fn load(
     let input = formatted
         .as_ref()
         .map_or(input, |file| input.with_bytes(&file.bytes));
-    let bundle = SourceBundle::with_limits(&[input], limits.source)
+    let bundle = SourceBundle::with_limits_under(&[input], limits.source, rules)
         .map_err(CompilationFailure::source_envelope)?;
     let canonical = canonical_syntax(&bundle, limits, true)?;
     let written = graph_bindings(&canonical)
@@ -402,11 +418,12 @@ fn identity_of(path: &Path) -> Result<PathBuf, DiscoveryFailure> {
     })
 }
 
-/// A graph rejection at its record [MOD-1, MOD-11].
+/// A graph rejection at its record [MOD-1, MOD-11], citing the rules the
+/// record was read under.
 fn rejection(bundle: &SourceBundle, issue: &GraphIssue) -> CompilationFailure {
     CompilationFailure::at_source(
         CompilationStage::ModuleGraph,
-        issue.rule_id(),
+        issue.rule_id(bundle.rule_set()),
         issue,
         bundle,
         issue.coordinate(),
@@ -426,8 +443,8 @@ fn graph_compiler_failure(failure: crate::GraphCompilerFailure) -> CompilationFa
 mod formatting_tests {
     use super::{
         CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
-        ModuleProgramFailure, SourceInput, canonical_format, form_module_program_graph,
-        format_module_program,
+        ModuleProgramFailure, RuleSet, SourceInput, canonical_format, form_module_program_graph,
+        form_module_program_graph_under, format_module_program,
     };
     use std::path::PathBuf;
 
@@ -507,6 +524,40 @@ mod formatting_tests {
         assert_eq!(formatted.stage(), resource.stage());
         assert_eq!(formatted.kind(), resource.kind());
         assert_eq!(formatted.rule_id(), None);
+    }
+
+    /// [MOD-9, FORM-8] a rejected graph record cites the rule set's own rule
+    /// at the site that rule names, in the program's graph and in a bound
+    /// package's alike.
+    #[test]
+    fn a_rejected_graph_record_cites_the_rule_set_it_is_formed_under() {
+        let directory = Directory::new("graph-citations");
+        let graph_path = directory.0.join("modules.wfg");
+        let bound: &[u8] = b"package lib = \"bound\";\n\npkg: [];\n";
+        let twice: &[u8] = b"pkg: [];\n\nentry main = pkg::main;\n\nentry main = pkg::main;\n";
+        let unregistered: &[u8] = b"pkg: [];\n\nentry main = pkg::a::main;\n";
+        let control: &[u8] = b"pkg: [];\x01\n";
+        for (program, package, active, draft) in [
+            (twice, None, "5:1: error[MOD-1]", "5:1: error[MOD-9]"),
+            (unregistered, None, "3:14: error[MOD-1]", "3:1: error[MOD-9]"),
+            (control, None, "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
+            (bound, Some(twice), "5:1: error[MOD-1]", "5:1: error[MOD-9]"),
+            (bound, Some(control), "1:9: error[FORM-2]", "1:9: error[FORM-8]"),
+        ] {
+            directory.write("modules.wfg", program);
+            if let Some(package) = package {
+                directory.write("bound/modules.wfg", package);
+            }
+            for (rules, expected) in [(RuleSet::Active, active), (RuleSet::Draft, draft)] {
+                let formed =
+                    form_module_program_graph_under(&graph_path, CompilerLimits::default(), rules);
+                let Err(ModuleProgramFailure::Compilation(failure)) = formed else {
+                    panic!("the graph record is rejected: {formed:?}");
+                };
+                let text = failure.to_string();
+                assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+            }
+        }
     }
 
     #[test]
