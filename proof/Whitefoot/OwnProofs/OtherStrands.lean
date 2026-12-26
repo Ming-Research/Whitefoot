@@ -1168,7 +1168,8 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
         exact hr
       · rintro rfl
         exact OwedRetire.own_unread
-          ((ExitHistory.frame_ids reach live mem f (by rw [frames]; exact List.mem_cons_self)).trans sid) ne hr
+          ((ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some found) f
+            (by rw [frames]; exact List.mem_cons_self)).trans sid) ne hr
     | release p walk =>
       have unread := release_unread reach live found ne hother due
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found due
