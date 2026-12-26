@@ -489,9 +489,12 @@ theorem region_selecting {d : FormalReads} {eval : Term → Option Int} {ty : σ
     intro req l mem
     obtain ⟨u, _, rfl⟩ := List.mem_map.1 mem
     refine plain_selecting _ ty (observation_plain _ (fun t g => ?_) u.term) known
-    show (if u.keepPosition σ d req t then ((eval t).map ObservationStep.index).getD .missing else .every) ≠ .group g
+    show (if u.keepPosition σ d req t then keptStep eval t else .every) ≠ .group g
     split
-    · cases eval t <;> intro e <;> cases e
+    · unfold keptStep
+      split
+      · exact fun e => nomatch e
+      · split <;> exact fun e => nomatch e
     · intro e
       cases e
   rcases List.mem_append.1 mem with mem | mem

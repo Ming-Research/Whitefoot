@@ -140,7 +140,7 @@ of every write would fail of this function. -/
       ["  let c = 0_u64;", "  let a = keep(slot: &c);", "  let b = a;"])
     "keep" fun
       | [1] => ([.assign (via "slot") (.leaf (lit (u 9)))], [⟨.refParam "slot", []⟩])
-      | _ => ([.scopeExit [["t"]], .ret (some (.leaf (lit (u 1)))) none], []))
+      | _ => ([.scopeExit [["t"]], .ret [.leaf (lit (u 1))] none], []))
 
 /-! ## A run no binding holds -/
 
