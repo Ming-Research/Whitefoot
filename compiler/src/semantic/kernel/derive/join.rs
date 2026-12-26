@@ -1017,7 +1017,7 @@ fn candidates(
             if !continues && fork_facts.contains(fact) {
                 continue;
             }
-            for (terms, _) in forming(fact) {
+            for (terms, _) in stated(fact) {
                 if terms
                     .iter()
                     .all(|(value, _)| at_fork.has(state, *value))
@@ -1055,7 +1055,7 @@ fn candidates(
 /// The terms of each comparison `facts` state between two or more values: a
 /// comparison of one value with a constant gives no relative or pair form.
 fn relating<'x>(facts: impl IntoIterator<Item = &'x Fact>) -> Vec<Form> {
-    let terms = facts.into_iter().flat_map(forming).map(|(terms, _)| terms);
+    let terms = facts.into_iter().flat_map(stated).map(|(terms, _)| terms);
     terms.filter(|terms| terms.len() > 1).collect()
 }
 
@@ -1252,14 +1252,6 @@ fn stated(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
             (vec![(*value, Num::from(-1))], Num::from(*literal)),
         ],
         _ => Vec::new(),
-    }
-}
-
-/// As [`stated`], a measure's bound aside: STATE-4 forms nothing from it.
-fn forming(fact: &Fact) -> Vec<(Vec<(ValueId, Num)>, Num)> {
-    match fact {
-        Fact::Measured { .. } => Vec::new(),
-        other => stated(other),
     }
 }
 
