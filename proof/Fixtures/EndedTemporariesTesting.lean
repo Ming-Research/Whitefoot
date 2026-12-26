@@ -196,17 +196,17 @@ private def trials : List Trial := [
   let bad := trials.flatMap Trial.failures
   unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
-/-- A run of a run no variable holds, of which the machine makes no row: its code alone. -/
-private def nested := program markDecl (["let v = array_filled::<u64, 3>(value: 1_u64);",
-  "let grid = array_filled::<Array<u64, 3>, 2>(value: v);", "let tail = &grid[0_u64..2_u64][1_u64][1_u64..3_u64];",
-  "mark(part: &grid[0_u64..2_u64][1_u64][1_u64..3_u64]);", "let e = 1_u64;"].map ("  " ++ ·))
+/-- A run of an element of a run no variable holds, with a reference made for the element
+between the two [REF-4]: its code alone. -/
+private def nested := program "" (["let v = array_filled::<u64, 3>(value: 1_u64);",
+  "let grid = array_filled::<Array<u64, 3>, 2>(value: v);", "let tail = &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "let e = 1_u64;"].map ("  " ++ ·))
 #eval show IO Unit from do
   let bad := unfinished "a run below a run" nested
   unless bad.isEmpty do throw (IO.userError (" | ".intercalate bad))
 
 /-! ## The elements a run may have [REF-4] -/
 
-def runOf (es : List Place) : Option Held := some (.range (pl "obj") es [])
+def runOf (es : List Place) : Option Held := some (.range (pl "obj").run es [])
 
 /-- The slots of an array are elements of a run of it. -/
 theorem slots_taken : TakesSlots σ (some (T.arr u64)) (some arrTy)
