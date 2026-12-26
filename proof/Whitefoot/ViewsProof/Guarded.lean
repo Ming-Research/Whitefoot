@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.ViewsProof.Written
 
 /-!
