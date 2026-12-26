@@ -520,8 +520,8 @@ import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
-import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.StepReasons
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
@@ -1325,6 +1325,7 @@ import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Arms
 import Whitefoot.DescribeProof.Forms.Leaving
+import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
