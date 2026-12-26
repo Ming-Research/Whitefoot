@@ -3450,13 +3450,13 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
             (z'.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false p) o w := by
   unfold Env.headKept at hk
   rw [node?_of_mem B.names hn, Option.bind_some] at hk
-  obtain ⟨wr, hwrite, hk⟩ := Option.bind_eq_some_iff.1 hk
-  obtain ⟨k, hchoice, hk⟩ := Option.bind_eq_some_iff.1 hk
-  subst hchoice
-  obtain ⟨t, htarget, hk⟩ := Option.bind_eq_some_iff.1 hk
-  split at hk
+  obtain ⟨wr, hwrite, hk1⟩ := Option.bind_eq_some_iff.1 hk
+  obtain ⟨k, hchoice, hk2⟩ := Option.bind_eq_some_iff.1 hk1
+  obtain ⟨t, htarget, hk3⟩ := Option.bind_eq_some_iff.1 hk2
+  rw [hchoice] at hch
+  split at hk3
   · next hall =>
-    cases hk
+    cases hk3
     simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hall
     obtain ⟨⟨⟨⟨hold, hproj⟩, hroot⟩, hty⟩, hslots⟩ := hall
     have hty := named_ty B.laws hty
@@ -3632,7 +3632,7 @@ theorem Base.head_changed (B : Base E v entry now hist) {m : SNode σ} (hn : m �
           cases he
           exact .set hat hne hout (.refl _)
       | _ => cases hwrite
-  · cases hk
+  · cases hk3
 
 /-- Where a choice of a loop's head selects a target, the version a write or a
 call through it leaves has the content it was made over but at the target's
