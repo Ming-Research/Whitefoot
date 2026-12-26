@@ -193,12 +193,51 @@ theorem selected_run {s : Store} {idx : String → Option Int} {b : RunBase} {es
   · rintro ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, h⟩
     simpa [selectedPlace, hz, h0, hel, guard, derefStep, hq] using h
 
+/-- Whether a place is one of a set, or a word no steps lead to. -/
+def Placed (σ : StateSetting) (s : Store) (A : Place → σ.Ty → Prop) (x : Place × σ.Ty) : Prop :=
+  A x.1 x.2 ∨ Wordlike σ s A x.1
+
+theorem placed_put {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp)
+    {h : Option Held} (put : s.put p h = some t) {x : Place × σ.Ty} (at_ : Placed σ s A x)
+    (off : p.covers x.1 = true → p = x.1) : Placed σ t (Spared p A) x := by
+  rcases at_ with one | word
+  · exact .inl ⟨one, off⟩
+  · exact .inr (wordlike_put led put word off)
+
+/-- What a path selects from a word no steps lead to stays where it is. -/
+theorem word_kept {s t : Store} {A : Place → σ.Ty → Prop} {y : Place} {ty : σ.Ty} (word : Wordlike σ s A y)
+    {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {h : Option Held} (put : s.put p h = some t)
+    {idx : String → Option Int} {ks : List Place} {path : SPath} {q : Place}
+    (sel : selectedPlace σ s idx ty (.ref y ks) path = some q) (off : p.covers q = true → p = q) :
+    selectedPlace σ t idx ty (.ref y ks) path = some q := by
+  have below := selected_covers sel
+  have under : y.covers p = false := word p tp led
+  have above : p.covers y = false := by
+    refine Bool.eq_false_iff.2 fun over => ?_
+    have eq := off (covers_through over below)
+    rw [eq, below] at under
+    cases under
+  have same : ownedAt t y = ownedAt s y := ownedAt_put put (by rw [Place.overlaps, above, under]; rfl)
+  unfold selectedPlace at sel ⊢
+  dsimp only at sel ⊢
+  rw [same]
+  exact sel
+
+theorem placed_kept (laws : StateLaws σ) {s t : Store} {A : Place → σ.Ty → Prop} (al : Aligned σ s A)
+    {y : Place × σ.Ty} (at_ : Placed σ s A y) {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp) {h : Option Held}
+    (put : s.put p h = some t) {idx : String → Option Int} {ks : List Place} {path : SPath} {q : Place}
+    (sel : selectedPlace σ s idx y.2 (.ref y.1 ks) path = some q) (off : p.covers q = true → p = q)
+    (held : h = none → p.covers q = false) : selectedPlace σ t idx y.2 (.ref y.1 ks) path = some q := by
+  rcases at_ with one | word
+  · exact place_kept laws al one led put sel off held
+  · exact word_kept word led put sel off
+
 /-- `place_kept` for a path from what a reference holds: where each place the reference
-selects that lies above the path's end is one of the set. -/
+selects that lies above the path's end is one of the set or a word. -/
 theorem source_kept (laws : StateLaws σ) {s t : Store} {A : Place → σ.Ty → Prop} (al : Aligned σ s A) {p : Place}
     {tp : σ.Ty} (led : Reached σ s A p tp) {h : Option Held} (put : s.put p h = some t) {idx : String → Option Int}
     {g : Held} {ty : σ.Ty} {path : SPath} {q : Place} (sel : selectedPlace σ s idx ty g path = some q)
-    (spots : path ≠ [] → ∀ y ∈ g.typedPlaces ty, y.1.covers q = true → A y.1 y.2) (off : p.covers q = true → p = q)
+    (spots : path ≠ [] → ∀ y ∈ g.typedPlaces ty, y.1.covers q = true → Placed σ s A y) (off : p.covers q = true → p = q)
     (held : h = none → p.covers q = false) : selectedPlace σ t idx ty g path = some q := by
   cases g with
   | owned w => simp [selectedPlace] at sel
@@ -206,14 +245,14 @@ theorem source_kept (laws : StateLaws σ) {s t : Store} {A : Place → σ.Ty →
     cases path with
     | nil => exact sel
     | cons step rest =>
-      exact place_kept laws al (spots (List.cons_ne_nil _ _) (y, ty) List.mem_cons_self (selected_covers sel)) led put sel
+      exact placed_kept laws al (spots (List.cons_ne_nil _ _) (y, ty) List.mem_cons_self (selected_covers sel)) led put sel
         off held
   | range b es ks =>
     obtain ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, sel⟩ := selected_run.1 sel
     refine selected_run.2 ⟨i, rest, z, el, e, rfl, hz, h0, hel, hq, ?_⟩
     have mem : (e, el) ∈ (Held.range b es ks).typedPlaces ty :=
       List.mem_flatMap.2 ⟨el, by rw [hel]; exact List.mem_singleton.2 rfl, List.mem_map.2 ⟨e, List.mem_of_getElem? hq, rfl⟩⟩
-    exact place_kept laws al (spots (List.cons_ne_nil _ _) _ mem (selected_covers sel)) led put sel off held
+    exact placed_kept laws al (spots (List.cons_ne_nil _ _) _ mem (selected_covers sel)) led put sel off held
 
 /-- What a path selects from what a reference holds lies below a place it selects. -/
 theorem source_covers {s : Store} {idx : String → Option Int} {g : Held} {ty : σ.Ty} {path : SPath} {q : Place}

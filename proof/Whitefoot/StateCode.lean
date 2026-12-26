@@ -713,11 +713,12 @@ def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : 
 /-- The root in the store that a root of the state leaves with [REF-2]: its
 binding, which its scope ends, or, of the state an atomic statement opened, the
 object's, whose references from the statement's strand end when the statement
-completes [SHARE-2]. -/
+completes [SHARE-2]. It is the root of the store the place is, whichever that is: a
+run may place a declaration at any that is fresh, and a reference to one that has left
+selects no target. -/
 def ArrivalAt.leaving {σ : StateSetting} (a : ArrivalAt σ) (root : String) : List Root :=
   match a.place root with
-  | some ⟨.binding act x, []⟩ => [.binding act x]
-  | some ⟨.state o, []⟩ => [.state o]
+  | some ⟨r, []⟩ => [r]
   | _ => []
 
 /-- The arrival after a root leaves the state counts as valid the references of

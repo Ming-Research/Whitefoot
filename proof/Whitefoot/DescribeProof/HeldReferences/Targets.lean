@@ -4,8 +4,9 @@ import Whitefoot.DescribeProof.HeldReferences.Kept
 # A target that stays selected as the store changes
 
 What `targetAt` reads of the store is where the target's path leads, where the path a part
-extends leads, and whether the array of a run holds a value. A change that keeps these
-keeps the target selected (`targetAt_moved`).
+extends leads, and whether the array of a run holds a value, which
+is no place that a reference to one place names. A change that keeps these keeps the
+target selected (`targetAt_moved`).
 -/
 
 namespace Kernel
@@ -33,7 +34,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
       contentIn (evalAll σ v st) par = some g → h = .ref q ks →
       selectedPlace σ s (contentIndex (evalAll σ v st)) sourceTy g way = some q →
       selectedPlace σ s' (contentIndex (evalAll σ v st)) sourceTy g way = some q)
-    (array : ∀ b : Place, (∃ x ∈ anchors h, b.covers x = true) → (ownedAt s b).isSome = true →
+    (array : ∀ b : Place, (∃ x ∈ anchors h, b.covers x = true) → (∀ q ks, h = .ref q ks → b ≠ q) →
+      (ownedAt s b).isSome = true →
       (ownedAt s' b).isSome = true)
     (at_ : targetAt σ st v s tg h target = true) : targetAt σ st v s' tg h target = true := by
   unfold targetAt at at_ ⊢
@@ -71,6 +73,7 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
         exact found
   -- What is asked of a run, whose array is `b`.
   have runs : ∀ (b : Place) (es : List Place) (ty : σ.Ty) x, x ∈ anchors h → b.covers x = true →
+      (∀ q ks, h = .ref q ks → b ≠ q) →
       (decide es.Nodup && (σ.element ty).isSome &&
         (if tg.path.isEmpty then some p
           else selectedPlace σ s (contentIndex (evalAll σ v st)) baseTy parent tg.path).any (tg.capture.leadsTo · b) &&
@@ -83,13 +86,13 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
         ((st.projectionOf tg.root).isSome || (ownedAt s' b).isSome) &&
         es.all fun q => b.covers q && (tg.path.isEmpty || (st.projectionOf tg.root).isNone) &&
           ((st.rangeSource tg.root "").versionPath (some p) (some parent) q).isSome) = true := by
-    intro b es ty x mem over found
+    intro b es ty x mem over off found
     rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at found ⊢
     obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := found
     refine ⟨⟨⟨h1, known _ x mem (fun q0 to_ => covers_through (leadsTo_covers to_) over) h2⟩, ?_⟩, h4⟩
     rcases Bool.or_eq_true_iff.1 h3 with one | one
     · rw [one, Bool.true_or]
-    · rw [array b ⟨x, mem, over⟩ one, Bool.or_true]
+    · rw [array b ⟨x, mem, over⟩ off one, Bool.or_true]
   cases h with
   | owned _ => simp [hp, hr, hv, hty, hb] at at_
   | ref q ks =>
@@ -187,7 +190,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
             have inside := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h3).2 e among
             rw [Bool.and_eq_true, Bool.and_eq_true] at inside
             exact ⟨⟨h1, below par way sourceTy _ q ks hc hrt hg rfl h2⟩,
-              runs b es sourceTy q mem (covers_through inside.1.1 over) h3, h4⟩
+              runs b es sourceTy q mem (covers_through inside.1.1 over)
+                (fun q' ks0 same eq => by cases same; exact bne_iff_ne.1 h4 eq) h3, h4⟩
           simp [hv, hty, hb, hg, hrt] at now ⊢
           exact now
       | _ => simp [hp, hr, hv, hty, hb, hc, Capture.isSaved] at at_
@@ -201,7 +205,8 @@ theorem targetAt_moved {st : State σ} {v : SValuation} {s s' : Store} {tg : Ref
       simp [hp, hr, hv, hty, hb] at at_ ⊢
       exact at_
     have now := Bool.and_eq_true_iff.1 was
-    have now := Bool.and_eq_true_iff.2 ⟨now.1, runs b es target b.toPlace List.mem_cons_self (covers_self _) now.2⟩
+    have now := Bool.and_eq_true_iff.2 ⟨now.1, runs b es target b.toPlace List.mem_cons_self (covers_self _)
+      (fun _ _ same => nomatch same) now.2⟩
     simp [hv, hty, hb] at now ⊢
     exact now
 
