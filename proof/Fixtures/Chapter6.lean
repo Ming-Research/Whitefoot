@@ -811,14 +811,14 @@ def constGenericWindow : Probe :=
 `const2-neg-fielded-opaque-zero-array` fails before its type is read. -/
 def constOpaqueZeroArray : Probe :=
   let f := caseFile "constructed"
-  { rejects "constructed: a const of an opaque struct's empty array" "CONST-2"
+  { rejects "constructed" "CONST-2"
     [.decl { kind := .struct, name := "Hidden", isOpaque := true, site := ⟨f, 0, 22⟩,
              fields := [{ name := "value", ty := tyP "u64", site := ⟨f, 25, 36⟩ }] },
      .decl (constItem "empty" (tyN "Array" [tyN "Hidden", [.const { left := .num 0 }]]) [.list 0]
        ⟨f, 40, 74⟩),
      .decl (mainView [stdExitWith "0" ⟨f, 131, 176⟩]
       ⟨f, 76, 126⟩ stdMainSig)] with
-    inManifest := false }
+    id := "constructed: a const of an opaque struct's empty array", inManifest := false }
 
 -- tests/conformance/cases/const2-neg-a-fixed-vector-const-short-of-its-capacity.wf
 def constShortVector : Probe :=

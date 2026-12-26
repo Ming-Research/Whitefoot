@@ -1,4 +1,6 @@
 import Whitefoot.Modules.Written
+import Whitefoot.Modules.Graph
+import Whitefoot.Lexer
 
 /-!
 # Comparing a transcribed record with the one read from its text
