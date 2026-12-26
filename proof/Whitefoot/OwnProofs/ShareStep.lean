@@ -161,7 +161,8 @@ theorem tracked_inert {o : ObjId} {u : Store} : ∀ (evs : List Event) (t : Hist
 /-- A row that ends by writing an owned value to an own-mode binding, after
 events that end no reference, keeps the invariant, where each reference valid
 after the row that selects under the binding selects the whole of it. The
-strand goes on along an edge of the row's node. -/
+strand goes on along an edge of the row's node, and its frame is left with what
+the node's out-state says. -/
 theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {ty : Ty} {v : Owned} {n : P}
@@ -178,7 +179,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (event : ∃ evs : List Event, mid = (rowMachine d).trace ++ evs.toArray ∧
       ∀ x ∈ evs, ConsumeKeeps.InertKind x.kind) {sid a : StrandId}
     (trace : m'.trace = mid.push ⟨sid, Creation.written (Place.binding d.f.act name), a, false⟩) :
-    d.R.AllAgree m' := by
+    d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have after := after_row d row
@@ -207,18 +208,19 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
     WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
-  refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
-    (fun _ t x old new => none_started h eq strands rfl t x old new)
-  refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
-  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
-  have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
-  rw [settled]
-  refine advance d h frames (cs := d.f.children) goes (acting_found h eq strands rfl) rfl ?_ ?_
-  · -- the running frame
+  have top : frameAgrees d.R.tc (d.R.val d.m d.f) m'.store m'.trace (d.R.rootTy d.st.frames m'.store) d.b d.f.act
+      [] [] d.output = true := by
     rw [types]
     have install : Creation.Installed u d.f.act name d.store m'.store mid v :=
       ⟨store, tracked, outside, receives.user⟩
     exact install.agrees receives fit whole (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a trace
+  refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
+    (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d top⟩
+  refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
+  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
+  have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
+  rw [settled]
+  refine advance d h frames (cs := d.f.children) goes (acting_found h eq strands rfl) rfl top ?_
   · -- the frames that wait
     let between : Machine P := { rowMachine d with store := d.store, trace := mid }
     have held : (d.R.valuedAt d.m).SuspendedAgree between d.st.frames [Place.binding d.f.act name] d.f callers :=
@@ -245,7 +247,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
 theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {o : ObjId} {dest : Place} {n : P}
-    (ctl : d.ctl = .share o dest n) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .share o dest n) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   have pend := d.running.2.2.2.1
   have res := d.ran
   have goes := control_edge d
@@ -301,7 +303,7 @@ open RowControl
 theorem shareStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     ShareStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs o dest n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    share_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (share_agrees d row others h frames waits ctl).1
 
 end Kernel

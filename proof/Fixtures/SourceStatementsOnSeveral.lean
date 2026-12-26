@@ -9,7 +9,8 @@ written, begins on its target with the others beside it (`atomicChoice`), and
 its guard names the binding of each. Which states settle once and which
 handles are read-only are typing's to say, so these programs name states of
 `u8` and the parameters of the rows say it of each handle; no function here
-makes a state that settles. Each program that runs ends with the status its
+makes a state that settles. `CancellationBesideTesting.lean` runs programs
+whose settled state is a cancellation state. Each program that runs ends with the status its
 text gives by the draft, and the symbolic code covers every machine of the run
 and has an edge at every point.
 -/
@@ -70,7 +71,7 @@ private def takes : List String :=
 
 /-- The events of the root context's statement on several objects: its begins,
 its effect and its completion. -/
-private def statement (t : List Event) : List EvKind :=
+def statement (t : List Event) : List EvKind :=
   (t.filter (·.strand == [])).map (·.kind) |>.filter fun
     | .atomicBegin _ | .atomicEffect _ _ | .atomicEnd _ => true
     | _ => false

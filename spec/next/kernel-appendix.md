@@ -291,7 +291,7 @@ Rejection: none.
 
 ## B. Host module interfaces
 
-This appendix owns the exact interface text of the six host modules whose definitions the build supplies, and for each module the histories of host execution events of chapter 9 it permits, a termination by the host among them; for example, a clock's readings in one context never decrease.
+This appendix owns the exact interface text of the six host modules whose definitions the build supplies, the body of each of their functions that has one, and for each module the histories of host execution events of chapter 9 it permits, a termination by the host among them; for example, a clock's readings in one context never decrease.
 
 The fieldless opaque structs of the host modules take this row of the type property table [TYPE-12]:
 
@@ -310,7 +310,7 @@ pkg::net: [pkg::io, pkg::time];
 pkg::process: [pkg::io, pkg::text, pkg::fs, pkg::time];
 ```
 
-A host module has no implementation record, and its interface record is exactly the text this rule gives for it. Each function it declares is a host function [HOST-3], and a call of one is a host call [HOST-2]. What each module states below of a host function is the outcomes the host may produce for its calls and the histories of host execution events the module permits; a host that meets this appendix gives no other history.
+A host module has no implementation record, and its interface record is exactly the text this rule gives for it. A function it declares for which this rule gives a body means that body, which forms the module's opaque structs as any body forms a struct: a call of the function has the meaning of a call of a function with that body [FN-1], and the build supplies a definition with that meaning [SCOPE-3]. Every other function it declares is a host function [HOST-3], and a call of one is a host call [HOST-2]. What each module states below of a host function is the outcomes the host may produce for its calls and the histories of host execution events the module permits; a host that meets this appendix gives no other history.
 A host handle is an opaque struct [TYPE-2] a host module declares with no fields: it has a host-supplied representation and the row above of the type property table [TYPE-12], and only a host function returns one.
 An opaque struct a host module declares with fields, `Instant`, `CancelState`, `CancelSource` or `CancelWatch`, takes the row of its class in the type property table [TYPE-12], and its fields have their declared visibility [MOD-6]. Its values originate in definitions the build supplies [TYPE-2].
 Each module's table below gives, for each opaque struct its record declares, its cells in the columns Changes by itself and Settles once of the type property table [TYPE-12].
@@ -369,7 +369,7 @@ public fn cancel_share(source: &CancelSource) -> result: CancelSource reads(sour
 
 public fn cancel_watch(source: &CancelSource) -> result: CancelWatch reads(source) doc "Returns a watch retaining source's cancellation state independently of its source handles.";
 
-public fn cancel_fire(source: &CancelSource) -> result: unit writes(source) waits doc "Permanently fires source's cancellation state; repeated firings have no further effect.";
+public fn cancel_fire(source: &CancelSource) -> result: unit reads(source) waits doc "Permanently fires source's cancellation state; repeated firings have no further effect.";
 
 public fn cancel_never() -> result: CancelWatch pure doc "Returns a watch that never fires.";
 
@@ -388,7 +388,53 @@ For a call of `local_offset_seconds(clock: c, at: t)`, the host reads its local 
 | Another host whose C library has `localtime` | The broken-down time that `localtime` gives for s |
 | Another host whose C library has no `localtime` | s itself, so the result is `Some` containing zero |
 
-`CancelSource` and `CancelWatch` are opaque structs whose private fields hold, respectively, a `Shared<CancelState>` and a `SharedRead<CancelState>` of one shared cancellation state. Their capabilities and field-wise release follow [PROV-6]. `cancel_source` creates that state with `fired` false; `cancel_share` returns another source of the same state and `cancel_watch` returns a watch of it. `cancel_state` returns a `SharedRead<CancelState>` retaining that same state, with its readable `fired: Bool` field. The waiting `cancel_fire` performs the false-to-true transition as an atomic state update in [SHARE-3]'s order, waking guards that observe it and supplying the host-wait cancellation below; repeated firings leave it true. A program holds no `CancelState` outside such an object, the type being `nocopy` and no function returning one, so nothing else changes a cancellation state, and its settles-once cell holds `yes`. A statement observing true is ordered after that transition, and its state observations have [SHARE-3]'s single-point meaning, including shared-state updates completed before the firing. Firing does not mean cancelled host calls have resumed, contexts have joined or cleanup has completed, and supplies no independent order on unrelated host effects, whose order remains [HOST-1]'s. Dropping a source or watch releases only its shared handle and neither fires nor clears the state; the explicit `close_cancel_source` and `close_cancel_watch` consume and drop their argument; sources, watches and shared views retain it under [SHARE-1]. `cancel_never` returns a watch retaining a private shared state for which no source is made available, so its state and every view of it remain false. These handles consume no host handle credit.
+`CancelSource` and `CancelWatch` are opaque structs whose private fields hold, respectively, a `Shared<CancelState>` and a `SharedRead<CancelState>` of one shared cancellation state. Their capabilities and field-wise release follow [PROV-6]. The functions that make, share, read, fire and close them have these bodies:
+
+```
+fn cancel_state(watch: &CancelWatch) -> result: SharedRead<CancelState> reads(watch) {
+  return shared_read_share::<CancelState>(shared: &watch^.state);
+}
+
+fn cancel_source() -> result: CancelSource pure {
+  let unfired = False();
+  let fresh = CancelState(fired: unfired);
+  let made = shared_new::<CancelState>(value: move fresh);
+  return CancelSource(state: move made);
+}
+
+fn cancel_share(source: &CancelSource) -> result: CancelSource reads(source) {
+  let further = shared_share::<CancelState>(shared: &source^.state);
+  return CancelSource(state: move further);
+}
+
+fn cancel_watch(source: &CancelSource) -> result: CancelWatch reads(source) {
+  let view = shared_read::<CancelState>(shared: &source^.state);
+  return CancelWatch(state: move view);
+}
+
+fn cancel_fire(source: &CancelSource) -> result: unit reads(source) waits {
+  atomic state = &source^.state {
+    set state^.fired = True();
+  }
+  return unit;
+}
+
+fn cancel_never() -> result: CancelWatch pure {
+  let source = cancel_source();
+  let watch = cancel_watch(source: &source);
+  return move watch;
+}
+
+fn close_cancel_source(source: CancelSource) -> result: unit pure {
+  return unit;
+}
+
+fn close_cancel_watch(watch: CancelWatch) -> result: unit pure {
+  return unit;
+}
+```
+
+A firing is the atomic statement of `cancel_fire`, and it takes its place in [SHARE-3]'s order as every atomic statement does, so it wakes the guards that read the state, and a statement that observes `fired` true is ordered after it and observes the shared updates completed before it. It also supplies the host-wait cancellation below. A program holds no `CancelState` outside such an object, the type being `nocopy` and no function returning one, so nothing but a firing changes a cancellation state, a second firing leaves it as it is, and its settles-once cell holds `yes`. Firing does not mean cancelled host calls have resumed, contexts have joined or cleanup has completed, and supplies no independent order on unrelated host effects, whose order remains [HOST-1]'s. A handle that ends, in a close or by a release, neither fires nor clears the state, which the other handles retain under [SHARE-1]. The source `cancel_never` makes ends with its call, so no firing reaches the state of the watch it returns, and every view of that state reads false. These handles consume no host handle credit.
 A host function of any host module with a parameter `deadline: Option<Instant>` bounds the wait for its outcome by it and takes `cancel: &CancelWatch` immediately after it. With `None` no clock deadline bounds the wait. With `Some(d)`, when the host has produced no outcome for the call by the time the monotonic clock reaches `d`, the outcome `DeadlinePassed` is produced then. When the watch fires while the call is outstanding and no outcome has been produced for it, the outcome `Cancelled` is produced; for a watch already fired when the call starts, `Cancelled` is produced at once. Both outcomes are carried by `ReadFailed` where the error type is `ReadStop`, and with either the function has transferred nothing: it read, wrote, received or sent no byte and accepted or opened no connection and consumed no stop request. The context then resumes with that outcome as every waiting call resumes once its outcome has been produced [HOST-2]. `DeadlinePassed` is produced only by reaching the supplied deadline, and `Cancelled` only by the supplied watch firing. A call has one produced outcome, the first [HOST-2]: a deadline reached or a watch fired after the host has produced the call's outcome produces nothing, so the context resumes with the host's outcome and neither discards a completed transfer. A deadline and a firing that race may produce either outcome; that selection and a race with the host's own outcome are inputs of the execution [EXEC-7]. `sleep_until` takes a watch after its required deadline; the outcome produced when the clock reaches the deadline is `Ok(value: unit)` and the one produced by a firing is `Err(error: unit)`, under the same race rule. File-system functions take neither bound.
 
 | Opaque struct | Changes by itself | Settles once |

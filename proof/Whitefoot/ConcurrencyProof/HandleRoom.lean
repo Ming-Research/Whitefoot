@@ -430,7 +430,7 @@ theorem ends_balance {s : StrandId} (reach : Reaches c env (Machine.start c) u)
       | true =>
         obtain ⟨s', src, which⟩ := adds e he (gains_loud g)
         cases src
-        rcases which with row | ⟨_, _, _, _, _, _, _, k⟩
+        rcases which with row | ⟨_, _, _, _, _, _, _, _, _, _, k⟩
         · exact (quiet _ row).elim
         · rw [k] at g
           cases g
@@ -626,7 +626,7 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
   obtain ⟨s, src, which⟩ := adds e he loud
   subst src
   rcases which with ⟨x, f, fs, t, evs, ctl, look, empty, mode, frames, run, adds⟩ |
-      ⟨x, i, hd, seen, next, look, mode, k⟩
+      ⟨x, _, hd, seen, next, look, mode, _, named, _, k⟩
   · left
     have by_ : stepBy c env.unordered u s = some u' := step
     have id : x.id = s := ReplaySteps.foundId look
@@ -634,20 +634,20 @@ theorem use_source (premises : HandlePremises c env) (reach : Reaches c env.unor
       ⟨reach, u', by rw [id]; exact by_, .refl _⟩ (List.mem_of_find?_eq_some look) mode empty frames run
     have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
       have chosen := sources.2.2.2.1
-      rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨i, _, _, rfl, k⟩
+      rcases adds with ⟨i, _, _, rfl, k⟩ | ⟨_, _, _, rfl, i, named, k⟩
       · rw [k] at use
         cases use
         exact chosen
       · rw [k] at use
         cases use
-        exact chosen.1
+        exact (chosen _ named).1
     obtain ⟨q, w, read, get, has⟩ := selected_read selects
     obtain ⟨e', he', k'⟩ := row_events reach step look empty mode frames run read
     exact ⟨q, w, get, has, e', he', _, k', ov_covers_refl q⟩
   · right
     rw [k] at use
     cases use
-    exact ⟨x, look, .inr (by rw [mode]; simp [Mode.begun])⟩
+    exact ⟨x, look, .inr (by rw [mode]; exact List.contains_iff_mem.mpr named)⟩
 
 /-- An object the store holds a handle of counts one. -/
 theorem counts_stored (premises : HandlePremises c env) (reach : Reaches c env.unordered (Machine.start c) m)

@@ -107,7 +107,8 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a member with no call of a function of the source",
      .exact "a member that is no expression statement",
      .exact whyTailInAtomic,
-     -- A waiting host function takes a reference, which no start passes.
+     -- [WAIT-3] starts only a function that waits and takes values alone, and
+     -- every host function that waits takes a reference [PRE-2].
      .exact "a start of a host function"]),
    (.operations,
     [.around "the domain of " "'s row does not hold at its operands",

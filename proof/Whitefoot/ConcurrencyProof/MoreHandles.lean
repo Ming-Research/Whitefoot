@@ -676,9 +676,11 @@ theorem _root_.Kernel.MoreHandles.Enough.begun {m n : Machine P} {s : StrandId} 
       split at e
       · cases e
         rw [HandleCount.outstanding_emit]
+        have written : ∀ v, (m.setObj o v).obj? o = some v := fun v => by
+          simp [HeldLive.obj?_setObj_self, found]
         by_cases same : i = o
         · subst same
-          rw [outstanding_some found, outstanding_some (FrameReads.obj?_set found _)]
+          rw [outstanding_some found, outstanding_some (written _)]
           exact Nat.le_succ _
         · unfold Machine.outstanding
           rw [FrameStep.obj?_setObj_other m _ same]
