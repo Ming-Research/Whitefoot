@@ -16,7 +16,7 @@ jobs:
           - name: rules
             args: --lib draft_rules
           - name: sources
-            args: --lib -- semantic:: driver::tests::relation_formation
+            args: '--lib -- semantic:: driver::tests::relation_formation'
           - name: pinned
             args: --lib pinned_repairs
           - name: ledger
