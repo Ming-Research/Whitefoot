@@ -1,4 +1,5 @@
 import Whitefoot.Ownership
+import Whitefoot.StateRows
 import Whitefoot.StateSourceCode
 import Whitefoot.ViewsAgree
 
@@ -17,6 +18,11 @@ It speaks only of a write through a reference. One at a binding of the
 function's own needs no row, and may have no event of its own: the releases at a
 return and the end of a value whose parts have moved are such acts, and chapter
 7 has a scope exit or nothing there.
+
+A call's row writes through references too, and no act of the caller says so:
+the continuation takes the callee's entries with the arguments in place of the
+parameters (`callWrites`). Chapter 9 substitutes them at the call's node.
+`CallWritesListed` says that each entry the continuation takes has its path there.
 -/
 
 namespace Kernel
@@ -168,5 +174,69 @@ def WriteActsListed {σ : StateSetting} {Ty : Type}
     (bodies : OwnProgram Ty) (written : Nat → Nat → List CodePath) : Prop :=
   ∀ p st acts, (p, some st, acts) ∈ transfers → ∀ pt : SourcePt, SPt.of pt = p → ∀ fn j, nodeOf pt = some (fn, j) →
     ∃ b node, bodies[fn]? = some b ∧ b.nodes[j]? = some node ∧ writesListed node.evs (written fn j) st acts = true
+
+/-! ## What a call writes -/
+
+/-- The steps chapter 9 has for an entry of a row. A segment is written as an
+element, and no path selects every element by a step. -/
+def RowRegion.code (r : RowRegion) : Option (List RStep) :=
+  (match r.selection with
+    | .whole => some []
+    | .measure m => some [.measure m]
+    | .interval lo hi => some [.range lo hi]
+    | .page i => some [.page i]
+    | .segment i => some [.index i]
+    | .window p => (windowPart? p).map fun w => [.part w]
+    | .all => none).map fun steps => r.path.map SStep.code ++ steps ++ r.suffix.map SStep.code
+
+/-- `StepR.duringCall` of a step of a path of the source. -/
+def RStep.duringCall : RStep → RStep
+  | .part w => .part w.duringCall
+  | s => s
+
+/-- Whether each target under a reference parameter of each entry the call
+writes has its place among the paths `contributed`, rooted at that parameter,
+whichever way the state gives its steps. A part of a window is compared as the
+call reaches it: the state names the slots the callee's body can reach
+(`reachedPart`), and chapter 9 the one its row names. -/
+def CallInfo.writesListed {σ : StateSetting} (info : CallInfo σ) (st : State σ) (contributed : List CodePath) : Bool :=
+  (callWrites σ info st.canon).all fun (ref, row) =>
+    (st.targetsOf st.nodes.length ref).all fun t =>
+      match st.formal? t.root with
+      | none => true
+      | some d => row.code.any fun steps => (st.targetSteps t []).all fun (known, whole) =>
+          contributed.any fun p => p.root == .refParam d.parameter &&
+            { p with steps := p.steps.map RStep.duringCall }.isAt
+              ((if whole then known ++ steps else known).map RStep.duringCall) whole
+
+/-- The calls of a symbolic code: the point of each, the state the call is made
+in, after the acts before it, where the point has one, and what it is given. -/
+def SrcCode.calls {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
+    List (SPt × Option (State σ) × CallInfo σ) :=
+  let states := statesOf c derives
+  c.table.filterMap fun (_, into) =>
+    match into with
+    | .continuation p before info _ => some (p, (states.lookup p).map (·.applyAll before), info)
+    | _ => none
+
+/-- The paths chapter 9 has for what node `j` of chapter 7's body `fn` writes
+itself and by the call it makes. -/
+def contributedPaths {T K : Type} (prog : Prog T K) (states : String → Nat → OverlapAt T) (vm : ViewMap) (fn j : Nat) :
+    List CodePath :=
+  match viewAt prog states vm fn j with
+  | some (_, b, n, _) => ((nodeContributes prog b n).filter (·.write)).map (·.path)
+  | none => []
+
+/-- Chapter 9 lists what a call of the symbolic code writes through the
+references it is passed: for each call, at the node its point stands at
+(`nodeOf`), by `CallInfo.writesListed` in the state the call is made in.
+Positions are compared by kind, as in `WriteActsListed`.
+
+#2170 gives it, which reads the row of a callee and the arguments of a call
+for the two from one source. -/
+def CallWritesListed {σ : StateSetting} (calls : List (SPt × Option (State σ) × CallInfo σ))
+    (nodeOf : SourcePt → Option (Nat × Nat)) (contributed : Nat → Nat → List CodePath) : Prop :=
+  ∀ p st info, (p, some st, info) ∈ calls → ∀ pt : SourcePt, SPt.of pt = p → ∀ fn j, nodeOf pt = some (fn, j) →
+    info.writesListed st (contributed fn j) = true
 
 end Kernel

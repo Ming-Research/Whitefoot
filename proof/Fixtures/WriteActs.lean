@@ -1,3 +1,4 @@
+import Fixtures.Calls
 import Fixtures.Lowering
 import Fixtures.SelectedReferences
 import Whitefoot.DescribeStatements
@@ -16,7 +17,9 @@ the second through a reference parameter in `fill`, of a function that writes so
 no binding holds. It fails
 where the views name another parameter or another field, though the place written
 has the same type, and there the function's row does not declare the write
-(`attributedWrite`).
+(`attributedWrite`). `CallWritesListed`, which speaks of what a call writes,
+holds of a call that passes on a part of what a parameter refers to, and fails
+where chapter 9's paths name another parameter, another field or a read.
 -/
 
 namespace WriteActs
@@ -154,5 +157,60 @@ private def runs (row : List RStep → List RStep) : Except String (List Bool) :
 #eval expectRun "a write through a run no binding holds" (· == [true]) (runs id)
 -- The element is one of the run's, not of the array's.
 #eval expectRun "a write listed without the run" (· == [false]) (runs (·.drop 1))
+
+/-! ## What a call writes
+
+`pass` calls `mark`, which writes what it is passed, with the first field of
+`p^`. Chapter 9's paths are those it substitutes for the call (`callAccesses`),
+from a callee's row and a caller's argument written here. -/
+
+private def passing := program (pairDecl ++
+  "fn mark(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 1_u64;\n}\n\n" ++
+  "fn pass(p: &Pair, q: &Pair) -> made: u64 writes(p.left) {\n  let a = mark(slot: &p^.left);\n  return a;\n}\n\n")
+  ["  let c = make_pair(first: 1_u64);", "  let d = make_pair(first: 2_u64);",
+   "  let e = pass(p: &c, q: &d);", "  let g = e;"]
+
+/-- Whether each call of `fn` is listed by the paths chapter 9 has for a call of
+a function of one reference with this row, passed a reference to `arg`. -/
+private def callsListed (text fn : String) (row : List Kernel.Entry) (arg : CodePath) :
+    Except String (List Bool) := do
+  let r ← followRun DeclaredPlaces.params text
+  let contributed := ((callAccesses (Probe.Calls.bnd [Probe.Calls.refP "slot"] row) [.ref [arg]]).filter
+    (·.access.write)).map (·.access.path)
+  return (r.sym.calls (ObligationProblem.derives (σ := tracedOf r.d))).filterMap fun (p, st, info) =>
+    if p.fn == fn then st.map fun st => info.writesListed st contributed else none
+
+private def listed (calls : List Bool) : Bool := !calls.isEmpty && calls.all id
+private def unlisted (calls : List Bool) : Bool := !calls.isEmpty && calls.all (!·)
+
+private def marks : List Kernel.Entry := [Probe.Calls.ent .writes "slot" []]
+
+#eval expectRun "a call's write chapter 9 lists" listed (callsListed passing "pass" marks (path "p" "left"))
+#eval expectRun "a call's write listed as another parameter's" unlisted
+  (callsListed passing "pass" marks (path "q" "left"))
+#eval expectRun "a call's write listed as another field's" unlisted
+  (callsListed passing "pass" marks (path "p" "right"))
+-- The callee's row in chapter 9 reads what the state counts as written.
+#eval expectRun "a call's write listed as a read" unlisted
+  (callsListed passing "pass" [Probe.Calls.ent .reads "slot" []] (path "p" "left"))
+-- `main` passes bindings of its own, for which no path of a parameter is asked.
+#eval expectRun "a call that writes the caller's own binding" listed
+  (callsListed passing "main" [] (path "p" "left"))
+
+/-- The steps of an entry that ends in this selection. -/
+private def code (selection : SRowSelection) : List RStep :=
+  ((RowRegion.code { path := [.field "left"], selection }).getD []).map RStep.duringCall
+
+private def names (steps : List RStep) (selection : SRowSelection) : Bool :=
+  CodePath.isAt ⟨.refParam "v", steps.map RStep.duringCall⟩ (code selection) true
+
+-- A body's row that names the last element has every filled slot written.
+#guard names [.field "left", .part .last] (.window (reachedPart "last"))
+#guard names [.field "left", .part .next] (.window (reachedPart "next"))
+#guard !names [.field "left", .part .next] (.window (reachedPart "last"))
+#guard names [.field "left", .measure "len"] (.measure "len")
+#guard !names [.field "left", .part .next] (.measure "len")
+#guard names [.field "left", .index "i"] (.segment "j")
+#guard !names [.field "left"] (.window "free")
 
 end WriteActs

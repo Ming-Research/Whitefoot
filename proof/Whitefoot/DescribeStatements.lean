@@ -1123,6 +1123,8 @@ they do for the elements a range still has where its window lost others
 (`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
 through a reference (`WriteActsListed`; #2170), without which neither the validity
 of that reference nor the row's entry for the write says anything of the act.
+`callWrites` says that chapter 9 lists what each call writes through a reference
+(`CallWritesListed`; #2170), so that the row's entries say something of it.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2170), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
@@ -1161,6 +1163,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
     letI := R.bodyTypes src; RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
+  callWrites : CallWritesListed ((R.symbolic src).calls (R.derives src)) w.nodeOf.node
+    (contributedPaths (R.functions src) (R.nodeStates src) w.views)
   regions : letI := R.bodyTypes src
     RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src)) w.nodeOf.node
       (R.bodies src) (R.functions src) (R.nodeStates src) w.views
