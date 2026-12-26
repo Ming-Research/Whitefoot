@@ -56,6 +56,7 @@ use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
 use crate::semantic::entailment::CountedElementRelation;
+use crate::semantic::explanations::LostHeaderRelationNote;
 use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
@@ -65,6 +66,7 @@ use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::semantic::kernel::relation::{Root, Subscript};
 use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, read_reads, reads_local};
+use crate::semantic::kernel::sources::lost_facts::Lost;
 use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::own;
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
@@ -504,7 +506,10 @@ impl TypeContext<'_> {
             (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
                 self.header_read_repair(function, record, payload)?
             }
-            _ => payload.repairs.join("; or "),
+            _ => match self.restoring_repair(function, payload)? {
+                Some(repair) => repair,
+                None => payload.repairs.join("; or "),
+            },
         };
         let rule = match failure.kind {
             RecordKind::Bounds => SemanticRule::Op4,
@@ -540,6 +545,54 @@ impl TypeContext<'_> {
             },
             request: None,
         })
+    }
+
+    /// The repair that puts back what `payload`'s goal lost on the way to it
+    /// (decisions `lost-header-relation-named-at-the-join` and
+    /// `lost-subscript-facts-name-the-writing-call`); `None` where it lost
+    /// nothing a writer can put back.
+    fn restoring_repair(&self, function: &CheckedFunction, payload: &Payload) -> Result<Option<String>, CheckStop> {
+        let header = match payload.lost.as_deref() {
+            None => return Ok(None),
+            Some(Lost::Calls(notes)) => {
+                let calls = self.killing_calls(function, notes)?;
+                let Some(note) = notes.first().filter(|_| !calls.is_empty()) else {
+                    return Ok(None);
+                };
+                let case = repairs::GoalCase {
+                    disposition: repairs::Disposition::Unproved,
+                    terms: repairs::GoalTerms::Computed,
+                    referenced: payload.obligation.contains('^'),
+                    called: false,
+                    text: &payload.obligation,
+                    condition: true,
+                    function: &function.name,
+                };
+                return Ok(Some(repairs::bounds_after_kill(&case, &note.measure, &calls)));
+            }
+            Some(Lost::Header(header)) => header,
+        };
+        let missing = SemanticCompilerFailure::ObligationContract;
+        let tree = &self.declarations.tree;
+        let mut written = tree.node_with_path(&header.invariant).ok_or(missing)?;
+        while tree.production(written)? != Production::HeaderInvariant {
+            written = tree.parent(written)?.ok_or(missing)?;
+        }
+        let Some(name) = self.declarations.optional_declaration_at(written, DeclarationRole::Invariant)? else {
+            return Ok(None);
+        };
+        let relation = {
+            let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            contracts.header_invariant(function.id, &header.invariant).ok_or(missing)?.spelling.clone()
+        };
+        let note = LostHeaderRelationNote {
+            name: name.spelling().to_owned(),
+            relation,
+            conjunct: header.conjunct.clone(),
+            incoming: header.incoming.clone(),
+            calls: header.calls.clone(),
+        };
+        self.lost_header_repair(function, &note).map(Some)
     }
 
     /// The rejection of a judgment of places the new checker does not prove

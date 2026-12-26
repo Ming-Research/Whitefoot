@@ -55,6 +55,7 @@ pub(crate) use term::{
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::active_rules::ActiveRules;
+use super::explanations::{LostHeaderRelationNote, MeasureKillNote};
 use super::calls::{
     CallTransport, ConcreteCallOccurrence, EntailmentCallee, collect_statement_calls,
     strongly_connected_components,
@@ -448,15 +449,6 @@ pub(crate) struct ObligationOutcome {
     pub(crate) selected_return: Option<SelectedReturnBound>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct LostHeaderRelationNote {
-    pub(crate) name: String,
-    pub(crate) relation: String,
-    pub(crate) conjunct: String,
-    pub(crate) incoming: NodePath,
-    pub(crate) calls: Vec<MeasureKillNote>,
-}
-
 /// [FN-9, DIAG-1] the selected return one subscript of a postcondition place
 /// was judged at, with the bound spelled for its repair.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -473,19 +465,6 @@ pub(crate) struct SelectedReturnBound {
     /// The length of a base the place reads at function entry though the
     /// body may have changed it, spelled as the body spells it [MSR-3].
     pub(crate) entry_lengths: Vec<String>,
-}
-
-/// [DIAG-1] one write whose kill of a measure's facts an undischarged bounds
-/// obligation needed: the writing statement, and the place it wrote and the
-/// measure it reached, as the source spells them.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct MeasureKillNote {
-    pub(crate) source: NodePath,
-    pub(crate) written: String,
-    pub(crate) measure: String,
-    /// Whether the call's row narrowed to its callee's exhibited writes would
-    /// keep the facts [EFF-2], so that a repair may offer the narrowing.
-    pub(crate) narrowable: bool,
 }
 
 /// Exact normalized identity of one obligation query in the function-local

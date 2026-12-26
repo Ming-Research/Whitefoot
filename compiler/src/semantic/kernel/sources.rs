@@ -23,6 +23,7 @@ pub(crate) mod contracts;
 pub(crate) mod contradiction;
 pub(crate) mod derivation;
 pub(crate) mod loops;
+pub(crate) mod lost_facts;
 pub(crate) mod measures;
 pub(crate) mod obligations;
 pub(crate) mod operations;

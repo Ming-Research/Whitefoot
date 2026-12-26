@@ -1486,7 +1486,7 @@ pub(super) fn bounds_after_kill(
 
 /// [DIAG-1] an optional header transport which the ordinary join withheld.
 pub(super) fn lost_header_relation(
-    note: &crate::semantic::entailment::LostHeaderRelationNote,
+    note: &crate::semantic::explanations::LostHeaderRelationNote,
     line: u64,
     calls: &[KillingCall],
     clauses: &[Option<String>],

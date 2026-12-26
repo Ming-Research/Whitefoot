@@ -388,7 +388,8 @@ pub(super) fn run() -> &'static Run {
 /// judgment of a contract and of a binding, of equalities over a ceiling, of
 /// its limits on carried invariants and on generic expansion, of the carried
 /// invariants themselves, of separation certificates, of a type that contains
-/// itself and of the references a loop header describes.
+/// itself, of the references a loop header describes and of the facts a goal
+/// lost on the way to it.
 fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
     super::draft_shared_state::DRAFT_SHARED_STATE
         .iter()
@@ -405,6 +406,7 @@ fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
         .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
         .chain(super::draft_expansion::draft_expansion())
+        .chain(super::draft_lost_facts::draft_lost_facts())
 }
 
 /// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule

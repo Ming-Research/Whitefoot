@@ -626,10 +626,10 @@ impl<'unit> TypeContext<'unit> {
     /// [DIAG-1] the calls among the writes that removed a failed bound's
     /// facts, each with its callee, line and written place; none when any of
     /// the writes is not a call, whose length change no row can deny.
-    fn killing_calls(
+    pub(super) fn killing_calls(
         &self,
         function: &CheckedFunction,
-        notes: &[crate::semantic::entailment::MeasureKillNote],
+        notes: &[crate::semantic::explanations::MeasureKillNote],
     ) -> Result<Vec<repairs::KillingCall>, CheckStop> {
         // [DIAG-1] a repair names a call only where the writer can change
         // what it names: a prelude function's row and contract are not the
@@ -684,10 +684,10 @@ impl<'unit> TypeContext<'unit> {
 
     /// Name the failed incoming relation and the callee contract which can
     /// preserve it, when its measure maps to a simple reference argument.
-    fn lost_header_repair(
+    pub(super) fn lost_header_repair(
         &self,
         function: &CheckedFunction,
-        note: &crate::semantic::entailment::LostHeaderRelationNote,
+        note: &crate::semantic::explanations::LostHeaderRelationNote,
     ) -> Result<String, CheckStop> {
         let (_, line) = self.declarations.tree.source_line(&note.incoming)?;
         let calls = self.killing_calls(function, &note.calls)?;

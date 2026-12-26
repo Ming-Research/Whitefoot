@@ -13,6 +13,7 @@ mod check;
 mod constant_conversion;
 mod entailment;
 mod entry;
+mod explanations;
 mod goal;
 pub(crate) mod kernel;
 mod loop_permission;
