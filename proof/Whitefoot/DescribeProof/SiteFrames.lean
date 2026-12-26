@@ -152,7 +152,7 @@ private theorem startMembers_keep (s o : StrandId) (site : Nat) (cells : List Ce
 
 /-- A site whose permission is taken records a member taken, where it has
 one. -/
-private theorem startMembers_taken (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+theorem startMembers_taken (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     {es : List (P × List (String × Held))} (some_ : es ≠ []) (m : Machine P) (k : Nat) :
     ∃ x ∈ (startMembers m s o site cells r k es).1.members, x.2.taken = true := by
   cases es with
@@ -193,7 +193,7 @@ def Stack (c : SiteCode) : List (Frame SourcePt) → Prop
 
 variable {c : SiteCode}
 
-private theorem parts {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) :
+theorem parts {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : Stack c (g :: below)) :
     (∀ act, g.point.caller = some act → ∃ f rest, below = f :: rest ∧ Below c act g.point f) ∧ Stack c below := h
 
 /-- The activation a member's frame is read in is of a frame below it. -/
@@ -284,7 +284,7 @@ private theorem Stack.launch {s : SourceSite} (hs : s ∈ c.sites) {act : ActId}
 /-! ## The points a row goes on at -/
 
 /-- A row that launches a site gives what `Stack.launch` takes. -/
-private structure Launch (c : SiteCode) (act : ActId) (ms : List (SourcePt × List (String × Held)))
+structure Launch (c : SiteCode) (act : ActId) (ms : List (SourcePt × List (String × Held)))
     (next : SourcePt) (s : SourceSite) (g : SourceFn) (last : SPos) (target : Arrival) : Prop where
   site : s ∈ c.sites
   points : ms.map Prod.fst = s.positions.map (s.entry act)
@@ -318,11 +318,12 @@ private theorem siteRow_next {prm : RowParams} {src : Source} {s : SourceSite} {
 
 /-- At a point that is no member's a row goes on at such points, or launches
 a site, in every store. -/
-private theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
     (plain : pt.caller = none) {act : ActId} {r : StrandReach} {before after : Store} {events : List RowEvent}
     {ctl : Control SourcePt} (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (·.caller = none) ∧ ctl.Straight) ∨
-      ∃ ms next s g last target, ctl = .overlap ms [] next ∧ Launch c act ms next s g last target := by
+      ∃ ms next s g last target, ctl = .overlap ms [] next ∧ c.siteAt pt = some s ∧
+        Launch c act ms next s g last target := by
   cases site : c.siteAt pt with
   | none =>
     have row : Code.rowAt c pt act = sourceRowWith (fun q _ => q) c.base.params c.base.source posInfo pt act :=
@@ -348,10 +349,10 @@ private theorem plain_row (texts : ReaderTexts c.base.params c.base.source) {pt 
     obtain ⟨finish, _, _, _, points, _⟩ := sourceSiteArguments c pt s act r before after [] events ms [] next site plain
       phase run
     obtain ⟨g, last, target, fn, final, follows, eq⟩ := siteRow_next (row.symm.trans finish)
-    exact ⟨ms, next, s, g, last, target, rfl, List.mem_of_find?_eq_some site, points, fn, final, follows, eq⟩
+    exact ⟨ms, next, s, g, last, target, rfl, site, List.mem_of_find?_eq_some site, points, fn, final, follows, eq⟩
 
 /-- A member's row makes its statement's call or returns. -/
-private theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller : ActId}
+theorem member_row (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} {caller : ActId}
     (member : pt.caller = some caller) {act : ActId} {r : StrandReach} {before after : Store}
     {events : List RowEvent} {ctl : Control SourcePt}
     (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
@@ -841,7 +842,8 @@ private theorem own (texts : ReaderTexts c.base.params c.base.source) {env : Env
             (congrArg (·.2.1) (applyControl_sites step no)).trans members
           cases caller : f.point.caller with
           | none =>
-            rcases plain_row texts caller row with ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, gives⟩
+            rcases plain_row texts caller row with
+              ⟨hk, straight⟩ | ⟨ms, next, site, fn, last, target, rfl, _, gives⟩
             · refine .same (quiet ?_ h) (control h (keep ha strands) (runs_self a) hst' fr caller hk straight)
               rintro ⟨_, _, _, rfl⟩
               exact straight
