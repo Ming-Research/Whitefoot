@@ -32,7 +32,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
   | refl => exact live
   | step m m' n src step deep rest ih =>
     have here : R.Reached m := h.earlier start (reaches_of_above (.step _ _ _ src step deep rest))
-    have deep : Deep w m'.strands := fun y hy => .inl (deep y hy)
+    have deep : Deep w m'.strands := fun y hy => deep y hy
     refine ih ?_ (start.tail step) h
     cases src with
     | strand s =>
@@ -42,7 +42,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b
       simp only [hu] at byStep
       split at byStep
       · cases byStep
-        exact strandStep (u := u) here live hu deep
+        exact strandStep (u := u) here hb live hu deep
       · cases byStep
     | host s => exact hostStep here live step deep
     | terminate =>
@@ -67,7 +67,7 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
     (selected : ∀ r ∈ b.row, r.cat = .writes →
       ∀ q ∈ selPlaces R.tc (R.val m₀ g₀) m.store w.act r.path.place, chosen q) :
     Live w R chosen b m := by
-  constructor
+  refine ⟨w.act, w.positive, ?_, ?_⟩
   · intro e he hw h root q hq
     refine ⟨q, selected e he hw q (selPlaces_entry ?_), ov_covers_refl q⟩
     rw [root]
@@ -95,7 +95,7 @@ private theorem finish {j : Nat} (live : Live w R chosen b m)
     (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
     (len : st.frames.length = w.depth + 1) :
     fn = w.fn ∧ Within chosen b f.act m.store := by
-  obtain ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩ := live.2.1
+  obtain ⟨_, _, within, ⟨y, hy, above, a, below, shape, size, _, _, eq, k, here⟩, _⟩ := live
   have hs : strandAt m.strands w.strand = some st := run.2.2.1
   rw [hs] at hy
   cases Option.some.inj hy
@@ -105,7 +105,7 @@ private theorem finish {j : Nat} (live : Live w R chosen b m)
   rw [empty, List.nil_append, fr] at shape
   have same := (List.cons.inj shape).1
   rw [← same, point] at here
-  exact ⟨(Prod.mk.inj (Option.some.inj here)).1, by rw [same, eq]; exact live.1⟩
+  exact ⟨(Prod.mk.inj (Option.some.inj here)).1, by rw [same, eq]; exact within⟩
 
 end CallScope
 

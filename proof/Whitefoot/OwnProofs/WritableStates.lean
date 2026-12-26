@@ -116,28 +116,6 @@ section Row
 
 variable (d : RowWhole C P Ty)
 
-/-- A row that keeps its entry targets leaves those a location selects from as
-they were when it started. -/
-theorem entry_selection (kept : CallScope.EntriesFrom d.m.store d.store d.f.act) {l : Loc Ty} {q : Place}
-    (nd : l.known.hasDeref = false)
-    (stored : l.stored d.R.tc (d.R.val d.m d.f) d.store d.f.act q = true) :
-    ∀ name, l.known.root = .refParam name →
-      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
-  intro name root
-  obtain ⟨r, hr, _⟩ := storedRoot nd stored
-  rw [root] at hr
-  cases held : d.store.root? (.binding d.f.act (entryName name)) with
-  | none =>
-    simp only [rootSel, held] at hr
-    exact absurd hr ov_reach_none
-  | some v =>
-    cases v with
-    | owned v =>
-      simp only [rootSel, held] at hr
-      exact absurd hr ov_reach_none
-    | ref x => simp only [rootSel, held, kept name _ _ held rfl]
-    | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-
 /-- Where `readOnlyStatesKept` accepts a write at the location. -/
 def Keeps (l : Loc Ty) : Bool :=
   match l.root with
@@ -162,7 +140,7 @@ theorem state_source (same : CallScope.EntriesFrom d.m.store d.store d.f.act)
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  rcases WriteSource.location_source d.toRowRun under stored (entry_selection d same nd stored) with
+  rcases WriteSource.location_source d.toRowRun under stored (CallScope.entry_selection d same nd stored) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root'⟩ | ⟨y, o', known, root', ks, bound⟩
   · exact .inl (input.entry (recordedAt d.reached) mem writes hz cover root)
   · cases root'.symm.trans root

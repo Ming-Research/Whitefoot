@@ -1053,7 +1053,7 @@ private theorem Refs.entry {s : Store} (h : Refs old s) {act a : ActId} (low : �
 omit [DecidableEq Ty] in
 /-- A location under a reference parameter's target has the parameter's
 root. -/
-private theorem param_known {l : Loc Ty} (h : l.fromRefParam = true) :
+theorem param_known {l : Loc Ty} (h : l.fromRefParam = true) :
     ∃ x, l.known.root = .refParam x ∧ l.root = .refParam x := by
   cases l with
   | path p =>

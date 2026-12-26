@@ -61,7 +61,7 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have entries := WritableStates.entry_selection d kept nd stored
+  have entries := CallScope.entry_selection d kept nd stored
   rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩

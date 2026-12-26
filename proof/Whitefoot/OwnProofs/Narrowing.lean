@@ -4,7 +4,9 @@ import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.StructuralRow
+import Whitefoot.OwnProofs.WrittenRoots
 
 /-!
 # What a live activation may write only narrows
@@ -237,6 +239,138 @@ theorem Within.row (old : Within chosen b act m.store) {K : Machine P → Prop} 
   obtain ⟨ts, ht⟩ := has_targets hq
   exact old e he hw h (EntriesFrom.row reach run res act _ _ ts hr ht) q hq
 
+/-- A row that keeps its entry targets leaves those a location selects from as
+they were when it started. -/
+theorem entry_selection (d : RowWhole C P Ty) (kept : EntriesFrom d.m.store d.store d.f.act) {l : Loc Ty} {q : Place}
+    (nd : l.known.hasDeref = false)
+    (stored : l.stored d.R.tc (d.R.val d.m d.f) d.store d.f.act q = true) :
+    ∀ name, l.known.root = .refParam name →
+      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
+  intro name root
+  obtain ⟨r, hr, _⟩ := storedRoot nd stored
+  rw [root] at hr
+  cases held : d.store.root? (.binding d.f.act (entryName name)) with
+  | none =>
+    simp only [rootSel, held] at hr
+    exact absurd hr ov_reach_none
+  | some v =>
+    cases v with
+    | owned v =>
+      simp only [rootSel, held] at hr
+      exact absurd hr ov_reach_none
+    | ref x => simp only [rootSel, held, kept name _ _ held rfl]
+    | range x es => simp only [rootSel, held, kept name _ _ held rfl]
+
+/-! ## The transfer that replaces the activation -/
+
+/-- At a self-tail transfer, the parameter of each `writes` entry of the
+function takes at its entry binding a reference formed from one argument. What
+the entry selects through it lies under what an entry of `row` selects in the
+replaced activation, wherever `row` accounts for the entry substituted with the
+argument: every location of the argument is under a reference parameter's target
+(`tailArgsFromParams`), so none is a binding or a state [EFF-5, FN-10]. -/
+theorem tail_passed (d : RowWhole C P Ty) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry args rel) :
+    ∃ sa eargs, tailCallArgs d.context d.input d.node.evs = some (sa, eargs) ∧
+      ∀ r ∈ d.b.row, r.cat = .writes → ∃ h p sel i t, (entryName r.path.param, h) ∈ args ∧
+        h.sel? = some sel ∧
+        resolveFormation d.context (d.R.val d.m d.f) d.store d.f.act [] p = some sel ∧
+        eargs[i]? = some (.ref p) ∧ d.b.params[i]? = some (r.path.param, t, .ref) ∧
+        (i, RowCat.writes, r.path.subst p) ∈ substRow d.b eargs 0 ∧
+        ∀ row : List RowEntry, (∀ l ∈ resolve sa (r.path.subst p),
+            underRow d.context.tc d.context.proves row true l = true) →
+          ∀ q ∈ ovPlaces (rowSels r.path.steps h.sel?), ∃ e ∈ row, e.cat = .writes ∧
+            ∃ z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
+              z.covers q = true := by
+  have res := d.ran
+  rw [ctl] at res
+  have same : EntriesFrom d.m.store d.store d.f.act := EntriesFrom.row d.reached d.running res _
+  obtain ⟨a, sa, eargs, state, first, all⟩ := tail_writes d.reached.1 d.running d.point res d.body d.atNode
+  obtain rfl : a = d.input := Option.some.inj (state.symm.trans d.state)
+  refine ⟨sa, eargs, first, fun r hr hw => ?_⟩
+  obtain ⟨pre, ws, dest, post, events, stEq, _⟩ := StateLanding.tail_split d first
+  have params := StackOrder.tail_params d.reached.1 d.nodeAtNode first
+  obtain ⟨h, p, sel, i, t, mem, hsel, formed, written, passed, param, ts, ht, l, hl, holds⟩ := all r hr
+  rw [hw] at written
+  have through : l.throughMeasure = false := by
+    refine PassesArgs.noMeasure_at (off := 0) (.inl ⟨d.fn, ws, dest, true, rfl, rfl, d.body⟩)
+      (measuresUnwritten_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) events)
+      passed (by simpa using param) (List.any_eq_true.mpr ⟨r, hr, by simp [hw]⟩) ?_
+    rw [stEq, (d.capturePositions pre).2.2.1] at hl
+    exact hl
+  refine ⟨h, p, sel, i, t, mem, hsel, formed, passed, param, written, fun row under q hq => ?_⟩
+  have covered := under _ (resolve_subst hl r.path)
+  have stored := FirstEvent.extend_stored ht holds through hq
+  have nd : (l.extend (r.path.steps.map RowStep.toStepR)).known.hasDeref = false := by
+    have h := covered
+    unfold underRow at h
+    simpa using (Bool.and_eq_true_iff.mp h).1
+  obtain ⟨x, known, _⟩ := StackOrder.param_known
+    (List.all_eq_true.mp (params p (List.mem_of_getElem? passed)).1 l hl)
+  have root : (l.extend (r.path.steps.map RowStep.toStepR)).known.root = .refParam x := by
+    rw [← known]
+    cases l <;> rfl
+  rcases WriteSource.location_source d.toRowRun covered stored (entry_selection d same nd stored) with
+    found | ⟨_, other, _⟩ | ⟨_, _, other, _⟩
+  · exact found
+  · rw [root] at other
+    cases other
+  · rw [root] at other
+    cases other
+
+/-- The row of the function accounts for each entry a self-tail call
+substitutes (`rowsCover`). -/
+theorem tail_under (d : RowWhole C P Ty) {sa : AState Ty} {eargs : List (Arg Ty)}
+    (first : tailCallArgs d.context d.input d.node.evs = some (sa, eargs)) {i : Nat} {p : RPlace Ty}
+    (written : (i, RowCat.writes, p) ∈ substRow d.b eargs 0) :
+    ∀ l ∈ resolve sa p, underRow d.context.tc d.context.proves d.b.row true l = true := by
+  obtain ⟨pre, ws, dest, post, events, rfl, _⟩ := StateLanding.tail_split d first
+  obtain ⟨_, _, _, _, _, rows, _⟩ := d.reached.1
+  unfold rowsCover at rows
+  have checked := ReleaseOwners.check_at (R := d.R) _ (Bool.and_eq_true_iff.mp rows).2 d.body d.atNode d.state events
+  have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+  simp only [Ev.calledRow, d.body, Option.map_some] at cover
+  rw [(d.capturePositions pre).2.2.1]
+  exact List.all_eq_true.mp (List.all_eq_true.mp cover (i, .writes, p) written)
+
+/-- The structural entries of the row account for each structural entry a
+self-tail call substitutes (`structuralWritesCovered`). -/
+theorem tail_under_structural (d : RowWhole C P Ty) {sa : AState Ty} {eargs : List (Arg Ty)}
+    (first : tailCallArgs d.context d.input d.node.evs = some (sa, eargs)) {i : Nat} {p : RPlace Ty}
+    (written : (i, RowCat.writes, p) ∈ substRow d.b eargs 0) (parts : d.b.structural d.R.tc p = true) :
+    ∀ l ∈ resolve sa p,
+      underRow d.context.tc d.context.proves (d.b.structuralRow d.R.tc).row true l = true := by
+  obtain ⟨pre, ws, dest, post, events, rfl, _⟩ := StateLanding.tail_split d first
+  obtain ⟨_, _, _, _, _, rows, _⟩ := d.reached.1
+  have rows := (Bool.and_eq_true_iff.mp rows).1
+  unfold structuralWritesCovered at rows
+  have checked := ReleaseOwners.check_at (R := d.R) _ rows d.body d.atNode d.state events
+  have cover := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp checked).1).2
+  simp only [Ev.calledRow, d.body, Option.map_some] at cover
+  rw [(d.capturePositions pre).2.2.1]
+  have one := List.all_eq_true.mp cover (i, .writes, p) written
+  have write : (RowCat.writes != .writes) = false := by decide
+  simp only [write, parts, Bool.not_true, Bool.false_or] at one
+  exact List.all_eq_true.mp one
+
+/-- What the activation a self-tail transfer begins may write lies under what
+the replaced one may [FN-10]. -/
+theorem Within.tail (d : RowWhole C P Ty) {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry args rel)
+    (old : Within chosen d.b d.f.act d.m.store) (fresh : ActId) :
+    Within chosen d.b fresh (bindArgs d.store fresh args) := by
+  have res := d.ran
+  rw [ctl] at res
+  obtain ⟨_, _, nodup, _⟩ := tail_binds d.reached.1 d.running d.point d.body d.atNode res
+  obtain ⟨sa, eargs, first, all⟩ := tail_passed d ctl
+  intro e he hw h hr q hq
+  obtain ⟨v, p, _, i, _, mem, _, _, _, _, written, cover⟩ := all e he hw
+  rw [Kernel.bindArgs_root nodup mem] at hr
+  obtain rfl := Option.some.inj hr
+  obtain ⟨e', he', hw', z, hz, cz⟩ := cover d.b.row (tail_under d first written) q hq
+  obtain ⟨c, hc, cc⟩ := old.entry he' hw' hz
+  exact ⟨c, hc, ov_covers_trans cc cz⟩
+
 /-! ## The frame above the original caller -/
 
 open Strands
@@ -262,13 +396,9 @@ def Located (w : Call) (nodes : P → Option (Nat × Nat)) (xs : List (Strand P)
   (∃ x, strandAt xs w.strand = some x ∧ Marked w nodes x.frames) ∧
   ∀ y ∈ xs, y.id ≠ w.strand → Away w y.frames
 
-/-- A stack that still has the frame: it is above the depth, or the
-activation is in it. -/
-def Kept (w : Call) (fs : List (Frame P)) : Prop :=
-  w.depth < fs.length ∨ ∃ g ∈ fs, g.act = w.act
-
+/-- The stack still has the frame: it is above the depth. -/
 def Deep (w : Call) (xs : List (Strand P)) : Prop :=
-  ∀ y, strandAt xs w.strand = some y → Kept w y.frames
+  ∀ y, strandAt xs w.strand = some y → w.depth < y.frames.length
 
 private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = some st)
     (fr : st.frames = f :: fs) (eq : f.act = w.act) : ∃ j, nodes f.point = some (w.fn, j) := by
@@ -302,6 +432,8 @@ private inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
   | top {f g : Frame P} {rest : List (Frame P)} (act : g.act = f.act)
       (point : ∀ n j, nodes f.point = some (n, j) → ∃ k, nodes g.point = some (n, k)) :
       Move w nodes (f :: rest) (g :: rest)
+  | swap {f g : Frame P} {rest : List (Frame P)} (other : f.act ≠ w.act) (fresh : g.act ≠ w.act) :
+      Move w nodes (f :: rest) (g :: rest)
   | push {fs gs : List (Frame P)} {g : Frame P} (prev : Move w nodes fs gs) (size : gs.length = fs.length)
       (fresh : g.act ≠ w.act) : Move w nodes fs (g :: gs)
   | pop {f : Frame P} {rest : List (Frame P)} : Move w nodes (f :: rest) rest
@@ -315,6 +447,11 @@ private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w
     · rw [act]
       exact old _ List.mem_cons_self
     · exact old z (List.mem_cons_of_mem _ hz)
+  | swap _ fresh =>
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact fresh
+    · exact old z (List.mem_cons_of_mem _ hz)
   | push _ _ fresh ih =>
     intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
@@ -323,7 +460,7 @@ private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w
   | pop => exact fun z hz => old z (List.mem_cons_of_mem _ hz)
 
 private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs)
-    (deep : Kept w gs) : Marked w nodes gs := by
+    (deep : w.depth < gs.length) : Marked w nodes gs := by
   induction move with
   | same => exact old
   | @top f g rest act point =>
@@ -340,10 +477,22 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
       · rw [act]
         exact away _ List.mem_cons_self
       · exact away z (List.mem_cons_of_mem _ hz)
+  | @swap f g rest other fresh =>
+    obtain ⟨above, a, below, shape, len, away, older, eq, j, hj⟩ := old
+    cases above with
+    | nil =>
+      cases shape
+      exact (other eq).elim
+    | cons a' tail =>
+      cases shape
+      refine ⟨g :: tail, a, below, rfl, len, ?_, older, eq, j, hj⟩
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl | hz
+      · exact fresh
+      · exact away z (List.mem_cons_of_mem _ hz)
   | @push fs gs g prev size fresh ih =>
-    have kept : Kept w gs := by
+    have kept : w.depth < gs.length := by
       obtain ⟨above, a, below, shape, len, _⟩ := old
-      left
       rw [size, shape, List.length_append, List.length_cons, len]
       omega
     obtain ⟨above, a, below, shape, len, away, older, eq, here⟩ := ih old kept
@@ -357,9 +506,7 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
     cases above with
     | nil =>
       cases shape
-      rcases deep with lt | ⟨z, hz, same⟩
-      · omega
-      · exact (older z hz same).elim
+      omega
     | cons _ tail =>
       cases shape
       exact ⟨tail, a, below, rfl, len, fun z hz => away z (List.mem_cons_of_mem _ hz), older, eq, here⟩
@@ -416,7 +563,8 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     (id : x.id = st.id) (xf : x.frames = st.frames)
     (point : nodes f.point = some (g, j)) (stays : ControlStays nodes g node ctl)
     (vals : HostCalls.supplied env m f.origin ctl)
-    (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Deep w u.strands) :
+    (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Deep w u.strands)
+    (other : ∀ entry args rel, ctl ≠ .tail entry args rel) :
     Within chosen b w.act u.store ∧ Located w nodes u.strands := by
   have replace (y : Strand P) (shape : u.strands = setL m.strands y) (hid : y.id = st.id)
       (move : Move w nodes (f :: fs) y.frames) : Located w nodes u.strands := by
@@ -542,18 +690,80 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
   case endExecution =>
     rw [StackOrder.end_store hc, ctlEnd_strands hc]
     exact ⟨old, loc⟩
+  case tail entry args rel => exact (other entry args rel rfl).elim
   all_goals contradiction
+
+omit [DecidableEq Ty] in
+/-- A self-tail transfer of the followed activation goes on at the same depth
+in the activation that replaces it, which may write no more; one of another
+frame replaces that frame alone. -/
+private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : List Effect} {entry : P}
+    {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (old : Within chosen b w.act m.store) (loc : Located w nodes m.strands)
+    (count : w.act.2 < (m.counts w.act.1).acts)
+    (bound : f.act = w.act → Within chosen b (f.origin, (m.counts f.origin).acts)
+      (bindArgs m.store (f.origin, (m.counts f.origin).acts) args))
+    (newer : ∀ y ∈ m.strands, ∀ z ∈ y.frames, z.act ≠ (f.origin, (m.counts f.origin).acts))
+    (positive : 0 < (m.counts f.origin).acts)
+    (hs : strandAt m.strands sid = some st) (fr : st.frames = f :: fs) (id : x.id = st.id)
+    (point : nodes f.point = some (g, j)) (enters : nodes entry = some (g, 0))
+    (hc : applyControl env m x f fs (.tail entry args rel) accs eff = .next u effects)
+    (deep : Deep w u.strands) :
+    ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a u.store ∧
+      Located { w with act := a, positive := pos } nodes u.strands := by
+  have strands := tail_strands hc
+  have fresh : w.act ≠ (f.origin, (m.counts f.origin).acts) := by
+    intro eq
+    rw [eq] at count
+    exact Nat.lt_irrefl _ count
+  by_cases same : f.act = w.act
+  · refine ⟨_, positive, by rw [tail_store hc]; exact bound same, ?_⟩
+    obtain ⟨mem, ident⟩ := strandAt_some hs
+    have here : sid = w.strand := by
+      apply Classical.byContradiction
+      intro ne
+      exact loc.2 st mem (by rwa [ident]) f (by rw [fr]; exact List.mem_cons_self) same
+    obtain ⟨k, at'⟩ := loc.top hs fr same
+    obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
+    obtain ⟨z, hz, above, a, below, shape, len, away, _⟩ := loc.1
+    rw [← here, hs] at hz
+    obtain rfl := Option.some.inj hz
+    rw [fr] at shape
+    have rest : fs = below := by
+      cases above with
+      | nil => exact (List.cons.inj shape).2
+      | cons a' tail =>
+        rw [← (List.cons.inj shape).1] at away
+        exact (away f List.mem_cons_self same).elim
+    rw [strands]
+    refine ⟨⟨_, strandAt_setL_self (here ▸ hs) id.symm, [], _, fs, rfl, by rw [rest]; exact len,
+      (fun _ h => nomatch h), ?_, rfl, 0, enters⟩, ?_⟩
+    · intro z hz
+      exact newer st mem z (by rw [fr]; exact List.mem_cons_of_mem _ hz)
+    · intro y hy
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hy
+      split
+      · intro ne
+        exact (ne (id.trans (ident.trans here))).elim
+      · exact fun _ z hz => newer v hv z hz
+  · refine ⟨w.act, w.positive, by rw [tail_store hc]; exact old.bind fresh args, ?_⟩
+    rw [strands] at deep ⊢
+    exact loc.set hs id (by rw [fr]; exact .swap same fresh.symm) deep
 
 /-! ## Following the call through the execution -/
 
+/-- The frame at the depth of the original callee is of the same function and
+may write no more than it did, whether it is that activation or one that
+self-tail transfers put in its place. -/
 def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty)
     (m : Machine P) : Prop :=
-  Within chosen b w.act m.store ∧ Located w R.nodeOf m.strands
+  ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a m.store ∧
+    Located { w with act := a, positive := pos } R.nodeOf m.strands
 
-theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
-    (hu : stepStrand R.code R.env m sid = .next u effects)
-    (deep : Deep w u.strands) : Live w R chosen b u := by
-  obtain ⟨old, loc⟩ := live
+private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
+    (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (deep : Deep w u.strands) : ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a u.store ∧
+      Located { w with act := a, positive := pos } R.nodeOf u.strands := by
   have shape := reached_strands h.1 h.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -572,7 +782,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨old.plain (StackOrder.Plain.release (u := m₃) .refl hr), ?_⟩
+        refine ⟨w.act, w.positive, old.plain (StackOrder.Plain.release (u := m₃) .refl hr), ?_⟩
         rw [setStrand_strands, release_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | endOfLife o recv =>
@@ -582,7 +792,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨old.plain (StackOrder.life_plain (u := m₃) h hr), ?_⟩
+        refine ⟨w.act, w.positive, old.plain (StackOrder.life_plain (u := m₃) h hr), ?_⟩
         rw [setStrand_strands, endOfLife_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | drop a =>
@@ -590,7 +800,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
       split at hu
       · cases hu
       · cases hu
-        constructor
+        refine ⟨w.act, w.positive, ?_, ?_⟩
         · simp only [Machine.setStrand, Machine.dropActivation_store, Machine.emit_store]
           exact old.plain (.drop .refl a)
         · rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands] at deep ⊢
@@ -613,7 +823,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
           obtain ⟨fn, j, point, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz
           obtain ⟨cx, st0, node, hat, hacts, _⟩ := stepRealizes_ok hrz
-          obtain ⟨body, hbody, _, hnd, rfl⟩ := nodeAt?_some hat
+          obtain ⟨body, hbody, hi, hnd, rfl⟩ := nodeAt?_some hat
           simp only [stepActs, Bool.and_eq_true] at hacts
           have stays := controlMatches_stays hnd hacts.2
           simp only [hfr, res] at hu
@@ -625,36 +835,70 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
-          exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+          by_cases tail : ∃ entry args rel, ctl = .tail entry args rel
+          · obtain ⟨entry, args, rel, rfl⟩ := tail
+            refine transfer (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+              (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
+              (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
+              ?_ ?_ ?_ (by rw [hMs]; exact hs) hfr rfl point stays applyCtl deep
+            · intro same
+              obtain ⟨_, at'⟩ := loc.top hs hfr same
+              obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
+              obtain rfl : body = b := Option.some.inj (hbody.symm.trans hb)
+              obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hbody
+              rw [hMt]
+              exact Within.tail (StepRow.whole
+                { R := R, m := m, strand := sid, st := st, f := f, fn := w.fn, j := j, b := body
+                  node := node, input := st0, output := _, store := t, events := evs, ctl := .tail entry args rel
+                  runs := h.bare, running := run, point := point, body := hbody, atNode := hnd
+                  state := Realized.stateAt_of hbody hi
+                  out := Realized.outAt_of (R := R) hbody (pass.atNode (List.getElem?_eq_some_iff.mp hnd).1).after
+                  result := res }) rfl (same.symm ▸ old) _
+            · intro y hy z hz eq
+              rw [hMs] at hy
+              have lt := StackOrder.counted h hy hz
+              rw [eq, hMc] at lt
+              exact Nat.lt_irrefl _ lt
+            · rw [hMc]
+              exact (FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start R.code)).first _
+          refine ⟨w.act, w.positive, control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
             (HostCalls.supplied_counts (funext hMc) (HostCalls.supplied_at h.1 run hc res)) applyCtl deep
+            (fun entry args rel eq => tail ⟨entry, args, rel, eq⟩)⟩
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
       obtain ⟨st', h2, id, _, _, _, _, _, _, _, hfr'⟩ :=
         joining_strands hend hs hc hex hp hmode hfr hu
-      refine ⟨old.plain (StackOrder.joining_store hend hs hc hex hp hmode .refl
+      refine ⟨w.act, w.positive, old.plain (StackOrder.joining_store hend hs hc hex hp hmode .refl
         (StackOrder.result_plain h) hu), change st' h2 id ?_⟩
       rw [hfr, hfr']
       exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
       obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr hu
-      refine ⟨by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_⟩
+      refine ⟨w.act, w.positive, by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_⟩
       rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
       · rw [same]; exact .same
       · rw [hfr, moved]; exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting h.1 h.2.2.1 mem hmode
-      exact ⟨old.plain (StackOrder.Plain.resume .refl hend hs hc hex hp hmode vals given hu),
+      exact ⟨w.act, w.positive, old.plain (StackOrder.Plain.resume .refl hend hs hc hex hp hmode vals given hu),
         change _ (resumed_strands hend hs hc hex hp hfr hmode hu) rfl .same⟩
+
+theorem strandStep (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b m)
+    (hu : stepStrand R.code R.env m sid = .next u effects)
+    (deep : Deep w u.strands) : Live w R chosen b u := by
+  obtain ⟨a, pos, old, loc⟩ := live
+  exact step_at (w := { w with act := a, positive := pos }) h hb old loc hu deep
 
 /-- The host's production writes values and leaves every frame where it is. -/
 theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
     (step : stepAt R.code R.env m (.host sid) = some u) (deep : Deep w u.strands) : Live w R chosen b u := by
   obtain ⟨_, _, _, _, _, _, hs, _, _, _, _, same⟩ := HostCalls.produced_strands step
-  refine ⟨live.1.plain (StackOrder.Plain.production .refl step fun x k d ws n hx mode =>
+  obtain ⟨a, pos, old, loc⟩ := live
+  refine ⟨a, pos, old.plain (StackOrder.Plain.production .refl step fun x k d ws n hx mode =>
     (HostCalls.supplied_waiting h.1 h.2.2.1 (List.mem_of_find?_eq_some hx) mode).1), ?_⟩
   rw [same] at deep ⊢
-  exact live.2.set hs rfl .same deep
+  exact loc.set hs rfl .same deep
 
 end CallScope
 end Kernel
