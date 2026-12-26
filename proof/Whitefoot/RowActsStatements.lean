@@ -641,7 +641,7 @@ def pointGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
   match (src.fn? pt.fn).bind (posInfo · pt.pos) with
   | none => .plain
   | some pi =>
-    match listStage? prm src pi.stmt pt.phase with
+    match listStage? prm src pt.fn pi.stmt pt.phase with
     | some (es, _, _) =>
       if pt.phase = 0 then
         match es.head? with

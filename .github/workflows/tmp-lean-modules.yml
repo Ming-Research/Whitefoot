@@ -14,6 +14,7 @@ jobs:
     env:
       TARGETS: >-
         Fixtures.TakingProbe Whitefoot.DescribeProof.Forms.Holes
+        Whitefoot.DescribeProof.Forms.Simple Whitefoot.DescribeProof.Rows
     steps:
       - uses: actions/checkout@v7
         with:
