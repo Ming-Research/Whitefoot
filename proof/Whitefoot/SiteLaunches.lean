@@ -235,7 +235,7 @@ theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read. It is the soundness
-of the derivation (#1880) at the states a member's own run passes, which the
+of the derivation (#2088) at the states a member's own run passes, which the
 runs of the symbolic code describe (#1881). -/
 def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',

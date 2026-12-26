@@ -68,7 +68,7 @@ def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
 /-- What the judges separate at the certified loop's launch is apart, given that
-the derivation's answers are true (#1880, at the states #1881 describes) and
+the derivation's answers are true (#2088, at the states #1881 describes) and
 that the references are well formed (#814). -/
 theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
     (references : SiteReferencesHold rowCode env) :
