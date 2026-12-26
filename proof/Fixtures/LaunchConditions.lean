@@ -165,8 +165,7 @@ def holdsNoReference (store : Store) : Bool :=
     | .owned _ => true
     | _ => false
 
-/-- A store with no reference meets `heldWellFormed`, which the kernel does
-not evaluate: it searches each binding's name for a prefix. -/
+/-- A store with no reference meets `heldWellFormed`. -/
 theorem heldWellFormed_of_none {store : Store} {act : ActId} (h : holdsNoReference store = true) :
     heldWellFormed store act = true := by
   have each := List.all_eq_true.mp h
@@ -197,14 +196,16 @@ def launchOk (m : Machine Pt) (f : Frame Pt) : Bool :=
       (placesB pairReading m f (Loc.path wAt).duringCall).contains (slot wPlace 1)) &&
     !racesE m.trace.toList
 
+/-- The test of a strand that runs a row which ends in a launch. A strand
+that waits for its members has the same frame, and is not tested. -/
 def pairNode (m : Machine Pt) : Bool :=
   m.strands.all fun st =>
-    match st.frames with
-    | [] => true
-    | f :: _ =>
+    match st.mode, st.frames with
+    | .run, f :: _ =>
       match execRow st.reach (Code.rowAt pairCode f.point f.act) m.store [] with
       | .ok _ _ (.overlap _ _ _) => launchOk m f
       | _ => true
+    | _, _ => true
 
 theorem pairWalk :
     walk pairCode takeAll.unordered pairNode (fun _ _ => ()) (fun _ _ => true) 12 () (Machine.start pairCode) =
@@ -215,10 +216,10 @@ theorem pair_launch {m₀ : Machine Pt} {st : Strand Pt} {f : Frame Pt} {members
     {cells : List Cell} {next : Pt} (reached : Reaches pairCode takeAll (Machine.start pairCode) m₀)
     (site : AtSite pairCode m₀ st f members cells next) : launchOk m₀ f = true := by
   have node : pairNode m₀ = true := walk_reaches pairWalk (reaches_unordered reached)
-  obtain ⟨there, _, _, ⟨_, frames⟩, _, _, row⟩ := site
+  obtain ⟨there, _, mode, ⟨_, frames⟩, _, _, row⟩ := site
   unfold pairNode at node
   have here := List.all_eq_true.mp node st (List.mem_of_find?_eq_some there)
-  simp only [frames, row] at here
+  simp only [mode, frames, row] at here
   exact here
 
 theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := by
