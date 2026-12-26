@@ -17,7 +17,7 @@ machinery over the judgments of atomic statements.
 
 namespace Kernel.SourceTails
 
-open OwedJoins SourceStarts
+open OwedJoins SourceStarts DescribeProof.Formed
 
 /-- A statement inside the block of another is one of those `innerNodes`
 reads. -/
