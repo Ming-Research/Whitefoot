@@ -34,7 +34,7 @@ def missed (L : Lowered) : List String :=
   let premises : List (String × Bool) :=
     [("accepted", accepted cells L.pr L.prog), ("programFormed", programFormed cells L.pr L.prog),
      ("programArgsApart", programArgsApart cells L.pr L.prog),
-     ("entryTakesNothing", entryTakesNothing L.prog),
+     ("EntryRealized", entryHasNoParameter L.prog),
      ("statementsLive", ms.all statementObjectsLiveB),
      ("no race", ms.all fun m => m.record && !racesE m.trace.toList),
      ("RowsAttemptTheirNode", (OwnStops.unattempted L 60 (Machine.start L) []).isEmpty),

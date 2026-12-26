@@ -25,7 +25,7 @@ structure Realized (C P Ty : Type) where
   tc : TypeCells Ty
   pr : Nat → Nat → Query Ty → Bool
   prog : OwnProgram Ty
-  nodeOf : P → Option (Nat × Nat)
+  nodeOf : NodeMap P Ty
   val : Machine P → Frame P → Valuation
 
 section
@@ -83,13 +83,6 @@ def OutsideActivation (act : ActId) (q : Place) : Prop :=
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
-
-/-- Whether a place lies outside activation `act`: its root is no binding of
-`act`. -/
-def outsideAct (act : ActId) (q : Place) : Bool :=
-  match q.root with
-  | .binding a _ => a != act
-  | _ => true
 
 /-- Whether a root's entry is no binding of activation `act` that holds a
 reference passed to an activation, the target a reference parameter was
@@ -366,6 +359,21 @@ def stateHandles (s : Store) : List ObjId :=
     | .state _ => x.2.handleList
     | _ => []
 
+/-- The handles the bindings of the entry's caller hold, among those a store
+holds, where the entry's call brings such bindings (`EntryStart.act`). -/
+def EntryStart.callerHandles (start : EntryStart) (s : Store) : List ObjId :=
+  s.roots.flatMap fun x =>
+    match x.1 with
+    | .binding a _ => if start.caller.isEmpty = false ∧ a = ([], 0) then x.2.handleList else []
+    | _ => []
+
+/-- Without storage of a caller no handle is held there. -/
+theorem EntryStart.callerHandles_nil {start : EntryStart} (none_ : start.caller = []) (s : Store) :
+    start.callerHandles s = [] := by
+  refine List.flatMap_eq_nil_iff.mpr fun x _ => ?_
+  rw [none_]
+  split <;> simp
+
 /-- The handles of objects the values a step's control carries out of its
 row are or hold: a call's and a starting call's arguments, a return's values
 and a creation's value. -/
@@ -491,18 +499,25 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
   tailCallsTransfer prog && scopesNameDeclared prog
 
 /-- Clause 2 of `ReleasedExactlyOnce`, at the root's return with a handle-free
-status: the handles a trace gives are those it ends and those the states of
-shared objects still hold, each as often as they hold it, and an object whose
-state is still there to hold one has itself a handle that has not ended.
+status: the handles a trace gives, those of the objects that exist before the
+entry starts among them, are those it ends, those the states of shared objects
+still hold and those the bindings of the entry's caller hold, each as often as
+they hold it, and an object whose state is still there to hold one has itself
+a handle that has not ended.
+
+The entry's caller keeps what it lent: a handle in its storage is its own to
+end after the entry returns [PROG-3]. An entry that receives no reference to
+such storage leaves none there (`EntryStart.callerHandles_nil`).
 
 A state may hold a handle of its own object, or of an object whose state
 leads back to it [SHARE-1]. Such an object's life never ends [EXEC-2], and
 the execution returns with these handles, and no others, left. Host
 termination leaves the outstanding handles in place. -/
-def HandlesEndedOrKept {P : Type} (m : Machine P) : Prop :=
+def HandlesEndedOrKept {P : Type} (start : EntryStart) (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
     (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
-    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o) ∧
+    (∀ o, handlesGiven m.trace o = handlesEnded m.trace o + (stateHandles m.store).count o +
+      (start.callerHandles m.store).count o) ∧
     ∀ o v, (Root.state o, v) ∈ m.store.roots → v.handleList ≠ [] →
       handlesEnded m.trace o < handlesGiven m.trace o
 
@@ -523,8 +538,10 @@ allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
   context's return, its status holding no handle, every handle has been ended
-  exactly once but those the states of shared objects hold, whose objects
-  have a handle left (`HandlesEndedOrKept`): a cycle of handles through states
+  exactly once but those the entry's caller holds in the storage it lent and
+  those the states of shared objects hold, whose objects
+  have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
+  cycle of handles through states
   is the one way a handle is left. An execution the host terminates ends
   with its handles as they are [HOST-2], so the clause speaks only of a trace
   with no `hostTermination` event; `Report.releasedOnce` (`Fixtures/Lowering.lean`)
@@ -553,7 +570,7 @@ def ReleasedExactlyOnce : Prop :=
     R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
     programReleasesOwners R.tc R.pr R.prog = true →
     (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    HandlesEndedOrKept m ∧
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m ∧
     (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
       ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
         d.kind = .access a ∧ a.kind = .consume) ∧

@@ -255,7 +255,7 @@ theorem overlapCaseHostHistory : OverlapCaseHostHistory := by
         (hostAtEnd_done (overlapCaseNode_host hn) hxe) rfl hrec
         (overlapCaseHistoryAlike_none (overlapCaseNode_history hn) hxe) rfl
       have hmay' : (Machine.start overlapCasePlainCode : Machine SourcePt).hostMay env.unordered = true := by
-        simp [Machine.hostMay, exhausted_unordered, Machine.start]
+        simp [Machine.hostMay, exhausted_unordered, Machine.start, Machine.startAt]
       refine ⟨m', Reaches.step _ m' m' .terminate ?_ (Reaches.refl _), hend, by rw [hhist]⟩
       simp [stepAt, hmay', ht']
     · cases ht

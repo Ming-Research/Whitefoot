@@ -243,13 +243,14 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
     rw [← Option.some.inj put, Store.root?_setRoot_other _ _ other,
       Store.root?_setRoot_other _ _ (by intro h; cases h)]
   have states := stateRootsHeld C P Ty R m' s _ step.reached step.live step.strand
-  have dests : ∀ above ∈ st.frames, ∀ q ∈ above.dests, ExitFacts.stateHeld st.holding q.root := by
+  have dests : ∀ above ∈ st.frames, ∀ q ∈ above.dests, Readable s st.holding q.root := by
+    have reads := ExitOthers.dests_readable stateRootsHeld step.reached step.live step.strand
     intro above habove q hq
     rw [hfr] at habove
     rcases List.mem_cons.mp habove with eq | habove
     · rw [eq] at hq
-      exact (states { f with point := n } List.mem_cons_self).1 q hq
-    · exact (states above (List.mem_cons_of_mem _ habove)).1 q hq
+      exact reads { f with point := n } List.mem_cons_self q hq
+    · exact reads above (List.mem_cons_of_mem _ habove) q hq
   refine suspendedAgree_local (R := R.valuedAt m) (frames := st.frames) (older := callers) sub ?_ ?_ ?_
     callers [d] f (by rw [hfr]; exact List.mem_cons_self) (fun _ hg => hg) old
   · intro g hg holes rel agree

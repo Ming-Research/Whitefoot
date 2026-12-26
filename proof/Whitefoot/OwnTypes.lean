@@ -1,0 +1,70 @@
+import Whitefoot.Ownership
+import Whitefoot.StateTypes
+
+/-!
+# The types of one program in two views
+
+Chapters 8, 10 and 11 read a program's types from a setting (`StateSetting`),
+and chapter 7 reads them from type cells (`TypeCells`). A reader gives both,
+with a map from the first to the second (`Reader.ownType`). The trusted base
+states the types and the invariants of the objects an execution starts with through that map
+(`StatesMeet`), since the objects' types are chapter 7's (`StartTyped`), and an
+atomic statement assumes the invariants of the type the setting gives.
+`TypesMatch` and `BindingsMatch` say that the map is right, so that the two
+speak of one type.
+-/
+
+namespace Kernel
+
+variable {σ : StateSetting} {Ty : Type}
+
+/-- The value `w` at the root `root` satisfies each invariant the type `ty`
+carries, read in the store `store` [INV-2]. -/
+def InvariantsMet (σ : StateSetting) (history : σ.History) (store : Store) (root : Root) (w : Owned) (ty : σ.Ty) :
+    Prop :=
+  ∀ c ∈ σ.carries ty,
+    Holds σ.toRelSetting
+      { entry := store, now := store, history,
+        roots := [{ name := (σ.carriedClause c).1, root, held := .owned w, ty }] }
+      (σ.carriedClause c).2
+
+/-- The map `ownType` gives a type of the setting chapter 7's type for it.
+
+- `invariants`: types it gives one type have the same invariants, so a value
+  that satisfies those of one satisfies those of the other.
+- `states`: it gives the state of a handle's object the type the cells give
+  it, and gives it one [SHARE-1].
+- `fields`, `payloads`, `elements`: it gives each part of a type the type the
+  cells give that part (`stepTy`), so it gives a place's type the type
+  chapter 7 gives the place, where it does so for the binding the place starts
+  from (`BindingsMatch`). -/
+structure TypesMatch (sp : SourceStateParams σ) (tc : TypeCells Ty) (ownType : σ.Ty → Option Ty) : Prop where
+  invariants : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → ownType u = some s →
+    ∀ (history : σ.History) (store : Store) (root : Root) (w : Owned),
+      InvariantsMet σ history store root w t → InvariantsMet σ history store root w u
+  states : ∀ (t u : σ.Ty) (h : Ty), ownType t = some h → sp.stateOf t = some u →
+    ∃ s, ownType u = some s ∧ tc.state h = some s
+  fields : ∀ (t u : σ.Ty) (s : Ty) (name : String) (i : Nat), ownType t = some s → σ.field t name = some (i, u) →
+    ∃ v, ownType u = some v ∧ stepTy tc s (.field i) = some v
+  payloads : ∀ (t u : σ.Ty) (s : Ty) (names : List String) (variant name : String) (k i : Nat),
+    ownType t = some s → σ.variants t = some names → indexIn variant names = some k →
+    σ.payloadField t variant name = some (i, u) →
+    ∃ v, ownType u = some v ∧ stepTy tc s (.payload k i) = some v
+  elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
+    ∃ v, ownType u = some v ∧ tc.elem s = some v
+
+/-- Each binding of the function `f` that its body `b` of chapter 7 declares
+has there the type `ownType` gives the binding's own type, or a reference's
+referent's. The bindings' types are those the source fixes
+(`typeEquations`), the entry's parameters among them, with some type for each
+page it selects (`PageTypes`). -/
+def BindingsMatch (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (ownType : σ.Ty → Option Ty)
+    (f : SourceFn) (b : Body Ty) : Prop :=
+  ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
+    PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
+    ∀ (x : String) (t : σ.Ty) (s : Ty) (mode : BindMode), rootTy x = some t → b.decl? x = some (s, mode) →
+      (match mode with
+        | .own => some t
+        | .ref => σ.referent t).bind ownType = some s
+
+end Kernel

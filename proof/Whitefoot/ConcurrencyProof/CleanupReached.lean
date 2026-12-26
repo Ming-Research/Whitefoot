@@ -399,7 +399,7 @@ theorem Rooted.moved {t t' : Array Event} {st : Strand P} (h : Rooted t st)
 theorem Inv.start [Code C P] (c : C) : Inv (Machine.start c : Machine P) := by
   have none : ∀ t ∈ (Machine.start c : Machine P).strands, t.pending = [] := by
     intro t ht
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     rw [ht]
   refine ⟨fun t ht => Rootless.rooted ?_, fun t ht _ => none t ht⟩
   rw [none t ht]

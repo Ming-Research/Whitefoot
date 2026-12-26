@@ -18,7 +18,7 @@ namespace Strands
 variable {Ty : Type} [DecidableEq Ty] {P : Type}
 
 /-- Point `n` is a node of function `fn` that an edge of `node` reaches. -/
-def EdgeTo (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty) (n : P) : Prop :=
+def EdgeTo (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) (n : P) : Prop :=
   ∃ k, nodeOf n = some (fn, k) ∧ (node.succ.contains k || node.back == some k) = true
 
 /-- The last event of a node neither begins nor ends an atomic statement. -/
@@ -49,7 +49,7 @@ def entersFn (f : Nat) : Ev Ty → Prop
   | _ => False
 
 /-- What a control `controlMatches` admits says of the edge it takes. -/
-def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty) : Control P → Prop
+def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P → Prop
   | .goto n => LastPlain node ∧
     ((∃ f k, node.evs.getLast? = some (Ev.transfer f k) ∧ nodeOf n = some (fn, 0)) ∨
       EdgeTo nodeOf fn node n)
@@ -70,14 +70,14 @@ def ControlEdge (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty)
   | _ => False
 
 omit [DecidableEq Ty] in
-theorem edgeTo_of_next {nodeOf : P → Option (Nat × Nat)} {fn : Nat} {node : Node Ty} {n : P}
+theorem edgeTo_of_next {nodeOf : NodeMap P Ty} {fn : Nat} {node : Node Ty} {n : P}
     {f' k : Nat} (hn : nodeOf n = some (f', k)) (h1 : f' = fn)
     (h2 : (node.succ.contains k || node.back == some k) = true) :
     EdgeTo nodeOf fn node n := by
   subst h1
   exact ⟨k, hn, h2⟩
 
-theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hnd : cx.body.nodes[cx.node]? = some node)

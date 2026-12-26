@@ -3,6 +3,7 @@ import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Walk
+import Whitefoot.SecondCaseBodies
 
 /-!
 # A lowering of checked bodies to the machine, for the fixtures of part L4
@@ -37,6 +38,10 @@ open Kernel
 
 /-- The fixtures' types, named. -/
 abbrev T := String
+
+/-- Whether the program's entry has no parameter. -/
+def entryHasNoParameter {Ty : Type} (prog : OwnProgram Ty) : Bool :=
+  prog[0]?.all (·.params.isEmpty)
 
 end OwnFixture
 
@@ -197,6 +202,7 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state
+  scalar := namedScalar
   keyed t := (row t).keyed
   readOnly t := (row t).readOnly
 
@@ -812,7 +818,7 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
       | some b =>
         match ((analyzeBody cells (L.pr g.point.1) b).pass.ins[g.point.2]?).bind id with
         | some a =>
-          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog (fun p => some p) frames m.store) b g.act
+          frameAgrees cells (valOf vals g.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } frames m.store) b g.act
             holes releasing a
         | none => false
       | none => false
@@ -893,7 +899,7 @@ holders on entry (`RowEntryHolder`). -/
 def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) (f : Frame Pt) (b : Body T)
     (input out : AState T) (store : Store) (evs : List RowEvent) (ctl : Control Pt) : List Finding :=
   let holes := ctl.pendingDest
-  let rootTy := stackRootTy L.prog (fun p => some p) st.frames store
+  let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames store
   let named : List (String × Bool) :=
     [("RowLiveFit", liveFit cells store b f.act holes out),
      ("RowEntryTargetsFit", entryTargetsFit cells store b f.act holes),
@@ -919,7 +925,7 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
   let c := ctxAt cells (L.pr f.point.1) b f.point.2
   let evs := (b.nodes.getD f.point.2 {}).evs
   let before := rowStoreBefore L m st f
-  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  let rt := stackRootTy L.prog { node := fun p => some p } st.frames
   (List.range evs.length).all fun k =>
     match evs[k]? with
     | some (.call g args ws dest true) =>
@@ -1075,7 +1081,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
         | none => [("BoundaryShaped", s!"{here}: no store at boundary {n}")]
         | some s =>
           let a := pre.foldl (fun x e => (evStep c x e).1) input
-          let rt := stackRootTy L.prog (fun p => some p) st.frames s
+          let rt := stackRootTy L.prog { node := fun p => some p } st.frames s
           let openFits : Bool :=
             match b.openBinder j with
             | some x =>
@@ -1101,7 +1107,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Mach
             | none => false
           let kept := entered.all fun t =>
             !(outsideAct f.act t &&
-              slotFilled cells m.store (stackRootTy L.prog (fun p => some p) st.frames m.store) t) ||
+              slotFilled cells m.store (stackRootTy L.prog { node := fun p => some p } st.frames m.store) t) ||
               slotFilled cells s rt t
           (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
             (if entryKeys then [] else [("EntryKeySetsHeld", s!"{here}: boundary {n}")]) ++
@@ -1156,7 +1162,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     match (pass.ins[j]?).bind id, (pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
     | some input, some out, .ok store evs ctl =>
       let val := valOf vals f.act
-      let rootTy := stackRootTy L.prog (fun p => some p) st.frames
+      let rootTy := stackRootTy L.prog { node := fun p => some p } st.frames
       let node := b.nodes.getD j {}
       let holes := selectionHoles m.store b f.act j node ctl
       let kept : KeepsTest := keeps.getD fun before x a w =>
@@ -1262,7 +1268,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
 (`stepRealizesAt`), begins a statement only where no frame of its strand names
 state (`rowOutsideState`) and leaves the open state whole (`rowStateFit`). -/
 def rowPassesAt (at? : Option (Ctx T × AState T × Node T)) (nodes : Nat → Nat → Option (Ctx T × AState T × Node T))
-    (val : Valuation) (prog : OwnProgram T) (nodeOf : Pt → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
+    (val : Valuation) (prog : OwnProgram T) (nodeOf : NodeMap Pt T) (fn : Nat) (st : Store) (act : ActId)
     (before : Nat → Option Store) (frames : List (Frame Pt)) (res : RowResult Pt) : Bool :=
   stepRealizesAt at? val prog nodeOf fn st act before frames res &&
     rowOutsideState at? nodes nodeOf st act frames res && rowStateFit at? st act res
@@ -1292,14 +1298,14 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let an := analyzeBody cells (L.pr fn) b
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
     let realized := rowPassesAt (nodeAt? cells L.prog L.pr fn j) (nodeAt? cells L.prog L.pr) (valOf vals f.act) L.prog
-      some fn m.store f.act (rowStoreBefore L m st f) st.frames res
+      { node := some } fn m.store f.act (rowStoreBefore L m st f) st.frames res
     let here := s!"function {fn} node {j}"
     let beginFindings : List Finding :=
       match res with
       | .ok store _ (.atomicBegin o ..) =>
         let types := (created.filter (·.1 == o)).map Prod.snd
         (if m.walks.any (·.1 == o) then [] else [("realizes", s!"{here}: creation record")]) ++
-        (if !types.isEmpty && types.all (beginAtType cells L.prog some st.frames f store o)
+        (if !types.isEmpty && types.all (beginAtType cells L.prog { node := some } st.frames f store o)
          then [] else [("realizes", s!"{here}: creation type")])
       | _ => []
     let unrealized : List Finding :=
@@ -1309,11 +1315,11 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let val := valOf vals f.act
         let before := rowStoreBefore L m st f
         let reason :=
-          if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
+          if !stepActs c fn L.prog { node := some } st.frames val m.store f.act before st0 node store evs ctl then here
           else if !writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
-          else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before
+          else if !rowSources c L.prog val m.store (stackRootTy L.prog { node := some } st.frames) f.act before
               ⟨st0, 0, 0, []⟩ node.evs then s!"{here}: what it forms"
           else s!"{here}: atomic sources"
         [("realizes", reason)]
@@ -1324,7 +1330,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       | .ok store evs ctl, some o =>
         if transfers then [] else
         if frameAgrees cells (valOf vals f.act) store (m.afterRow st.id store evs).trace
-            (stackRootTy L.prog (fun p => some p) st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
+            (stackRootTy L.prog { node := fun p => some p } st.frames store) b f.act ctl.pendingDest ctl.releasedPlaces o
             (ctl.waitingBinder (b.nodes.getD j {}))
         then []
         else [("RowEventsAgree", here)]
@@ -1332,7 +1338,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let entryAgrees : Bool :=
       match (an.pass.ins[j]?).bind id with
       | some a =>
-        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog (fun p => some p) st.frames m.store) b
+        frameAgrees cells (valOf vals f.act) m.store m.trace (stackRootTy L.prog { node := fun p => some p } st.frames m.store) b
           f.act [] [] a
       | none => false
     let rows : List Finding :=
@@ -1396,7 +1402,7 @@ def machineChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine
           (k ++ " joining", w)
     | .atomic _ _ _ _, _, f :: _ =>
       if st.completed then [] else
-        (if guardStateFit cells L.prog some m st then []
+        (if guardStateFit cells L.prog { node := some } m st then []
          else [("realizes", s!"function {f.point.1} node {f.point.2}: guard state")]) ++
         (stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none).map fun (k, w) =>
           (k ++ " atomic", w)
@@ -1476,7 +1482,7 @@ under which the descriptions of the variables the loop may rebind select what
 they hold (`arriveSyms`). -/
 def stepVals (L : Lowered) (m : Machine Pt) (vals : Vals) (cells : TypeCells T := OwnFixture.cells) : Vals :=
   m.strands.foldl (fun vs st =>
-    let rt := stackRootTy L.prog some st.frames m.store
+    let rt := stackRootTy L.prog { node := some } st.frames m.store
     let vs := st.frames.foldl (fun vs f => arriveSyms cells L m vs rt f.act f.point.1 f.point.2) vs
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ => readSyms L m vs f.act f.point.1 f.point.2
@@ -1537,11 +1543,11 @@ def capturesMoved (L : Lowered) (m : Machine Pt) (before now : Vals) (acts : Lis
     | [] => []
     | f :: waiting =>
       (if acts.contains f.act then
-        carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) f s!"function {f.point.1} node {f.point.2}"
+        carriedMoved cells L m before now (stackRootTy L.prog { node := some } st.frames m.store) f s!"function {f.point.1} node {f.point.2}"
       else []) ++
       waiting.flatMap fun g =>
         if firsts.contains g.act then
-          carriedMoved cells L m before now (stackRootTy L.prog some st.frames m.store) g s!"function {g.point.1} node {g.point.2}, waiting"
+          carriedMoved cells L m before now (stackRootTy L.prog { node := some } st.frames m.store) g s!"function {g.point.1} node {g.point.2}, waiting"
         else
           now.filterMap fun ((a, i), v) =>
             if a == g.act && valOf before a i != v then
@@ -1766,9 +1772,11 @@ def Report.rowStatements (r : Report) : List Finding :=
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
-/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`. -/
-def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
-  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o) &&
+/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`, for an
+entry that started with `start`. -/
+def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : EntryStart := {}) : Bool :=
+  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
+      (start.callerHandles s).count o) &&
     s.roots.all fun (r, v) =>
       match r with
       | .state o => v.handleList.isEmpty || decide (handlesEnded t o < handlesGiven t o)
@@ -1776,13 +1784,13 @@ def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) : Bool :=
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
-holding no handle, every handle ended but those the states of objects hold
-(`endedOrKept`); and every free comes just after a
+holding no handle, every handle ended but those the states of objects and the
+storage of the entry's caller hold (`endedOrKept`); and every free comes just after a
 consumption by the same strand, the release whose value owned what it frees.
 As in the statement, the end clause speaks of no trace that holds the host's
 termination: an execution the host terminates ends with its handles as they
 are [HOST-2]. -/
-def Report.releasedOnce (r : Report) : Bool :=
+def Report.releasedOnce (r : Report) (start : EntryStart := {}) : Bool :=
   let t := r.machine.trace
   let objs := r.machine.objects.map (·.1)
   let freesReleased := (List.range t.size).all fun i =>
@@ -1801,7 +1809,7 @@ def Report.releasedOnce (r : Report) : Bool :=
     | none => true
   objs.all (fun o => decide (handlesEnded t o ≤ handlesGiven t o)) &&
     (r.machine.ended.isNone || t.toList.any (fun e => e.kind matches .hostTermination _) ||
-      endedOrKept t r.machine.store objs) && freesReleased
+      endedOrKept t r.machine.store objs start) && freesReleased
 
 /-- The objects whose handles the trace ends, in order. -/
 def Report.handleEnds (r : Report) : List ObjId :=

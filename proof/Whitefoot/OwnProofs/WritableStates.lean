@@ -58,6 +58,19 @@ theorem Records.keep (k : FrameSteps.Holds u t v t' act) (h : Records S u t act 
 theorem record_sel {h : Held} {ts : List Place} (ht : h.targets = some ts) : recordSel ts h.base = h.sel? := by
   cases h <;> cases ht <;> rfl
 
+/-- A row path selects in a state only from a selection in that state. -/
+theorem row_uses {q : Place} {o : ObjId} (root : q.root = .state o) : ∀ (steps : List RowStep) (z : Sel),
+    q ∈ ovPlaces (rowSels steps (some z)) → SelUses z o
+  | [], .one p, h => by
+    obtain rfl : q = p := ov_mem_one.mp h
+    exact root
+  | [], .elems _ _, h => .inr ⟨q, ov_mem_elems.mp h, root⟩
+  | s :: ss, .one p, h => row_uses root ss (.one (p.below [s.part])) h
+  | _ :: ss, .elems _ _, h => by
+    have h : q ∈ ovPlaces (rowSels ss none) := h
+    rw [rowSels_none] at h
+    exact absurd h ov_mem_none
+
 /-- A reference selects a root, an empty range its base's. -/
 theorem held_points {x : String} {h : Held} {ts : List Place} (get : u.root? (.binding act x) = some h)
     (ht : h.targets = some ts) : ∃ r, RootPoints u act x r := by
@@ -465,9 +478,18 @@ def writableTracking (R : Realized C P Ty) (readOnly : readOnlyStatesKept R.tc R
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := by
-    refine ⟨fun _ _ _ _ _ _ _ _ _ _ _ k ts base last => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
-    rw [start_unrecorded] at last
-    cases last
+    refine ⟨fun _ _ _ _ _ e _ _ _ _ _ k ts base last q hq o root => ?_, fun _ hq => absurd hq List.not_mem_nil⟩
+    obtain ⟨_, v, _, arg, ht, rfl⟩ := StartState.last_argument last
+    have hq : q ∈ ovPlaces (rowSels e.path.steps (recordSel ts v.base)) := hq
+    rw [record_sel ht] at hq
+    cases hz : v.sel? with
+    | none =>
+      rw [hz, rowSels_none] at hq
+      exact absurd hq ov_mem_none
+    | some z =>
+      rw [hz] at hq
+      obtain ⟨us, hu, uses⟩ := RowTail.held_uses hz (row_uses root e.path.steps z hq)
+      exact absurd (.inl uses) (start_uses_none (Machine.start_arg (record := true) arg) hu o)
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
     have kept : Records (Above R callers) u (m.afterRow s u es).trace f.act b :=

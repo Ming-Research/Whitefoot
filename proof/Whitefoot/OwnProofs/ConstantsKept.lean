@@ -765,10 +765,17 @@ theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   subst ht
   intro _ he
   cases he
+
+/-- The start accesses no place. -/
+theorem spares_begin [Code C P] (c : C) : Spares (Machine.start c : Machine P) := by
+  intro e he
+  cases kind : e.kind with
+  | access a => exact absurd kind (Machine.start_event_access he a)
+  | _ => trivial
 
 end ConstantsKept
 
@@ -800,7 +807,7 @@ theorem reaches_spares_constants [Code C P] {c : C} {env : Env} {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) {e : Event} (he : e ∈ m.trace.toList) {a : Access}
     (kind : e.kind = .access a) (writes : a.writes = true) (x : String) : a.place.root ≠ .constant x := by
   intro root
-  have h := (reaches_kept hr (pendingApart_start c)).clean (fun _ none => absurd none List.not_mem_nil) e he
+  have h := (reaches_kept hr (pendingApart_start c)).clean (spares_begin c) e he
   rw [kind] at h
   have no : a.place.root.isConstant = false := h writes
   rw [root] at no
@@ -828,7 +835,7 @@ theorem constantsHeld_same {Ty : Type} {tc : TypeCells Ty} {prog : OwnProgram Ty
 /-- In a store that holds the program's named constants, a constant has the
 shape of its declared type. -/
 theorem constantsHeld_fit {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
     (held : constantsHeld tc prog s = true) (type : stackRootTy prog nodeOf frames u (.constant c) = some t) :
     holdsFitExcept tc s t ⟨.constant c, []⟩ [] = true := by
   simp only [stackRootTy] at type

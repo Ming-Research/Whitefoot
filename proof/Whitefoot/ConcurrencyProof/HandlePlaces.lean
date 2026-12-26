@@ -10,8 +10,9 @@ import Whitefoot.ConcurrencyProof.StorePut
 reads any place above it. `handle_place` finds the one below the other. A
 holder counts, so an object without a handle has none (`no_holder`).
 
-The rest is about where an event of a trace came from: the step that made it
-(`locate`), the record a creation leaves (`created`), and the event right
+The rest is about where an event of a trace came from: the start, whose events
+come before every later one (`start_first`), or the step that made it
+(`locate`); the record a creation leaves (`created`), and the event right
 after a creation, which every later order out of the creation passes
 (`before_from_creation`).
 
@@ -211,20 +212,160 @@ section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
   {m m' m₀ m₁ u : Machine P} {src : StepSource} {i j : Nat} {e : Event} {o : ObjId}
 
-/-- Every event of a reached machine was made by one step of its execution. -/
+/-- Every event of a reached machine that is not the start's was made by one
+step of its execution. -/
 theorem locate (reach : Reaches c env (Machine.start c) m) :
-    ∀ i e, m.trace[i]? = some e → ∃ m₀ m₁ s, StepOn c env m m₀ m₁ s ∧ m₀.trace.size ≤ i ∧
-      m₁.trace[i]? = some e := by
-  refine reaches_invariant (fun x : Machine P => ∀ i e, x.trace[i]? = some e →
-    ∃ m₀ m₁ s, StepOn c env x m₀ m₁ s ∧ m₀.trace.size ≤ i ∧ m₁.trace[i]? = some e) ?_ ?_ reach
-  · intro i e h
-    simp [Machine.start] at h
-  · intro a b src before ih step i e h
+    ∀ i e, (Machine.start c : Machine P).trace.size ≤ i → m.trace[i]? = some e →
+      ∃ m₀ m₁ s, StepOn c env m m₀ m₁ s ∧ m₀.trace.size ≤ i ∧ m₁.trace[i]? = some e := by
+  refine reaches_invariant (fun x : Machine P => ∀ i e, (Machine.start c : Machine P).trace.size ≤ i →
+    x.trace[i]? = some e →
+      ∃ m₀ m₁ s, StepOn c env x m₀ m₁ s ∧ m₀.trace.size ≤ i ∧ m₁.trace[i]? = some e) ?_ ?_ reach
+  · intro i e first h
+    exact absurd (StrandTrace.inside h) (Nat.not_lt.mpr first)
+  · intro a b src before ih step i e first h
     by_cases old : i < a.trace.size
     · have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
-      obtain ⟨m₀, m₁, s, on, low, there⟩ := ih i e ((getElem?_of_prefix pre old).symm.trans h)
+      obtain ⟨m₀, m₁, s, on, low, there⟩ := ih i e first ((getElem?_of_prefix pre old).symm.trans h)
       exact ⟨m₀, m₁, s, HandleOrder.StepOn.next on step, low, there⟩
     · exact ⟨a, b, src, ⟨before, step, .refl _⟩, Nat.le_of_not_lt old, h⟩
+
+/-! ### The events of the start -/
+
+theorem start_pre (reach : Reaches c env (Machine.start c) m) :
+    (Machine.start c : Machine P).trace.toList <+: m.trace.toList :=
+  prefix_of_reaches (.refl _) reach
+
+theorem start_size (reach : Reaches c env (Machine.start c) m) :
+    (Machine.start c : Machine P).trace.size ≤ m.trace.size := by
+  simpa using (start_pre reach).length_le
+
+theorem at_start (reach : Reaches c env (Machine.start c) m) (less : i < (Machine.start c : Machine P).trace.size)
+    (hi : m.trace[i]? = some e) : (Machine.start c : Machine P).trace[i]? = some e :=
+  (getElem?_of_prefix (start_pre reach) less).symm.trans hi
+
+theorem start_mem (reach : Reaches c env (Machine.start c) m) (less : i < (Machine.start c : Machine P).trace.size)
+    (hi : m.trace[i]? = some e) : e ∈ (Machine.start c : Machine P).trace.toList :=
+  List.mem_of_getElem? (Array.getElem?_toList.trans (at_start reach less hi))
+
+/-- An event of a kind the start has none of comes after the start's. -/
+theorem of_step (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e)
+    (no : ∀ d ∈ (Machine.start c : Machine P).trace.toList, d.kind ≠ e.kind) :
+    (Machine.start c : Machine P).trace.size ≤ i :=
+  Nat.le_of_not_lt fun less => no e (start_mem reach less hi) rfl
+
+/-- An object an event of the start names has a record there. -/
+theorem start_names {g : Bool} (mem : e ∈ (Machine.start c : Machine P).trace.toList)
+    (named : e.kind.objectUse = some (o, g)) : (Machine.start c : Machine P).obj? o ≠ none := by
+  obtain ⟨_, _, _, ⟨n, x, get, kind | kind⟩ | ⟨_, _, _, _, _, kind⟩⟩ := Machine.start_event mem
+  · rw [kind] at named
+    cases named
+    rw [Machine.start_obj?_of_get get]
+    simp
+  · rw [kind] at named
+    cases named
+    rw [Machine.start_obj?_of_get get]
+    simp
+  · rw [kind] at named
+    cases named
+
+/-- An object the start creates has a record there. -/
+theorem start_there (mem : e ∈ (Machine.start c : Machine P).trace.toList) (made : e.kind = .create o) :
+    (Machine.start c : Machine P).obj? o ≠ none :=
+  start_names (g := false) mem (by rw [made]; rfl)
+
+theorem bind_not_create {act : ActId} {args : List (String × Held)} {k : EvKind}
+    (mem : k ∈ bindEvents act args) : k ≠ .create o := by
+  obtain ⟨_, _, hk⟩ := List.mem_filterMap.mp mem
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hk
+  intro eq
+  cases eq
+
+/-- No event of the start that names an object comes before a creation of it. -/
+theorem startEvents_creates (s : EntryStart) :
+    (startEvents s).Pairwise fun a b => ∀ o g, a.objectUse = some (o, g) → b ≠ .create o := by
+  have own {n k : Nat} {o : ObjId} {g : Bool} {a : EvKind}
+      (h : a ∈ EvKind.create ([], k) :: List.replicate n (.share ([], k)))
+      (named : a.objectUse = some (o, g)) : o = ([], k) := by
+    rcases List.mem_cons.mp h with h | h
+    · rw [h] at named
+      cases named
+      rfl
+    · rw [List.eq_of_mem_replicate h] at named
+      cases named
+      rfl
+  have keys : s.objects.zipIdx.Pairwise fun a b => a.2 ≠ b.2 := by
+    have nd : (s.objects.zipIdx.map Prod.snd).Nodup := by
+      rw [List.zipIdx_map_snd]
+      exact List.nodup_range'
+    exact List.pairwise_map.mp nd
+  refine List.pairwise_append.mpr ⟨List.pairwise_flatMap.mpr ⟨fun _ _ => ?_, keys.imp ?_⟩, ?_, ?_⟩
+  · refine List.pairwise_cons.mpr ⟨fun _ hb _ _ _ eq => ?_, List.pairwise_replicate.mpr (.inr fun _ _ _ eq => ?_)⟩
+    · cases (List.eq_of_mem_replicate hb).symm.trans eq
+    · cases eq
+  · intro x y ne a ha b hb o g named made
+    have again : b.objectUse = some (o, false) := congrArg EvKind.objectUse made
+    exact ne (Prod.mk.inj ((own ha named).symm.trans (own hb again))).2
+  · exact List.pairwise_iff_getElem.mpr fun _ _ _ hj _ _ _ _ => bind_not_create (List.getElem_mem hj)
+  · exact fun _ _ _ hb _ _ _ => bind_not_create hb
+
+/-- The start creates an object before each of its other events that names it,
+and once. -/
+theorem start_creates_first {e' : Event} {g : Bool} (lt : i < j)
+    (hi : (Machine.start c : Machine P).trace[i]? = some e)
+    (hj : (Machine.start c : Machine P).trace[j]? = some e') (named : e.kind.objectUse = some (o, g))
+    (made : e'.kind = .create o) : False := by
+  have tr : (Machine.start c : Machine P).trace.toList =
+      (startEvents (Code.entryStart c)).map fun k => ({ strand := [], kind := k, origin := [] } : Event) := rfl
+  rw [← Array.getElem?_toList, tr, List.getElem?_map] at hi hj
+  obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp hi
+  obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hj
+  obtain ⟨la, ea⟩ := List.getElem?_eq_some_iff.mp ha
+  obtain ⟨lb, eb⟩ := List.getElem?_eq_some_iff.mp hb
+  exact List.pairwise_iff_getElem.mp (startEvents_creates (Code.entryStart c)) i j la lb lt o g
+    ((congrArg EvKind.objectUse ea).trans named) (eb.trans made)
+
+/-- The start creates an object once. -/
+theorem start_creates_once {e' : Event} (lt : i < j) (hi : (Machine.start c : Machine P).trace[i]? = some e)
+    (hj : (Machine.start c : Machine P).trace[j]? = some e') (made : e.kind = .create o)
+    (again : e'.kind = .create o) : False :=
+  start_creates_first (g := false) lt hi hj (by rw [made]; rfl) again
+
+/-- Each event of the start happens before every later one: the start's are the
+root context's, and every other strand is started after them. -/
+theorem start_first (reach : Reaches c env (Machine.start c) m)
+    (less : i < (Machine.start c : Machine P).trace.size) (hi : m.trace[i]? = some e) (size : Nat) :
+    ∀ (j : Nat) (e' : Event), e'.strand.length ≤ size → (Machine.start c : Machine P).trace.size ≤ j →
+      m.trace[j]? = some e' → HappensBefore m.trace i j := by
+  have root : e.strand = [] := (Machine.start_event (start_mem reach less hi)).1
+  have log := StrandTrace.logged reach
+  induction size with
+  | zero =>
+    intro j e' short low hj
+    have nil : e'.strand = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp short)
+    exact StrandOrder.same_hb (Nat.lt_of_lt_of_le less low) hi hj (root.trans nil.symm)
+  | succ size ih =>
+    intro j e' short low hj
+    by_cases nil : e'.strand = []
+    · exact StrandOrder.same_hb (Nat.lt_of_lt_of_le less low) hi hj (root.trans nil.symm)
+    · obtain ⟨st, look⟩ := log.known j e' hj
+      obtain ⟨k, d, b⟩ := log.begun _ st look nil
+      obtain ⟨q, id⟩ := b.child
+      have own := log.homes k d b.here fun v h => by
+        rw [b.kind] at h
+        cases h
+      have shorter : d.strand.length < e'.strand.length := by
+        have := own.under.length_le
+        have := congrArg List.length id
+        simp at this
+        omega
+      have later : (Machine.start c : Machine P).trace.size ≤ k := of_step reach b.here fun _ mem eq => by
+        rw [b.kind] at eq
+        obtain ⟨_, _, _, ⟨_, _, _, kind | kind⟩ | ⟨_, _, _, _, _, kind⟩⟩ := Machine.start_event mem <;>
+          cases kind.symm.trans eq
+      exact StrandOrder.hb_trans (ih k d (by omega) later b.here)
+        (StrandOrder.start_hb (b.later j e' hj rfl) b.here hj b.kind rfl)
+
+/-! ### Steps and objects -/
 
 /-- The premises of a step hold of each earlier step of the execution. -/
 theorem _root_.Kernel.HandleOrder.Turn.earlier (t : HandleOrder.Turn c env J V den m m' src)

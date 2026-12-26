@@ -257,7 +257,7 @@ private def selector : RPlace Ty := ⟨.binding "alias", [.deref]⟩
 private def selectionEvents : List (Ev Ty) :=
   [.formRef "alias" (wholeOf "keys"), .formEntries "picked" tablePath selector 0]
 
-private def selectionRoots := stackRootTy [selectionBody] (fun (_ : Unit) => some (0, 0))
+private def selectionRoots := stackRootTy [selectionBody] { node := fun (_ : Unit) => some (0, 0) }
   [{ point := (), act, origin := [] }]
 
 private def selectionMatches (keys : Prelude.KeySet) (recorded : Place) (reverse : Bool)

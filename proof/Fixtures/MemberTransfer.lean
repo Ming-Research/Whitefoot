@@ -262,7 +262,7 @@ theorem graph_modes (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     st.mode = .run ∨ st = waiting := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl
@@ -684,7 +684,7 @@ theorem resources (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands)
   refine ⟨live i, ?_⟩
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st; cases member | rcases mem with rfl | rfl | rfl
@@ -729,7 +729,7 @@ theorem actual_rows (i : Phase) (st : S) (mem : st ∈ (snapshot i).strands) :
     (st.mode = .run ∨ st = waiting) ∧ ReadyAt (snapshot i) st := by
   cases i
   all_goals
-    simp only [snapshot, initial, Machine.start, made, shared, launched, queuedA, queuedH,
+    simp only [snapshot, initial, Machine.start, Machine.startAt, made, shared, launched, queuedA, queuedH,
       queuedBoth, releasedA, remainingH, lastEnd, dead, consumed, List.mem_cons,
       List.not_mem_nil, or_false] at mem
     first | subst st | rcases mem with rfl | rfl | rfl

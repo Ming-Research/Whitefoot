@@ -578,39 +578,56 @@ def MadeAt (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) (o :
     (fromStart ms)[j]? = some n ∧ (fromStart ms)[j + 1]? = some n' ∧ n.obj? o = none ∧ (n'.obj? o).isSome = true ∧
       stepBy (R.code src) env n s = some n' ∧ Ready n s f ∧ f.point = p
 
+/-- The state of object `o`, where no strand of the machine holds it,
+satisfies each invariant the type `ty` carries [INV-2, SHARE-2]. A strand that
+holds an object may leave its state without them until the atomic statement
+ends, which owes them. -/
+def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R.setting src).Ty) : Prop :=
+  ∀ w : Owned, (∀ y ∈ m.strands, o ∉ y.holding) →
+    m.store.get? { root := .state o, path := [] } = some (.owned w) →
+    InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
+
 /-- Each shared object no strand holds has a state that satisfies the
-invariants its type carries [INV-2, SHARE-2]: the type is that of the value
-the object was made with, in the state of the row that made it. A strand
-that holds an object may leave its state without them until the atomic
-statement ends, which owes them. -/
-def ObjectStatesHold (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) : Prop :=
-  ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
-    (st : State (R.setting src)) (ty : (R.setting src).Ty) (w : Owned),
+invariants its type carries (`StateMeets`).
+
+- `made`: of an object the execution made, the type is that of the value it
+  was made with, in the state of the row that made it.
+- `brought`: of an object the execution started with, it is the type a typing
+  of the start gives it, under which each state met its invariants at the
+  start. The trusted base gives one (`StartFormed.typed`). The typing is
+  chapter 7's, so this speaks of the type a symbolic state gives the object
+  only where the reader's map between the two is right
+  (`DescribePremises.types`, `.bindings`). -/
+structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
+    (ms : List (Machine SourcePt)) : Prop where
+  made : ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
+    (st : State (R.setting src)) (ty : (R.setting src).Ty),
     R.MadeAt src env ms o p → (SPt.of p, acts, x) ∈ (R.symbolic src).objects →
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
-    (∀ y ∈ m.strands, o ∉ y.holding) → m.store.get? { root := .state o, path := [] } = some (.owned w) →
-    ∀ k ∈ (R.setting src).carries ty,
-      Holds (R.setting src).toRelSetting
-        { entry := m.store, now := m.store, history := R.history src m.trace,
-          roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
-        ((R.setting src).carriedClause k).2
+    R.StateMeets src m o ty
+  brought : ∀ m ∈ ms.head?, ∀ (callerTy : String → R.BodyTy) (objectTy : Nat → R.BodyTy),
+    StartTyped (R.cells src) (R.bodies src)[0]? start callerTy objectTy →
+    StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
+      (R.startOf src start).store start objectTy →
+    ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →
+      R.ownType src ty = some (objectTy i) → R.StateMeets src m ([], i) ty
 
 /-- What the induction carries at an execution's newest machine: each strand
 that executes a row next is at the arrival of a symbolic run that reads the
 execution, whose versions follow the store and whose hidden slots hold what the
 run names, and the unheld objects' states satisfy their invariants. -/
-def Described (src : SourceProgram) (env : Env) : List (Machine SourcePt) → Prop
+def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
     (∀ s f, Ready m s f → ∃ inputs,
       R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
-    R.ObjectStatesHold src env (m :: prior)
+    R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
-def DescribedBefore (src : SourceProgram) (env : Env) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ ms, ms <:+ prior → R.Described src env ms
+def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ ms, ms <:+ prior → R.Described src env start ms
 
 /-- Strand `s` runs in activation `act` at a machine, whatever it still owes. -/
 def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
@@ -761,38 +778,51 @@ types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that reached no parallel group.
 `lengths` is the limit on lookups beside a length (`LookupLengthsRead`), which
-#1997 removes; only the proof of `CallWritesApart` may use it. -/
-structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
+#1997 removes; only the proof of `CallWritesApart` may use it.
+
+`types` and `bindings` say that chapter 7's view of the program gives its
+types and bindings the types this part's view does (`Reader.ownType`). The
+body of a function is the one the witness maps the function's points to. An
+object the execution starts with has a type in chapter 7's view alone, and
+its handles reach the atomic statements through the bindings of both. -/
+structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
-  base : R.TrustedBase permits src env {}
+  types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src)
+  bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  base : R.TrustedBase permits src env start
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   validity : ReadsTrace (R.setting src) (R.history src)
-  ownership : OwnershipPremises w src env
-  calls : CallPremises w src env
-  contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  ownership : OwnershipPremises w src env start received
+  calls : CallPremises w src env start received
+  contexts : ContextPremises w src env start received
+  rows : RowPremises (R := R) src env start received
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
-  compared : RaceFreeRuns (R.code src) env → ∀ m, NoMember m → ComparedCallsApart w src env m
+  compared : RaceFreeRuns (R.started src start received) env → ∀ m, NoMember m → ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution that reaches no parallel group: every
 machine before the newest is described. -/
-structure DescribedSoFar (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
-  execution : Execution (R.code src) env (m :: prior)
+structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  execution : Execution (R.started src start received) env (m :: prior)
   noMember : NoMember m
-  before : R.DescribedBefore src env prior
+  before : R.DescribedBefore src env start prior
 
 /-- A statement of every program a piece takes, where no execution has a race,
 and of every execution of it that reaches no parallel group. -/
-def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
+def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
-  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
-    DescribePremises w permits src env → RaceFreeRuns (R.code src) env →
-      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)), DescribedSoFar (R := R) src env m prior → S R src env m prior
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+        DescribedSoFar (R := R) src env start received m prior → S R src env start m prior
 
 /-! ## Piece 1: the symbolic code is formed (#1910) -/
 
@@ -821,7 +851,7 @@ def AcceptedCodeFormed : Prop :=
   strand holds, the object's state is a value of the type the statement's act
   gives it, and satisfies the invariants that type carries. The act adds both
   to the state at the block's entry, and `ObjectStatesHold` speaks of the type
-  the object was made with. -/
+  the object was made with, or has in a typing of the start. -/
 structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   others : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
@@ -860,7 +890,8 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
 /-- The state at the point where a strand waits covers its arrival
 (`StepStaysCovered`), which gives `guarded` the handle the statement's row
 read. A row's acts are no premise: `RowTakesActs` takes this statement. -/
-def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed OthersKeep
+def OthersAndAtomic : Prop := StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src env _ m prior =>
+  OthersKeep R src env m prior
 
 /-! ## Piece 2: a row and the acts of its edge -/
 
@@ -904,9 +935,9 @@ def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src
 /-- A row at a point that makes a call takes the acts that evaluate its
 arguments (`ArgumentsTaken`), and opens no atomic statement's state. What the
 call then gives is `EntriesAndReturns`'. -/
-def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
-  R.Described src env (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
+  R.Described src env start (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ q before info after st inputs,
       SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
       R.stateAt src (SPt.of f.point) = some st →
@@ -927,23 +958,23 @@ def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Source
   names what it returns.
 - `stops`: a strand that is stuck for a reason of an operation's reached a site
   that is undefined, at a row or in the guard of an atomic statement. -/
-structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   arrives : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src (m :: prior) s f rs
-  stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
+  stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
 /-- What a row executed is of its edge: what its form is, and that a call's
 arguments are taken. -/
-structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop extends FormsTake R src env m prior where
-  calls : CallsTake R src env m prior
+structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop extends FormsTake R src env start m prior where
+  calls : CallsTake R src env start m prior
 
 /-- A row takes the acts of its edge, where other sources keep what a state
 reads and give an atomic statement's state a place of its own. The state at
@@ -956,7 +987,7 @@ reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
 one of its edges. A reference is live where a valid binding holds it
 (`referenceValid`), or where those acts formed it and none holds it yet. -/
-def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
     ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
@@ -976,12 +1007,16 @@ def ReferencesSelect : Prop :=
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
-one that does, since acceptance derived both (#2011). It takes from
+one that does, since acceptance derived both (#2011). An object an execution
+starts with has one there: the trusted base says so of the type chapter 7
+gives the object, and the two views' types match
+(`DescribePremises.types`, `.bindings`), so of the type an atomic statement
+on it reads. It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src env m prior => R.ObjectStatesHold src env (m :: prior)
+    EveryDescribed fun R src env start m prior => R.ObjectStatesHold src env start (m :: prior)
 
 /-- Acceptance excludes every site that is undefined: it derived each
 operation's Domain, each subscript's bound and each run's endpoints in the
@@ -1077,7 +1112,7 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Each clause is read where its state covers the arrival, and what bounds a
 subscript in it is a fact of that state (#2001). -/
 def ClauseReadsAvailable : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src _ m prior => ReadsThere R src m prior
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src _ _ m prior => ReadsThere R src m prior
 
 /-! ## Piece 3: entries and returns (#1912) -/
 
@@ -1101,15 +1136,15 @@ gives.
   symbolic ones (`rowAgrees`).
 - `ends`: a row that returns what a call it makes gave it, in place or by a
   body, is at an end that names it. -/
-structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → R.lastPoint src prior s f = none →
     ∃ start sig, SymCode.into (R.symbolic src) start = .entry sig ∧ R.ReachedFrom src m prior s f start
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     PassesCall (R.symbolic src) (SPt.of p) →
     ∃ start before info after, SymCode.into (R.symbolic src) start = .continuation (SPt.of p) before info after ∧
       R.ReachedFrom src m prior s f start
-  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
@@ -1177,7 +1212,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 state reads and the rows of a loop's body take the acts of their edges. -/
 def JoinsAndHeaders : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => JoinsTake R src m prior
+    EveryDescribed fun R src _ _ m prior => JoinsTake R src m prior
 
 /-! ## The composition -/
 
@@ -1188,8 +1223,9 @@ of theirs is stuck for a reason of an operation's. Proved in
 def PiecesDescribe : Prop :=
   StepStaysCovered → AcceptedCodeFormed → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
-  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
-    DescribePremises w permits src env →
-      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env NoMember
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received →
+      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env start received NoMember
 
 end Kernel

@@ -415,11 +415,12 @@ def escapeThroughParam : Lowered :=
 
 /-! ## An entry that takes a parameter
 
-`ConsumedNotReused`. The machine starts the entry with no binding
-(`Machine.start`), so the entry's own parameter, live by the judgment on
+`ConsumedNotReused`. This code says its entry receives nothing
+(`Code.entryStart`), so the entry's own parameter, live by the judgment on
 entry, holds no value; the read of it is not defined, which every step
-realizes. `RealizesProgram` now takes an entry with no parameter
-(`entryTakesNothing`). -/
+realizes. `RealizesProgram` asks that the start give each parameter its
+argument (`EntryRealized`); `EntryArguments.lean` runs entries that receive
+theirs. -/
 
 /-- `main(x: u64)` reads `x`. -/
 def entryParam : Lowered :=
@@ -432,7 +433,7 @@ def entryParam : Lowered :=
 #guard premisesHold entryParam
 #guard realizedThroughout (checkRun entryParam)
 #guard !((checkRun entryParam).of "ConsumedNotReused").isEmpty
-#guard !entryTakesNothing entryParam.prog
+#guard !entryHasNoParameter entryParam.prog
 
 /-! ## Owned values of another shape than their type's
 
@@ -742,7 +743,7 @@ def liveButEmptyAtEnd (L : Lowered) (pt : Pt) (x : String) : Bool :=
       (match st.mode with
        | .run => true
        | _ => false) &&
-      stepRealizes cells (valOf [] f.act) L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act
+      stepRealizes cells (valOf [] f.act) L.prog { node := fun p => some p } L.pr pt.1 pt.2 m.store f.act
         (rowStoreBefore L m st f) st.frames (execRow st.reach (L.rowAt pt f.act) m.store []) &&
       (match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
        | some a => a.live.contains x
@@ -2236,7 +2237,7 @@ def primitiveHandleCells : TypeCells T :=
   let L := returnLiveHandle
   match stepAt L (0, j) with
   | some (m, f, res) =>
-    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog (fun p => some p) L.pr 0 j m.store f.act
+    stepRealizes primitiveHandleCells (valOf [] f.act) L.prog { node := fun p => some p } L.pr 0 j m.store f.act
       (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res
   | none => false
 #guard fitsTy primitiveHandleCells "Shared" (.handle ([], 0))
@@ -2352,7 +2353,7 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
     a.holders.any fun h => h.name == "v" && h.invalid.isNone)
   let r := Root.binding f.act "v"
   guard (m.store.root? r == some (.ref p) && refValid m.trace r)
-  let rt := stackRootTy L.prog some st.frames m.store
+  let rt := stackRootTy L.prog { node := some } st.frames m.store
   let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
   let m' ← stepBy L {} m []
   guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
@@ -2463,7 +2464,7 @@ private def stuckRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
     a.holders.any fun h => h.name == "v" && h.invalid.isNone)
   let r := Root.binding f.act "v"
   guard (m.store.root? r == some (.ref p) && refValid m.trace r)
-  let rt := stackRootTy L.prog some st.frames m.store
+  let rt := stackRootTy L.prog { node := some } st.frames m.store
   let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
   let m' ← stepBy L {} m []
   guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
@@ -2905,8 +2906,8 @@ def underVal (L : Lowered) (pt : Pt) (val : Valuation) : Option (Bool × Bool) :
   | some (m, f, res), some b =>
     match ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id with
     | some a =>
-      let ty := stackRootTy L.prog (fun p => some p) ((m.strands.head?.map (·.frames)).getD [])
-      some (stepRealizes cells val L.prog (fun p => some p) L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res,
+      let ty := stackRootTy L.prog { node := fun p => some p } ((m.strands.head?.map (·.frames)).getD [])
+      some (stepRealizes cells val L.prog { node := fun p => some p } L.pr pt.1 pt.2 m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res,
         frameAgrees cells val m.store m.trace (ty m.store) b f.act [] [] a)
     | none => none
   | _, _ => none
@@ -3991,7 +3992,7 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
       | some o, some a =>
         let val := valOf vals f.act
         let rel := pendingPlaces st.pending
-        let ty := stackRootTy L.prog (fun p => some p) st.frames
+        let ty := stackRootTy L.prog { node := fun p => some p } st.frames
         some (frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel o,
           frameAgrees cells val m.store m.trace (ty m.store) b f.act [] rel a)
       | _, _ => none
@@ -4002,7 +4003,7 @@ def agreesAt (L : Lowered) (pt : Pt) (j k : Nat) (n : Nat := 0) : Option (Bool �
 entry to its node, under a valuation, but at the places whose releases its
 strand owes. -/
 def rootAgrees (L : Lowered) (m : Machine Pt) (val : ActId → Valuation)
-    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog (fun p => some p)) : Bool :=
+    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog { node := fun p => some p }) : Bool :=
   match rootFrame m with
   | some (st, f) =>
     match L.prog[f.point.1]? with
@@ -4042,7 +4043,7 @@ def ownAt (L : Lowered) (pt : Pt) : Valuation :=
 number of steps the strand owes there, and whether the frame agrees with the
 analysis's state on entry to its node. -/
 def trailAt (L : Lowered) (pt : Pt)
-    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog (fun p => some p)) : List (Nat × Bool) :=
+    (ty : List (Frame Pt) → Store → Root → Option T := stackRootTy L.prog { node := fun p => some p }) : List (Nat × Bool) :=
   (machinesFrom L 400 (Machine.start L) []).filterMap fun (m, vals) =>
     match rootFrame m with
     | some (st, f) => if f.point == pt then some (st.pending.length, rootAgrees L m (valOf vals) ty) else none
@@ -4735,7 +4736,7 @@ of the edge with `r` holding the constant `Y`. -/
 
 def rebindEdge (b : Body T) (h : Nat) (extra : Root × Held) : Option (Bool × Bool) := do
   let L : Lowered := { prog := [b] }
-  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, some, fun _ _ => ringVal⟩
+  let R : Realized Lowered Pt T := ⟨L, {}, cells, L.pr, L.prog, { node := some }, fun _ _ => ringVal⟩
   guard (accepted cells L.pr L.prog && programFormed cells L.pr L.prog)
   let node ← b.nodes[h]?
   guard (node.back == some h)
@@ -4820,8 +4821,8 @@ def tempRef : Lowered :=
 def oldAsBox (frames : List (Frame Pt)) (store : Store) (r : Root) : Option T :=
   match r with
   | .binding _ x =>
-    if x == tempName "old" 0 then some "Box<u64>" else stackRootTy tempRef.prog (fun p => some p) frames store r
-  | r => stackRootTy tempRef.prog (fun p => some p) frames store r
+    if x == tempName "old" 0 then some "Box<u64>" else stackRootTy tempRef.prog { node := fun p => some p } frames store r
+  | r => stackRootTy tempRef.prog { node := fun p => some p } frames store r
 
 #guard trailAt tempRef (0, 3) oldAsBox == [(1, true), (0, false)]
 #guard (trailAt tempRef (0, 3)).head? == some (1, false)
@@ -5027,7 +5028,7 @@ block's correction excludes the instance, the section checks that
 /-- The declared type of a root of the strand's frames `frames` in store
 `store` (`stackRootTy`). -/
 def frameTypes (L : Lowered) (frames : List (Frame Pt)) (store : Store) : Root → Option T :=
-  stackRootTy L.prog (fun p => some p) frames store
+  stackRootTy L.prog { node := fun p => some p } frames store
 
 /-- At the first step at `pt`, whether the running frame agrees with the
 analysis's state on entry to its node under the valuation `val` of its
@@ -5830,7 +5831,7 @@ private def emptyReferenceArmRun (v : Nat) : Option (Bool × Option Nat × List 
   let (_, f, .ok _ [.access a _] (.goto (0, 2))) ← stepAt L (0, 1) | none
   guard (a.kind == .read && a.place == Place.binding f.act "r")
   let r := checkRun L
-  return (premisesHold L && entryTakesNothing L.prog, r.exit, r.findings)
+  return (premisesHold L && entryHasNoParameter L.prog, r.exit, r.findings)
 
 #eval expectEq "checked execution of binderless reference arms"
   ([0, 2].map emptyReferenceArmRun) (List.replicate 2 (some (true, some 0, [])))
@@ -7580,7 +7581,7 @@ example : ¬ LawfulCells (selectionCells 1 false) := by
 def selectionRealizes (tc : TypeCells T) (L : Lowered) (j : Nat) (fn : Nat := 0) : Bool :=
   match stepAt L (fn, j) with
   | some (m, f, .ok store evs ctl) =>
-    stepRealizes tc (valOf [] f.act) L.prog (fun p => some p) L.pr fn j m.store f.act (stepStoreBefore L m)
+    stepRealizes tc (valOf [] f.act) L.prog { node := fun p => some p } L.pr fn j m.store f.act (stepStoreBefore L m)
       ((rootFrame m).map (·.1.frames) |>.getD []) (.ok store evs ctl)
   | _ => false
 
@@ -7643,7 +7644,7 @@ def arraySliceArg : Lowered := emptySliceArg (full [])
     let ctl := Control.call entry args dest resume
     let val := valOf [] f.act
     let before := stepStoreBefore wordsSliceArg m
-    stepActs c 0 wordsSliceArg.prog (fun p => some p) ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act before a node
+    stepActs c 0 wordsSliceArg.prog { node := fun p => some p } ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act before a node
         store evs ctl &&
       !callArgsMatch c wordsSliceArg.prog val store f.act a node.evs evs ctl &&
       !stepLeaves c wordsSliceArg.prog val m.store f.act before a node store evs ctl
@@ -7974,7 +7975,7 @@ def updateParentFits (tc : TypeCells T) (L : Lowered) (x : String) (a : StepR T)
   match stepAt L (0, 1) with
   | some (m, f, .ok store _ _) =>
     let frames := (rootFrame m).map (·.1.frames) |>.getD []
-    RowEdit.parentFits tc store (stackRootTy L.prog some frames store) (.one (Place.binding f.act x)) a
+    RowEdit.parentFits tc store (stackRootTy L.prog { node := some } frames store) (.one (Place.binding f.act x)) a
   | _ => false
 
 /-- Program checks other than call typing, using the same cells as
@@ -7983,7 +7984,7 @@ def fieldUpdatePremises (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
     refArgsApart tc L.pr L.prog && namesFormed L.prog &&
-    entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store
+    entryHasNoParameter L.prog && constantsHeld tc L.prog (Machine.start L).store
 
 def fieldUpdateCall (tc : TypeCells T) (L : Lowered) (layout : Bool) : Bool :=
   match stepAt L (0, 1), L.prog[0]? with
@@ -8006,7 +8007,7 @@ def fieldUpdateReturn (tc : TypeCells T) (L : Lowered) : Bool :=
       let val := valOf [] f.act
       g.point == (0, 2) && f.dests == [d] && a.live.contains "w" && n == 0 &&
         (m.store.get? (Place.binding f.act "v")).map natOf == some 1 &&
-        stepRealizes tc val L.prog some L.pr 1 0 m.store f.act (stepStoreBefore L m) [top, g]
+        stepRealizes tc val L.prog { node := some } L.pr 1 0 m.store f.act (stepStoreBefore L m) [top, g]
           (.ok store evs (.ret [.int w sign n])) &&
         frameAgrees tc (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
         waitsHeld tc L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
@@ -8093,7 +8094,7 @@ def payloadUpdateCall (L : Lowered) (active : Bool) : Bool :=
       d == (Place.binding f.act "e").below [0] && (store.get? d).isNone &&
       (resolvePlace payloadCells c.body val store f.act p).any (Held.ref d).selects &&
       updateArgMatches evs (full [.int 8 false 1]) &&
-      stepActs c 0 L.prog some ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act (stepStoreBefore L m) a node
+      stepActs c 0 L.prog { node := some } ((rootFrame m).map (·.1.frames) |>.getD []) val m.store f.act (stepStoreBefore L m) a node
         store evs ctl == active &&
       fitsAfter c store f.act a node.evs [d]
   | _, _ => false
@@ -8106,7 +8107,7 @@ def payloadUpdateReturn (L : Lowered) : Bool :=
       let d := (Place.binding g.act "e").below [0]
       g.point == (0, 2) && f.dests == [d] && a.live.contains "e" &&
         fitsTy payloadCells "Slots<u8>" v && !fitsTy payloadCells "Array<u8>" v &&
-        stepRealizes payloadCells (valOf [] f.act) L.prog some L.pr 1 1 m.store f.act (stepStoreBefore L m)
+        stepRealizes payloadCells (valOf [] f.act) L.prog { node := some } L.pr 1 1 m.store f.act (stepStoreBefore L m)
           [top, g] (.ok store evs (.ret [v])) &&
         frameAgrees payloadCells (valOf [] g.act) m.store m.trace (frameTypes L [top, g] m.store) c.body g.act [d] [] a &&
         waitsHeld payloadCells L.prog L.pr m.store 0 2 g.act 1 f.act f.dests
@@ -8528,7 +8529,7 @@ def unresolvedWrite : Lowered :=
    let declared := { callee with locals := [("z", "u64", .own)] }
    missesOnly { L with prog := L.prog.set 1 declared } ["rowsCover"])
 
-#guard entryTakesNothing unresolvedWrite.prog
+#guard entryHasNoParameter unresolvedWrite.prog
 -- `z`'s initialization writes a reference where its source is the word 0
 -- (`writesMatchSources`).
 #guard firstUnrealized unresolvedWrite == some "function 1 node 0: what it writes"
@@ -8638,7 +8639,7 @@ def coverWriteCheck (L : Lowered) : Option (Bool × Bool) := do
     (nodeAccesses (keyWidths v) c input node.evs))
   return (w.place == x, refValid (m.afterRow st.id store evs).trace r)
 
-#guard premisesHold writeThroughCover && entryTakesNothing writeThroughCover.prog
+#guard premisesHold writeThroughCover && entryHasNoParameter writeThroughCover.prog
 #guard coveredAt writeThroughCover 0 4 "cur"
 #guard (checkRun writeThroughCover).exit == some 0 && (checkRun writeThroughCover).findings.isEmpty
 #guard agreesIn writeCoverAnchor (0, 4) fun _ s => s
@@ -8715,7 +8716,7 @@ def apartAnswers (L : Lowered) : Nat :=
     | .apart _ _ => true
     | _ => false).length
 
-#guard premisesHold emptyUnderWrite && entryTakesNothing emptyUnderWrite.prog
+#guard premisesHold emptyUnderWrite && entryHasNoParameter emptyUnderWrite.prog
 #guard apartOffRowIn emptyUnderWrite == 1
 #eval expectEq "empty range, the points at which its `.apart` answer does not hold" (apartFailing emptyUnderWrite)
   [((1, 0), 1), ((1, 1), 1), ((1, 2), 1), ((1, 2), 1), ((1, 3), 1)]
@@ -8994,12 +8995,12 @@ def offsetRead (tc : TypeCells T) (t : T) (v : Owned) (slot : Nat) (empty : Bool
   accepted tc pr L.prog && programFormed tc pr L.prog && programArgsApart tc pr L.prog &&
     (callsTyped tc L.prog == typed) && tailArgsFromParams tc pr L.prog && rowsCover tc pr L.prog &&
     writesFromRows L.prog && refArgsApart tc pr L.prog && namesFormed L.prog &&
-    entryTakesNothing L.prog && constantsHeld tc L.prog (Machine.start L).store &&
+    entryHasNoParameter L.prog && constantsHeld tc L.prog (Machine.start L).store &&
     fitsTy tc t v && boundedIn (pr 0 1) p && variantsProved (pr 0 1) p && (stepsTyped tc b p == typed) && !namesPart p &&
     ([0, 1].all fun j =>
       match stepAt L (0, j) with
       | some (m, f, res) =>
-        stepRealizes tc Sym.own L.prog some pr 0 j m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res &&
+        stepRealizes tc Sym.own L.prog { node := some } pr 0 j m.store f.act (stepStoreBefore L m) ((rootFrame m).map (·.1.frames) |>.getD []) res &&
           (j == 0 || (bound.holds tc Sym.own m.store f.act &&
             (resolvePlace tc b Sym.own m.store f.act p).any (fun s => s.places == [q]) &&
             (!m.store.holds q) == empty &&
@@ -10440,7 +10441,7 @@ The actual reference names the expected slot even when it is empty. -/
 def slotAfterTakeFit (passed : Bool) (i : Nat) : Option (Bool × Bool × Bool) := do
   let L := slotAfterTake passed i
   let fn := if passed then 1 else 0
-  guard (premisesHold L && entryTakesNothing L.prog && coveredAt L fn 6 "cur")
+  guard (premisesHold L && entryHasNoParameter L.prog && coveredAt L fn 6 "cur")
   finalFit L L.pr fn 6 "r" ((Place.binding oneAct "t").below [1, Layout.slots, i])
 
 #eval expectEq "local slot after take" (slotAfterTakeFit false 0) (some (true, true, true))
@@ -10710,7 +10711,7 @@ def choiceAtNode (L : Lowered) (fn j : Nat) (q : Query T) : Bool :=
 def choiceFit (moveCursor : Bool) : Option (Bool × Bool × Bool) := do
   let L := choiceAfterRebind moveCursor
   let pr := choiceAtNode L
-  guard (premisesHold L && entryTakesNothing L.prog && factsHoldAt L (· == 5) &&
+  guard (premisesHold L && entryHasNoParameter L.prog && factsHoldAt L (· == 5) &&
     accepted cells pr L.prog && programFormed cells pr L.prog && programArgsApart cells pr L.prog &&
     tailArgsFromParams cells pr L.prog && rowsCover cells pr L.prog && refArgsApart cells pr L.prog)
   finalFit L pr 0 5 "r" ((Place.binding oneAct "t").below [if moveCursor then 1 else 0, 0, Layout.slots, 0])
@@ -10722,7 +10723,7 @@ def choiceMissed (moveCursor : Bool) : List Pt :=
     let (st, f) ← rootFrame m
     guard st.pending.isEmpty
     let res := execRow st.reach (L.rowAt f.point f.act) m.store []
-    guard (!stepRealizes cells (valOf vals f.act) L.prog (fun p => some p) (choiceAtNode L) 0 f.point.2
+    guard (!stepRealizes cells (valOf vals f.act) L.prog { node := fun p => some p } (choiceAtNode L) 0 f.point.2
       m.store f.act (rowStoreBefore L m st f) st.frames res)
     return f.point
 
@@ -11112,7 +11113,7 @@ private def savedRangeState : Option (List Bool) := do
   let foreign := bind input (1 :: f.act.1, f.act.2)
   let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
   let check := fun before after =>
-    rowPassesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
+    rowPassesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog { node := some } 0 before
       f.act (fun _ => some before) st.frames (.ok after events ctl)
   return [check input input, check foreign foreign, check conflict input,
     check input changed, check changed conflict]
@@ -11133,7 +11134,7 @@ private def holderAtBegin : Option (List Bool) := do
   let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
   let check := fun invalid =>
     let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
-    rowPassesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
+    rowPassesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog { node := some } 0 entry f.act
       (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
   return [check none, check (some "scope exit")]
 
@@ -11234,7 +11235,7 @@ private def checkTailLength (label : String) (l : Lowered) (same : Bool) : IO Un
   let run := checkRun l
   expectEq label
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
-      entryTakesNothing l.prog, factsHoldAt l (fun _ => true), rowEntryInput l 1,
+      entryHasNoParameter l.prog, factsHoldAt l (fun _ => true), rowEntryInput l 1,
       tailLengthTargets l, rowClauses l (1, 1), run.exit, run.findings)
     ([], [], true, [], true, true, true, some (same, false), some (true, true, true, true, true), some 0, [])
 
@@ -11323,10 +11324,10 @@ private def stateSourceChecks (l : Lowered) : Option (Bool × Bool × Bool × Bo
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let val := valOf [] f.act
   let before := rowStoreBefore l m st f
-  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+  return (stepActs c 1 l.prog { node := some } st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
-    atomicSources c m.store s f.act a node (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
+    atomicSources c m.store s f.act a node (callersOutsideState (nodeAt? cells l.prog l.pr) { node := some } (st.frames.drop 1) m.store))
 
 private def checkStateType (mismatch : Bool) : IO Unit := do
   let l := shadowStateType mismatch
@@ -11334,7 +11335,7 @@ private def checkStateType (mismatch : Bool) : IO Unit := do
   let after := if mismatch then "Ring<Shared>" else "u64"
   expectEq s!"state type at a second begin, different declarations = {mismatch}"
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
-      entryTakesNothing l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0),
+      entryHasNoParameter l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0),
       stateSourceChecks l, run.of "realizes", run.stuck l)
     ([], [], true, [], true, true, some (some "u64", some after, true),
       some (true, true, true, !mismatch, !mismatch), some (true, true, true, false),

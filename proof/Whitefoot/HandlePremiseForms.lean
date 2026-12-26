@@ -49,9 +49,15 @@ def handlesNotMadeAt (c : C) (env : Env) (m : Machine P) : Bool :=
         (writes.zip (env.inputs.hostWrites st.origin k)).all fun w => w.2.handleList.isEmpty
     | _ => true
 
-/-- `CreationsListHandles` at the steps the strands of one machine may take,
-the walk listing the handles in the value's own order. -/
+/-- `CreationsListHandles` of the objects of the start and at the steps the
+strands of one machine may take, the walk listing the handles in the value's
+own order. -/
 def creationsListAt (c : C) (m : Machine P) : Bool :=
+  ((Code.entryStart (P := P) c).objects.all fun x =>
+    match x.kind with
+    | .shared => true
+    | .frozen => x.walk x.value == x.value.handles && !(Machine.start c : Machine P).holdsShared (.owned x.value)
+    | .word => false) &&
   m.strands.all fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>

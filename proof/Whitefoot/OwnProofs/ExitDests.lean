@@ -37,7 +37,7 @@ theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y �
 further handle's or a join's result goes to, or the one place the target of an update
 selects. -/
 theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
     (hq : q ∈ ctl.pendingDest) :

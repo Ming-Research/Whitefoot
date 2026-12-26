@@ -707,7 +707,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.en
         simp [Place.below] at path
 
 /-- A share writes the further handle to a binding of its frame. -/
-theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {es : List (Ev Ty)} {u : Store} {act : ActId} {o : ObjId} {d : Place}
     {n : P} (h : controlMatches c fn prog nodeOf val st0 es u act (.share o d n) = true) :
     ∃ x p, es.getLast? = some (.handle x p) ∧ d = Place.binding act x := by
@@ -788,13 +788,16 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
       obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
       obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
-        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨x, root⟩
       · rw [root]
         exact own k (by rw [frames]; exact List.mem_cons_of_mem _ hk) x
       · exact (plain c root).elim
       · have held := (stateRootsHeld C P Ty R m s st reach live found f head).1 d hd
         rw [root] at held ⊢
         exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
+      · have near := (StackOrder.destsBelow reach mem f head d hd).1
+        rw [root] at near ⊢
+        exact OwedRetire.own_unread (near.1.trans (ids f head)) ne
   · exact passed
   · exact given
 

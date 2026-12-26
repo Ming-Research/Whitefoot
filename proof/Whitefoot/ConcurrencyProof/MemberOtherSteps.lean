@@ -959,10 +959,11 @@ theorem Rel.next (h : Rel a n) : Inv n :=
 
 theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
-  · intro o b hb
-    simp [Machine.start, Machine.obj?] at hb
+  · intro o b hb dead
+    rw [(Machine.start_obj?_live hb).1] at dead
+    cases dead
   · intro t ht q hq
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     simp at hq
 

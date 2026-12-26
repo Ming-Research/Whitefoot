@@ -246,14 +246,16 @@ theorem names_formed : namesFormed d.R.prog = true := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   exact names
 
-/-- A binding of an activation on the stack with a type is an own-mode one of
-its frame's function. -/
+/-- A binding with a type is an own-mode one of the function a frame of the
+stack runs, or a binding of the entry's caller. -/
 theorem typed_binding {u : Store} {a : ActId} {x : String} {t : Ty}
-    (ty : d.R.rootTy d.st.frames u (.binding a x) = some t) : ∃ g fn j b, g ∈ d.st.frames ∧ g.act = a ∧
-      d.R.nodeOf g.point = some (fn, j) ∧ d.R.prog[fn]? = some b ∧ b.decl? x = some (t, .own) := by
+    (ty : d.R.rootTy d.st.frames u (.binding a x) = some t) : CallerAct d.R a ∨ ∃ g fn j b, g ∈ d.st.frames ∧
+      g.act = a ∧ d.R.nodeOf g.point = some (fn, j) ∧ d.R.prog[fn]? = some b ∧ b.decl? x = some (t, .own) := by
   simp only [Realized.rootTy, stackRootTy] at ty
   cases found : d.st.frames.find? (·.act == a) with
-  | none => simp [found] at ty
+  | none =>
+    simp only [found] at ty
+    exact .inl (StackOrder.callerAct_of_typed d.reached ty)
   | some g =>
     simp only [found] at ty
     cases point : d.R.nodeOf g.point with
@@ -272,8 +274,8 @@ theorem typed_binding {u : Store} {a : ActId} {x : String} {t : Ty}
           | own =>
             simp only [point, body, decl, Option.bind_some, Option.some.injEq] at ty
             subst ty
-            exact ⟨g, fn, j, b, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, point, body,
-              decl⟩
+            exact .inr ⟨g, fn, j, b, List.mem_of_find?_eq_some found, by simpa using List.find?_some found, point,
+              body, decl⟩
 
 /-- A binding of the running activation has a type only where the body declares
 it own. -/
@@ -288,7 +290,8 @@ theorem start_clean : Clean d d.m.store := by
   · exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
   · cases r with
     | binding a x =>
-      obtain ⟨g, fn, j, b, mem, rfl, point, body, decl⟩ := typed_binding ty
+      rcases typed_binding ty with caller | ⟨g, fn, j, b, mem, rfl, point, body, decl⟩
+      · exact FrameSteps.caller_owned d.reached caller root
       obtain ⟨above, below, frames⟩ := List.append_of_mem mem
       cases targets : v.targets with
       | none => rfl

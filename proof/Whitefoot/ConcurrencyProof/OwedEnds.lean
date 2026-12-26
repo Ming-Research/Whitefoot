@@ -520,8 +520,8 @@ theorem Owed.step [Code C P] {c : C} {env : Env} {src : StepSource} (h : Owed a)
 /-- Every machine an execution reaches owes each end of life that is due. -/
 theorem owed_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m) : Owed m := by
   refine reaches_invariant Owed ?_ (fun _ _ _ reached h step => h.step (strandIds_nodup reached) step) reach
-  intro o ⟨ob, found, _⟩
-  simp [Machine.start, Machine.obj?] at found
+  intro o ⟨ob, found, _, zero⟩
+  exact absurd zero (Nat.ne_of_gt (Machine.start_obj?_live found).2)
 
 end OwedEnds
 end Kernel

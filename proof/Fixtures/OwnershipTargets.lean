@@ -200,7 +200,7 @@ def edgeSharing (tc : TypeCells T) (L : Lowered) (vals vals' : Vals) (G G' : Tgt
               | some o, some a =>
                 let val := valOf vals g.act
                 let val' := valOf vals' g.act
-                let rt := stackRootTy L.prog (fun p => some p) st'.frames m'.store
+                let rt := stackRootTy L.prog { node := fun p => some p } st'.frames m'.store
                 if frameAgrees tc val m'.store m'.trace rt b g.act holes releasing o &&
                     targetsShared tc val m'.store rt b g.act (mapOf G g.act) o &&
                     !targetsShared tc val' m'.store rt b g.act (mapOf G' g.act) a then
@@ -247,8 +247,8 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let gm := mapOf G f.act
     let here := s!"function {fn} node {j}"
     let res := execRow st.reach (L.rowAt (fn, j) f.act) m.store []
-    let realized := stepRealizes tc val L.prog (fun p => some p) L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
-    let rt := stackRootTy L.prog (fun p => some p) st.frames m.store
+    let realized := stepRealizes tc val L.prog { node := fun p => some p } L.pr fn j m.store f.act (rowStoreBefore L m st f) st.frames res
+    let rt := stackRootTy L.prog { node := fun p => some p } st.frames m.store
     if !(realized && frameAgrees tc val m.store m.trace rt b f.act [] [] a && targetsShared tc val m.store rt b f.act gm a)
     then [] else
     let kept : List Finding :=
@@ -751,7 +751,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let (c, a, _) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   let val := ownAt L pt
   let (s, holes) ← edit m.store f.act
-  let rt := stackRootTy L.prog (fun q => some q) st.frames s
+  let rt := stackRootTy L.prog { node := fun q => some q } st.frames s
   guard (frameAgrees cells val s m.trace rt c.body f.act holes [] a)
   guard (targetsShared cells val s rt c.body f.act (G f.act) a)
   guard (L.facts.all fun (fn, q) => fn != pt.1 || q.holds cells val s f.act)
@@ -2118,7 +2118,7 @@ private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
   let (m, f, .ok store events ctl) ← stepAt L (0, 1) | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
-  return (stepActs c 0 L.prog (fun p => some p) st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
+  return (stepActs c 0 L.prog { node := fun p => some p } st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
       store events ctl,
     eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
 
@@ -2546,7 +2546,7 @@ Check the absence of creations separately from stepRealizes. -/
 private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
   let ins := fun fn b => (analyzeBody tc (L.pr fn) b).pass.ins
   let nodes := fun m =>
-    envFree L m && m.record && realizedAt L tc L.prog L.pr (fun p => some p) Sym.own ins m &&
+    envFree L m && m.record && realizedAt L tc L.prog L.pr { node := fun p => some p } Sym.own ins m &&
     m.strands.all fun st => st.frames.all fun f =>
       match execRow st.reach (L.rowAt f.point f.act) m.store [] with
       | .ok _ _ (.create ..) => false

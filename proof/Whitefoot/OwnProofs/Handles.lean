@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.Concurrency
 
 /-!
@@ -18,7 +19,8 @@ def FreesFollowConsumes (t : List Event) : Prop :=
       d.kind = .access a ∧ a.kind = .consume
 
 /-- At the root's return with a handle-free status every handle has ended.
-`HandlesEndedOrKept` gives this where no state leads back to its own object. -/
+`HandlesEndedOrKept` gives this where no state leads back to its own object
+and the entry's caller lent no storage that holds a handle. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
     (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
@@ -27,6 +29,164 @@ def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
 /-- Outstanding handles, including zero for an identity never created. -/
 def Machine.outstanding {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   ((m.obj? o).map Obj.handles).getD 0
+
+/-! ## The handles an execution starts with -/
+
+/-- The roots the entry's call brings hold the handles its parts hold. -/
+theorem EntryStart.roots_handles (s : EntryStart) (o : ObjId) :
+    (s.roots.flatMap fun x => x.2.handleList).count o = s.handles.count o := by
+  have args : ((s.args.reverse.map fun x => ((Root.binding s.act x.1 : Root), x.2)).flatMap
+      fun x => x.2.handleList).count o = (s.args.flatMap (·.2.handleList)).count o := by
+    rw [List.flatMap_map]
+    exact ((List.reverse_perm s.args).flatMap_right _).count_eq o
+  have caller : ((s.caller.map fun x => ((Root.binding ([], 0) x.1 : Root), (Held.owned x.2 : Held))).flatMap
+      fun x => x.2.handleList) = s.caller.flatMap (·.2.handles) := by
+    rw [List.flatMap_map]
+    all_goals rfl
+  have objects : ((s.objects.zipIdx.map fun x =>
+      ((x.1.kind.root ([], x.2) : Root), (Held.owned x.1.value : Held))).flatMap fun x => x.2.handleList) =
+      s.objects.flatMap (·.value.handles) := by
+    have first : s.objects.zipIdx.map Prod.fst = s.objects := by rw [List.zipIdx_map_fst]
+    have all : (s.objects.zipIdx.map Prod.fst).flatMap (·.value.handles) =
+        s.objects.zipIdx.flatMap fun x => x.1.value.handles := by
+      rw [List.flatMap_map]
+    rw [first] at all
+    rw [all, List.flatMap_map]
+    all_goals rfl
+  unfold EntryStart.roots EntryStart.handles
+  rw [List.flatMap_append, List.flatMap_append, List.count_append, List.count_append, List.count_append,
+    List.count_append, args, caller, objects]
+
+/-- The start's store holds the handles the entry's call brings: a named
+constant holds none (`Code.consts_static`). -/
+theorem Machine.start_handles {C P : Type} [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
+    (storeHandles (Machine.start c record : Machine P).store).count o =
+      (Code.entryStart (P := P) c).handles.count o := by
+  have constants : (((Code.consts (P := P) c).map
+      fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))).flatMap fun x => x.2.handleList) = [] :=
+    List.flatMap_eq_nil_iff.mpr fun x hx => by
+      obtain ⟨⟨y, v⟩, mem, rfl⟩ := List.mem_map.mp hx
+      exact Owned.handles_nil_of_releaseWork (Code.releaseWork_of_mem mem)
+  show (((Code.entryStart (P := P) c).roots ++ (Code.consts (P := P) c).map
+    fun x => ((Root.constant x.1 : Root), (Held.owned x.2 : Held))).flatMap fun x => x.2.handleList).count o = _
+  rw [List.flatMap_append, constants, List.append_nil]
+  exact EntryStart.roots_handles _ o
+
+/-- Every handle outstanding at the start is held by the start's store. -/
+theorem Machine.start_outstanding {C P : Type} [Code C P] (c : C) (record : Bool := true) (o : ObjId) :
+    (Machine.start c record : Machine P).outstanding o =
+      (storeHandles (Machine.start c record : Machine P).store).count o := by
+  rw [Machine.start_handles c record o]
+  unfold Machine.outstanding
+  cases h : (Machine.start c record : Machine P).obj? o with
+  | some b =>
+    obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_obj?_some h
+    exact ((Code.entryStart_formed (P := P) c).counted i x get).1
+  | none =>
+    have away : o ∉ (Code.entryStart (P := P) c).handles := by
+      intro mem
+      obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) c).known o mem
+      rw [Machine.start_obj?_of_get (List.getElem?_eq_getElem lt)] at h
+      cases h
+    exact (List.count_eq_zero_of_not_mem away).symm
+
+section
+variable {P : Type}
+
+/-- The events that give an object of the start its handles. -/
+private def giving (x : StartObject × Nat) : List EvKind :=
+  .create ([], x.2) :: List.replicate (x.1.handles - 1) (.share ([], x.2))
+
+private def gives (o : ObjId) : EvKind → Bool
+  | .create p | .share p | .atomicBegin p => p == o
+  | _ => false
+
+private theorem gives_none {o : ObjId} {x : StartObject × Nat} (ne : (([], x.2) : ObjId) ≠ o) :
+    (giving x).filter (gives o) = [] := by
+  refine List.filter_eq_nil_iff.mpr fun k hk => ?_
+  rcases List.mem_cons.mp hk with rfl | hk
+  · simpa [gives] using ne
+  · rw [List.eq_of_mem_replicate hk]
+    simpa [gives] using ne
+
+private theorem gives_all (x : StartObject × Nat) (pos : 0 < x.1.handles) :
+    ((giving x).filter (gives ([], x.2))).length = x.1.handles := by
+  have all : (giving x).filter (gives ([], x.2)) = giving x := by
+    refine List.filter_eq_self.mpr fun k hk => ?_
+    rcases List.mem_cons.mp hk with rfl | hk
+    · simp [gives]
+    · rw [List.eq_of_mem_replicate hk]
+      simp [gives]
+  rw [all]
+  simp only [giving, List.length_cons, List.length_replicate]
+  omega
+
+/-- Each object of the start is given as many handles as its record counts. -/
+private theorem giving_count (o : ObjId) : ∀ l : List (StartObject × Nat),
+    (l.map Prod.snd).Nodup → (∀ x ∈ l, 0 < x.1.handles) →
+    ((l.flatMap giving).filter (gives o)).length =
+      (((l.map fun x => ((([], x.2) : ObjId), ({ kind := x.1.kind, handles := x.1.handles } : Obj))).find?
+        (·.1 == o)).map fun x => x.2.handles).getD 0
+  | [], _, _ => rfl
+  | x :: l, nd, pos => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    have rest := giving_count o l nd.2 fun y hy => pos y (List.mem_cons_of_mem _ hy)
+    rw [List.flatMap_cons, List.filter_append, List.length_append, List.map_cons, List.find?_cons]
+    by_cases eq : (([], x.2) : ObjId) = o
+    · have none_ : (l.flatMap giving).filter (gives o) = [] := by
+        rw [List.filter_flatMap]
+        refine List.flatMap_eq_nil_iff.mpr fun y hy => gives_none fun same => ?_
+        have same := (Prod.mk.inj (same.trans eq.symm)).2
+        exact nd.1 (List.mem_map.mpr ⟨y, hy, same⟩)
+      have head := gives_all x (pos x List.mem_cons_self)
+      rw [eq] at head
+      have key : ((([], x.2) : ObjId) == o) = true := beq_iff_eq.mpr eq
+      simp only [none_, head, key, List.length_nil, Nat.add_zero, Option.map_some, Option.getD_some]
+    · have key : ((([], x.2) : ObjId) == o) = false := beq_eq_false_iff_ne.mpr eq
+      simp only [gives_none eq, key, List.length_nil, Nat.zero_add]
+      exact rest
+
+/-- The part of the start's trace a condition on event kinds selects. -/
+private theorem start_filter {C : Type} [Code C P] (c : C) (p : Event → Bool) :
+    ((Machine.start c : Machine P).trace.toList.filter p).length =
+      ((startEvents (Code.entryStart (P := P) c)).filter
+        fun k => p { strand := [], kind := k, origin := [] }).length := by
+  show (((startEvents (Code.entryStart (P := P) c)).map
+    fun k => ({ strand := [], kind := k, origin := [] } : Event)).filter p).length = _
+  rw [List.filter_map, List.length_map]
+  all_goals rfl
+
+/-- The start's trace gives the handles outstanding there. -/
+private theorem start_given {C : Type} [Code C P] (c : C) (o : ObjId) :
+    handlesGiven (Machine.start c : Machine P).trace o = (Machine.start c : Machine P).outstanding o := by
+  unfold handlesGiven
+  rw [start_filter, List.filter_congr (q := gives o) (by intro k _; cases k <;> rfl)]
+  have quiet : (bindEvents (Code.entryStart (P := P) c).act (Code.entryStart (P := P) c).args).filter
+      (gives o) = [] := by
+    refine List.filter_eq_nil_iff.mpr fun k hk => ?_
+    obtain ⟨_, _, hk⟩ := List.mem_filterMap.mp hk
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp hk
+    simp [gives]
+  show ((((Code.entryStart (P := P) c).objects.zipIdx.flatMap giving) ++ bindEvents _ _).filter _).length = _
+  rw [List.filter_append, quiet, List.append_nil, giving_count o]
+  · unfold Machine.outstanding Machine.obj?
+    rw [Option.map_map]
+    all_goals rfl
+  · rw [List.zipIdx_map_snd]
+    exact List.nodup_range'
+  · rintro ⟨x, i⟩ hx
+    exact ((Code.entryStart_formed (P := P) c).counted i x (List.mk_mem_zipIdx_iff_getElem?.mp hx)).2
+
+/-- The start's trace ends no handle. -/
+private theorem start_ended {C : Type} [Code C P] (c : C) (o : ObjId) :
+    handlesEnded (Machine.start c : Machine P).trace o = 0 := by
+  unfold handlesEnded
+  refine List.length_eq_zero_iff.mpr (List.filter_eq_nil_iff.mpr fun e he => ?_)
+  obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
+
+end
+
+/-! ## The balance of a trace -/
 
 /-- A trace accounts for each handle, even between the last end and the
 object's end of life. -/
@@ -621,9 +781,9 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
   refine reaches_invariant ReleaseTrace ?_ ?_ hr
-  · refine ⟨rfl, fun _ => rfl, ?_⟩
-    apply no_free
-    simp [Machine.start]
+  · refine ⟨rfl, fun o => ?_, no_free fun e he n => ?_⟩
+    · rw [start_ended, start_given, Nat.zero_add]
+    · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;> rw [k] <;> simp
   · intro m m' src hrm hm hstep
     have shape := reached_strands hreal hrm
     cases src with
@@ -725,7 +885,8 @@ def TerminalHandles : Prop :=
   programReleasesOwners R.tc R.pr R.prog = true →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m
+    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) →
+    HandlesEndedOrKept (Code.entryStart (P := P) R.code) m
 
 end Realized
 

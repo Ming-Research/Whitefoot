@@ -675,7 +675,7 @@ theorem last_event {pre post : List (Ev Ty)} {e : Ev Ty} (he : e.isTailCall = tr
 /-- A step whose node ends with a self-tail call or a scope exit leaves no
 place to a later step. -/
 theorem pending_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P} {e : Ev Ty}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (last : evs.getLast? = some e) (kind : e.isTailCall = true ∨ e.isScopeExit = true) :

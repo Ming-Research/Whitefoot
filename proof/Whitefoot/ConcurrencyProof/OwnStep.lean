@@ -346,7 +346,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
     (reach : Reaches c env (Machine.start c) m) : (m.strands.map (·.id)).Nodup := by
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
-    ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
+    ⟨inv_start c, by simp [Machine.start, Machine.startAt, List.nodup_cons]⟩
     (fun m m' src _ h step => by
       cases src with
       | strand s =>

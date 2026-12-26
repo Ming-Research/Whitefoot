@@ -424,10 +424,14 @@ private theorem reaches (rows : RowsFixed c hdr W) {env : Env}
 end MachineKey
 
 theorem codeFixed_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} {W : Owned → List ObjId}
-    (rows : RowsFixed c hdr W) : CodeFixed c hdr W := by
+    (rows : RowsFixed c hdr W) (start : ∀ x ∈ (Code.entryStart c).objects, x.walk = W) :
+    CodeFixed c hdr W := by
   intro env m path
   apply MachineKey.Fixed.equal
   apply MachineKey.reaches rows path
-  constructor <;> simp [Machine.start, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
+  refine ⟨fun e he => ?_, ?_, ?_, ?_⟩
+  · obtain ⟨i, x, _, get, eq⟩ := Machine.start_walk_mem (w := e.2) he
+    exact eq.trans (start x (List.mem_of_getElem? get))
+  all_goals simp [Machine.start, Machine.startAt, MachineKey.Header, MachineKey.Queue, MachineKey.ResultWalk]
 
 end Kernel

@@ -716,7 +716,7 @@ theorem Birth.listed {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
   refine reaches_invariant
     (fun x => ∀ y k, (y, k) ∈ x.members → k.taken = true → ∃ st, x.strand? y = some st) ?_ ?_ reached
   · intro y k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro a b src before ih step y k mem taken
     have bound : Bounded a := by
       intro w hw

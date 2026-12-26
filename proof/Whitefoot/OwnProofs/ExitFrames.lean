@@ -54,11 +54,25 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   childrenWait _ _ := trivial
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
-  initial _ := by
-    intro fn j b a pt hb ha g hg valid name p
-    obtain ⟨held, ts, get, ht, _⟩ := p
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
-    cases ht
+  initial reach := by
+    have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    have entry : Entry R (Code.entry R.code) (Code.entryStart (P := P) R.code).args :=
+      ⟨0, point, StartState.names reach.1⟩
+    rw [StartState.store_eq R.code]
+    refine Entry.aligned (f := { point := Code.entry R.code, act := (Code.entryStart (P := P) R.code).act, origin := [] })
+      entry reach ?_
+    rintro ⟨x, v⟩ arg ts ht
+    have away : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places →
+        outsideAct (Code.entryStart (P := P) R.code).act q = true := by
+      intro q hq
+      have apart := StartState.outside R.code arg (q := q)
+        (by show q ∈ v.targets.getD [] ∨ _; rw [show v.targets = some ts from ht]; exact hq)
+      cases root : q.root with
+      | binding a y =>
+        have ne : a ≠ (Code.entryStart (P := P) R.code).act := fun eq => apart y (by rw [root, eq])
+        simp [outsideAct, root, ne]
+      | _ => simp [outsideAct, root]
+    exact ⟨List.all_eq_true.mpr fun q hq => away q (.inl hq), List.all_eq_true.mpr fun q hq => away q (.inr hq)⟩
   landing reach run _ res _ input := lands (row_landing reach run res input).1
   call reach run _ res input _ hN _ := by
     rw [hN]

@@ -645,7 +645,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
 
 /-- The root of a binding of the activation on top of the stack `f :: rest` has
 a type only where the body declares it own. -/
-theorem decl_of_type {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
+theorem decl_of_type {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {f : Frame P}
     {rest : List (Frame P)} {fn j : Nat} {b : Body Ty} (point : nodeOf f.point = some (fn, j))
     (body : prog[fn]? = some b) {u : Store} {x : String} {t : Ty}
     (ty : stackRootTy prog nodeOf (f :: rest) u (.binding f.act x) = some t) : b.decl? x = some (t, .own) := by

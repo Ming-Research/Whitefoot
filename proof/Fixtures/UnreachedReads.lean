@@ -228,13 +228,16 @@ node is valid at the machine that runs the node's row. -/
 theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
 
 theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
-    (accepts : R.Accepts src) (h : OwnershipPremises w src env) (free : RaceFreeRuns (R.code src) env)
+    {start : EntryStart} {received : start.Formed} (accepts : R.Accepts src)
+    (h : OwnershipPremises w src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {fn j : Nat}
-    (run : RunningFrame (R.code src) env m s st f) (node : w.nodeOf f.point = some (fn, j))
-    {an : Analysis R.BodyTy} (here : (w.realized src env).analysis fn = some an) {r : String}
+    (run : RunningFrame (R.started src start received) env m s st f) (node : w.nodeOf f.point = some (fn, j))
+    {an : Analysis R.BodyTy} (here : (w.realized src env start received).analysis fn = some an) {r : String}
     (valid : staticValid an j r = true) : refValid m.trace (.binding f.act r) = true :=
-  staticValidityIsRefValid_of_framesAgree framesAgree SiteCode SourcePt R.BodyTy (w.realized src env) m st f fn j
-    ⟨premises_of_realizes (R := w.realized src env) (codeRealizes accepts h free) (h.holds free) h.constants
+  staticValidityIsRefValid_of_framesAgree framesAgree (Started SiteCode) SourcePt R.BodyTy
+    (w.realized src env start received) m st f fn j
+    ⟨premises_of_realizes (R := w.realized src env start received) (codeRealizes accepts h free) (h.holds free) h.constants
       (h.handles free) (h.walks free) (h.starts free) h.waits (h.contents free)
       m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid
 

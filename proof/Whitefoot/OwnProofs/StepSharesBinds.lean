@@ -268,7 +268,7 @@ theorem _root_.Kernel.createStepShares : CreateStepShares := by
     · exact .inl (List.mem_filter.mp hz).1
 
 /-- The binding and the node a further handle's row goes on at. -/
-theorem next_of_share {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem next_of_share {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {o : ObjId} {d : Place} {n : P}
     (atNode : c.body.nodes[c.node]? = some node)
     (control : controlMatches c fn prog nodeOf val a node.evs store act (.share o d n) = true) :
@@ -340,7 +340,7 @@ theorem _root_.Kernel.shareStepShares : ShareStepShares := by
 /-! ## A row that starts a strand -/
 
 /-- The node a start's row goes on at. -/
-theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem next_of_start {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {entry : P} {args : List (String × Held)}
     {dest : Option Place} {n : P} {walk : Option (Owned → List ObjId)}
     (atNode : c.body.nodes[c.node]? = some node)

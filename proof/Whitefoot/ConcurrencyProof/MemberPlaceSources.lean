@@ -1272,22 +1272,24 @@ private theorem free (keys : List (StrandId × MemberKey)) :
 private theorem reachable (r : Reaches c env (Machine.start c) m) : Inv (basic []) m := by
   refine along r ?_ (.refl _) (fun _ src _ _ _ => free _ src)
   have root : ∀ t ∈ (Machine.start c : Machine P).strands,
-      t = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } := by
-    simp [Machine.start]
+      t = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } := by
+    simp [Machine.start, Machine.startAt]
   refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht
     rw [root t ht]
     exact boundRoot _
   · intro e he
-    simp [Machine.start] at he
+    rw [(Machine.start_event he).1]
+    exact ⟨boundRoot _, trivial⟩
   · intro x hx
-    simp [Machine.start] at hx
+    obtain ⟨_, _, _, _, _, lt⟩ := Machine.start_objects_mem (b := x.2) hx
+    exact lt
   · intro x hx
     simp [basic] at hx
   · intro x hx
-    simp [Machine.start] at hx
+    simp [Machine.start, Machine.startAt] at hx
   · intro t _ k hk
-    simp [Machine.start] at hk
+    simp [Machine.start, Machine.startAt] at hk
   · intro t ht
     rw [root t ht]
     exact .cons _ _ rfl (fun p hp => by simp at hp) .nil

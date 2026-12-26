@@ -69,7 +69,7 @@ theorem not_constant (d : RowPart C P Ty) {z : Place} (write : z ∈ writeEntryP
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have below := d.reached.stack d.running.2.1 d.running.2.2.1
   rw [stack] at below
-  exact writesNotConstant d.reached callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
+  exact writesNotConstant callers [] d.f _ (OpenStates.running_agrees d.history d.running stack).2 below
     d.fn d.j d.b d.point d.body z write c
 
 section Cut

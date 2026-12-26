@@ -260,21 +260,24 @@ theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Fr
 
 omit [Code C P] in
 /-- A place typed against a stack's roots lies under a binding of one of the
-stack's activations, a constant or a state. -/
+stack's activations or of the entry's caller, a constant or a state. -/
 theorem typedAt_stack_root {tc : TypeCells Ty} {s : Store} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {t : Ty} {d : Place}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {t : Ty} {d : Place}
     (h : typedAt tc s (stackRootTy prog nodeOf frames s) t d = true) :
     (∃ g ∈ frames, ∃ n, d.root = .binding g.act n) ∨ (∃ c, d.root = .constant c) ∨
-      ∃ o, d.root = .state o := by
+      (∃ o, d.root = .state o) ∨ ∃ n, d.root = .binding ([], 0) n := by
   cases hr : d.root with
   | binding a n =>
     cases hf : frames.find? (·.act == a) with
-    | none => simp [typedAt, hr, stackRootTy, hf] at h
+    | none =>
+      by_cases caller : a = ([], 0)
+      · exact .inr (.inr (.inr ⟨n, by rw [caller]⟩))
+      · simp [typedAt, hr, stackRootTy, hf, NodeMap.callerTy, caller] at h
     | some g =>
       have he : g.act = a := by simpa using List.find?_some hf
       exact .inl ⟨g, List.mem_of_find?_eq_some hf, n, by rw [he]⟩
   | constant c => exact .inr (.inl ⟨c, rfl⟩)
-  | state o => exact .inr (.inr ⟨o, rfl⟩)
+  | state o => exact .inr (.inr (.inl ⟨o, rfl⟩))
   | frozen o => simp [typedAt, hr, stackRootTy] at h
   | word o => simp [typedAt, hr, stackRootTy] at h
 

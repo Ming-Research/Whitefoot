@@ -817,7 +817,7 @@ theorem tidy_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Mach
   refine reaches_invariant Tidy ?_ (fun m m' src _ h step =>
     (tidyWalk c env src.concerns).source (tidyHost src.concerns) h step) reach
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   rw [ht]
   exact neat_nil
 

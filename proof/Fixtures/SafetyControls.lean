@@ -1,3 +1,4 @@
+import Whitefoot.CoverCheck
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SecondCaseBodies
@@ -11,8 +12,8 @@ import Whitefoot.FirstCaseDivisionStuck
 /-!
 # Controls of the safety statement
 
-The three theorems of `Safety.lean` and what they ask are read at four points where the
-answer is known.
+The three theorems of `Safety.lean` and what they ask are read at points where
+the answer is known.
 
 - `firstCase_meets`: for the first concurrent case, whose safety and facts
   the kernel proves, the conclusions of the three theorems hold under every
@@ -21,6 +22,20 @@ answer is known.
   OP-17's judgment of the division alone.
 - `misreading_not_neverStuck`: a reader that reads the division as a row
   whose Domain is always accepts that program, and makes `NeverStuck` false.
+- `lending_trusted`: the trusted base holds of a program whose entry writes
+  through a reference parameter, under chapter 7's history, so the theorems
+  speak of such an entry.
+- `frozen_not_trusted` and `constant_refused`: a reference to a frozen object
+  or a constant that the entry writes meets every condition of the trusted
+  base on the entry but the one on what it writes.
+- `shared_startFormed`: a start whose shared object's state meets its type's
+  invariant is typed, and one whose state breaks it is refused for that alone.
+- `rightTypes_match`, `rightBindings_match`: the premises on the map from the
+  setting's types to chapter 7's hold of a right map. A map that gives a type
+  with an invariant and one without it one type is refused
+  (`mergedTypes_refused`), as is one that gives the state of a handle's object
+  no type (`missingType_refused`) or a parameter a type its body does not
+  (`missingBinding_refused`, `otherBinding_refused`).
 - `bodyLocal_not_accepted`: a program that writes through a reference to a
   binding whose scope has ended has a step its states do not follow, and no
   judgment accepts it.
@@ -89,11 +104,12 @@ def program : SourceProgram where
   records := [(([], "main.wf"), .source, zeroDivisionBytes)]
 
 /-- The reader that reads every program as the code `c`, over the first
-case's parameters and part L8's symbolic code of it. It gives chapters 5, 7
-and 9 no function, so their judgments accept whatever the code does. What
-the states refuse of the code's operations is judged under `sp`. -/
-def reader (c : SourceCodeK)
-    (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader where
+case's parameters and part L8's symbolic code of it, in the setting `σ`. It
+gives chapters 5, 7 and 9 no function, so their judgments accept whatever the
+code does. What the states refuse of the code's operations is judged under
+`sp`. -/
+def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
+    (derives : State σ → Obligation → Bool) (history : Array Event → σ.History) (c : SourceCodeK) : Reader where
   source _ := c.source
   params _ := c.params
   sites _ := []
@@ -110,14 +126,15 @@ def reader (c : SourceCodeK)
   judges _ := SiteCode.judges ⟨c, []⟩
   views _ := SiteCode.views ⟨c, []⟩
   certified _ := []
-  setting _ := firstCaseStateSetting
+  setting _ := σ
   stateParams _ := sp
-  derives _ := firstCaseDerives
-  history _ := fun _ => ()
+  derives _ := derives
+  history _ := history
   BodyTy := String
   bodyTyEq := inferInstance
   cells _ := secondCaseCells
   bodies _ := []
+  ownType _ _ := none
   answers _ _ _ _ := false
   bodyTypes := inferInstance
   Clause := Unit
@@ -128,6 +145,11 @@ def reader (c : SourceCodeK)
   declaration _ _ := none
   hostArguments _ _ _ _ := []
   inputTy _ _ := none
+
+/-- That reader in the first case's setting. -/
+def reader (c : SourceCodeK)
+    (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Reader :=
+  readerOver firstCaseStateSetting sp firstCaseDerives (fun _ => ()) c
 
 /-! ## A code with no site and its source's code -/
 
@@ -183,57 +205,177 @@ theorem firstCase_meets (env : Env) :
   · intro m reach
     exact (safe m (reaches_nil reach)).2
 
-/-! ## The trusted base of a program that takes nothing -/
+/-! ## The trusted base -/
 
-/-- What the entry's condition asks of a signature with no parameter, no
-requirement and no compared place, decided. -/
-def entryTakesNothing (c : SourceCodeK)
-    (sp : SourceStateParams firstCaseStateSetting := stateParamsOf c.params c.source) : Bool :=
-  match (reader c sp).entrySig program with
-  | some sig => sig.params.isEmpty && sig.contract.requires.isEmpty &&
-      (let a := arrivalRead firstCaseStateSetting (fun _ => ()) referentBinding none []
-        ((reader c sp).entryFrame program) ((reader c sp).startOf program {})
-       comparedApart firstCaseStateSetting sig a.entry (entryFrame firstCaseStateSetting sig a).roots)
+/-- Whether an entry whose signature has no requirement and no type invariant
+receives `args` and meets its conditions at the arrival `a`, decided: the
+conjuncts of `Receives` and `EntryMeets`. -/
+def meetsChecked {σ : StateSetting} (sig : EntrySig σ) (args : List (String × Held)) (a : ArrivalAt σ) : Bool :=
+  decide ((args.take sig.params.length).map (·.1) = sig.params.map (·.1)) &&
+  decide (args.drop sig.params.length =
+    (sig.params.zip args).filterMap fun x => if x.1.2.2 then some (entryName x.1.1, x.2.2) else none) &&
+  sig.params.all (fun (x, ty, isRef) =>
+    (a.place x).any fun p => (a.store.get? p).any fun h =>
+      typedHeld σ h ty &&
+      (isRef || match h with
+        | .owned _ => true
+        | _ => false) &&
+      (!isRef || σ.refValid a.history p.root &&
+        (a.place (referentName x)).any fun q => (σ.referent ty).any fun rty =>
+          captureTyped σ rty (sig.ranges.lookup x) a.entry q h)) &&
+  comparedApart σ sig a.entry (entryFrame σ sig a).roots &&
+  sig.contract.requires.isEmpty && (invariantPositions σ.toRelSetting sig.ctx).isEmpty
+
+/-- Whether the entry's row writes no constant and no frozen object at the
+arrival `a`: `WritesNoFrozen`, decided. -/
+def writesChecked {σ : StateSetting} (sig : EntrySig σ) (a : ArrivalAt σ) : Bool :=
+  (comparisonParts σ sig a.entry (entryFrame σ sig a).roots).all fun parts =>
+    parts.all fun p => !p.writes || match p.place.root with
+      | .constant _ | .frozen _ => false
+      | _ => true
+
+theorem meets_of_checked {σ : StateSetting} {sig : EntrySig σ} {args : List (String × Held)} {a : ArrivalAt σ}
+    (checked : meetsChecked sig args a = true) : Receives sig.params args ∧ EntryMeets σ sig a := by
+  unfold meetsChecked at checked
+  simp only [Bool.and_eq_true] at checked
+  obtain ⟨⟨⟨⟨⟨names, copies⟩, params⟩, apart⟩, requires⟩, invariants⟩ := checked
+  refine ⟨⟨of_decide_eq_true names, of_decide_eq_true copies⟩, ⟨?_, apart, ?_, ?_⟩⟩
+  · intro x ty isRef mem
+    obtain ⟨p, place, held⟩ := (Option.any_eq_true _ _).mp (List.all_eq_true.mp params _ mem)
+    obtain ⟨h, get, held⟩ := (Option.any_eq_true _ _).mp held
+    simp only [Bool.and_eq_true] at held
+    obtain ⟨⟨typed, owned⟩, ref⟩ := held
+    refine ⟨p, h, place, get, typed, ?_, ?_⟩
+    · intro value
+      subst value
+      cases h with
+      | owned w => exact ⟨w, rfl⟩
+      | ref => cases owned
+      | range => cases owned
+    · intro isTrue
+      subst isTrue
+      simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at ref
+      obtain ⟨valid, ref⟩ := ref
+      obtain ⟨q, at_, ref⟩ := (Option.any_eq_true _ _).mp ref
+      obtain ⟨rty, referent, capture⟩ := (Option.any_eq_true _ _).mp ref
+      exact ⟨valid, q, rty, at_, referent, capture⟩
+  · intro s mem
+    rw [List.isEmpty_iff.mp requires] at mem
+    cases mem
+  · intro x c mem
+    rw [List.isEmpty_iff.mp invariants] at mem
+    cases mem
+
+theorem writesChecked_iff {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} :
+    writesChecked sig a = true ↔ WritesNoFrozen σ sig a := by
+  unfold writesChecked
+  constructor
+  · intro writes parts eq p mem written
+    rw [eq] at writes
+    have here := List.all_eq_true.mp writes p mem
+    simp only [written, Bool.not_true, Bool.false_or] at here
+    constructor
+    · intro x root
+      rw [root] at here
+      cases here
+    · intro o root
+      rw [root] at here
+      cases here
+  · intro free
+    cases eq : comparisonParts σ sig a.entry (entryFrame σ sig a).roots with
+    | none => rfl
+    | some parts =>
+      simp only [Option.all_some]
+      refine List.all_eq_true.mpr fun p mem => ?_
+      cases written : p.writes with
+      | false => rfl
+      | true =>
+        obtain ⟨noConstant, noFrozen⟩ := free parts eq p mem written
+        cases root : p.place.root with
+        | constant x => exact absurd root (noConstant x)
+        | frozen o => exact absurd root (noFrozen o)
+        | _ => rfl
+
+/-- What the trusted base reads of an entry's call at the start. -/
+def arrivalOf (R : Reader) (src : SourceProgram) (start : EntryStart) : ArrivalAt (R.setting src) :=
+  arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src start) (R.startOf src start)
+
+/-- Whether an entry whose signature has no requirement and no type invariant
+meets the trusted base's condition on what it receives, but for the types of
+its start. -/
+def entryChecked (R : Reader) (src : SourceProgram) (start : EntryStart) : Bool :=
+  match R.entrySig src with
   | none => false
+  | some sig => meetsChecked sig start.args (arrivalOf R src start) && writesChecked sig (arrivalOf R src start)
 
-/-- The default environment is one the trusted base allows a program whose
-entry takes nothing, that calls no host function and links no definition. -/
-theorem trusted {c : SourceCodeK} {sp : SourceStateParams firstCaseStateSetting} (takes : entryTakesNothing c sp = true) :
-    (reader c sp).TrustedBase (fun _ => True) program firstCaseEnv {} where
-  entry := by
-    refine ⟨?_, ?_⟩
-    · unfold entryTakesNothing at takes
-      split at takes
-      · rename_i sig found
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at takes
-        obtain ⟨⟨params, requires⟩, apart⟩ := takes
-        refine ⟨sig, found, by rw [params]; rfl, ?_, apart, ?_, ?_⟩
-        · intro x ty isRef mem
-          rw [params] at mem
-          cases mem
-        · intro s mem
-          rw [requires] at mem
-          cases mem
-        · intro x cl _ ty isRef mem
-          rw [params] at mem
-          cases mem
-      · cases takes
-    · refine ⟨List.nodup_nil, ⟨?_, ?_⟩, ⟨List.nodup_nil, ?_⟩, ?_, ?_, ⟨fun _ => 0, ?_⟩⟩
-      · exact List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩
-      · intro a mem
-        have eq : a = (([], 0) : ActId) := List.mem_singleton.mp mem
-        subst eq
-        exact Nat.zero_lt_one
-      · intro x mem
-        exact absurd mem List.not_mem_nil
-      · intro x mem
-        exact absurd mem List.not_mem_nil
-      · intro o ob found
-        have none_ : (none : Option Obj) = some ob := found
-        cases none_
-      · intro o h v found
-        have none_ : (none : Option Held) = some (.owned v) := found
-        cases none_
+theorem entry_of_checked {R : Reader} {src : SourceProgram} {start : EntryStart}
+    (checked : entryChecked R src start = true) :
+    ∃ sig, R.entrySig src = some sig ∧ Receives sig.params start.args ∧
+      EntryMeets (R.setting src) sig (arrivalOf R src start) ∧
+      WritesNoFrozen (R.setting src) sig (arrivalOf R src start) := by
+  unfold entryChecked at checked
+  split at checked
+  · cases checked
+  · rename_i sig found
+    obtain ⟨meets, writes⟩ := Bool.and_eq_true_iff.mp checked
+    obtain ⟨receives, meets⟩ := meets_of_checked meets
+    exact ⟨sig, found, receives, meets, writesChecked_iff.mp writes⟩
+
+/-- Whether an entry of the given signature meets every condition on what it
+receives but `WritesNoFrozen`, which it fails. -/
+def refusedForWrites {σ : StateSetting} (sig : Option (EntrySig σ)) (args : List (String × Held)) (a : ArrivalAt σ) :
+    Bool :=
+  sig.any fun sig => meetsChecked sig args a && !writesChecked sig a
+
+theorem writes_refused {σ : StateSetting} {sig : Option (EntrySig σ)} {args : List (String × Held)} {a : ArrivalAt σ}
+    (h : refusedForWrites sig args a = true) :
+    ∃ s, sig = some s ∧ Receives s.params args ∧ EntryMeets σ s a ∧ ¬ WritesNoFrozen σ s a := by
+  obtain ⟨s, found, here⟩ := (Option.any_eq_true _ _).mp h
+  obtain ⟨meets, writes⟩ := Bool.and_eq_true_iff.mp here
+  obtain ⟨receives, meets⟩ := meets_of_checked meets
+  refine ⟨s, found, receives, meets, fun free => ?_⟩
+  rw [writesChecked_iff.mpr free] at writes
+  cases writes
+
+/-- A reference parameter that is passed a value does not meet the entry's
+condition. -/
+theorem value_refused {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ} {x : String} {ty : σ.Ty} {v : Owned}
+    (mem : (x, ty, true) ∈ sig.params) (held : ((a.place x).bind fun p => a.store.get? p) = some (.owned v)) :
+    ¬ EntryMeets σ sig a := by
+  intro meets
+  obtain ⟨p, h, place, get, _, _, ref⟩ := meets.1 x ty true mem
+  obtain ⟨_, q, rty, _, _, capture⟩ := ref rfl
+  rw [place] at held
+  have held : a.store.get? p = some (.owned v) := held
+  rw [get] at held
+  cases held
+  simp [captureTyped] at capture
+
+/-- An entry that receives nothing is typed. -/
+theorem empty_startFormed : StartFormed secondCaseCells none {} where
+  formed := EntryStart.formed_empty
+  kept := fun _ h => by cases h
+  typed := ⟨fun _ => "u64", fun _ => "u64",
+    { objects := fun _ _ h => by simp at h
+      caller := fun _ _ h => by cases h
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
+
+/-- The default environment is one the trusted base allows a program that
+calls no host function and links no definition, from a start that passes the
+check and is typed. The reader gives no body, so no parameter of one, and maps
+no type of its setting to one of the cells, so no object owes an invariant. -/
+theorem trusted {σ : StateSetting} {sp : SourceStateParams σ}
+    {derives : State σ → Obligation → Bool} {history : Array Event → σ.History} {c : SourceCodeK}
+    {src : SourceProgram} {start : EntryStart}
+    (checked : entryChecked (readerOver σ sp derives history c) src start = true)
+    (formed : StartFormed secondCaseCells none start) :
+    (readerOver σ sp derives history c).TrustedBase (fun _ => True) src firstCaseEnv start where
+  entry := ⟨entry_of_checked checked, formed.formed, formed.kept, by
+    obtain ⟨callerTy, objectTy, typed, _⟩ := formed.typed
+    refine ⟨callerTy, objectTy, typed, fun i x _ _ ty same => ?_⟩
+    have same : (none : Option String) = some (objectTy i) := same
+    cases same⟩
   host := {
     histories := fun _ _ => True.intro
     outcomes := by
@@ -380,7 +522,7 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
       intro l mem
       exact absurd mem List.not_mem_nil }
 
-theorem zeroDivision_takesNothing : entryTakesNothing zeroDivisionCode undomained = true := by
+theorem zeroDivision_checked : entryChecked misreader program {} = true := by
   decide +kernel
 
 /-- Whether the root context's step after `n` of its steps is stuck at the
@@ -401,10 +543,557 @@ theorem misreading_not_neverStuck : ¬ misreader.NeverStuck := by
   unfold zeroDivisionStuckAfter at stuck
   split at stuck
   · rename_i m reached
-    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {} (trusted zeroDivision_takesNothing) m
+    exact safe program zeroDivision_accepted (fun _ => True) firstCaseEnv {}
+      (trusted zeroDivision_checked empty_startFormed) m
       (reaches_of_base (divisionAfter_reaches reached)) [] divisionDomainFails
       ((stepStrand_nil m []).trans (stuckFor_stop stuck))
   · cases stuck
+
+/-! ## An entry that writes through a reference parameter -/
+
+/-- The lines of a program whose entry writes storage of its caller. -/
+def lendingLines : List String := [
+  "fn main(r: &u8) -> status: std::process::ExitStatus writes(r) {",
+  "  set r^ = 9_u8;",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- Its bytes, as a literal. -/
+def lendingBytes : Bytes := nats% linesBytes lendingLines
+
+/-- The items of its derivation tree, as a literal. -/
+def lendingItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes lendingLines))
+
+/-- Its code: the construct table's rows over its source. -/
+def lendingCode : SourceCodeK :=
+  { source := readSource (.node "program" (CTree.toTreeList lendingItems)), params := firstCaseParams }
+
+/-- The program: its one record. -/
+def lendingProgram : SourceProgram where
+  stdRoot := ["std"]
+  main := .graph []
+  records := [(([], "main.wf"), .source, lendingBytes)]
+
+/-- The first case's setting with chapter 7's history: the recorded trace,
+from which a reference's validity is read [REF-2]. The entry's row writes the
+whole of what `r` selects. -/
+def lendingSetting : StateSetting :=
+  { firstCaseStateSetting with
+    toRelSetting := firstCaseRelSetting.withOwnership
+    rangeBinding := fun _ _ => none
+    rowPaths := fun _ _ => []
+    rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
+
+/-- What its entry's condition reads of the source. -/
+def lendingStates (src : Source) : SourceStateParams lendingSetting where
+  entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
+                    contract := { params := f.params, result := "status", requires := [], ensures := [] },
+                    ctx := {} }
+  declared _ := none
+  litTy := firstCaseLitTy
+  exprTy _ _ _ := none
+  refOf := firstCaseRefOf
+  stateOf := firstCaseStateOf
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  rowReading _ _ _ := none
+
+def lendingReader : Reader :=
+  readerOver lendingSetting (lendingStates lendingCode.source) (fun _ _ => false) (fun t => t) lendingCode
+
+/-- The entry's caller lends its binding `k`. -/
+def lendingStart (held : Held) : EntryStart :=
+  { args := [("r", held), (entryName "r", held)], caller := [("k", .int 8 false 4)] }
+
+/-- The place of the caller's binding. -/
+def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
+
+/-- A reference to a place it may reach. -/
+theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
+    (lendingStart (.ref q)).Formed where
+  args := by
+    show ["r", entryName "r"].Nodup
+    decide +kernel
+  caller := by
+    show ["k"].Nodup
+    decide +kernel
+  refs := by
+    intro a mem p hp
+    have held : a.2 = .ref q := by
+      rcases List.mem_cons.mp mem with rfl | mem
+      · rfl
+      · rw [List.mem_singleton.mp mem]
+    rw [held] at hp
+    have eq : p = q := by
+      simpa [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] using hp
+    subst eq
+    exact reached
+  known := by
+    intro o mem
+    simp [lendingStart, EntryStart.handles, Held.handleList, Owned.handles] at mem
+  counted := by
+    intro i x get
+    simp [lendingStart] at get
+
+/-- The caller's binding is a `u8`. -/
+theorem lending_startFormed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
+    StartFormed secondCaseCells none (lendingStart (.ref q)) where
+  formed := lendingStart_formed reached
+  kept := fun _ h => by cases h
+  typed := ⟨fun _ => "u8", fun _ => "u8",
+    { objects := fun _ _ h => by simp [lendingStart] at h
+      caller := fun x v mem => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+        refine ⟨?_, by decide +kernel⟩
+        show startValue secondCaseCells [] (fun _ => "u8") "u8" (.int 8 false 4) = true
+        decide +kernel
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
+
+/-- The trusted base holds of a program with a reference parameter. -/
+theorem lending_trusted :
+    lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
+  trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
+
+/-- The trusted base refuses a value in the place of the reference. -/
+theorem value_not_trusted (permits : HostPermits) (env : Env) :
+    ¬ lendingReader.TrustedBase permits lendingProgram env (lendingStart (.owned (.int 8 false 4))) := by
+  intro base
+  obtain ⟨⟨sig, found, _, meets, _⟩, _⟩ := base.entry
+  have named : (lendingReader.entrySig lendingProgram).all
+      (fun s => s.params.any fun x => x.1 == "r" && x.2.2) = true := by decide +kernel
+  rw [found] at named
+  simp only [Option.all_some] at named
+  obtain ⟨⟨x, ty, isRef⟩, mem, here⟩ := List.any_eq_true.mp named
+  simp only [Bool.and_eq_true, beq_iff_eq] at here
+  obtain ⟨rfl, rfl⟩ := here
+  exact value_refused (v := .int 8 false 4) mem (by decide +kernel) meets
+
+/-- The type cells with a handle of a frozen `u8`. -/
+def frozenCells : TypeCells String :=
+  { secondCaseCells with
+    handle := fun t => t == "Frozen"
+    content := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
+
+/-- The reader of the same program over those cells. -/
+def frozenReader : Reader := { lendingReader with cells := fun _ => frozenCells }
+
+/-- The entry's caller holds the handle of a frozen object and passes a
+reference to the object's value. -/
+def frozenStart : EntryStart :=
+  { args := [("r", .ref ⟨.frozen ([], 0), []⟩), (entryName "r", .ref ⟨.frozen ([], 0), []⟩)],
+    caller := [("k", .handle ([], 0))],
+    objects := [⟨.frozen, 1, .int 8 false 4, releaseWalk frozenCells "u8"⟩] }
+
+theorem frozenStart_formed : frozenStart.Formed where
+  args := by decide +kernel
+  caller := by decide +kernel
+  refs := by
+    intro a mem p hp
+    have held : a.2 = .ref ⟨.frozen ([], 0), []⟩ := by
+      rcases List.mem_cons.mp mem with rfl | mem
+      · rfl
+      · rw [List.mem_singleton.mp mem]
+    rw [held] at hp
+    have eq : p = ⟨.frozen ([], 0), []⟩ := by
+      simpa [Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors] using hp
+    subst eq
+    exact ⟨0, _, rfl, rfl, rfl⟩
+  known := by
+    intro o mem
+    have mem : o ∈ [(([], 0) : ObjId)] := mem
+    exact ⟨0, List.mem_singleton.mp mem, Nat.zero_lt_one⟩
+  counted := by
+    intro i x get
+    match i, get with
+    | 0, get =>
+      obtain rfl := Option.some.inj get
+      decide +kernel
+    | i + 1, get => simp [frozenStart] at get
+
+theorem frozen_startFormed : StartFormed frozenCells none frozenStart where
+  formed := frozenStart_formed
+  kept := fun _ h => by cases h
+  typed := ⟨fun _ => "Frozen", fun _ => "u8",
+    { objects := by
+        intro i x get
+        match i, get with
+        | 0, get =>
+          obtain rfl := Option.some.inj get
+          exact ⟨by decide +kernel, rfl⟩
+        | i + 1, get => simp [frozenStart] at get
+      caller := fun x v mem => by
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+        exact ⟨by decide +kernel, by decide +kernel⟩
+      args := fun _ h => by cases h
+      refs := fun _ h => by cases h }, trivial⟩
+
+/-- A reference to a frozen object the entry writes meets every condition on
+what the entry receives but `WritesNoFrozen`. -/
+theorem frozen_refused : ∃ sig, frozenReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params frozenStart.args ∧
+    EntryMeets (frozenReader.setting lendingProgram) sig (arrivalOf frozenReader lendingProgram frozenStart) ∧
+    ¬ WritesNoFrozen (frozenReader.setting lendingProgram) sig
+      (arrivalOf frozenReader lendingProgram frozenStart) :=
+  writes_refused (by decide +kernel)
+
+/-- So the trusted base, whose condition on types it meets
+(`frozen_startFormed`), refuses it for that write. -/
+theorem frozen_not_trusted (permits : HostPermits) (env : Env) :
+    ¬ frozenReader.TrustedBase permits lendingProgram env frozenStart := by
+  intro base
+  obtain ⟨⟨sig, found, _, _, free⟩, _⟩ := base.entry
+  obtain ⟨sig', found', _, _, written⟩ := frozen_refused
+  obtain rfl := Option.some.inj (found.symm.trans found')
+  exact written free
+
+/-- The program's code with a named constant `k`. A reader's code names none,
+so the constant's case is stated of the store this code starts with. -/
+structure ConstantCode where
+  base : SiteCode
+
+instance : Code ConstantCode SourcePt where
+  entry c := Code.entry c.base
+  rowAt c := Code.rowAt c.base
+  consts _ := [("k", .int 8 false 4)]
+  consts_static := fun _ => by decide +kernel
+  consts_names := fun _ => by decide +kernel
+
+/-- The place of the constant. -/
+def constantPlace : Place := ⟨.constant "k", []⟩
+
+/-- What the trusted base reads where the entry is passed a reference to the
+constant. -/
+def constantArrival : ArrivalAt lendingSetting :=
+  let c : ConstantCode := ⟨lendingReader.code lendingProgram⟩
+  let start := lendingStart (.ref constantPlace)
+  arrivalRead lendingSetting (fun t => t) referentBinding none []
+    { point := Code.entry c, act := start.act, origin := [] } (startWith c start)
+
+/-- A reference to a constant the entry writes meets every condition on what
+the entry receives but `WritesNoFrozen`, its types included. -/
+theorem constant_refused : StartFormed secondCaseCells none (lendingStart (.ref constantPlace)) ∧
+    ∃ sig : EntrySig lendingSetting, lendingReader.entrySig lendingProgram = some sig ∧
+      Receives sig.params (lendingStart (.ref constantPlace)).args ∧
+      EntryMeets lendingSetting sig constantArrival ∧ ¬ WritesNoFrozen lendingSetting sig constantArrival :=
+  ⟨lending_startFormed True.intro, writes_refused (by decide +kernel)⟩
+
+-- The second binding of the reference is named as every call names it.
+example : Receives [("r", "u8", true)] [("r", .ref lentPlace), (entryName "r", .ref lentPlace)] := by
+  unfold Receives
+  decide +kernel
+example : ¬ Receives [("r", "u8", true)] [("r", .ref lentPlace), ("q", .ref lentPlace)] := by
+  unfold Receives
+  decide +kernel
+
+/-! ## A shared object whose state breaks its type's invariant -/
+
+/-- Whether a type is `u8`. -/
+def carriesByte : MT → Bool
+  | .owned (.int w signed) => w == 8 && !signed
+  | _ => false
+
+/-- The lending setting where a `u8` carries an invariant: it is 4. -/
+def carryingSetting : StateSetting :=
+  { lendingSetting with
+    toRelSetting := { firstCaseRelSetting.withOwnership with
+      carries := fun t => if carriesByte t then [()] else [] }
+    carriedClause := fun _ => ("w", .rel (.cmp .eq (.name "w") (.lit 8 false 4))) }
+
+/-- The cells' type for the setting's `u8`. -/
+def carriedType : MT → Option String
+  | .owned (.int w signed) => if w == 8 && !signed then some "u8" else none
+  | _ => none
+
+theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : ty = .owned (.int 8 false) := by
+  cases ty with
+  | ref => cases h
+  | unread => cases h
+  | owned t =>
+    cases t with
+    | int w signed =>
+      have h : (if w == 8 && !signed then some "u8" else none) = some s := h
+      by_cases byte : (w == 8 && !signed) = true
+      · simp at byte
+        obtain ⟨rfl, rfl⟩ := byte
+        rfl
+      · rw [ite_eq_right byte] at h
+        cases h
+    | _ => cases h
+
+/-- The type cells with a handle of a shared `u8`. -/
+def sharedCells : TypeCells String :=
+  { secondCaseCells with
+    handle := fun t => t == "Shared"
+    state := fun t => if t == "Shared" then some "u8" else none }
+
+/-- The entry's caller holds the handle of an object whose state is `n`. -/
+def sharedStart (n : Int) : EntryStart :=
+  { caller := [("k", .handle ([], 0))], objects := [⟨.shared, 1, .int 8 false n, releaseWalk sharedCells "u8"⟩] }
+
+/-- What the invariants ask of that start's objects. -/
+def sharedMeets (n : Int) : (Nat → String) → Prop :=
+  StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart n)
+
+theorem sharedStart_formed (n : Int) : (sharedStart n).Formed where
+  args := List.nodup_nil
+  caller := by
+    show ["k"].Nodup
+    decide +kernel
+  refs := by
+    intro a mem
+    have mem : a ∈ ([] : List (String × Held)) := mem
+    cases mem
+  known := by
+    intro o mem
+    have mem : o ∈ [(([], 0) : ObjId)] := mem
+    exact ⟨0, List.mem_singleton.mp mem, Nat.zero_lt_one⟩
+  counted := by
+    intro i x get
+    match i, get with
+    | 0, get =>
+      obtain rfl := Option.some.inj get
+      show 1 = List.count (([], 0) : ObjId) [([], 0)] ∧ 0 < 1
+      decide +kernel
+    | i + 1, get => simp [sharedStart] at get
+
+/-- The invariant holds of the state 4, so the start is one the trusted base
+admits. -/
+theorem shared_startFormed : StartFormed sharedCells none (sharedStart 4) (sharedMeets 4) where
+  formed := sharedStart_formed 4
+  kept := fun _ h => by cases h
+  typed := by
+    refine ⟨fun _ => "Shared", fun _ => "u8", ⟨?_, ?_, (fun _ h => by cases h), (fun _ h => by cases h)⟩, ?_⟩
+    · intro i x get
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        exact ⟨by decide +kernel, rfl⟩
+      | i + 1, get => simp [sharedStart] at get
+    · intro x v mem
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+      exact ⟨by decide +kernel, by decide +kernel⟩
+    · intro i x get _ ty same
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        obtain rfl := carriedType_byte same
+        exact ⟨by decide +kernel, fun c _ => decideStated_holds (by cases c; decide +kernel)⟩
+      | i + 1, get => simp [sharedStart] at get
+
+/-- A comparison that holds is decided true. -/
+theorem holds_rel {σ : RelSetting} {f : RelFrame σ} {r : Rel} (h : Holds σ f (.rel r)) :
+    (evalRel σ f r == some true) = true := beq_iff_eq.mpr h
+
+/-- The state 5 breaks it, whatever types the start is given: the caller's
+handle names a shared `u8`. -/
+example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
+  intro ⟨_, _, callerTy, objectTy, typed, meets⟩
+  have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
+    (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
+  have type : objectTy 0 = "u8" := by
+    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
+    split at names
+    · exact (Option.some.inj names).symm
+    · cases names
+  have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
+  have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
+  exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))
+    (by decide +kernel)
+
+/-- Every other condition admits it. -/
+example : StartFormed sharedCells none (sharedStart 5) where
+  formed := sharedStart_formed 5
+  kept := fun _ h => by cases h
+  typed := by
+    refine ⟨fun _ => "Shared", fun _ => "u8", ⟨?_, ?_, (fun _ h => by cases h), (fun _ h => by cases h)⟩, trivial⟩
+    · intro i x get
+      match i, get with
+      | 0, get =>
+        obtain rfl := Option.some.inj get
+        exact ⟨by decide +kernel, rfl⟩
+      | i + 1, get => simp [sharedStart] at get
+    · intro x v mem
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+      exact ⟨by decide +kernel, by decide +kernel⟩
+
+/-- Cells that take any scalar at any type, so the state of a shared `u8` may
+be a wider integer. The condition on the states still refuses it, for it is no
+value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
+
+#guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)
+
+example : ¬ StatesMeet (σ := carryingSetting) carriedType #[] {}
+    { objects := [⟨.shared, 1, .int 16 false 4, releaseWalk looseCells "u8"⟩] } (fun _ => "u8") := by
+  intro meets
+  have typed := (meets 0 _ rfl rfl (MT.owned (.int 8 false)) rfl).1
+  exact absurd typed (by decide +kernel)
+
+/-! ## The map between the two views' types -/
+
+theorem carrying_byte {u : MT} {c : Unit} (h : c ∈ carryingSetting.carries u) : u = .owned (.int 8 false) := by
+  have h : c ∈ (if carriesByte u then [()] else []) := h
+  split at h
+  · rename_i byte
+    cases u with
+    | ref => cases byte
+    | unread => cases byte
+    | owned t =>
+      cases t with
+      | int w signed =>
+        have byte : (w == 8 && !signed) = true := byte
+        simp at byte
+        obtain ⟨rfl, rfl⟩ := byte
+        rfl
+      | _ => cases byte
+  · cases h
+
+/-- The type `Shared<u8>` of the setting. -/
+def sharedByte : MT := .owned (.named (.prelude "Shared") [.int 8 false] [] [])
+
+theorem sharedByte_state : firstCaseStateOf sharedByte = some (.owned (.int 8 false)) := by
+  simp [firstCaseStateOf, sharedByte]
+
+/-- What the carrying setting's code reads of a source: the entry of each
+function takes a handle `h` of a shared `u8`. -/
+def carryingStates : SourceStateParams carryingSetting where
+  entry f := some { fn := f.name, params := [("h", sharedByte, false)],
+                    contract := { params := ["h"], result := "status", requires := [], ensures := [] },
+                    ctx := {} }
+  declared _ := none
+  litTy := firstCaseLitTy
+  exprTy _ _ _ := none
+  refOf := firstCaseRefOf
+  stateOf := firstCaseStateOf
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  rowReading _ _ _ := none
+
+/-- The map that gives `Shared<u8>` the cells' type for it and any type that
+is no handle's what `value` does. -/
+def sharedType (value : MT → Option String) (ty : MT) : Option String :=
+  match firstCaseStateOf ty with
+  | some u => if carriesByte u then some "Shared" else none
+  | none => value ty
+
+theorem sharedType_handle (value : MT → Option String) : sharedType value sharedByte = some "Shared" := by
+  unfold sharedType
+  rw [sharedByte_state]
+  rfl
+
+theorem sharedType_byte {ty : MT} (h : sharedType carriedType ty = some "u8") : ty = .owned (.int 8 false) := by
+  unfold sharedType at h
+  split at h
+  · split at h
+    · exact absurd (Option.some.inj h) (by decide +kernel)
+    · cases h
+  · exact carriedType_byte h
+
+/-- The premise holds of the right map. -/
+theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  invariants := by
+    intro t u s ht hu history store root w met c mem
+    have byte : u = .owned (.int 8 false) := carrying_byte mem
+    subst byte
+    have hu : some "u8" = some s := hu
+    obtain rfl := Option.some.inj hu
+    have byte : t = .owned (.int 8 false) := sharedType_byte ht
+    subst byte
+    exact met c mem
+  states := by
+    intro t u h ht state
+    have state : firstCaseStateOf t = some u := state
+    unfold sharedType at ht
+    rw [state] at ht
+    have ht : (if carriesByte u then some "Shared" else none) = some h := ht
+    split at ht
+    · rename_i byte
+      obtain rfl := Option.some.inj ht
+      have mem : () ∈ carryingSetting.carries u := by
+        show () ∈ (if carriesByte u then [()] else [])
+        rw [ite_eq_left byte]
+        exact List.mem_cons_self
+      have byte : u = .owned (.int 8 false) := carrying_byte mem
+      subst byte
+      exact ⟨"u8", rfl, by decide +kernel⟩
+    · cases ht
+  fields := fun _ _ _ _ _ _ h => by cases h
+  payloads := fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
+  elements := fun _ _ _ _ h => by cases h
+
+/-- A map that gives `i8`, which carries no invariant, the type it gives `u8`
+is refused: the value 5 satisfies the invariants of the one alone. -/
+theorem mergedTypes_refused :
+    ¬ TypesMatch carryingStates sharedCells
+      (sharedType fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) := by
+  intro right
+  have met := right.invariants (MT.owned (.int 8 true)) (MT.owned (.int 8 false)) "u8" rfl rfl
+    #[] {} (.state ([], 0)) (.int 8 false 5) (fun c mem => by
+      have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
+      simp at same)
+  exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- A map that gives the state of a handle's object no type is refused, though
+that state's type carries an invariant the trusted base then does not ask. -/
+theorem missingType_refused : ¬ TypesMatch carryingStates sharedCells (sharedType fun _ => none) := by
+  intro right
+  obtain ⟨s, found, _⟩ := right.states sharedByte (MT.owned (.int 8 false)) "Shared" (sharedType_handle _)
+    sharedByte_state
+  cases found
+
+/-- A function that takes `h` and does nothing. -/
+def takesHandle : SourceFn := { name := "main", params := ["h"], results := [], body := [] }
+
+/-- Its body in chapter 7's view, where `h` has the type `t`. -/
+def handleBody (t : String) : Body String := { params := [("h", t, .own)] }
+
+theorem handleBody_decl (t : String) : (handleBody t).decl? "h" = some (t, .own) := by
+  simp [Body.decl?, handleBody]
+
+/-- The premise on the bindings holds of the body with the parameter's type. -/
+theorem rightBindings_match :
+    BindingsMatch firstCaseParams carryingStates lendingCode.source (sharedType carriedType) takesHandle
+      (handleBody "Shared") := by
+  refine ⟨fun x => if x = "h" then some sharedByte else none, fun _ => none, PageTypes.none, ?_, ?_⟩
+  · intro y mem
+    have mem : y ∈ [((some sharedByte : Option MT), if "h" = "h" then some sharedByte else none)] := mem
+    obtain rfl := List.mem_singleton.mp mem
+    have given : (if "h" = "h" then some sharedByte else none) = some sharedByte := by simp
+    exact ⟨sharedByte, rfl, given⟩
+  · intro x t s mode typed declared
+    have typed : (if x = "h" then some sharedByte else none) = some t := typed
+    split at typed
+    · rename_i named
+      subst named
+      obtain rfl := Option.some.inj typed
+      have declared := (handleBody_decl "Shared").symm.trans declared
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj declared)
+      exact sharedType_handle carriedType
+    · cases typed
+
+/-- What the premise says of the parameter `h`: the map gives its type the one
+the body has. -/
+theorem parameterMatches {prm : RowParams} {src : Source} {f : SourceFn} {ownType : MT → Option String} {t : String}
+    (right : BindingsMatch prm carryingStates src ownType f (handleBody t)) : ownType sharedByte = some t := by
+  obtain ⟨rootTy, _, _, given, agree⟩ := right
+  have typed : rootTy "h" = some sharedByte := given.parameter rfl List.mem_cons_self
+  exact agree "h" sharedByte t .own typed (handleBody_decl t)
+
+/-- A map that gives a parameter's type none is refused, whatever the function
+and its body's type. -/
+theorem missingBinding_refused (prm : RowParams) (src : Source) (f : SourceFn) (t : String) :
+    ¬ BindingsMatch prm carryingStates src (fun _ => none) f (handleBody t) := by
+  intro right
+  cases parameterMatches right
+
+/-- So is a body that gives the parameter another type. -/
+theorem otherBinding_refused (prm : RowParams) (src : Source) (f : SourceFn) :
+    ¬ BindingsMatch prm carryingStates src (sharedType carriedType) f (handleBody "u8") := by
+  intro right
+  have same := (sharedType_handle carriedType).symm.trans (parameterMatches right)
+  exact absurd (Option.some.inj same) (by decide +kernel)
 
 /-! ## A program with a step its states do not follow -/
 

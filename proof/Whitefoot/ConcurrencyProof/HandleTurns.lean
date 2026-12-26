@@ -66,7 +66,7 @@ structure Neat (m : Machine P) : Prop where
 
 theorem neat_start [Code C P] (c : C) : Neat (Machine.start c : Machine P) := by
   have one : ∀ y ∈ (Machine.start c : Machine P).strands,
-      y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+      y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } :=
     fun y hy => List.mem_singleton.mp hy
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro y hy

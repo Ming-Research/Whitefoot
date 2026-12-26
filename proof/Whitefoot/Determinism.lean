@@ -400,12 +400,6 @@ theorem Machine.Same.cover {env : Env} {m n : Machine P} (h : Machine.Same m n)
   · rw [← h.hostDone]; exact h2
   · rw [← h.ends]; exact h3
 
-theorem Reaches.tail [Code C P] {c : C} {env : Env} {m m' m'' : Machine P} {s : StepSource}
-    (r : Reaches c env m m') : stepAt c env m' s = some m'' → Reaches c env m m'' := by
-  induction r with
-  | refl m => intro h; exact Reaches.step m m'' m'' s h (Reaches.refl m'')
-  | step m m₁ m₂ t h₁ _ ih => intro h; exact Reaches.step m m₁ m'' t h₁ (ih h)
-
 theorem good_step (hOpen : OpenOrdersAllowEveryStep) [Code C P] {c : C} {env : Env}
     {m n : Machine P} {s : StepSource} (g : Good c env m) (h : stepAt c env m s = some n) :
     Good c env n :=

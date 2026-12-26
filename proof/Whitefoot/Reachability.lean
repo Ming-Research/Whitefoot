@@ -885,11 +885,32 @@ theorem host (s : StrandId) : HostWalk s (Kept (P := P) s) where
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) :
     Safe m := by
   refine reaches_invariant Safe ?_ ?_ path
-  · refine ⟨⟨Machine.start_roots_nodup c, by simp [Machine.start]⟩,
-      by simp [Machine.start], by simp [Machine.start], by simp [Machine.start],
-      by simp [ReleaseTrace.bounded, Machine.start], ?_⟩
-    intro i
-    simp [Machine.start, Balance, total, due, ended, Machine.obj?, live, dead, positive]
+  · refine ⟨⟨Machine.start_roots_nodup c, EntryStart.nodup_acts _⟩, by simp [Machine.start, Machine.startAt],
+      ?_, Machine.start_objects_nodup c, fun o b h => ?_, fun i => ?_⟩
+    · simp only [Machine.start, Machine.startAt]
+      split <;> simp
+    · obtain ⟨_, _, _, _, _, lt⟩ := Machine.start_objects_mem h
+      exact lt
+    · have none : ended (Machine.start c : Machine P).trace.toList i = 0 := by
+        unfold ended
+        rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
+        intro e he
+        have keeps := Machine.start_event_keeps he
+        split
+        · rename_i o r k
+          exact absurd k (keeps o r)
+        · simp
+      have owed : total (Machine.start c : Machine P).strands i = 0 := by
+        simp [Machine.start, Machine.startAt, total, due]
+      rw [none, owed]
+      cases h : (Machine.start c : Machine P).obj? i with
+      | none => simp [Balance, live, dead, positive]
+      | some b =>
+        obtain ⟨alive, _⟩ := Machine.start_obj?_live h
+        refine ⟨Nat.zero_le _, ?_⟩
+        show 0 + (if b.handles = 0 then 0 else 1) ≤ (if b.live = true then 1 else 0)
+        rw [alive]
+        split <;> decide
   · intro u v src reach h step
     have inv := inv_reaches reach (inv_start c)
     exact ((walk c env src.concerns).source (host src.concerns) ⟨Rel.refl inv, h⟩ step).2

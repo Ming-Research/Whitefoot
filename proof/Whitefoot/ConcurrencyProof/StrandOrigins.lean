@@ -1578,19 +1578,21 @@ theorem everyone_step {C : Type} [Code C P] {c : C} {env : Env} {src : StepSourc
 theorem everyone_start {C : Type} [Code C P] (c : C) : Everyone (Machine.start c : Machine P) := by
   intro t y hy
   have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-  have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+  have eq : y = { id := [], frames :=
+      [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } :=
     List.mem_singleton.mp mem
   have tid : y.id = t := foundId hy
   subst eq
   subst tid
-  have held : ∀ act ∈ [(([], 0) : ActId)], act = ([], 0) := fun _ h => List.mem_singleton.mp h
+  have held : ∀ act ∈ [(Code.entryStart (P := P) c).act], act = (Code.entryStart (P := P) c).act :=
+    fun _ h => List.mem_singleton.mp h
   refine ⟨?_, ?_, by simp [heldOf, dropsOf], ?_, ?_, ?_⟩
   · intro act ha
     rw [held act ha]
     exact ⟨reservedNil _, self [], fun _ _ h => h⟩
   · intro act ha
     rw [held act ha]
-    exact List.mem_cons_self
+    exact EntryStart.act_mem _
   · exact homed_cons rfl (fun _ h => by cases h)
   · intro h
     cases h
@@ -1605,14 +1607,14 @@ theorem everyone {C : Type} [Code C P] {c : C} {env : Env}
 
 /-! ## The strand that holds an activation -/
 
-/-- Each activation is held by the record of a strand, or is the first of one
-that has completed. -/
-def AllHeld (m : Machine P) : Prop :=
-  ∀ act ∈ m.store.acts, ∃ t y, m.strand? t = some y ∧
+/-- Each activation but those of `K` is held by the record of a strand, or is
+the first of one that has completed. -/
+def AllHeld (K : ActId → Prop) (m : Machine P) : Prop :=
+  ∀ act ∈ m.store.acts, ¬ K act → ∃ t y, m.strand? t = some y ∧
     (act ∈ heldOf y.frames y.pending ∨ (act = (t, 0) ∧ y.completed = true))
 
-theorem Moved.allHeld (mv : Moved m n s x y) (inv : Inv m) (hs : m.strand? s = some x)
-    (active : x.completed = false) (all : AllHeld m) : AllHeld n := by
+theorem Moved.allHeld {K : ActId → Prop} (mv : Moved m n s x y) (inv : Inv m) (hs : m.strand? s = some x)
+    (active : x.completed = false) (all : AllHeld K m) : AllHeld K n := by
   have old : ∀ t z, t ≠ s → m.strand? t = some z → n.strand? t = some z := by
     intro t z ne hz
     obtain ⟨z', hz'⟩ := mv.present t ⟨z, hz⟩
@@ -1622,10 +1624,10 @@ theorem Moved.allHeld (mv : Moved m n s x y) (inv : Inv m) (hs : m.strand? s = s
       rw [foundId hz, e] at res
       have := res _ j (List.prefix_refl _)
       omega
-  intro act ha
+  intro act ha kept
   rcases mv.rests act ha with h | ⟨there, off⟩ | ⟨eq, done⟩ | ⟨j, le, eq, z, hz⟩
   · exact ⟨s, y, mv.here, .inl h⟩
-  · obtain ⟨t, z, hz, holds⟩ := all act there
+  · obtain ⟨t, z, hz, holds⟩ := all act there kept
     by_cases e : t = s
     · subst e
       obtain rfl : x = z := Option.some.inj (hs.symm.trans hz)
@@ -1672,15 +1674,22 @@ theorem steps_active {C : Type} [Code C P] {c : C} {env : Env} {src : StepSource
     · cases step
   | terminate => exact absurd rfl live
 
-/-- At a reached machine each activation is held by the record of a strand, or
-is the first of one that has completed. -/
+/-- The activation of the entry's caller, where the start has one: it holds the
+storage the entry's arguments refer to, and no strand runs in it. -/
+def OfCaller {C : Type} (P : Type) [Code C P] (c : C) (act : ActId) : Prop :=
+  act ∈ (Code.entryStart (P := P) c).acts ∧ act ≠ (Code.entryStart (P := P) c).act
+
+/-- At a reached machine each activation but that of the entry's caller is held
+by the record of a strand, or is the first of one that has completed. -/
 theorem allHeld {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m) :
-    AllHeld m := by
-  refine (reaches_invariant (c := c) (env := env) (fun m : Machine P => Inv m ∧ Everyone m ∧ AllHeld m)
+    AllHeld (OfCaller P c) m := by
+  refine (reaches_invariant (c := c) (env := env)
+    (fun m : Machine P => Inv m ∧ Everyone m ∧ AllHeld (OfCaller P c) m)
     ⟨inv_start c, everyone_start c, ?_⟩ ?_ reach).2.2
-  · intro act ha
-    have eq : act = ([], 0) := List.mem_singleton.mp ha
-    exact ⟨[], { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] }, rfl,
+  · intro act ha kept
+    have eq : act = (Code.entryStart (P := P) c).act := Classical.byContradiction fun ne => kept ⟨ha, ne⟩
+    exact ⟨[], { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] }, rfl,
       .inl (by rw [eq]; exact List.mem_cons_self)⟩
   · intro m n src _ h step
     refine ⟨(stepAt_rel h.1 step).now, everyone_step h.1 h.2.1 step, ?_⟩
@@ -1701,11 +1710,13 @@ theorem allHeld {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env
 
 /-- At a reached machine the strand whose id is the longest that prefixes an
 activation's origin holds the activation, unless it is the first of that
-strand and the strand has completed. -/
+strand and the strand has completed. The origin is not the root's, which the
+activation of the entry's caller has too. -/
 theorem holder {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) m)
-    {act : ActId} (ha : act ∈ m.store.acts) (own : Owner m s act.1) (hs : m.strand? s = some x) :
+    {act : ActId} (ha : act ∈ m.store.acts) (inner : act.1 ≠ []) (own : Owner m s act.1)
+    (hs : m.strand? s = some x) :
     act ∈ heldOf x.frames x.pending ∨ (act = (s, 0) ∧ x.completed = true) := by
-  obtain ⟨t, y, hy, holds⟩ := allHeld reach act ha
+  obtain ⟨t, y, hy, holds⟩ := allHeld reach act ha fun of => inner (EntryStart.of_mem_acts of.1).1
   have mine : Owner m t act.1 := by
     rcases holds with h | ⟨eq, _⟩
     · exact (everyone reach t y hy).owner act h

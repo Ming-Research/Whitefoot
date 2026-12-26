@@ -153,7 +153,7 @@ private def realizedAs (use : Use) (key : List (Fin 256)) (patch : Row Pt → Ro
   let (m, f, res) ← stepAt L (0, 4)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index key else s.own
-  return stepRealizes cells val L.prog some L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 4 m.store f.act (stepStoreBefore L m) st.frames res
 
 private def both (key : List (Fin 256)) (patch : Row Pt → Row Pt) : List (Option Bool) :=
   [realizedAs .form key patch, realizedAs .assign key patch]

@@ -71,8 +71,14 @@ theorem origin_reserved {src : StepSource} (inv : FrameStep.Inv a) (step : stepA
 
 theorem Entered.start (c : C) : Entered (Machine.start c : Machine P) where
   inv := FrameStep.inv_start c
-  blank := fun _ _ => by simp [Machine.counts, Machine.start]
-  walks := fun _ h => absurd (by simp [Machine.walk?, Machine.start]) h
+  blank := fun x h => by
+    rw [Machine.start_counts, ite_eq_right]
+    rintro rfl
+    exact h (FrameStep.reservedNil _)
+  walks := fun x h => by
+    obtain ⟨w, hw⟩ := Option.ne_none_iff_exists'.mp h
+    obtain ⟨i, _, rfl, _⟩ := Machine.start_walk_mem (EntryStart.mem_of_lookup hw)
+    exact FrameStep.reservedNil _
 
 theorem Entered.step {src : StepSource} (h : Entered a) (step : stepAt c env a src = some m) :
     Entered m := by

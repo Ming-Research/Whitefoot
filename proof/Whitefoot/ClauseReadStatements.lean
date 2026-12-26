@@ -100,7 +100,7 @@ at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
 true of the machine there (`OwnershipPremises.holds`). -/
 def InvariantRootsLive : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+    EveryDescribed fun R src _ _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -110,7 +110,7 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → JoinsAndHeaders → ReferencesSelect →
-    InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    InvariantRootsLive → EveryDescribed fun R src _ _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 
@@ -119,6 +119,6 @@ it was passed that a postcondition reads, since EFF-5 holds what the other
 arguments write apart from it. -/
 def ReturnsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => ReturnReads R src m prior
+    EveryDescribed fun R src _ _ m prior => ReturnReads R src m prior
 
 end Kernel

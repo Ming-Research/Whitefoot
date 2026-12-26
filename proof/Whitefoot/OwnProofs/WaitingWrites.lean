@@ -332,13 +332,20 @@ theorem dest_foot (reach : R.Reached m) (run : RunningFrame R.code R.env m s st 
     (suf : (above :: g :: rest) <:+ st.frames) {d : Place} (hd : d ∈ above.dests) {u : Store} {t : Ty}
     (typed : typedAt R.tc u (R.rootTy (g :: rest) u) t d = true) : Foot R (g :: rest) d.root := by
   rcases StrandLocal.typedAt_stack_root (prog := R.prog) (nodeOf := R.nodeOf) (frames := g :: rest) typed with
-    ⟨y, hy, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+    ⟨y, hy, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨n, root⟩
   · rw [root]
     exact ⟨y, hy, rfl, Nat.le_refl _⟩
   · rw [root]
     exact True.intro
   · rw [root]
     exact named_open reach run suf (.inr ⟨d, hd, root⟩)
+  · have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+    have ids := ExitHistory.frame_ids reach run.2.1 mem
+    have here := suf.subset (List.mem_cons_self (a := above))
+    have next := suf.subset (List.mem_cons_of_mem above (List.mem_cons_self (a := g) (l := rest)))
+    have near := (StackOrder.destsBelow reach mem above here d hd).1
+    rw [root] at near ⊢
+    exact ⟨g, List.mem_cons_self, near.1.trans ((ids above here).trans (ids g next).symm), Nat.zero_le _⟩
 
 end WaitingWrites
 end Kernel

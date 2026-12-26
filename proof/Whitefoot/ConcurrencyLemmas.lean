@@ -827,17 +827,19 @@ def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjI
 
 /-- At a machine that has not ended, of an execution that meets the premises
 of `ChapterTwelveRaceFree`, whose trace has no race and orders each object's
-uses: for each live object, its creation is settled for every holder of its
-handles, and each leading use of a step that used it is seen at one of them or
-comes before the end of one of its handles. -/
+uses: for each live object, its creation, where a step made it, is settled for
+every holder of its handles, and each leading use of a step that used it is
+seen at one of them or comes before the end of one of its handles. An object the start brings was
+created before every later event, and no step put its handles where the start
+holds them. -/
 def HoldersKeepOrder : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
     SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
     Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → ¬ Race m.trace → HandlesInOrder m →
     m.ended = none → ∀ o, m.liveAt o = true →
-    (∀ (i : Nat) (e : Event), m.trace[i]? = some e → e.kind = .create o →
-      ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
+    (∀ (i : Nat) (e : Event), (Machine.start c : Machine P).trace.size ≤ i → m.trace[i]? = some e →
+      e.kind = .create o → ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
     ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
       (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
       (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨

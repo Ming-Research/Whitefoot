@@ -89,7 +89,7 @@ theorem noResult (facts : MemberFacts c env J V den T n) (unended : n.ended = no
       obtain ⟨_, _, control, _⟩ := pos.control
       exact control.2.2.2.2.2.2.2.2.2.2.1
   · intro z k taken
-    exact absurd taken.1 (by simp [Machine.start])
+    exact absurd taken.1 (by simp [Machine.start, Machine.startAt])
 
 /-- A join of members of taken sites writes no result. -/
 theorem results_none {r : StrandReach} {y : StrandId} : ∀ {ids : List StrandId},

@@ -286,7 +286,8 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
   hostEnded := fun h => h.keep rfl rfl
 
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
-  have entry : Keyed (Machine.start c : Machine P) := rfl
+  have entry : Keyed (Machine.start c : Machine P) := by
+    simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
   refine reaches_invariant Keyed entry ?_ path
   intro u v src _ h step
   exact (stepWalk c env src.concerns).source (host src.concerns) h step

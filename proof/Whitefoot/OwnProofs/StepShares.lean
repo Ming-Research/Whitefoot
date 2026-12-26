@@ -208,7 +208,7 @@ theorem _root_.Kernel.scopeExitStepShares : ScopeExitStepShares := by
   exact allShare_moved hfrom hp hm hfr hres at' kind stored strands id rfl next edge (fun _ _ _ eq => by cases eq)
 
 /-- The node an atomic statement's end goes on at. -/
-theorem next_of_atomicEnd {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem next_of_atomicEnd {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {n : P}
     (atNode : c.body.nodes[c.node]? = some node)
     (control : controlMatches c fn prog nodeOf val a node.evs store act (.atomicEnd n) = true) :

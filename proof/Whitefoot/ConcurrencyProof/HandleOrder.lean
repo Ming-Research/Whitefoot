@@ -14,8 +14,9 @@ X` with `X` open in `open/` until its premises are proved.
 
 Each use of an object in a step has a source (`StepUses.Src`). A use of the
 program reaches the object through a handle that the same step read or took,
-or that the strand's atomic statement stands for. `HoldersKeepOrder` puts the
-object's creation before the use that put the handle there, and the step's
+or that the strand's atomic statement stands for. An object the start brings was
+created before every later event (`start_first`). `HoldersKeepOrder` puts the
+creation of any other before the use that put the handle there, and the step's
 read or taking of it comes after that use (`HandleWitness.lean`). At the end
 of an object's life no handle is left, so `HoldersKeepOrder` puts each use
 before the end of a handle.
@@ -183,12 +184,19 @@ theorem life_new (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
 
 theorem create_old (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) : m.obj? o ≠ none := by
-  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach i e hi
+  rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with less | first
+  · exact stays (.refl _) reach (start_there (start_mem reach less hi) made)
+  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach i e first hi
   exact stays (on.before.tail on.step) on.after (create_new on.before on.step low there made).2
+
+/-- The start ends no life. -/
+theorem life_late (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e) {b : Bool}
+    (ends : e.kind = .endOfLife o b) : (Machine.start c : Machine P).trace.size ≤ i :=
+  of_step reach hi fun _ mem eq => Machine.start_event_keeps mem o b (eq.trans ends)
 
 theorem life_old (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? = some e) {b : Bool}
     (ends : e.kind = .endOfLife o b) : m.obj? o ≠ none := by
-  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach i e hi
+  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach i e (life_late reach hi ends) hi
   obtain ⟨_, _, _, _, _, _, _, _, found, _⟩ := life_new on.before on.step low there ends
   exact stays on.before (.step _ _ _ _ on.step on.after) (by rw [found]; simp)
 
@@ -204,7 +212,9 @@ theorem at_made {s : StepSource} (on : StepOn c env m m₀ m₁ s) (hi : m.trace
 theorem create_not_twice (reach : Reaches c env (Machine.start c) m) (lt : i < j)
     (hi : m.trace[i]? = some e) (hj : m.trace[j]? = some e') (made : e.kind = .create o)
     (again : e'.kind = .create o) : False := by
-  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach j e' hj
+  rcases Nat.lt_or_ge j (Machine.start c : Machine P).trace.size with less | first
+  · exact start_creates_once lt (at_start reach (Nat.lt_trans lt less) hi) (at_start reach less hj) made again
+  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach j e' first hj
   by_cases old : i < m₀.trace.size
   · exact create_old on.before (at_earlier on hi old) made (create_new on.before on.step low there again).1
   · obtain ⟨_, _, _, _, _, first⟩ := leading_create on.before on.step low there again
@@ -228,7 +238,8 @@ theorem create_first (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i
     rw [made] at ends
     cases ends
   have less : k < i := by omega
-  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach i e hi
+  obtain ⟨m₀, m₁, s, on, low, there⟩ :=
+    locate reach i e (Nat.le_trans (life_late reach hk ends) (Nat.le_of_lt less)) hi
   have fresh := (create_new on.before on.step low there made).1
   by_cases old : k < m₀.trace.size
   · exact life_old on.before (at_earlier on hk old) ends fresh
@@ -239,12 +250,19 @@ theorem create_first (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i
 
 /-! ## From a handle a step reads to the step's later uses -/
 
+/-- An event of the start happens before each event of a later step. -/
+theorem early (t : Turn c env J V den m m' src) (less : i < (Machine.start c : Machine P).trace.size)
+    (hi : m.trace[i]? = some e) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') :
+    HappensBefore m'.trace i j :=
+  start_first t.next less (at_longer t.pre hi) _ j e' (Nat.le_refl _) (Nat.le_trans (start_size t.reach) low) hj
+
 /-- What `HoldersKeepOrder` says of the creation. -/
 theorem settled (g : Premises) (t : Turn c env J V den m m' src) (live : m.liveAt o = true)
+    (first : (Machine.start c : Machine P).trace.size ≤ i)
     (hi : m.trace[i]? = some e) (made : e.kind = .create o) {h : HandleHolder} (held : m.heldAt o h = true) :
     SettledFor c env m i h :=
   (g.keeps C P Q c env J V den m t.sound t.permitted t.values t.reach t.before t.free t.order t.running o
-    live).1 i e hi made h held
+    live).1 i e first hi made h held
 
 /-- Two uses of one step are in order. -/
 theorem own_before (t : Turn c env J V den m m' src) (low : m.trace.size ≤ l)
@@ -283,17 +301,25 @@ theorem select_then (g : Premises) (t : Turn c env J V den m m' src) {st : Stran
       rcases root with ⟨act, name, r⟩ | ⟨s, r, _⟩
       · exact .inl ⟨act, name, eq.trans r⟩
       · exact .inr ⟨s, eq.trans r⟩
-    exact ⟨l, d, low, less, hl, use_of_access kl,
-      settled_then g.uses t changeable
-        (settled g t live hi made held) low hl kl (by simp [Place.overlaps, cov])⟩
+    refine ⟨l, d, low, less, hl, use_of_access kl, ?_⟩
+    rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+    · exact early t old hi low hl
+    · exact settled_then g.uses t changeable
+        (settled g t live first hi made held) low hl kl (by simp [Place.overlaps, cov])
   | @frozen t' p h o _ from' root get has ih =>
     intro live i e hi made
     obtain ⟨q, cov, held⟩ := handle_place get has
     have eq : q.root = .frozen t' := (covers_root cov).trans root
-    have w := settled g t live hi made held
+    have there := links p t' from' root
+    rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+    · obtain ⟨ob, found, _⟩ := there_of_live there
+      obtain ⟨k, e', hk, made'⟩ := creation_of t.reach (by rw [found]; simp : m.obj? t' ≠ none)
+      obtain ⟨l, d, low, less, hl, use, _⟩ := ih there k e' hk made'
+      exact ⟨l, d, low, less, hl, use, early t old hi low hl⟩
+    have w := settled g t live first hi made held
     simp only [SettledFor, eq] at w
     obtain ⟨k, e', hk, made', before⟩ := w
-    obtain ⟨l, d, low, less, hl, use, order⟩ := ih (links p t' from' root) k e' hk made'
+    obtain ⟨l, d, low, less, hl, use, order⟩ := ih there k e' hk made'
     exact ⟨l, d, low, less, hl, use, (before.longer t.pre).to order⟩
 
 theorem select_before (g : Premises) (t : Turn c env J V den m m' src) {st : Strand P} {f : Frame P}
@@ -338,7 +364,9 @@ theorem leading_life (g : Premises) (t : Turn c env J V den m m' src) {s : StepS
 theorem create_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool}
     (ends : e'.kind = .endOfLife o b) : HappensBefore m'.trace i j := by
-  obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e hi
+  rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+  · exact early t old hi low hj
+  obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e first hi
   exact leading_life g t on (leading_create on.before on.step low₀ there made)
     ⟨e, mem_events low₀ there, by rw [made]; exact create_uses o⟩ low hj ends
 
@@ -346,7 +374,9 @@ theorem create_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.tra
 theorem use_life (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (uses : e.kind.usesObject o = true) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e') {b : Bool}
     (ends : e'.kind = .endOfLife o b) : HappensBefore m'.trace i j := by
-  obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e hi
+  rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+  · exact early t old hi low hj
+  obtain ⟨m₀, m₁, s, on, low₀, there⟩ := locate t.reach i e first hi
   have hi' := at_longer t.pre hi
   have lt : i < j := Nat.lt_of_lt_of_le (inside hi) low
   rcases leading_cases on.before on.step low₀ there uses with lead | kind | ⟨l, d, eq, low₁, hl, made⟩
@@ -509,14 +539,16 @@ its handles. -/
 theorem create_end (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (kind : e'.kind = .handleEnd o ∨ e'.kind = .close o) : HappensBefore m'.trace i j := by
+  rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+  · exact early t old hi low hj
   have use : e'.kind.isUse = true := by rcases kind with k | k <;> (rw [k]; rfl)
   obtain ⟨live, held⟩ := (g.moves C P c env m m' src t.reach t.step (t.before.counted m ⟨t.reach, .refl _⟩)
     (t.faithful.counted m' ⟨t.next, .refl _⟩) o).2.2.2.2 (create_old t.reach hi made) j e' low hj kind
   rcases held with held | ⟨p, l, d, a, held, low', less, hl, dk, _, cov⟩
-  · obtain ⟨k, d, hk, strand, _, before⟩ := settled g t live hi made held
+  · obtain ⟨k, d, hk, strand, _, before⟩ := settled g t live first hi made held
     exact (before.longer t.pre).to (same_hb (Nat.lt_of_lt_of_le (inside hk) low) (at_longer t.pre hk) hj
       (strand.trans (own_use t.step low hj use).1.symm))
-  · have w := settled g t live hi made held
+  · have w := settled g t live first hi made held
     refine hb_trans ?_ (own_before t low' hl (use_of_access dk) hj use less)
     have eq := covers_root cov
     have over : p.overlaps a.place = true := by simp [Place.overlaps, cov]
@@ -545,12 +577,14 @@ theorem create_statement (g : Premises) {s : StrandId} (t : Turn c env J V den m
     (look : m.strand? s = some x) (holds : HeldLive.Holds x o) (hi : m.trace[i]? = some e)
     (made : e.kind = .create o) (low : m.trace.size ≤ j) (hj : m'.trace[j]? = some e')
     (use : e'.kind.isUse = true) : HappensBefore m'.trace i j := by
+  rcases Nat.lt_or_ge i (Machine.start c : Machine P).trace.size with old | first
+  · exact early t old hi low hj
   obtain ⟨ob, found, live⟩ := HeldLive.All.passed t.before.counted ⟨t.reach, .refl _⟩ x
     (List.mem_of_find?_eq_some look) o holds
   have held : m.heldAt o (.statement s) = true := by
     simp only [Machine.heldAt, look, Option.any_some]
     simpa using holds
-  obtain ⟨k, d, hk, strand, _, before⟩ := settled g t (live_of_there found live) hi made held
+  obtain ⟨k, d, hk, strand, _, before⟩ := settled g t (live_of_there found live) first hi made held
   exact (before.longer t.pre).to (same_hb (Nat.lt_of_lt_of_le (inside hk) low) (at_longer t.pre hk) hj
     (strand.trans (own_use t.step low hj use).1.symm))
 
@@ -688,7 +722,8 @@ theorem no_end (reach : Reaches c env (Machine.start c) m) (live : m.liveAt o = 
 theorem classify (reach : Reaches c env (Machine.start c) m)
     (faith : RowsStayLocalIn c env m) {p : Nat} (hp : m.trace[p]? = some e) (kind : e.kind = .access a)
     (root : a.place.root = .frozen o ∨ a.place.root = .word o) : Class m o p e a := by
-  obtain ⟨m₀, m₁, src, on, low, there⟩ := locate reach p e hp
+  obtain ⟨m₀, m₁, src, on, low, there⟩ :=
+    locate reach p e (of_step reach hp fun _ mem eq => Machine.start_event_access mem a (eq.trans kind)) hp
   have uses : e.kind.usesObject o = true := by rw [kind]; exact access_uses root
   have use := use_of_object uses
   have pre₀ := prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)
@@ -802,7 +837,7 @@ theorem life_once (reach : Reaches c env (Machine.start c) m) (hi : m.trace[i]? 
   have wlog : ∀ {i j : Nat} {e e' : Event} {b b' : Bool}, i < j → m.trace[i]? = some e →
       m.trace[j]? = some e' → e.kind = .endOfLife o b → e'.kind = .endOfLife o b' → False := by
     intro i j e e' b b' lt hi hj ends again
-    obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach j e' hj
+    obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach j e' (life_late reach hj again) hj
     by_cases old : i < m₀.trace.size
     · obtain ⟨_, _, _, _, _, _, _, _, found, live⟩ := life_new on.before on.step low there again
       exact no_end on.before (live_of_there found live) (at_earlier on hi old) ends

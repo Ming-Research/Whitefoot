@@ -23,7 +23,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-! ## Runs that read the execution are runs -/
 
@@ -141,25 +141,26 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} 
 /-! ## The newest machine -/
 
 /-- What the pieces say of one machine of an execution. -/
-structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop where
+structure PiecesAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   others : OthersKeep R src env m prior
-  rows : RowsTake R src env m prior
-  objects : R.ObjectStatesHold src env (m :: prior)
+  rows : RowsTake R src env start m prior
+  objects : R.ObjectStatesHold src env start (m :: prior)
   reads : ReadsThere R src m prior
-  enters : EntersAndReturns R src env m prior
+  enters : EntersAndReturns R src env start m prior
   joins : JoinsTake R src m prior
 
 /-- A strand that executes a row next at the newest machine has the record it
 had before the last step, or arrived. -/
 theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) :
     (∃ m0 before, prior = m0 :: before ∧ Ready m0 s f ∧ m.strand? s = m0.strand? s) ∨
       Reader.Arrives (m :: prior) s f := by
   cases prior with
   | nil =>
     refine .inr ?_
-    have start : m = Machine.start (R.code src) := ex
+    have start : m = Machine.start (R.started src start received) := ex
     obtain ⟨_, st, hs, _, _, _, rest, hf⟩ := ready
     obtain ⟨a, ha, here⟩ := startArrivals_of hs hf
     have zero : (fromStart [m])[0]? = some m := by simp [fromStart]
@@ -168,7 +169,8 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     rw [arrivalsAt_zero zero]
     exact ha
   | cons m0 before =>
-    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+        Execution (R.started src start received) env (m0 :: before) := ex
     obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
     have at0 := fromStart_last m0 before
     by_cases same : m.strand? s = m0.strand? s
@@ -187,11 +189,11 @@ theorem same_or_arrives {m : Machine SourcePt} {prior : List (Machine SourcePt)}
 
 /-- The newest machine is described where every one before it is. -/
 theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env m prior) (pieces : PiecesAt R src env m prior) :
-    R.Described src env (m :: prior) := by
+    (so : DescribedSoFar (R := R) src env start received m prior) (pieces : PiecesAt R src env start m prior) :
+    R.Described src env start (m :: prior) := by
   refine ⟨fun s f ready => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | arrives
-  · have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
+  · have described : R.Described src env start (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     obtain ⟨inputs, traced, follow, slots⟩ := described.1 s f ready0
     obtain ⟨settles, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
     refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow, held slots⟩
@@ -225,8 +227,9 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
 /-- An execution up to a machine reached no parallel group where it reached
 none up to a later one. -/
 theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) (none_ : NoMember m) : NoMember m0 := by
-  have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) (none_ : NoMember m) : NoMember m0 := by
+  have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+      Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have grow := members_of_reaches reach ((Reaches.refl m0).tail step)
@@ -237,23 +240,25 @@ theorem noMember_before {m m0 : Machine SourcePt} {before : List (Machine Source
 /-- Every machine of an execution that reaches no parallel group is
 described, by induction on the execution. -/
 theorem all_described
-    (pieces : ∀ m prior, DescribedSoFar (R := R) src env m prior → PiecesAt R src env m prior) :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), Execution (R.code src) env (m :: prior) →
-      NoMember m → R.DescribedBefore src env (m :: prior)
+    (pieces : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior) :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt),
+      Execution (R.started src start received) env (m :: prior) →
+      NoMember m → R.DescribedBefore src env start (m :: prior)
   | [], m, ex, none_ => by
-    have before : R.DescribedBefore src env [] := by
+    have before : R.DescribedBefore src env start [] := by
       intro ms suffix_
       rw [List.suffix_nil.mp suffix_]
       exact True.intro
-    have so : DescribedSoFar (R := R) src env m [] := ⟨ex, none_, before⟩
+    have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, none_, before⟩
     intro ms suffix_
     rcases List.suffix_cons_iff.mp suffix_ with rfl | shorter
     · exact newest_described so (pieces m [] so)
     · exact before ms shorter
   | m0 :: rest, m, ex, none_ => by
-    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: rest) := ex
+    have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+        Execution (R.started src start received) env (m0 :: rest) := ex
     have before := all_described pieces rest m0 ex'.2 (noMember_before ex none_)
-    have so : DescribedSoFar (R := R) src env m (m0 :: rest) := ⟨ex, none_, before⟩
+    have so : DescribedSoFar (R := R) src env start received m (m0 :: rest) := ⟨ex, none_, before⟩
     intro ms suffix_
     rcases List.suffix_cons_iff.mp suffix_ with rfl | shorter
     · exact newest_described so (pieces m (m0 :: rest) so)
@@ -311,15 +316,15 @@ end Records
 
 /-- Where every machine of an execution is described, each of its ready
 strands is reached by a symbolic run. -/
-theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
-    (all : R.DescribedBefore src env ms) :
+theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (all : R.DescribedBefore src env start ms) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of ms := by
   intro x hx
   obtain ⟨i, m, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   have ready : Ready m s f := (readyOf_iff (strandIds_nodup (execution_reaches ex _ _ at_))).mp ready
   obtain ⟨more, before, eq, size⟩ := machine_at ms i m at_
-  have described : R.Described src env (m :: before) := all _ ⟨more, eq.symm⟩
+  have described : R.Described src env start (m :: before) := all _ ⟨more, eq.symm⟩
   obtain ⟨inputs, traced, _⟩ := described.1 s f ready
   have whole : fromStart ms = fromStart (m :: before) ++ fromStart more := by simp [fromStart, eq]
   have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[i]? =
@@ -340,24 +345,25 @@ open DescribeProof in
 /-- The five pieces give what part L8 owes of the executions that reach no
 parallel group. -/
 theorem piecesDescribe : PiecesDescribe := by
-  intro covered formed rows objects reads defined enters joins others R w permits src env h
+  intro covered formed rows objects reads defined enters joins others R w permits src env start received h
   have formed_ := formed R src h.accepts h.reads
-  have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
-      PiecesAt R src env m prior := fun free m prior so =>
-    { others := others covered formed R w permits src env h free m prior so
-      rows := rows covered formed others R w permits src env h free m prior so
-      objects := objects covered formed others rows R w permits src env h free m prior so
-      reads := reads covered formed R w permits src env h free m prior so
-      enters := enters covered formed others rows reads R w permits src env h free m prior so
-      joins := joins covered formed others rows R w permits src env h free m prior so }
+  have pieces : RaceFreeRuns (R.started src start received) env → ∀ m prior,
+      DescribedSoFar (R := R) src env start received m prior → PiecesAt R src env start m prior := fun free m prior so =>
+    { others := others covered formed R w permits src env start received h free m prior so
+      rows := rows covered formed others R w permits src env start received h free m prior so
+      objects := objects covered formed others rows R w permits src env start received h free m prior so
+      reads := reads covered formed R w permits src env start received h free m prior so
+      enters := enters covered formed others rows reads R w permits src env start received h free m prior so
+      joins := joins covered formed others rows R w permits src env start received h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)
   · intro free m prior ex none_ _ s why stuck owner
     have all := all_described (pieces free) prior m ex none_
-    have so : DescribedSoFar (R := R) src env m prior :=
+    have so : DescribedSoFar (R := R) src env start received m prior :=
       ⟨ex, none_, fun ms suffix_ => all ms (suffix_.trans (List.suffix_cons m prior))⟩
     exact defined covered formed R src h.accepts h.reads h.laws h.sound
-      ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why stuck owner)
+      ((pieces free m prior so).rows.stops (all _ (List.suffix_refl _)) s why
+        ((stepStrand_started (R.started src start received) env m s).symm.trans stuck) owner)
 
 end Kernel

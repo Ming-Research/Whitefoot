@@ -2135,7 +2135,7 @@ private theorem releases_mem {tc : TypeCells Ty} {val : Valuation} {st : Store} 
 
 /-- A step's control owes the node's releases only at a scope exit. -/
 private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hne : ∀ es rs n, ctl ≠ .scopeExit es rs n) : (nodeReleases c st0 evs).1 = [] := by
@@ -2153,7 +2153,7 @@ private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
 
 /-- A release the node owes is one the step's control leaves to the strand. -/
 private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {l : Loc Ty} {t : Ty}
     (hl : (l, t) ∈ (nodeReleases c st0 evs).1) :
@@ -2175,7 +2175,7 @@ private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnP
 a creation's, a further handle's or a join's result goes to, or the one
 place the target of an update selects. -/
 theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
     (hq : q ∈ ctl.pendingDest) :
@@ -2246,7 +2246,7 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 /-- An atomic statement's begin, a node's last event, leaves its binding a
 reference to the object's state [SHARE-2]. -/
 theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
     {g : List (RPlace Ty)} (hl : evs.getLast? = some (.atomicBegin x h g)) :
@@ -2335,7 +2335,7 @@ private theorem last_of_mem {α : Type} {e : α} {l : List α} (he : e ∈ l) :
 a reference variable it binds (`boundRefsHeld`), or the binding of an atomic
 statement it begins, its last event (`controlMatches`). -/
 private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st : Store} {act : ActId}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st : Store} {act : ActId}
     {before : Nat → Option Store} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {ctl : Control P}
     (hbr : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 evs) = true)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)

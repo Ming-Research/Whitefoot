@@ -506,16 +506,21 @@ theorem Log.step (reach : Reaches c env (Machine.start c) u)
     exact mv.log log
 
 theorem Log.start (c : C) : Log (Machine.start c : Machine P) := by
-  have none (i : Nat) (e : Event) : (Machine.start c : Machine P).trace[i]? ≠ some e := by
-    intro h
-    cases h
+  -- Every event of the start is the root context's, in its own origin.
+  have own (i : Nat) (e : Event) (h : (Machine.start c : Machine P).trace[i]? = some e) :
+      e.strand = [] ∧ e.origin = [] :=
+    have at' := Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans h))
+    ⟨at'.1, at'.2.1⟩
   have only : ∀ w st, (Machine.start c : Machine P).strand? w = some st → w = [] := by
     intro w st look
     have eq := List.mem_singleton.mp (List.mem_of_find?_eq_some look)
     subst eq
     exact (foundId look).symm
-  exact ⟨⟨_, rfl, rfl⟩, fun i e h => absurd h (none i e), fun i e h => absurd h (none i e),
-    fun w st look ne => absurd (only w st look) ne⟩
+  refine ⟨⟨_, rfl, rfl⟩, fun i e h => ?_, fun i e h _ => ?_, fun w st look ne => absurd (only w st look) ne⟩
+  · rw [(own i e h).1]
+    exact ⟨_, rfl⟩
+  · rw [(own i e h).1, (own i e h).2]
+    exact ⟨FrameStep.reservedNil _, List.prefix_refl _, fun _ _ pre => pre⟩
 
 /-- Every machine an execution reaches has its strands' starts and joins in
 its trace. -/

@@ -285,13 +285,20 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
         · exact hg
         · exact hrest k hk
       have named : Older f.act q.root := by
-        rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
+        rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
+          ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨n, root⟩
         · rw [root]
           exact older k (low k hk) n
         · rw [root]
           exact True.intro
         · rw [root]
           exact True.intro
+        · have near := (StackOrder.destsBelow reach mem above habove q hq).1
+          have top : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+          have ids := ExitHistory.frame_ids reach run.2.1 mem
+          rw [root] at near ⊢
+          exact ⟨near.1.trans ((ids above habove).trans (ids f top).symm),
+            Nat.lt_of_le_of_lt (Nat.zero_le _) (older g hg n).2⟩
       have root : (R.valuedAt m).rootTy (g :: rest) (m.afterRow s store evs).store =
           (R.valuedAt m).rootTy (g :: rest) m.store := types (g :: rest) fun k hk => sub k (low k hk)
       rw [root, ExitOthers.pendingPosition_same same named]

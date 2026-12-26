@@ -313,7 +313,7 @@ theorem ready_start [Code C P] (c : C) (env : Env) {a : StepArrival P}
     (h : a ∈ startArrivals (Machine.start c : Machine P)) : Ready (Machine.start c) a.strand a.frame := by
   obtain ⟨st, hst, hid, rest, hf⟩ := mem_startArrivals h
   have e := hst
-  simp only [Machine.start, List.mem_singleton] at e
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at e
   rw [← hid]
   subst e
   exact ready_of_mem (strandIds_nodup (env := env) (Reaches.refl _)) hst rfl rfl rfl rfl hf

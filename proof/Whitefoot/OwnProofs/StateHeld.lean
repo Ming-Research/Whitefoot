@@ -462,9 +462,10 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
     (closed_opened (below x hx) opened).elim
   closed := (stateTracking H stateOriginsLanding R).closed
   initial _ := by
-    rintro o (⟨x, k, ts, base, last, _⟩ | ⟨_, mem, _⟩)
-    · rw [start_unrecorded] at last
-      cases last
+    rintro o (⟨x, k, ts, base, last, uses⟩ | ⟨_, mem, _⟩)
+    · obtain ⟨y, v, root, arg, ht, rfl⟩ := StartState.last_argument last
+      have get := Machine.start_arg (record := true) arg
+      exact absurd uses (StateRuns.start_uses_none get ht o)
     · exact absurd mem List.not_mem_nil
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     have leaves := row_leaves H reach run stack res

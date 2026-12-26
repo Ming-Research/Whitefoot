@@ -492,7 +492,7 @@ theorem receives_reached [Code C P] {c : C} {env : Env} {m : Machine P}
   refine reaches_invariant (fun m : Machine P => ∀ t ∈ m.strands, Receives t) ?_
     (fun a b src _ good step => ?_) reach
   · intro t ht o d hq
-    simp only [Machine.start, List.mem_singleton] at ht
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
     subst ht
     cases hq
   · exact (StepWalk.source (writesWalk c env src.concerns) (writesHost src.concerns)

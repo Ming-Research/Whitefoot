@@ -13,7 +13,7 @@ of every machine a realized run reaches (`bindersTyped_reached`): each such
 binding is declared a reference to a type the object was created at, and two
 bindings that name one object are declared alike.
 
-The start of a run holds no reference. A step that begins no statement writes
+No reference of a run's start selects an object's state. A step that begins no statement writes
 no reference into a statement binding (`Back`): a row keeps the bindings it
 does not begin (`BinderSet.row_keeps`); a return, creation, further handle,
 release, end of life or join writes only values that hold no reference
@@ -707,13 +707,12 @@ theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back
       rw [hd, hd']
 
 omit [DecidableEq Ty] in
-/-- The start of a run holds no reference. -/
+/-- No reference of the start selects an object's state. -/
 theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
   have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
     intro o d h
     obtain ⟨g, b, x, _, hr, _⟩ := h
-    obtain ⟨_, _, _, e, _⟩ := Machine.start_root?_some hr
-    cases e
+    exact StartState.no_state hr rfl (.inl (List.mem_singleton_self _)) o rfl
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
 /-- Every machine a realized run reaches types its statement bindings by the objects they
@@ -725,10 +724,7 @@ theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
   have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →
       CreatedAs R.code R.env R.prog R.nodeOf m₂ o t := by
     intro o t c
-    obtain ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
-      point, hb, hn, share, key, stp, tail⟩ := c
-    exact ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
-      point, hb, hn, share, key, stp, tail.tail step⟩
+    exact c.later step
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step

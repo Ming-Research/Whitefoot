@@ -898,7 +898,7 @@ theorem sharedHandlesKept (L : Law (P := P) c env J R) (reach : Reaches c env (M
   refine reaches_invariant (fun m : Machine P => m.ended = none → ∀ z k, (z, k) ∈ m.members → k.taken = true →
     (∃ st, m.strand? z = some st ∧ st.completed = false) → SharedHandlesKept m z) ?_ ?_ reach
   · intro _ z k mem
-    simp [Machine.start] at mem
+    simp [Machine.start, Machine.startAt] at mem
   · intro a b src before ih step running z k mem taken busy
     have live := not_terminate before step running
     by_cases old : (z, k) ∈ a.members

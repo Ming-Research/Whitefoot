@@ -763,7 +763,7 @@ def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
 /-- A condition on the trusted base that starts the entry with its
 invocation inputs [PROG-3], as chapter 9's proofs read it; part L14 states
 that condition of the arguments themselves (`EntryMeets`, `Safety.lean`). In
-the entry's first activation, at
+the entry's activation (`EntryStart.act`), at
 its body's entry node, two places the entry's row and contract hold apart
 (`rowApart`) select no overlapping places, where their subscripts, ranges and
 shapes are within bounds (`Realization.placeHeld`). It is the base of
@@ -779,7 +779,7 @@ def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K)
     (b : BodyView T) (p q : RPlace T),
-    RunningFrame c env m s st fr → fr.act = ([], 0) → r.site fr.point = some (fn, b.entry) →
+    RunningFrame c env m s st fr → fr.act = (Code.entryStart c).act → r.site fr.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → rowApart f.boundary (r.states fn b.entry) p q = true →
     r.placeHeld m fr fn b.entry p = true → r.placeHeld m fr fn b.entry q = true →
     ∀ x ∈ r.selAt m fr fn b.entry p, ∀ y ∈ r.selAt m fr fn b.entry q, x.overlaps y = false
@@ -836,7 +836,7 @@ program, in which a frame of an activation no earlier frame has appears.
 (1) Where that node is a call node, a call, a start or a self-tail transfer,
 at every later running frame of the activation each place a cover gives is a
 place, at the step, of a path EFF-5 compared for that cover at the call
-(`coverCompared`). (2) In the entry's first activation, which no step
+(`coverCompared`). (2) In the entry's activation, which no step
 begins, at every running frame each place a cover gives is a place the same
 cover gave at a running frame at the body's entry node (`coversWithin`).
 (3) Where that node is no call node, the step starts an overlapped run's
@@ -878,9 +878,9 @@ def CoversSelectCallPlaces [DecidableEq T] [ContractReads K] [Code C P] (c : C) 
       ∃ p ∈ coverCompared cb site.args cv, x ∈ r.placesAt m₀ g gn k p) ∧
   (∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T),
-    RunningFrame c env m₀ s₀ st₀ g → g.act = ([], 0) → r.site g.point = some (fn, b.entry) →
+    RunningFrame c env m₀ s₀ st₀ g → g.act = (Code.entryStart c).act → r.site g.point = some (fn, b.entry) →
     prog.fn? fn = some f → f.body = some b → Reaches c env m₀ m → RunningFrame c env m s st fr →
-    fr.act = ([], 0) → r.site fr.point = some (fn, i) →
+    fr.act = (Code.entryStart c).act → r.site fr.point = some (fn, i) →
     r.coversWithin (comparedCovers f.boundary) fn m fr i m₀ g b.entry = true) ∧
   ∀ (m₀ m₁ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (gn : String)
     (k i : Nat) (gf : Fn T K) (gb : BodyView T),

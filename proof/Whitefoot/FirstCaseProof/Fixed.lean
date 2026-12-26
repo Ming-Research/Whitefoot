@@ -58,10 +58,10 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk :=
-  codeFixed_of_rows (sourceRowsFixed firstCaseCode (firstCase_walks _))
+  codeFixed_of_rows (sourceRowsFixed firstCaseCode (firstCase_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 theorem guardedDivision_codeFixed :
     CodeFixed guardedDivisionCode (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk :=
-  codeFixed_of_rows (sourceRowsFixed guardedDivisionCode (firstCase_walks _))
+  codeFixed_of_rows (sourceRowsFixed guardedDivisionCode (firstCase_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 end Kernel
