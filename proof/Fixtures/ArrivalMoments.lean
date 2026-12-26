@@ -405,7 +405,7 @@ def called : String := program ("fn bump(slot: &u64) -> made: u64 writes(slot) {
    "  let e = a;"]
 
 /-- A conditional whose arm holds an invariant statement and nothing else: the
-row of the test passes it and ends no scope. -/
+row at the arm's own point (`leavePhase`) passes it and ends no scope. -/
 def armed : String := program "" ["  let a = 1_u64;", "  let q = &a;", "  if a == 1_u64 {",
   "    invariant bounded: a <= 2_u64;", "  }", "  let e = a;"]
 
@@ -510,11 +510,12 @@ def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (
 #guard allSteps.all fun steps => (okSteps steps).all (·.made)
 -- The places a reference parameter refers to are among those compared.
 #guard (okSteps steppedSteps).any fun s => s.text == "reset [0] 0 to [1] 0" && s.seen.all (·.referred == 1)
--- A call ends a block here, by a row of its own after the return, and a
--- conditional's row passes an invariant statement and ends none.
+-- A call ends a block here, by a row of its own after the return. An arm that
+-- runs no statement is left from a point of its own, by a row that passes the
+-- invariant statement and ends no scope.
 #guard [calledSteps, armedSteps].map (fun steps => (okSteps steps).filterMap fun s =>
     if s.seen.any (·.tag == "edge 0 invariant 0") then some s.text else none) ==
-  [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 0 to [3] 0"]]
+  [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 20 to [3] 0"]]
 -- At the invariant statement `o` still has the value the row left the release
 -- of, so a store with every released place emptied is not the moment's.
 #guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
