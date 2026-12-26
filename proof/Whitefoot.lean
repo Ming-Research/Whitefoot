@@ -595,6 +595,8 @@ import Whitefoot.MemberRowsProof
 import Whitefoot.RootNames
 import Whitefoot.RowsAlong
 import Whitefoot.MemberView
+import Whitefoot.MemberSteps
+import Whitefoot.MemberReaders
 import Whitefoot.SiteJudges
 import Whitefoot.SiteReading
 import Whitefoot.SiteStates

@@ -400,13 +400,18 @@ def anywhere : Option Held → Option Held :=
 
 /-- Where two arrivals differ at the bindings in scope, and at what the
 parameters were passed on entry. A binding whose scope has ended holds what
-it held last in the source's store, and no statement names it. -/
+it held last in the source's store, and no statement names it; nor does one
+name what the statement about to run declares, which holds what an earlier
+iteration left there. -/
 def Visit.against (src : Source) (x source : Visit) : List Differs :=
   let mine := ValidityDigest.ofTrace x.m.trace
   let theirs := ValidityDigest.ofTrace source.m.trace
   let of_ := fun (y : Visit) (n : String) => Root.binding y.frame.readAct n
   let pt := source.frame.point
-  let scope := ((src.fn? pt.fn).map fun f => pointScopeBy posInfo f pt.pos pt.phase ++ f.refParams.map entryName).getD []
+  let scope := ((src.fn? pt.fn).map fun f =>
+    let declared := if pt.phase == 0 then
+      ((posInfo f pt.pos).toList.flatMap fun pi => bindsAfter pi.stmt).map (binderName · pt.pos) else []
+    (pointScopeBy posInfo f pt.pos pt.phase).filter (!declared.contains ·) ++ f.refParams.map entryName).getD []
   let names := source.m.store.roots.filterMap fun
     | (.binding a n, _) => if a == source.frame.readAct && scope.contains n then some n else none
     | _ => none
