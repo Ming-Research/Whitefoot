@@ -174,7 +174,7 @@ theorem header_formed {w : Witness R} {permits : HostPermits} (h : DescribePremi
     exact formed.2
   have state' : stateAt (R.symbolic src) (R.derives src) e = some est := stateE
   simp only [Into.formedIn, state', Option.map_some, Option.getD_some, Bool.and_eq_true] at here
-  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨known, next⟩, _⟩ := here
+  obtain ⟨⟨⟨acts, formedIn⟩, _⟩, ⟨⟨known, next⟩, _⟩, _⟩ := here
   refine ⟨nexts, fun p acts st mem state => ?_,
     applyAll_wellFormed (transfersExtend (R.setting src) (R.derives src) h.laws).2.1 eacts est wfE acts, formedIn,
     fun s hs => List.all_eq_true.1 known s (List.mem_cons_of_mem _ hs), fun s hs => ?_⟩
