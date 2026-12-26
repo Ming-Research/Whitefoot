@@ -246,6 +246,18 @@ theorem consumed_agrees (row : RowEventsAgreeShared) (frames : d.st.frames = d.f
     · exact fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg
     · exact fun g hg => caller_unread d frames hg y
 
+/-- `close_event`, in the terms of the machine the row ran on. -/
+theorem close_names {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {store : Store} {evs : List RowEvent} {handle dest : Place} {n : P} (reach : R.Reached m)
+    (history : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.close handle dest n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a out : AState Ty} (at' : SharesKept.At R m st f store evs (.close handle dest n) fn j b node a out) :
+    ∃ x y, node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧
+      dest = Place.binding f.act x ∧ y ∉ out.live ∧ x ≠ y := by
+  obtain ⟨x, y, last, from_, to, _, _, _, dead, ne⟩ :=
+    close_event (SharesKept.contextOf reach history run hfr res at' (at'.close reach run res).2) rfl
+  exact ⟨x, y, last, from_, to, dead, ne⟩
+
 /-- What the step of a close leaves: its handle's binding is empty, the events
 it adds end only references into that binding, its strand goes on at the
 control's node and owes at most the end of an object's life. -/
@@ -255,8 +267,8 @@ theorem close_step (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames
       d.store.get? (Place.binding d.f.act y) = some (.owned (.handle o)) ∧
       d.store.put (Place.binding d.f.act y) none = some m'.store ∧ mc.strands = d.m.strands ∧
       pendingPlaces pend = [] ∧
-      m' = commit (mc.setStrand { d.st with steps := d.st.steps + 1, frames := { d.f with point := n } :: callers,
-        pending := pend }) e ∧
+      m' = commit (mc.setStrand { d.st with
+        steps := d.st.steps + 1, frames := { d.f with point := n } :: callers, pending := pend }) e ∧
       ∃ evs : List Event, m'.trace = (rowMachine d).trace ++ evs.toArray ∧
         ∀ e ∈ evs, ConsumeKeeps.Harmless (.binding d.f.act y) e := by
   have pend := d.running.2.2.2.1
@@ -286,7 +298,7 @@ theorem close_step (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames
 theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {handle dest : Place} {n : P}
-    (ctl : d.ctl = .close handle dest n) : d.R.AllAgree m' := by
+    (ctl : d.ctl = .close handle dest n) : d.R.AllAgree m' ∧ d.R.LeftWith m' d.f := by
   obtain ⟨x, y, _, rfl, _, entry, arg, _, dead, _⟩ := close_event d ctl
   obtain ⟨o, mc, pend, e, get, put, strands, places, eq, events⟩ := close_step d h frames ctl
   have goes := control_edge d
@@ -299,8 +311,8 @@ theorem close_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     rfl
   obtain ⟨running, below⟩ := consumed_agrees d row frames waits (by rw [ctl]; rfl) (by rw [ctl]; rfl) (by rw [ctl]; rfl)
     entry arg dead noRef put events
-  refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
-    (fun _ t x old new => none_started h eq strands rfl t x old new)
+  refine ⟨allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
+    (fun _ t x old new => none_started h eq strands rfl t x old new), left_with d running⟩
   refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
   show d.R.StackAgrees m' [] (pendingPlaces pend) _
   rw [places]
@@ -314,7 +326,7 @@ open RowControl
 theorem closeStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     CloseStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs handle dest n h hp hm hfr hres
-  exact ofRow h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
-    close_agrees d row others h frames waits ctl
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+    (close_agrees d row others h frames waits ctl).1
 
 end Kernel

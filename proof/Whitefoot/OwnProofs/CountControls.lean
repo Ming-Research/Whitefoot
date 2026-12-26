@@ -623,7 +623,7 @@ theorem close {handle dest : Place} {n : P}
       simp only [Bool.and_eq_true] at typed
       cases state : R.tc.state th with
       | none => simp [state] at typed
-      | some t => exact ⟨tx, th, t, dx, dy, typed.1.1.1, rfl, by simpa [state] using typed.2⟩
+      | some t => exact ⟨tx, th, t, dx, dy, typed.1.1.1, state, by simpa [state] using typed.2⟩
     · cases typed
   obtain ⟨M, pend, closed, eq⟩ : ∃ M pend, Kernel.close M1 st.id
         ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes

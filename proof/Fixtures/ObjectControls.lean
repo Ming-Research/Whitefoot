@@ -139,7 +139,7 @@ def endOf (L : Lowered) : Option Nat × List Finding × Nat × Nat × Nat :=
 #eval expectEq "a shared object closed twice" (endOf closes) (some 0, [], 2, 2, 0)
 
 /-- What a binding of `main` holds when the step at a point is next. -/
-def heldAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
+def bindingAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
   (OwnCounter.stepAt L pt).bind fun (m, f, _) => m.store.root? (.binding f.act x)
 
 -- The objects are of the kinds the handles' types give, with their values.
@@ -148,10 +148,10 @@ def heldAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
   some (.owned (.agg false 0 .nil))
 -- A close that is not the last gives `None` and leaves the state in the
 -- object, and the last gives `Some` with the state and leaves none.
-#guard heldAt closes (0, 3) "first" == some (.owned (.agg false 0 .nil))
+#guard bindingAt closes (0, 3) "first" == some (.owned (.agg false 0 .nil))
 #guard ((OwnCounter.stepAt closes (0, 3)).bind fun (m, _, _) => m.store.root? (.state ([], 0))) == some (.owned (u 7))
-#guard heldAt closes (0, 4) "first" == some (.owned (.agg false 0 .nil))
-#guard heldAt closes (0, 4) "second" == some (.owned (.agg false 1 (.full (u 7) .nil)))
+#guard bindingAt closes (0, 4) "first" == some (.owned (.agg false 0 .nil))
+#guard bindingAt closes (0, 4) "second" == some (.owned (.agg false 1 (.full (u 7) .nil)))
 #guard ((OwnCounter.stepAt closes (0, 4)).bind fun (m, _, _) => m.store.root? (.state ([], 0))) == none
 
 /-! ## The refused programs -/
@@ -159,7 +159,7 @@ def heldAt (L : Lowered) (pt : Pt) (x : String) : Option Held :=
 /-- Whether the control of the step at a point is one its node admits
 (`controlMatches`); `none` where the run does not come there. -/
 def controlAt (L : Lowered) (pt : Pt) : Option Bool := do
-  let (m, f, .ok store _ ctl) ← OwnCounter.stepAt L pt | none
+  let (_, f, .ok store _ ctl) ← OwnCounter.stepAt L pt | none
   let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
   return controlMatches c pt.1 L.prog (fun p : Pt => some p) Sym.own a node.evs store f.act ctl
 
@@ -231,6 +231,8 @@ def beginsOn (handle content : T) (v : Owned) : OwnProgram T := [
 /-! ## The type table of the construct rows -/
 
 namespace RealTypes
+
+local instance : DecidableEq Ty := Ty.decEq
 
 /-- The cells a source's construct rows read, with no declaration of its own. -/
 def table : TypeCells Ty := L3.actualCells (Inventory.of []) fun _ => none

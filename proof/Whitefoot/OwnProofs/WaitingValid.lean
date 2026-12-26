@@ -264,7 +264,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         apply Array.ext'
         simp
       rcases List.mem_append.mp he with he | he
-      swap
+      rotate_left
       · rw [List.mem_singleton.mp he]
         exact keeps_of_access rfl aside fun whole => by
           have root := congrArg Place.root whole

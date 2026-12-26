@@ -326,6 +326,8 @@ theorem delivery (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (f
         rw [store] at there
         obtain ⟨k, there⟩ := there
         obtain ⟨w, rfl, _⟩ := put_root_value put
+        have there : (((m.store.setRoot (ob.kind.root o) none).setRoot (.binding f.act x) w).root?
+            (k.root o)).isSome = true := there
         rw [Store.root?_setRoot_other _ _ fun h => root_binding h] at there
         by_cases same : k = ob.kind
         · rw [same, Store.root?_setRoot_self] at there

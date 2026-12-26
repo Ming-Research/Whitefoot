@@ -58,11 +58,11 @@ pub(super) fn check_clause_blocks(
 pub(super) fn check_heap_declaration(
     topology: &FinalizedTopology,
     scopes: &ScopeBuild,
-    module_program: bool,
+    bundle: &crate::SourceBundle,
 ) -> Result<Option<ResolutionIssue>, ResolutionCompilerFailure> {
     // [MOD-9] a module program admits no `heap_decl` at any position; that
     // judgment is the module-form check's.
-    if module_program {
+    if bundle.is_module_program() {
         return Ok(None);
     }
     let items = topology
@@ -82,7 +82,9 @@ pub(super) fn check_heap_declaration(
             continue;
         }
         return Ok(Some(ResolutionIssue {
-            rule: ResolutionRule::Gram2,
+            rule: bundle
+                .rule_set()
+                .select(ResolutionRule::Gram2, ResolutionRule::Prog4),
             origin,
             kind: ResolutionIssueKind::MisplacedHeapDeclaration {
                 admitted: admitted.clone(),
@@ -213,7 +215,7 @@ pub(super) fn check_module_forms(
             if header_closed.contains(&source) {
                 return issue(
                     alias,
-                    ResolutionRule::Mod4,
+                    bundle.rule_set().select(ResolutionRule::Mod4, ResolutionRule::Mod12),
                     ResolutionIssueKind::MisplacedAlias,
                 );
             }
@@ -229,7 +231,7 @@ pub(super) fn check_module_forms(
         {
             return issue(
                 heap,
-                ResolutionRule::Mod9,
+                bundle.rule_set().select(ResolutionRule::Mod9, ResolutionRule::Prog4),
                 ResolutionIssueKind::ModuleProgramHeapDeclaration,
             );
         }
@@ -466,7 +468,7 @@ pub(super) fn check_public_closure<'a>(
             .is_some_and(|scope| scope == record.scope());
         if module_level && !record.is_public() {
             issues.push(ResolutionIssue {
-                rule: ResolutionRule::Mod6,
+                rule: bundle.rule_set().select(ResolutionRule::Mod6, ResolutionRule::Mod14),
                 origin: usage.origin().clone(),
                 kind: ResolutionIssueKind::PrivateInPublicSignature {
                     spelling: usage.spelling().to_owned(),

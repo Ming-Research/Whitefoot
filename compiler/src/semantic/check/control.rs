@@ -10,6 +10,7 @@ mod commit;
 mod loops;
 mod matches;
 mod proofs;
+mod refused_references;
 mod results;
 
 use crate::syntax::NodeId;
@@ -27,6 +28,7 @@ use super::{CheckStop, Checker, EffectSet, LocalBinding};
 pub(super) use atomic::{SHARE2_PROVE_THE_HANDLE_PLACES_APART, SHARE2_WAIT_OUTSIDE_THE_BLOCK};
 pub(super) use commit::CommitReadOut;
 use loops::{LoopContext, LoopTransferState};
+pub(super) use refused_references::RefusedReferences;
 
 pub(super) struct BlockResult {
     pub(super) statements: Vec<CheckedStatement>,
@@ -143,7 +145,7 @@ impl<'unit> Checker<'_, 'unit> {
                     if direct_give {
                         SemanticRule::Give1
                     } else {
-                        SemanticRule::Fn1
+                        self.types.declarations.cited(SemanticRule::Fn1, SemanticRule::Fn11)
                     },
                     statement,
                     if direct_give {
@@ -194,7 +196,9 @@ impl<'unit> Checker<'_, 'unit> {
             let path = self.types.declarations.tree.path(node)?.clone();
             self.body.entry_reference_statements.insert(path);
         }
-        self.check_statement_body(context, node, bindings, counters, scope)
+        self.judge_refused_references(|checker| {
+            checker.check_statement_body(context, node, bindings, counters, scope)
+        })
     }
 
     fn check_statement_body(
@@ -310,9 +314,10 @@ impl<'unit> Checker<'_, 'unit> {
                         },
                     );
                 }
-                self.types.declarations.check_return_implicit_read(
+                self.check_return_implicit_read(
                     context,
                     expression_node,
+                    function.result,
                     bindings,
                 )?;
                 let mut value =
@@ -434,7 +439,7 @@ impl<'unit> Checker<'_, 'unit> {
                     Some(earlier) if earlier == delivered => {}
                     Some((mode, ty)) => {
                         return self.types.declarations.issue_node(
-                            SemanticRule::Give1,
+                            self.types.declarations.cited(SemanticRule::Give1, SemanticRule::Give2),
                             node,
                             SemanticIssueKind::type_mismatch(
                                 self.types.checked_value_name(mode, ty)?,
