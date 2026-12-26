@@ -17,7 +17,7 @@ use super::model::{
     BindingId, CheckedContainerRoot, CheckedExpression, CheckedFunction, CheckedStatement,
     CheckedType, CheckedValue, FunctionId,
 };
-use super::places::{PlaceMap, ResolvedPlace, UnprovedSeparations, places_overlap};
+use super::places::{PlaceMap, ResolvedPlace};
 use crate::NodePath;
 
 pub(in crate::semantic) mod recognize;
@@ -71,22 +71,6 @@ pub(crate) struct LoopOverlap {
     /// The `for_stmt` node.
     pub(crate) statement: NodePath,
     pub(crate) split: Split,
-    /// Resolved places written by the body, for the borrows a chunk forms;
-    /// none where the checker does not say. #2079 replaces them.
-    pub(crate) written_places: Option<Vec<ResolvedPlace>>,
-}
-
-impl LoopOverlap {
-    /// Retained writes conservatively overlap this resolved selection using
-    /// the ordinary place relation; lowering adds no separation proof. Writes
-    /// that are not known overlap every selection.
-    pub(crate) fn writes_overlap(&self, place: &ResolvedPlace) -> bool {
-        self.written_places.as_ref().is_none_or(|written| {
-            written
-                .iter()
-                .any(|written| places_overlap(&UnprovedSeparations, place, written))
-        })
-    }
 }
 
 /// How the iterations of a permitted loop are divided.
@@ -231,7 +215,6 @@ pub(crate) struct PermittedLoop {
     pub(crate) shared: Vec<SharedWrite>,
     /// Whether the body writes storage that is not its iteration's own.
     pub(crate) outlives: bool,
-    pub(crate) written_places: Option<Vec<ResolvedPlace>>,
 }
 
 impl ProgramOverlap {
@@ -313,7 +296,6 @@ impl FunctionOverlap {
                     LoopOverlap {
                         statement: permitted.statement,
                         split,
-                        written_places: permitted.written_places,
                     }
                 })
                 .collect()
