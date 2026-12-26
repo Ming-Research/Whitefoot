@@ -155,7 +155,7 @@ def partedCells : TypeCells T :=
   { selectionCells 0 false with fields := fun t => if t == "u64" then ["Inner", "Pair", "Slots<u8>"] else cells.fields t }
 
 example : LawfulCells partedCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c

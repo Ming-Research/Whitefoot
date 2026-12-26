@@ -7460,7 +7460,10 @@ def firstFieldTyped (tc : TypeCells T) : Bool :=
   argsTyped tc { locals := [("x", "Pair", .own)] } { params := [("p", "u64", .ref)] }
     [.ref (at_ "x" [.field 0])] 0
 
-def scalarWithFields : TypeCells T := { cells with primitive := fun t => t == "Pair" || cells.primitive t }
+def scalarWithFields : TypeCells T :=
+  { cells with
+    primitive := fun t => t == "Pair" || cells.primitive t
+    scalar := fun t => cells.scalar (if t == "Pair" then "u64" else t) }
 def handleWithFields : TypeCells T := { cells with handle := fun t => t == "Pair" || cells.handle t }
 def enumWithFields : TypeCells T :=
   { cells with variants := fun t => if t == "Pair" then [[]] else cells.variants t }
@@ -7566,7 +7569,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c
@@ -7705,7 +7708,9 @@ def lengthArgumentTyped (tc : TypeCells T) : Bool :=
 or handle classification. In either case a value without a descriptor
 fits the base type. Such a type cannot justify a length argument. -/
 def scalarBaseCells : TypeCells T :=
-  { cells with primitive := fun t => t == "Ring<u64>" || cells.primitive t }
+  { cells with
+    primitive := fun t => t == "Ring<u64>" || cells.primitive t
+    scalar := fun t => cells.scalar (if t == "Ring<u64>" then "u64" else t) }
 def handleBaseCells : TypeCells T :=
   { cells with handle := fun t => t == "Ring<u64>" || cells.handle t }
 
@@ -7843,7 +7848,7 @@ def pairStorageCells : TypeCells T :=
     elem := fun t => if t == "Pair" then some "u64" else (selectionCells 0 false).elem t }
 
 example : LawfulCells pairStorageCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c
@@ -7879,7 +7884,7 @@ def primitivePartCells : TypeCells T :=
     fields := fun t => if t == "u64" then ["u64"] else (selectionCells 0 false).fields t }
 
 example : LawfulCells primitivePartCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c
@@ -7894,7 +7899,7 @@ def handleElementCells : TypeCells T :=
     handle := fun t => t == "Shared" }
 
 example : LawfulCells handleElementCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, ?_, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c
@@ -7934,7 +7939,7 @@ def primitivePayloadCells : TypeCells T :=
     variants := fun t => if t == "u64" then [["u64"]] else (selectionCells 0 false).variants t }
 
 example : LawfulCells primitivePayloadCells := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro t _ h c n _ i k _ _ he
     exact he
   · intro t _ h c

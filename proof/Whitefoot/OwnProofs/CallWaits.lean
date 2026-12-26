@@ -1997,13 +1997,12 @@ private theorem LengthsPlaced.of_held {pre : List (Ev Ty)} {p : RPlace Ty} (cut 
     LengthsPlaced d.context (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before) d.f.act p := by
   intro n i b es step pick
   have len := h n i b es step pick
-  obtain ⟨_, m, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+  obtain ⟨_, m, _, _, _, ⟨_, small⟩, value⟩ := lengthPlace_iff.mp len
   obtain ⟨_, path, _⟩ := cut.2.2
   have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-  have prim : d.context.tc.primitive d.context.tc.word = true := law.word_primitive
   refine PlacedAt.of_word (lengthPlace_word len) (rel_placeExists_of_get ?_ value).1
-    (RowHeldFit.holdsFit_mk (k := 1) value (by simp [fitsF, prim]))
+    (RowHeldFit.holdsFit_mk (k := 1) value (number_fits law small _))
   intro r hr
   cases r with
   | binding act name => exact List.contains_iff_mem.mpr (bound act name hr)

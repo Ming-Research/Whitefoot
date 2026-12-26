@@ -392,6 +392,13 @@ private def usesOf (i : Nat) : List (List (Ev Ty)) := [borrowed i, [.read (measu
   missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == []
 #guard (usesOf 3).all fun evs => missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == ["callsTyped"]
 
+/-! A map's row gives it no measure [TYPE-12], though its value holds its
+capacity as a word: the premise refuses each use, where a check that asked only
+for a type with elements took it. -/
+#guard [borrowed Layout.cap, [.read (measureOf Layout.cap)]].all fun evs =>
+  missedBy (measureUse (mapOf Ty.u8) evs) == ["callsTyped"]
+#guard (tc.elem (mapOf Ty.u8)).isSome && !measureStepTyped tc (mapOf Ty.u8) Layout.cap true
+
 /-- `&picked^.len`, which is typed and selects the place that holds 2 once the
 machine holds the selection of two keys. -/
 private def entriesLength : RPlace Ty := ⟨.binding "picked", [.deref, .measure Layout.len]⟩

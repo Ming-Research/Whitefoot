@@ -21,7 +21,7 @@ private theorem no_rebound : noReboundHolders secondCaseCells secondCasePr secon
 private theorem lawful : LawfulCells secondCaseCells :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl, fun _ _ => rfl,
     fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => ⟨rfl, rfl⟩, by decide,
-    fun _ h => ⟨rfl, rfl⟩⟩
+    fun _ h => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 private def plainTargets : Bool :=
   (List.range secondCaseProg.length).all fun fn =>
