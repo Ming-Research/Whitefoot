@@ -101,10 +101,17 @@ theorem does_take (plain : strand.reach.redirect = []) {copy : Option Bool} {k :
               rw [List.mem_singleton.1 mem']
               exact .inr rfl)) (unreferred_emit free.trace (free.records _ _ _ stood.path)) fun q ts b mem' => by
                 cases List.mem_singleton.1 mem'
+          have valid : ValidAs m s f.readAct
+              (acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none])
+              (st0.applyAll done) a := fun r mem => (stood.valid r mem).trans (same_ (.binding f.readAct r.1)).symm
+          have entries : EntriesValidAs m s f.readAct
+              (acc ++ [RowEvent.access { kind := .consume, place := Place.binding f.readAct x } none])
+              (st0.applyAll done) a := fun r mem =>
+            (stood.entries r mem).trans (same_ (.binding f.readAct (entryName r.1))).symm
           have rest := rest h t (acc ++ [.access { kind := .consume, place := Place.binding f.readAct x } none]) hg {
             path := .step stood.path move
-            valid := fun r mem => (stood.valid r mem).trans (same_ _).symm
-            entries := fun r mem => (stood.entries r mem).trans (same_ _).symm
+            valid
+            entries
             emptied := by
               rw [is]
               exact ⟨⟨fun r ne => Store.root?_setRoot_other _ _ ne, fun _ _ _ => Iff.rfl⟩,
