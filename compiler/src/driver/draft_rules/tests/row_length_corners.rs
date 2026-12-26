@@ -166,23 +166,39 @@ fn each_small_row_has_the_answer_of_the_drafts_conditions() {
 }
 
 /// `row` with the repair of its written measure carried out as printed: the
-/// entry at `cited` replaced, and each other entry whose path is written at or
-/// below the new one deleted.
-fn with_the_replacement(ty: &str, row: &str) -> String {
+/// entry at `cited` replaced, each other entry whose path is written at or
+/// below the new one or is the page count the repair names deleted, and each
+/// length it lists added in `category` where no entry names it.
+fn with_the_replacement(ty: &str, row: &str, category: &str) -> String {
     let source = formals(ty, &[row.to_owned()]);
     let (failure, cited) = rejected(&source, RuleSet::Draft);
     let text = failure.to_string();
     assert!(text.contains("names no measure but"), "{row}: {text}");
     let instead = quoted(&text, "replace this entry with `");
     let path = quoted(&text, "each other entry at or below `");
+    let count = text.contains(" or for `").then(|| quoted(&text, " or for `"));
+    let lengths = text
+        .split_once("and also name ")
+        .and_then(|(_, rest)| rest.split_once(", each unless"))
+        .map_or("", |(listed, _)| listed)
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|length| {
+            let window = length.strip_suffix(".len").expect("a length");
+            !row.contains(&format!("({length})")) && !row.contains(&format!("({window})"))
+        })
+        .map(|length| format!("{category}({length})"))
+        .collect::<Vec<_>>();
     let mut entries = row
         .split(", ")
         .filter(|entry| *entry != cited)
         .filter(|entry| {
             let (_, other) = entry.trim_end_matches(')').split_once('(').expect("an entry");
-            !at_or_below(other, path)
+            !at_or_below(other, path) && Some(other) != count
         })
         .chain([instead])
+        .chain(lengths.iter().map(String::as_str))
         .collect::<Vec<_>>();
     entries.sort_by_key(|entry| (entry.starts_with("writes"), entry.trim_start_matches("reads").trim_start_matches("writes")));
     entries.join(", ")
@@ -193,7 +209,7 @@ fn with_the_replacement(ty: &str, row: &str) -> String {
 /// the write's place, so the repair says that it goes too.
 #[test]
 fn the_repair_of_a_written_page_count_leaves_no_covered_read() {
-    let row = with_the_replacement("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)");
+    let row = with_the_replacement("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)", "reads");
     assert_accepted(&formals("&Paged<u64>", &[row]), RuleSet::Draft);
 }
 
@@ -206,10 +222,16 @@ fn the_repair_of_a_written_measure_in_a_part_names_the_length() {
         ("&Slots<Box<Slots<u64>>, 4>", "writes(w.last.inner.cap)"),
         ("&Slots<Held, 4>", "writes(w.last.items.head)"),
         ("&Paged<u64>", "writes(w.pages[k].len)"),
+        // Two windows, and a length that an entry before or after names.
+        ("&Slots<Slots<Held, 2>, 4>", "writes(w.last.last.items.head)"),
+        ("&Slots<Held, 4>", "reads(w.len), writes(w.last.items.head)"),
+        ("&Slots<Held, 4>", "writes(w.last.items.head), writes(w.len)"),
     ] {
-        let repaired = with_the_replacement(ty, row);
-        if let Err(failure) = judge(&formals(ty, &[repaired.clone()]), RuleSet::Draft) {
-            wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
+        for category in ["reads", "writes"] {
+            let repaired = with_the_replacement(ty, row, category);
+            if let Err(failure) = judge(&formals(ty, &[repaired.clone()]), RuleSet::Draft) {
+                wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));

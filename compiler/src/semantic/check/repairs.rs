@@ -187,14 +187,46 @@ pub(super) fn effect_row_repair(expected: &str) -> String {
 
 /// [EFF-1] a write entry for a measure other than a window's `len`: `instead`
 /// is the entry a function that changes the measure writes in its place, and
-/// none where the row writes that already.
-pub(super) fn written_measure_repair(path: &str, instead: Option<&str>) -> String {
+/// none where the row writes that already. A `page_count` is one path with the
+/// length that takes its place, though it is not spelled below it. `windows`
+/// are those of which `instead` names a part or a page and whose length no
+/// entry before this one names.
+pub(super) fn written_measure_repair(
+    path: &str,
+    instead: Option<&str>,
+    page_count: bool,
+    windows: &[&str],
+) -> String {
     match instead {
-        Some(instead) => format!(
-            "if the function changes `{path}`, replace this entry with `writes({instead})`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `{instead}`; otherwise delete this entry, and write `pure` where no entry is left"
-        ),
+        Some(instead) => {
+            let count = if page_count {
+                format!(" or for `{path}`")
+            } else {
+                String::new()
+            };
+            let lengths = if windows.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", and also name {}, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it",
+                    lengths_of(windows)
+                )
+            };
+            format!(
+                "if the function changes `{path}`, replace this entry with `writes({instead})`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `{instead}`{count}{lengths}; otherwise delete this entry, and write `pure` where no entry is left"
+            )
+        }
         None => "delete this entry: another `writes` entry of the row covers the change".to_owned(),
     }
+}
+
+/// The lengths of `windows`, as a sentence lists them.
+fn lengths_of(windows: &[&str]) -> String {
+    windows
+        .iter()
+        .map(|window| format!("`{window}.len`"))
+        .collect::<Vec<_>>()
+        .join(" and ")
 }
 
 /// [EFF-1] a part or a page of a window whose length the row does not name.
@@ -207,11 +239,7 @@ pub(super) fn unnamed_length_repair(
     writing: &str,
     entry: &str,
 ) -> String {
-    let lengths = windows
-        .iter()
-        .map(|window| format!("`{window}.len`"))
-        .collect::<Vec<_>>()
-        .join(" and ");
+    let lengths = lengths_of(windows);
     let each = if windows.len() > 1 {
         ", choosing `reads` or `writes` for each of these lengths on its own"
     } else {

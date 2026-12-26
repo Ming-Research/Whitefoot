@@ -2484,7 +2484,7 @@ impl<'unit> TypeContext<'unit> {
                     && let Some(measure) = measure
                     && measure != EndMeasure::WindowLength
                 {
-                    return self.written_measure(effect, &path, &place.1, measure, &entries);
+                    return self.written_measure(effect, &path, &place.1, measure, &windows, &entries);
                 }
                 // [EFF-1] "A row lists each path at most once per category,
                 // and a repeated entry is an EFF-1 rejection at that
@@ -2556,6 +2556,7 @@ impl<'unit> TypeContext<'unit> {
         path: &CheckedStatePath,
         text: &str,
         measure: EndMeasure,
+        windows: &[RowWindow],
         before: &[RowEntry],
     ) -> Result<T, CheckStop> {
         // The entry a function that changes the measure writes in its place.
@@ -2589,6 +2590,15 @@ impl<'unit> TypeContext<'unit> {
         let written = before.iter().any(|entry| {
             entry.write && entry.path.root == path.root && steps.starts_with(&entry.path.steps)
         });
+        // A part or a page the new entry still names needs its window's length,
+        // which an entry after this one may name.
+        let unnamed = windows
+            .iter()
+            .filter(|window| {
+                window.path.steps.len() < steps.len() && !names_length(before, &window.path)
+            })
+            .map(|window| window.text.as_str())
+            .collect::<Vec<_>>();
         self.declarations.issue_node(
             SemanticRule::Eff1,
             effect,
@@ -2597,6 +2607,8 @@ impl<'unit> TypeContext<'unit> {
                 mechanical_fix: super::repairs::written_measure_repair(
                     text,
                     (!written).then_some(instead.as_str()),
+                    measure == EndMeasure::PageCount,
+                    &unnamed,
                 ),
             },
         )
@@ -2608,15 +2620,9 @@ impl<'unit> TypeContext<'unit> {
         let mut unnamed: Vec<(&RowEntry, &RowWindow)> = Vec::new();
         for entry in entries {
             for window in &entry.windows {
-                let named = entries.iter().any(|other| {
-                    lies_at_or_below(&window.path, &other.path)
-                        || matches!(
-                            other.path.steps.split_last(),
-                            Some((CheckedEffectStep::Measure(CheckedMeasure::Length), above))
-                                if other.path.root == window.path.root && above == window.path.steps
-                        )
-                });
-                if !named && !unnamed.iter().any(|(_, listed)| listed.path == window.path) {
+                if !names_length(entries, &window.path)
+                    && !unnamed.iter().any(|(_, listed)| listed.path == window.path)
+                {
                     unnamed.push((entry, window));
                 }
             }
@@ -3191,6 +3197,19 @@ impl<'unit> TypeContext<'unit> {
             _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),
         }
     }
+}
+
+/// Whether an entry names the length of `window`, by its length or its page
+/// count, which are one path, or by the window or a place above it [EFF-1].
+fn names_length(entries: &[RowEntry], window: &CheckedStatePath) -> bool {
+    entries.iter().any(|entry| {
+        lies_at_or_below(window, &entry.path)
+            || matches!(
+                entry.path.steps.split_last(),
+                Some((CheckedEffectStep::Measure(CheckedMeasure::Length), above))
+                    if entry.path.root == window.root && above == window.steps
+            )
+    })
 }
 
 /// Whether `path` is `above` followed by zero or more steps [EFF-1].

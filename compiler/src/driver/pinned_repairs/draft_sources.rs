@@ -409,6 +409,82 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
     },
     RepairPair {
+        // [EFF-1] a measure of a value in a window's part: the new entry names the part, so the row names that window's length.
+        name: "draft-source-written-measure-in-a-part.wf",
+        rejected: br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items.cap);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
+            "\n  mechanical_fix: if the function changes `w.last.items.cap`, replace this entry with `writes(w.last.items)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `w.last.items`, and also name `w.len`, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it; otherwise delete this entry, and write `pure` where no entry is left\n",
+        ],
+        repaired: &[
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit reads(w.len), writes(w.last.items);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit writes(w.last.items), writes(w.len);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"struct Held {
+  items: Slots<u64, 4>;
+}
+
+fn count_items(h: &Held) -> result: u64 reads(h.items.len) {
+  return h^.items.len;
+}
+
+interface Stage {
+  fn visit(w: &Slots<Held, 2>) -> result: unit pure;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    RepairPair {
         // [EFF-1] the page count changes with the length, which the row names in its place.
         name: "draft-source-written-page-count.wf",
         rejected: br#"fn add(p: &Paged<u64>) -> result: unit writes(p.next), writes(p.pages.len) contract {
@@ -426,7 +502,7 @@ fn main() -> status: std::process::ExitStatus pure {
         sentences: &[
             "]: InvalidEffectRow\n",
             "\n  reason: a write entry names no measure but the `len` of a window; an operation that changes another measure writes the value that has it, or the whole `Box` where the measure is fixed when the content is allocated, as a capacity is\n",
-            "\n  mechanical_fix: if the function changes `p.pages.len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
+            "\n  mechanical_fix: if the function changes `p.pages.len`, replace this entry with `writes(p.len)`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `p.len` or for `p.pages.len`; otherwise delete this entry, and write `pure` where no entry is left\n",
         ],
         repaired: &[
             br#"fn add(p: &Paged<u64>) -> result: unit writes(p.len), writes(p.next) contract {
