@@ -114,7 +114,7 @@ impl TypeContext<'_> {
             id: DECLARED,
             parameters: declared_parameters(formal),
             result_mode: formal.result_mode,
-            ..self.declarations.declared(formal)
+            ..self.declarations.declared(formal)?
         };
         let names = CheckerNames::new(self, &[], &[]);
         // An argument of the call is the parameter it passes on.

@@ -174,7 +174,8 @@ fn a_function_kept_on_the_active_verdict_stops_at_a_nested_clause() {
 
 /// [FN-4, REL-6] a binding whose formal or actual reads a nested place is
 /// judged as one call of the actual: a requirement of the actual's follows
-/// from the formal's, and a promise of the formal's from the actual's.
+/// from the formal's, and a promise of the formal's from the actual's. A
+/// nested place the formal does not name is refused before that.
 #[test]
 fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
     let bound = |formal: &str, actual: &str| {
@@ -185,40 +186,47 @@ fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
             declared("narrow", actual)
         )
     };
-    for (formal, actual, accepted) in [
-        ("", "", true),
-        ("", AT_MOST, false),
-        (AT_MOST, AT_MOST, true),
-        (RESULT, "", false),
-        (RESULT, "  ensures r == 0_u64;\n", true),
+    for (formal, actual, refused) in [
+        ("", "", None),
+        ("", AT_MOST, Some("FN-4")),
+        (AT_MOST, AT_MOST, None),
+        ("  requires a^[b^[i].len].len <= 4_u64;\n", AT_MOST, Some("REL-6")),
+        ("  requires a^[b^[0_u64].len].len <= 3_u64;\n", AT_MOST, Some("FN-4")),
+        (RESULT, "", Some("REL-6")),
+        (RESULT, "  ensures r == 0_u64;\n", None),
     ] {
         let source = bound(formal, actual);
         match judge(&source, RuleSet::Draft) {
-            Ok(()) => assert!(accepted, "{source}"),
+            Ok(()) => assert_eq!(refused, None, "{source}"),
             Err(failure) => {
-                assert!(!accepted, "{source}{failure}");
-                assert_eq!(failure.rule_id(), Some("REL-6"), "{source}{failure}");
+                assert_eq!(failure.rule_id(), refused, "{source}{failure}");
                 assert_eq!(&source[span(&failure)], "apply = narrow;", "{failure}");
+                if refused == Some("FN-4") {
+                    assert_eq!(field(&failure.to_string(), "place"), "a^[b^[i].len].len", "{failure}");
+                }
             }
         }
     }
 }
 
-/// [EFF-5] a nested read is compared with what the call writes by its root
-/// and the fields above its outer subscript: beside a write of the same run
-/// the call stops, though the caller has tested that the two elements
+/// [EFF-5] a nested read is compared with what the call writes by its whole
+/// path: beside a write of the same run the caller tests that the two elements
 /// differ, and beside a write of another run it is separated.
 #[test]
-fn a_nested_read_beside_a_written_argument_stops_unless_its_root_differs() {
+fn a_nested_read_beside_a_written_argument_is_separated_by_its_element() {
     let source = |run: &str, effects: &str| {
         format!(
             "fn mark({PLACES}, row: &Slots<u8, 8>) -> r: u64 writes(row.len), writes(row.next) contract {{\n{BOUNDS}{AT_MOST}  requires row^.len < row^.cap;\n}} {{\n  place_back(window: row, value: 0_u8);\n  return 0_u64;\n}}\n\nfn probe(rows: &[Slots<u8, 8>], spare: &[Slots<u8, 8>], b: &[Slots<u8, 8>]) -> r: u64 {effects} contract {{\n  requires 5_u64 < rows^.len;\n  requires 5_u64 < spare^.len;\n  requires 0_u64 < b^.len;\n}} {{\n  let at = b^[0_u64].len;\n  if at < rows^.len {{\n    if at != 5_u64 {{\n      if rows^[at].len <= 3_u64 {{\n        if {run}^[5_u64].len < 8_u64 {{\n          return mark(a: rows, b: b, i: 0_u64, row: &{run}^[5_u64]);\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n{MAIN}"
         )
     };
-    unsupported(&source("rows", "reads(b), writes(rows)"));
-    let apart = source("spare", "reads(rows), reads(b), writes(spare)");
-    let verdict = decided(&apart);
-    assert!(verdict.is_ok(), "{apart}{verdict:?}");
+    let tested = source("rows", "reads(b), writes(rows)");
+    for apart in [&tested, &source("spare", "reads(rows), reads(b), writes(spare)")] {
+        let verdict = decided(apart);
+        assert!(verdict.is_ok(), "{apart}{verdict:?}");
+    }
+    let untested = tested.replace("at != 5_u64", "at != 4_u64");
+    let failure = judge(&untested, RuleSet::Draft).expect_err("the two elements may be one");
+    assert_eq!(failure.rule_id(), Some("EFF-5"), "{untested}{failure}");
 }
 
 /// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a

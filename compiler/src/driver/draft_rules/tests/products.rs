@@ -5,7 +5,7 @@
 //! accepted program stands beside one that breaks the one fact it rests on.
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
-use super::contract_subscript_corners::assert_verdicts;
+use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::kernel::tallies::{Counting, Tally};
@@ -34,7 +34,7 @@ fn a_product_by_a_const_generic_is_one_value_for_its_factors() {
         ("two sums", "(n + 1_u64) * (x + 1_u64) <= 9_u64", "(x + 1_u64) * (n + 1_u64) <= 9_u64", Accepted),
         ("two sums distributed", "(n + 1_u64) * (x + 1_u64) <= 9_u64", "n * x + n + x + 1_u64 <= 9_u64", Rejected("REL-6", call)),
     ];
-    assert_verdicts(&programs.map(|(name, bound, given, expected)| (name, passed(bound, given), expected)));
+    assert_programs(programs.map(|(name, bound, given, expected)| (name, passed(bound, given), expected)).into());
 }
 
 /// [CONST-1, OP-4] a const expression's product is that value too, so a bound
@@ -46,7 +46,7 @@ fn a_length_that_is_a_product_bounds_a_subscript() {
             "fn probe<const n: u64, const m: u64>(a: Array<u8, n * m>, i: u64) -> r: u8 pure contract {{\n  requires {bound};\n}} {{\n  return a[i];\n}}\n"
         )
     };
-    assert_verdicts(&[
+    assert_programs(vec![
         ("below", program("i < n * m"), Accepted),
         ("swapped", program("i < m * n"), Accepted),
         ("at most", program("i <= n * m"), Rejected("OP-4", "")),
@@ -66,7 +66,7 @@ fn a_product_of_the_body_is_the_product_a_contract_names() {
     };
     let (left, right) = ("  requires n <= 100_u64;\n", "  requires x <= 100_u64;\n");
     let product = "  requires n * x <= 100_u64;\n";
-    assert_verdicts(&[
+    assert_programs(vec![
         ("intervals", program(&format!("{left}{right}"), ""), Accepted),
         ("one interval", program(right, ""), Rejected("OP-17", "n * x")),
         ("the product", program(product, ""), Accepted),
@@ -85,7 +85,7 @@ fn a_product_of_two_values_is_not_distributed() {
             "fn alike(a: u64, b: u64) -> r: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn probe(x: u64, y: u64) -> r: unit pure contract {{\n  requires x <= 10_u64;\n  requires y <= 10_u64;\n}} {{\n  let more = y + 1_u64;\n  let whole = x * more;\n  let part = x * {factor};\n  alike(a: whole, b: part);\n  return unit;\n}}\n"
         )
     };
-    assert_verdicts(&[
+    assert_programs(vec![
         ("the same factors", program("more"), Accepted),
         ("another", program("y"), Rejected("REL-6", "alike(a: whole, b: part)")),
     ]);
@@ -100,7 +100,7 @@ fn a_range_clause_scales_its_variable() {
             "fn need<const n: u64>(x: u64) -> r: unit pure contract {{\n  requires x <= n * 2_u64;\n}} {{\n  return unit;\n}}\n\nfn probe<const n: u64>(a: Array<u64, 4>) -> r: unit pure contract {{\n  requires forall steps(i in 0_u64..4_u64): a[i] <= {given};\n}} {{\n  need::<n>(x: a[{index}]);\n  return unit;\n}}\n"
         )
     };
-    assert_verdicts(&[
+    assert_programs(vec![
         ("at two", program("n * i", "2_u64"), Accepted),
         ("at three", program("n * i", "3_u64"), Rejected("REL-6", "need::<n>(x: a[3_u64])")),
         ("a sum", program("n * (i + 1_u64)", "1_u64"), Accepted),
@@ -113,13 +113,13 @@ fn a_range_clause_scales_its_variable() {
 fn a_longer_chain_of_factors_does_not_double_the_terms() {
     let work = |length: usize| {
         let chain = (1..=length)
-            .map(|level| format!("  define d{level} = d{} * (n + {level}_u64);\n", level - 1))
+            .map(|level| format!("  define s{level} = n + {level}_u64;\n  define d{level} = d{} * s{level};\n", level - 1))
             .collect::<String>();
         let source = format!(
             "fn probe<const n: u64>(x: u64) -> r: unit pure contract {{\n  define d0 = x + 1_u64;\n{chain}  requires d{length} <= 100_u64;\n}} {{\n  return unit;\n}}\n{MAIN}"
         );
         let counting = Counting::start();
-        let verdict = judge(&source, RuleSet::Draft);
+        let verdict = judge(&laid_out(&source), RuleSet::Draft);
         assert!(verdict.is_ok(), "{verdict:?}");
         counting.of(Tally::Term)
     };
@@ -136,7 +136,7 @@ fn twice_the_products_take_about_twice_the_work() {
         let calls = (0..count).map(|_| "  need::<n>(x: x);\n").collect::<String>();
         let items = passed("n * x + n <= 100_u64", "n * (x + 1_u64) <= 100_u64").replace("  need::<n>(x: x);\n", &calls);
         let counting = Counting::start();
-        let verdict = judge(&format!("{items}{MAIN}"), RuleSet::Draft);
+        let verdict = judge(&laid_out(&format!("{items}{MAIN}")), RuleSet::Draft);
         assert!(verdict.is_ok(), "{verdict:?}");
         counting.of(Tally::Term)
     };

@@ -48,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo sysctl -w kernel.core_pattern=core
-      - run: sudo apt-get install -y gdb > /dev/null
+      - run: sudo apt-get update > /dev/null && sudo apt-get install -y gdb > /dev/null
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Stacks
         run: |
@@ -85,6 +85,29 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 2400
         run: |
           source_dir=$(python3 -B .github/measure-firn.py source halo-e2e)
+          cat > "$RUNNER_TEMP/rows.py" <<'PY'
+          import pathlib, re, sys
+          ENTRY = r"(?:reads|writes)\([^()]*\)"
+          ROW = re.compile(ENTRY + r"(?:,\s*" + ENTRY + r")+")
+          changed = 0
+          def ordered(text, match):
+              head = text[text.rfind("fn ", 0, match.start()):match.start()]
+              names = re.findall(r"[(,]\s*([a-z_0-9]+):", head)
+              def key(entry):
+                  kind, path = entry[:-1].split("(", 1)
+                  root = re.split(r"[.\[]", path)[0]
+                  return kind, names.index(root) if root in names else len(names), path.encode()
+              return ", ".join(sorted(re.findall(ENTRY, match.group()), key=key))
+          for path in pathlib.Path(sys.argv[1]).rglob("*.wf*"):
+              if path.suffix not in (".wf", ".wfm"):
+                  continue
+              text = path.read_text()
+              new = ROW.sub(lambda match: ordered(text, match), text)
+              changed += new != text
+              path.write_text(new)
+          print("PROBE files with reordered rows", changed)
+          PY
+          python3 -I "$RUNNER_TEMP/rows.py" "$source_dir"
           export TMP_GRAPH="$source_dir/tests/halo-e2e/modules.wfg"
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1955::library -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|panicked' -A12 "$RUNNER_TEMP/out.txt" | head -80; }
           grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-4000

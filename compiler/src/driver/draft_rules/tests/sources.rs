@@ -675,9 +675,9 @@ fn take_leaf(leaf: Leaf) -> result: unit pure {
     for (name, function) in [
         (
             "a part broken before a call",
-            kept("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
+            kept("both: Pair", "writes(out)", "  set both.leaf.v = 99_u64;\n  take(pair: both);\n"),
         ),
-        ("a part whole at a call", kept("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
+        ("a part whole at a call", kept("both: Pair", "writes(out)", "  take(pair: both);\n")),
         (
             "a generic struct's own",
             kept("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
@@ -723,7 +723,7 @@ fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
 }
 
 ";
-    let function = kept("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
+    let function = kept("both: Pair<Bool>", "writes(out)", "  take(pair: both);\n");
     let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
     assert!(verdict.is_ok(), "{verdict:?}");
     assert!(

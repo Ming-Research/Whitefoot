@@ -91,6 +91,15 @@ enum Held {
     Unsettled,
 }
 
+/// The positions inside one position: `positions` gives the goals of those a
+/// call's contract reads select at, and `goals` the ones met so far, over the
+/// enclosing function's parameters.
+#[derive(Default)]
+struct Inside<'p> {
+    positions: &'p [(CapturedValue, GoalExpression)],
+    goals: Vec<GoalExpression>,
+}
+
 /// How far a place read from its root down follows the paths of a boundary.
 #[derive(Clone, Debug, PartialEq)]
 struct Reading {
@@ -488,6 +497,9 @@ impl Checker<'_, '_> {
                         _ => PlaceStep::Index(at),
                     });
                 }
+                ContractReadStep::Computed(term, definitions) if definitions.is_empty() => {
+                    path.push(PlaceStep::Index(self.position_place(term).unwrap_or_else(CapturedValue::unknown)));
+                }
                 ContractReadStep::Projected(_) | ContractReadStep::Computed(..) => {
                     path.push(PlaceStep::Index(CapturedValue::unknown()));
                 }
@@ -617,11 +629,12 @@ impl Checker<'_, '_> {
             let place = self.types.captured_places.get(place);
             return self.held_place(function, &place, bindings);
         }
+        let mut inside = Inside { positions, goals: Vec::new() };
         positions
             .iter()
             .find(|(captured, _)| *captured == at)
-            .and_then(|(_, goal)| self.call_state_goal(function, goal, bindings))
-            .map_or(Held::Unsettled, |goal| Held::Known(goal_position(goal, Vec::new())))
+            .and_then(|(_, goal)| self.call_state_goal(function, goal, &mut inside, bindings))
+            .map_or(Held::Unsettled, |goal| Held::Known(goal_position(goal, inside.goals)))
     }
 
     fn held_place(
@@ -652,6 +665,7 @@ impl Checker<'_, '_> {
                     root,
                     projections,
                     CheckedType::Integer(IntegerType::U64),
+                    &mut Inside::default(),
                     bindings,
                 )
             })
@@ -664,6 +678,7 @@ impl Checker<'_, '_> {
         &self,
         function: &FunctionSignature,
         goal: &GoalExpression,
+        inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
         match goal {
@@ -672,7 +687,7 @@ impl Checker<'_, '_> {
                 projections,
                 ty,
                 ..
-            }) => self.call_state_datum(function, *root, projections.clone(), *ty, bindings),
+            }) => self.call_state_datum(function, *root, projections.clone(), *ty, inside, bindings),
             GoalExpression::Datum(GoalDatum::Literal(_) | GoalDatum::NamedConst { .. }) => {
                 Some(goal.clone())
             }
@@ -690,10 +705,36 @@ impl Checker<'_, '_> {
                 result: *result,
                 arguments: arguments
                     .iter()
-                    .map(|argument| self.call_state_goal(function, argument, bindings))
+                    .map(|argument| self.call_state_goal(function, argument, inside, bindings))
                     .collect::<Option<_>>()?,
             }),
         }
+    }
+
+    /// The position `at` a read inside another position selects at, numbered
+    /// as [`range_term_goal`] numbers the ones of a boundary's own clause, its
+    /// goal joining those `inside`. A sum is left unsettled: two sums of the
+    /// same values may be written in different orders.
+    fn call_state_position(
+        &self,
+        function: &FunctionSignature,
+        at: CapturedValue,
+        inside: &mut Inside<'_>,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<CapturedValue> {
+        let CaptureId::ContractRead { call, .. } = at.capture else {
+            return None;
+        };
+        let positions = inside.positions;
+        let (_, goal) = positions.iter().find(|(captured, _)| *captured == at)?;
+        let GoalExpression::Datum(_) = goal else {
+            return None;
+        };
+        let goal = self.call_state_goal(function, goal, inside, bindings)?;
+        let position = u32::try_from(inside.goals.len()).ok()?;
+        let captured = CapturedValue::new(CaptureId::ContractRead { call, position }, CapturedTerm::Opaque);
+        inside.goals.push(goal);
+        Some(captured)
     }
 
     fn call_state_datum(
@@ -702,6 +743,7 @@ impl Checker<'_, '_> {
         root: BindingId,
         mut projections: Vec<GoalProjection>,
         ty: CheckedType,
+        inside: &mut Inside<'_>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Option<GoalExpression> {
         let (ordinal, parameter) = function.parameters.iter().enumerate().find(|(_, parameter)| {
@@ -721,11 +763,12 @@ impl Checker<'_, '_> {
                             CaptureId::ValueDetermined,
                             term,
                         ))
-                    } else {
-                        let parameter = self.captured_parameter(*at, bindings)?;
+                    } else if let Some(parameter) = self.captured_parameter(*at, bindings) {
                         GoalProjection::FormalSubscript {
                             ordinal: function.ordinal(parameter).ok()? as u32,
                         }
+                    } else {
+                        GoalProjection::Subscript(self.call_state_position(function, *at, inside, bindings)?)
                     };
                 }
                 _ => return None,

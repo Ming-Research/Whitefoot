@@ -201,6 +201,7 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
     CheckedFunction {
         parameters: function.parameters.clone(),
         result_mode: function.result_mode,
+        result_nodes: function.result_nodes.clone(),
         requirements: function.requirements.clone(),
         body: Some(vec![CheckedStatement::Return {
             node_path: site.clone(),

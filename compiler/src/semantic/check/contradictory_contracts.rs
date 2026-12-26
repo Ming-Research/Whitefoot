@@ -166,7 +166,7 @@ impl TypeContext<'_> {
             result_mode: signature.result_mode,
             requirements,
             moved_clauses: moved.clone().unwrap_or_default(),
-            ..self.declarations.declared(signature)
+            ..self.declarations.declared(signature)?
         };
         let row = EntailmentCallee::from_signature(
             signature

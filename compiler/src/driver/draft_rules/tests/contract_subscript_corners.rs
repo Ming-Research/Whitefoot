@@ -48,6 +48,26 @@ pub(super) fn assert_verdicts(programs: &[(&str, String, Expected)]) {
     assert!(found.is_empty(), "{} of {}:\n{}", found.len(), programs.len(), found.join("\n"));
 }
 
+/// [`assert_verdicts`] of programs written in any layout.
+pub(super) fn assert_programs(programs: Vec<(&str, String, Expected)>) {
+    let programs = programs
+        .into_iter()
+        .map(|(name, items, expected)| (name, laid_out(&items), expected))
+        .collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
+/// `items` in the one layout a program has [FORM-1].
+pub(super) fn laid_out(items: &str) -> String {
+    let rendered = crate::canonical_format(
+        &[crate::SourceInput::new("draft.wf", items.as_bytes())],
+        crate::FormatGrammar::Program,
+        crate::CompilerLimits::default(),
+    )
+    .unwrap_or_else(|failure| panic!("{failure}\n{items}"));
+    String::from_utf8(rendered[0].bytes.to_vec()).expect("text")
+}
+
 const FIXED: &str = "rows: &Array<Slots<u8, 8>, 4>, i: u64";
 const RUNS: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64";
 const BOUNDS: &str = "  requires i < b^.len;\n  requires b^[i].len < a^.len;\n";
@@ -334,17 +354,28 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
         source
     };
     // With `a` its own reference parameter the call asks whether `probe`'s
-    // contract names the nested read, which the active rules that judge it
-    // here do not form; the draft accepts it, and the call stops.
+    // contract names the nested read.
     let passed_on = owned(source(nested, false, false, "0_u64", "5_u64"))
         .replace("probe(a: Array<", "probe(a: &Array<")
         .replace("a[rows^", "a^[rows^")
         .replace("mark(a: &a,", "mark(a: a,");
+    let named = "requires a^[rows^[0_u64].len].len";
+    assert!(passed_on.contains(named));
+    let another_row = passed_on.replace(named, "requires a^[rows^[1_u64].len].len");
+    // The row the contract speaks of is not the one the call passes.
+    let written_before = passed_on.replacen(
+        "  if rows^[5_u64].len < 8_u64 {",
+        "  if rows^[0_u64].len < 8_u64 {\n    place_back(window: &rows^[0_u64], value: 0_u8);\n  }\n  if rows^[5_u64].len < 8_u64 {",
+        1,
+    );
+    assert_ne!(written_before, passed_on);
     assert_verdicts(&[
         ("flat, a tested row", source(flat, false, true, "i", "5_u64"), Accepted),
         ("flat, a row a field selects, tested", source(flat, true, true, "at", "5_u64"), Accepted),
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
-        ("two literal rows, the outer rows passed on", passed_on, Stops),
+        ("two literal rows, the outer rows passed on", passed_on, Accepted),
+        ("the contract names another row", another_row, Rejected("EFF-5", "")),
+        ("the row is written before the call", written_before, Stops),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
         ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),

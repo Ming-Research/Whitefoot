@@ -44,7 +44,7 @@ fn a_range_clause_states_that_two_values_differ() {
             "fn never() -> r: unit pure contract {\n  requires 1_u64 <= 0_u64;\n} {\n  return unit;\n}\n\n",
             "Option<u32>",
             UNLIKE,
-            "  let held = a[1_u64];\n  match held {\n    Some(value: v) => {\n    }\n    None() => {\n      never();\n    }\n  }\n",
+            "  let one = a[1_u64];\n  match one {\n    Some(value: v) => {\n    }\n    None() => {\n      never();\n    }\n  }\n",
         ),
         Rejected("REL-6", "never()"),
     ));

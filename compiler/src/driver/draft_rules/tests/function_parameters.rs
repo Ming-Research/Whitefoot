@@ -6,30 +6,11 @@
 //! with the bounds of what it reads, are owed after it. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
-use super::contract_subscript_corners::assert_verdicts;
+use super::contract_subscript_corners::Expected::{Accepted, Rejected};
+use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::{MAIN, judge};
 use crate::RuleSet;
 use crate::semantic::judged_bindings::bindings;
-
-/// `items` in the one layout a program has [FORM-1].
-fn laid_out(items: &str) -> String {
-    let rendered = crate::canonical_format(
-        &[crate::SourceInput::new("draft.wf", items.as_bytes())],
-        crate::FormatGrammar::Program,
-        crate::CompilerLimits::default(),
-    )
-    .unwrap_or_else(|failure| panic!("{failure}\n{items}"));
-    String::from_utf8(rendered[0].bytes.to_vec()).expect("text")
-}
-
-fn assert_programs(programs: Vec<(&str, String, Expected)>) {
-    let programs = programs
-        .into_iter()
-        .map(|(name, items, expected)| (name, laid_out(&items), expected))
-        .collect::<Vec<_>>();
-    assert_verdicts(&programs);
-}
 
 /// `{ clauses }` as a contract, and nothing for no clause [FN-8].
 fn contract(clauses: &str) -> String {

@@ -349,7 +349,8 @@ fn a_binding_of_a_new_form_is_judged_as_a_call() {
         ("actual's constant, which allows less", bind(plain, less), owed),
         ("both range clauses", bind(range, wider), None),
         ("both range clauses, the actual's stronger", bind(wider, range), owed),
-        ("actual's range clause alone", bind(plain, range), owed),
+        // The formal names no place of `a`, which FN-4 judges first.
+        ("actual's range clause alone", bind(plain, range), Some(("FN-4", "fn twice"))),
     ]);
 }
 

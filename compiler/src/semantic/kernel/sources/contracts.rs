@@ -603,7 +603,9 @@ impl Binder<'_> {
     ) -> Result<Option<ValueId>, StateFailure> {
         match (&read.root, self) {
             (Root::Local(id), Self::Next { binder, value, .. }) if id == binder => Ok(Some(*value)),
-            (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. }) => {
+            // A subscript below an exit's read may name a result, which the
+            // state has no root for.
+            (Root::Parameter(_) | Root::Local(_), Self::Next { at, .. } | Self::Body { at, results: Some(_) }) => {
                 let Some(subscripts) = self.subscripts(state, read, evaluated)? else {
                     return Ok(None);
                 };

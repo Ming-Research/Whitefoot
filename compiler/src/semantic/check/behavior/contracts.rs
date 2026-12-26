@@ -896,13 +896,20 @@ fn normalize_substituted_constants(expression: &mut ExpandedClauseExpression) {
 
 impl<'unit> DeclarationInventory<'unit> {
     /// `signature`'s declaration with no parameter, clause or body.
-    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> CheckedFunction {
+    pub(in crate::semantic::check) fn declared(&self, signature: &FunctionSignature) -> Result<CheckedFunction, CheckStop> {
         let module = self
             .resolved
             .declaration(signature.declaration)
             .and_then(crate::DeclarationRecord::module)
             .unwrap_or(crate::ModuleId::BUNDLE_ROOT);
-        CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+        Ok(CheckedFunction {
+            result_nodes: signature
+                .results
+                .iter()
+                .map(|result| Ok(self.tree.path(result.rtype)?.clone()))
+                .collect::<Result<_, CheckStop>>()?,
+            ..CheckedFunction::declared(signature.id, signature.declaration, module, &signature.name, signature.result)
+        })
     }
 
     /// The body-less function one contract query or formation judgment
@@ -953,7 +960,7 @@ impl<'unit> DeclarationInventory<'unit> {
             requirements,
             held_parameters: signature.checked_held_parameters()?,
             requirement_places,
-            ..self.declared(signature)
+            ..self.declared(signature)?
         })
     }
 }
