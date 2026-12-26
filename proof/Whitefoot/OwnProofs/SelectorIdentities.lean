@@ -294,7 +294,7 @@ theorem AllSeparate.event (ha : AllSeparate n n a.holders) (c : Ctx Ty) {e : Ev 
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | transfer | join | decide => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c (he.1 x (by simp [Ev.names])) (headName_place he (by simp [Ev.places]))
   | formEntries x p keys i =>

@@ -184,7 +184,7 @@ def Strikes (sa : SAccess Ty) (y : String) : Prop :=
   ∃ q : RPlace Ty, sa.locs = [Loc.path q] ∧ q.root = .binding y ∧ .deref ∉ q.steps
 
 omit [DecidableEq Ty] in
-theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Option KeyRead) :
+theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Option (Subject Ty)) :
     Strikes (⟨kind, [bindingLoc y], mark, none, key⟩ : SAccess Ty) y := ⟨⟨.binding y, []⟩, rfl, rfl, by simp⟩
 
 /-- An operand's one access that is no read consumes a place of the binding it

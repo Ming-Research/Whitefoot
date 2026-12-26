@@ -311,7 +311,7 @@ theorem SelectorsLive.event {a : AState Ty} (ha : SelectorsLive a) (ht : Targets
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer => exact ha
+  | read | test | storeRef | branch | transfer | decide => exact ha
   | formRef x p => exact ha.form x hf.referent
   | formRange x p lo hi => exact ha.range x lo hi hf.referent
   | formEntries x m keys i =>

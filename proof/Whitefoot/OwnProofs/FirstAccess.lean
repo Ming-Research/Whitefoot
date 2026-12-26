@@ -154,10 +154,10 @@ inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
   | whole (x : String) (locs : List (Loc Ty)) : First c a ⟨.write, locs, false, some (wholeOf x), none⟩
   /-- A read of the valid reference variable a place goes through, or a map's
   key is read through. -/
-  | held {x : String} {key : Option KeyRead} (h : FirstEvent.Valid a.holders x) :
+  | held {x : String} {key : Option (Subject Ty)} (h : FirstEvent.Valid a.holders x) :
       First c a ⟨.read, [bindingLoc x], false, none, key⟩
   /-- A read of the live binding a captured subscript is of. -/
-  | live {x : String} {key : Option KeyRead} (h : x ∈ a.live) : First c a ⟨.read, [bindingLoc x], false, none, key⟩
+  | live {x : String} {key : Option (Subject Ty)} (h : x ∈ a.live) : First c a ⟨.read, [bindingLoc x], false, none, key⟩
   /-- An access of a place that goes through no reference variable. -/
   | at_ {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty} (nw : kind ≠ .write)
       (through : holderOf c p = none) (parts : namesPart p = false)
@@ -214,7 +214,7 @@ theorem word_first (through : holderOf c p = none) (parts : namesPart p = false)
   | _ => simp [hr] at hx
 
 /-- A read of a binding the state holds a value in. -/
-theorem readable_first {x : String} {key : Option KeyRead} (h : a.readable x = true) :
+theorem readable_first {x : String} {key : Option (Subject Ty)} (h : a.readable x = true) :
     First c a ⟨.read, [bindingLoc x], false, none, key⟩ := by
   rcases Bool.or_eq_true_iff.mp h with live | valid
   · exact .live (List.contains_iff_mem.mp live)
@@ -569,6 +569,8 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
       exact .at_ (by simp) (through_none quiet) (no_part okp) (fun _ => rp.2)
         (np.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
   | read p | test p _ | branch p | handle _ p =>
+    exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
+  | decide p claim =>
     exact access (by simp [Ev.places]) (by simpa [evStep] using clean) h
   | atomicBegin x p g =>
     simp only [evStep, List.append_eq_nil_iff] at clean

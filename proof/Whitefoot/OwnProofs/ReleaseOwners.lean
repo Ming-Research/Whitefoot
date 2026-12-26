@@ -923,7 +923,7 @@ variable {ok : String → Prop} {xs ys : List (SAccess Ty)} {kind : AccessKind}
 private theorem targets_nil : Targets (Ty := Ty) ok [] kind := by simp [Targets]
 
 private theorem targets_cons {k : AccessKind} {ls : List (Loc Ty)} {mark : Bool} {pl : Option (RPlace Ty)}
-    {key : Option KeyRead} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
+    {key : Option (Subject Ty)} : Targets ok (⟨k, ls, mark, pl, key⟩ :: xs) kind ↔
     (k = kind → ∀ l ∈ ls, Joins.Allowed ok l.root) ∧ Targets ok xs kind := by
   simp [Targets]
 
@@ -1117,7 +1117,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
   | transfer g n => exact targets_transfer hn (List.mem_of_getElem? hb) g n k
   | atomicBegin x p g =>
     simp [evAccesses, Destination.source (b := c.body) (hs x (by simp [Ev.names]))]
-  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle
+  | read | test | branch | ret | share | scopeExit | storeRef | start | join | joinOne | input | handle | decide
   | atomicEnd =>
     simp [evAccesses]
 

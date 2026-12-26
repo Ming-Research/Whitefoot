@@ -205,7 +205,7 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
 /-- An access that consumes a place itself has the type written at its
 address. -/
 theorem consume_address {p : RPlace Ty} (kind : acc.kind = .consume) {k : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    {key : Option KeyRead}
+    {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨k, locs, mark, some p, key⟩ = true) : ∃ t, d.b.placeTy d.R.tc p = some t ∧
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
@@ -447,7 +447,7 @@ end Emptied
 /-- A row cut after an event consumed a place itself, before which it only
 read. -/
 theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty}
-    {key : Option KeyRead} (eq : accs d pre e = A ++ ⟨.consume, locs, mark, some p, key⟩ :: B)
+    {key : Option (Subject Ty)} (eq : accs d pre e = A ++ ⟨.consume, locs, mark, some p, key⟩ :: B)
     (reads : ∀ s ∈ A, s.kind = .read) (lt : (nodeAccesses d.widths d.context d.input pre).length + A.length < d.made)
     {gone : List String} (plain : ∀ y ∈ gone, d.b.isRef y = false)
     (since : ∀ i s, (nodeAccesses d.widths d.context d.input pre).length + A.length < i → i < d.made →

@@ -277,6 +277,10 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
   | atomicEnd x =>
     simp only [evAccesses]
     exact .nil
+  | decide h claim =>
+    simp only [evAccesses]
+    exact .append (.of_reads (allReads_resolve _ _ _))
+      (.cons wholeIn_placed (.cons (fun _ _ _ hl => by cases hl) .nil))
 
 end WholeNames
 end Kernel

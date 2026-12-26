@@ -309,7 +309,7 @@ theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holde
 omit U in
 /-- An access of the place itself goes through a referent step only from a
 reference variable. -/
-theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead} {acc : Access}
+theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)} {acc : Access}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) (through : holderOf d.context p = none) : .deref ∉ p.steps := by
   simp only [accessHeld] at held
@@ -321,7 +321,7 @@ theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Op
 
 /-- An access of the place itself is of a place that is there, whose value is
 an owned one and fits the type written. -/
-theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
+theorem itself {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (kind != .read) l = true)
     {acc : Access} {dests : List Place}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc
@@ -344,7 +344,7 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
 
 /-- The strand may write or consume the place itself, where the row covers it
 and no location of it is a read-only state. -/
-theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nonread : kind ≠ .read)
+theorem writes {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)} (nonread : kind ≠ .read)
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true)
     (kept : ∀ l ∈ resolve (d.after pre) p, ∀ x, l.root = .state x → d.b.readsOnly d.R.tc x = false)
     {acc : Access} {dests : List Place}
@@ -373,7 +373,7 @@ theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     fun w => absurd (kind.symm.trans w) (by simp)
 
 /-- The read or the consumption of the place itself goes on. -/
-theorem takes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nw : kind ≠ .write)
+theorem takes {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)} (nw : kind ≠ .write)
     (inside : (⟨kind, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e) {acc : Access}
     {value : Option Held} (T : Tries d acc value ⟨kind, resolve (d.after pre) p, mark, some p, key⟩)
     (beside : ∀ g ∈ K, g.covers acc.place = false) : GoesOn d acc := by

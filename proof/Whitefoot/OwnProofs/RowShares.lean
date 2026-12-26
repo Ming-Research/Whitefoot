@@ -626,11 +626,11 @@ theorem placed_read {a : AState Ty} {sa : SAccess Ty} (h : sa.kind = .read) : Pl
 
 omit [DecidableEq Ty] in
 theorem placed_none {a : AState Ty} {k : AccessKind} {ls : List (Loc Ty)} {u : Bool}
-    {key : Option KeyRead} : Placed a ⟨k, ls, u, none, key⟩ := fun _ _ h => by cases h
+    {key : Option (Subject Ty)} : Placed a ⟨k, ls, u, none, key⟩ := fun _ _ h => by cases h
 
 omit [DecidableEq Ty] in
 theorem placed_at {a : AState Ty} {k : AccessKind} {u : Bool} {p : RPlace Ty}
-    {key : Option KeyRead} : Placed a ⟨k, resolve a p, u, some p, key⟩ := fun _ _ h => by cases h; rfl
+    {key : Option (Subject Ty)} : Placed a ⟨k, resolve a p, u, some p, key⟩ := fun _ _ h => by cases h; rfl
 
 omit [DecidableEq Ty] in
 theorem moved_read {ls : List (Leaf Ty)} {sa : SAccess Ty} (h : sa.kind = .read) : MovedFrom ls sa :=
@@ -638,7 +638,7 @@ theorem moved_read {ls : List (Leaf Ty)} {sa : SAccess Ty} (h : sa.kind = .read)
 
 omit [DecidableEq Ty] in
 theorem moved_none {ls : List (Leaf Ty)} {k : AccessKind} {locs : List (Loc Ty)} {u : Bool}
-    {key : Option KeyRead} : MovedFrom ls ⟨k, locs, u, none, key⟩ := fun _ _ h => by cases h
+    {key : Option (Subject Ty)} : MovedFrom ls ⟨k, locs, u, none, key⟩ := fun _ _ h => by cases h
 
 omit [DecidableEq Ty] in
 theorem placed_resolve (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) :

@@ -28,17 +28,36 @@ structure KeyRead where
   byte : Option Nat
   deriving DecidableEq
 
+/-- What a static access with no written place of its own is of, where its
+locations do not say: a read of a map's key, or the one access of the word of
+the one-word cell that the handle at `handle` names, a claim where `claim`
+says so [SHARE-3]. -/
+inductive Subject (Ty : Type) where
+  | key (read : KeyRead)
+  | word (handle : RPlace Ty) (claim : Bool)
+  deriving DecidableEq
+
 /-- One access a node's step makes: its kind and the locations its place may
 be, with the first consumption of an in-place update identified [OP-12], and
 the written place it is at, which the step resolves when it makes the access
 (`accessHeld`); `none` for an access of a whole binding, whose place the
-locations give, and for a read of a key's byte, whose place `key` gives. -/
+locations give, for a read of a key's byte and for the access of a cell's
+word, whose places `subject` gives. The word is at no location, since a
+location is a path of the storage a handle is in and no path reaches a word
+[EXEC-2]: what judges an event's locations, an effect row's cover first,
+judges the read of its handle and not the word [SHARE-3]. -/
 structure SAccess (Ty : Type) where
   kind : AccessKind
   locs : List (Loc Ty)
   updateTarget : Bool
   place : Option (RPlace Ty)
-  key : Option KeyRead
+  subject : Option (Subject Ty)
+
+/-- Whether an access is of a cell's word. -/
+def SAccess.isWord (s : SAccess Ty) : Bool :=
+  match s.subject with
+  | some (.word ..) => true
+  | _ => false
 
 /-- The location of a binding's whole value. -/
 def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
@@ -68,8 +87,8 @@ symbol is captured from, then the bytes the reference there names, in order,
 def keyAccesses (kw : KeyWidths) (b : Body Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
   match b.keyVar? i with
   | some k =>
-    ⟨.read, [bindingLoc k], false, none, some ⟨k, i, none⟩⟩ ::
-      (List.range (kw i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some ⟨k, i, some n⟩⟩
+    ⟨.read, [bindingLoc k], false, none, some (.key ⟨k, i, none⟩)⟩ ::
+      (List.range (kw i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some (.key ⟨k, i, some n⟩)⟩
   | none => []
 
 /-- Whether a location selects a range's elements rather than one place. -/
@@ -305,7 +324,9 @@ evaluates its right side before its target [OP-10, SET-1]; the binding can lie
 over the window. An atomic
 statement reads its handle once and writes its binding the reference to the
 object's state before it begins; its guard's reads, and its completion, are
-steps of the statement and not of the node's row [SHARE-2, SHARE-3]. Forming
+steps of the statement and not of the node's row [SHARE-2, SHARE-3]. A read or
+a claim of a one-word cell reads the cell's handle and then makes the one access of
+its word [SHARE-3]. Forming
 a map's entries reads the key set that selects them [OP-4]. The event
 is the node's at index `k`, which names its temporaries (`evTempReleases`). -/
 def evAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (SAccess Ty)
@@ -381,6 +402,9 @@ def evAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty 
   | .atomicBegin x h _ =>
     resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩, ⟨.write, [bindingLoc x], false, none, none⟩]
   | .atomicEnd _ => []
+  | .decide h claim =>
+    resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩,
+      ⟨if claim then .write else .read, [], false, none, some (.word h claim)⟩]
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
 in the state its predecessors leave. -/
@@ -471,10 +495,11 @@ def tailCallEnds (evs : List (Ev Ty)) : Bool :=
   | some i => (evs.drop (i + 1)).all Ev.isScopeExit
 
 /-- Whether an event starts or joins a strand [WAIT-3], shares an object's
-handle [EXEC-2], or begins or ends an atomic statement [SHARE-2]. -/
+handle [EXEC-2], begins or ends an atomic statement [SHARE-2], or reads or
+claims a one-word cell [SHARE-3]. -/
 def Ev.concurrent : Ev Ty → Bool
   | .start .. | .join | .joinOne _ => true
-  | .handle .. | .atomicBegin .. | .atomicEnd _ => true
+  | .handle .. | .atomicBegin .. | .atomicEnd _ | .decide .. => true
   | _ => false
 
 /-- The callee and the substituted written paths of an event that calls a
@@ -805,6 +830,7 @@ def Ev.names : Ev Ty → List String
   | .handle x h => x :: h.root.name?.toList
   | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
+  | .decide h _ => h.root.name?.toList
 
 /-- The reference variables whose loop-head identities (`Sym.header`) the
 places an event writes name. The construct table writes only values the source
@@ -1127,6 +1153,11 @@ theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = tr
   · simp only [readOnlyHandleOf, Bool.and_eq_true] at read
     exact read.1.1.1
 
+/-- The type of the word of the one-word cell the handle at `h` names, if its
+type names one. -/
+def Body.wordTy (tc : TypeCells Ty) (b : Body Ty) (h : RPlace Ty) : Option Ty :=
+  (b.placeTy tc h).bind fun t => if tc.handle t then tc.state t else none
+
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
@@ -1262,6 +1293,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     match b.placeTy tc p, b.placeTy tc q with
     | some t, some u => t == u
     | _, _ => false
+  | .decide h _ => (b.wordTy tc h).isSome
   | _ => true
 
 /-- The places an atomic statement's guard reads, through its binding. -/
@@ -1877,11 +1909,18 @@ bounds, in the store `now` the step's accesses before it leave, as the step
 makes the access [EXEC-5]; a reference parameter's root is the target the
 store `entry` the step starts from holds, as at a formation
 (`formationStore`). A write or a take lands in storage a write may reach
-(`Loc.stored`). -/
+(`Loc.stored`). The access of a cell's word is at a whole word and is a claim
+exactly where its event claims [SHARE-3]; which cell's it is, `accessHeld`
+says. -/
 def accessMatches (tc : TypeCells Ty) (val : Valuation) (entry now : Store) (act : ActId)
     (dests : List Place) (a : Access) (s : SAccess Ty) : Bool :=
   a.kind == s.kind && a.updateTarget == s.updateTarget && (!a.updateTarget || dests == [a.place]) &&
-    s.locs.any (fun l =>
+    match s.subject with
+    | some (.word _ claim) =>
+      a.claim == claim && match a.place with
+        | ⟨.word _, []⟩ => true
+        | _ => false
+    | _ => s.locs.any (fun l =>
       concretizesB tc val (formationStore entry now act l.known.root) act l a.place &&
         (l.boundedAt tc val (formationStore entry now act l.known.root) act &&
           (a.kind == .read || l.stored tc val (formationStore entry now act l.known.root) act a.place)))
@@ -2475,6 +2514,18 @@ def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Op
       | some _ => false
   | _, _ => false
 
+/-- Whether access `a` is of the word of the one-word cell whose handle the
+place `h` holds [SHARE-3]: the one place it selects, resolved as the step
+makes the access, holds a handle, and the access is at that object's word. -/
+def wordHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
+    (prior : List RowEvent) (a : Access) (h : RPlace Ty) : Bool :=
+  match RowEdit.fresh c val entry now rt act (boundSoFar act prior) h with
+  | some (.one q) =>
+    match now.get? q with
+    | some (.owned (.handle o)) => a.place == ⟨.word o, []⟩
+    | _ => false
+  | _ => false
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
@@ -2498,7 +2549,8 @@ parents and current variants, and the address of each edit and of each read
 but a descriptor word's has the written place's type (`editTyped`). A read is
 at a place one of its locations could be written at (`Loc.stored`), or at the
 length of selected entries, where it finds their number. A whole binding has no written place, and its locations give its place. A
-read of a key has none either, and owes what `keyHeld` asks. -/
+read of a key has none either, and owes what `keyHeld` asks, and the access of
+a cell's word what `wordHeld` asks. -/
 def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId) (prior : List RowEvent)
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
@@ -2508,7 +2560,9 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
         (a.kind != .read || RowEdit.lengthPlace c.tc now rt a.place ||
           s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
     | none => false
-  | none => s.key.all (keyHeld c val entry now rt act prior a)
+  | none => s.subject.all fun
+    | .key r => keyHeld c val entry now rt act prior a r
+    | .word h _ => wordHeld c val entry now rt act prior a h
 
 /-- `accessHeld` of each access among a row's records `es`, each with the
 records before it, `prior` and those of `es` before it, in the store before
@@ -3470,18 +3524,23 @@ inductive RefCheck where
 
 /-- What a write of an event leaves at its place: the value a source gives
 from its operands' values (`srcGives`); a value the step's code does not
-choose, `none` where the row found none; or a reference, which the check
-named judges. -/
+choose, `none` where the row found none; a reference, which the check
+named judges; or a claim's word, which holds a value of type `t` after it
+whether the claim won or lost [SHARE-3]. -/
 inductive Written (Ty : Type) where
   | source (s : Src Ty) (vs : List (Option Held))
   | value (h : Option Held)
   | reference (check : RefCheck)
+  | word (t : Option Ty)
 
 /-- Whether a write that left `h` at its place left what `Written` says. -/
 def Written.leaves (tc : TypeCells Ty) (h : Option Held) : Written Ty → Bool
   | .source s vs => h.any (srcGives tc s vs)
   | .value v => v.isSome && h == v
   | .reference _ => true
+  | .word t => match h with
+    | some (.owned v) => t.any (fitsTy tc · v)
+    | _ => false
 
 /-- Part `i` of the owned value an operand gave. -/
 def heldPart (h : Option Held) (i : Nat) : Option Held :=
@@ -3527,7 +3586,8 @@ consumption found [OP-10]; an owned selection and a destructuring each part
 of their operand that a binder names or `..` covers [OWN-13]; a self-tail
 call its arguments and a transfer what they hold [FN-10]. The binding of a
 formation, a selection through a reference and an atomic statement's begin
-holds a reference. The other events write nothing in their row: the value a
+holds a reference. A claim leaves its cell's word with a value of the type the
+cell holds. The other events write nothing in their row: the value a
 control writes later is the control's (`Control.pendingDest`). -/
 def evWrites (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (k n : Nat)
     (e : Ev Ty) : List (Written Ty) :=
@@ -3552,6 +3612,7 @@ def evWrites (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Op
   | .formRange _ b _ _ => if (c.body.placeTy c.tc b).isSome then [.reference .bound] else []
   | .selectRef _ _ bs => bs.map fun _ => .reference .bound
   | .atomicBegin _ _ _ => [.reference .bound]
+  | .decide h claim => if claim then [.word (c.body.wordTy c.tc h)] else []
   | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
   | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 

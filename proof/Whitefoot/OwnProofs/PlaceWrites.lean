@@ -152,7 +152,7 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
     (lt : (nodeAccesses d.widths d.context d.input pre).length + n < d.made)
     (found : foundAt (CutRow.snap d) (RowEvent.accesses d.events)
       ((nodeAccesses d.widths d.context d.input pre).length + n) = some v)
-    {p : RPlace Ty} {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
+    {p : RPlace Ty} {kind : AccessKind} {mark : Bool} {key : Option (Subject Ty)}
     (at_ : (accs d pre e)[n]? = some ⟨kind, resolve (d.after pre) p, mark, some p, key⟩)
     (usable : ∀ {row : Row P} {s : Store} {acc : List RowEvent}
       (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc),
@@ -228,7 +228,7 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K
 
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
-theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
+theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option (Subject Ty)}
     (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
     (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧ ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
@@ -254,7 +254,7 @@ boundary left them and what it writes is an owned value an entry of the place's
 type can hold. -/
 theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.b.isRef y = false)
     (same : ∀ R, Off d left' R → d.store.root? R = I.s₁.root? R)
-    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
+    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option (Subject Ty)}
     (inside : (⟨.write, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e)
     (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩)
     (fits : ∀ t, d.b.placeTy d.R.tc p = some t → ∀ v, value = some v → ∃ w, v = .owned w ∧

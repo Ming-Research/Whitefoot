@@ -1203,7 +1203,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
       all_goals first
         | exact hy
         | exact mem_write (mem_write hy)
-  | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd =>
+  | read | test | branch | decide | storeRef | transfer | join | atomicBegin | atomicEnd =>
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
   | joinOne x | input x _ | handle x _ =>
     refine ⟨fun hy => ?_, fun hy => .inl (mem_bind (s := writeEffect c a (wholeOf x)) x (mem_write hy))⟩
@@ -1708,6 +1708,13 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
       · obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
         exact .inr (.inr (.inl (List.mem_append_right _ (List.mem_singleton_self _))))
+  | decide h claim =>
+    rcases List.mem_append.mp hsa with h' | h'
+    · exact absurd hk (noWrites_resolve c a h sa h')
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h'
+      rcases h' with rfl | rfl
+      · simp at hk
+      · cases hl
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [evAccesses] at hsa
   | transfer => exact absurd hok.plain (by simp [Ev.isTransfer])
 

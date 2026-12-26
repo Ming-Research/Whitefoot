@@ -1057,7 +1057,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | transfer | join | decide => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne | input => exact (ha.write _ _).bind _
   | handle => exact (ha.write _ _).bind _

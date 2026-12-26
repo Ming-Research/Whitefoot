@@ -319,7 +319,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
 
 /-- The type at the address of a write or a consumption of a place itself. -/
 theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
-    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
@@ -344,7 +344,7 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
     (named : Named d.context (d.after pre) p)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
     (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty} (ty : d.b.placeTy d.R.tc p = some t)
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) : ∃ x, Chosen I G p x ∧ acc.place ∈ x.places := by
   simp only [accessHeld] at held

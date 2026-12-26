@@ -832,7 +832,10 @@ handle forms no path to, so nothing the block does with the handle's place
 reaches it; its guard reads through that binding [SHARE-2]. Its completion
 ends every reference rooted at the state, the binding's included: the
 statement's exclusive access ends there [SHARE-3], and the object may end its
-life with it, where the statement was the last of its handles [EXEC-2]. -/
+life with it, where the statement was the last of its handles [EXEC-2]. A
+read or a claim of a decision cell's word reads the cell's handle; the word is
+a root of its own that the handle forms no path to, so no reference ends and
+no binding changes [SHARE-3]. -/
 def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnRejection
   | .init x s => let (st, rs) := useLeaves c st s.leaves; ((writeEffect c st (wholeOf x)).bind x, rs)
   | .assign p s =>
@@ -905,6 +908,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
   | .atomicEnd x =>
     (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
+  | .decide h _ => (st, (accessRejection c st h).toList)
 
 /-! ## The pass over a body -/
 
@@ -1375,7 +1379,7 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
-  | .handle _ h | .atomicBegin _ h _ => [h]
+  | .handle _ h | .atomicBegin _ h _ | .decide h _ => [h]
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can

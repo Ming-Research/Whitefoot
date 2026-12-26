@@ -1129,6 +1129,19 @@ theorem ref_binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} (facts : EvFact
   obtain ⟨t, hd⟩ := facts.refs y hy
   exact untyped_binder_cert (fun t' h => by rw [hd] at h; cases h) (Or.inl hy)
 
+/-- A read or a claim of a cell's word: no read ends a reference, and the word
+is at no location. -/
+theorem cert_decide (c : Ctx Ty) (a : AState Ty) (k : Nat) (h : RPlace Ty) (claim : Bool) :
+    ∃ evs, Survives c a (.decide h claim) evs ∧
+      ∀ sa ∈ evAccesses kw c a k (.decide h claim), ∀ l' ∈ sa.locs, AnswersIn c (.decide h claim) sa l' evs := by
+  refine ⟨[], fun _ _ _ ev hev => by simp at hev, ?_⟩
+  intro sa hs l' hl'
+  simp only [evAccesses, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hs
+  rcases hs with hs | rfl | rfl
+  · exact .of_read (allRead_resolveAccesses c a h sa hs)
+  · exact .of_read rfl
+  · cases hl'
+
 theorem cert_formRef (c : Ctx Ty) (a : AState Ty) (k : Nat) (r : String) (p : RPlace Ty)
     (facts : EvFacts c a (.formRef r p)) :
     ∃ evs, Survives c a (.formRef r p) evs ∧
@@ -1231,6 +1244,7 @@ theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFa
   | handle x h => exact cert_reads c a k _ ((allRead_resolveAccesses c a h).append (AllRead.single rfl))
   | atomicBegin x h g => exact cert_atomicBegin c a k x h g facts
   | atomicEnd x => exact cert_reads c a k _ AllRead.nil
+  | decide h claim => exact cert_decide c a k h claim
 
 /-- An end take, for the accesses of it that are reads or write a whole binding:
 its destination is written after every reference into its window was ended. -/

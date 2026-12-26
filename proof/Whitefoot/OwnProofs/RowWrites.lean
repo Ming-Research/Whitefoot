@@ -177,6 +177,7 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | input x t => rfl
   | handle x h => simp [evWrites, evAccesses, resolve]
   | atomicEnd x => rfl
+  | decide h claim => cases claim <;> simp [evWrites, evAccesses, resolve]
 
 /-- What the check says of a node's first event, and of the rest. -/
 theorem matches_cons {P : Type} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
