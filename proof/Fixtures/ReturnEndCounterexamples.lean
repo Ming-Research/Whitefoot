@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Runs
 
 /-!
 # What the description of an execution leaves open about a call's end

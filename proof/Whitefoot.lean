@@ -1233,6 +1233,8 @@ import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.Runs
+import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1244,6 +1246,7 @@ import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
+import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.CallerRecords
