@@ -21,7 +21,7 @@ open OtherSteps
 /-- No reference the trace puts into a root selects a place of the root `x`, or
 has its range base or a selecting key set there. -/
 def Unreferred (t : History) (x : Root) : Prop :=
-  ∀ i e, t[i]? = some e → ∀ r ts b, e.kind = .refBind r ts b → ∀ q, q ∈ ts ∨ q ∈ b.places → q.root ≠ x
+  ∀ (i : Nat) (e : Event), t[i]? = some e → ∀ r ts b, e.kind = .refBind r ts b → ∀ q, q ∈ ts ∨ q ∈ b.places → q.root ≠ x
 
 section Trace
 
