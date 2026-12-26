@@ -24,8 +24,8 @@ from them for one program.
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
 conjunct, with the statement that gives each where there is one. Beside it,
-`S5-PREMISES/1882.md` lists those of `ContextPremises`, `S5-PREMISES/2067.md`
-those about what its judges separate, and `S5-PREMISES/1205.md` the rows #1205 changed. #762 owes every view the reader
+`S5-PREMISES/1882.md` and `S5-PREMISES/1923.md` list those of
+`ContextPremises`, `S5-PREMISES/2067.md` those about what its judges separate, and `S5-PREMISES/1205.md` the rows #1205 changed. #762 owes every view the reader
 gives.
 
 These are conditions of the proof and none of acceptance: a program that
