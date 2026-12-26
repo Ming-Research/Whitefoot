@@ -138,7 +138,7 @@ structure Leaves (w : Ongoing R) (m m' : Machine P) (e : Event) : Prop where
     ∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧ w.call.depth + 1 < X.frames.length ∧
       a.place ∈ k.dests
 
-omit [Code C P] [DecidableEq Ty] in
+omit [DecidableEq Ty] in
 theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m m' e where
   spares := .of_apart h
   source := .inl h
@@ -410,6 +410,7 @@ theorem Ongoing.At.row (at' : w.At m) (reach : R.Reached m) (history : R.AgreedR
         cases eq
         exact kept
       ends := fun rs eq => by rw [kind] at eq; cases eq
+      completes := fun o eq => by rw [kind] at eq; cases eq
       changes := fun x eq => by rw [kind] at eq; cases eq }
 
 /-! ## The stack a step of the strand leaves -/
