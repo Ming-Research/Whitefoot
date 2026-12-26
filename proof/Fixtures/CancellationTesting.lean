@@ -89,7 +89,7 @@ def waits (fires : Bool := true) (fire := cancelFire) (closeWatch := close "Canc
           nd [.scopeExit [["view"]]] [12],
           nd [retStatus 0] []] },
       cancelSource, cancelShare, cancelWatch, cancelState, fire, close "CancelSource", closeWatch, firing fires]
-    guards := [((0, "s"), fun hs => hs.all fun h => (ownedOf h).isTrue)]
+    guards := [((0, "s"), fun hs => hs.all fun h => (OwnFixture.ownedOf h).isTrue)]
     patch := [((0, 6), patchRow (fun _ v => v) fun
       | .atomicBegin o header next => .atomicBegin o { header with readOnly := true } next
       | ctl => ctl)] }
@@ -115,5 +115,10 @@ def clean (L : Lowered) : Bool :=
   (missed (waits (closeWatch := close "CancelWatch" false))).isEmpty false
 -- A firing through a watch writes a state its handle may only read.
 #eval expectEq "a firing through a watch" (missed (waits (fire := cancelFire "CancelWatch"))).isEmpty false
+
+-- What each control misses, for the plan of #1896.
+#eval IO.println s!"close: {missed (waits (closeWatch := close "CancelWatch" false))}"
+#eval IO.println s!"fire: {missed (waits (fire := cancelFire "CancelWatch"))}"
+#eval IO.println s!"cancelled: {(checkWalk waits).text}; unfired: {(checkWalk (waits false)).text}"
 
 end OwnCancel
