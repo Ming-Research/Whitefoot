@@ -579,12 +579,9 @@ structure Valid (m : Machine P) : Prop where
 theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · intro r h mem
-    obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
-    cases eq
-    rfl
+    exact Machine.start_rootExists mem
   · intro a h
-    cases List.mem_singleton.mp h
-    exact .inl rfl
+    exact .inl (Machine.start_acts h).1
   · intro t h
     cases List.mem_singleton.mp h
     refine ⟨.inl rfl, ?_⟩

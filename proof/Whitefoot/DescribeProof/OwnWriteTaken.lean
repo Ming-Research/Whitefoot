@@ -14,7 +14,7 @@ proved: that the write is attributed to the row and is apart from what the other
 read (`OwnWriteApart.lean`), that a new binding's place is fresh (`declared_fresh`), that
 no named constant changes (`makes_no_constant`), and which references the arrival after
 it counts as valid (`OwnWriteHistory.lean`). That what the state then observes is typed
-is a hypothesis here.
+is a hypothesis here, which `OwnWriteTyped.lean` gives.
 -/
 
 namespace Kernel
@@ -89,7 +89,8 @@ end Act
 
 /-! ## The act is taken -/
 
-variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {i j : Nat}
   {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
   {rt : Root → Option R.BodyTy} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
@@ -119,7 +120,7 @@ theorem declared_fresh (reach : ParametersReach R w src m prior s f body fn b n 
     cases at_
     exact fun same => new r mem (Root.binding.inj same).2
 
-theorem change_act (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem change_act (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) (known : act.WritesTyped st) {v : SValuation} (hv : held v)
@@ -182,7 +183,8 @@ theorem change_act (K : RowFacts R w permits src env m prior s f i j body fn b n
       intro r mem e
       have off := List.lookup_eq_none_iff.mp gone r mem
       simp [e] at off
-    refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took, fun r _ => by rw [place],
+    refine ⟨Place.binding f.readAct root, by rw [place]; exact at_p, by rw [← value]; exact put, entry, took,
+      fun r _ => by rw [place],
       kept_constants put rfl, declared_fresh K.reach outside placed own new at_p, typed, ?_, rfl⟩
     obtain ⟨z, eq⟩ := Option.isSome_iff_exists.mp some_
     rw [← value]
@@ -225,8 +227,8 @@ theorem change_older (laws : StateLaws (R.setting src)) (wf : st.WellFormed = tr
 
 /-- The act is taken into the store with the change, and the arrival after it has the
 validity the row's records leave, once what the state then observes is typed. -/
-theorem change_taken (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem change_taken (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
+    (free : RaceFreeRuns (R.started src start received) env) (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) {strand : Strand SourcePt} (found : m.strand? s = some strand)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}

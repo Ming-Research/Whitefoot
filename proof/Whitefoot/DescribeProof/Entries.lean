@@ -26,12 +26,13 @@ namespace Kernel
 
 namespace DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+  {received : entryStart.Formed}
 
 /-- An execution that takes no parallel group's permission took none up to an
 earlier machine. -/
 theorem noneTaken_suffix : ∀ (prior : List (Machine SourcePt)) (m n : Machine SourcePt)
-    (later : List (Machine SourcePt)), Execution (R.code src) env (m :: prior) → NoneTaken m →
+    (later : List (Machine SourcePt)), Execution (R.started src entryStart received) env (m :: prior) → NoneTaken m →
       (n :: later) <:+ (m :: prior) → NoneTaken n
   | [], m, n, later, _, none_, sub => by
     rcases List.suffix_cons_iff.mp sub with eq | shorter
@@ -49,8 +50,8 @@ theorem noneTaken_suffix : ∀ (prior : List (Machine SourcePt)) (m n : Machine 
 /-- What a piece takes of an execution it takes of each machine before the
 newest. -/
 theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env m prior) {n : Machine SourcePt} {later : List (Machine SourcePt)}
-    (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env n later :=
+    (so : DescribedSoFar (R := R) src env entryStart received m prior) {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env entryStart received n later :=
   { execution := execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))
     inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
@@ -148,12 +149,12 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
 /-- The four parts give what an activation's first arrival and a call's return
 are of the symbolic code. -/
 theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (known : CodeKnown R src) (so : DescribedSoFar (R := R) src env m prior) (reads : ReadsThere R src m prior)
+    (known : CodeKnown R src) (so : DescribedSoFar (R := R) src env entryStart received m prior) (reads : ReadsThere R src m prior)
     (states : ∀ p a inputs, R.Run src p a inputs → ∃ st, R.stateAt src p = some st)
-    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env n later)
-    (entries : EntryDescribed R src env m prior) (store : ReturnKeepsStore R src env m prior)
-    (guarantees : ReturnGivesGuarantees R src env m prior) (inPlace : InPlaceCallDescribed R src env m prior) :
-    EntersAndReturns R src env m prior := by
+    (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env entryStart n later)
+    (entries : EntryDescribed R src env entryStart m prior) (store : ReturnKeepsStore R src env entryStart m prior)
+    (guarantees : ReturnGivesGuarantees R src env entryStart m prior) (inPlace : InPlaceCallDescribed R src env entryStart m prior) :
+    EntersAndReturns R src env entryStart m prior := by
   refine { enters := fun s f ready arrives first => ?_, returns := fun s f ready arrives p point call => ?_,
            ends := inPlace.ends }
   · obtain ⟨start, sig, into, arrival, last, to_, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ :=
@@ -195,7 +196,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
           exact same
       have tookOf : (R.reading src made earlier s g).took = R.tookBefore src (m0 :: during) s f.readAct :=
         took_left own record same
-      have described : R.Described src env (made :: earlier) := so.before _ sub
+      have described : R.Described src env entryStart (made :: earlier) := so.before _ sub
       obtain ⟨inputs, traced, _, _, started⟩ := described.1 s g ready0
       have call' : PassesCall (R.symbolic src) (SPt.of g.point) := by rw [here]; exact call
       -- The arguments of a call that evaluates them are taken at the row.
@@ -259,22 +260,22 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
-  intro covered formed typed others rows reads R w permits src env h free m prior so
+  intro covered formed typed others rows reads R w permits src env start received h free m prior so
   have known := codeKnown covered formed started h
   have ways := ways covered formed typed
-  exact entersAndReturns known so (reads covered formed R w permits src env h free m prior so)
+  exact entersAndReturns known so (reads covered formed R w permits src env start received h free m prior so)
     (fun p a inputs run => by
       obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) p a inputs h.laws h.sound
         h.accepts.headers (formed R src h.accepts h.reads) run
       exact ⟨st, state⟩)
-    (fun n later sub => (rows covered formed typed others R w permits src env h free n later (soFar_before so sub)).calls)
-    (entries passed apart covered formed typed others rows ways references reads R w permits src env h free m prior
+    (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
+    (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store writes covered formed typed others rows ways references reads R w permits src env h free m prior
+    (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (guarantees returned writes covered formed typed others rows ways references reads R w permits src env h free m
+    (guarantees returned writes covered formed typed others rows ways references reads R w permits src env start received h free m
       prior so)
-    (inPlace writes covered formed typed others rows ways references reads R w permits src env h free m prior
+    (inPlace writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
 
 end Kernel

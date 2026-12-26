@@ -388,7 +388,7 @@ two elements for both, `i` being 0 and `j` 1. The lookup through `a` reads the
 length, which the row does not declare. The step `set b^[j] = ..` is apart from
 that word because the comparison of the arguments still speaks of what `a`
 shows (`stillCompared`), before the write and after it: what `ownWrite_words`
-takes. -/
+takes. After an element of the window is taken it may not (`Fixtures/OwnWrites.lean`). -/
 namespace OwnWriteBesideLookup
 
 open StateProbe RelProbe StateCounter StateProof.OwnWrite

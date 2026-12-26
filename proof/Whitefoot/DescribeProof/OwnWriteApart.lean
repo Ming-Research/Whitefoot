@@ -56,19 +56,20 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
 
-variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed}
 
-theorem nodeRow_of (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
+theorem nodeRow_of (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     (inOrder : NoneTaken m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ i j body fn b n o, NodeRow R w src m f i j body fn b n o := by
   letI := R.bodyTypes src
   have reach := newest_reached ex
-  obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.code src) env m s st f := by
+  obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨i, j, body, _, node, point, hb, _, hn⟩ :=
-    stateAt_running (R := w.realized src env) (codeRealizes h.accepts h.ownership free) running
+    stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
   have point : w.nodeOf f.point = some (i, j) := point
   have hb : (R.bodies src)[i]? = some body := hb
   have views := h.ownership.views.agree
@@ -125,10 +126,11 @@ theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y
 /-- The premises, what the runs of the program are known to have, the node of the
 frame's row, and what the views say of the storage its parameters lead to. -/
 structure RowFacts (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (i j : Nat)
     (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
     (rt : Root → Option R.BodyTy) : Prop where
-  premises : DescribePremises w permits src env
+  premises : DescribePremises w permits src env start received
   known : RunsKnown R src
   node : NodeRow R w src m f i j body fn b n o
   reach : ParametersReach R w src m prior s f body fn b n o rt
@@ -144,7 +146,7 @@ theorem root_get {s t : Store} {p : Place} (same : s.root? p.root = t.root? p.ro
 /-- What the state has of the parameter at `r`, read in a store `t` that agrees with
 the arrival's at the root of the referent, is what the views of chapters 7 and 9 say
 of it at the machine (`FormalAt`). -/
-theorem formal_at (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem formal_at (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     {acts : List (Act (R.setting src))} {held : SValuation → Prop} (on : OnEdge R src m prior s f acts st a held)
     {v : SValuation} (cover : CoversUnder (R.setting src) st a v) (rooted : st.formalsRooted = true) {r ver : String}
     (mem : (r, ver) ∈ st.roots) {d : FormalReads} (hd : st.formal? r = some d) {t : Store}
@@ -399,7 +401,8 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
   | write root place wk ver =>
     obtain ⟨p, c, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives
-    exact ⟨root, p, c, rfl, ⟨(Writes.placeAtPath_val (u := v) (v := v.supply batch) rfl same.symm root _).trans goes, gives⟩, put, attributed⟩
+    have goes' := (Writes.placeAtPath_val (u := v) (v := v.supply batch) rfl same.symm root _).trans goes
+    exact ⟨root, p, c, rfl, ⟨goes', gives⟩, put, attributed⟩
   | through ref place wk ver =>
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
@@ -552,7 +555,7 @@ theorem formed_rooted {act : Act (R.setting src)} (formed : act.formedIn st = tr
 
 /-- A write through a parameter that is attributed to the row lies under a written
 entry of the parameter, where the machine's store has it. -/
-theorem written_placed (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem written_placed (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     {v : SValuation} (hv : held v) (cover : CoversUnder (R.setting src) st a v) (rooted : st.formalsRooted = true)
     (T : Trail R w src m f fn.boundary o rt st a t D O) {p p0 : Place} {c : Option Held}
@@ -576,7 +579,7 @@ theorem written_placed (K : RowFacts R w permits src env m prior s f i j body fn
   exact attributed
 
 /-- An act of the row keeps the trail. -/
-theorem trail_act (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem trail_act (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     {v : SValuation} {batch : List (String × Option Held)} (hv : held v) (cover : CoversUnder (R.setting src) st a v)
     (fresh : ∀ x ∈ st.nodes, batch.lookup x.name = none)
@@ -634,7 +637,7 @@ theorem trail_act (K : RowFacts R w permits src env m prior s f i j body fn b n 
   | _ => exact quiet (congrArg (·.store) one.1)
 
 /-- The acts of an edge keep the roots apart and the trail. -/
-theorem trail_along (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem trail_along (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     {st0 : State (R.setting src)} {inputs : SValuation → Prop} (state : R.stateAt src (SPt.of f.point) = some st0)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     {S : State (R.setting src)} {acts : List (Act (R.setting src))} {a c : ArrivalAt (R.setting src)}
@@ -665,7 +668,7 @@ theorem trail_along (K : RowFacts R w permits src env m prior s f i j body fn b 
 
 /-- The trail of an arrival part of the way along an edge, where the run admits a
 valuation. -/
-theorem trail_on (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem trail_on (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {acts : List (Act (R.setting src))} {held : SValuation → Prop} (on : OnEdge R src m prior s f acts st a held)
     (some_ : ∃ v, held v) :
@@ -781,7 +784,7 @@ theorem ordinary_apart (reach : ParametersReach R w src m prior s f body fn b n 
 
 /-- A write of the function's own that is attributed to the row is apart from what every
 other root of the state reads. -/
-theorem write_apart (K : RowFacts R w permits src env m prior s f i j body fn b n o rt)
+theorem write_apart (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
     {act : Act (R.setting src)} {held : SValuation → Prop} (on : OnEdge R src m prior s f [act] st a held)
     (placed : RootsPlaced R src m prior s f a) {v : SValuation} (hv : held v)
@@ -848,7 +851,7 @@ theorem write_apart (K : RowFacts R w permits src env m prior s f i j body fn b 
       exact formal_spared K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hty typed ne source
 
 /-- A write through a reference is attributed to the function's row. -/
-theorem attributed_through (K : RowFacts R w permits src env m prior s f i j body fn b n o rt) {ref ver : String}
+theorem attributed_through (K : RowFacts R w permits src env start received m prior s f i j body fn b n o rt) {ref ver : String}
     {path : SPath} {wk : WriteKind} {held : SValuation → Prop}
     (on : OnEdge R src m prior s f [.through ref path wk ver] st a held) {v : SValuation} (hv : held v)
     (cover : CoversUnder (R.setting src) st a v) (wf : st.WellFormed = true)
