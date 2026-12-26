@@ -16,12 +16,12 @@ use super::super::derive::search::Work;
 use super::super::derive::problem::{AtomKey, constant_of};
 use super::super::derive::theory::Tags;
 use super::super::derive::{self, Outcome, Shortcuts};
-use super::super::relation::{Atom, DomainAtom, RangeClause, Relation};
+use super::super::relation::{Atom, DomainAtom, RangeClause, Relation, Sum};
 use super::super::state::facts::Fact;
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, ValueId};
 use super::super::state::{Point, State, StateFailure};
-use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked};
+use super::operations::{DomainCell, cell_decides, constant_domain_value, domain_cell, integer_checked, within_range};
 use super::{Claim, Goal};
 use crate::semantic::model::{CheckedType, IntegerType};
 
@@ -66,8 +66,6 @@ pub(crate) enum Tested {
     Decided(bool),
     /// Not decided, or tested in a state the basis finds contradictory.
     Admitted,
-    /// It compares values whose parts are not listed: a compiler limit.
-    Unlisted,
 }
 
 /// The one derivation, as the fact sources read it.
@@ -211,7 +209,13 @@ impl One {
                                     .is_some_and(|product| (range.0..=range.1).contains(&product))
                             })
                         });
-                        within.then_some(Relation::True)
+                        if within {
+                            Some(Relation::True)
+                        } else if state.is_symbolic_constant(a) || state.is_symbolic_constant(b) {
+                            Some(within_range(&Sum::term(state.product(a, b)?), range))
+                        } else {
+                            None
+                        }
                     }
                     DomainCell::None => None,
                 };
@@ -355,7 +359,7 @@ fn basis_of(
     point: Point,
     facts: &[&Fact],
     asked: &[Asked<'_>],
-) -> Result<Option<(Basis, Vec<TermId>)>, StateFailure> {
+) -> Result<(Basis, Vec<TermId>), StateFailure> {
     Basis::new(state, point, facts, asked, &mut |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| {
         constant_atom(state, point, facts, out, atom)
     })
@@ -515,9 +519,7 @@ impl Derivation for One {
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Relation(relation)])? else {
-            return Ok(false);
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &[Asked::Relation(relation)])?;
         let decided = ids.iter().all(|id| basis.decides(*id));
         self.spend(&basis);
         Ok(decided)
@@ -529,9 +531,7 @@ impl Derivation for One {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
         let truths = [true, false];
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &truths.map(|truth| Asked::Truth(value, truth)))? else {
-            return Ok(Tested::Unlisted);
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &truths.map(|truth| Asked::Truth(value, truth)))?;
         let decided = truths.into_iter().zip(ids).find(|(_, id)| basis.decides(*id));
         let tested = match decided {
             Some((truth, _)) if !basis.contradictory() => Tested::Decided(truth),
@@ -544,9 +544,7 @@ impl Derivation for One {
     fn deciding(&mut self, state: &mut State<'_>, point: Point, value: ValueId, truth: bool) -> Result<Vec<Fact>, StateFailure> {
         let facts = state.facts_at(point)?;
         let facts = facts.iter().collect::<Vec<_>>();
-        let Some((mut basis, ids)) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])? else {
-            return Ok(Vec::new());
-        };
+        let (mut basis, ids) = basis_of(state, point, &facts, &[Asked::Truth(value, truth)])?;
         let mut constants =
             |state: &mut State<'_>, out: &Tags, atom: &DomainAtom<ValueId>| constant_atom(state, point, &facts, out, atom);
         let needed = basis.deciding(state, &mut constants, ids[0], facts.len())?;
