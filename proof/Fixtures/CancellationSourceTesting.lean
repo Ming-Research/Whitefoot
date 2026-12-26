@@ -28,7 +28,8 @@ struct CancelWatch {
 }
 
 fn cancel_source() -> result: CancelSource pure {
-  let fresh = CancelState(fired: False());
+  let unfired = False();
+  let fresh = CancelState(fired: unfired);
   let made = shared_new::<CancelState>(value: move fresh);
   return CancelSource(state: move made);
 }
