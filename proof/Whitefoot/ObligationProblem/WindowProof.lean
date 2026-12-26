@@ -236,7 +236,7 @@ theorem region_part {idx : String → Option Int} (ev : Term → Option Int) {ro
       | none =>
         rw [h4, hd] at hs
         cases hs
-      | some r => exact ⟨t, cty, b, r, h1, h2, by rw [h4, hd]; rfl, rfl⟩
+      | some r => exact ⟨t, cty, b, r, h1, h2, by rw [h4, hd]; rfl, hd⟩
   | _ =>
     refine hgroup (fun _ h => by cases h) _ ?_ hx
     exact fun _ => rfl
@@ -263,7 +263,7 @@ theorem rowPart_hit (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
   have group : (∀ m, sel ≠ .measure m) → (∃ k el r', σ.element ty = some el ∧ r = (σ.slotsPath ty ++ [k]) ++ r' ∧
       (∀ t e, fieldsAt σ el (fieldSteps suffix) = some (t, e) → t <+: r') ∧
       ∀ part, sel = .window part → ∃ ks, σ.rowSlots ty a sel idx = some ks ∧ k ∈ ks) →
-      Hit σ o z ty (((match len, sel with
+      Hit σ o z ty (((match (generalizing := false) len, sel with
         | some b, .window part =>
           if part == "next" || part == "free" then ZoneStep.span b none
           else if part == "last" then .span { b with off := b.off - 1 } none
@@ -610,7 +610,7 @@ theorem window_leaf (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
       | agg hb t' ps' =>
         cases (Option.some.inj h2)
         rfl
-      | _ => exact Option.noConfusion (show some t = none from h2)
+      | _ => cases (show some t = none from h2)
     | _ => exact Bool.noConfusion (show false = true from h1)
   cases q with
   | nil =>
@@ -883,10 +883,6 @@ theorem label_past : L[L.length]? = none := List.getElem?_eq_none (Nat.le_refl _
 theorem partStep_past : partStep L (.sel L.length) = none := by
   simp only [partStep, label_past]
 
-theorem leaf_end {n : Nat} {w : Owned} {ty : σ.Ty} (h : partStep L (.sel n) = none) :
-    leaf σ L [.sel n] w ty = endLeaf σ L w ty (.sel n) := by
-  simp only [leaf, h] <;> rfl
-
 theorem leaf_stop {s : PathVal} {q : List PathVal} {w : Owned} {ty : σ.Ty} (h : partStep L s = none)
     (hq : q.isEmpty = false) : leaf σ L (s :: q) w ty = 0 := by
   simp only [leaf, h, hq] <;> rfl
@@ -905,13 +901,13 @@ theorem len_bound {g : String → Mem} : ∀ (P : List String) (T cty : σ.Ty) (
     cases hl : labelAt L (.measure "len") with
     | none =>
       rw [hl, Option.getD_none] at hx
-      rw [leaf_end partStep_past] at hx
+      rw [leaf_end _ partStep_past] at hx
       simp only [endLeaf, label_past] at hx
       omega
     | some n =>
       rw [hl, Option.getD_some] at hx
       have h1 := labelAt_spec hl
-      rw [leaf_end (by simp only [partStep, h1])] at hx
+      rw [leaf_end _ (by simp only [partStep, h1])] at hx
       simp only [endLeaf, h1] at hx
       cases hm : σ.measure T "len" w with
       | none =>
@@ -925,7 +921,7 @@ theorem len_bound {g : String → Mem} : ∀ (P : List String) (T cty : σ.Ty) (
     have hat : w.at? (i :: t') = (w.at? [i]).bind fun y => y.at? t' := rel_at?_append w [i] t'
     rw [hat] at hc
     obtain ⟨w', hw, hc⟩ := Option.bind_eq_some_iff.1 hc
-    have ih := len_bound (L := L) (g := g) P el cty t' w' c h2 hc
+    have ih := len_bound P el cty t' w' c h2 hc
     intro x h0 hx
     have hx : x < leaf σ L ((labelStep L (.field f)).getD (.sel L.length) ::
         (stepsOf L g (P.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)])) w T := hx
