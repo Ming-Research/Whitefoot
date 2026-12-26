@@ -663,7 +663,7 @@ def appendMember : Member CodePath :=
 /-- The state at the launch, with the answers of `h`'s row. -/
 def launchState : OverlapAt FTy := (real.states "h" 0).withRow hFn.boundary
 
-def launchReading : CallReading Pt CodePath FTy where
+def launchReading : RunReading Pt CodePath FTy where
   views := fun pt => if pt = (1, 0) then .run [callMember, appendMember] else .run []
   states := fun _ => launchState
   loc := fun _ q => exact q
