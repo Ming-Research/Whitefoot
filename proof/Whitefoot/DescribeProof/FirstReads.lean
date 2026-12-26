@@ -145,14 +145,29 @@ private theorem cut_at {b : RunBase} {es ks : List Place} (h : At N (.range b es
   · exact h p (range_places.mpr (.inl (List.mem_of_mem_drop (List.mem_of_mem_take hp))))
   · exact h p (range_places.mpr (.inr hp))
 
-private theorem slots_at {q : Place} (h : N q.root) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    At N (.range q.run (slotPlaces sub q hd cap offs)) := by
+private theorem keys_at {h : Held} (at_ : At N h) : ∀ p ∈ h.selectors, N p.root := by
+  intro p hp
+  cases h with
+  | owned v => cases hp
+  | ref q ks => exact at_ p (ref_places.mpr (.inr hp))
+  | range b es ks => exact at_ p (range_places.mpr (.inr (.inr hp)))
+
+private theorem keyed_at {q : Place} {ks : List Place} (h : N q.root) (hks : ∀ p ∈ ks, N p.root) :
+    At N (KeyedPlace.borrowed ⟨q, ks⟩) := by
+  intro p hp
+  rcases ref_places.mp hp with rfl | hp
+  · exact h
+  · exact hks p hp
+
+private theorem slots_at {q : Place} {ks : List Place} (at_ : At N (.ref q ks)) (sub : Subscript) (hd cap : Nat)
+    (offs : List Nat) : At N (.range q.run (slotPlaces sub q hd cap offs) ks) := by
+  have h := at_ref at_
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
     exact h
   · exact h
-  · cases hp
+  · exact keys_at at_ p hp
 
 private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep h sel = some (.inl q))
     (at_ : At N h) : N q.root := by
@@ -168,11 +183,11 @@ private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep 
 
 private theorem begins_outside (why : String) : Begins (P := P) N (.outside why) := True.intro
 
-private theorem begins_base {held : Bool} {p : Place} {k : Held → Row P} (hp : N p.root)
+private theorem begins_base {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : At N p.borrowed)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRunBase held p k) := by
   cases held with
-  | true => exact hp
-  | false => exact hk _ (ref_at hp)
+  | true => exact at_ref hp
+  | false => exact hk _ hp
 
 private theorem begins_run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P} (hb : At N base)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRun sub? base lo hi k) := by
@@ -193,7 +208,7 @@ private theorem begins_run {sub? : Option Subscript} {base lo hi : Held} {k : He
     simp only [withRun]
     repeat' first
       | exact begins_outside _
-      | exact hk _ (slots_at hq _ _ _ _)
+      | exact hk _ (slots_at hb _ _ _ _)
       | exact hq
       | split
 
@@ -212,15 +227,16 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
     (hs : ScopeAt N act scope) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h : Held, At N h → Begins N (k h)) →
       Begins N (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ n (k : KeyedPlace → Row P), (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withPlace prm src act scope fuel n k)) ∧
-    (∀ (p : Place) ss (k : Place → Row P), N p.root → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (p : KeyedPlace) ss (k : KeyedPlace → Row P), At N p.borrowed →
+      (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), (∀ h : Held, At N h → Begins N (k h)) →
       Begins N (withRunOf prm src act scope fuel r k)) ∧
-    (∀ (h : Held) s ss (k : Place → Row P), At N h → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (h : Held) s ss (k : KeyedPlace → Row P), At N h → (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ (h : Held) ss (k : Place → Row P), At N h → (∀ q : Place, N q.root → Begins N (k q)) →
+    (∀ (h : Held) ss (k : KeyedPlace → Row P), At N h → (∀ q : KeyedPlace, At N q.borrowed → Begins N (k q)) →
       Begins N (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -235,21 +251,21 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       · split
         · exact hk _ (owned_at _)
         · exact begins_outside _
-      · exact place _ _ fun q hq => hq
+      · exact place _ _ fun q hq => at_ref hq
       · rename_i p _
         cases runBorrow? p with
         | none =>
           dsimp only
           repeat' first
             | exact begins_outside _
-            | exact place _ _ fun q hq => hk _ (ref_at hq)
-            | exact place _ _ fun q hq => hq
+            | exact place _ _ fun q hq => hk _ hq
+            | exact place _ _ fun q hq => at_ref hq
             | split
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
           | exact place _ _ fun q hq => hk _ (owned_at _)
-          | exact place _ _ fun q hq => hq
+          | exact place _ _ fun q hq => show N q.place.root from at_ref hq
           | exact runOf _ _ fun h _ => begins_count hk h
           | split
       · exact begins_outside _
@@ -257,7 +273,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       rw [withPlace]
       split
       · split
-        · exact steps _ _ _ (hs _ _ (by assumption)) hk
+        · exact steps _ _ _ (ref_at (hs _ _ (by assumption))) hk
         · exact begins_outside _
       · exact begins_outside _
     · intro p ss k hp hk
@@ -267,11 +283,13 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         exact hk p hp
       | cons s rest =>
         simp only [withSteps, withSlot]
+        have base : N p.place.root := at_ref hp
+        have keys : ∀ r ∈ p.keys, N r.root := keys_at hp
         repeat' first
           | exact begins_outside _
-          | exact hp
-          | exact steps _ _ _ hp hk
-          | exact range _ _ _ _ (ref_at hp) hk
+          | exact base
+          | exact steps _ _ _ (keyed_at base keys) hk
+          | exact range _ _ _ _ hp hk
           | (apply atom; intro _ _)
           | split
     · intro r k hk
@@ -292,7 +310,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         rw [withElement]
         repeat' first
           | exact begins_outside _
-          | exact steps _ _ _ (deref_at (by assumption) hh) hk
+          | exact steps _ _ _ (keyed_at (deref_at (by assumption) hh) (keys_at hh)) hk
           | (apply atom; intro _ _)
           | split
 
@@ -386,9 +404,9 @@ private theorem begins_atom (hs : ScopeAt N act scope) {n : Tree} {k : Held → 
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withAtom prm src act scope fuel n k) :=
   (begins_operands prm src act hs fuel).1 n k hk
 
-private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : Place → Row P}
-    (hk : ∀ q : Place, N q.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
-  (begins_operands prm src act hs fuel).2.1 n k hk
+private theorem begins_place (hs : ScopeAt N act scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, N q.place.root → Begins N (k q)) : Begins N (withPlace prm src act scope fuel n k) :=
+  (begins_operands prm src act hs fuel).2.1 n k fun q hq => hk q (at_ref hq)
 
 private theorem begins_args (hs : ScopeAt N act scope) {as : List (String × Tree)}
     {k : List (String × Held) → Row P} (hk : ∀ args, Begins N (k args)) :

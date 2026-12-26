@@ -76,7 +76,7 @@ variable {names : List (String × String)} {n : Tree} {ps : List Tree} {pr : Str
 theorem withAtom_place (kids : n.kids = [.node "place" ps])
     (measure : measured? prm source (.node "place" ps) = none) (k : Held → Row Q) :
     withAtom prm source act names (fuel + 1) n k =
-      withPlace prm source act names fuel (.node "place" ps) fun q => .read q k := by
+      withPlace prm source act names fuel (.node "place" ps) fun q => .read q.place k := by
   rw [withAtom, kids]
   split
   · grind
@@ -120,13 +120,14 @@ theorem atomActs_place (kids : n.kids = [.node "place" ps]) (measure : rd.measur
 
 /-- A `move` takes its place. -/
 theorem withAtom_move {o : Tok} {p : Tree} (kids : n.kids = [.leaf o, p]) (k : Held → Row Q) :
-    withAtom prm source act names (fuel + 1) n k = withPlace prm source act names fuel p fun q => .consume q k := by
+    withAtom prm source act names (fuel + 1) n k =
+      withPlace prm source act names fuel p fun q => .consume q.place k := by
   simp only [withAtom, kids]
 
 /-- A place that is a binding's name is where the binding is. -/
-theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names = some r) (k : Place → Row Q) :
+theorem withPlace_name {t : Tok} {r : String} (scope : List.lookup t.text names = some r) (k : KeyedPlace → Row Q) :
     withPlace prm source act names (fuel + 2) (.node pr [.node "pbase" [.leaf t]]) k =
-      k (Place.binding act r) := by
+      k { place := Place.binding act r } := by
   simp only [withPlace, kids_node, scope, withSteps]
 
 /-- Its name takes no act to find. -/
