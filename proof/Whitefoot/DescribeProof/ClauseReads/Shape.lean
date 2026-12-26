@@ -251,7 +251,7 @@ theorem available_place (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u 
 /-- A read through a valid reference to a range whose elements hold typed
 values, and are no more than its length's type counts. -/
 theorem available_range (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {u : ReadUse} {atEntry : Bool}
-    (sel : u.selection = some atEntry) {e : RootEntry σ.toRelSetting} {ty el : σ.Ty} {b : Place}
+    (sel : u.selection = some atEntry) {e : RootEntry σ.toRelSetting} {ty el : σ.Ty} {b : RunBase}
     {es ks : List Place} (root : f.lookup u.root = some e) (valid : σ.refValid f.history e.root = true)
     (referent : σ.referent e.ty = some ty) (held : e.held = .range b es ks) (distinct : es.Nodup)
     (covered : ∀ p ∈ es, b.covers p = true) (element : σ.element ty = some el)

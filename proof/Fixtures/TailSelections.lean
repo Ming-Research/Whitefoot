@@ -96,7 +96,7 @@ def ArgKind.stale (k : ArgKind) (x : String) : Held :=
   let q := Place.binding ([], 0) x
   match k with
   | .plain => .ref q
-  | _ => .range q []
+  | _ => .range q.run []
 
 /-- The run with argument temporary `i` written with what `x` selects. -/
 def staleTemp (k : ArgKind) (i : Nat) (x : String) : Lowered :=
