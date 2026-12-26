@@ -421,7 +421,8 @@ private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundaryS
 /-- Block F, part 3, at an ordinary call: the callee's frame agrees on
 entry, the caller waits on it and every older frame keeps agreeing. The
 passed holders' selections come from `RowBoundarySelected` at the
-boundary before the call's event. -/
+boundary before the call's event. What the call passes has its parameters'
+types. -/
 private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
@@ -446,7 +447,8 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.call fa actuals ws name false)).1 = true) :
-    R.AllAgree m' := by
+    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
   have hc : (Ev.call (Ty := Ty) fa actuals ws name false).callee = some (fa, ws) := rfl
   obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
@@ -480,14 +482,15 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     (h.liveBeforeLast hb hn ha)
   have pending := h.pendingCall hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
     ctx.qualifiedAfter hag
-  exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
+  exact ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits
+    pending, cb, hcb, values⟩
 
 /-- Block F, part 3, at an atomic update: the callee's frame agrees on
 entry, the caller waits on it with the saved destination ready for the
 result, and every older frame keeps agreeing. The first operand's take or
 read and its old value come from the update's access record, the passed
 holders' selections from `RowBoundarySelected` at the boundary before the
-update's event. -/
+update's event. What the call passes has its parameters' types. -/
 private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
@@ -512,7 +515,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true) :
-    R.AllAgree m' := by
+    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
   have hc : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
   obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
@@ -594,13 +598,32 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     CallFill.address_of_typed nc (Bool.and_eq_true_iff.mp position).1
   have clear := ctx.updateClear he rfl ok type addr pend sel matched
   have pending := h.pendingUpdate hp hm hs hr hfn hb hk hu tr hcb hen result clear position
-  exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
+  exact ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits
+    pending, cb, hcb, values⟩
 
 end
 
 /-- Block F, part 3, at a call: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
 update (`Realized.StepFrom.updateCall`). -/
+private theorem callEntry_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
+    ∃ fa, R.nodeOf entry = some (fa, 0) ∧ R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
+  obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
+    ho, tr, hag⟩ := h.callResume row hp hm hs hr
+  refine ⟨fa, hen, ?_⟩
+  rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
+  · exact h.ordinaryCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
+      hen he hnames hargs ho tr hag
+  · exact h.updateCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
+      hen he hnames hargs ho tr hag
+
+/-- Block F, part 3: the invariant holds after a call. -/
 theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (selected : RowBoundarySelected)
     [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
@@ -610,12 +633,23 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : Ot
       R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
       R.result m st f = .ok store evs (.call entry args dests resume) → R.AllAgree m' := by
   intro m m' s st f callers store evs entry args dests resume h hp hm hs hr
-  obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
-    ho, tr, hag⟩ := h.callResume row hp hm hs hr
-  rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
-  · exact h.ordinaryCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
-      hen he hnames hargs ho tr hag
-  · exact h.updateCall row suspendedFramesAgree others selected hp hm hs hr hfn hb hn ha hk hed hu
-      hen he hnames hargs ho tr hag
+  obtain ⟨_, _, all, _⟩ := callEntry_of_obligations row others selected h hp hm hs hr
+  exact all
+
+/-- What a call passes has its parameters' types in the store its row leaves:
+each reference selects places of the type its parameter states, which hold
+values of that type. -/
+theorem callValues_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fa : Nat} {cb : Body Ty}
+    (enter : R.nodeOf entry = some (fa, 0)) (body : R.prog[fa]? = some cb) :
+    ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
+  obtain ⟨_, enter', _, _, body', values⟩ := callEntry_of_obligations row others selected h hp hm hs hr
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
+  obtain rfl := Option.some.inj (body.symm.trans body')
+  exact values
 
 end Kernel
