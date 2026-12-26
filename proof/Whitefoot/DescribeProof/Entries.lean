@@ -202,7 +202,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
             ArgumentsAt R src made earlier s g start before info after st inputs a1 args ∧
               ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store_ events c a1 args := by
         intro evaluates start before info after into
-        have taken := calls made earlier sub described s g strand ready0 running start before info after
+        have taken := (calls made earlier sub).calls described s g strand ready0 running start before info after
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run traced)
         obtain ⟨closed, a1, args, given⟩ := taken st inputs into state traced store_ events c row evaluates
         rw [here] at closed

@@ -270,7 +270,7 @@ site.
   that binds it puts there what is there, so the two stores hold the same at
   every root, though not as one list (`Fixtures/RowActsInstances.lean`). The
   test is not part of a row, so its records are none.
-- `calls`: a call's arguments (`CallsTake`). -/
+- `calls`: the arguments of a call the row makes or starts (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   values : ∀ s f strand, Ready m s f → m.strand? s = some strand →
