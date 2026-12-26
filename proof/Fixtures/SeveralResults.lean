@@ -11,7 +11,9 @@ frame agrees with the analysis at every step, and each result lands in its own
 binding. The second callee gives an owner, which its binding releases once.
 
 Each program altered in one way is refused by the clause of `callsTyped` on
-that event (`evTyped`) and by no other premise.
+that event (`evTyped`) and by no other premise. The programs
+after those are refused by what a start, an update, a statement that receives
+nothing and the entry ask of a function's results.
 -/
 
 namespace SeveralResults
@@ -84,6 +86,18 @@ def shortReturn : Both :=
 #eval expectEq "a return with a source missing" (shortReturn.failures, OwnCounter.untypedEvents shortReturn.low)
   (["accepted", "callsTyped"], [(1, 0, 0)])
 
+/-- A callee that declares `(kept: u64, spare: Box<u64>)` and returns
+`sources`. -/
+def returning (sources : List (Src T)) : Both :=
+  program ["u64", "Box<u64>"] sources ["kept", "spare"] [("kept", "u64"), ("spare", "Box<u64>")]
+
+-- Each value a return gives has the type its own result declares, the first
+-- one and those after it.
+#eval expectNone "refusals of an altered list of returned values" (
+  [("values exchanged", returning [owner, number]), ("the second of another type", returning [number, number])].flatMap
+    fun (n, x) => if x.failures == ["callsTyped"] && OwnCounter.untypedEvents x.low == [(1, 0, 0)] then []
+      else [s!"{n}: {x.failures}, {OwnCounter.untypedEvents x.low}"])
+
 /-- `let kept = spawn wait_for(n: 5_u64);` of a function with `results`. -/
 def started (results : List T) (sources : List (Src T)) : Lowered where
   prog := [{
@@ -97,5 +111,47 @@ def started (results : List T) (sources : List (Src T)) : Lowered where
 
 #guard (OwnCounter.untypedEvents (started ["u64"] [number])).isEmpty
 #guard OwnCounter.untypedEvents (started ["u64", "u64"] [number, number]) == [(0, 0, 0)]
+
+/-- `set x = next(current: x);` of a function with `results`. -/
+def updated (results : List T) (sources : List (Src T)) : Lowered where
+  prog := [{
+      locals := [("x", "u64", .own)], results := ["Status"],
+      nodes := [
+        nd [.init "x" (.leaf (lit (u 1)))] [1],
+        nd [.update (B "x") 1 [] []] [2],
+        nd [.scopeExit [["x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("n", "u64", .own)], results, nodes := [nd [.ret sources none] []] }]
+
+-- An update's callee has exactly one result, of the target's type [OP-12]:
+-- a first one of that type is not enough.
+#guard OwnCounter.premisesHold (updated ["u64"] [number])
+#guard OwnCounter.untypedEvents (updated ["u64", "u64"] [number, number]) == [(0, 1, 0)]
+#guard OwnCounter.untypedEvents (updated [] []) == [(0, 1, 0)]
+
+/-- `split(n: 5_u64);`, a statement that receives none of `results`. -/
+def dropped (results : List T) (sources : List (Src T)) : Lowered where
+  prog := [{
+      results := ["Status"],
+      nodes := [nd [.call 1 [.own (lit (u 5))] [] [] false] [1], nd [retStatus 0] []] },
+    { params := [("n", "u64", .own)], results, nodes := [nd [.ret sources none] []] }]
+
+-- No binding receives the results, so none of them may own anything
+-- (`resultsReceived`). The other premises on the program hold.
+#guard OwnCounter.premisesHold (dropped ["u64", "u64"] [number, number]) &&
+  resultsReceived cells (dropped ["u64", "u64"] [number, number]).prog
+#guard OwnCounter.premisesHold (dropped ["u64", "Box<u64>"] [number, owner]) &&
+  !resultsReceived cells (dropped ["u64", "Box<u64>"] [number, owner]).prog
+
+/-- An entry that returns `n` statuses. -/
+def entryOf (n : Nat) : Lowered where
+  prog := [{
+      results := List.replicate n "Status",
+      nodes := [nd [.ret (List.replicate n (.leaf (lit (status 0)))) none] []] }]
+
+-- The entry has at most one result (`entryReturnsOne`), a limit #2017
+-- removes. The other premises on the program hold.
+#guard OwnCounter.premisesHold (entryOf 1) && entryReturnsOne (entryOf 1).prog
+#guard OwnCounter.premisesHold (entryOf 2) && !entryReturnsOne (entryOf 2).prog
 
 end SeveralResults
