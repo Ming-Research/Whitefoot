@@ -303,6 +303,30 @@ fn a_moved_clause_of_a_function_that_keeps_the_active_verdict_stops() {
     stops("callee's clause", &format!("{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
 }
 
+/// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,
+/// or over the equality of long arrays, bounds no subscript of a later one,
+/// whose read is owed at the declaration; an earlier invariant that bounds it
+/// does, beside either.
+#[test]
+fn a_type_s_invariant_over_a_product_or_a_long_equality_bounds_no_later_read() {
+    let product = |bound: &str| {
+        format!(
+            "struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n{bound}  invariant scaled(v): n * v.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n\n{}",
+            unit_fn("keep", "row: Row<4>", "", "")
+        )
+    };
+    let equality = |bound: &str| {
+        format!("struct Held {{\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n{bound}  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.rows[0_u64]: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n")
+    };
+    let unbounded = Some(("REL-6", "[v.at]"));
+    hold(&[
+        ("product", product(""), unbounded),
+        ("product, bounded", product("  invariant inside(v): v.at < n;\n"), None),
+        ("equality", equality(""), unbounded),
+        ("equality, bounded", equality("  invariant inside(v): v.at < 4_u64;\n"), None),
+    ]);
+}
+
 /// [REL-2] a product with a const generic is a value of a local invariant and
 /// of a contract's definition, whether or not a clause reads the definition.
 #[test]
