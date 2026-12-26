@@ -1071,7 +1071,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
           · rename_i keyed
             rw [ite_eq_right keyed]
             simp only [Bool.and_eq_true] at body ⊢
-            have slots := body.2
+            have slots := body.2.1
             split at slots
             · rename_i a b c sh st xs rest
               obtain ⟨ys, hy, len, children⟩ :=
@@ -1079,7 +1079,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
                   (st := st) (xs := xs) (rest := rest) rel no he
               unfold storage at hy
               cases hy
-              refine ⟨storage_shape len children body.1, ?_⟩
+              refine ⟨storage_shape len children body.1, ?_, body.2.2⟩
               have size : ys.size ≤ k := by simp only [Owned.size, Parts.size] at fuel; omega
               exact slots_fit ih _ 0 e _ _ len (by simpa using children) slots size
             · contradiction
@@ -1755,7 +1755,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         subst il
         rcases fresh_measure hsel with ⟨q, fits, rfl⟩ | ⟨q, len, rfl⟩
         rotate_left
-        · obtain ⟨b, n, t, eq, storage, keyed, _⟩ := lengthPlace_iff.mp len
+        · obtain ⟨b, n, t, eq, storage, ⟨keyed, _⟩, _⟩ := lengthPlace_iff.mp len
           have place : x.access.place = b.below [Layout.lengths, n] := by
             rw [← eq]
             simpa [Sel.places] using List.contains_iff_mem.mp mem
@@ -1766,7 +1766,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
           obtain ⟨u, there⟩ := Option.isSome_iff_exists.mp base
           obtain ⟨address, plain, e, el⟩ := RowEdit.storage_facts storage
           obtain ⟨here, _⟩ := RowEdit.storage_facts there
-          have none := RowEdit.word_route (wordPath_length (n := 0) plain el keyed) address
+          have none := RowEdit.word_route (wordPath_length (n := 0) plain el keyed (by decide)) address
             (l := [Layout.lengths]) ⟨[0], rfl⟩ (by simp) []
           rw [List.append_nil, here] at none
           cases none
