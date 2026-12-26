@@ -422,15 +422,18 @@ def membersOf (visits : List Visit) : List (String × SPos × Nat) :=
 def member (fn : String) (p : SPos) : List (String × SPos × Nat) := [(fn, p, 0), (fn, p, memberReturnPhase)]
 
 /-- What fails of a program's run, and of the members it is to arrive at. -/
+def checkOf {σ : StateSetting} [DecidableEq σ.Ty] (what : String) (S : Subject σ)
+    (members : List (String × SPos × Nat)) : List String :=
+  let got := membersOf S.run.visits
+  let ms := inOrder S.code
+  (S.failures ++ rowFailures ms S.code ++ frameFailures ms ++
+    if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
+
+/-- The same, of the program a text spells. -/
 def check (what source : String) (members : List (String × SPos × Nat)) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
-  | some tree =>
-    let S := subject tree
-    let got := membersOf S.run.visits
-    let ms := inOrder S.code
-    (S.failures ++ rowFailures ms S.code ++ frameFailures ms ++
-      if got == members then [] else [s!"the members passed are {got}"]).map (s!"{what}: " ++ ·)
+  | some tree => checkOf what (subject tree) members
 
 /-- The members of `both`, entered from a member of `main`. -/
 def bothFrom (p : SPos) : List (String × SPos × Nat) :=
@@ -446,47 +449,49 @@ def bothFrom (p : SPos) : List (String × SPos × Nat) :=
 
 /-! ## The second member's entry, and the controls -/
 
-/-- What the first overlap case's run shows at its members' entries, and what
-the controls find there. -/
+/-- What a run of the first overlap case's statements shows at its members'
+entries, and what the controls find there. -/
+def controlsOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) : List String :=
+  let entry := fun (p : SPos) => S.steps.find? fun s => s.here.frame.point.pos == p && s.here.launch == (p == [2]) &&
+    s.here.frame.point.caller.isSome && s.here.frame.point.phase == 0
+  match entry [2], entry [3] with
+  | some first, some second =>
+    match S.state (SPt.of second.here.frame.point), second.value, second.before with
+    | some st, some v, some before =>
+      let a := S.read second.here
+      let left := binderName "left" [0]
+      let right := binderName "right" [1]
+      let holds := fun (a : ArrivalAt _) (r : String) (z : Int) =>
+        sameHeld ((a.place r).bind a.store.get?) (some (.owned (.int 64 false z)))
+      let expect := fun (what : String) (ok : Bool) => if ok then [] else [what]
+      -- The reading in the frame's own activation.
+      let plain := { second.here with frame := { second.here.frame with
+        point := PointReading.statement second.here.frame.point } }
+      -- The second member from the store before the first.
+      let early := { a with store := first.here.m.store }
+      -- The state that keeps `left` as it was at the first member's entry.
+      let stale := ((S.state (SPt.of first.here.frame.point)).bind (·.rootVer left)).map (st.setRoot left)
+      expect "`left` is not 3 at the second member's entry" (holds a left 3) ++
+      expect "`right` is not 0 at the second member's entry" (holds a right 0) ++
+      expect "`left` is not 0 at the first member's entry" (holds (S.read first.here) left 0) ++
+      expect "the state does not cover the second member's entry" (StatementInstances.coversB st a v) ++
+      expect "a member read in its own activation is covered"
+        (!StatementInstances.coversB st (S.read plain) v && !(missing st (S.read plain)).isEmpty) ++
+      expect "a second member begun in the store before the first is covered"
+        (!StatementInstances.coversB st early v) ++
+      expect "the edges from the first member's return lead to the store before it"
+        ((S.reach v none (SPt.of before.frame.point) (S.read before)
+            (S.value before second.here.wit) 8 (SPt.of second.here.frame.point)).all fun z => !alike st z.1 early) ++
+      expect "a state in which `left` is 0 covers the second member's entry"
+        (stale.any fun st => !StatementInstances.coversB st a v)
+    | _, _, _ => ["the second member's entry has no state or no step"]
+  | _, _ => ["the run does not enter both members"]
+
+/-- What fails of the first overlap case. -/
 def controls : List String :=
   match DeclaredPlaces.treeOf caseText with
   | none => ["the source has no tree"]
-  | some tree =>
-    let S := subject tree
-    let entry := fun (p : SPos) => S.steps.find? fun s => s.here.frame.point.pos == p && s.here.launch == (p == [2]) &&
-      s.here.frame.point.caller.isSome && s.here.frame.point.phase == 0
-    match entry [2], entry [3] with
-    | some first, some second =>
-      match S.state (SPt.of second.here.frame.point), second.value, second.before with
-      | some st, some v, some before =>
-        let a := S.read second.here
-        let left := binderName "left" [0]
-        let right := binderName "right" [1]
-        let holds := fun (a : ArrivalAt _) (r : String) (z : Int) =>
-          sameHeld ((a.place r).bind a.store.get?) (some (.owned (.int 64 false z)))
-        let expect := fun (what : String) (ok : Bool) => if ok then [] else [what]
-        -- The reading in the frame's own activation.
-        let plain := { second.here with frame := { second.here.frame with
-          point := PointReading.statement second.here.frame.point } }
-        -- The second member from the store before the first.
-        let early := { a with store := first.here.m.store }
-        -- The state that keeps `left` as it was at the first member's entry.
-        let stale := ((S.state (SPt.of first.here.frame.point)).bind (·.rootVer left)).map (st.setRoot left)
-        expect "`left` is not 3 at the second member's entry" (holds a left 3) ++
-        expect "`right` is not 0 at the second member's entry" (holds a right 0) ++
-        expect "`left` is not 0 at the first member's entry" (holds (S.read first.here) left 0) ++
-        expect "the state does not cover the second member's entry" (StatementInstances.coversB st a v) ++
-        expect "a member read in its own activation is covered"
-          (!StatementInstances.coversB st (S.read plain) v && !(missing st (S.read plain)).isEmpty) ++
-        expect "a second member begun in the store before the first is covered"
-          (!StatementInstances.coversB st early v) ++
-        expect "the edges from the first member's return lead to the store before it"
-          ((S.reach v none (SPt.of before.frame.point) (S.read before)
-              (S.value before second.here.wit) 8 (SPt.of second.here.frame.point)).all fun z => !alike st z.1 early) ++
-        expect "a state in which `left` is 0 covers the second member's entry"
-          (stale.any fun st => !StatementInstances.coversB st a v)
-      | _, _, _ => ["the second member's entry has no state or no step"]
-    | _, _ => ["the run does not enter both members"]
+  | some tree => controlsOf (subject tree)
 
 #eval show IO Unit from do
   unless controls.isEmpty do throw (IO.userError ("\n".intercalate controls))

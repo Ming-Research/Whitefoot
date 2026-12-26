@@ -129,6 +129,34 @@ def writesThrough (held : String) : Source :=
 #guard sitesOf overlapCaseParams (writesThrough "u64") == overlapCaseLets :: overlapCaseSites
 #guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == [overlapCaseLets]
 
+/-! ## A requirement of the callee is an obligation of the call's member -/
+
+/-- The case with a contract of these clauses on `store`. -/
+def contracted (clauses : List String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes (overlapCaseLines.flatMap fun l =>
+    if l == "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {" then
+      ["fn store(slot: &u64, value: u64) -> result: unit writes(slot) contract {"] ++ clauses ++ ["} {"]
+    else [l]))))
+
+-- Every source below makes the case's accesses, so only the requirement of
+-- the callee can refuse the overlap. The calls pass 3 and 5, so one bound holds
+-- of both and the other of the first alone; a postcondition is no obligation of
+-- the call [PAR-1, CALL-6].
+#eval show IO Unit from do
+  let cases : List (List String × List Bool) := [
+    (["  ensures slot^ == value;"], [true, true]),
+    (["  requires value <= 9_u64;"], [true, true]),
+    (["  requires value <= 4_u64;"], [true, false]),
+    (["  requires value <= 4_u64;", "  ensures slot^ == value;"], [true, false])]
+  let problems := cases.filterMap fun (clauses, proved) =>
+    let src := contracted clauses
+    let views := (callViews src).map (·.map fun (x, ok) => (x.accesses, ok))
+    let sites := sitesOf overlapCaseParams src
+    if views == some ((caseViews.map (·.1)).zip proved) &&
+        sites == overlapCaseLets :: (if proved.all id then overlapCaseSites else []) then none
+    else some s!"{clauses}: {views.map (·.map (·.2))}, {reprStr sites}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
 /-! ## A site forced onto a control gives another result -/
 
 /-- A control's code with the run of its two calls forced into a site, which
