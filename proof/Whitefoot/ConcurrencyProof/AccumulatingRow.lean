@@ -105,7 +105,8 @@ theorem Dead.accRow {left : Bool} {eval : List Owned → Except String Owned} {T
   unfold Varied.accRow
   split
   · exact fun o => Dead.graft (fun h => Dead.operated dead o h) E
-  · exact Dead.graft (fun h o => Dead.operated dead o h) E
+  · exact Dead.graft (k := fun h => .read T fun o => Varied.operated false eval k o h)
+      (fun h o => Dead.operated dead o h) E
 
 /-! ## The row of a member -/
 
@@ -176,7 +177,7 @@ theorem wholeSet_some {s : Tree} {x : String} {e : Tree} (h : wholeSet? s = some
     obtain ⟨e', found, same⟩ := Option.map_eq_some_iff.mp h
     cases same
     refine ⟨rfl, by simpa using List.find?_some found, t, rfl, ?_, ?_⟩
-    · simp [Tree.kids, Tree.prod, List.find?_cons]
+    · simp [Tree.kids, Tree.prod]
     · simpa [Tree.kids, Tree.prod, List.find?_cons] using found
   · cases h
 
@@ -200,9 +201,8 @@ theorem withAtom_whole {a : Tree} {x r : String} (n : Nat) (h : wholeName? a = s
     (found : scope.lookup x = some r) (k : Held → Row Q) :
     withAtom prm src act scope (n + 3) a k = .read (.binding act r) k := by
   obtain ⟨t, rfl, rfl⟩ := wholeName_some h
-  have plain : measured? prm src (.node "place" [.node "pbase" [.leaf t]]) = none := rfl
   rw [withAtom]
-  simp only [Tree.kids, plain]
+  simp only [Tree.kids]
   exact withPlace_whole n found _
 
 /-- An expression that is one operation over two atoms enters no function and
@@ -221,7 +221,8 @@ theorem binaryRow_some {caller : String} {e a b : Tree} {row : String} (h : bina
   simp only [Tree.kids] at h
   split at h
   · cases h
-    exact ⟨rfl, rfl, rfl, fun fuel k => rfl⟩
+    exact ⟨by simp only [callOf, Tree.kids], by simp only [objectOf, Tree.kids], by simp only [instanceOf?, Tree.kids],
+      fun fuel k => rfl⟩
   · split at h
     · rename_i two
       cases h
@@ -315,7 +316,7 @@ theorem edge_transfers {f : SourceFn} {pos : SPos} {phase : Nat} {established : 
 /-- The row an assignment to a whole binding ends in, once it has its value. -/
 def assignedRow (prm : RowParams) (src : Source) (info : PosLookup) (mk : SourcePt → List Passed → Q) (pt : SourcePt)
     (act : ActId) (f : SourceFn) (pi : PosInfo) (r : String) (h : Held) : Row Q :=
-  let last := edge mk prm info f act pt.pos pt.phase [] pi.next
+  let last := fun rel => edge mk prm info f act pt.pos pt.phase [] pi.next rel
   match prm.displaced src pt act with
   | none => .outside "whether an assignment's target holds a value waits for part L4"
   | some .vacant => .write (.binding act r) h (last [])

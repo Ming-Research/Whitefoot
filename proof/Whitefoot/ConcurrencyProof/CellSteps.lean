@@ -77,31 +77,34 @@ theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W :
     refine Vary.claims (Vary.emit ?_ _ _) _
     obtain ⟨t, rfl, _⟩ := h.out
     exact .of (t := t₁) rfl (alikeOf same)
-  simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte] at raw
+  have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
+    simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte]
   have next : stepStrand c env n s = rowStep c env n { st with steps := st.steps + 1 } := by
     simp only [stepStrand, running', foundN, active, room', idle, run, Bool.false_eq_true, ↓reduceIte]
   have row₁ : execRow ({ st with steps := st.steps + 1 } : Strand P).reach (Code.rowAt c f.point f.act) m.store [] =
       .ok s₁ evs ctl := row
   have row₂ : execRow ({ st with steps := st.steps + 1 } : Strand P).reach (Code.rowAt c f.point f.act) n.store [] =
       .ok t₁ evs ctl := row'
-  rw [rowStep_ok (st := { st with steps := st.steps + 1 }) frames row₁] at raw
+  rw [here, rowStep_ok (st := { st with steps := st.steps + 1 }) frames row₁] at raw
   rw [rowStep_ok (st := { st with steps := st.steps + 1 }) frames row₂] at next
   rcases goes with ⟨q, rfl⟩ | ⟨gone, rel, q, rfl⟩
   · simp only [applyControl] at raw next
     cases raw
     refine ⟨⟨q, ?_⟩, _, next, base.setStrand _⟩
-    rw [strand?_setStrand_self _ hid (y := st) (by
-      unfold Machine.strand?
+    refine (strand?_setStrand_self (st := _) (t := s) _ ?_ (y := st) ?_).trans ?_
+    · exact hid
+    · unfold Machine.strand?
       rw [Machine.noteClaims_strands, Machine.emit_strands]
-      exact found)]
-    simp only [owes, idle]
+      exact found
+    · simp only [owes, idle]
   · simp only [applyControl] at raw next
     split at raw <;> try contradiction
     rename_i admits
     rw [ite_eq_left admits] at next
     cases raw
     refine ⟨⟨q, ?_⟩, _, next, ?_⟩
-    · refine (strand?_setStrand_self _ hid (y := st) ?_).trans ?_
+    · refine (strand?_setStrand_self (st := _) (t := s) _ ?_ (y := st) ?_).trans ?_
+      · exact hid
       · split
         · unfold Machine.strand?
           rw [Machine.noteClaims_strands, Machine.emit_strands]
@@ -156,7 +159,8 @@ theorem emptiesAlike [Code C P] {c : C} {env : Env} {own : ActId} {y : String}
   have next := stepStrand_pending (c := c) (env := env) running' foundN active room' owed
   rw [step n u' here' plain'] at next
   refine ⟨?_, _, next, ?_⟩
-  · refine strand?_setStrand_self _ hid (y := st) ?_
+  · refine strand?_setStrand_self (st := _) (t := s) _ ?_ (y := st) ?_
+    · exact hid
     unfold Machine.strand?
     rw [Machine.emit_strands]
     exact found
