@@ -31,9 +31,9 @@ def ended (text : String) (pos : SPos) : List (List String × List String) :=
   | none => []
   | some tree =>
     let src := readSource tree
-    let c := Kernel.srcCode params (reading tree) src
+    let c := Kernel.srcCode InPlaceResults.params (reading tree) src
     let states := Kernel.statesOf c srcDerives
-    let code : SourceCode := { source := src, params }
+    let code : SourceCode := { source := src, params := InPlaceResults.params }
     (machines code).flatMap fun m => (readyOf m).filterMap fun (s, f) => do
       guard (f.point.pos == pos && f.point.phase == 0)
       let strand ← m.strand? s
@@ -59,11 +59,32 @@ def whole : String :=
     ["  let x = attempt(n: 0_u64);", "  let r = &x;", "  match r^ {", "    Ok(value: v) => {",
      "      set x = added(a: 1_u64, b: 2_u64);", "    }", "    Err(..) => {", "    }", "  }"]
 
+/-- Where a program's run stops, and why. -/
+def stops (text : String) : String :=
+  match treeOf text with
+  | none => "no tree"
+  | some tree =>
+    let c : SourceCode := { source := readSource tree, params := InPlaceResults.params }
+    match (machines c).getLast? with
+    | none => "no machine"
+    | some m =>
+      let at_ := (m.strand? []).bind fun st => st.frames.head?.map fun f => (f.point.fn, f.point.pos, f.point.phase)
+      let why := match stepStrand c {} m [] with
+        | .stop (.stuck why) => why
+        | _ => "not stuck"
+      s!"{at_.map fun x => x.1} {at_.map fun x => x.2.1} {at_.map fun x => x.2.2}: {why}"
+
 #eval show IO Unit from do
   for (what, text, at_) in [("element", element, 3), ("whole", whole, 2)] do
-    IO.println s!"{what}: tree {(treeOf text).isSome}; failures {failures text}"
+    IO.println s!"{what}: tree {(treeOf text).isSome}; failures {failures text}; stops {stops text}"
     for arm in [0, 1] do
       IO.println s!"  arm {arm}: {ended text [at_, arm, 0]}"
+  let some tree := treeOf element | throw (IO.userError "no tree")
+  let c := Kernel.srcCode InPlaceResults.params (reading tree) (readSource tree)
+  for (_, i) in c.table do
+    match i with
+    | .continuation q _ _ after => IO.println s!"call at {q.pos}: {after.length} acts after, reads {readAfter c q}"
+    | _ => pure ()
   throw (IO.userError "probe")
 
 end InPlaceEnds
