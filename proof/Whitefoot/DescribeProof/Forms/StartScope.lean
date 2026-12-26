@@ -286,16 +286,17 @@ theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
     omega
   · unfold rootsBefore at mem
     obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
-    rcases scope_where (fun s q e mem => ?_) b fn.body [] i _ even e inner with outer | ⟨z, h, t, eq, apart⟩
-    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
-      exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
-    · exact other z h t eq (apart j (Nat.le_of_lt lt))
-    · dsimp only at mem
+    have outer_or := scope_where (fun s q e mem => by
+      dsimp only at mem
       split at mem
       · obtain ⟨x, mem, rfl⟩ := List.mem_map.1 mem
         simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at mem
         rcases mem with rfl | rfl <;> exact ⟨_, rfl⟩
-      · cases mem
+      · cases mem) b fn.body [] i _ even e inner
+    rcases outer_or with outer | ⟨z, h, t, eq, apart⟩
+    · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
+      exact param_binder reads hf (List.mem_reverse.1 param) _ _ same
+    · exact other z h t eq (apart j (Nat.le_of_lt lt))
 
 /-! ## Where control goes on after a start -/
 

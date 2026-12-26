@@ -71,7 +71,8 @@ theorem start_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q
     exact ⟨_, List.mem_singleton.1 kind⟩
   · have old : m.strands.find? (·.id == s) = some st := hfrom.2.2.1
     rw [eq, ExitOthers.commit_strand?]
-    refine FrameStep.strand?_setStrand_self _ (y := st) (ExitOthers.strand_id hfrom.2.2.1) ?_
+    refine FrameStep.strand?_setStrand_self _ (y := st)
+      (show st.id = s from ExitOthers.strand_id hfrom.2.2.1) ?_
     unfold Machine.strand?
     rw [Machine.emit_strands]
     show ((m.afterRow s store evs).strands ++ _).find? (·.id == s) = some st
