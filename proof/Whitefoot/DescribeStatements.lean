@@ -1059,8 +1059,8 @@ a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
 (`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
-permission was taken); #1967 takes it of the machines so far, in the induction
-that gives those answers. The start of an execution is no step: what its
+permission was taken, and `RowRangesApartHoldsAt`); #1967 takes it of the
+machines so far, in the induction that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
   ∀ (s : StrandId) (st : Strand SourcePt) (fr : Frame SourcePt) (fn : String) (i : Nat) (site : CallSite)

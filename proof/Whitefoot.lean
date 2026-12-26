@@ -984,6 +984,8 @@ import Whitefoot.CallProof.Touches
 import Whitefoot.CallProof.Launches
 import Whitefoot.CallProof.Members
 import Whitefoot.CallProof.Kept
+import Whitefoot.CallProof.RangeVerdict
+import Whitefoot.CallProof.RangeElements
 import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem

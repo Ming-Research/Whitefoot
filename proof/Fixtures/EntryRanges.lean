@@ -8,17 +8,17 @@ after it has tested the ends. EFF-5 asks a call for `k < i`, and for nothing of
 `i <= j` or of `j` against the length. Both reference parameters are given one
 window of three elements, and `k` is 0.
 
-The second call passes 1 and 5. Chapter 9's path does not stand, so `ArgumentsApart`
-says nothing of the range, and the states observe the elements 1 and 2: the
-hypothesis `chosen` of `comparedApart_of_apart` is false and the comparison
-holds. The last calls pass 2 and 1, and the range names no element.
+The second call passes 1 and 5. Chapter 9's path does not stand, and the
+states observe the elements 1 and 2, the ones below the length.
+`ArgumentsApart.below` speaks of these, with the range named by a path or by a
+loop-header summary, and is false where `k` is 2. The last calls pass 2 and 1, and the range names no element.
 -/
 
 namespace EntryRanges
 
 open Kernel Probe.Calls RelProbe StateProbe
 open StateProof.ComparedCalls
-open ComparedCalls (windows window held store frame machine pairsApart aroundHolds)
+open ComparedCalls (windows window held store frame machine pairsApart aroundHolds belowHolds positionsHold)
 
 def reads : List RowRegion := [{ path := [], selection := .interval "i" "j" }]
 def writes : List (String × RowRegion) := [("b", { path := [.index "k"] })]
@@ -52,38 +52,85 @@ def realization (i j k : Nat) : Realization FTy Nat :=
     states := fun _ _ => answers
     val := fun _ _ s => if s == symIx "i" then i else if s == symIx "j" then j else k }
 
+/-- The same call with each reference argument carried around a loop: its paths
+are of one loop-header summary, whose current target is the window. -/
+def summarized (i j k : Nat) : Realization FTy Nat :=
+  { realization i j k with
+    states := fun _ _ => { answers with
+      resolve := fun p => (answers.resolve p).map fun l => .cover ⟨l.known.root, []⟩ (0, "h") l.known.steps false }
+    targets := fun _ _ _ => some (.one (pl "w")) }
+
+/-- What the step passes. -/
+def passed (i j k : Int) : List (String × Held) :=
+  [("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o i), ("j", o j), ("k", o k)]
+
 def filled : Held := held 3 0 [some 7, some 8, some 9, none]
 
 def range : CodePath := loc "w" [.range "i" "j"]
 
 def entered (i j k : Int) : Bool := comparedApart setting sig (store filled) (params i j k)
 
-/-- Whether an effect chooses each place the states compare. -/
-def allChosen (i j k : Nat) : Bool :=
+/-- Whether an effect chooses each place the states compare, by a realization
+of the call. -/
+def allChosen (r : Nat → Nat → Nat → Realization FTy Nat) (i j k : Nat) : Bool :=
   (comparisonParts setting sig (store filled) (params i j k)).any
-    (chosen (realization i j k) (machine filled) frame "main" 0 site callee)
+    (chosen (r i j k) (machine filled) frame "main" 0 site callee)
 
 /-- Whether chapter 9 accepts the call, and its judgment holds in the store. -/
-def judged (i j k : Nat) : Bool :=
-  (eff5Check answers callee site).isNone &&
-    pairsApart false (realization i j k) (machine filled) site callee &&
-    aroundHolds (realization i j k) (machine filled) site callee
+def judged (r : Nat → Nat → Nat → Realization FTy Nat) (i j k : Nat) : Bool :=
+  (eff5Check ((r i j k).states "main" 0) callee site).isNone &&
+    pairsApart false (r i j k) (machine filled) site callee &&
+    aroundHolds (r i j k) (machine filled) site callee &&
+    belowHolds (r i j k) (machine filled) site callee
 
 /-! ## The ends in order and within the length -/
 
-#guard judged 1 3 0
+#guard judged realization 1 3 0
+#guard judged summarized 1 3 0
 #guard (realization 1 3 0).standsAt (machine filled) frame "main" 0 range
-#guard allChosen 1 3 0
+#guard allChosen realization 1 3 0
+#guard allChosen summarized 1 3 0
 #guard entered 1 3 0
 
 /-! ## The upper end past the length -/
 
-#guard judged 1 5 0
+#guard judged realization 1 5 0
+#guard judged summarized 1 5 0
 #guard !(realization 1 5 0).standsAt (machine filled) frame "main" 0 range
-#guard !allChosen 1 5 0
-#guard entered 1 5 0
--- A slot of the range that the window still has is not apart, and EFF-5 refuses it.
+#guard !(summarized 1 5 0).standsAt (machine filled) frame "main" 0 range
+#guard allChosen realization 1 5 0
+#guard allChosen summarized 1 5 0
+
+theorem holds : ArgumentsApart (realization 1 5 0) (machine filled) frame "main" 0 site callee (passed 1 5 0) :=
+  ComparedCalls.argumentsApart_of (by decide +kernel)
+
+theorem summary_holds : ArgumentsApart (summarized 1 5 0) (machine filled) frame "main" 0 site callee (passed 1 5 0) :=
+  ComparedCalls.argumentsApart_of (by decide +kernel)
+
+/-- The states' comparison at the entry, from chapter 9's judgment. -/
+theorem compared : comparedApart setting sig (store filled) (params 1 5 0) = true :=
+  comparedApart_of_apart holds (by decide +kernel)
+
+/-! A slot of the range that the window still has is not apart from the write of
+it. The states refuse it, and `below` alone of the judgment does: no caller that
+proved `k < i` passes these values. -/
+
 #guard !entered 1 5 2
+#guard pairsApart false (realization 1 5 2) (machine filled) site callee
+#guard aroundHolds (realization 1 5 2) (machine filled) site callee
+#guard positionsHold (realization 1 5 2) (machine filled) site callee (passed 1 5 2)
+#guard pairsApart false (summarized 1 5 2) (machine filled) site callee
+#guard aroundHolds (summarized 1 5 2) (machine filled) site callee
+
+theorem refused : ¬ ArgumentsApart (realization 1 5 2) (machine filled) frame "main" 0 site callee (passed 1 5 2) :=
+  fun h => absurd (ComparedCalls.below_decided h) (by decide +kernel)
+
+theorem summary_refused :
+    ¬ ArgumentsApart (summarized 1 5 2) (machine filled) frame "main" 0 site callee (passed 1 5 2) :=
+  fun h => absurd (ComparedCalls.below_decided h) (by decide +kernel)
+
+-- A slot past the length is no element of the range.
+#guard belowHolds (realization 1 5 3) (machine filled) site callee
 
 /-! ## The ends in the other order
 
@@ -91,7 +138,8 @@ No offset is at or past the first end and below the second, so the states
 observe the range's own part and no element. Nothing of `b` is compared with an
 element, and any `k` is accepted. -/
 
-#guard judged 2 1 0
+#guard judged realization 2 1 0
+#guard allChosen realization 2 1 0
 #guard entered 2 1 0
 #guard entered 2 1 2
 /-- The parts of the row's range the states observe. -/
