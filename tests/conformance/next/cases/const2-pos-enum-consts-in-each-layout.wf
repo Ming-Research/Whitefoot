@@ -115,8 +115,8 @@ fn main() -> status: ExitStatus pure {
   } else {
     return exit_status(code: 5_u8);
   }
-  let held = setup;
-  let high = level_code(level: held.level);
+  let chosen = setup;
+  let high = level_code(level: chosen.level);
   if high != 2_u8 {
     return exit_status(code: 6_u8);
   }

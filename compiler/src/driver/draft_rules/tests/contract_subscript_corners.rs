@@ -478,7 +478,7 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
 fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
     let source = |bound: &str| {
         format!(
-            "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant held: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+            "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant inner: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
         )
     };
     let failure = judge(&source("3"), RuleSet::Active).expect_err("nothing judges the clause");

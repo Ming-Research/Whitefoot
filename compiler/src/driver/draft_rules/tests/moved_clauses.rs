@@ -28,10 +28,13 @@ fn program(items: &str) -> String {
     format!("{}\n{MAIN}", items.trim_end())
 }
 
+/// A name, a program's items, and the rule and the bytes of its rejection.
+type Case<'a> = (&'a str, String, Option<(&'a str, &'a str)>);
+
 /// Holds each `(name, items, expected)` to the verdict the draft's rules
 /// give: accepted, or rejected at a rule and at the bytes it cites.
 #[track_caller]
-fn hold(cases: &[(&str, String, Option<(&str, &str)>)]) {
+fn hold(cases: &[Case<'_>]) {
     let mut wrong = Vec::new();
     for (name, items, expected) in cases {
         let source = program(items);
@@ -79,15 +82,20 @@ fn an_element_of_a_named_constant_is_read_in_every_place() {
     let low = |n: u8| {
         format!("struct Low {{\n  value: u64;\n  invariant low(v): v.value <= table[1_u64];\n}}\n\nfn probe() -> r: Low pure {{\n  return Low(value: {n}_u64);\n}}\n")
     };
-    let filled = |last: u8| {
-        format!("fn probe(rows: &Array<u64, 4>) -> r: unit writes(rows) contract {{\n  ensures forall low(j in 0_u64..4_u64): rows^[j] <= table[j];\n}} {{\n  set rows^[0_u64] = 9_u64;\n  set rows^[1_u64] = 5_u64;\n  set rows^[2_u64] = 2_u64;\n  set rows^[3_u64] = {last}_u64;\n  return unit;\n}}\n")
+    let under = |most: u8| {
+        unit_fn(
+            "probe",
+            "rows: &Array<u64, 4>",
+            "  requires forall low(j in 0_u64..4_u64): rows^[j] <= table[j];\n",
+            &format!("  invariant last: rows^[3_u64] <= {most}_u64;\n"),
+        )
     };
     let ended = |end: u8| {
         unit_fn(
             "probe",
             "rows: &Array<u64, 4>",
             "  requires forall low(j in 0_u64..table[2_u64]): rows^[j] <= 3_u64;\n",
-            &format!("  invariant held: rows^[{end}_u64] <= 3_u64;\n"),
+            &format!("  invariant first: rows^[{end}_u64] <= 3_u64;\n"),
         )
     };
     let bounded = "  requires n <= table[1_u64];\n";
@@ -105,10 +113,10 @@ fn an_element_of_a_named_constant_is_read_in_every_place() {
         ("header invariant fails", of(header(6)), Some(("REL-6", "invariant low: x <= table[1_u64]"))),
         ("type invariant", of(low(5)), None),
         ("type invariant fails", of(low(6)), Some(("REL-6", "Low(value: 6_u64)"))),
-        ("range conclusion", of(filled(7)), None),
-        ("range conclusion fails", of(filled(8)), Some(("REL-6", "return unit;"))),
+        ("range conclusion", of(under(7)), None),
+        ("range conclusion fails", of(under(6)), Some(("REL-6", "invariant last: rows^[3_u64] <= 6_u64;"))),
         ("range end", of(ended(1)), None),
-        ("range end fails", of(ended(2)), Some(("REL-6", "invariant held: rows^[2_u64] <= 3_u64;"))),
+        ("range end fails", of(ended(2)), Some(("REL-6", "invariant first: rows^[2_u64] <= 3_u64;"))),
         (
             "subscript past the constant's end",
             of(need("  requires n <= table[4_u64];\n")),

@@ -549,6 +549,7 @@ impl<'unit> Checker<'_, 'unit> {
             check_context: context.check_context,
             bindings: Some(bindings),
             node,
+            postcondition: None,
         };
         match self.decided(judged, shadow, active)? {
             Decided::Active(value) => Ok(Some(value)),

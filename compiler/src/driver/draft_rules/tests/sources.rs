@@ -827,7 +827,7 @@ struct Two {
             "{ty}: {failure}"
         );
         let plain = declared.lines().filter(|line| !line.starts_with("  invariant")).collect::<Vec<_>>().join("\n");
-        assert_accepted(&format!("{plain}\n\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
+        assert_accepted(&format!("{plain}\nconst it: {ty} = {fails};\n{MAIN}"), RuleSet::Draft);
     }
 }
 

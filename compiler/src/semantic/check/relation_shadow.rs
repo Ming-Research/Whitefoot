@@ -96,6 +96,9 @@ pub(super) struct Judged<'site> {
     pub(super) check_context: &'site CheckContext<'site>,
     pub(super) bindings: Option<&'site HashMap<DeclarationId, LocalBinding>>,
     pub(super) node: NodeId,
+    /// The function whose postcondition it is, the one place that reads a
+    /// value at entry [MSR-3].
+    pub(super) postcondition: Option<&'site FunctionSignature>,
 }
 
 /// Which checker judges a relation, once both have formed it.
@@ -356,6 +359,11 @@ impl Checker<'_, '_> {
         let Some(mut shadow) = shadow else {
             return active.map(Decided::Active);
         };
+        let declarations = &self.types.declarations;
+        let active = match declarations.refused_entry_former(judged.node, judged.postcondition)? {
+            Some(refusal) => Err(refusal),
+            None => active,
+        };
         let met = std::mem::take(&mut shadow.met);
         let (formed, inactive, limit) = (shadow.formed, shadow.inactive, shadow.limit.take());
         let refused = shadow.draft.is_some();
@@ -410,6 +418,7 @@ impl Checker<'_, '_> {
             check_context: context.check_context,
             bindings: Some(bindings),
             node,
+            postcondition: (place == RelationPlace::Postcondition).then_some(context.function),
         };
         let function = context.function.id;
         match self.decided(judged, shadow, active)? {
@@ -550,7 +559,7 @@ impl Checker<'_, '_> {
                 .and_then(crate::DeclarationRecord::module),
             ..*check_context
         };
-        let judged = Judged { check_context: &check_context, bindings: None, node };
+        let judged = Judged { check_context: &check_context, bindings: None, node, postcondition: None };
         for read in shadow.iter().flat_map(|shadow| &shadow.met) {
             self.judge_access(judged, read)?;
         }
@@ -602,6 +611,7 @@ impl Checker<'_, '_> {
                 check_context: context.check_context,
                 bindings: Some(bindings),
                 node: expression,
+                postcondition: None,
             },
             met,
         )?;

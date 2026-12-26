@@ -786,6 +786,10 @@ impl<'unit> Checker<'_, 'unit> {
         bindings: &HashMap<DeclarationId, LocalBinding>,
         stopped: &mut StoppedDefinitions,
     ) -> Result<(), CheckStop> {
+        let formed = match self.types.declarations.refused_entry_former(definition, None)? {
+            Some(refusal) => Err(refusal),
+            None => formed,
+        };
         let stop = match formed {
             Err(stop @ (CheckStop::Issue(_) | CheckStop::Unsupported(_)))
                 if self.types.declarations.rule_set() == crate::RuleSet::Draft =>

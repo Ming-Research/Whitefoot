@@ -161,7 +161,7 @@ impl<'unit> Checker<'_, 'unit> {
                 // active ones: one that it forms and the active formation
                 // refuses or stops at has no active template, and the new
                 // checker alone judges it, from the unit's contract table.
-                let judged = Judged { check_context, bindings: None, node: invariant };
+                let judged = Judged { check_context, bindings: None, node: invariant, postcondition: None };
                 if let Some(range) = range {
                     let formed = self.form_range_type_invariant(
                         check_context,

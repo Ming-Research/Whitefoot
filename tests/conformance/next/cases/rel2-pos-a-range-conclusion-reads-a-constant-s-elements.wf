@@ -1,12 +1,9 @@
 const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];
 
-fn probe(rows: &Array<u64, 4>) -> r: unit writes(rows) contract {
-  ensures forall low(j in 0_u64..4_u64): rows^[j] <= table[j];
+fn probe(rows: &Array<u64, 4>) -> r: unit pure contract {
+  requires forall low(j in 0_u64..4_u64): rows^[j] <= table[j];
 } {
-  set rows^[0_u64] = 9_u64;
-  set rows^[1_u64] = 5_u64;
-  set rows^[2_u64] = 2_u64;
-  set rows^[3_u64] = 7_u64;
+  invariant last: rows^[3_u64] <= 7_u64;
   return unit;
 }
 

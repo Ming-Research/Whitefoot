@@ -150,7 +150,7 @@ impl<'unit> Checker<'_, 'unit> {
             iterations: None,
             binder: None,
         };
-        let judged = |node| Judged { check_context, bindings: Some(bindings), node };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let shadow = self.shadow_relation(site, node);
         let mut stopped = None;
         let formed = self.check_local_relation(

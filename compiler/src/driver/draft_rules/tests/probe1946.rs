@@ -26,7 +26,7 @@ fn show(name: &str, items: &str) {
 #[test]
 #[ignore = "temporary"]
 fn forms() {
-    let pair = |held: &str, low: u64, high: u64| format!("struct Pair {{\n  low: u64;\n  high: u64;\n  invariant held(v): {inv};\n}}\n\nconst pair: Pair = Pair(low: {low}_u64, high: {high}_u64);\n", inv = held);
+    let pair = |inv: &str, low: u64, high: u64| format!("struct Pair {{\n  low: u64;\n  high: u64;\n  invariant bound(v): {inv};\n}}\n\nconst pair: Pair = Pair(low: {low}_u64, high: {high}_u64);\n");
     let cases: Vec<(&str, String)> = vec![
         ("iand decided", pair("iand(v.low, 1_u64) == 0_u64", 2, 3)),
         ("iand refuted", pair("iand(v.low, 1_u64) == 0_u64", 3, 3)),
@@ -34,11 +34,18 @@ fn forms() {
         ("ishr", pair("ishr.wrap(v.low, 1_u32) == v.high", 6, 3)),
         ("ishr refuted", pair("ishr.wrap(v.low, 1_u32) == v.high", 6, 2)),
         ("ixor", pair("ixor(v.low, v.high) == 5_u64", 6, 3)),
-        ("subscript fails", "struct Pick {\n  at: u64;\n  cells: Array<u64, 4>;\n  invariant held(v): v.cells[v.at] <= 3_u64;\n}\n\nconst pick: Pick = Pick(at: 4_u64, cells: [1_u64, 2_u64, 3_u64, 0_u64]);\n".to_owned()),
-        ("subscript holds", "struct Pick {\n  at: u64;\n  cells: Array<u64, 4>;\n  invariant held(v): v.cells[v.at] <= 3_u64;\n}\n\nconst pick: Pick = Pick(at: 3_u64, cells: [1_u64, 2_u64, 3_u64, 0_u64]);\n".to_owned()),
+        ("subscript fails", "struct Pick {\n  at: u64;\n  cells: Array<u64, 4>;\n  invariant bound(v): v.cells[v.at] <= 3_u64;\n}\n\nconst pick: Pick = Pick(at: 4_u64, cells: [1_u64, 2_u64, 3_u64, 0_u64]);\n".to_owned()),
+        ("subscript holds", "struct Pick {\n  at: u64;\n  cells: Array<u64, 4>;\n  invariant bound(v): v.cells[v.at] <= 3_u64;\n}\n\nconst pick: Pick = Pick(at: 3_u64, cells: [1_u64, 2_u64, 3_u64, 0_u64]);\n".to_owned()),
     ];
     for (name, items) in cases {
         show(name, &items);
+    }
+    for (name, source) in [
+        ("unchanged", include_str!("../../../../../tests/conformance/cases/range1-neg-unchanged-ordinary-relation.wf")),
+        ("product", include_str!("../../../../../tests/conformance/cases/range2-neg-ordinary-variable-product.wf")),
+    ] {
+        let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
+        println!("PROBE {name} {:?} {made:?}", verdict.map_err(|failure| failure.to_string().replace('\n', " | ")));
     }
 }
 
