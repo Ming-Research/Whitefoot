@@ -7,8 +7,8 @@ import Whitefoot.SyntaxProof.ReferentOperand
 
 A state knows some paths of a reference parameter's referent from the entry on
 (`State.known`), and only the entry records them. So each root `State.formal?`
-finds has a referent's name (`states_referents`), and a root of another name is
-none (`ReferentsKnown.own`).
+finds is the referent of the parameter it was captured at (`states_referents`), and
+a root of another name is none (`ReferentsKnown.own`).
 -/
 
 namespace Kernel
@@ -19,21 +19,25 @@ open DescribeProof.Formed DescribeProof.RootTypes StateProof StateProof.Extend S
 
 variable {σ : StateSetting}
 
-/-- What a state knows, it knows of referents. -/
-def ReferentsKnown (st : State σ) : Prop := ∀ e ∈ st.known, (referentBinding e.1).isSome = true
+/-- What a state knows, it knows of the referents of parameters. -/
+def ReferentsKnown (st : State σ) : Prop := ∀ e ∈ st.known, e.1 = referentName e.2.parameter
+
+/-- A reference parameter's root is the referent of the parameter. -/
+theorem ReferentsKnown.named {st : State σ} (h : ReferentsKnown st) {r : String} {d : FormalReads}
+    (formal : st.formal? r = some d) : r = referentName d.parameter := by
+  rw [formal?_eq] at formal
+  split at formal
+  · cases formal
+  · exact h (r, d) (StateProof.mem_of_lookup _ formal)
 
 /-- A root of no referent's name is no reference parameter's. -/
 theorem ReferentsKnown.own {st : State σ} (h : ReferentsKnown st) {r : String} (plain : referentBinding r = none) :
     st.formal? r = none := by
-  rw [formal?_eq]
-  split
-  · rfl
-  · cases found : st.known.lookup r with
-    | none => rfl
-    | some d =>
-      have named := h (r, d) (StateProof.mem_of_lookup _ found)
-      rw [plain] at named
-      cases named
+  cases formal : st.formal? r with
+  | none => rfl
+  | some d =>
+    rw [h.named formal, referentBinding_referentName] at plain
+    cases plain
 
 theorem ReferentsKnown.fewer {st T : State σ} (h : ReferentsKnown st) (less : ∀ e ∈ T.known, e ∈ st.known) :
     ReferentsKnown T := fun e mem => h e (less e mem)
@@ -150,7 +154,6 @@ theorem states_referents (laws : StateLaws σ) {c : SrcCode σ} {derives : State
   · intro _ _ sig _ good e mem
     rw [(entry_quiet laws good).known, (entryRoots_shape good).known] at mem
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 mem
-    rw [referentBinding_referentName]
     rfl
   · intro _ _ _ _ _ _ at_ h good
     exact ReferentsKnown.acts laws (there at_) good h

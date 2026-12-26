@@ -304,7 +304,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     intro k acts call h e he
     simp only [ending] at he
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
-    exact ⟨fun no => by cases no, h⟩
+    exact ⟨fun no => (nomatch no), h⟩
   have hReturning : ∀ (k : Nat) acts, Inner f pt (returning k acts) := by
     intro k acts
     simp only [returning]
@@ -412,6 +412,8 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | exact aims_beside stands _
       | exact aims_own (by decide)
       | exact aims_resume (aims_follow _)
+      | exact fun a l r e => aims_enter _ _ a l r ((by assumption : _ = some _).trans e)
+      | exact closed_rootless (rootless_one (RootTypes.update_rootless (by assumption)).2)
       | exact fun _ _ _ e => by
           cases e
           exact fits_plain (.inr (.inl ⟨.inr (.inr (.inl rfl)), (enclosingLoop_around (by assumption)).2.2.2⟩))
@@ -434,7 +436,9 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | exact closed_cons rfl closed_nil
       | split
       | (dsimp only)
-      | exact fun _ l => absurd at_ l.twelve
+  all_goals first
+    | exact fun _ l => absurd at_ l.twelve
+    | skip
 
 theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) (flat : Flat f.body) :
