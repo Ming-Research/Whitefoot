@@ -1428,6 +1428,8 @@ import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.PartReads
+import Whitefoot.DescribeProof.Forms.PlaceTaken
+import Whitefoot.DescribeProof.Forms.Destructured
 import Whitefoot.DescribeProof.Forms.SetAfter
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
