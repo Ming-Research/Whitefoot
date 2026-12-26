@@ -1390,6 +1390,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Ends
 import Whitefoot.DescribeProof.Forms.Returning.Roots
 import Whitefoot.DescribeProof.Forms.Returning.Slots
 import Whitefoot.DescribeProof.Forms.Returning.Direct
+import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
