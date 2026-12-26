@@ -25,6 +25,7 @@ mod given_and_ranged;
 mod join_part_places;
 mod join_parts;
 mod joined_references;
+mod library;
 mod lock_units;
 mod map_overlap;
 mod map_key_sets;

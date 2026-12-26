@@ -34,7 +34,7 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 2400
         run: |
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::draft_rules::tests::probe1946::forms -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || { grep -E '^error|^  *-->|panicked' -A6 "$RUNNER_TEMP/out.txt" | head -80; tail -30 "$RUNNER_TEMP/out.txt"; }
-          grep '^PROBE' "$RUNNER_TEMP/out.txt" | grep -vE ' Active:' | cut -c1-330 > "$RUNNER_TEMP/short.txt" || true
+          grep '^PROBE' "$RUNNER_TEMP/out.txt" | grep -vE ' Active:' | cut -c1-1500 > "$RUNNER_TEMP/short.txt" || true
           cat "$RUNNER_TEMP/short.txt"
       - name: Library tests
         env:
