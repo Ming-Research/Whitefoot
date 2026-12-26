@@ -138,10 +138,11 @@ pub(crate) enum Unanswered {
 /// How an operation as written meets no row of its family [OP-7].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Untyped {
-    /// Too few operands, or types no row takes.
+    /// Too few operands, or written types no row takes.
     Row,
-    /// An operand beyond the row's, at this position.
-    Extra(usize),
+    /// The operand at this position is beyond the row's, or has a type none
+    /// of the family's rows takes.
+    At(usize),
     /// The operand at `position` has the type `found` where the row takes
     /// `expected`.
     Operand {
@@ -466,7 +467,7 @@ impl Failure {
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
-                Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
+                Unanswered::Untyped(Untyped::Row | Untyped::At(_)) => FailureKind::Untyped(None),
                 Unanswered::Rangeless(base) => FailureKind::Rangeless(base),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
@@ -476,7 +477,7 @@ impl Failure {
     /// operands `written`, at the operand it is about where it is about one.
     fn unselected(node: NodeId, written: &[NodeId], answer: Unanswered) -> Self {
         let position = match answer {
-            Unanswered::Untyped(Untyped::Extra(position) | Untyped::Operand { position, .. }) => Some(position),
+            Unanswered::Untyped(Untyped::At(position) | Untyped::Operand { position, .. }) => Some(position),
             _ => None,
         };
         let at = position.and_then(|position| written.get(position)).copied().unwrap_or(node);

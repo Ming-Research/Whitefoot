@@ -1,6 +1,5 @@
 //! [REL-3, REL-4, REL-6, EFF-5] contract clauses with a subscript inside a
-//! subscript, which the active formation stops at as unimplemented and the
-//! draft's formation forms: the new checker owes both subscripts defined, each
+//! subscript: the checker owes both subscripts defined, each
 //! below its own base's length.
 
 use std::collections::HashMap;
@@ -12,7 +11,7 @@ use crate::semantic::ProofReceipts;
 use crate::semantic::kernel::permission::recording::Recording;
 use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::permission::{Resting, Verdict};
-use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilationFailure, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
@@ -80,7 +79,7 @@ fn a_nested_subscript_is_bounded_where_its_clause_is_owed() {
 }
 
 /// [REL-3] A requirement holds for the ones written after it and not for
-/// those before, whichever of them the active formation forms.
+/// those before.
 #[test]
 fn a_nested_requirement_holds_after_it_and_no_earlier() {
     let bounded = "  requires a^[b^[i].len].len < b^.len;\n";
@@ -90,8 +89,7 @@ fn a_nested_requirement_holds_after_it_and_no_earlier() {
     let source = program(&[&declared("probe", &format!("{reads}{bounded}"))]);
     let failure = decided(&source).expect_err("the bound is written later");
     assert_eq!(&source[span(&failure)], "[a^[b^[i].len].len]", "{failure}");
-    // A requirement the active formation forms, whose read the nested one
-    // before it bounds.
+    // A requirement whose read the nested one before it bounds.
     let formed = "  requires b^[k].len <= 2_u64;\n";
     let with_k = |contract: &str| program(&[&declared("probe", contract)]).replace("i: u64)", "i: u64, k: u64)");
     let below = "  requires a^[b^[i].len].len < b^.len;\n  requires k <= a^[b^[i].len].len;\n";
@@ -187,48 +185,25 @@ fn a_nested_read_beside_a_written_argument_is_separated_by_its_element() {
     assert_eq!(failure.rule_id(), Some("EFF-5"), "{untested}{failure}");
 }
 
-/// [INV-1, PRF-1, ENT-2, MSR-1] a measure below a computed subscript in a
-/// local invariant's target, in a relation a step writes, and in the loop
-/// invariant a step names, under the active rules, which admit an offset that
-/// is a measure without a subscript, for which the flow has no value, so it
-/// stops, and reject one read below a subscript. Alone, a loop invariant of
-/// either form is the new checker's to prove under the draft's [REL-2].
+/// [REL-2] a loop invariant may measure a place below a computed subscript,
+/// whether the offset is itself a measure below a subscript or not.
 #[test]
-fn an_invariant_s_computed_offset_is_judged_by_each_rule_set() {
+fn a_loop_invariant_s_computed_offset_is_judged() {
     let source = |bound: &str, statements: &str| {
         format!(
             "fn probe({PLACES}) -> r: u64 pure contract {{\n{BOUNDS}{bound}}} {{\n{statements}  return 0_u64;\n}}\n{MAIN}"
         )
     };
-    let looped = |read: &str, last: &str| {
+    let looped = |read: &str| {
         format!(
-            "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n{last}  }}\n"
+            "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n  }}\n"
         )
     };
-    for (offset, bound, admitted) in [("b^[i].len", "", false), ("b^.len", "  requires b^.len < a^.len;\n", true)] {
+    for (offset, bound) in [("b^[i].len", ""), ("b^.len", "  requires b^.len < a^.len;\n")] {
         let read = format!("0_u64 <= a^[{offset}].len");
-        let named = looped(&read, "    invariant again: 0_u64 <= n {\n      use low;\n    }\n");
-        for (statements, rule) in [
-            (format!("  invariant low: {read};\n"), "INV-1"),
-            (format!("  invariant low: 0_u64 <= i {{\n    use ({read});\n  }}\n"), "PRF-1"),
-            (named, "INV-1"),
-        ] {
-            let source = source(bound, &statements);
-            let failure = judge(&source, RuleSet::Active).expect_err(&source);
-            if admitted {
-                assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
-            } else {
-                assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
-                let reason = "measures a place whose subscript is itself read below a subscript";
-                assert!(failure.to_string().contains(reason), "{source}{failure}");
-            }
-        }
-        let alone = source(bound, &looped(&read, ""));
+        let alone = source(bound, &looped(&read));
         let verdict = decided(&alone);
         assert!(verdict.is_ok(), "{alone}{verdict:?}");
-        let failure = judge(&alone, RuleSet::Active).expect_err(&alone);
-        let stops = failure.kind() == CompilationFailureKind::Unsupported;
-        assert_eq!(stops, admitted, "{alone}{failure}");
     }
 }
 

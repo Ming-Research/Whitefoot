@@ -4,21 +4,18 @@
 //! the names alone, so they hold for every signature, with a contract or
 //! without one, a body or without one.
 
-use super::{MAIN, assert_accepted, rejected};
+use super::{assert_accepted, rejected};
 use crate::RuleSet;
 
 const BODY: &str = "{\n  let kept = 1_u64;\n  return kept;\n}\n";
 
-/// Checks that both rule sets refuse the name written at `cited`, the active
-/// rules at FN-9 and the draft's at TYPE-6: the name between the marks.
+/// Checks that the name between the marks is refused by TYPE-6.
 fn refused(source: &str) {
     let start = source.find('«').expect("a marked name");
     let source = format!("{source}{MAIN}").replace(['«', '»'], "");
-    for (rules, rule) in [(RuleSet::Active, "FN-9"), (RuleSet::Draft, "TYPE-6")] {
-        let (failure, text) = rejected(&source, rules);
-        assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
-        assert_eq!((super::span(&failure).start, text), (start, "total"), "{source}{failure}");
-    }
+    let (failure, text) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("TYPE-6"), "{source}{failure}");
+    assert_eq!((super::span(&failure).start, text), (start, "total"), "{source}{failure}");
 }
 
 #[test]
@@ -58,8 +55,6 @@ fn a_result_name_is_free_in_the_body_and_beside_a_callable() {
         "interface Gauge {\n  fn apply(value: u64) -> total: u64 pure;\n  fn again(total: u64) -> value: u64 pure;\n}\n",
     ] {
         let source = format!("{source}{MAIN}");
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            assert_accepted(&source, rules);
-        }
+        assert_accepted(&source, RuleSet::Draft);
     }
 }

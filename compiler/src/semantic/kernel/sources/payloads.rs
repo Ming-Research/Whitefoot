@@ -1070,9 +1070,14 @@ pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value:
             return Ok(text);
         }
     }
-    // An array's length is a constant no read of the program gives a type.
+    // An array's length is a constant no read of the program gives a type. A
+    // truth value's or a variant's tag is one too, typed `u32`, and is no
+    // integer the writer has.
     if let Node::Constant(constant) = *state.node(value) {
-        return Ok(side_literal(integer_type_of(state, [value]), &Num::from(constant)));
+        let ty = integer_type_of(state, [value]);
+        if ty != Some(IntegerType::U32) {
+            return Ok(side_literal(ty, &Num::from(constant)));
+        }
     }
     if let Node::ConstGeneric(declaration) = state.node(value)
         && let Some(name) = walk.context.names.generics.get(declaration)

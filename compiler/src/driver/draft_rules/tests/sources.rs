@@ -1,5 +1,4 @@
-//! [OP-17, REL-6, PRF-1] Under the draft's rules the new checker's answers
-//! give every verdict: operation domains, subscript bounds, range formations,
+//! [OP-17, REL-6, PRF-1] The checker's answers give every verdict: operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
 //! invariants, range clauses, local and separation certificates and the
 //! invariants a type carries. A function with something the new checker does
@@ -7,7 +6,7 @@
 //! there. A postcondition no exit selects [REL-5] is judged in
 //! `variants`.
 
-use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
+use super::{MAIN, assert_accepted, judge, rejected, span};
 use crate::{CompilationFailureKind, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::withheld::unjudging;
@@ -27,11 +26,10 @@ fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> 
         .collect()
 }
 
-/// Cases the draft's rules accept: the active checker rejects each, and under
-/// the draft's rules the new checker accepts the function that owes the
+/// Each case is accepted by the decision of the function that owes the
 /// obligation.
 #[test]
-fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
+fn the_new_checker_decides_the_ready_cases() {
     let cases = [
         (
             "op17-pos-quotient-bound-from-a-later-guard",
@@ -56,7 +54,6 @@ fn the_new_checker_decides_the_ready_cases_under_the_draft_rules() {
         ),
     ];
     for (name, source, owner) in cases {
-        assert!(judge(source, RuleSet::Active).is_err(), "{name}: the active checker rejects it");
         let (verdict, decisions) = decided(source);
         for (function, decision) in &decisions {
             println!("{name}: {function}: {decision:?}");
@@ -252,7 +249,7 @@ fn at_most(value: i64, limit: i64) -> result: unit pure contract {
 /// and the new checker rejects at the call, with the instance and the
 /// disposition its payload states.
 #[test]
-fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call_under_the_draft_rules() {
+fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call() {
     let source = include_str!(
         "../../../../../tests/conformance/next/cases/op17-neg-quotient-bound-guard-too-weak.wf"
     );
@@ -274,7 +271,7 @@ fn a_guard_too_weak_for_the_quotient_s_clause_rejects_at_the_call_under_the_draf
 /// and refuted only by its negative atom [OP-17, DER-1], so a requirement
 /// that the divisor is zero leaves it unproved too.
 #[test]
-fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
+fn a_division_domain_not_derived_rejects_at_op_17() {
     for (requirement, dividend, divisor, disposition) in [
         ("dividend <= 9_i64", "7_i64", "0_i64", "Refuted"),
         ("divisor <= 9_i64", "dividend", "divisor", "Unproved"),
@@ -300,11 +297,10 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
     }
 }
 
-/// [INV-1, REL-6] The walk judges the local invariant, and the new checker
-/// decides the function: the call that uses the quotient under the later
-/// guard, which the active checker rejects, is accepted.
+/// [REL-6] A function with a local invariant is decided: the call that uses
+/// the quotient under the later guard is accepted.
 #[test]
-fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_draft_rules() {
+fn a_function_with_a_local_invariant_is_decided_by_the_new_checker() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
   requires 1_i64 <= divisor;
 } {
@@ -319,7 +315,6 @@ fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_dra
     .to_owned()
         + AT_MOST
         + MAIN;
-    assert!(judge(&source, RuleSet::Active).is_err(), "the active checker rejects the call");
     let (verdict, decisions) = decided(&source);
     if let Err(failure) = verdict {
         panic!("expected acceptance under the draft's rules, got {failure}");
@@ -328,8 +323,7 @@ fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_dra
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value, which the active rules have no datum for, also beside a
-/// separation certificate [PAR-3].
+/// call's value, also beside a separation certificate [PAR-3].
 #[test]
 fn a_returned_call_beside_a_separation_certificate_is_judged() {
     let certified = "fn bounded(n: u64) -> r: u64 pure contract {
@@ -392,7 +386,7 @@ fn summed(start: &str, step: &str, before: &str) -> String {
 /// input where each iteration adds 2, and at the base input where the sum
 /// starts at 5.
 #[test]
-fn a_header_invariant_not_derived_at_an_input_rejects_at_rel_6_under_the_draft_rules() {
+fn a_header_invariant_not_derived_at_an_input_rejects_at_rel_6() {
     for (start, step) in [("0_u64", "2_u64"), ("5_u64", "1_u64")] {
         let source = summed(start, step, "");
         let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
@@ -423,7 +417,7 @@ fn a_body_subscript_is_reported_before_the_header_invariant_its_back_edge_breaks
 /// [REL-6] a local invariant not derived rejects under REL-6 at the
 /// invariant, its place a local invariant.
 #[test]
-fn a_local_invariant_not_derived_rejects_at_rel_6_under_the_draft_rules() {
+fn a_local_invariant_not_derived_rejects_at_rel_6() {
     let source = format!(
         "fn probe(a: u64) -> result: u64 pure contract {{
   requires a <= 10_u64;
@@ -448,7 +442,7 @@ fn a_local_invariant_not_derived_rejects_at_rel_6_under_the_draft_rules() {
 /// redundant: the new checker rejects it under PRF-1 with the condition its
 /// payload states, the disposition redundant [DIAG-1] and one repair.
 #[test]
-fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
+fn a_redundant_certificate_rejects_at_prf_1() {
     let source = include_str!(
         "../../../../../tests/conformance/next/cases/prf1-neg-certificate-redundant-after-header-bound.wf"
     );
@@ -548,7 +542,7 @@ fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop(
 /// [PRF-1, DIAG-1] a certificate's step the state refutes rejects at the
 /// step, its disposition refuted.
 #[test]
-fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
+fn a_refuted_certificate_step_rejects_as_refuted() {
     let source = format!(
         "fn probe(a: u64, b: u64) -> result: u64 pure contract {{
   requires a <= 5_u64;
@@ -934,7 +928,7 @@ fn callee(n: u64) -> result: unit pure contract {{
 /// own requirement and not at the call, and stating the bound first in each
 /// function accepts them.
 #[test]
-fn a_requirement_s_read_is_owed_in_the_entry_state_and_not_at_its_calls_under_the_draft_rules() {
+fn a_requirement_s_read_is_owed_in_the_entry_state_and_not_at_its_calls() {
     let program = |caller_bound: &str, callee_bound: &str| {
         format!(
             "fn caller(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
@@ -971,7 +965,7 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
 /// through a `define` included, and rejected at the subscript where none
 /// does, where only a later one does, and where the entry state refutes it.
 #[test]
-fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
+fn the_new_checker_answers_a_requirement_s_subscript() {
     let probe = |requirements: &str| {
         format!(
             "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{\n{requirements}}} {{\n  return unit;\n}}\n{MAIN}"
@@ -1014,7 +1008,7 @@ fn the_new_checker_answers_a_requirement_s_subscript_under_the_draft_rules() {
 /// the subscripted place or of an earlier requirement. One that reads
 /// another subscript would fail where it is moved to, so the bound is added.
 #[test]
-fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved_under_the_draft_rules() {
+fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved() {
     for (contract, repair) in [
         (
             "  requires i < rows^.len;
@@ -1068,7 +1062,7 @@ fn a_later_requirement_is_moved_only_where_its_own_subscripts_are_proved_under_t
 /// rejected at REL-6 with the relation's place and clause, and one the body
 /// evaluates at OP-4.
 #[test]
-fn a_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
+fn a_rejection_of_a_relation_s_subscript_cites_rel_6() {
     let probe = |contract: &str, body: &str| {
         format!(
             "fn probe(rows: &[Slots<u8, 8>], at: u64) -> result: u64 reads(rows){contract} {{\n{body}  return rows^.len;\n}}\n{MAIN}"
@@ -1097,8 +1091,6 @@ fn a_rejection_of_a_relation_s_subscript_cites_rel_6_under_the_draft_rules() {
         let text = format!("{failure}\n");
         assert!(text.contains(&format!("\n  place: {place}\n")), "{text}");
         assert!(text.contains(&format!("\n  clause: {clause}\n")), "{text}");
-        let (failure, _) = rejected(&source, RuleSet::Active);
-        assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
     }
     let (failure, _) = rejected(&probe("", "  let width = rows^[at].len;\n"), RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
@@ -1143,7 +1135,6 @@ fn a_certificate_the_generic_body_needs_is_not_redundant_at_a_concrete_instance(
     assert_eq!(failure.rule_id(), Some("REL-6"), "without its step the symbolic instance rejects: {failure}");
     assert_eq!(of(&decisions, "scaled::<n>"), [&Decision::Decided { accepted: false }], "{decisions:?}");
     let with = scaled_by_a_const_generic(" {\n    use k times (x <= y);\n  }");
-    assert_accepted(&with, RuleSet::Active);
     assert_accepted(&with, RuleSet::Draft);
 }
 
@@ -1200,7 +1191,7 @@ fn a_value_only_the_judged_relation_reads_is_spelled_by_its_name() {
 
 /// [DIAG-1, DIAG-5, REL-3] a value only a callee's requirement reads is
 /// spelled at the call by the callee's text over the arguments, in a relation
-/// the active rules form and in one with a nested subscript, and the guard
+/// with a nested subscript too, and the guard
 /// the repair writes with it admits the call.
 #[test]
 fn a_value_only_a_callee_s_requirement_reads_is_spelled_over_the_arguments() {
@@ -1418,7 +1409,7 @@ fn a_requirement_a_repair_offers_for_a_computed_value_is_accepted() {
 /// [PRF-1, REL-6] a target its derived steps do not reach is no failure of
 /// the certificate: the invariant rejects at the place that owes it.
 #[test]
-fn a_target_its_certificate_does_not_reach_rejects_at_rel_6_under_the_draft_rules() {
+fn a_target_its_certificate_does_not_reach_rejects_at_rel_6() {
     let source = format!(
         "fn probe(n: u64, x: u64, y: u64) -> r: unit pure contract {{
   requires n <= 100_u64;

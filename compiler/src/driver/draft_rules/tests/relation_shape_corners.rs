@@ -3,7 +3,7 @@
 //! place, a range whose ends are computed, and a route of several fields. Each
 //! verdict is read off the draft's text, which each test names.
 
-use super::{MAIN, judge, rejected};
+use super::{judge, rejected};
 use crate::{CompilationFailure, RuleSet};
 
 #[derive(Debug)]
@@ -19,9 +19,8 @@ use Expect::{Accept, NotAccepted, Reject};
 
 const REL5: Expect = Reject(&["REL-5"]);
 /// What a name that is not declared there [TYPE-5], or not free there
-/// [REL-5], breaks; a route's conditions are still cited by the active rule
-/// that REL-5 took them from, FN-9.
-const NAMES: &[&str] = &["TYPE-5", "REL-5", "FN-9"];
+/// [REL-5], breaks.
+const NAMES: &[&str] = &["TYPE-5", "REL-5"];
 const REL6: Expect = Reject(&["REL-6"]);
 
 fn program(items: &str) -> String {

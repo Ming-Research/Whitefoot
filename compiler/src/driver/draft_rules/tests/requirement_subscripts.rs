@@ -2,12 +2,9 @@
 //! over each kind of base and offset the front end admits there. The expected
 //! verdicts follow from the rules: a subscript is defined where its offset
 //! lies below its base's length [TYPE-12], in the entry state after the
-//! earlier requirements alone. ENT-2 and FN-8 of the active specification owe
-//! the same bound at the same place, so its checker, which shares no
-//! derivation with the new one, is the second reference: it must accept and
-//! reject the same contracts, at the same bytes, citing OP-4.
+//! earlier requirements alone.
 
-use super::{MAIN, cited_span, judge, rejected, span};
+use super::{judge, rejected, span};
 use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -61,7 +58,7 @@ const NESTED: &str = "(rows: &[Slots<Slots<u8, 8>, 4>], i: u64, k: u64)";
 const READ: &str = "  requires rows^[at].len >= 1_u64;\n";
 
 #[test]
-fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft_rules() {
+fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length() {
     let fixed = "(rows: &Array<Slots<u8, 8>, 4>, at: u64)";
     let generic = "<const n: u64>(rows: &Array<Slots<u8, 8>, n>, at: u64)";
     for (head, contract) in [
@@ -87,7 +84,6 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
     ] {
         let source = probe(head, "pure", contract, "");
         assert!(decided(&source).is_ok(), "{head}\n{contract}");
-        assert!(judge(&source, RuleSet::Active).is_ok(), "{head}\n{contract}");
     }
     for (head, contract, subscript, clause) in [
         // One conjunct of a clause gives no fact to its other one.
@@ -165,10 +161,9 @@ fn a_requirement_s_subscript_is_bounded_by_its_own_base_s_length_under_the_draft
         let text = failure.to_string();
         let cited = span(&failure);
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
-        assert_eq!(&source[cited.clone()], subscript, "{text}");
+        assert_eq!(&source[cited], subscript, "{text}");
         assert_eq!(field(&text, "place"), "Requirement", "{text}");
         assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), cited), "{text}");
     }
 }
 
@@ -197,10 +192,10 @@ fn repaired(contract: &str, text: &str) -> String {
 
 /// [DIAG-5] the repair of a requirement's subscript, carried out as printed
 /// and again for each subscript that fails after it, leads to a contract
-/// both rule sets accept, with a requirement added only where none states
+/// that is accepted, with a requirement added only where none states
 /// the bound.
 #[test]
-fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out_under_the_draft_rules() {
+fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out() {
     for (head, contract, acts) in [
         (ROWS, "  requires rows^[2_u64].len >= 1_u64;\n", "add"),
         (ROWS, "  requires rows^[second].len >= 1_u64;\n", "add"),
@@ -239,7 +234,6 @@ fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out_under_
         }
         let source = probe(head, "pure", &contract, "");
         assert!(decided(&source).is_ok(), "{contract}");
-        assert!(judge(&source, RuleSet::Active).is_ok(), "{contract}");
     }
 }
 
@@ -247,7 +241,7 @@ fn a_requirement_s_subscript_is_accepted_once_its_repairs_are_carried_out_under_
 /// is a fact of the element it names at entry and of no other: the body's
 /// subscripts use it, and lose it with another offset or a written element.
 #[test]
-fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the_draft_rules() {
+fn a_requirement_over_an_element_reaches_only_that_element_in_the_body() {
     let bounded = format!("  requires at < rows^.len;\n{READ}");
     for (row, body, accepted) in [
         ("reads(rows)", "  let x = rows^[at][0_u64];\n", true),
@@ -263,7 +257,6 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
         let source = probe(ROWS, row, &bounded, body);
         let verdict = decided(&source);
         assert_eq!(verdict.is_ok(), accepted, "{body}");
-        assert_eq!(judge(&source, RuleSet::Active).is_ok(), accepted, "{body}");
         if let Err(failure) = verdict {
             assert_eq!(failure.rule_id(), Some("OP-4"), "{body}{failure}");
         }
@@ -273,7 +266,7 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
 /// that reads it, a requirement before a postcondition.
 #[test]
-fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
+fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it() {
     let width = "  define width = rows^[at].len;\n";
     for (contract, place, clause) in [
         (
@@ -290,7 +283,6 @@ fn a_definition_s_unbounded_subscript_names_the_relation_that_reads_it_under_the
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");
         assert!(field(&text, "clause").ends_with(&format!(" \"{clause}\"")), "{text}");
-        assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{text}");
         let bounded = probe(ROWS, "pure", &contract.replacen("  requires width", "  requires at < rows^.len;\n  requires width", 1), "");
         if contract.contains("requires width") {
             assert!(judge(&bounded, RuleSet::Draft).is_ok(), "{bounded}");
@@ -348,7 +340,7 @@ fn probe(rows: &[Slots<u8, 8>], {parameter}, x: {ty}) -> result: unit pure contr
 /// field's bound; and once the body writes the field, the requirement says
 /// nothing of the element the new value selects.
 #[test]
-fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_field_under_the_draft_rules() {
+fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_field() {
     for (parameter, offset, reads, writes) in [
         ("c: Cursor", "c.index", "reads(rows)", "reads(rows)"),
         ("c: &Cursor", "c^.index", "reads(rows), reads(c)", "reads(rows), writes(c)"),
@@ -367,13 +359,11 @@ fn a_requirement_s_subscript_by_a_parameter_s_field_is_owed_and_dies_with_the_fi
             (probe(reads, &bound, &read), None, String::new()),
             (probe(writes, &bound, &write), Some("OP-4"), "[0_u64]".to_owned()),
         ] {
-            let active = judge(&source, RuleSet::Active);
             match (decided(&source), rule) {
-                (Ok(()), None) => assert!(active.is_ok(), "{source}"),
+                (Ok(()), None) => {}
                 (Err(failure), Some(rule)) => {
                     assert_eq!(failure.rule_id(), Some(rule), "{source}{failure}");
                     assert_eq!(source[span(&failure)], cited, "{source}{failure}");
-                    assert_eq!(cited_span(&source, RuleSet::Active), (Some("OP-4"), span(&failure)), "{source}");
                 }
                 (verdict, _) => panic!("{source}{verdict:?}"),
             }

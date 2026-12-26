@@ -5,7 +5,7 @@
 //! [EFF-5, OWN-7] which reads a call's writes meet. Each accepted program
 //! stands beside one that breaks the one fact it rests on.
 
-use super::{MAIN, judge, span};
+use super::{judge, span};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
@@ -345,7 +345,7 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
         format!("{types}{mark}\n{probe}")
     };
     let nested = "a^[b^[OFFSET].len].len <= 3_u64";
-    // The same reads of `b` in a clause the active formation forms.
+    // The same reads of `b` in a clause with no nested read.
     let flat = "b^[OFFSET].len <= 7_u64";
     // [EFF-5] `probe` owns `a`, so only the read of its rows lies below one of
     // its reference parameters.
@@ -450,13 +450,12 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
     ]);
 }
 
-/// [ENT-2, MSR-1, INV-1, PRF-1] every shape of a measured place whose offset
-/// is read below a subscript is refused by the active rules at the factor,
-/// in each place a relation is written, and none ends the compiler. Under
-/// the draft's a local invariant over one is judged, owing that the outer
+/// [REL-1, MSR-1, PRF-1] no shape of a measured place whose offset is read
+/// below a subscript ends the compiler, in each place a relation is written.
+/// A local invariant over one is judged, owing that the outer
 /// subscript is in bounds [REL-6], which the types of `x` and `y` show; a
 /// step scaled by a literal or naming a plain invariant is no form of the
-/// draft's grammar [GRAM-4].
+/// grammar [GRAM-4].
 #[test]
 fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
     let head = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], c: &[u64], p: &Paged<u64>, x: Array<Slots<u8, 8>, 9>, y: Array<Slots<u8, 8>, 4>";
@@ -470,70 +469,55 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
         ("a^[p^.pages[0_u64].len].len", unbounded),
         ("x[y[0_u64].len].len", Accepted),
     ] {
-        for (statement, rule, drafted) in [
+        for (statement, expected) in [
             (
                 format!("  invariant low: 0_u64 <= {read};\n"),
-                "INV-1",
                 judged,
             ),
             (
                 format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"),
-                "INV-1",
                 judged,
             ),
             (
                 format!(
                     "  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"
                 ),
-                "PRF-1",
                 Rejected("GRAM-4", "2"),
             ),
             (
                 format!(
                     "  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"
                 ),
-                "INV-1",
                 Rejected("GRAM-4", ";"),
             ),
         ] {
             let source = format!("{}{MAIN}", function("probe", head, "u64", "pure", bounds, &format!("{statement}  return 0_u64;\n")));
-            for rules in [RuleSet::Active, RuleSet::Draft] {
-                let verdict = std::panic::catch_unwind(|| judge(&source, rules));
-                let right = match (&verdict, rules) {
-                    (Ok(Err(failure)), RuleSet::Active) => {
-                        failure.rule_id() == Some(rule) && source[span(failure)] == *read
-                    }
-                    (Ok(verdict), RuleSet::Draft) => match (drafted, verdict) {
-                        (Accepted, Ok(())) => true,
-                        (Rejected(rule, _), Err(failure)) => failure.rule_id() == Some(rule),
-                        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
-                        _ => false,
-                    },
-                    _ => false,
-                };
-                if !right {
-                    let text = verdict.map_or_else(|_| "panicked".to_owned(), |verdict| verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()));
-                    found.push(format!("== {rules:?} {statement}{text}"));
-                }
+            let verdict = std::panic::catch_unwind(|| judge(&source, RuleSet::Draft));
+            let right = match (expected, &verdict) {
+                (Accepted, Ok(Ok(()))) => true,
+                (Rejected(rule, _), Ok(Err(failure))) => failure.rule_id() == Some(rule),
+                (Stops, Ok(Err(failure))) => failure.kind() == CompilationFailureKind::Unsupported,
+                _ => false,
+            };
+            if !right {
+                let text = verdict.map_or_else(|_| "panicked".to_owned(), |verdict| verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()));
+                found.push(format!("== {statement}{text}"));
             }
         }
     }
     assert!(found.is_empty(), "{}:\n{}", found.len(), found.join("\n"));
 }
 
-/// A type invariant is a contract clause of its type: a nested subscript in
-/// one stops under the active rules, which have no judge of it, and under the
-/// draft's the invariant holds of each value the type takes [INV-2]. The inner
+/// A type invariant is a contract clause of its type: one with a nested
+/// subscript holds of each value the type takes [INV-2]. The inner
 /// length is at most 8, below the outer array's 9.
 #[test]
-fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
+fn a_type_invariant_s_nested_subscript_is_judged() {
     let source = |bound: &str| {
         format!(
             "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant inner: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
         )
     };
-    let failure = judge(&source("3"), RuleSet::Active).expect_err("nothing judges the clause");
-    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
     super::assert_accepted(&source("3"), RuleSet::Draft);
     let source = source("4");
     let (failure, _) = super::rejected(&source, RuleSet::Draft);

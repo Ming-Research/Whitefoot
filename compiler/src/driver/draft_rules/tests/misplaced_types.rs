@@ -9,11 +9,9 @@ fn reported(ty: &str, spelling: &str) {
     let source = format!(
         "struct Pair<A, B> {{\n  first: B;\n  second: A;\n}}\n\nstruct Outer<A, B> {{\n  deep: Pair<u8, B>;\n  own: A;\n}}\n\nfn probe(value: &{ty}) -> result: unit pure {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
     );
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        let (failure, _) = rejected(&source, rules);
-        assert_eq!(failure.rule_id(), Some("TYPE-9"), "{ty}: {failure}");
-        assert!(format!("{failure}\n").contains(&format!("\n  spelling: {spelling}\n")), "{ty}: {failure}");
-    }
+    let (failure, _) = rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("TYPE-9"), "{ty}: {failure}");
+    assert!(format!("{failure}\n").contains(&format!("\n  spelling: {spelling}\n")), "{ty}: {failure}");
 }
 
 /// The fields' order decides, not that of the type arguments: `second` takes

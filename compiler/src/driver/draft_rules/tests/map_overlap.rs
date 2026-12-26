@@ -335,8 +335,7 @@ fn splitting(source: &str, rules: RuleSet) -> Vec<String> {
 }
 
 /// Every iteration reads the element at `last`, which no iteration writes: the
-/// new checker proves `at` and `last` apart, and the active one does not relate
-/// them.
+/// checker proves `at` and `last` apart.
 const READS_PAST_THE_RANGE: &str = "fn spread(cells: &[u64], last: u64) -> result: unit writes(cells) contract {
   requires last < cells^.len;
 } {
@@ -356,26 +355,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// [PAR-2] a build under the draft's rules is lowered by the new checker's
-/// permissions and one under the active rules by the active checker's: they
-/// split different loops of one program.
-#[test]
-fn each_rule_set_lowers_by_its_own_permissions() {
-    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Draft), ["spread"]);
-    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Active), Vec::<String>::new());
-}
-
-/// [PAR-2] the runtime makes a map's entries with no lock, and under a whole
-/// hold notes them in the statement's own record, so the iterations of a loop
-/// may do it at the same time only in maps of their own. A loop whose
-/// reference is formed before it, and one that only reads, are still split.
-#[test]
-fn a_loop_that_selects_entries_of_a_held_map_to_write_is_not_split() {
-    let active = LOOPS
-        .replace("OTHERS", HELD)
-        .replace("STORE", "  let store_map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move store_map);\n");
-    assert_eq!(splitting(&active, RuleSet::Active), ["formed_before", "read_each_round"]);
-}
 
 /// [PAR-2] the same where maps are ordinary values, owned, held or elements.
 #[test]
@@ -515,16 +494,6 @@ fn draft_reads(guard: &str, body: &str) -> String {
         .replace("MAIN", "  let left = map_new::<u64>(capacity: 1_u64);\n  let right = map_new::<u64>(capacity: 1_u64);\n  let numbers = array_filled::<u64, 2>(value: 1_u64);\n  let start = State(left: move left, right: move right, numbers: numbers);\n  let state = shared_new::<State>(value: move start);\n  let sum = read_in_rounds(state: &state);\n")
 }
 
-/// The same under the active rules, on `targets` of two shared maps.
-fn active_reads(targets: &str, body: &str) -> String {
-    HELD_READS
-        .replace("STATE", "")
-        .replace("PARAMETERS", "left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>")
-        .replace("ROW", "reads(left), reads(right)")
-        .replace("TARGETS", targets)
-        .replace("BODY", body)
-        .replace("MAIN", "  let left_map = map_new::<u64>(capacity: 1_u64);\n  let left = shared_new::<ConcurrentHashMap<u64>>(value: move left_map);\n  let right_map = map_new::<u64>(capacity: 1_u64);\n  let right = shared_new::<ConcurrentHashMap<u64>>(value: move right_map);\n  let sum = read_in_rounds(left: &left, right: &right);\n")
-}
 
 /// A round that reads an entry of the one or the other of two maps.
 const EITHER: &str = "      if at == 0_u64 {
@@ -571,14 +540,9 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
         ("one of two maps", locks_before_the_split(&draft_reads("", EITHER), RuleSet::Draft)),
         ("the rest", locks_before_the_split(&draft_reads("", numbers), RuleSet::Draft)),
         ("a map and the rest", locks_before_the_split(&draft_reads("", both), RuleSet::Draft)),
-        (
-            "active, one of two maps",
-            locks_before_the_split(&active_reads("l = &left^, r = &right^", &EITHER.replace("s^.left", "l^").replace("s^.right", "r^")), RuleSet::Active),
-        ),
     ];
     println!("{found:?}");
-    // The active rules take two maps that may be one object as one group.
-    let least = [(1, 0), (2, 0), (0, 1), (1, 1), (1, 0)];
+    let least = [(1, 0), (2, 0), (0, 1), (1, 1)];
     let short = found
         .iter()
         .zip(least)
@@ -590,7 +554,7 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
 
 /// [SHARE-3, PAR-2] the lock report says of what only the rounds of a split
 /// loop use that it is first used at the loop, also behind a guard that takes
-/// another lock and where the active rules take two maps as one group.
+/// another lock.
 #[test]
 fn the_lock_report_names_a_split_loop_as_the_first_use() {
     let reported = |source: &str, rules| {
@@ -628,11 +592,6 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
     );
     let (maps, _) = locks_before_the_split(&guarded, RuleSet::Draft);
     assert_eq!(maps, 2, "the guard's map and the loop's");
-    let maps = active_reads(
-        "l = &left^, r = &right^",
-        &EITHER.replace("s^.left", "l^").replace("s^.right", "r^"),
-    );
-    assert_eq!(reported(&maps, RuleSet::Active), ["l, r on every path, the loop"]);
 }
 
 /// [PAR-2] `map_split_writes_held.wf` is about loops in parts only while the

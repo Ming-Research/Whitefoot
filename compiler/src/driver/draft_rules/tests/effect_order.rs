@@ -1,4 +1,4 @@
-//! [EFF-1] the draft writes the entries of a category in the order of their
+//! [EFF-1] a row writes the entries of a category in the order of their
 //! parameters and, below one parameter, in the byte order of their paths.
 
 use super::{assert_accepted, rejected};
@@ -19,20 +19,19 @@ const READS: &str = "  let one = second^.low;\n  let two = first^.low;\n  let th
 /// spelling of their names, and the bytes of the paths decide below one root,
 /// not the declared order of the fields.
 #[test]
-fn draft_rules_accept_a_row_in_the_canonical_order() {
+fn a_row_in_the_canonical_order_is_accepted() {
     for (row, body) in [
         ("writes(second.high), writes(second.low), writes(first.low)", WRITES),
         ("reads(second.low), reads(first.high), reads(first.low)", READS),
     ] {
         assert_accepted(&probe(row, body), RuleSet::Draft);
-        assert_accepted(&probe(row, body), RuleSet::Active);
     }
 }
 
-/// A row in another order is the active rules' accepted row and the draft's
-/// rejection at the complete `effects`, in either category.
+/// A row in another order is rejected at the complete `effects`, in either
+/// category.
 #[test]
-fn draft_rules_refuse_a_row_out_of_the_canonical_order() {
+fn a_row_out_of_the_canonical_order_is_refused() {
     for (row, body) in [
         ("writes(second.low), writes(second.high), writes(first.low)", WRITES),
         ("writes(first.low), writes(second.high), writes(second.low)", WRITES),
@@ -40,7 +39,6 @@ fn draft_rules_refuse_a_row_out_of_the_canonical_order() {
         ("reads(second.low), reads(first.low), reads(first.high)", READS),
     ] {
         let source = probe(row, body);
-        assert_accepted(&source, RuleSet::Active);
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("EFF-1"), "{row}: {failure}");
         assert!(failure.to_string().contains("in the byte order of their paths"), "{row}: {failure}");
@@ -50,27 +48,23 @@ fn draft_rules_refuse_a_row_out_of_the_canonical_order() {
 
 /// An entry is judged for its order before it is judged for a repeated path,
 /// so a repeated entry behind one that comes after it is out of order, and
-/// one directly behind its equal is repeated under both rule sets.
+/// one directly behind its equal is repeated.
 #[test]
-fn draft_rules_judge_an_entrys_order_before_its_repetition() {
+fn an_entrys_order_is_judged_before_its_repetition() {
     let row = "reads(second.low), reads(first.low), reads(second.low)";
     let source = probe(row, READS);
     let (failure, cited) = rejected(&source, RuleSet::Draft);
     assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), row), "{failure}");
-    let (failure, cited) = rejected(&source, RuleSet::Active);
-    assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), "reads(second.low)"), "{failure}");
     let source = probe("reads(second.low), reads(second.low), reads(first.low)", READS);
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        let (failure, cited) = rejected(&source, rules);
-        assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), "reads(second.low)"), "{failure}");
-    }
+    let (failure, cited) = rejected(&source, RuleSet::Draft);
+    assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), "reads(second.low)"), "{failure}");
 }
 
 /// The bytes of a whole path decide, not its steps one by one: `[` stands
 /// before `_` and after the digits, and `.` before all of them, so `cells2` comes before an element of `cells`, which comes before
 /// `cells_b`. The Lean model compares the same text (`Entry.text`).
 #[test]
-fn draft_rules_order_paths_by_their_bytes_and_not_by_their_steps() {
+fn paths_are_ordered_by_their_bytes_and_not_by_their_steps() {
     let order = ["s.cells.len", "s.cells2", "s.cells[i]", "s.cells_b"];
     let source = |paths: &[&str]| {
         let row = paths.iter().map(|path| format!("reads({path})")).collect::<Vec<_>>().join(", ");
@@ -87,7 +81,6 @@ fn draft_rules_order_paths_by_their_bytes_and_not_by_their_steps() {
         let mut swapped = order;
         swapped.swap(at - 1, at);
         let (text, row) = source(&swapped);
-        assert_accepted(&text, RuleSet::Active);
         let (failure, cited) = rejected(&text, RuleSet::Draft);
         assert_eq!((failure.rule_id(), cited), (Some("EFF-1"), row.as_str()), "{failure}");
     }
@@ -105,10 +98,8 @@ fn a_suggested_row_is_accepted_where_it_is_written() {
         )
     };
     let suggested = "writes(span.high), writes(span.low), writes(rows.len), writes(rows.next)";
-    for rules in [RuleSet::Draft, RuleSet::Active] {
-        let (failure, _) = rejected(&source("writes(span.high), writes(span.low)"), rules);
-        assert_eq!(failure.rule_id(), Some("EFF-2"), "{failure}");
-        assert!(failure.to_string().contains(&format!("declare the row as `{suggested}`,")), "{failure}");
-        assert_accepted(&source(suggested), rules);
-    }
+    let (failure, _) = rejected(&source("writes(span.high), writes(span.low)"), RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("EFF-2"), "{failure}");
+    assert!(failure.to_string().contains(&format!("declare the row as `{suggested}`,")), "{failure}");
+    assert_accepted(&source(suggested), RuleSet::Draft);
 }

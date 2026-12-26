@@ -6,7 +6,7 @@
 //! and at most one join's cases [STATE-4, DER-1].
 
 use super::refusals::{assert_refused, verdict_of};
-use super::{MAIN, judge, rejected};
+use super::{judge, rejected};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -655,8 +655,7 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
 }
 
 /// [REL-5] condition 7 is judged of a function with a local invariant, a
-/// parameter's type invariant or a range clause too: the active checker
-/// accepts each, and the draft's rules reject it. With an exit that returns a
+/// parameter's type invariant or a range clause too: each is rejected. With an exit that returns a
 /// `Full`, the new checker decides and accepts each.
 #[test]
 fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
@@ -681,9 +680,6 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
             format!("{index}{calls}fn probe({probe}")
         };
         let none = items(NO_FULL);
-        if let Err(failure) = judge(&format!("{none}{MAIN}"), RuleSet::Active) {
-            wrong.push(format!("{name}: the active checker rejects it: {failure}"));
-        }
         wrong.extend(unselected(name, &none));
         let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
         let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));

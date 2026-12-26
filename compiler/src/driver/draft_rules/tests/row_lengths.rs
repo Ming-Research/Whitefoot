@@ -1,8 +1,8 @@
-//! [EFF-1] the draft's row that names a part or a page of a window also names
+//! [EFF-1] a row that names a part or a page of a window also names
 //! the window's length, and a write entry names no other measure. No
 //! operation reaches a part or a page, or writes another measure by name,
-//! without what such a row leaves out, so the active rules' acceptance of one
-//! declares an effect that no function can have.
+//! without what such a row leaves out, so a row without it declares an effect
+//! that no function can have.
 
 use super::{judge, rejected};
 use crate::RuleSet;
@@ -67,9 +67,6 @@ fn a_row_with_an_effect_no_function_has_is_refused() {
     let mut wrong = Vec::new();
     for (ty, row, entry) in REFUSED {
         let source = formal(ty, row);
-        if let Err(failure) = judge(&source, RuleSet::Active) {
-            wrong.push(format!("{row} over {ty} under the active rules: {failure}"));
-        }
         if judge(&source, RuleSet::Draft).is_ok() {
             wrong.push(format!("{row} over {ty} is accepted"));
             continue;
@@ -86,10 +83,8 @@ fn a_row_with_an_effect_no_function_has_is_refused() {
 fn a_row_that_names_the_length_is_admitted() {
     let mut wrong = Vec::new();
     for (ty, row) in ADMITTED {
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            if let Err(failure) = judge(&formal(ty, row), rules) {
-                wrong.push(format!("{row} over {ty} under {rules:?}: {failure}"));
-            }
+        if let Err(failure) = judge(&formal(ty, row), RuleSet::Draft) {
+            wrong.push(format!("{row} over {ty} under {failure}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));

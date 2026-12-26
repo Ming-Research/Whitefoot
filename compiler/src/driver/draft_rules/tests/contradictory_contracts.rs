@@ -4,12 +4,11 @@
 //! the results' types count as the clauses they are [REL-3].
 
 use super::refusals::module_judge;
-use super::{MAIN, judge};
+use super::judge;
 use crate::semantic::contract_questions::asked;
-use crate::semantic::kernel::relation::recording::Recording;
 use crate::{CompilationFailure, RuleSet};
 
-/// What the draft's judgment of one declaration gives.
+/// What the judgment of one declaration gives.
 #[derive(Clone, Copy, Debug)]
 enum Expected {
     Accepted,
@@ -216,28 +215,6 @@ fn a_postcondition_guarded_by_a_long_array_s_equality_hides_no_contradiction() {
     assert_verdicts(&[("a function", function(head, "r: u64", "pure", &clauses, "return x;"), Contradictory)]);
 }
 
-/// The active rules read neither the requirements nor the type invariants.
-#[test]
-fn the_active_rules_judge_the_postconditions_alone() {
-    let accepted = member("x: u64", "r: u64", "pure", &[LEAST, MOST, ABOVE]);
-    let verdict = judge(&accepted, RuleSet::Active);
-    assert!(verdict.is_ok(), "{verdict:?}");
-    let refused = member("x: u64", "r: u64", "pure", &[LEAST, "requires x <= 3_u64;", MOST, "ensures 5_u64 <= r;"]);
-    let failure = judge(&refused, RuleSet::Active).expect_err("contradictory postconditions");
-    assert_eq!(failure.rule_id(), Some("CALL-6"), "{failure}");
-}
-
-/// A test's recording fills the table of contracts under the active rules
-/// too, and changes no verdict of theirs.
-#[test]
-fn a_recording_changes_no_active_verdict_of_a_member() {
-    for clauses in [&[LEAST, MOST, ABOVE][..], &[WHOLE, LEAST, MOST, ABOVE]] {
-        let recording = Recording::start();
-        let verdict = judge(&member(PAIR, "r: u64", "pure", clauses), RuleSet::Active);
-        assert!(!recording.finish().is_empty(), "the recording saw no relation");
-        assert!(verdict.is_ok(), "{verdict:?}");
-    }
-}
 
 /// A contract asks one question for each route it writes, or for the one set
 /// of a contract that routes nothing, and one more where one is

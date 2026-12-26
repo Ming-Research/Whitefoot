@@ -10,7 +10,7 @@ fn the_new_checker_decides_every_library_function() {
     let limits = CompilerLimits::default();
     let graph = form_module_graph(SourceInput::new("modules.wfg", crate::library::GRAPH.as_bytes()), limits)
         .expect("the library's graph forms");
-    let records = crate::library::RECORDS.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
+    let records = crate::library::RECORDS.iter().map(|(path, text)| (path.trim_start_matches("std/"), text.as_bytes())).collect::<Vec<_>>();
     let inputs = module_inputs(&graph, &records);
     let (verdict, made) = decisions(|| crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft));
     let kept = made

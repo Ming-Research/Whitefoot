@@ -1470,10 +1470,16 @@ fn typed_row(row: &GoalOperation, operands: &[CheckedType]) -> Result<(), Unansw
         _ => return Ok(()),
     };
     if operands.len() > count {
-        return Err(Unanswered::Untyped(Untyped::Extra(count)));
+        return Err(Unanswered::Untyped(Untyped::At(count)));
     }
-    if operands.len() < count || !admitted {
+    if operands.len() < count {
         return Err(Unanswered::Untyped(Untyped::Row));
+    }
+    if !admitted {
+        // The first operand gives an integer or a float row its type, and a
+        // conversion's types are written.
+        let inferred = count > 0 && matches!(row, GoalOperation::Integer { .. } | GoalOperation::Float { .. });
+        return Err(Unanswered::Untyped(if inferred { Untyped::At(0) } else { Untyped::Row }));
     }
     for (position, found) in operands.iter().copied().enumerate() {
         let expected = match row {

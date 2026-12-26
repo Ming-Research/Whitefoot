@@ -339,10 +339,8 @@ fn a_body_that_reaches_a_part_or_a_page_has_an_admitted_exact_row() {
         ),
     ] {
         let source = |row: &str| format!("{types}fn body({parameters}) -> result: unit {row} {{\n{body}  return unit;\n}}\n{MAIN}");
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            if let Err(failure) = judge(&source(row), rules) {
-                wrong.push(format!("{row} under {rules:?}: {failure}"));
-            }
+        if let Err(failure) = judge(&source(row), RuleSet::Draft) {
+            wrong.push(format!("{row} under {failure}"));
         }
         let (failure, _) = rejected(&source("pure"), RuleSet::Draft);
         if failure.rule_id() != Some("EFF-2") || !failure.to_string().contains(row) {
@@ -365,9 +363,7 @@ fn a_measure_and_a_slot_of_one_ring_are_apart_in_a_call() {
         ("reads(a.cap), reads(a.head), writes(b.last), writes(b.len)", "reads(r.cap), reads(r.head), writes(r.last), writes(r.len)"),
         ("reads(a.len), reads(b.len), writes(b.filled)", "reads(r.len), writes(r.filled)"),
     ] {
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            assert_accepted(&source(row, own), rules);
-        }
+        assert_accepted(&source(row, own), RuleSet::Draft);
     }
     let refused = source("reads(a.len), writes(b.last), writes(b.len)", "writes(r.last), writes(r.len)");
     let (failure, cited) = rejected(&refused, RuleSet::Draft);

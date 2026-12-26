@@ -2,7 +2,7 @@
 //! under the draft's rules [REL-3, INV-2]. Each verdict expected here is read
 //! from the rule its test names, never from what the checker gave.
 
-use super::{MAIN, judge};
+use super::judge;
 use crate::{CompilationFailureKind, RuleSet};
 
 /// What the rules say of a program.
@@ -43,8 +43,8 @@ fn need(it: &Sealed) -> result: unit pure {
 
 ";
 
-/// The generic struct of the programs that name it: the active rules refuse
-/// its invariant, so the others stand without it.
+/// The generic struct of the programs that name it: the others stand
+/// without it.
 const PAIR: &str = "struct Pair<T> {
   first: T;
   second: T;

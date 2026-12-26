@@ -72,9 +72,7 @@ fn a_disjunction_over_the_limit_in_an_invariant_prints_no_repair() {
     assert!(!text.contains("mechanical_fix"), "{text}");
 }
 
-/// The names of [`program`]'s contract, over the syntax alone. The active
-/// checker builds a clause's tree with every definition written out before
-/// the relation forms, so a chain of doublings is formed here without it.
+/// The names of [`program`]'s contract, over the syntax alone.
 struct Names<'unit> {
     tree: SyntaxView<'unit>,
     definitions: BTreeMap<String, NodeId>,

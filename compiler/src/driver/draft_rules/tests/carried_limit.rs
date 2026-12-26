@@ -1,8 +1,7 @@
-//! [INV-2, REL-3] the limit on carried invariants under the draft's rules:
-//! the position each refusal is reported at, what it names, and that it does
+//! [INV-2, REL-3] the limit on carried invariants: the position each refusal is reported at, what it names, and that it does
 //! not wait on whether the new checker decides the function.
 
-use super::{MAIN, assert_accepted, judge, rejected};
+use super::{assert_accepted, rejected};
 use crate::RuleSet;
 
 const LEAF: &str = "struct Leaf {\n  v: u64;\n  invariant small(leaf): leaf.v <= 9_u64;\n}\n\n";
@@ -108,8 +107,7 @@ fn written(level: usize) -> String {
 
 /// [INV-2, REL-3, CONST-2] a construction a `const` item writes forms a value
 /// though no function has it, so a type over the limit is refused there, as
-/// the element of an array too; a const within the limit is accepted, and the
-/// active rules take the refused ones.
+/// the element of an array too; a const within the limit is accepted.
 #[test]
 fn a_const_items_construction_is_a_position() {
     let types = format!("{LEAF}{}", triples(5));
@@ -125,7 +123,6 @@ fn a_const_items_construction_is_a_position() {
             (Some("INV-2"), Some("CarriedInvariantOverLimit"), formed.as_str()),
             "{failure}"
         );
-        assert_accepted(&source, RuleSet::Active);
     }
     let within = written(4);
     assert_accepted(&format!("{types}const table: Triple4 = {within};\n{MAIN}"), RuleSet::Draft);
@@ -171,11 +168,3 @@ fn a_refusal_names_the_instances_the_path_and_the_counts() {
     assert!(!text.contains("in one array"), "a third bound variable would lose the invariant: {text}");
 }
 
-/// [INV-2] the limit is the draft's: the active rules, which carry no
-/// invariant below a payload, take the same program.
-#[test]
-fn the_active_rules_have_no_limit() {
-    let items = "fn keep(tree: &Fork9) -> r: unit pure {\n  return unit;\n}\n";
-    let source = format!("{LEAF}{}{items}{MAIN}", fork("Leaf", 9));
-    assert!(judge(&source, RuleSet::Active).is_ok());
-}

@@ -6,7 +6,7 @@
 //! stands, [CONST-2] what defines a constant.
 
 use super::expansion::Modules;
-use super::{MAIN, judge};
+use super::judge;
 use crate::{CompilationFailure, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
@@ -14,7 +14,7 @@ const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n
 #[derive(Debug)]
 enum Expect {
     Accept,
-    /// Rejected by one of these rules, the draft's and the active id of one.
+    /// Rejected by one of these rules, whichever is met first.
     Reject(&'static [&'static str]),
     /// Rejected, or stopped as unsupported: the program is wrong.
     NotAccepted,

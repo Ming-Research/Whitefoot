@@ -6,7 +6,7 @@
 //! joins, loops and other constructions. Each verdict expected here is read
 //! from the draft's rules its test names, never from what the checker gave.
 
-use super::{MAIN, judge};
+use super::judge;
 use crate::RuleSet;
 
 const TYPES: &str = "struct Index {
@@ -769,8 +769,7 @@ fn over(w: &Array<{element}, 4>, with: &{element}) -> result: unit reads(with), 
 "
         )
     };
-    // The test of the element is for the active rules, which judge what a call
-    // through a function parameter owes. The call outside the run has no
+    // The call outside the run has no
     // program here: what its caller owes at the exit stops as unsupported.
     let formal = {
         let signature = "(part: &[Index], other: &Index) -> result: unit writes(other.value)";

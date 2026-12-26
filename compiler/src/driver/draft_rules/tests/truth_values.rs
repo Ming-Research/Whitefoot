@@ -11,12 +11,10 @@ fn probe(contract: &str) -> String {
     )
 }
 
-/// Both rule sets' verdicts of a contract the draft's rules do not form: the
-/// active rules accept it, and the draft refuses it at `form` for `reason`,
-/// with a repair.
-fn refused_by_the_draft_alone(contract: &str, condition: u32, reason: &str, form: &str) {
+/// A contract that is not formed: it is refused at `form` for `reason`, with
+/// a repair.
+fn refused(contract: &str, condition: u32, reason: &str, form: &str) {
     let source = probe(contract);
-    assert_accepted(&source, RuleSet::Active);
     let (failure, cited) = rejected(&source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
     let text = format!("{failure}\n");
@@ -35,7 +33,7 @@ fn draft_rules_refuse_a_bare_float_comparison() {
         ("  define ok = fge(v, 0.0_f64);\n  requires ok;\n", "ok"),
         ("  define ok = fge(v, 0.0_f64);\n  define off = bnot(ok);\n  requires off;\n", "ok"),
     ] {
-        refused_by_the_draft_alone(contract, 1, "BareTruth", form);
+        refused(contract, 1, "BareTruth", form);
     }
 }
 
@@ -75,7 +73,7 @@ fn draft_rules_refuse_a_relation_as_a_side_of_an_equality() {
         ("  define below = x < y;\n  define same = flag == below;\n  requires same;\n", "flag == below"),
         ("  requires cvt.defined::<f64, u8>(v) == flag;\n", "cvt.defined::<f64, u8>(v) == flag"),
     ] {
-        refused_by_the_draft_alone(contract, 1, "RelationAsValue", form);
+        refused(contract, 1, "RelationAsValue", form);
     }
 }
 

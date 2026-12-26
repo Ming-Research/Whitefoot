@@ -4,7 +4,7 @@
 //! forms whose Placement cell is `cell content` [TYPE-12], through each way
 //! to reach one.
 
-use super::{MAIN, rejected};
+use super::rejected;
 use crate::RuleSet;
 
 #[test]
@@ -19,16 +19,14 @@ fn a_bare_use_of_any_cell_content_advises_no_move() {
             let source = format!(
                 "struct Holder<T: drop> {{\n  data: Box<T>;\n}}\n\nfn read({parameter}) -> result: unit reads(cell) {{\n  let copied = {place};\n  return unit;\n}}\n{MAIN}"
             );
-            for (rules, rule) in [(RuleSet::Active, "OWN-1"), (RuleSet::Draft, "OWN-16")] {
-                let (failure, at) = rejected(&source, rules);
-                let text = failure.to_string();
-                if failure.rule_id() != Some(rule)
-                    || at != place
-                    || text.contains("`move ")
-                    || !text.contains("keep the value in its box")
-                {
-                    wrong.push(format!("{form} at `{place}` under {rules:?}: {text}"));
-                }
+            let (failure, at) = rejected(&source, RuleSet::Draft);
+            let text = failure.to_string();
+            if failure.rule_id() != Some("OWN-16")
+                || at != place
+                || text.contains("`move ")
+                || !text.contains("keep the value in its box")
+            {
+                wrong.push(format!("{form} at `{place}`: {text}"));
             }
         }
     }

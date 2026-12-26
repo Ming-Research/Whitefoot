@@ -9,7 +9,7 @@
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::nested_subscripts::Kept;
-use super::{MAIN, judge, span};
+use super::{judge, span};
 use crate::RuleSet;
 use crate::semantic::judged_bindings::bindings;
 
@@ -239,7 +239,6 @@ fn a_binding_over_any_range_conclusion_is_judged() {
         let member = format!("interface Make {{ fn make{cells} reads(a) contract {{ ensures {} }}; }}", clause(conclusion));
         format!("{member}\nfn probe() -> r: unit pure {{ return unit; }}\n")
     };
-    // The layout is made by the active grammar, which lacks these conclusions.
     let place = "a^[k] <= 7_u64";
     let mut wrong = Vec::new();
     // A row only a contract applies has no result fact [OP-17], so what is

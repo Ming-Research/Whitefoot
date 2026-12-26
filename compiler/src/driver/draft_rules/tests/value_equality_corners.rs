@@ -4,7 +4,7 @@
 //! elements without parts none; [OP-16] says what equality is. Each accepted
 //! program stands beside one that breaks the one fact it rests on.
 
-use super::{MAIN, judge, span};
+use super::{judge, span};
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -175,10 +175,7 @@ fn a_type_and_a_result_state_a_long_equality() {
 }
 
 /// [REL-1, RANGE-1] a range clause relates long elements whole, by `==`, by
-/// `!=` and in a guard, at the elements of its range alone. For a concrete
-/// length the active checker's range walk judges a clause owed at a call for
-/// every integer of an element, so the elements owed have a length no instance
-/// fixes.
+/// `!=` and in a guard, at the elements of its range alone.
 #[test]
 fn a_range_clause_relates_long_elements() {
     let ty = "Array<u8, 600>";

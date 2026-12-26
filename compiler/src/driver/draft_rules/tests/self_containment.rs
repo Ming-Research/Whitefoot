@@ -1,11 +1,11 @@
-//! [TYPE-2] condition 4 through the front end under the draft's rules: which
+//! [TYPE-2] condition 4 through the front end: which
 //! field a self-containing type is refused at, the cycle the report names,
 //! and the types that reach themselves only below a handle. The ledger pins
 //! one place for each basic shape, passes a stop as unsupported and does not
 //! read the payload. Expected answers are read off TYPE-2, OWN-15 and the
 //! Parts and Layout ceiling cells of TYPE-12.
 
-use super::{MAIN, assert_accepted, rejected};
+use super::{assert_accepted, rejected};
 use crate::source::SourceRole;
 use crate::{CompilerLimits, RuleSet, SourceInput, check_module_program_under, form_module_graph};
 
@@ -131,9 +131,7 @@ fn a_type_that_reaches_itself_below_a_handle_is_accepted() {
         "struct N {\n  v: u8;\n  kids: Box<Segments<N>>;\n}\n",
         "struct Phantom<T: drop> {\n  n: u8;\n}\n\nstruct S {\n  p: Phantom<S>;\n}\n",
     ] {
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            assert_accepted(&format!("{items}{MAIN}"), rules);
-        }
+        assert_accepted(&format!("{items}{MAIN}"), RuleSet::Draft);
     }
 }
 

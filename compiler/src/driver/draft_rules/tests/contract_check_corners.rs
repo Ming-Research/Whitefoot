@@ -463,10 +463,8 @@ fn a_function_parameter_s_result_name_is_judged_in_its_own_scope() {
         format!("fn take<const total: u64, fn op(x: u64) -> total: u64 pure>(y: u64) -> z: u64 pure {body}"),
     ] {
         let source = source + MAIN;
-        for (rules, rule) in [(RuleSet::Active, "FN-9"), (RuleSet::Draft, "TYPE-6")] {
-            let (failure, cited) = rejected(&source, rules);
-            assert_eq!((failure.rule_id(), cited), (Some(rule), "total"), "{source}{failure}");
-        }
+        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        assert_eq!((failure.rule_id(), cited), (Some("TYPE-6"), "total"), "{source}{failure}");
     }
     for source in [
         format!("fn take<fn op(total: u64) -> x: u64 pure, fn other(x: u64) -> total: u64 pure>(y: u64) -> z: u64 pure {body}"),
@@ -474,8 +472,6 @@ fn a_function_parameter_s_result_name_is_judged_in_its_own_scope() {
         format!("fn take<fn op(x: u64) -> total: u64 pure>(y: u64) -> total: u64 pure {body}"),
     ] {
         let source = source + MAIN;
-        for rules in [RuleSet::Active, RuleSet::Draft] {
-            assert_accepted(&source, rules);
-        }
+        assert_accepted(&source, RuleSet::Draft);
     }
 }

@@ -7,7 +7,7 @@
 //! Each accepted program stands beside one that breaks the one fact it rests
 //! on.
 
-use super::{MAIN, judge};
+use super::judge;
 use crate::RuleSet;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -528,7 +528,7 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
 /// at stands for any offset. The ends of a slice formed before the loop are
 /// no subscripts and are the same captured values in the loop, so a write of
 /// one field of the slice's elements is apart from a read of another field
-/// of them. The active checker keeps the fact too.
+/// of them.
 #[test]
 fn a_loop_s_write_through_a_slice_keeps_its_elements_other_field() {
     let looped = |contract: &str, write: &str| {

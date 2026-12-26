@@ -613,29 +613,3 @@ fn every_foreign_declaration_a_judgment_reaches_is_read() {
     });
 }
 
-/// The active rules set no limit: a program beyond it is accepted and lowered,
-/// with the same module text from a cold cache and from a warm one as from none.
-#[test]
-fn the_active_rules_build_past_the_limit_with_and_without_the_cache() {
-    let source = include_str!(
-        "../../../../../tests/conformance/next/cases/fn12-neg-seven-reset-positions.wf"
-    )
-    .replace(
-        "return exit_status(code: 0_u8)",
-        "let code = reset::<u8, u8, u8, u8, u8, u8, Bool>();\n  return exit_status(code: code)",
-    );
-    let inputs = [SourceInput::new("reset.wf", source.as_bytes())];
-    let limits = CompilerLimits::default();
-    let off = crate::OverlapLowering::Off;
-    let directory = crate::driver::tests::CacheDirectory::new("past-the-limit");
-    take_expansion_work();
-    let built = [
-        crate::driver::compile(&inputs, limits),
-        crate::driver::compile_with_cache(&inputs, limits, off, &directory.open()),
-        crate::driver::compile_with_cache(&inputs, limits, off, &directory.open()),
-    ]
-    .map(|module| module.expect("the active rules set no limit").into_string());
-    assert_eq!(take_expansion_work().judged, 0);
-    assert_eq!(built[0], built[1]);
-    assert_eq!(built[0], built[2]);
-}

@@ -4,7 +4,7 @@
 //! Each verdict and place is the draft's text; a repair is carried out as it
 //! is written, for [DIAG-5] offers only a change that works where it stands.
 
-use super::{MAIN, judge};
+use super::judge;
 use crate::RuleSet;
 
 /// The text of `source`'s rejection under the draft, or why it has none, on a
@@ -36,8 +36,7 @@ fn alternatives(fix: &str) -> Vec<String> {
 }
 
 /// A function that writes what its one reference names, whose postcondition
-/// compares with `read`. The range is empty, so the conclusion is never owed;
-/// the active formation refuses its `iand` before it comes to `read`.
+/// compares with `read`. The range is empty, so the conclusion is never owed.
 fn entry_source(parameter: &str, row: &str, target: &str, read: &str) -> String {
     let need = if parameter.starts_with("xs") { "  requires 4_u64 <= xs^.len;\n" } else { "" };
     format!(
@@ -84,8 +83,7 @@ fn a_read_at_entry_without_its_referent_step_has_a_repair_that_works() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [TYPE-7, DIAG-5] the same of a run read whole at entry in a comparison the
-/// active rules read too.
+/// [TYPE-7, DIAG-5] the same of a run read whole at entry in a comparison.
 #[test]
 fn a_run_read_whole_at_entry_is_rejected_at_the_run() {
     let mut wrong = Vec::new();
@@ -101,8 +99,7 @@ fn a_run_read_whole_at_entry_is_rejected_at_the_run() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [MSR-3, TYPE-7] a comparison the active rules read too, and a definition a
-/// postcondition reads, name the read's place and where its `^` goes.
+/// [MSR-3, TYPE-7] a comparison, and a definition a postcondition reads, name the read's place and where its `^` goes.
 #[test]
 fn a_read_at_entry_names_where_its_referent_step_goes() {
     let probe = |clauses: &str| {
@@ -127,37 +124,13 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
             wrong.push(format!("{name}, repaired: {applied}"));
         }
     }
-    let active = judge(&compared("entry(xs.len)"), RuleSet::Active).expect_err("the reference has no `^`");
-    if active.rule_id() != Some("TYPE-7") {
-        wrong.push(format!("compared, under the active rules: {active}"));
-    }
-    // The steps inside the former come before those after it under the active
-    // rules too, and a run read whole there is still refused.
-    for (name, clause, rule) in [
-        ("a length", "xs^.len == entry(xs^).len", None),
-        ("an element", "forall kept(j in 1_u64..4_u64): xs^[j] == entry(xs^)[j]", None),
-        ("a run", "m <= entry(xs^)", Some("TYPE-7")),
-    ] {
-        let judged = judge(&probe(&format!("{need}  ensures {clause};\n")), RuleSet::Active);
-        let right = match (&judged, rule) {
-            (Ok(()), None) => true,
-            (Err(failure), Some(rule)) => failure.rule_id() == Some(rule),
-            _ => false,
-        };
-        if !right {
-            wrong.push(format!("{name}, under the active rules: {:?}", judged.map_err(|failure| failure.to_string())));
-        }
-    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// [MSR-3] the steps inside the entry former apply before those after it, so
-/// `entry(xs^)[j]`, `entry(xs)^[j]` and `entry(xs^[j])` are one read: under
-/// either rule set a postcondition over them has one verdict, whether the body
-/// keeps the element, writes it, or a caller takes the fact. The active rules
-/// admit no subscript inside the former in an ordinary relation, nor an element
-/// there at all, so they are asked only for the range clauses over the two
-/// spellings that keep the subscript outside.
+/// `entry(xs^)[j]`, `entry(xs)^[j]` and `entry(xs^[j])` are one read: a
+/// postcondition over them has one verdict, whether the body keeps the
+/// element, writes it, or a caller takes the fact.
 #[test]
 fn the_spellings_of_a_read_at_entry_have_one_verdict() {
     let body = "  requires 4_u64 <= xs^.len;\n";
@@ -173,51 +146,45 @@ fn the_spellings_of_a_read_at_entry_have_one_verdict() {
         )
     };
     let mut wrong = Vec::new();
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        for (name, expected) in [
-            ("a kept element", true),
-            ("a written element", false),
-            ("a kept range", true),
-            ("a range over a written element", false),
-            ("a caller of a kept range", true),
-            ("a caller that asks for a written element", false),
-        ] {
-            for (before, after) in [("entry(xs)^[", "]"), ("entry(xs^[", "])"), ("entry(xs^)[", "]")] {
-                let outside = after == "]";
-                if rules == RuleSet::Active && !(outside && name.contains("range") && !name.contains("caller")) {
-                    continue;
+    for (name, expected) in [
+        ("a kept element", true),
+        ("a written element", false),
+        ("a kept range", true),
+        ("a range over a written element", false),
+        ("a caller of a kept range", true),
+        ("a caller that asks for a written element", false),
+    ] {
+        for (before, after) in [("entry(xs)^[", "]"), ("entry(xs^[", "])"), ("entry(xs^)[", "]")] {
+            let at = |index: &str| format!("{before}{index}{after}");
+            let range = |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
+            let one = |index: &str| format!("xs^[{index}] == {}", at(index));
+            let source = match name {
+                "a kept element" => probe(&one("1_u64")),
+                "a written element" => probe(&one("0_u64")),
+                "a kept range" => probe(&range("1_u64")),
+                "a range over a written element" => probe(&range("0_u64")),
+                "a caller of a kept range" => called(&range("1_u64"), &one("2_u64")),
+                _ => called(&range("1_u64"), &one("0_u64")),
+            };
+            let verdict = judge(&format!("{source}{MAIN}"), RuleSet::Draft);
+            // What the body or the caller cannot prove is refused as a
+            // postcondition, not as a read that does not form.
+            let right = match &verdict {
+                Ok(()) => expected,
+                Err(failure) => {
+                    !expected && matches!(failure.rule_id(), Some("REL-6" | "PRF-2"))
                 }
-                let at = |index: &str| format!("{before}{index}{after}");
-                let range = |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
-                let one = |index: &str| format!("xs^[{index}] == {}", at(index));
-                let source = match name {
-                    "a kept element" => probe(&one("1_u64")),
-                    "a written element" => probe(&one("0_u64")),
-                    "a kept range" => probe(&range("1_u64")),
-                    "a range over a written element" => probe(&range("0_u64")),
-                    "a caller of a kept range" => called(&range("1_u64"), &one("2_u64")),
-                    _ => called(&range("1_u64"), &one("0_u64")),
-                };
-                let verdict = judge(&format!("{source}{MAIN}"), rules);
-                // What the body or the caller cannot prove is refused as a
-                // postcondition, not as a read that does not form.
-                let right = match &verdict {
-                    Ok(()) => expected,
-                    Err(failure) => {
-                        !expected && matches!(failure.rule_id(), Some("FN-9" | "RANGE-3" | "RANGE-4" | "RANGE-2" | "REL-6"))
-                    }
-                };
-                if !right {
-                    let found = verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
-                    wrong.push(format!("{name}, {rules:?}, {}: {found}\n", at("j")));
-                }
+            };
+            if !right {
+                let found = verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+                wrong.push(format!("{name}, {}: {found}\n", at("j")));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// [MSR-3; draft REL-5 condition 2] the entry former reads a reference
+/// [MSR-3, REL-5] the entry former reads a reference
 /// parameter the row writes. Steps inside it make neither a parameter passed
 /// by value nor an unwritten one such a parameter, and none stops the
 /// compiler.
@@ -231,12 +198,10 @@ fn an_entry_former_with_steps_reads_a_written_reference_alone() {
     let mut wrong = Vec::new();
     for (parameter, read) in [("p: Pair", "entry(p.low)"), ("p: &Pair", "entry(p^.low)"), ("p: &[u64]", "entry(p^).len")] {
         for clause in [format!("  ensures {read} == {read};\n"), format!("  define old = iand({read}, 3_u64);\n  ensures old <= old;\n")] {
-            for rules in [RuleSet::Active, RuleSet::Draft] {
-                let found = judge(&source(parameter, &clause), rules);
-                if !found.as_ref().is_err_and(|failure| failure.rule_id().is_some()) {
-                    let found = found.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
-                    wrong.push(format!("{parameter}, {rules:?}, {clause}{found}\n"));
-                }
+            let found = judge(&source(parameter, &clause), RuleSet::Draft);
+            if !found.as_ref().is_err_and(|failure| failure.rule_id().is_some()) {
+                let found = found.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+                wrong.push(format!("{parameter}, {clause}{found}\n"));
             }
         }
     }
@@ -278,7 +243,7 @@ fn the_part_over_the_limit_chooses_the_repair() {
     let either = format!("bor({}, {})", near("i"), near("j"));
     let both = format!("band({}, {})", near("i"), near("j"));
     let rows: [Oversized; 14] = [
-        ("a sum in a definition the active rules do not form", contract(&format!("  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
+        ("a sum in a definition", contract(&format!("  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
         ("the same sum in the clause", contract(&format!("  requires iand(i, 3_u64) + {} <= i;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
         ("a value beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
         ("a value two conjunctions down", contract(&format!("  requires band(band(j <= 9_u64, {big}), i <= 9_u64);\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
@@ -425,9 +390,8 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
 }
 
 /// [PRF-1, PRF-2, TYPE-7] a value written after the name of a step's range
-/// fact the draft alone forms, as one over a constant table, is read as a side
-/// of a comparison is, in a local invariant and in an `apart` clause. Over a
-/// fact the active rules form too, a run read whole is.
+/// fact is read as a side of a comparison is, in a local invariant and in an
+/// `apart` clause.
 #[test]
 fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
     let program = |bound: &str, body: &str| {

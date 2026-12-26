@@ -3,11 +3,10 @@
 //! beside accumulating accesses. The expected verdicts follow from the rule: a
 //! certificate holds where, for any two distinct values of the binder in the
 //! range, each pair of accesses with a write is disjoint or accumulates one
-//! cell in the loop body itself, and one that does not hold rejects. PAR-3 is
-//! cited by its active id.
+//! cell in the loop body itself, and one that does not hold rejects.
 
 use super::requirement_subscripts::decided_of;
-use super::{MAIN, span};
+use super::span;
 
 /// A certificate without steps.
 const APART: &str = "apart(i, j) {

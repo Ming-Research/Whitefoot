@@ -1,12 +1,12 @@
 //! [REL-1, REL-4, REL-6] contract definitions whose value is read below a
-//! nested subscript, which the active formation stops at. A clause that names
+//! nested subscript. A clause that names
 //! one reads the place as written there, so both subscripts are owed defined
 //! where the clause is.
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
 use super::{MAIN, judge, span};
-use crate::{CompilationFailureKind, RuleSet};
+use crate::RuleSet;
 
 const HEAD: &str = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64, v: &[u8]";
 const INNER: &str = "  requires i < b^.len;\n";
@@ -116,30 +116,18 @@ fn a_row_over_a_nested_definition_is_typed() {
             verify(&format!("  define width = {width};\n  define bad = {value};\n{bounds}"), expected);
         }
     }
-    // The active formation refuses the result of an operation in a
-    // postcondition over a plain read [FN-9], so a well-typed one is judged
-    // over the nested read alone.
     for (operand, expected) in [("1_u64", None), ("1_u8", Some(("TYPE-5", "1_u8")))] {
-        for (clause, width) in [("requires bad <= 3_u64", PLAIN), ("requires bad <= 3_u64", READ), ("ensures r <= bad", READ)] {
+        for (clause, width) in [("requires bad <= 3_u64", PLAIN), ("requires bad <= 3_u64", READ), ("ensures r <= bad", PLAIN), ("ensures r <= bad", READ)] {
             let defined = format!("  define width = {width};\n  define bad = iand(width, {operand});\n");
             verify(&format!("{defined}{bounds}  {clause};\n"), expected);
         }
     }
     // Written in the clause itself, where the relation's own formation
     // judges the operand.
-    for (clause, read) in [("requires", PLAIN), ("requires", READ), ("ensures", READ)] {
+    for (clause, read) in [("requires", PLAIN), ("requires", READ), ("ensures", PLAIN), ("ensures", READ)] {
         verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u64);\n"), None);
         verify(&format!("{bounds}  {clause} 0_u64 <= iand({read}, 3_u8);\n"), Some(("TYPE-5", "3_u8")));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The active rules have no other judge, so each of these stops.
-#[test]
-fn the_active_rules_stop_at_a_nested_definition() {
-    for clause in ["", "  requires width <= 3_u64;\n", "  ensures r <= width;\n"] {
-        let source = declared("probe", &format!("{WIDTH}{INNER}{OUTER}{clause}")) + MAIN;
-        let failure = judge(&source, RuleSet::Active).expect_err(&source);
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{source}{failure}");
-    }
-}

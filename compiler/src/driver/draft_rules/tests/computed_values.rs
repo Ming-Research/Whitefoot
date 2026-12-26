@@ -6,10 +6,10 @@
 
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::refusals::{module_judge, module_verdict_of};
+use super::refusals::module_verdict_of;
 use super::requirement_subscripts::{decided, field};
-use super::{MAIN, judge, rejected};
-use crate::{CompilationFailureKind, RuleSet};
+use super::{MAIN, judge};
+use crate::RuleSet;
 
 const ROWS: &str = "rows: &[Slots<u8, 8>], i: u64";
 
@@ -389,8 +389,6 @@ fn a_named_constant_in_an_operand_is_the_integer_it_holds() {
     };
     let mut programs = Vec::new();
     let twos = ["2_u64", "two", "masks.low", "table[0_u64]"];
-    // The active formation refuses an element of a constant in a contract
-    // [FN-8], so `table` is read in the body alone.
     for (contract, other) in [("2_u64", "table[1_u64]"), ("two", "masks.high"), ("masks.low", "three")] {
         for body in twos {
             programs.push((contract, source(contract, body), Accepted));
@@ -440,43 +438,14 @@ fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
-/// [ENT-2] the active rules admit a measure and a readonly field below a
-/// subscript whose offset is a measure of a place without one, for which the
-/// flow has no term, so it stops as unsupported; every other computed
-/// endpoint is rejected.
-#[test]
-fn an_active_counted_endpoint_below_a_measure_stops() {
-    let bounds = "  requires b^.len < nodes^.len;\n  requires b^.len < a^.len;\n  requires i < c^.len;\n  requires i < nodes^.len;\n  requires c^[i].len < a^.len;\n";
-    for (row, end, expected) in [
-        ("reads(nodes[i].count)", "nodes^[i].count", None),
-        ("reads(a[i].len)", "a^[i].len", Some("OP-4")),
-        ("reads(nodes), reads(b.len)", "nodes^[b^.len].count", Some("")),
-        ("reads(b.len), reads(a)", "a^[b^.len].len", Some("")),
-        ("reads(nodes), reads(b.len)", "nodes^[b^.len].tag", Some("ENT-2")),
-        ("reads(nodes[i].tag)", "nodes^[i].tag", Some("ENT-2")),
-        ("reads(a), reads(c[i].len)", "a^[c^[i].len].len", Some("ENT-2")),
-        ("reads(b.len)", "b^.len", None),
-    ] {
-        let verdict = module_judge(NODES, &looped(row, bounds, end, ""), RuleSet::Active);
-        match (expected, &verdict) {
-            (None, Ok(())) => {}
-            (Some(""), Err(failure)) => {
-                assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{end}: {failure}");
-            }
-            (Some(rule), Err(failure)) => assert_eq!(failure.rule_id(), Some(rule), "{end}: {failure}"),
-            _ => panic!("{end}: {verdict:?}"),
-        }
-    }
-}
 
-/// A single file's endpoint is judged as a module's is, at the endpoint.
+/// A counted loop's endpoint may measure a place below a nested subscript
+/// [GRAM-13, STATE-5].
 #[test]
-fn an_endpoint_below_a_nested_subscript_is_cited_whole() {
+fn an_endpoint_below_a_nested_subscript_is_accepted() {
     let source = format!(
         "fn probe(a: &[Slots<u8, 8>], c: &[Slots<u8, 8>], i: u64) -> r: u64 reads(a), reads(c) contract {{\n  requires i < c^.len;\n  requires c^[i].len < a^.len;\n}} {{\n  let n = 0_u64;\n  for (k in 0_u64..a^[c^[i].len].len) {{\n    set n = n +wrap 1_u64;\n  }}\n  return n;\n}}\n{MAIN}"
     );
-    let (failure, cited) = rejected(&source, RuleSet::Active);
-    assert_eq!((failure.rule_id(), cited), (Some("ENT-2"), "a^[c^[i].len].len"), "{failure}");
     let verdict = judge(&source, RuleSet::Draft);
     assert!(verdict.is_ok(), "{verdict:?}");
 }

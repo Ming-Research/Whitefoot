@@ -1,9 +1,8 @@
 //! What surrounds a carried invariant's rejection and does not change it
-//! [REL-6, MOD-8]: the module that declares the type, and a cache that holds
-//! the active checks of the same sources. Where several carried invariants
+//! [REL-6, MOD-8]: the module that declares the type, and a cache. Where several carried invariants
 //! fail, which of them the rejection names [REL-6, DIAG-4].
 
-use super::{MAIN, rejected, span};
+use super::{rejected, span};
 use crate::driver::tests::{CacheDirectory, module_inputs};
 use crate::{CompilationFailure, CompilerLimits, DiagnosticFormat, RuleSet, SourceInput};
 
@@ -58,8 +57,8 @@ fn said(failure: &CompilationFailure) -> Vec<String> {
 
 /// [REL-3, REL-6] a type's invariant is owed alike where the type is declared
 /// in the module that hands the value on and where another module declares it.
-/// [MOD-8] The draft's check of either program says the same before and after
-/// the active checks of it, cold and warm, have filled a cache.
+/// [MOD-8] A check of either program says the same without a cache, with a cold
+/// one and with a warm one.
 #[test]
 fn the_declaring_module_and_a_cache_change_no_rejection() {
     let limits = CompilerLimits::default();
@@ -85,19 +84,16 @@ fn the_declaring_module_and_a_cache_change_no_rejection() {
             .expect("the graph forms");
         let records = records.iter().map(|(path, text)| (*path, text.as_bytes())).collect::<Vec<_>>();
         let inputs = module_inputs(&graph, &records);
-        let draft = || crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft);
-        let first = draft();
+        let first = crate::check_module_program_under(&graph, &inputs, limits, RuleSet::Draft);
         let directory = CacheDirectory::new("draft-type-invariant");
         let cache = directory.open();
-        for _ in 0..2 {
-            let active = crate::check_module_program_with_cache(&graph, &inputs, limits, &cache);
-            assert_eq!(active.is_ok(), first.is_ok(), "{active:?}");
-        }
-        let again = draft();
         let rendered = |verdict: &Result<(), CompilationFailure>| {
             verdict.as_ref().err().map(|failure| failure.render(DiagnosticFormat::Json))
         };
-        assert_eq!(rendered(&first), rendered(&again), "a cache changes nothing");
+        for state in ["cold", "warm"] {
+            let kept = crate::check_module_program_with_cache(&graph, &inputs, limits, &cache);
+            assert_eq!(rendered(&first), rendered(&kept), "a {state} cache changes nothing");
+        }
         first
     };
     let broken = [judged(own(&body(false))), judged(other(&body(false)))].map(|verdict| {

@@ -1,10 +1,8 @@
 //! [REL-2, REL-6, PRF-1] local invariants and the steps of their
 //! certificates over a measure below a computed subscript, `b^[i].len` or
-//! `b^.len` in the place of `a`'s index, for which the active checker's flow
-//! has no value. The new checker is their only judge: an invariant is owed
-//! derived, both of its subscripts defined, a step is owed derived before it,
-//! and a function anything else would have to speak for stops as an
-//! unsupported capability.
+//! `b^.len` in the place of `a`'s index, where an invariant is owed
+//! derived, both of its subscripts defined, and a step is owed derived before
+//! it.
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;

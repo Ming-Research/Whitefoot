@@ -10,7 +10,7 @@ use crate::{CompilationFailure, CompilationStage, CompilerLimits, RuleSet};
 const HEAD: &str = "(a: &Array<u64, 10>, b: &Array<u64, 4>, i: u64) -> r: unit pure contract";
 
 /// Requirements with whether each read is defined at the entry: an ordinary
-/// one, a range clause's end and one the active formation has no form of,
+/// one, a range clause's end and one with a nested subscript,
 /// alone, after its bound and before it.
 const CONTRACTS: [(&str, &[&str], bool); 9] = [
     ("ordinary", &["requires a^[i] <= 3_u64;"], false),

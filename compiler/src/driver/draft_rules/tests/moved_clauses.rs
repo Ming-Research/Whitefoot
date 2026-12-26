@@ -1,7 +1,6 @@
-//! Clauses whose form only the draft's formation forms: an element of a named
-//! constant, an element of a reference, an operation applied to a read, and
-//! range clauses in the contracts of members and function formals. The active
-//! formation refuses each, and the new checker alone judges it.
+//! Clauses over an element of a named constant, an element of a reference and
+//! an operation applied to a read, and range clauses in the contracts of
+//! members and function formals.
 
 use super::expansion::Modules;
 use super::{MAIN, assert_accepted, judge, rejected};
@@ -45,8 +44,8 @@ fn hold(cases: &[Case<'_>]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The draft's rules stop at `items` as unsupported, at a clause or a binding
-/// the compiler does not judge yet: neither accepted nor the active rejection.
+/// The check stops at `items` as unsupported, at a clause or a binding the
+/// compiler does not judge yet: neither accepted nor rejected.
 #[track_caller]
 fn stops(name: &str, items: &str) {
     let source = program(items);
@@ -490,8 +489,6 @@ fn a_relation_a_concrete_instance_does_not_admit_states_nothing_there() {
         cases.push((name, format!("{kept}{}", words(0, 0)), None));
         cases.push((name, format!("{kept}{}", words(3, 1)), Some(("REL-6", "keep::<u64>(a: 3_u64, b: 1_u64)"))));
     }
-    // The active formation refuses the element read as a form, not as an
-    // operand's type.
     let read = |clauses: &str| {
         format!(
             "fn keep<T: copy>(xs: &Array<T, 4>, a: T) -> r: unit pure contract {{\n{clauses}}} {{\n  return unit;\n}}\n\n{}",
@@ -671,9 +668,6 @@ fn a_type_invariant_s_reads_are_judged_at_its_declaration() {
     let (failure, _) = rejected(&program(&low(two)), RuleSet::Draft);
     let text = failure.to_string();
     assert!(text.contains("v.at < table.len") && !text.contains("it.at <"), "{text}");
-    // The active rules' own rejection of the form is unchanged.
-    let (failure, _) = rejected(&program(&low(read)), RuleSet::Active);
-    assert_eq!(failure.rule_id(), Some("FN-8"), "{failure}");
 }
 
 /// [REL-1, MSR-3] an entry former around a definition's name reads at entry
@@ -725,14 +719,11 @@ fn an_unchanged_place_of_an_ordinary_postcondition_holds_its_entry_value() {
     ]);
 }
 
-/// [PRF-1] the step over a box's content, which the active formation refuses,
-/// forms in the new one, and the certificate is rejected as redundant by the
-/// new checker rather than for its form.
+/// [PRF-1] a step over a box's content forms, and the certificate is rejected
+/// as redundant rather than for its form.
 #[test]
-fn a_certificate_over_a_box_s_content_is_the_new_checker_s_rejection() {
+fn a_certificate_over_a_box_s_content_is_rejected_as_redundant() {
     let source = include_str!("../../../../../tests/conformance/cases/prf1-neg-box-content-field-factor.wf");
-    let (active, _) = rejected(source, RuleSet::Active);
-    assert_eq!(active.kind_name(), Some("InvalidSourceProof"), "{active}");
     let (verdict, made) = decisions(|| judge(source, RuleSet::Draft));
     let failure = verdict.expect_err("the certificate is redundant");
     assert_eq!((failure.rule_id(), failure.kind_name()), (Some("PRF-1"), Some("RejectedCertificate")), "{failure}");
@@ -766,8 +757,7 @@ fn a_longer_chain_of_definitions_does_not_multiply_the_work_per_level() {
 }
 
 /// [PROG-4] A heap declaration that is not the first item of a source bundle,
-/// and a second one, cite the rule that admits it, at the declaration; the
-/// active rules cite GRAM-2 there.
+/// and a second one, cite the rule that admits it, at the declaration.
 #[test]
 fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
     let declaration = "program no_heap;";
@@ -775,11 +765,9 @@ fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
     let second = format!("{declaration}\n\n{declaration}\n{MAIN}");
     for source in [later, second] {
         let at = source.rfind(declaration).expect("the source declares it");
-        for (rules, rule) in [(RuleSet::Active, "GRAM-2"), (RuleSet::Draft, "PROG-4")] {
-            let failure = judge(&source, rules).expect_err("a misplaced declaration rejects");
-            assert_eq!(failure.rule_id(), Some(rule), "{failure}");
-            assert_eq!(super::span(&failure), at..at + declaration.len(), "{failure}");
-        }
+        let failure = judge(&source, RuleSet::Draft).expect_err("a misplaced declaration rejects");
+        assert_eq!(failure.rule_id(), Some("PROG-4"), "{failure}");
+        assert_eq!(super::span(&failure), at..at + declaration.len(), "{failure}");
     }
 }
 
@@ -984,8 +972,7 @@ fn a_reference_to_a_run_in_a_value_s_place_is_no_implicit_read() {
 
 /// [TYPE-7, OWN-1, DIAG-4] A consumption written on a reference variable is
 /// TYPE-7's implicit read where a value of its referent type is required, and
-/// OWN-1's rejection where none is, each at the variable; the active rules
-/// give OWN-1 at the complete use, or TYPE-7 there in two positions.
+/// OWN-1's rejection where none is, each at the variable.
 #[test]
 fn a_consumed_reference_is_cited_by_what_its_position_requires() {
     const ITEMS: &str = "struct Copied {\n  left: u64;\n}\n\nnocopy struct Pair {\n  left: u64;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn keep(value: Pair) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
@@ -994,42 +981,33 @@ fn a_consumed_reference_is_cited_by_what_its_position_requires() {
     };
     let whole = "let Copied(left: kept) = move p;";
     let rows = [
-        ("an argument", "p: &u64", "take(value: move p);", "TYPE-7", "move p"),
-        ("an affine argument", "p: &Pair", "keep(value: move p);", "TYPE-7", "move p"),
-        ("a field", "p: &u64", "let kept = Copied(left: move p);", "TYPE-7", "move p"),
-        ("an operand", "p: &u64", "let kept = move p +wrap 1_u64;", "TYPE-7", "move p"),
-        ("a new value", "p: &u64", "let kept = 1_u64;\n  set kept = move p;", "TYPE-7", "move p"),
-        ("a condition", "p: &Bool", "if move p {\n  }", "TYPE-7", "move p"),
-        ("a scrutinee", "p: &Option<u64>", "match move p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }", "TYPE-7", "move p"),
-        ("a destructuring", "p: &Copied", whole, "TYPE-7", whole),
-        ("an initializer", "p: &u64", "let kept = move p;", "OWN-1", "move p"),
-        ("a reference argument", "p: &u64", "look(value: move p);", "OWN-1", "move p"),
-        ("an initializer in a loop", "p: &u64", "for (i in 0_u64..2_u64) {\n    let kept = move p;\n  }", "OWN-1", "move p"),
+        ("an argument", "p: &u64", "take(value: move p);", "TYPE-7"),
+        ("an affine argument", "p: &Pair", "keep(value: move p);", "TYPE-7"),
+        ("a field", "p: &u64", "let kept = Copied(left: move p);", "TYPE-7"),
+        ("an operand", "p: &u64", "let kept = move p +wrap 1_u64;", "TYPE-7"),
+        ("a new value", "p: &u64", "let kept = 1_u64;\n  set kept = move p;", "TYPE-7"),
+        ("a condition", "p: &Bool", "if move p {\n  }", "TYPE-7"),
+        ("a scrutinee", "p: &Option<u64>", "match move p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }", "TYPE-7"),
+        ("a destructuring", "p: &Copied", whole, "TYPE-7"),
+        ("an initializer", "p: &u64", "let kept = move p;", "OWN-1"),
+        ("a reference argument", "p: &u64", "look(value: move p);", "OWN-1"),
+        ("an initializer in a loop", "p: &u64", "for (i in 0_u64..2_u64) {\n    let kept = move p;\n  }", "OWN-1"),
     ];
-    hold(&rows.map(|(name, parameter, statements, rule, _)| (name, probe(parameter, statements), Some((rule, "p")))));
-    for (name, parameter, statements, _, at) in rows {
-        let source = program(&probe(parameter, statements));
-        let (failure, _) = rejected(&source, RuleSet::Active);
-        assert_eq!((failure.rule_id(), &source[super::span(&failure)]), (Some("OWN-1"), at), "{name}: {failure}");
-    }
-    // Judged before the operand is checked: under the active rules an endpoint
-    // and a single result are TYPE-7 there, and a result of a list is OWN-1.
+    hold(&rows.map(|(name, parameter, statements, rule)| (name, probe(parameter, statements), Some((rule, "p")))));
+    // Judged before the operand is checked.
     let read = "write `p^` in place of `move p`";
     let returned = |results: &str, row: &str, value: &str| format!("fn probe(p: &u64) -> {results} {row} {{\n  return {value};\n}}\n");
     let list = "(one: u64, other: u64)";
     let endpoint = "for (i in 0_u64..move p) {\n  }";
     let early = [
-        ("an endpoint", probe("p: &u64", endpoint), "TYPE-7"),
-        ("a returned value", returned("r: u64", "pure", "move p"), "TYPE-7"),
-        ("a result of a list", returned(list, "pure", "1_u64, move p"), "OWN-1"),
+        ("an endpoint", probe("p: &u64", endpoint)),
+        ("a returned value", returned("r: u64", "pure", "move p")),
+        ("a result of a list", returned(list, "pure", "1_u64, move p")),
     ];
-    hold(&early.clone().map(|(name, items, _)| (name, items, Some(("TYPE-7", "p")))));
-    for (name, items, active) in early {
+    hold(&early.clone().map(|(name, items)| (name, items, Some(("TYPE-7", "p")))));
+    for (name, items) in early {
         let (failure, _) = rejected(&program(&items), RuleSet::Draft);
         assert!(failure.to_string().contains(read), "{name}: {failure}");
-        let source = program(&items);
-        let (failure, at) = rejected(&source, RuleSet::Active);
-        assert_eq!((failure.rule_id(), at), (Some(active), "move p"), "{name}: {failure}");
     }
     assert_accepted(&program(&returned("r: u64", "reads(p)", "p^")), RuleSet::Draft);
     assert_accepted(&program(&returned(list, "reads(p)", "1_u64, p^")), RuleSet::Draft);

@@ -6,7 +6,7 @@
 
 use super::contract_subscript_corners::Expected::{self, Accepted, Rejected};
 use super::contract_subscript_corners::assert_verdicts;
-use super::{MAIN, judge};
+use super::judge;
 use crate::RuleSet;
 use crate::semantic::kernel::tallies::{Counting, Tally};
 
@@ -243,8 +243,7 @@ fn a_struct_s_equality_is_its_fields_whatever_their_length() {
 }
 
 /// `Wide`, a struct of 4097 parts, all but one in arrays of 512, each short
-/// enough to be listed [REL-1]. The active checker runs first and closes over
-/// scalar fields pair by pair, which 4097 of them are too many for.
+/// enough to be listed [REL-1].
 fn wide() -> String {
     let runs = ('a'..='h').map(|name| format!("  run{name}: Array<u8, 512>;\n")).collect::<String>();
     format!("struct Wide {{\n{runs}  last: u64;\n}}\n\n")
