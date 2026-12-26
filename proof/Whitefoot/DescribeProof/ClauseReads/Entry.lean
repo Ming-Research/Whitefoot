@@ -170,7 +170,8 @@ theorem holds_root {f : RelFrame σ.toRelSetting} {x : String} (bound : f.bound 
 
 /-! ## The reads of an entry's clauses -/
 
-private theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
+/-- A length below 2^64 is a value of its type. -/
+theorem count_held (counts : ∀ z : Int, inRange 64 false z = true →
       σ.typed (.int 64 false z) (σ.int 64 false) = true) (laws : StateLaws σ) {n : Nat} (h : n < 2 ^ 64) :
     inTypeRange σ (.owned (.int 64 false (Int.ofNat n))) (σ.int 64 false) = true := by
   refine inTypeRange_of_typed laws (counts _ ?_)
