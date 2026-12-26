@@ -101,7 +101,8 @@ The version of a parameter's referent agrees with the store at the parts the
 function's clauses read and at no other [STATE-6], so the state does not say
 that it holds a whole value of its type. The frame an obligation is asked in
 does: a valid reference to one place leads to a value of its type there. So a
-read below it has a value where its subscripts lie inside the lengths. -/
+read below it has a value where its subscripts lie inside the lengths and each
+variant it names is the one held. -/
 
 /-- The type of the referent of a reference that leads to one place in a
 parameter's referent, where some read of the clauses goes through it. -/
@@ -115,13 +116,14 @@ def plainReferent (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : 
     | none => none
   else none
 
-/-- Whether a read is one the clauses make, or measures what such a reference
-leads to. -/
+/-- Whether a read is one the clauses make, or goes through such a reference:
+the value that leads to has its type, and so has each part a read of it
+reaches. -/
 def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
   us.any u.same ||
-    match u.term, u.selection with
-    | .measure _ _, some a => (plainReferent st us u.root a).isSome
-    | _, _ => false
+    match u.selection with
+    | some a => (plainReferent st us u.root a).isSome
+    | none => false
 
 /-- A relation at the tuples of some binders at which guards hold: a relation
 alone where there are neither. -/
@@ -162,6 +164,9 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated �
     | .entry (.name x) => if bs.any (·.var == x) then none else plainReferent st us x true
     | _ => none
   | .field t f => (heldType st us ask bs gs t).bind fun ty => (σ.field ty f).map (·.2)
+  | .payload t vn f =>
+    (heldType st us ask bs gs t).bind fun ty =>
+      if ask [] (inScope bs gs (.isV t false vn)) then (σ.payloadField ty vn f).map (·.2) else none
   | .index t i =>
     (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
       let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []

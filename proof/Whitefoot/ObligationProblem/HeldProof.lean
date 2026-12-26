@@ -60,7 +60,8 @@ def InScope (f : RelFrame τ) (bs : List Binder) (gs : List Rel) (P : RelFrame �
 
 theorem InScope.mono {f : RelFrame τ} {bs : List Binder} {gs : List Rel} {P Q : RelFrame τ → Prop}
     (h : InScope f bs gs P) (hpq : ∀ g, P g → Q g) : InScope f bs gs Q :=
-  eachTuple_mono (fun g hg hx => hpq g (hg hx)) _ _ h
+  eachTuple_mono (P := fun g => (∀ x ∈ gs, evalRel τ g x = some true) → P g)
+    (Q := fun g => (∀ x ∈ gs, evalRel τ g x = some true) → Q g) (fun g hg hx => hpq g (hg hx)) _ _ h
 
 theorem InScope.and {f : RelFrame τ} {bs : List Binder} {gs : List Rel} {P Q : RelFrame τ → Prop}
     (h : InScope f bs gs P) (h' : InScope f bs gs Q) : InScope f bs gs fun g => P g ∧ Q g :=
@@ -68,7 +69,7 @@ theorem InScope.and {f : RelFrame τ} {bs : List Binder} {gs : List Rel} {P Q : 
 
 theorem InScope.of_all {f : RelFrame τ} {bs : List Binder} {gs : List Rel} {P : RelFrame τ → Prop}
     (hb : eachTuple τ (fun _ => True) f bs) (h : ∀ g, P g) : InScope f bs gs P :=
-  eachTuple_mono (fun g _ _ => h g) _ _ hb
+  eachTuple_mono (Q := fun g => (∀ x ∈ gs, evalRel τ g x = some true) → P g) (fun g _ _ => h g) _ _ hb
 
 theorem inScope_true {f : RelFrame τ} {bs : List Binder} {gs : List Rel} {r : Rel}
     (h : StatedOwed τ f (inScope bs gs r)) : InScope f bs gs fun g => evalRel τ g r = some true := by
@@ -100,19 +101,51 @@ end Tuples
 
 /-! ## The reads of the added questions -/
 
-/-- The steps of a term, and then a measure, list only what is typed: a measure
-is an integer, and each part on the way is a support. -/
-theorem measured_typed (m : String) : ∀ (o : ObservationPath), (∀ s ∈ o, TermStep s = true) →
-    ∀ (base : Path) (ty : σ.Ty) (w : Option Owned),
-      (observePath σ (fun _ => none) (o ++ [.measure m]) base ty w false).all (fun p => p.support || p.typed) = true
-  | [], _, base, ty, w => by
-    rw [List.nil_append, step_measure, List.all_append, Bool.and_eq_true]
-    refine ⟨List.all_eq_true.2 fun p hp => ?_, by simp⟩
-    simp only [(Frozen.layoutWords_words base ty w _ false p hp).2.1, Bool.true_or]
-  | s :: o, hs, base, ty, w => by
-    have ih := measured_typed m o fun x hx => hs x (List.mem_cons_of_mem _ hx)
+theorem typedHeld_of (laws : StateLaws σ) {w : Owned} {ty : σ.Ty} (h : σ.typed w ty = true) :
+    typedHeld σ (.owned w) ty = true := by
+  unfold typedHeld
+  rw [Bool.and_eq_true]
+  refine ⟨?_, h⟩
+  unfold inTypeRange
+  cases hr : σ.range ty with
+  | some q =>
+    obtain ⟨lo, hi⟩ := q
+    obtain ⟨b, s, z, rfl, h1, h2⟩ := laws.ranges w ty lo hi h hr
+    simp [h1, h2]
+  | none =>
+    cases hv : σ.variants ty with
+    | none => rfl
+    | some vs =>
+      obtain ⟨hp, t, ps, rfl, h1⟩ := laws.variants w ty vs h hv
+      cases vs with
+      | nil => rfl
+      | cons x xs => simpa using h1
+
+theorem typedHeld_typed {w : Owned} {ty : σ.Ty} (h : typedHeld σ (.owned w) ty = true) : σ.typed w ty = true := by
+  unfold typedHeld at h
+  exact (Bool.and_eq_true_iff.1 h).2
+
+/-- A term's steps from a value of a type list only what is typed: a measure
+is an integer, a part the read ends at is a value of its own type, and each part
+on the way is a support. -/
+theorem read_typed (laws : StateLaws σ) : ∀ (o : ObservationPath), (∀ s ∈ o, TermStep s = true) →
+    ∀ (base : Path) (ty : σ.Ty) (w : Option Owned), (∀ x, w = some x → σ.typed x ty = true) →
+      w.isSome = true →
+      (observePath σ (fun _ => none) o base ty w false).all (fun p => p.support || p.typed) = true
+  | [], _, base, ty, w, hw, hs => by
+    obtain ⟨x, rfl⟩ := Option.isSome_iff_exists.1 hs
+    have h1 := typedHeld_of laws (hw x rfl)
+    simp [observePath, h1]
+  | s :: o, hs, base, ty, w, hw, hsome => by
+    obtain ⟨x, rfl⟩ := Option.isSome_iff_exists.1 hsome
+    have hx := hw x rfl
     have h0 := hs s List.mem_cons_self
-    rw [List.cons_append]
+    -- what lies at a part a step reaches is there, and a value of its type
+    have below : ∀ (pt : Path) (el : σ.Ty) (b : Path), s.part σ x ty = some (pt, el) →
+        (observePath σ (fun _ => none) o b el ((some x).bind fun a => a.at? pt) false).all
+          (fun p => p.support || p.typed) = true := fun pt el b hp =>
+      read_typed laws o (fun y hy => hs y (List.mem_cons_of_mem _ hy)) b el _
+        (fun y hy => part_typed laws hx hp hy) (laws.part_present ty el x s pt hx hp)
     cases s with
     | field f =>
       cases hf : σ.field ty f with
@@ -122,29 +155,36 @@ theorem measured_typed (m : String) : ∀ (o : ObservationPath), (∀ s ∈ o, T
       | some e =>
         obtain ⟨k, el⟩ := e
         rw [step_field _ _ _ _ _ _ _ _ _ hf]
-        split
-        · exact ih _ _ _
-        · rfl
+        exact below [k] el _ (by simp only [ObservationStep.part, hf, Option.map_some])
     | payload v f =>
       rw [step_payload, List.all_cons, Bool.and_eq_true]
       refine ⟨rfl, ?_⟩
       split
-      · split
-        · exact ih _ _ _
+      · next vs k el hvs hf =>
+        split
+        · next hc =>
+          refine below [k] el _ ?_
+          simp only [ObservationStep.part, hvs, hf]
+          exact ite_eq_left hc
         · rfl
       · rfl
     | index z =>
       rw [Frozen.index_form, List.all_append, List.all_cons, Bool.and_eq_true, Bool.and_eq_true]
       refine ⟨List.all_eq_true.2 fun p hp => ?_, rfl, ?_⟩
-      · simp only [(Frozen.wordsAt_words base ty w z false p hp).2.1, Bool.true_or]
+      · simp only [(Frozen.wordsAt_words base ty (some x) z false p hp).2.1, Bool.true_or]
       · unfold Frozen.belowAt
         split
-        · exact ih _ _ _
+        · next k el hk he =>
+          have hslot : σ.slot ty x z = some k := by
+            unfold Frozen.elementSlot at hk
+            rw [he] at hk
+            exact hk
+          exact below (σ.toRelSetting.slotPath ty k) el _ (by simp only [ObservationStep.part, he, hslot])
         · rfl
     | measure m' =>
       rw [step_measure, List.all_append, Bool.and_eq_true]
       refine ⟨List.all_eq_true.2 fun p hp => ?_, by simp⟩
-      simp only [(Frozen.layoutWords_words base ty w _ false p hp).2.1, Bool.true_or]
+      simp only [(Frozen.layoutWords_words base ty (some x) _ false p hp).2.1, Bool.true_or]
     | missing =>
       rw [observe_missing]
       rfl
@@ -225,7 +265,7 @@ theorem plainReferent_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ 
 
 /-- A sourced read is available, and its reference points where the state
 records. -/
-theorem sourced_ok (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {u : ReadUse}
+theorem sourced_ok (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us) {u : ReadUse}
     (h : sourced st us u = true) : FrameSources σ st v f [u] := by
   refine ⟨hsrc.1, fun u' hu' => ?_⟩
   rw [List.mem_singleton.1 hu']
@@ -236,7 +276,7 @@ theorem sourced_ok (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f u
     rw [readUse_same_eq u b hs]
     exact hsrc.2 b hb
   · split at h
-    · next t m a ht hsel =>
+    · next a hsel =>
       obtain ⟨ty, hty⟩ := Option.isSome_iff_exists.1 h
       obtain ⟨e, w, p, ks, h1, h2, h3, h4, h5, h6, h7⟩ := plainReferent_held hm hsrc hty
       refine ⟨?_, fun a' ha' => ?_⟩
@@ -247,12 +287,13 @@ theorem sourced_ok (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f u
           exact h5
         · rw [h4]
           exact h6
-        · rw [ht, h4]
-          exact underBinders_all (fun g => measured_typed m
-            (t.observation fun i => ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing)
+        · rw [h4]
+          exact underBinders_all (fun g => read_typed laws
+            (u.term.observation fun i => ((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing)
             (Frozen.obs_steps _ (fun i => by
               show TermStep (((evalInt σ.toRelSetting g i).map ObservationStep.index).getD .missing) = true
-              cases evalInt σ.toRelSetting g i <;> rfl) t) [] ty (some w)) _ _
+              cases evalInt σ.toRelSetting g i <;> rfl) u.term) [] ty (some w)
+              (fun x hx => by cases hx; exact typedHeld_typed h6) rfl) _ _
       · rw [hsel] at ha'
         cases ha'
         exact h7
@@ -408,9 +449,7 @@ theorem deref_held (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f u
   have hn : ∀ b, readAt σ.toRelSetting g b (.name x) = some (.held e.root e.held, e.ty, false) := by
     intro b
     simp only [readAt, hb, h1']
-  have ht : σ.typed w ty = true := by
-    unfold typedHeld at h6
-    exact (Bool.and_eq_true_iff.1 h6).2
+  have ht : σ.typed w ty = true := typedHeld_typed h6
   refine ⟨if a then g.entry else g.now, p, a, w, ?_, h5', ht⟩
   cases a with
   | false =>
@@ -461,6 +500,53 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
     refine ⟨s, _, e, w', ?_, h3, part_typed laws ht hp ha⟩
     rw [rel_readAt_field, hr, Option.bind_some]
     simp only [stepField, hf, h2, Option.map_some]
+  | .payload t vn fl, ty, h => by
+    unfold heldType at h
+    obtain ⟨ty0, h0, h⟩ := rel_bind_some h
+    split at h
+    · next hc =>
+      obtain ⟨⟨k, el⟩, hf, hel⟩ := rel_map_some h
+      have hel' : el = ty := hel
+      subst hel'
+      have hrow : t.isRow = false := by
+        cases t <;> first | rfl | (unfold heldType at h0; cases h0)
+      refine ((heldType_held laws hm hsrc hask hbs t ty0 h0).and
+        (inScope_true (hask _ _ (fun _ hx => by cases hx) hc))).mono fun g hg => ?_
+      obtain ⟨⟨_, s, q, e, w, hr, ho, ht⟩, hv⟩ := hg
+      have hval : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
+      have hop : variantOperand σ.toRelSetting g t = some (ty0, w) := by
+        unfold variantOperand
+        rw [hrow, hr]
+        show (Cursor.place s q).value?.map _ = _
+        rw [hval]
+        rfl
+      have hv' : holdsVariant σ.toRelSetting false vn (ty0, w) = some true := by
+        have h1 : (variantOperand σ.toRelSetting g t).bind (holdsVariant σ.toRelSetting false vn) = some true := hv
+        rw [hop] at h1
+        exact h1
+      -- the value holds the variant named
+      obtain ⟨vs, n, hvs, hn, htag⟩ : ∃ vs n, σ.variants ty0 = some vs ∧ indexIn vn vs = some n ∧ w.tag? = some n := by
+        unfold holdsVariant at hv'
+        dsimp only at hv'
+        split at hv'
+        · next vs hvs =>
+          split at hv'
+          · next n tag hn htag =>
+            have h2 : tag = n := by simpa using hv'
+            exact ⟨vs, n, hvs, hn, h2 ▸ htag⟩
+          · cases hv'
+        · cases hv'
+      refine ⟨rel_evalVal_payload _ g t vn fl, ?_⟩
+      have hp : (ObservationStep.payload vn fl).part σ w ty0 = some ([k], el) := by
+        simp [ObservationStep.part, hvs, hf, hn, htag]
+      obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.payload vn fl) [k] ht hp)
+      obtain ⟨h2, h3⟩ := place_part (pre := []) ho ha
+      refine ⟨s, _, e, w', ?_, h3, part_typed laws ht hp ha⟩
+      rw [rel_readAt_payload, hr, Option.bind_some]
+      have hvs' : σ.toRelSetting.variants ty0 = some vs := hvs
+      have hf' : σ.toRelSetting.payloadField ty0 vn fl = some (k, el) := hf
+      simp [stepPayload, hvs', hval, hn, htag, hf', h2]
+    · cases h
   | .index t i, ty, h => by
     unfold heldType at h
     obtain ⟨ty0, h0, h⟩ := rel_bind_some h
@@ -506,7 +592,6 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
   | .flt .., _, h => by unfold heldType at h; cases h
   | .name _, _, h => by unfold heldType at h; cases h
   | .entry _, _, h => by unfold heldType at h; cases h
-  | .payload .., _, h => by unfold heldType at h; cases h
   | .measure .., _, h => by unfold heldType at h; cases h
   | .row .., _, h => by unfold heldType at h; cases h
   | .add .., _, h => by unfold heldType at h; cases h

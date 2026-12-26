@@ -459,7 +459,7 @@ theorem derivesFrom_sound (laws : StateLaws σ) {st : State σ} {us : List ReadU
   obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
   rcases List.mem_append.1 hs with hs | hs
   · rcases List.mem_append.1 hs with hs | hs
-    · exact (sourced_ok hm hsrc (List.all_eq_true.1 h.1 u (List.mem_flatMap.2 ⟨s, hs, hu⟩))).2 u
+    · exact (sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u (List.mem_flatMap.2 ⟨s, hs, hu⟩))).2 u
         (List.mem_singleton.2 rfl)
     · exact hsrc.2 u (hpu u (List.mem_flatMap.2 ⟨s, hs, hu⟩))
   · rw [List.mem_singleton.1 hs] at hu
@@ -473,7 +473,7 @@ theorem asks_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps
   unfold asks at h
   rw [Bool.and_eq_true] at h
   exact derivesFrom_sound laws h.2 hm hsrc hfold hpu
-    (fun u hu => sourced_ok hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hhs
+    (fun u hu => sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hhs
 
 theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {g : Stated}
     (h : derivesHeld st ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)

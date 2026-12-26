@@ -715,6 +715,21 @@ theorem discharge_holds {J : Interp} {ls : List Lit} (hls : ∀ m ∈ ls, m.hold
     · exact h'.imp id ih
   | _ => first | exact h | simpa only [discharge] using h
 
+theorem substGet_out {m : List (Der.Atom × Affine)} {a : Der.Atom} (h : ∀ p ∈ m, p.1 ≠ a) :
+    Der.substGet m a = Affine.var a := by
+  unfold Der.substGet
+  rw [List.find?_eq_none.2 fun p hp => by simpa using h p hp]
+
+theorem movesOf_atom {s : Schema} {p : Der.Atom × Affine} (h : p ∈ movesOf s) : ∃ w ∈ s.vars, w.atom = p.1 := by
+  obtain ⟨w, hw, h⟩ := List.mem_filterMap.1 h
+  obtain ⟨c, _, h⟩ := rel_map_some h
+  exact ⟨w, hw, by rw [← h]⟩
+
+/-- The values a clause's atoms have where its moved form's have those of
+`J`. -/
+def movedAt (m : List (Der.Atom × Affine)) (J : Interp) : Interp :=
+  { J with val := fun a => (Der.substGet m a).eval J.val }
+
 /-- The schema of a clause that holds with its reads defined holds. -/
 theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I)
     {c : RangeClause} (hc : ReadMapProof.Owed σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) c)
@@ -722,6 +737,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
     s.holds I := by
   unfold heldTr at h
   obtain ⟨s', hcl, h⟩ := bind_ok h
+  dsimp only at h
   split at h
   · next hord =>
     cases pure_ok h
@@ -734,21 +750,95 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
     obtain ⟨ks, hks, hcl⟩ := bind_ok hcl
     cases pure_ok hcl
     have hvars := binders_atoms hb
-    intro _ xs _ hrange hguards cl hcl hcs
-    have hJ := below_tuple (s := { vars, guards := gs.map (·.lit), concls := ks.flatten.map fun l => (discharge ks.flatten l, ds.flatten), reads := ls })
-      (xs := xs) hI hvars hbase
+    intro _ xs _ hrange' hguards' cl hcl hcs'
+    generalize hs0 : ({ vars, guards := gs.map (·.lit), concls := ks.flatten.map fun l => (discharge ks.flatten l, ds.flatten), reads := ls } : Schema) = s0
+      at hord hnd hrange' hguards' hcl hcs' ⊢
+    have hv0 : s0.vars = vars := by rw [← hs0]
+    have hr0 : s0.reads = ls := by rw [← hs0]
+    generalize hm : movesOf s0 = m at hord hnd hrange' hguards' hcl hcs' ⊢
+    -- a moved atom is a bound variable, so neither a value's nor a read's
+    have hvm : ∀ p ∈ m, ∃ w ∈ vars, w.atom = p.1 := fun p hp => by
+      rw [← hm] at hp
+      rw [← hv0]
+      exact movesOf_atom hp
+    have hnd0 : (vars.map (·.atom) ++ ls.map (·.atom)).Nodup := by
+      have h1 : (movedBy m s0).vars.map (·.atom) = vars.map (·.atom) := by
+        rw [← hv0]
+        show (s0.vars.map _).map _ = _
+        rw [List.map_map]
+        rfl
+      have h2 : (movedBy m s0).reads.map (·.atom) = ls.map (·.atom) := by
+        rw [← hr0]
+        show (s0.reads.map _).map _ = _
+        rw [List.map_map]
+        rfl
+      rwa [h1, h2] at hnd
+    have hlow : ∀ a, a < localBase → Der.substGet m a = Affine.var a := fun a ha =>
+      substGet_out fun p hp he => by
+        obtain ⟨w, hw, hwp⟩ := hvm p hp
+        have h1 := hvars w hw
+        rw [hwp, he] at h1
+        exact absurd h1 (Nat.not_le.2 ha)
+    have hread : ∀ r ∈ ls, Der.substGet m r.atom = Affine.var r.atom := fun r hr =>
+      substGet_out fun p hp he => by
+        obtain ⟨w, hw, hwp⟩ := hvm p hp
+        exact (List.nodup_append.1 hnd0).2.2 w.atom (List.mem_map_of_mem hw) r.atom (List.mem_map_of_mem hr)
+          (hwp.trans he)
+    have hJ' : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st)
+        ((movedBy m s0).atTuple I xs) := by
+      refine below_tuple hI (fun w hw => ?_) fun r hr => ?_
+      · obtain ⟨w0, hw0, rfl⟩ := List.mem_map.1 (show w ∈ s0.vars.map _ from hw)
+        exact hvars w0 (hv0 ▸ hw0)
+      · obtain ⟨r0, hr0', rfl⟩ := List.mem_map.1 (show r ∈ s0.reads.map _ from hr)
+        exact hbase r0 (hr0 ▸ hr0')
+    have hlocal := atTuple_read (s := movedBy m s0) (I := I) (xs := xs) (fun r hr => by
+      obtain ⟨r0, hr0', rfl⟩ := List.mem_map.1 (show r ∈ s0.reads.map _ from hr)
+      exact hbase r0 (hr0 ▸ hr0')) hnd hord
+    generalize (movedBy m s0).atTuple I xs = J' at hrange' hguards' hcs' hJ' hlocal ⊢
+    have hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) (movedAt m J') :=
+      ⟨hJ'.mem, hJ'.dom, fun a ha => by
+        show (Der.substGet m a).eval J'.val = _
+        rw [hlow a ha, Der.Affine.eval_var]
+        exact hJ'.val a ha⟩
+    have hrange : InRanges (movedAt m J') vars := by
+      intro w hw
+      obtain ⟨h1, h2⟩ := hrange' _ (List.mem_map_of_mem (hv0.symm ▸ hw : w ∈ s0.vars))
+      have hmove : ∀ e : Affine, (e.bind (Der.substGet m) + (Affine.var w.atom - Der.substGet m w.atom)).eval J'.val =
+          e.eval (movedAt m J').val + (J'.val w.atom - (movedAt m J').val w.atom) := by
+        intro e
+        show (Affine.add (e.bind (Der.substGet m)) (Affine.sub (Affine.var w.atom) (Der.substGet m w.atom))).eval J'.val = _
+        rw [Der.Affine.eval_add, Der.Affine.eval_sub, Der.Affine.eval_bind, Der.Affine.eval_var]
+        rfl
+      dsimp only at h1 h2
+      rw [hmove] at h1
+      refine ⟨by omega, fun h hh => ?_⟩
+      have h3 := h2 _ (by rw [hh]; rfl)
+      rw [hmove] at h3
+      omega
+    have hguards : ∀ g ∈ gs.map (·.lit), g.holds (movedAt m J') := fun g hg =>
+      (Der.Lit.holds_subst m J' g).1 (hguards' _ (List.mem_map_of_mem (show g ∈ s0.guards by rw [← hs0]; exact hg)))
+    obtain ⟨cl0, hcl0, rfl⟩ := List.mem_map.1 (show cl ∈ s0.concls.map _ from hcl)
+    have hcs : ∀ d ∈ cl0.2, d.holds (movedAt m J') := fun d hd =>
+      (Der.Lit.holds_subst m J' d).1 (hcs' _ (List.mem_map_of_mem hd))
+    refine (Der.Lit.holds_subst m J' cl0.1).2 (show cl0.1.holds (movedAt m J') from ?_)
     obtain ⟨g', U', hconc⟩ := B.fact_binders c.binders 0 _ C' vars (frameOf σ E.st (evalAll σ v E.st) entry now hist) hb
       { hJ with
         cond := rfl
         frame := rfl
         bound := fun _ => rfl
-        locals := atTuple_read hbase hnd hord
+        locals := fun r hr => by
+          have h1 := hlocal _ (List.mem_map_of_mem (hr0.symm ▸ hr : r ∈ s0.reads))
+          dsimp only at h1
+          rw [Der.Elaborate.path_subst_val] at h1
+          show (Der.substGet m r.atom).eval J'.val = _
+          rw [hread r hr, Der.Affine.eval_var]
+          exact h1
         read := fun _ h _ => by cases h } hc hrange
     have R := reading_of B (U'.asks true)
     have hgs' : c.guards.mapM (relTr E { C' with needs := true }) = .ok gs := hgs
     have hds' : gs.mapM needOf = .ok ds := hds
     obtain ⟨l, hl, rfl⟩ := List.mem_map.1
-      (show cl ∈ ks.flatten.map (fun l => (discharge ks.flatten l, ds.flatten)) from hcl)
+      (show cl0 ∈ ks.flatten.map (fun l => (discharge ks.flatten l, ds.flatten)) by rw [← hs0] at hcl0; exact hcl0)
     have hgv : ∀ g0 ∈ c.guards, evalRel σ.toRelSetting g' g0 = some true := by
       intro g0 hg0
       obtain ⟨y, hy, hy'⟩ := tr_mapM_of hgs' hg0
@@ -764,11 +854,11 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
       obtain ⟨b, hb⟩ := D.need rfl d hyn fun l hl => hcs l (List.mem_flatten.2 ⟨d, hd, hl⟩)
       have h1 := (D.truth b hb).1.1 (hguards y.lit (List.mem_map_of_mem hy))
       rw [hb, h1]
-    have hall : ∀ m ∈ ks.flatten, m.holds (Schema.atTuple { vars, guards := gs.map (·.lit), concls := ks.flatten.map fun l => (discharge ks.flatten l, ds.flatten), reads := ls } I xs) := by
-      intro m hm
-      obtain ⟨k, hk, hm⟩ := List.mem_flatten.1 hm
+    have hall : ∀ m' ∈ ks.flatten, m'.holds (movedAt m J') := by
+      intro m' hm'
+      obtain ⟨k, hk, hm'⟩ := List.mem_flatten.1 hm'
       obtain ⟨r, hr, hk'⟩ := skipAll_mem hks k hk
-      exact heldLits_hold B.laws (reading_of B U') hk' (hconc r hr hgv) m hm
+      exact heldLits_hold B.laws (reading_of B U') hk' (hconc r hr hgv) m' hm'
     exact discharge_holds hall l (hall l hl)
   · cases h
 

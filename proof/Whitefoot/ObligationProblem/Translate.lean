@@ -926,9 +926,35 @@ def heldWith (E : Env σ) (c : RangeClause) (locals : List Der.Read) : Tr σ Sch
   return { vars, guards := gs.map (·.lit), concls := ks.flatten.map fun l => (discharge ks.flatten l, ds.flatten),
            reads := locals }
 
+/-- The constant a clause's subscripts add to its bound variable `x`, where none
+is `x` alone. -/
+def offsetOf (s : Schema) (x : Der.Atom) : Option Int :=
+  let cs := s.reads.flatMap fun r => r.path.filterMap fun p => match p with
+    | .sub e => if e - Affine.ofConst e.const == Affine.var x then some e.const else none
+    | _ => none
+  if cs.contains 0 then none else cs.head?
+
+/-- What each bound variable of a clause is replaced by so that a subscript
+that adds a constant to it becomes a variable alone. -/
+def movesOf (s : Schema) : List (Der.Atom × Affine) :=
+  s.vars.filterMap fun w => (offsetOf s w.atom).map fun c => (w.atom, Affine.var w.atom - Affine.ofConst c)
+
+/-- The clause with its variables replaced, each range moved with them. -/
+def movedBy (m : List (Der.Atom × Affine)) (s : Schema) : Schema :=
+  { s with
+    vars := s.vars.map fun w =>
+      let by_ := Affine.var w.atom - Der.substGet m w.atom
+      { w with lo := w.lo.bind (Der.substGet m) + by_, hi := w.hi.map fun h => h.bind (Der.substGet m) + by_ }
+    guards := s.guards.map (Lit.subst m)
+    concls := s.concls.map fun c => (Lit.subst m c.1, c.2.map (Lit.subst m))
+    reads := s.reads.map fun r => { r with path := r.path.map (Der.Step.subst m) } }
+
+/-- The clause is instantiated through its reads whose subscript is a bound
+variable alone [DER-1], so its variables are moved to make them so. -/
 def heldTr (E : Env σ) : Stated → Tr σ Schema
   | .range c => do
     let s ← ownReads (heldWith E c) c.binders.length 64 []
+    let s := movedBy (movesOf s) s
     if readsOrdered s then return s else .error .none
   | .rel _ => .error .none
 
