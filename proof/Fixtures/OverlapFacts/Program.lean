@@ -67,7 +67,7 @@ def derives : State setting → Obligation → Bool := ObligationProblem.derives
 
 /-- The program's arrivals in an execution, as SAFE-2 reads them. -/
 def arrivals (ms : List (Machine SourcePt)) : List (SourcePt × ArrivalAt setting) :=
-  arrivalsOf setting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding (fromStart ms)
+  arrivalsOf setting ValidityDigest.ofTrace sym.joinOf sym.preds sym.opens referentBinding (fromStart ms)
 
 /-- Whether the recorded state of an arrival's point covers it. -/
 def Covered (x : SourcePt × ArrivalAt setting) : Prop :=

@@ -297,6 +297,9 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
+import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
+import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting

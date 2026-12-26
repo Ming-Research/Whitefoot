@@ -13,7 +13,7 @@ namespace Kernel.OverlapFacts
 /-- The program, its code and its states, for the checks of a run in order. -/
 def subject : OverlapStatesProbe.Subject setting :=
   { code := storedCode
-    F := { src := storedSource, sym, derives, hist := fun _ => (), referent := referentBinding }
+    F := { src := storedSource, sym, derives, hist := ValidityDigest.ofTrace, referent := referentBinding }
     states := statesOf sym derives }
 
 #eval show IO Unit from do

@@ -8,7 +8,7 @@ import Whitefoot.StateProof.Described
 The facts the first case's states owe, stated with no free parameter: the
 symbolic code is the one part L8 gives the first case's source
 (`firstCaseSym`), the derivation the one derivation
-(`firstCaseDerives`), the history read nothing, and the join points, their
+(`firstCaseDerives`), the history the validity of references a trace gives (`ValidityDigest`), and the join points, their
 predecessors, the referent bindings and the points those the code and its
 rows give.
 
@@ -35,14 +35,14 @@ case, under any environment with every order open, is covered by the state
 def FirstCaseFacts : Prop :=
   ∀ env : Env,
     CoveredRuns firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
+      ValidityDigest.ofTrace firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
 
 /-- Every arrival of every execution of the first case, under any
 environment with every order open, read from its start, meets the state
 `firstCaseSym` gives its point [STATE-1]. -/
 def FirstCaseArrivalsCovered : Prop :=
   ∀ (env : Env) ms, Execution firstCaseCode env.unordered ms →
-    ∀ x ∈ arrivalsOf firstCaseStateSetting (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens
+    ∀ x ∈ arrivalsOf firstCaseStateSetting ValidityDigest.ofTrace firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens
         referentBinding (fromStart ms),
       ∃ st, stateAt firstCaseSym firstCaseDerives (SPt.of x.1) = some st ∧ Covers firstCaseStateSetting st x.2
 
@@ -60,13 +60,13 @@ def FirstCaseFactsOfDescribed : Prop :=
     HeadersAccepted firstCaseStateSetting firstCaseSym firstCaseDerives →
     CodeFormed firstCaseStateSetting firstCaseSym firstCaseDerives →
     (∀ env : Env, Describes firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of) →
+      ValidityDigest.ofTrace firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of) →
     FirstCaseFacts
 
 theorem firstCaseFactsOfDescribed : FirstCaseFactsOfDescribed :=
   fun hstep laws sound headers formed desc env ms ex =>
     describedRunsCovered firstCaseStateSetting firstCaseSym firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
+      ValidityDigest.ofTrace firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
       hstep laws sound headers formed ms (desc env ms ex)
 
 end Kernel

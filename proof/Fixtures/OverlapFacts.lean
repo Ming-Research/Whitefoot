@@ -236,7 +236,7 @@ def reader : Reader :=
     setting := fun _ => setting
     stateParams := fun _ => stateParams
     derives := fun _ => derives
-    history := fun _ _ => ()
+    history := fun _ => ValidityDigest.ofTrace
     declaration := fun _ _ => none
     hostArguments := fun _ _ _ _ => []
     inputTy := fun _ _ => none }

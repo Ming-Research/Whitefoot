@@ -61,7 +61,7 @@ def inOrder {C : Type} [Code C SourcePt] (c : C) : List (Machine SourcePt) :=
 
 /-- The arrivals of that run, as `ArrivalsCoveredIn` reads them. -/
 def arrivals {C : Type} [Code C SourcePt] (c : C) : List (SourcePt × ArrivalAt firstCaseStateSetting) :=
-  readyArrivals firstCaseStateSetting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding (inOrder c)
+  readyArrivals firstCaseStateSetting ValidityDigest.ofTrace sym.joinOf sym.preds sym.opens referentBinding (inOrder c)
 
 /-- Each root whose content a state gives and an arrival's store lacks. The
 contents read are literals', which no valuation changes. -/
@@ -98,7 +98,7 @@ def whole {C : Type} [Code C SourcePt] (c : C) : Bool := ((inOrder c).getLast?.b
 
 /-- How chapter 7's questions read the case's arrivals. -/
 def answers : ArrivalReading firstCaseStateSetting SourcePt :=
-  { history := fun _ => (), joinOf := sym.joinOf, preds := sym.preds, opens := sym.opens,
+  { history := ValidityDigest.ofTrace, joinOf := sym.joinOf, preds := sym.preds, opens := sym.opens,
     referent := referentBinding }
 
 /-- The members' points at which `ArrivalReading.readAt` finds an arrival with

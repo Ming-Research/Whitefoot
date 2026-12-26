@@ -1337,6 +1337,13 @@ import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
+import Whitefoot.ValidityDigest
+import Whitefoot.ValidityDigestProof
+import Whitefoot.ChapterSetting
+import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingLaws
+import Whitefoot.WholeCaseSettings
 
 /-!
 The model of the redesigned specification in `spec/next/`
