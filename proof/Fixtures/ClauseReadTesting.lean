@@ -93,8 +93,11 @@ def unlisted {σ : StateSetting} (c : SrcCode σ) (fns : List SourceFn) (nodeOf 
           | some st =>
             let st := st.applyAll last.2
             let i := a.reads.length - 1
-            (h.endpoints.filterMap st.names.lookup ++
-                (h.counted.map (·.next)).toList.filter fun x => (st.rootVer x).isSome).filterMap fun x =>
+            let ends := h.endpoints.filterMap fun y => st.names.lookup y
+            let counters := match h.counted with
+              | some b => if (st.rootVer b.next).isSome then [b.next] else []
+              | none => []
+            (ends ++ counters).filterMap fun x =>
               if before prog (nodeOf e.2) x false (st.modeOf x) ||
                 after prog (nodeOf e.1) (a.goneBy i) x false (st.modeOf x) then none
               else some (edge, i, x, false)) ++
