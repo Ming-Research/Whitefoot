@@ -552,16 +552,16 @@ private theorem begins_neverHeld {ps : List (Place × Option Bool)} {k : List He
 /-- The phase of a statement at which control comes to it from another, or, of
 a call statement that moves no part, at which its edge is taken: its first, the
 join of a call it started, the end of an atomic statement's block, an empty
-loop body's own point, and a counted loop's update. -/
+loop body's own point, and a counted loop's header and update. -/
 def Fresh (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ phase = 5 ∨ phase = 7 ∨ (phase = 1 ∧ pi.stmt.prod = "loop_stmt") ∨
     (phase = 1 ∧ pi.stmt.prod = "expr_stmt" ∧ partMove? pi.scope pi.stmt = none) ∨
-      (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+      ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- The phases `Fresh` admits whose row evaluates in the statement's scope. -/
 private def Evaluates (phase : Nat) (pi : PosInfo) : Prop :=
   phase = 0 ∨ (phase = 1 ∧ (pi.stmt.prod = "loop_stmt" ∨ pi.stmt.prod = "expr_stmt")) ∨
-    (phase = 3 ∧ pi.stmt.prod = "for_stmt")
+    ((phase = 2 ∨ phase = 3) ∧ pi.stmt.prod = "for_stmt")
 
 /-- Close a branch of `stmtRow` whose phase is none of `Evaluates`. -/
 local macro "elsewhere " h:term : tactic => `(tactic|

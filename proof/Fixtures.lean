@@ -344,6 +344,7 @@ import Fixtures.ChapterSetting
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.WaitingArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.TemporaryBases
@@ -364,6 +365,8 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.CountedEndpoints
+import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.JoinHistories
 import Fixtures.BodyReturns
