@@ -170,6 +170,8 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
+import Fixtures.CancellationTesting
+import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
@@ -206,6 +208,12 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OverlapFacts
+import Fixtures.OverlapFacts.Early
+import Fixtures.OverlapFacts.InOrder
+import Fixtures.OverlapFacts.Program
+import Fixtures.OverlapFacts.Recorded
+import Fixtures.OverlapFacts.Site
 import Fixtures.ReturnedOperations
 import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
@@ -296,6 +304,9 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
+import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
+import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
@@ -321,6 +332,7 @@ import Fixtures.SeveralResults
 import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes

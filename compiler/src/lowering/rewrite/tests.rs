@@ -5,7 +5,8 @@
 use super::expand::Layout;
 use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};
-use crate::semantic::ProgramAnalysis;
+use crate::semantic::{ProgramAnalysis, counted};
+use crate::semantic::tests::shared_references::{field_steps, field_types};
 use crate::target::TargetLayout;
 use crate::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof, OverlapLowering,
@@ -435,6 +436,140 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
             !reduction,
             "{name}: a map gives back its seed, a reduction its accumulator"
         );
+    }
+}
+
+/// A write and a read through one reference, and a `main` beside them.
+const CELLS: &str = "fn put(cell: &u64, value: u64) -> result: unit writes(cell) {
+  set cell^ = value;
+  return unit;
+}
+
+fn look(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// Whether each borrow the chunks of `layout` form may be written through,
+/// in order, those of a chunk before those of the chunks in it.
+fn chunk_borrows(layout: &Layout) -> Vec<bool> {
+    let mut found = Vec::new();
+    for chunk in &layout.chunks {
+        let instructions = chunk.function.blocks.iter().flat_map(|block| &block.instructions);
+        found.extend(instructions.filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Borrow { writable, .. }) => *writable,
+            _ => None,
+        }));
+        found.extend(chunk_borrows(&chunk.layout));
+    }
+    found
+}
+
+/// A reference joined at each level of a descent names twice as many places
+/// at each. Whether a split loop writes what it borrows through one is asked
+/// on the graph that holds them, so the step lists none of their paths, and
+/// what it compares grows with the levels: where the loop writes through the
+/// borrow, where it only reads through it and writes outside the descent, and
+/// where it writes beside it at the descent's end. The active checker's work
+/// on the last doubles more than twice a level, so it stops at four.
+#[test]
+fn a_split_loop_lists_no_path_of_a_joined_reference() {
+    const WRITTEN: &str = "    put(cell: &q0^[i], value: i);\n";
+    const READ: &str = "    let from = &q0^[i];\n    let seen = look(cell: from);\n    put(cell: &whole^.side[i], value: seen);\n";
+    const BESIDE: &str = "    let from = &q0^.source[i];\n    let seen = look(cell: from);\n    put(cell: &q0^.target[i], value: seen);\n";
+    for (name, leaf, body, borrows, most) in [
+        ("written", "Array<u64, 4>", WRITTEN, &[true][..], 6),
+        ("read", "Array<u64, 4>", READ, &[false, true], 6),
+        ("beside", "Leaf", BESIDE, &[false, true], 4),
+    ] {
+        for levels in [1, 2, 4, 6].into_iter().filter(|levels| *levels <= most) {
+            let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
+            let source = format!(
+                "struct Leaf {{\n  source: Array<u64, 4>;\n  target: Array<u64, 4>;\n}}\n\n{types}struct Whole {{\n  tree: T{levels};\n  side: Array<u64, 4>;\n}}\n\nfn descents(whole: &Whole, n: u64) -> result: unit writes(whole) {{\n  let q{levels} = &whole^.tree;\n{steps}  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return unit;\n}}\n\n{CELLS}"
+            );
+            let (_, layout, work) = expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
+            assert_eq!(chunk_borrows(&layout), borrows, "{name}, {levels} levels");
+            assert_eq!(
+                (work.handed_over, work.own),
+                (0, 0),
+                "{name}, {levels} levels: a path is listed"
+            );
+            assert!(
+                0 < work.pairs && work.pairs <= 32 * (levels + 1),
+                "{name}, {levels} levels: {work:?}"
+            );
+        }
+    }
+}
+
+/// Split loops that name an entry of a storage and write one by its own path:
+/// of two rows told apart by literal indices, of one row, of one array, and in
+/// a loop inside the loop. The function's row lets each named reference be
+/// written through, so only what the loop writes says it is not. Where both
+/// are one entry the loop does not read through the reference, for then it
+/// has no permission.
+const GRIDS: &str = "struct Grids {
+  source: Array<Array<u64, 4>, 2>;
+  target: Array<Array<u64, 4>, 2>;
+}
+
+fn other_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
+  for (i in 0_u64..4_u64) {
+    let from = &grid^[0_u64][i];
+    let seen = look(cell: from);
+    put(cell: &grid^[1_u64][i], value: seen);
+  }
+  return unit;
+}
+
+fn same_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
+  for (i in 0_u64..4_u64) {
+    let from = &grid^[1_u64][i];
+    put(cell: &grid^[1_u64][i], value: i);
+  }
+  return unit;
+}
+
+fn named(cells: &Array<u64, 4>) -> result: unit writes(cells) {
+  for (i in 0_u64..4_u64) {
+    let from = &cells^[i];
+    put(cell: &cells^[i], value: i);
+  }
+  return unit;
+}
+
+fn inside(grids: &Grids) -> result: unit writes(grids) {
+  for (i in 0_u64..2_u64) {
+    for (j in 0_u64..4_u64) {
+      let from = &grids^.source[i][j];
+      let seen = look(cell: from);
+      put(cell: &grids^.target[i][j], value: seen);
+    }
+  }
+  return unit;
+}
+
+";
+
+/// [PAR-2, REF-2] a chunk keeps a borrow writable exactly where the loop
+/// writes the entry it names, by whichever path, a call in a loop inside it
+/// included; one it only reads through is not.
+#[test]
+fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
+    let source = format!("{GRIDS}{CELLS}");
+    for (name, borrows) in [
+        ("other_row", [false, true]),
+        ("same_row", [true, true]),
+        ("named", [true, true]),
+        ("inside", [false, true]),
+    ] {
+        let (_, layout) = expanded_with(source.as_bytes(), name, OverlapLowering::On);
+        assert_eq!(layout.chunks.len(), 1, "{name}: the loop is split");
+        assert_eq!(chunk_borrows(&layout), borrows, "{name}");
     }
 }
 
@@ -1941,6 +2076,12 @@ fn expanded_of(source: &[u8], name: &str) -> IrFunction {
 /// The expanded phase of the function named `name` in `source` under
 /// `overlap`, with the layout the step writes.
 fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout) {
+    let (function, layout, _) = expanded_counting(source, name, overlap);
+    (function, layout)
+}
+
+/// [`expanded_with`], and the work of the step on sets of places.
+fn expanded_counting(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout, counted::Work) {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
@@ -1962,6 +2103,7 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                 attach(&mut function).expect("attaches");
                 let storages = Storages::of(&function, checked_function);
                 let context = setup.context(index)?;
+                counted::take();
                 let layout = expand(
                     &mut function,
                     checked_function,
@@ -1971,7 +2113,7 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                     setup.permissions(checked_function),
                 )
                 .expect("expands");
-                expanded = Some((function, layout));
+                expanded = Some((function, layout, counted::take()));
                 // The test reads this one function, so the program stops
                 // here, unfinished.
                 Err(crate::lowering::LoweringFailure::InvalidCheckedProgram)

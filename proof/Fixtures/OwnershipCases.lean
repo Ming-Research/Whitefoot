@@ -166,11 +166,12 @@ def branchesDisagree : Case where
         nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-- `release::<Ticket>` of a type that lacks drop: its parameter is live on
-the edge leaving its scope [PROV-6]. -/
+the edge leaving its scope [PROV-6]. The source of this program,
+`pre1-neg-release-linear`, is refused before its ownership is judged, since
+`release` bounds its parameter by drop [FN-2]. -/
 def releaseLinear : Case where
-  id := some "pre1-neg-release-linear"
+  id := none
   kind := "reject"
-  oldRules := ["PRE-1", "PROV-6"]
   modelRule := some "PROV-6"
   low := { prog := [{
       locals := [("ticket", "Ticket", .own)],
@@ -1140,8 +1141,8 @@ reference names. -/
 
 /-- The callee of the updates below. -/
 private def renewed : Body T :=
-  { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+  { params := [("old", "Box<u64>", .own)], results := ["Box<u64>"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }
 
 /-- `turn(&v, 0, 1)`, whose body forms a reference to `v^[j]`, or to its
 content where `inside`, updates `v^[i]`, and reads the content through the
@@ -1151,7 +1152,7 @@ private def updateBesideSlot (inside : Bool) : Lowered := {
       locals := [("v", "Slots<Box<u64>>", .own)],
       nodes := [
         nd [.init "v" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
-        nd [.call 1 [.ref (B "v"), .own (lit (u 0)), .own (lit (u 1))] [B "v"] none false] [2],
+        nd [.call 1 [.ref (B "v"), .own (lit (u 0)), .own (lit (u 1))] [B "v"] [] false] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [retStatus 0] []] },
     { params := [("v", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],

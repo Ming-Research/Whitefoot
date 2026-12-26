@@ -258,7 +258,10 @@ theorem owned_before {s t : Store} {p : Place} {r : Root} {v : Held} (put : s.pu
     (root : t.root? r = some v) (owns : v.releaseWork = true) :
     p ≠ ⟨r, []⟩ ∧ ∃ w, s.root? r = some w ∧ w.releaseWork = true := by
   obtain ⟨ne, was⟩ := taken put (r := r) (by simp [work, root, owns])
-  exact ⟨ne, Option.any_eq_true.mp was⟩
+  unfold work at was
+  cases held : s.root? r with
+  | none => simp [held] at was
+  | some w => exact ⟨ne, w, rfl, by simpa [held] using was⟩
 
 private theorem tracks {P : Type} {reach : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent} {r : Root} {b : Bool}

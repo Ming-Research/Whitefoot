@@ -34,7 +34,7 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
 case's relation setting. -/
 private def flagIs (b : Bool) (variant : String) : Option Bool :=
   let fr : RelFrame secondCaseRelSetting :=
-    { entry := {}, now := {}, history := (),
+    { entry := {}, now := {}, history := [],
       roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
                   ty := MT.owned Ty.bool }] }
   evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)

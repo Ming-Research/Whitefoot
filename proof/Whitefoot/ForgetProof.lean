@@ -186,16 +186,25 @@ theorem stepBy_forget {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P
   rcases (agree_forget m).by c env s hx with ⟨ha, hb⟩ | ⟨_, _, hm, ha, hb⟩ <;> rw [ha, hb]
   exact congrArg some hm.1
 
+/-- From two machines alike up to forgetting a strand's step adds the same
+events to the trace of each. -/
+theorem stepBy_alike_events {C P : Type} [Code C P] {c : C} {env : Env} {a b n : Machine P} {s : StrandId}
+    (alike : a.forget = b.forget) (hx : ∀ x k, env.exhaust x k = false) (hs : stepBy c env b s = some n) :
+    ∃ x, stepBy c env a s = some x ∧ x.forget = n.forget ∧
+      ∃ es : Array Event, x.trace = a.trace ++ es ∧ n.trace = b.trace ++ es := by
+  have agree : Agree a.trace b.trace a b := ⟨alike, #[], by simp, by simp⟩
+  rcases agree.by c env s hx with ⟨_, hb⟩ | ⟨x, y, h, ha, hb⟩
+  · cases hb.symm.trans hs
+  · cases hb.symm.trans hs
+    exact ⟨x, ha, h.1, h.2⟩
+
 /-- The step from the projection also adds the events the step itself adds:
 both traces are the ones the steps began with, followed by the same
 events. -/
 theorem stepBy_forget_events {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId}
     (hx : ∀ x k, env.exhaust x k = false) (hs : stepBy c env m s = some n) :
     ∃ x, stepBy c env m.forget s = some x ∧ x.forget = n.forget ∧
-      ∃ es : Array Event, x.trace = m.forget.trace ++ es ∧ n.trace = m.trace ++ es := by
-  rcases (agree_forget m).by c env s hx with ⟨_, hb⟩ | ⟨x, y, h, ha, hb⟩
-  · cases hb.symm.trans hs
-  · cases hb.symm.trans hs
-    exact ⟨x, ha, h.1, h.2⟩
+      ∃ es : Array Event, x.trace = m.forget.trace ++ es ∧ n.trace = m.trace ++ es :=
+  stepBy_alike_events m.forget_forget hx hs
 
 end Kernel

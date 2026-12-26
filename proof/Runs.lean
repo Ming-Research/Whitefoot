@@ -497,13 +497,17 @@ setting `σ`; the fragment's has no references, the first case's has. The
 relations are the fragment's (`Owed`): a case that writes none, as the first
 case, has none. `referent` names, for a root that stands for what a reference
 of the activation refers to, the binding that holds the reference
-(`placesAt`), and `history` is what STATE-1 reads of the trace. -/
+(`placesAt`). `past` gives what STATE-1 reads of a trace, `keepsTrace` says
+whether a run has to keep its trace for it, and `history` is what it gives at
+the machine the monitor observes (`Case.seenAt`). -/
 structure Case (σ : StateSetting) where
   code : SourceCode
   fns : List Fixture.FnInfo
   rels : List (String × List Owed)
   count : Nat
   referent : String → Option String
+  past : Array Event → σ.History
+  keepsTrace : Bool
   history : σ.History
   targets : Std.HashMap SPt (StateTarget σ)
   hops : Std.HashMap (SourcePt × SourcePt) (Hop σ)
@@ -529,8 +533,8 @@ def edgesTogether {σ : StateSetting} (sym : SrcCode σ) : List String :=
 model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
 def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
-    (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
-    (fns : List Fixture.FnInfo) (rels : List (String × List Owed)) (count : Nat) : Case σ :=
+    (derives : State σ → Obligation → Bool) (referent : String → Option String)
+    (past : Array Event → σ.History) (keepsTrace : Bool) (fns : List Fixture.FnInfo) (rels : List (String × List Owed)) (count : Nat) : Case σ :=
   let states : Std.HashMap SPt (State σ) := (statesOf sym derives).foldl (fun m (q, st) => m.insert q st) {}
   let targets : Std.HashMap SPt (StateTarget σ) :=
     states.toList.zipIdx.foldl (fun m ((q, st), i) =>
@@ -546,10 +550,14 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
       | [e] => some e
       | _ => none
     (i + 2 * xs.length, m.insert (s, d) { edge, opens := sym.opens s, target := targets[SPt.of d]? })) (start, {})
-  { code, fns, rels, count, referent, history, targets, hops, entryReads,
+  { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points) }
+
+/-- The case with the history of machine `m`'s trace. -/
+def Case.seenAt {P : Type} {σ : StateSetting} (c : Case σ) (m : Machine P) : Case σ :=
+  { c with history := c.past m.trace }
 
 /-- Prepare a case's relations and states from its derivation tree, with the
 struct and enum types it declares where it is given them. -/
@@ -558,7 +566,7 @@ def Case.of (tree : Tree) (d : Fixture.TypeDecls := {}) : Case (Fixture.sourceSt
   let fns := Fixture.fnInfos tree src d
   let written := fns.flatMap Fixture.fnRelations
   let owed := written.zipIdx.map fun (w, i) => prepare i w
-  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding ()
+  Case.ofSym (Fixture.codeOf src) (Fixture.srcCode src fns d) Fixture.srcDerives referentBinding (fun _ => ()) false
     fns (fns.map fun f => (f.fn.name, owed.filter (·.written.fn.fn.name == f.fn.name))) owed.length
 
 /-- A point of a watched program, with what the walk to it passed. -/
@@ -759,7 +767,7 @@ def checkReads {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst
     if b.checks.isEmpty then (cv, w)
     else
       let held := w.holds c act store entry
-      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) then (cv, w)
+      if (w.seen[b.index]?).any (fun (k, g) => g == w.gen && sameRoots held b.roots k) && !c.keepsTrace then (cv, w)
       else
         let (a, v) := w.atPoint c act dst store entry
         let cv := if SourcedReads.constantsFold σ.toRelSetting entry store then cv
@@ -792,7 +800,8 @@ theorem fragment_constants_kept (s t : Store) :
 
 /-- Decide STATE-1 at an arrival of an activation at a point, under the
 witness valuation, unless the last arrival decided there had the same
-roots' contents and the same witness. -/
+roots' contents and the same witness, which tells nothing of a history the
+state reads. -/
 def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : SourcePt)
     (target : Option (StateTarget σ)) (w : Witness) (store entry : Store) : Cover × Witness :=
   let cv := { cv with arrivals := cv.arrivals + 1 }
@@ -802,7 +811,7 @@ def coverAt {σ : StateSetting} (c : Case σ) (cv : Cover) (act : ActId) (dst : 
     let again := match w.seen[t.index]? with
       | some (k, g) => g == w.gen && sameRoots (w.holds c act store entry) t.roots k
       | none => false
-    if again then ({ cv with again := cv.again + 1 }, w)
+    if again && !c.keepsTrace then ({ cv with again := cv.again + 1 }, w)
     else
       let (a, v) := w.atPoint c act dst store entry
       let cv :=
@@ -1035,6 +1044,7 @@ def enterAt {σ : StateSetting} (c : Case σ) (g : Kernel.Frame WPt) (store : St
 /-- The monitor's record at an execution's start: what each strand's first
 arrival owes, and STATE-1 decided there. -/
 def startWatch {σ : StateSetting} (c : Case σ) (m : Machine WPt) (w : Watch) : Watch :=
+  let c := c.seenAt m
   let arrivals := startArrivals m
   arrivals.foldl (init := { w with seen := w.seen + arrivals.length }) fun w a => enterAt c a.frame m.store w
 
@@ -1079,8 +1089,8 @@ def checkUntouched {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : W
       else
         match c.targets[SPt.of wit.last]?, List.lookup act w.entries with
         | some t, some entry =>
-          let (a, v) := wit.atPoint c act wit.last m.store entry
-          let (a', _) := wit.atPoint c act wit.last m'.store entry
+          let (a, v) := wit.atPoint (c.seenAt m) act wit.last m.store entry
+          let (a', _) := wit.atPoint (c.seenAt m') act wit.last m'.store entry
           let joining := (m.strands.find? fun st => st.frames.any (·.act == act)).any fun st =>
             match st.mode with
             | .joining _ _ _ => true
@@ -1117,6 +1127,7 @@ point; a call's, at the callee's entry; and a return's, at the caller's
 continuation, the call's result being the value returned. -/
 def observe {σ : StateSetting} (c : Case σ) (m m' : Machine WPt) (w : Watch) : Watch :=
   let w := checkUntouched c m m' w
+  let c := c.seenAt m'
   let arrivals := stepArrivals m m'
   let w := { w with seen := w.seen + arrivals.length }
   let (result, w) : Option Held × Watch :=
@@ -1163,7 +1174,7 @@ def watchRun {σ : StateSetting} (c : Case σ) : Outcome WPt × Watch :=
         match pick code {} m with
         | some m' => watchFrom n m' (observe c m m' w)
         | none => (.stopped (stopsOf code {} m) m, w)
-  let m := Machine.start code false
+  let m := Machine.start code c.keepsTrace
   watchFrom budget m (startWatch c m (Watch.initial c))
 
 /-- The monitor over the machines of an execution listed from its start, each
@@ -1423,7 +1434,7 @@ def repeatedEdgeProblems : List String :=
     let twice := { sym with arrivals := sym.arrivals.map fun (key, xs) =>
       (key, if key == arm then xs ++ xs.map ({ · with choice := some 2 }) else xs) }
     let judge := fun (s : SrcCode _) =>
-      let c := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding () [] [] 0
+      let c := Case.ofSym (Fixture.codeOf src) s Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
       ((c.premises ()).1.length, (watchRun c).2.cover.failures.size)
     let (clean, repeated) := (judge sym, judge twice)
     (if clean == (0, 0) then [] else [s!"the repeated edge probe: the code as it is has the problems {clean}"]) ++
@@ -1686,7 +1697,8 @@ def rebindingCase (to : String) : Except String (Case firstCaseStateSetting) := 
   if !h.summaries.any (·.1 == r) then throw "its loop header has no summary of r"
   let h := { h with summaries := h.summaries.map fun (x, ls) => (x, ls.filter (·.root == t)) }
   let sym := { sym with table := sym.table.map fun (q, i) => if q == H then (q, .header p acts h) else (q, i) }
-  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding () [] [] 0
+  return Case.ofSym { source := src, params := firstCaseParams } sym derives referentBinding ValidityDigest.ofTrace true
+    [] [] 0
 
 /-- A read through a reference a loop binds again has the source its header
 records [STATE-5]: with the body binding `r` to `t` every premise and arrival
@@ -1726,7 +1738,7 @@ stand for what a reference refers to placed by `referent`. The first case
 writes no relation. -/
 def firstCaseOf (sym : SrcCode firstCaseStateSetting) (referent : String → Option String) :
     Case firstCaseStateSetting :=
-  Case.ofSym firstWatched.code sym firstCaseDerives referent () [] [] 0
+  Case.ofSym firstWatched.code sym firstCaseDerives referent ValidityDigest.ofTrace true [] [] 0
 
 /-- The machines of the first case's execution as `run` picks its steps, on the
 code the monitor runs. -/

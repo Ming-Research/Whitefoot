@@ -1062,7 +1062,7 @@ private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = tr
     simpa [evAccesses] using And.intro (targets_resolved hg hp)
       (targets_resolved hg hq)
   | selectRef p v bs =>
-    have h := targets_binders (bs := bs)
+    have h := targets_binders (Ty := Ty) (bs := bs)
       (fun x hx => hs x (by simp [Ev.names, hx]))
     simp [evAccesses, h]
   | select l v bs cov =>

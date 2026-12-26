@@ -576,7 +576,7 @@ impl<'unit> TypeContext<'unit> {
             if let Some(application) = self.declarations.tree.callee_application(callee)? {
                 if self.declarations.tree.argument_list(node)?.is_some() {
                     return self.declarations.behavior_mismatch(
-                        SemanticRule::Fn2,
+                        self.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
                         node,
                         "a group member has an already instantiated signature",
                     );

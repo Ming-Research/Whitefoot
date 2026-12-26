@@ -693,7 +693,10 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
         obtain ⟨e, mem, tail⟩ := List.any_eq_true.mp some_
         cases e with
         | call g given ws d kind =>
-          have here : kind = true := tail
+          have here : kind = true := by
+            cases kind with
+            | true => rfl
+            | false => simp [Ev.isTailCall] at tail
           subst kind
           have typed := (callsTyped_at T.reach.1.2.2.2.1 T.row.rf.body (List.mem_of_getElem? T.row.rf.hn) mem).1
           have own : g = fn := by
@@ -962,7 +965,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1).2.2.child _ _ mem)
     · cases mem
   have good := T.arguments (args := args) (entry := entry) (a := (f.origin ++ [(m.counts f.origin).started], 0))
-    (.inr ⟨_, _, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
+    (.inr (.inl ⟨_, _, _, rfl⟩)) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
       rw [strands] at hy
       rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
       · rcases List.mem_cons.mp hg with rfl | hg
