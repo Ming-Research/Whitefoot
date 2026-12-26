@@ -314,6 +314,7 @@ import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
