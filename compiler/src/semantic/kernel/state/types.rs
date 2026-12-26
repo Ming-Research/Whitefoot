@@ -78,11 +78,9 @@ impl Types<'_> {
             CheckedType::Integer(_) | CheckedType::GenericInt(_) | CheckedType::Generic(_) => Parts::Integer,
             CheckedType::Unit => Parts::Struct(Vec::new()),
             CheckedType::Bool => Parts::Enum([true, false].map(|truth| (truth_tag(truth), Vec::new())).to_vec()),
-            CheckedType::Array { element, length } => match (self.element_type(element), length) {
-                (Some(element), CheckedConst::Value(length)) => Parts::Array(length, element),
-                (Some(element), _) if !matches!(self.parts(element), Parts::Opaque) => Parts::Unlisted,
-                _ => Parts::Opaque,
-            },
+            CheckedType::Array { element, length } => {
+                self.element_type(element).map_or(Parts::Opaque, |element| Parts::Array(length.value(), element))
+            }
             _ => match self.nominal(ty) {
                 Some(CheckedNominalKind::Struct { fields: parts }) => Parts::Struct(fields(parts)),
                 Some(CheckedNominalKind::Enum { variants }) => {
