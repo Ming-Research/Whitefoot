@@ -93,7 +93,10 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views
+  .of_parts h.covered
+    (launchWordsApart (c := R.started src start received) (r := w.launchReading src) h.views h.own7 h.facts h.apart
+      h.spared)
+    (siteCode_launchesFit (c := R.started src start received) h.sites h.views
       (launchDenotes (w.launchReading src))) h.waits h.places h.counted
     (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places)
 

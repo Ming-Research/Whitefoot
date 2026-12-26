@@ -120,7 +120,7 @@ variable (c : C) (env : Env)
 
 /-- `WritesTyped` at the views and places read at each launch, of every
 execution before its race. -/
-def MemberWritesTyped (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+def MemberWritesTyped (views : P → SiteView Q) (den : Machine P → Frame P → PlaceReading Q)
     (tc : TypeCells Ty) (typeOf : Q → Option Ty) (outside : Ty → Prop)
     (rootTy : Machine P → Root → Option Ty) : Prop :=
   AfterRaceFree c env fun m =>
@@ -375,7 +375,7 @@ theorem viewsTellHandles_of_types {V : Views Q} {den : Denotes Q} {tc : TypeCell
 /-- Where the judgment permits each taken launch and each launch fits its
 view, a taken member's view has no write that may reach a shared handle: the
 judgment bars such a member (`Member.barred`) [PAR-1]. -/
-theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Frame P → Nat → Q → Place → Prop}
+theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
     (permitted : PermittedLaunches c env J views (Machine.start c))
     (fits : LaunchesFitTheirViews c env J views den) {w m m₀ : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) w) (free : ¬ Race w.trace) (step : stepAt c env w src = some m)
@@ -399,7 +399,7 @@ theorem takenWritesNoHandle {views : P → SiteView Q} {den : Machine P → Fram
 
 /-- `ViewsTellHandles` at the views and places read at each launch, from the
 named parts and the fit of the launches. -/
-theorem viewsTellHandles {views : P → SiteView Q} {den : Machine P → Frame P → Nat → Q → Place → Prop}
+theorem viewsTellHandles {views : P → SiteView Q} {den : Machine P → Frame P → PlaceReading Q}
     {tc : TypeCells Ty} {typeOf : Q → Option Ty} {outside : Ty → Prop} {rootTy : Machine P → Root → Option Ty}
     (answers : AnswersFollowTypes J tc typeOf outside) (plain : ViewsDefineNothing views)
     (writes : MemberWritesTyped c env views den tc typeOf outside rootTy)
@@ -450,7 +450,7 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : Started SiteCode) (env : En
 
 section Source
 variable {Q Ty : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}
-  {den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
+  {den : Machine SourcePt → Frame SourcePt → PlaceReading Q} {tc : TypeCells Ty} {typeOf : Q → Option Ty}
   {outside : Ty → Prop} {rootTy : Machine SourcePt → Root → Option Ty}
 
 /-- The views of a source's sites tell the handles of shared objects, one step

@@ -207,14 +207,17 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the six facts an
-execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
-`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
-it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
-with a soundness lemma in `PremiseFormsProof.lean`, that
-`proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
-at every machine an execution passes through, under both choices.
+Block A made these corrections. `StepsFaithful` gathers the seven facts an
+execution gives of its own steps (`CoveredIn`, `PositionReadsApart`,
+`SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn` at every machine it
+passed, `FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table
+of premises lists each premise with the part that gives it. Each but
+`PositionReadsApart` has a decidable form, now in
+`proof/Whitefoot/PremiseForms.lean` with a soundness lemma in
+`PremiseFormsProof.lean`, that `proof/Fixtures/ConcurrencyPremises.lean` checks
+true of the accurate scripts at every machine an execution passes through,
+under both choices. `PositionReadsApart` holds of every view there
+(`SitesOf.positionsApart`): the forms' places have no position words.
 
 **The cover is a fact of one execution.** A premise over every execution of
 one choice cannot be discharged by an induction on the length of an
@@ -225,7 +228,9 @@ hand. Its `AccessCovered` also applies to prospective accesses (section 4).
 `OwnRoot` uses the actual root's origin. For a root outside this member,
 the check first excludes every sibling's roots, then looks for a non-private
 view access with sufficient write strength. An unresolved path still
-passes that last path test. A resolved path must cover the concrete place.
+passes that last path test. A resolved path must cover the concrete place,
+or, for a read, one of the words that say where that place is
+(`FootAccess.Covers`, [1920.md](S5-PREMISES/1920.md)).
 
 The view covers program accesses. EXEC-2 also gives the machine a
 separate step to release the object after the last handle ends. STOR-8
@@ -380,6 +385,7 @@ that take it are as they were. `SoloAccessesApart.lean` proves what this
 gives of the machine (`SoloAccessesApart`): accesses of two different
 members' runs alone from a taken launch, one of them a write, do not overlap
 where no cell of the site covers both. It takes `SeparationSound`,
+`PositionReadsApart`,
 `ObligationsSound`, `PermittedChoice` and `SitesFaithfulIn`, and no fact of
 a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
 from the machine, that an interleaving then makes no other accesses, so that
@@ -1069,7 +1075,9 @@ has a cell number. The launch fixes its place and every denotation of
 that place. Its concrete cover would put the access under that cell.
 An unresolved access cannot supply that cover. For the ordinary pair
 the two covers descend from disjoint denotations
-(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`).
+(`ov_apart_of_covers` in `OwnProofs/Overlap.lean`), or a read's from a
+word of its place, which the other's written place does not overlap
+(`PositionReadsApart`).
 
 `redirected_away` proves the required exclusion for any operand passed
 through a redirect list containing that cell, provided the original
@@ -2005,7 +2013,7 @@ statement before block A's correction; section 1 gives each correction.
 | `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
 | `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3, which the walk of an ordinary run carries (`Ordinary.logged`) | proved (#830) from its own premises, `StartArgsAreValues` and `RowsStayLocalIn` | 700; the walk was there, and the theorem is about 25 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound`, `PositionReadsApart` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
 | `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step, two of which rest on three more ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; about 3,700 for #1931 with its fixtures; the rest a guess: 1,700 to 2,500 for #1949 and #1950, and #1932 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`, `copyWrite`, `frozenTarget`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`, `copyRead`, `copyWrite`, `nestedRelease`, `cutBeforeJoin`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`, `divergentCell`) | the same simulation, on every prefix | the same | |
@@ -3363,7 +3371,7 @@ along the run), which `z`'s activation is not. Two accesses that lie outside
 both members' own storage are covered by the views of the two members
 (`ObligationsSound`, taken at the key `JoinAvailable.children` gives, since a
 solo run from the launch does not depend on the key that names its position)
-and kept apart by `SeparationSound` under the site's pair judgment, as
+and kept apart by `SeparationSound` and `PositionReadsApart` under the site's pair judgment, as
 `Ordinary.differentRuns` does for an actual write (`viewsApart`, which
 `SoloAccessesApart.lean` also uses); its `permittedPairs`,
 `differentRoots`, `sameView` and `notOtherRoot` are no longer private for it.

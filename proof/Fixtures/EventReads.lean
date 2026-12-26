@@ -88,7 +88,8 @@ theorem taken_walk :
 
 theorem taken_realizes (env : Env) :
     RealizesProgram taken env cells taken.pr taken.prog { node := some } (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType taken rfl) cells_lawful
+  refine realizes_of_walk (by decide +kernel) rfl (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType taken rfl) cells_lawful
     (by decide +kernel) (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken) ?_ env
   -- The program asks for no separation, so no answer needs a ground.
   intro m _ _ _ _ _ _ fn j _ p q yes

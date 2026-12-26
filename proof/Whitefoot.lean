@@ -1353,6 +1353,7 @@ import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
 import Whitefoot.ViewsProof.Positions
+import Whitefoot.ViewsProof.PositionWords
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
 import Whitefoot.ViewsProof.Formed
