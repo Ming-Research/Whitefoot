@@ -305,16 +305,16 @@ structure ArrivalReading (σ : StateSetting) (P : Type) where
 /-- Read the current activation from the records made on reaching this
 machine [STATE-1]. Require the record before using `arrivalRead`, whose
 default for an absent activation would otherwise use the current store. -/
-def ArrivalReading.readAt {P : Type} [BEq P] (r : ArrivalReading σ P)
+def ArrivalReading.readAt {P : Type} [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (w : ArrivalState P) (s : StrandId) (f : Frame P) (m : Machine P) : Option (ArrivalAt σ) := do
-  let record ← w.get s f.act
+  let record ← w.get (recordKey s f)
   guard (record.last == f.point)
   return arrivalRead σ r.history r.referent (some w) s f m
 
 /-- The state and arrival at the end of this particular execution prefix
 [STATE-1]. Its last index in start order equals the number of preceding
 machines. -/
-def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
+def ArrivalReading.aligned {P : Type} [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (m : Machine P) (s : StrandId) (f : Frame P) (prior : List (Machine P)) :
     Option (Nat × Nat × State σ × ArrivalAt σ) := do
@@ -330,7 +330,7 @@ def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
 (the same steps, listed), which `execution_of_reaches` gives. Every such
 prefix must have a state and a record for the current activation, covered
 even at nodes with no questions [STATE-1]. -/
-def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+def RunningCovered {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
     RunningFrame c env m s strand f →
@@ -342,7 +342,7 @@ def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
 
 /-- Check the claim on each aligned occurrence. `RunningCovered` supplies
 the prefix and successful lookup required to apply it [STATE-1]. -/
-def AtRunningArrivals {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+def AtRunningArrivals {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (claim : Machine P → Frame P → Nat → Nat → State σ → ArrivalAt σ → Prop) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),
@@ -357,7 +357,7 @@ state, obligation and frame implies this premise. A particular walk can
 instead establish the obligation there directly. `DerivesSound` implies it
 where the obligation's reads hold values and point where the state records,
 which the arrivals of a walk give. -/
-def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+def LocalDerivationSound {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (derives : State σ → Obligation → Bool) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
@@ -369,8 +369,8 @@ def LocalDerivationSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ 
 /-- Translation preserves truth from this very arrival's named frame to
 the ownership question in its machine store [OWN-7, OP-4], whatever values
 the identities of a loop head's key sets take (`KeyVals`): the frame names
-none. -/
-def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
+none. The question is chapter 7's, of the running frame's own activation. -/
+def QueryAgrees {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T)
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -384,7 +384,7 @@ def QueryAgrees {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalRead
 affirmative answer: a clause derived there holds of the values under each
 valuation by which the state covers the arrival. `ValueDerivationSound` gives
 it (`localValuesSound`). -/
-def LocalValuesSound {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
+def LocalValuesSound {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (heads : Nat → Nat → Option String) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool) : Prop :=
   AtRunningArrivals r c env nodeOf stAt fun _ _ fn j st a =>
@@ -399,7 +399,7 @@ some valuation by which the state covers the arrival, a clause over the
 state's values that holds makes its question hold in the machine's store.
 `HeadAnswersAgree` gives it where the run's valuation gives each symbol the
 integer of its value (`identityVal`) and the range has its extent's length. -/
-def HeadersAgree {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P)
+def HeadersAgree {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (heads : Nat → Nat → Option String) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool)
     (tc : TypeCells T) (val : Machine P → Frame P → Valuation) : Prop :=
@@ -432,7 +432,7 @@ local soundness gives the obligation and agreement gives the machine
 answer [STATE-1, OWN-7]; an answer about a loop head's identities comes from
 the clause over the state's values (`LocalValuesSound`, `HeadersAgree`). This also applies to `prOfStates` itself. -/
 def ProvesHoldsOfCover : Prop :=
-  ∀ (C P T : Type) [Code C P] [BEq P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
+  ∀ (C P T : Type) [Code C P] [BEq P] [PointReading P] [DecidableEq T] (σ : StateSetting) (r : ArrivalReading σ P)
     (c : C) (env : Env) (tc : TypeCells T) (prog : OwnProgram T) (derives : State σ → Obligation → Bool)
     (heads : Nat → Nat → Option String) (stAt : Nat → Nat → Option (State σ)) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) (pr : Nat → Nat → Query T → Bool),
@@ -488,14 +488,14 @@ theorem toValues_noHeads {b : Body T} {j : Nat} {st : State σ} {q : Query T}
   | leLen i p => exact one _ _ p
   | _ => rfl
 
-theorem localValuesSound_noHeads {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P) (c : C) (env : Env)
+theorem localValuesSound_noHeads {C P : Type} [Code C P] [BEq P] [PointReading P] (r : ArrivalReading σ P) (c : C) (env : Env)
     (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) (prog : OwnProgram T)
     (pr : Nat → Nat → Query T → Bool) : LocalValuesSound r c env nodeOf stAt noHeads prog pr := by
   intro m s strand f _ prior _ fn j st a _ b q s' _ _ ho hv
   rw [show noHeads fn = fun _ => none from rfl, toValues_noHeads ho] at hv
   cases hv
 
-theorem headersAgree_noHeads {C P : Type} [Code C P] [BEq P] [DecidableEq T] (r : ArrivalReading σ P) (c : C)
+theorem headersAgree_noHeads {C P : Type} [Code C P] [BEq P] [PointReading P] [DecidableEq T] (r : ArrivalReading σ P) (c : C)
     (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) (prog : OwnProgram T)
     (pr : Nat → Nat → Query T → Bool) (tc : TypeCells T) (val : Machine P → Frame P → Valuation) :
     HeadersAgree r c env nodeOf stAt noHeads prog pr tc val := by
