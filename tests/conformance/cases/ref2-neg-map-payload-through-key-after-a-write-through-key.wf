@@ -1,0 +1,16 @@
+fn probe(m: &ConcurrentHashMap<u64>, k: &[u8]) -> result: u64 reads(k), writes(m) {
+  doc "REF-2, OWN-7: The entry reached through its key is written whole, and it may be the entry whose payload the reference names through its key.";
+  match m^[k] {
+    Some(value: kept) => {
+      set m^[k] = None<u64>();
+      return kept^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
