@@ -8,6 +8,8 @@ Each form of `PremiseForms.lean` that is true at a machine gives its
 proposition there, for any code and any views:
 
 - `coveredIn_of_coveredInB`: `CoveredIn`, through `accessCovered_of_accessCoveredB`;
+- `SitesOf.positionsApart`: `PositionReadsApart`, of any views, with no form:
+  the forms' places have no position words;
 - `siteChecks_site` and `siteChecks_waits`: the two clauses of
   `SitesFaithfulIn` at one machine; a view accumulates no cell its uses do
   not name (`SiteView.acc_none`);
@@ -110,7 +112,7 @@ theorem accessCovered_of_accessCoveredB {S : SitesOf Q} {m : Machine P} {y : Str
         | none => simp [hx] at hcov
         | some x =>
           simp only [hx, Option.any_some] at hcov
-          exact Or.inr ⟨q, x, rfl, hx, by simpa using hcov⟩
+          exact Or.inr (Or.inl ⟨q, x, rfl, hx, by simpa using hcov⟩)
 
 theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB S m = true) :
     CoveredIn S.view S.denotes m := by
@@ -125,6 +127,11 @@ theorem coveredIn_of_coveredInB {S : SitesOf Q} {m : Machine P} (h : coveredInB 
   have hp : y.isPrefixOf e.origin = true := List.isPrefixOf_iff_prefix.mpr hpre
   simp only [hk, hp, hrel, Bool.not_true, Bool.false_or, Bool.or_false] at hx
   exact accessCovered_of_accessCoveredB hx
+
+/-- The forms' places have no position words, so what the views write
+touches none. -/
+theorem SitesOf.positionsApart (S : SitesOf Q) (J : Judges Q) : PositionReadsApart J S.view S.denotes :=
+  ⟨fun _ _ _ _ _ _ _ _ _ word => word.elim, fun _ _ _ _ _ _ _ word => word.elim⟩
 
 /-! ## The sites -/
 
@@ -172,7 +179,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((S.view f.origin (m.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, S.denotes f.origin (m.counts f.origin).sites k q x → ∃ sub, cl.places.Part x sub := by
+        ∃ q, u.place = some q ∧ cl.NamedBy (S.denotes f.origin (m.counts f.origin).sites) k q := by
   have hx := List.all_eq_true.mp h st hst
   simp only [hmode, hp, hf, hrow, Bool.and_eq_true] at hx
   obtain ⟨⟨⟨⟨hfit, hsome⟩, hnamed⟩, hcells⟩, _⟩ := hx
@@ -216,7 +223,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
           cases hq : u.place with
           | none => simp [hq] at hy
           | some q =>
-            refine ⟨q, rfl, fun x hden => ?_⟩
+            refine ⟨q, rfl, fun x hden => ?_, fun _ _ _ word => word.elim⟩
             have hden' : S.place f.origin (m.counts f.origin).sites k q = some x := hden
             simp only [hq, hden'] at hy
             exact CellPlaces.isPart_part hy

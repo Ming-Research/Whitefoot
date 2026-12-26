@@ -614,8 +614,8 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
     intro eq
     rw [eq] at kz
     exact different (kz.trans lw.symm)
-  obtain ⟨_, u, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
-  obtain ⟨_, v, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  obtain ⟨_, u, hu, ownU, wu, locU⟩ := (ac.ofWrite aw).resolve_left oldA
+  obtain ⟨_, v, hv, ownV, wv, locV⟩ := (dc.ofWrite dw).resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
   obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
@@ -634,7 +634,7 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
           · simp [eq] at absent
           · have same := Option.some.inj (someQ.symm.trans eq)
             subst q'
-            obtain ⟨sub, part⟩ := cell x dx
+            obtain ⟨sub, part⟩ := cell.parts x dx
             exact (away _ (List.getElem_mem h) ((CellPlaces.covers_iff _ _).mpr ⟨x, sub, part, covers⟩)).elim
         · have miss := numbers i
           simp [h] at miss
@@ -707,8 +707,8 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
     intro eq
     rw [eq] at kz
     exact different (kz.trans lw.symm)
-  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
-  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := (ac.ofWrite aw).resolve_left oldA
+  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := (dc.ofWrite dw).resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
   obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
@@ -724,7 +724,7 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
         · simp [eq] at absent
         · have same := Option.some.inj (someQ.symm.trans eq)
           subst q'
-          obtain ⟨sub, part⟩ := cell t dt
+          obtain ⟨sub, part⟩ := cell.parts t dt
           exact (away _ (List.getElem_mem h) ((CellPlaces.covers_iff _ _).mpr ⟨t, sub, part, covers⟩)).elim
       · have miss := numbers j
         simp [h] at miss
