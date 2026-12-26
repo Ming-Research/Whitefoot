@@ -366,8 +366,8 @@ theorem Plain.ofQuiet' {M v : Machine P} {st : Strand P} {o : StrandId} (q : Qui
 
 theorem inOrder_plain {M m : Machine P} (base : Quiet M m) (o : StrandId) (site k : Nat)
     (es : List (P × List (String × Held))) (s : StrandId) {ks : List EvKind}
-    (ok : ∀ q ∈ ks, NoRead q) {st Y : Strand P} (hi : Y.id = st.id) (hm : Y.mode = st.mode) :
-    Plain M (((inOrderMembers m o site k es).1.emit s ks).setStrand Y) st o := by
+    (ok : ∀ q ∈ ks, NoRead q) {at' : Nat} {pt : P} {st Y : Strand P} (hi : Y.id = st.id) (hm : Y.mode = st.mode) :
+    Plain M ((((inOrderMembers m o site k es).1.emit s ks).noteLaunch o at' pt).setStrand Y) st o := by
   obtain ⟨tr, sm, _⟩ := JoinWrites.inOrderSame m o site k es
   refine ⟨?_, ?_, ?_⟩
   · have e := Grown.emit (inOrderMembers m o site k es).1 s ks ok
@@ -377,7 +377,7 @@ theorem inOrder_plain {M m : Machine P} (base : Quiet M m) (o : StrandId) (site 
     rcases JoinWrites.setMem hx with rfl | old
     · exact Or.inr ⟨hi, hm⟩
     · left
-      rw [Machine.emit_strands, sm, base.strands] at old
+      rw [Machine.noteLaunch_strands, Machine.emit_strands, sm, base.strands] at old
       exact old
   · intro x hx
     have hx' : x ∈ (inOrderMembers m o site k es).1.members := by
