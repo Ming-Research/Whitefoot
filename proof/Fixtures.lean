@@ -305,3 +305,4 @@ import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.FormedTypes
+import Fixtures.HandleTypes
