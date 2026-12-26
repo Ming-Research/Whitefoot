@@ -34,7 +34,8 @@ def show' (src : Source) (fn : String) (outer : List SoloMember) (m : SoloMember
   | none => IO.println "no fn"
   | some f =>
     let c := MemberCtx.of secondCaseParams src f outer m
-    IO.println s!"view {reprStr (memberOf secondCaseParams src f outer m)}"
+    IO.println s!"owesNothing {c.owesNothing} waits {c.waits} leaves {c.leaves} binds {c.bindsReference} calls {c.boundaries.length}"
+    for a in c.accesses do IO.println s!"  access {reprStr a.use} {reprStr a.place} {a.own} {a.defines}"
     IO.println s!"unproved {m.unproved secondCaseParams src f (soloCode secondCaseParams src f (outer ++ [m]))} following {reprStr (following f.body [2])}"
     IO.println s!"nodes {reprStr (c.nodes.map fun (p, n) => (p, n.prod, formOf n, n.kids.length))}"
 def facts (src : Source) (fn : String) (m : SoloMember) (p : SPos) : IO Unit := do
@@ -46,7 +47,7 @@ def facts (src : Source) (fn : String) (m : SoloMember) (p : SPos) : IO Unit := 
       if q.pos == p then
         IO.println s!"state {reprStr q}"
         for n in st.nodes do IO.println s!"  node {n.name}"
-        for x in st.facts do IO.println s!"  fact {x.id} plain {x.plain} {reprStr x.stated}"
+        for x in st.facts do IO.println s!"  fact {x.id} plain {x.plain} {match x.stated with | .rel r => r.names | .range _ => []}"
 #eval show' (DerivedSites.mainOf (DerivedSites.words ++ ["  if true {", "    set x = 1_u64;", "  }", "  set y = 2_u64;"])) "main" [] (.statement [2] [2])
 #eval show' (SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")) "fill" [] (.iteration [0])
 #eval facts (SiteCertificates.fill SiteCertificates.row ("let o = words * i;" :: SiteCertificates.guarded "o")) "fill" (.iteration [0]) [0, 0, 0]
