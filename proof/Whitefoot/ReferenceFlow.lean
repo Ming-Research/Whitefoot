@@ -348,7 +348,7 @@ def FnReads.headerAt (c : FnReads) (n : FlowNode) : Option SPos :=
 /-- One of the targets of a reference variable: its place, or none where this
 reading does not find it; the statement that bound the variable last, or none
 for what it has on entry; and the loop whose header described it last. -/
-structure RefTarget where
+structure BoundTarget where
   place : Option TargetPlace
   formed : Option SPos := none
   loop : Option SPos := none
@@ -356,7 +356,7 @@ structure RefTarget where
 
 /-- What a variable refers to where control enters the function: the target of a
 reference parameter, and nothing this reading knows for another. -/
-def FnReads.atEntry (c : FnReads) (r : String) : RefTarget :=
+def FnReads.atEntry (c : FnReads) (r : String) : BoundTarget :=
   { place := if c.f.refParams.contains r then some { place := ⟨.refParam r, []⟩ } else none }
 
 /-- A place as the variable `holder` keeps it that the statement at `p` binds:
@@ -370,7 +370,7 @@ def TargetPlace.heldBy (q : TargetPlace) (holder : String) (p : SPos) : TargetPl
 
 /-- What the variable `r` refers to once the statement at `p` has bound it to
 the place `t`, `target` being what the variable `t` goes through refers to. -/
-def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Option Tree) (target : Option TargetPlace) : RefTarget :=
+def FnReads.formed (c : FnReads) (p : SPos) (r : String) (t : Option Tree) (target : Option TargetPlace) : BoundTarget :=
   { place := (t.bind fun t => c.readFrom p t target).map fun q => q.toTargetPlace.heldBy r p, formed := some p }
 
 /-- The description at the header of `loop` of a place that the variable `r`
@@ -388,7 +388,7 @@ def described (loop : SPos) (r : String) (all : List TargetPlace) (q : TargetPla
 
 /-- A target of the variable `r` once control has passed the header of `loop`,
 whose body rebinds it, `all` being its targets from every way to the header. -/
-def RefTarget.crossed (x : RefTarget) (loop : SPos) (r : String) (all : List RefTarget) : RefTarget :=
+def BoundTarget.crossed (x : BoundTarget) (loop : SPos) (r : String) (all : List BoundTarget) : BoundTarget :=
   if x.loop = some loop then x
   else
     { x with
@@ -409,15 +409,15 @@ def FnReads.stepAt (c : FnReads) (names : List String) (n : FlowNode) : FlowStep
 
 /-- A target of `r` where control goes on from a node, before the statement
 there binds a variable, `all` being its targets there. -/
-def FlowStep.passed (i : FlowStep) (r : String) (all : List RefTarget) (x : RefTarget) : RefTarget :=
+def FlowStep.passed (i : FlowStep) (r : String) (all : List BoundTarget) (x : BoundTarget) : BoundTarget :=
   match i.header with
   | some (q, rs) => if rs.contains r then x.crossed q r all else x
   | none => x
 
 /-- What `r` refers to after a node's step where `now` gives what each variable
 refers to before it, `all` being the targets each may have there. -/
-def FnReads.after (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List RefTarget) (now : String → RefTarget)
-    (r : String) : RefTarget :=
+def FnReads.after (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List BoundTarget) (now : String → BoundTarget)
+    (r : String) : BoundTarget :=
   match i.forms with
   | some (x, t) =>
     if x = r then c.formed p r t (i.through.bind fun y => (i.passed y (all y) (now y)).place)
@@ -426,8 +426,8 @@ def FnReads.after (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List
 
 /-- The targets `r` may have after a node's step, by those each variable may
 have before it. -/
-def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List RefTarget) (r : String) :
-    List RefTarget :=
+def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all : String → List BoundTarget) (r : String) :
+    List BoundTarget :=
   let kept := (all r).map (i.passed r (all r))
   match i.forms with
   | some (x, t) =>
@@ -440,8 +440,8 @@ def FnReads.allAfter (c : FnReads) (p : SPos) (i : FlowStep) (all : String → L
     else kept
   | none => kept
 
-theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List RefTarget}
-    {now : String → RefTarget} (h : ∀ r, now r ∈ all r) (r : String) : c.after p i all now r ∈ c.allAfter p i all r := by
+theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String → List BoundTarget}
+    {now : String → BoundTarget} (h : ∀ r, now r ∈ all r) (r : String) : c.after p i all now r ∈ c.allAfter p i all r := by
   have kept : i.passed r (all r) (now r) ∈ (all r).map (i.passed r (all r)) := List.mem_map_of_mem (h r)
   unfold FnReads.after FnReads.allAfter
   cases i.forms with
@@ -465,7 +465,7 @@ theorem FnReads.after_mem (c : FnReads) (p : SPos) (i : FlowStep) {all : String 
 
 /-- The targets of each variable that some statement of the function binds, at
 each node control reaches. -/
-abbrev FlowTable := List (FlowNode × List (String × List RefTarget))
+abbrev FlowTable := List (FlowNode × List (String × List BoundTarget))
 
 structure RefFlow where
   reads : FnReads
@@ -476,7 +476,7 @@ namespace RefFlow
 
 /-- The targets the table has for a variable at a node. One that no statement
 binds keeps what it has on entry. -/
-def at_ (w : RefFlow) (n : FlowNode) (r : String) : List RefTarget :=
+def at_ (w : RefFlow) (n : FlowNode) (r : String) : List BoundTarget :=
   if w.names.contains r then (((w.table.lookup n).getD []).lookup r).getD [] else [w.reads.atEntry r]
 
 /-- The node at which control enters the function. -/

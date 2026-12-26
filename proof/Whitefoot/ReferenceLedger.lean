@@ -26,7 +26,7 @@ namespace Kernel
 offset of the target's place had at the formation that evaluated it, none for
 one that was no `u64` then. -/
 structure LastBound where
-  target : RefTarget
+  target : BoundTarget
   values : List (Option Nat) := []
 
 /-- The number the variable keeps of what `root` held where the statement at
