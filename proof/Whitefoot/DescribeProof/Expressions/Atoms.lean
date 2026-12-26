@@ -193,7 +193,8 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
     (scope : List.lookup t.text rd.names = some r)
     (gives : atomActs rd name (fuel' + 2) n = some (acts, x)) {later : List (Act σ)}
     (edge : K.Edge (acts ++ later) st a held) (formed : st.actsFormed acts = true)
-    (type : TypedAfter rd st acts (atomExpr n) x) (own : st.formal? r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
+    (type : TypedAfter rd st acts (atomExpr n) x) (own : st.formal? r = none)
+    (named : referentBinding r = none) (temporary : ∀ i, r ≠ tempName "arg" i)
     (place : ∀ v, held v → CoversUnder σ st a v → a.place r = some (Place.binding act r))
     (row : K.Stands (withAtom prm source act rd.names (fuel + 3) n k) acc st a) :
     Evaluated K (withAtom prm source act rd.names (fuel + 3) n) k acts (AtomSays rd n x) (Alike E) [] acc st a held := by
@@ -225,17 +226,18 @@ theorem move_evaluated (laws : StateLaws σ) (wf : st.WellFormed = true) {n : Tr
       (valid r [] (K.own r) ⟨ver, StateProof.mem_of_lookup _ at_⟩ temporary (place v before first))
   have wf' := (perform_wf transfersExtend laws wf reads).2
   have edge' : K.Edge [.write r [] .consumed (x ++ " consumed")] (st.perform (.read x r [])) a _ :=
-    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) edge taken)
+    K.edge_first (ys := later) (K.edge_after (xs := [.read x r []]) (DescribeProof.Formed.rootless_one rfl) edge taken)
   -- the consumption
   have written : ∀ v, FromAct st (.read x r []) a a held v →
       CoversUnder σ (st.perform (.read x r [])) a v →
       WrittenAt (st.perform (.read x r [])) v a (K.where_ (Place.binding act r)) none
-        (.write r [] .consumed (x ++ " consumed")) := by
+        (.write r [] .consumed (x ++ " consumed")) ∧
+        WriteStands (st.perform (.read x r [])) v a (.write r [] .consumed (x ++ " consumed")) := by
     intro v from_ covers
     obtain ⟨u, before, first, _⟩ := FormsProof.fromAct_keeps from_
     have place := place u before first
     rw [K.own r]
-    refine ⟨?_, rfl⟩
+    refine ⟨⟨?_, rfl⟩, named, fun _ => rfl⟩
     have version : (st.perform (.read x r [])).rootVer r = some ver := by
       unfold State.rootVer
       rw [kept.roots]

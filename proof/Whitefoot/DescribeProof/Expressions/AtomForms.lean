@@ -277,7 +277,7 @@ theorem move_taken (given : OperandPremises env m prior s f K fn rd q written) {
   have along := (given.edge edge).next
   have formed := along.formed h.accepts h.reads h.laws
   have type := along.typed h.accepts h.reads h.laws given.fn_ listed typed (exprActs_atom.trans gives)
-  obtain ⟨own, temporary⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
+  obtain ⟨own, named, temporary⟩ := along.named h.accepts h.reads h.laws given.fn_ listed scope
   have kids : (Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]]).kids =
     [.leaf o, .node pr [.node "pbase" [.leaf t]]] := rfl
   generalize Tree.node "atom" [.leaf o, .node pr [.node "pbase" [.leaf t]]] = a at type gives stands kids ⊢
@@ -309,7 +309,7 @@ theorem move_taken (given : OperandPremises env m prior s f K fn rd q written) {
     rw [walk]
     exact .outside (by decide +kernel)
   | succ fuel =>
-    exact move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own temporary
+    exact move_evaluated h.laws formed.1 kids scope gives edge formed.2 type own named temporary
       (fun v before covers => placed v before covers _ _ scope) stands
 
 end DescribeProof

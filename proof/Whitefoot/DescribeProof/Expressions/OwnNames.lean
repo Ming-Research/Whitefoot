@@ -164,6 +164,18 @@ theorem BindingRoot.no_referent (reads : StateReading source prm sp bound) (hf :
     exact List.mem_append_right _ List.mem_cons_self
   · exact binder_no_referent x y q
 
+/-- A binding of the function's own is where the activation keeps it. -/
+theorem BindingRoot.own (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {r : String}
+    (h : BindingRoot fn r) : referentBinding r = none := by
+  unfold referentBinding
+  split
+  · next rest ends =>
+    refine absurd ?_ (h.no_referent reads hf (String.ofList rest.reverse))
+    refine String.toList_injective ?_
+    rw [referentName, String.toList_append, show "^".toList = ['^'] by decide, String.toList_ofList,
+      ← List.reverse_reverse r.toList, ends, List.reverse_cons]
+  · rfl
+
 theorem temporary_chars (i : Nat) : (tempName "arg" i).toList = '$' :: 'a' :: 'r' :: 'g' :: (toString i).toList := by
   show ("$" ++ "arg" ++ toString i).toList = _
   rw [String.toList_append, show ("$" ++ "arg").toList = ['$', 'a', 'r', 'g'] by decide]
@@ -246,13 +258,15 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
 
 /-- Part of the way along an edge, a name that a reading of the point gives a
-root stands for an ordinary root, which is no temporary of a self-tail call. -/
+root stands for an ordinary root, which is no parameter's referent and no
+temporary of a self-tail call. -/
 theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {x r : String}
-    (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ ∀ i, r ≠ tempName "arg" i := by
+    (scope : List.lookup x rd.names = some r) : st.formal? r = none ∧ referentBinding r = none ∧
+      ∀ i, r ≠ tempName "arg" i := by
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have root := reading_root reads hf listed scope
   obtain ⟨st0, before, after, _, transfer, state, rfl, _⟩ := edge
@@ -260,7 +274,7 @@ theorem _root_.Kernel.OnEdge.named (accepts : R.Accepts src) (reads : R.Reads sr
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append, Bool.and_eq_true, Bool.and_eq_true] at all
   have known := applyAll_referents laws before (Formed.accepted_wellFormed R src accepts reads laws _ st0 state)
     all.1.1 (referents_known R src accepts reads laws _ st0 state)
-  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.no_temporary reads hf⟩
+  exact ⟨known.ordinary fun y => root.no_referent reads hf y, root.own reads hf, root.no_temporary reads hf⟩
 
 end DescribeProof
 end Kernel

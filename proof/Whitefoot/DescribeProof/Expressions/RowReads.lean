@@ -205,17 +205,10 @@ theorem onEdge_first {prior : List (Machine SourcePt)} {xs ys : List (Act (R.set
   obtain ⟨st0, before, after, inputs, mem, state, same, stands, first⟩ := edge
   exact ⟨st0, before, ys ++ after, inputs, by simpa using mem, state, same, stands, first⟩
 
-/-- A row and an act that take the same part leave the arrival each reference
-the row has at a root. -/
-theorem _root_.Kernel.KeepsComplete.references {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}
-    (st : State σ) (act : ActId) : KeepsReferences st act u t := by
-  intro r _ held there is
-  have whole : held.complete = true := by
-    cases held with
-    | owned v => cases is
-    | _ => rfl
-  have kept := keeps.kept ⟨.binding act r.1, []⟩ held (by rw [Store.get?_root]; exact there) whole
-  rwa [Store.get?_root] at kept
+/-- The row has at the roots of the state each reference the arrival has. -/
+theorem _root_.Kernel.KeepsComplete.keepsReferences {u t : Store} (keeps : KeepsComplete u t) {σ : StateSetting}
+    (st : State σ) (act : ActId) : KeepsReferences st act u t :=
+  fun _ _ held there is => keeps.references _ held there is
 
 end DescribeProof
 end Kernel
