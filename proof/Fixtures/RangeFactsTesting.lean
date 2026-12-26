@@ -46,7 +46,7 @@ def entered (params : List (String × T × Bool)) (reqs : List Stated) (ranges :
     { fn := "f", params, ctx := {}, ranges
       contract := { params := params.map (·.1), result := "result", requires := reqs, ensures := [] } }
 /-- The constants `c0` to `c9`. -/
-def consts : List (Act runs) := (List.range 10).map fun k => .lit s!"c{k}" (u k) u64
+def consts : List (Act runs) := (List.range 10).map fun (k : Nat) => .lit s!"c{k}" (u (Int.ofNat k)) u64
 /-- `&root path[lo..hi]`, of `count` elements. -/
 def cut (name root : String) (path : SPath) (lo hi : String) (count : Term) (el : T := u64) : Act runs :=
   .formRange name (name ++ " size") root path (.ref (.arr el)) (.interval .contiguous lo hi none) count
