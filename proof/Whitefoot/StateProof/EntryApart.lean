@@ -1,4 +1,4 @@
-import Whitefoot.EntryRegions
+import Whitefoot.DescribeStatements
 import Whitefoot.StateProof.AwayMidRow
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.StateProof.RowTrail
