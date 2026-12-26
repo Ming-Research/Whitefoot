@@ -20,6 +20,7 @@ import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
+import Fixtures.CallStatementRuns
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews
