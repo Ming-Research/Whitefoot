@@ -210,7 +210,7 @@ structure Pending (want : String → σ.Ty → Prop) (gone : List String) (Q : S
     (acts : List (Act σ)) : Prop where
   wf : WF s
   typed : Typed want s
-  parts : ∃ core rest, acts = core ++ leaving rest ∧ Plain core ∧ AllWanted want s core ∧
+  parts : ∃ core rest, acts = core ++ leaving rest ∧ Formed.Plain core ∧ AllWanted want s core ∧
     (∀ r ∈ gone, r ∈ rest ∨ rootAt (s.applyAll core) r = none) ∧ Q (s.applyAll core)
 
 /-- Each state on the way through the acts has the types `want` has. -/
@@ -291,7 +291,7 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
             simp only [found]
             rfl
         -- The acts split into those made now and the roots that leave later.
-        have parts : ∀ core left, start.2 = core ++ leaving left → Plain core →
+        have parts : ∀ core left, start.2 = core ++ leaving left → Formed.Plain core →
             (start.2.partition keep).1 = leaving (left.filter fun r => keep (.leave r)) ∧
               (start.2.partition keep).2 = core ++ leaving (left.filter fun r => !keep (.leave r)) := by
           intro core left e none'
