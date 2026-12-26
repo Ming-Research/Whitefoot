@@ -222,10 +222,10 @@ structure RowLengths (σ : StateSetting) (name : String) : Prop where
 
 section Regions
 
-variable {σ : StateSetting} {T K : Type} [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty}
+variable {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K] {name : String} {sig : EntrySig σ} {tyOf : T → σ.Ty}
   {b : Boundary T K}
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 private theorem of_entriesOf {cat : Cat} {x : String} {p : List RStep} (h : (x, p) ∈ b.entriesOf cat) :
     ∃ e ∈ b.row, e.cat = cat ∧ e.root = x ∧ e.steps = p := by
   obtain ⟨e, he, same⟩ := List.mem_map.mp h
@@ -240,8 +240,6 @@ private theorem write_entry (agrees : CallViewsAgree name sig tyOf b) {x : Strin
   obtain ⟨p, hp, hw⟩ := regionsWritten_left (Bool.and_eq_true_iff.mp all).2 h
   obtain ⟨e, he, kind, root, steps⟩ := of_entriesOf hp
   exact ⟨e, he, kind, root, by rw [steps]; exact hw⟩
-
-variable [TypeSys T]
 
 private theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : eff1Check b.params b.row = none)
     {x : String} {r : RowRegion} (h : r ∈ rowRegions σ name x) :
