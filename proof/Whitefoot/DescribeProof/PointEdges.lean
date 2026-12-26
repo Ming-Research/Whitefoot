@@ -119,7 +119,7 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     rw [stands] at flow
     exact absurd rfl flow
   | some s0 =>
-    have arms := SourceForms.match_arms (SourceForms.statement_grown reads hf stands)
+    have arms := SourceForms.match_arms (RootTypes.stmt_derived reads hf stands)
     refine ⟨s0, rfl, Classical.byContradiction fun none_ => ?_⟩
     have off : ∀ g ∈ (R.source src).fns, ∀ e,
         (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g ∨

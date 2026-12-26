@@ -462,10 +462,6 @@ theorem param_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
 loop's capture. -/
 def Word (x : String) : Prop := x.toList.head? ≠ some '#' ∧ x ∉ machineWords
 
-theorem stmt_derived (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {s : Tree}
-    (h : stmtAt f.body pos = some s) : Each Derived s.stmt :=
-  down_stmt (each_down Derived) (down_stmtAt (each_down Derived) (body_derived reads hf) h)
-
 theorem after_word (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {s : Tree}
     (h : stmtAt f.body pos = some s) : ∀ x ∈ bindsAfter s, Word x :=
   fun x hx => (after_wrote x hx).free (stmt_derived reads hf h)

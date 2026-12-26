@@ -84,10 +84,6 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
           · exact climbed _ _ (fun a' found => ih _ _ _ a' found) h'
           · cases h'
 
-theorem entry_phase (g : SourceFn) : (entryOf g).phase = 0 := by
-  unfold entryOf entryWith
-  split <;> rfl
-
 /-! ## The edges of a statement's row -/
 
 variable {f : SourceFn} {pt : SourcePt}
