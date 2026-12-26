@@ -15,6 +15,7 @@ jobs:
       TARGETS: >-
         Whitefoot.DescribeProof.Others.Holds Whitefoot.DescribeProof.RootTypes.Proved
         Whitefoot.DescribeProof.Others.Edges Whitefoot.DescribeProof.Others.Roots
+        Whitefoot.DescribeProof.Others.Parameters
     steps:
       - uses: actions/checkout@v7
         with:

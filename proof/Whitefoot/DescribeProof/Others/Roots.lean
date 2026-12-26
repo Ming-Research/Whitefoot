@@ -6,7 +6,8 @@ import Whitefoot.DescribeProof.RootTypes.Proved
 
 A state of an accepted program's symbolic code that has the root of the object
 of an atomic statement is at a point where such a statement has begun and has
-not completed (`root_open`). The root comes with the edge of the statement's
+not completed, and its other roots that stand for a referent are the reference
+parameters' (`root_open`). The root comes with the edge of the statement's
 first row, and each edge that leaves the statement lets it go; between them the
 walk over the function's code (`WalkOk`) keeps the statement open.
 
@@ -42,14 +43,29 @@ theorem RootAt.referent {a : SPos} {r : String} (h : RootAt f a r) : ∃ x, r = 
   obtain ⟨_, x, _, _, _, _, same⟩ := h
   exact ⟨x, same⟩
 
-/-- A root of an atomic statement's object is one of a statement `on` holds of. -/
+/-- A root that stands for what a reference points to is a parameter's referent, or
+the root of the object of an atomic statement that `on` holds of. -/
 def OnlyWhere (f : SourceFn) (on : SPos → Prop) (r : String) : Prop :=
-  (∃ a, RootAt f a r) → ∃ a, RootAt f a r ∧ on a
+  referentBinding r ≠ none → (∃ x ∈ f.params, r = referentName x) ∨ ∃ a, RootAt f a r ∧ on a
 
-theorem OnlyWhere.mono {on on' : SPos → Prop} {r : String} (h : OnlyWhere f on r) (sub : ∀ a, RootAt f a r → on a → on' a) :
-    OnlyWhere f on' r := fun root => by
-  obtain ⟨a, is, at_⟩ := h root
-  exact ⟨a, is, sub a is at_⟩
+theorem OnlyWhere.mono {on on' : SPos → Prop} {r : String} (h : OnlyWhere f on r)
+    (sub : ∀ a, RootAt f a r → on a → on' a) : OnlyWhere f on' r := fun root => by
+  rcases h root with param | ⟨a, is, at_⟩
+  · exact .inl param
+  · exact .inr ⟨a, is, sub a is at_⟩
+
+/-- A name that stands for a referent is that of its binding's referent. -/
+theorem referent_name {r x : String} (h : referentBinding r = some x) : r = referentName x := by
+  unfold referentBinding at h
+  split at h
+  · rename_i rest chars
+    obtain rfl := Option.some.inj h
+    have back := congrArg List.reverse chars
+    rw [List.reverse_reverse, List.reverse_cons] at back
+    apply String.toList_injective
+    rw [referentName, String.toList_append, String.toList_ofList, show "^".toList = ['^'] by decide]
+    exact back
+  · cases h
 
 /-! ## Acts -/
 
@@ -65,11 +81,8 @@ theorem gives_own {act : Act σ} (h : opening act = false) {t : State σ} {r : S
     | exact (g : False).elim
     | cases h
 
-theorem own_nowhere {on : SPos → Prop} {r : String} (h : referentBinding r = none) : OnlyWhere f on r := by
-  rintro ⟨a, is⟩
-  obtain ⟨x, rfl⟩ := is.referent
-  rw [referentBinding_referentName] at h
-  cases h
+theorem own_nowhere {on : SPos → Prop} {r : String} (h : referentBinding r = none) : OnlyWhere f on r :=
+  fun no => absurd h no
 
 theorem wanted_of {W : String → σ.Ty → Prop} : ∀ {acts : List (Act σ)},
     (∀ act ∈ acts, ∀ t r ty, Gives t act r ty → W r ty) → ∀ st : State σ, AllWanted W st acts
@@ -171,12 +184,11 @@ section Walk
 variable {prm : RowParams} {src : Source} {sp : SourceStateParams σ} {bound : List (String × Owned)}
   {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ} {derives : State σ → Obligation → Bool}
 
-/-- No root of a function's entry state is an atomic statement's. -/
+/-- A root of a function's entry state that stands for a referent is a parameter's. -/
 theorem entry_nowhere (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (entry : sp.entry f = some sig) (formed : sig.formed = true) {r : String} {ty : σ.Ty}
     (h : (stateAtEntry σ sig).rootTyOf r = some ty) {on : SPos → Prop} : OnlyWhere f on r := by
-  rintro ⟨a, is⟩
-  obtain ⟨x, rfl⟩ := is.referent
+  intro ref
   obtain ⟨p, hp, h⟩ := RootTypes.rootTyOf_entry laws formed h
   have param : p.1 ∈ f.params := by
     obtain ⟨sig', entry', _, names, _⟩ := reads.entry f hf
@@ -184,12 +196,11 @@ theorem entry_nowhere (reads : StateReading src prm sp bound) (laws : StateLaws 
     cases entry'
     rw [← names]
     exact List.mem_map.2 ⟨p, hp, rfl⟩
-  exfalso
   rcases h with ⟨same, _⟩ | ⟨_, same, _⟩
-  · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ param) _ same.symm
-  · have same := congrArg referentBinding same
-    rw [referentBinding_referentName, referentBinding_referentName] at same
-    exact RootTypes.param_binder reads hf param _ _ (Option.some.inj same).symm
+  · obtain ⟨x, is⟩ := Option.ne_none_iff_exists'.1 ref
+    exact absurd (same.symm.trans (referent_name is))
+      (RootTypes.binding_no_referent reads hf (List.mem_append_left _ param) x)
+  · exact .inl ⟨p.1, param, same⟩
 
 /-- The walk over a function's code keeps an atomic statement open where its object's
 root is in the state. -/
@@ -211,7 +222,7 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       obtain ⟨_, _, x, target, targets, all⟩ := symEdges_first stands first.2 kind e at_
       rcases all act mem with h | ⟨v, ty', ver, rfl⟩
       · exact own_nowhere (gives_own h g)
-      · exact fun _ => ⟨e.src.pos, ⟨s0, x, target, stands, kind, targets, g.1⟩, .inr ⟨rfl, first.2⟩⟩
+      · exact fun _ => .inr ⟨e.src.pos, ⟨s0, x, target, stands, kind, targets, g.1⟩, .inr ⟨rfl, first.2⟩⟩
     · exact own_nowhere (gives_own (Opening.symEdges_shut prm sp src (fun kind zero => first ⟨kind, zero⟩) e at_ act mem) g)
   have stays : ∀ e ∈ liveEdges prm sp src f, ∀ r,
       OnlyWhere f (fun a => Open f.body a e.src.pos e.src.phase ∨ a = e.src.pos ∧ e.src.phase = 0) r → r ∉ goneBy e →
@@ -219,7 +230,8 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     intro e he r way off root
     have at_ := (Formed.live_at he).1
     have live := (Formed.live_edge he).2
-    obtain ⟨a, is, open_⟩ := way root
+    rcases way root with param | ⟨a, is, open_⟩
+    · exact .inl param
     obtain ⟨s0, x, target, stands, kind, targets, rfl⟩ := id is
     rcases open_ with o | ⟨rfl, zero⟩
     · rcases o.2 with around | ⟨rfl, seven, _⟩
@@ -229,11 +241,11 @@ theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
           obtain rfl := Option.some.inj (stands.symm.trans stands')
           obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
           exact absurd (gone_lets lets) off
-        · exact ⟨a, is, (symEdges_inside prm sp src flat e at_).1 live a ⟨around, o.1, twelve⟩⟩
+        · exact .inr ⟨a, is, (symEdges_inside prm sp src flat e at_).1 live a ⟨around, o.1, twelve⟩⟩
       · obtain ⟨x', target', targets', lets⟩ := symEdges_seven stands seven kind e at_
         obtain ⟨rfl, _⟩ := Prod.mk.inj (List.cons.inj (targets.symm.trans targets')).1
         exact absurd (gone_lets lets) off
-    · exact ⟨_, is, (symEdges_first stands zero kind e at_).2.1 _ (.inr rfl)⟩
+    · exact .inr ⟨_, is, (symEdges_first stands zero kind e at_).2.1 _ (.inr rfl)⟩
   have loops : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q →
       entryLoop f.body e.dst.pos e.dst.phase = some q := fun e he q headed =>
     (Formed.live_arrives prm sp src f e he).1.1.symm.trans headed
@@ -266,14 +278,15 @@ end Walk
 
 /-! ## The program's code -/
 
-/-- A state of the symbolic code of an accepted program that has the root of an atomic
-statement's object is at a point where such a statement is open. -/
+/-- A root of a state of an accepted program's symbolic code that stands for a referent
+is a reference parameter's, or that of an atomic statement's object at a point where
+such a statement is open. -/
 theorem root_open (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src)
     (laws : StateLaws (R.setting src)) {f : SourceFn} (hf : f ∈ (R.source src).fns) {pt : SourcePt}
     (fn : pt.fn = f.name) (caller : pt.caller = none) {st : State (R.setting src)}
     (state : stateAt (R.symbolic src) (R.derives src) (SPt.of pt) = some st) {r ver : String}
-    (has : st.rootVer r = some ver) {a : SPos} (is : RootAt f a r) :
-    ∃ b, RootAt f b r ∧ Open f.body b pt.pos pt.phase := by
+    (has : st.rootVer r = some ver) (ref : referentBinding r ≠ none) :
+    (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, RootAt f b r ∧ Open f.body b pt.pos pt.phase := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := map_read reads hf
   have O := walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry (entry_formed P entry) counts
@@ -289,6 +302,6 @@ theorem root_open (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
   rw [SPt.of_plain caller] at state
   have at_ := (base_all laws P entry W _ st state fn).1 (.inl tagClass_empty) st state
   obtain ⟨ty, ht⟩ := Writes.version_typed at_.wf has
-  exact at_.typed r ty (RootTypes.rootTyOf_some has ht) ⟨a, is⟩
+  exact at_.typed r ty (RootTypes.rootTyOf_some has ht) ref
 
 end Kernel.DescribeProof.AtomicPoints

@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Came
 import Whitefoot.DescribeProof.Forms.Opening
+import Whitefoot.DescribeProof.Others.Home
 import Whitefoot.DescribeProof.Others.LastBegan
 import Whitefoot.DescribeProof.Others.Nesting
 
@@ -25,7 +26,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof.Began
 
-open AtomicInside CallProof Others StrandLocal Opening DescribeProof.Formed
+open AtomicInside CallProof Home Others StrandLocal Opening DescribeProof.Formed
 
 /-! ## Lists of opened places -/
 
@@ -117,7 +118,7 @@ theorem binding_since {w : Witness R} {permits : HostPermits} (h : DescribePremi
     fun n rest sub' size k same there => left.2.2.2 n rest sub' (by simp only [List.length_cons] at size; omega) k
       (by
         have reach := newest_reached (execution_suffix (m :: prior) n rest ex (sub'.trans (List.suffix_cons _ _)))
-        rw [read_ready h free reach there, same, ← read_ready h free made_ left.2.1]
+        rw [(ready_home h free reach there).1, same, ← (ready_home h free made_ left.2.1).1]
         exact left.2.2.1) there).2
   have value : m.store.get? (Place.binding g.act (binderName x (g.point.pos ++ [0]))) =
       some (.ref ⟨.state o, []⟩) := by
@@ -132,15 +133,14 @@ it executed a row before, since none begins inside a block. -/
 theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    {fn : SourceFn} {c : SPos} {t : Tree} (found : (R.source src).fn? f.point.fn = some fn)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree}
+    (found : (R.source src).fn? f.point.fn = some fn)
     (stands : stmtAt fn.body c = some t) (kind : t.stmt.prod = "atomic_stmt")
     (inside : Inside c (f.point.pos, f.point.phase)) :
     ∃ m0 before r, prior = m0 :: before ∧ recordOf R src prior s f.readAct = some r := by
   have atomic : prodAt fn.body c = some "atomic_stmt" := by
     unfold prodAt
     rw [stands, Option.map_some, kind]
-  obtain ⟨strand, fn', s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
   have reach := newest_reached so.execution
   obtain ⟨live, z, hz, _, _, mode, callers, frames⟩ := id ready
   have camePoint : Came (R.source src) prior (f.act, f.point) := by
@@ -162,7 +162,7 @@ theorem recorded_inside {w : Witness R} {permits : HostPermits} (h : DescribePre
       (opens := (R.symbolic src).opens) before m0 (execution_tail so.execution).2 n rest s g sub there
     refine ⟨m0, before, r, rfl, ?_⟩
     have reachN := newest_reached (execution_suffix _ n rest so.execution (sub.trans (List.suffix_cons _ _)))
-    rw [H.own, ← own, ← read_ready h free reachN there]
+    rw [(ready_home h free reach ready).1, ← own, ← (ready_home h free reachN there).1]
     exact hr
 
 /-- Inside the block of an atomic statement the activation's record places the
@@ -171,7 +171,7 @@ the statement on. -/
 theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) :
     ∀ (N : Nat) (prior : List (Machine SourcePt)) (m : Machine SourcePt), prior.length ≤ N →
-      DescribedSoFar (R := R) src env m prior → R.Described src env (m :: prior) →
+      DescribedSoFar (R := R) src env m prior →
       ∀ (s : StrandId) (f : Frame SourcePt), Ready m s f → ∀ (fn : SourceFn) (c : SPos) (t : Tree) (x : String)
         (target : Tree), (R.source src).fn? f.point.fn = some fn → stmtAt fn.body c = some t →
           t.stmt.prod = "atomic_stmt" → atomicTargets t.stmt = [(x, target)] → Inside c (f.point.pos, f.point.phase) →
@@ -180,21 +180,21 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
   intro N
   induction N with
   | zero =>
-    intro prior m size so described s f ready fn c t x target found stands kind _ inside
-    obtain ⟨m0, before, _, rfl, _⟩ := recorded_inside h covered free so described ready found stands kind inside
+    intro prior m size so s f ready fn c t x target found stands kind _ inside
+    obtain ⟨m0, before, _, rfl, _⟩ := recorded_inside h covered free so ready found stands kind inside
     simp at size
   | succ N ih =>
-    intro prior m size so described s f ready fn c t x target found stands kind targets inside
+    intro prior m size so s f ready fn c t x target found stands kind targets inside
     have atomic : prodAt fn.body c = some "atomic_stmt" := by
       unfold prodAt
       rw [stands, Option.map_some, kind]
-    obtain ⟨strand, fn', s0, st0, inputs, H⟩ := FormsProof.here_of h covered free so described ready
-    obtain ⟨m0, before, r0, rfl, record0⟩ := recorded_inside h covered free so described ready found stands kind inside
+    have own_ := (ready_home h free (newest_reached so.execution) ready).1
+    obtain ⟨m0, before, r0, rfl, record0⟩ := recorded_inside h covered free so ready found stands kind inside
     have size : before.length ≤ N := by simpa using size
     rcases same_or_arrives so.execution ready with ⟨m0', before', eq, ready0, same⟩ | launches | arrives
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-      obtain ⟨r, o, record, place, began⟩ := ih before m0 size (soFar_before so (List.suffix_refl _))
-        (so.before _ (List.suffix_refl _)) s f ready0 fn c t x target found stands kind targets inside
+      obtain ⟨r, o, record, place, began⟩ := ih before m0 size (soFar_before so (List.suffix_refl _)) s f ready0
+        fn c t x target found stands kind targets inside
       refine ⟨r, o, (recordOf_same so.execution same f.readAct).trans record, place, began.more ?_⟩
       rintro ⟨k, there, act, pos, phase⟩
       have own : f.act.1 = s := ready_id h free (newest_reached so.execution) ready
@@ -202,7 +202,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
       obtain rfl := ready_frame ready0 there
       exact not_begin inside pos phase
     · obtain ⟨_, _, _, _, _, launch⟩ := launches
-      rw [H.caller] at launch
+      rw [(ready_home h free (newest_reached so.execution) ready).2] at launch
       cases launch
     · obtain ⟨r, record, _, opened⟩ := record_after (joinOf := (R.symbolic src).joinOf)
         (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) so.execution (arrives_any arrives) record0
@@ -227,7 +227,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         rw [sameFn, G.fn_] at found
         exact Option.some.inj found
       have ownG : g.act = f.readAct := G.own.symm.trans left.2.2.1
-      have actG : g.act = f.act := ownG.trans H.own
+      have actG : g.act = f.act := ownG.trans own_
       have idG : g.act.1 = s := ready_id h free (newest_reached soMade.execution) left.2.1
       -- After the machine that made the last row the activation is at no row.
       have after : ∀ n' rest', (n' :: rest') <:+ (m0 :: before) → (made :: earlier).length ≤ rest'.length →
@@ -236,8 +236,8 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         rw [← actG, idG] at there
         have reachN := newest_reached (execution_suffix _ n' rest' so.execution (sub'.trans (List.suffix_cons _ _)))
         refine left.2.2.2 n' rest' sub' (by simp only [List.length_cons] at longer; omega) k ?_ there
-        rw [read_ready h free reachN there, act]
-        exact H.own.symm
+        rw [(ready_home h free reachN there).1, act]
+        exact own_.symm
       have before_ : Inside c (g.point.pos, g.point.phase) → ∃ o,
           r0.opened.lookup (openedAt c x).1 = some ⟨.state o, []⟩ ∧
             LastBegan (R.code src) (m0 :: before) f.act c o := by
@@ -246,7 +246,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
           have := left.1.length_le
           simp only [List.length_cons] at this
           omega
-        obtain ⟨r1, o, record1, place, began⟩ := ih earlier made short soMade describedMade s g left.2.1 fn1 c t x target
+        obtain ⟨r1, o, record1, place, began⟩ := ih earlier made short soMade s g left.2.1 fn1 c t x target
           G.fn_ stands kind targets in_
         rw [left.2.2.1] at record1
         obtain rfl := Option.some.inj (record1.symm.trans recordMade)
@@ -332,14 +332,13 @@ statement on. -/
 theorem placed_inside {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {fn : SourceFn} {c : SPos} {t : Tree} {x : String} {target : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body c = some t)
     (kind : t.stmt.prod = "atomic_stmt") (targets : atomicTargets t.stmt = [(x, target)])
     (inside : Inside c (f.point.pos, f.point.phase)) :
     ∃ o, (R.reading src m prior s f).place (openedAt c x).1 = some ⟨.state o, []⟩ ∧
       LastBegan (R.code src) prior f.act c o := by
-  obtain ⟨r, o, record, place, began⟩ := opened_inside h covered free prior.length prior m (Nat.le_refl _) so described s f
+  obtain ⟨r, o, record, place, began⟩ := opened_inside h covered free prior.length prior m (Nat.le_refl _) so s f
     ready fn c t x target found stands kind targets inside
   have record : (R.recordsOf src (m :: prior)).bind (·.get (recordKey s f)) = some r := record
   refine ⟨o, ?_, began⟩

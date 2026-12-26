@@ -26,7 +26,7 @@ open ReadyArrivalsProof
 
 namespace DescribeProof.AtomicPoints
 
-open CallProof Others Began
+open CallProof Home Others Began
 open AtomicInside (entries)
 
 variable {src : Source} {K K' : ActId → SPos → ObjId → Prop} {hold : List ObjId} {a : ActId} {p n : SourcePt}
@@ -790,9 +790,10 @@ object, and the activation's record places the statement's root at its state. -/
 theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior)
-    (described : R.Described src env (m :: prior)) {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
+    {s : StrandId} {y : Strand SourcePt} (look : m.strand? s = some y)
     {f : Frame SourcePt} {rest : List (Frame SourcePt)} (frames : y.frames = f :: rest) {fn : SourceFn}
-    (found : (R.source src).fn? f.point.fn = some fn) {b : SPos} (o : Open fn.body b f.point.pos f.point.phase)
+    (found : (R.source src).fn? f.point.fn = some fn) {s0 : Tree} (at_ : stmtAt fn.body f.point.pos = some s0)
+    {b : SPos} (o : Open fn.body b f.point.pos f.point.phase)
     {t : Tree} (stands : stmtAt fn.body b = some t) {x : String} {target : Tree}
     (targets_ : atomicTargets t.stmt = [(x, target)]) :
     ∃ obj r, y.holding = [obj] ∧ recordOf R src (m :: prior) s f.readAct = some r ∧
@@ -828,30 +829,27 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       exact tops.held _ List.mem_cons_self b there
   -- A strand whose activation executes a row in the statement next.
   have ready_ : ∀ {n later g}, (n :: later) <:+ (m :: prior) → Ready n s g → OpenAt (R.source src) b g.point →
-      g.point.fn = f.point.fn → ∃ r o', recordOf R src (n :: later) s g.readAct = some r ∧
+      g.point.fn = f.point.fn → (∃ s1, stmtAt fn.body g.point.pos = some s1) →
+        ∃ r o', recordOf R src (n :: later) s g.readAct = some r ∧
         r.opened.lookup (Opening.openedAt b x).1 = some ⟨.state o', []⟩ ∧ LastBegan (R.code src) later g.act b o' := by
-    rintro n later g sub ready ⟨fn', found', o'⟩ same
+    rintro n later g sub ready ⟨fn', found', o'⟩ same ⟨s1, at'⟩
     rw [same, found] at found'
     obtain rfl := Option.some.inj found'
-    obtain ⟨soN, describedN⟩ : DescribedSoFar (R := R) src env n later ∧ R.Described src env (n :: later) := by
+    have soN : DescribedSoFar (R := R) src env n later := by
       rcases List.suffix_cons_iff.1 sub with eq | shorter
       · cases eq
-        exact ⟨so, described⟩
-      · exact ⟨soFar_before so shorter, so.before _ shorter⟩
-    obtain ⟨strand, fn1, s0, st0, inputs, H⟩ := FormsProof.here_of h covered free soN describedN ready
-    have eq := H.fn_
-    rw [same, found] at eq
-    obtain rfl := Option.some.inj eq
-    refine opened_inside h covered free later.length later n (Nat.le_refl _) soN describedN s g ready fn b t x target
-      H.fn_ stands kind targets_ ?_
+        exact so
+      · exact soFar_before so shorter
+    refine opened_inside h covered free later.length later n (Nat.le_refl _) soN s g ready fn b t x target
+      (by rw [same]; exact found) stands kind targets_ ?_
     rcases o'.2 with around | ⟨eq, seven, _⟩
-    · exact .inl ((around.inBlock H.stands).trans (List.dropLast_prefix _))
+    · exact .inl ((around.inBlock at').trans (List.dropLast_prefix _))
     · exact .inr ⟨eq.symm, .inl seven⟩
   have fmem : f ∈ y.frames := by
     rw [frames]
     exact List.mem_cons_self
   by_cases top : Ready m s f
-  · obtain ⟨r, o1, record, place, began1⟩ := ready_ (List.suffix_refl _) top opens rfl
+  · obtain ⟨r, o1, record, place, began1⟩ := ready_ (List.suffix_refl _) top opens rfl ⟨s0, at_⟩
     obtain rfl := began.one began1
     exact ⟨obj, r, holds, record, place⟩
   rcases kept.linked f rest b frames opens with ⟨live, mode, owes, going⟩ |
@@ -877,9 +875,15 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
       obtain ⟨rfl, _⟩ := List.cons.inj frames'
       exact there
     · exact later n' rest' shorter longer k same there
-  obtain ⟨r, o1, record, place, began1⟩ := ready_ sub' ready o' name
-  have readG := read_ready h free (reachAt sub') ready
-  have readF : f.readAct = f.act := read_own h free reached look fmem
+  have there : ∃ s1, stmtAt fn.body g.point.pos = some s1 := by
+    obtain ⟨_, fn1, s1, _, _, H⟩ := FormsProof.here_of h covered free (soFar_before so sub) (so.before _ sub) ready
+    have eq := H.fn_
+    rw [name, found] at eq
+    obtain rfl := Option.some.inj eq
+    exact ⟨s1, H.stands⟩
+  obtain ⟨r, o1, record, place, began1⟩ := ready_ sub' ready o' name there
+  have readG := (ready_home h free (reachAt sub') ready).1
+  have readF : f.readAct = f.act := (at_home h free reached look fmem).1
   rw [act] at readG
   rw [readG] at record
   rw [act] at began1
@@ -899,8 +903,8 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (opens := (R.symbolic src).opens) prior m so.execution made earlier s g sub' ready
   obtain ⟨made', earlier', f', left, _, was⟩ := left_from (joinOf := (R.symbolic src).joinOf)
     (preds := (R.symbolic src).preds) (opens := (R.symbolic src).opens) prior m so.execution s g.readAct r2 now
-  have readF' := read_ready h free (reachAt left.1) left.2.1
-  have act' : f'.act = f.act := by rw [← readF', left.2.2.1, read_ready h free (reachAt sub') ready, act]
+  have readF' := (ready_home h free (reachAt left.1) left.2.1).1
+  have act' : f'.act = f.act := by rw [← readF', left.2.2.1, (ready_home h free (reachAt sub') ready).1, act]
   have len : earlier.length = earlier'.length := by
     rcases Nat.lt_trichotomy earlier.length earlier'.length with lt | eq | gt
     · exact absurd left.2.1 (none_ made' earlier' left.1 lt f' act')
@@ -909,7 +913,7 @@ theorem open_held {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   have same : made :: earlier = made' :: earlier' :=
     (List.suffix_of_suffix_length_le sub' left.1 (by simp [len])).eq_of_length (by simp [len])
   cases same
-  rw [read_ready h free (reachAt sub') ready, act] at now was
+  rw [(ready_home h free (reachAt sub') ready).1, act] at now was
   refine ⟨obj, r, holds, ?_, place⟩
   rw [readF]
   exact now.trans (was.symm.trans record)

@@ -1435,7 +1435,9 @@ import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Came
 import Whitefoot.DescribeProof.Others.LastBegan
 import Whitefoot.DescribeProof.Forms.Inside
+import Whitefoot.DescribeProof.Others.Home
 import Whitefoot.DescribeProof.Others.Holds
+import Whitefoot.DescribeProof.Others.Parameters
 import Whitefoot.DescribeProof.Others.Edges
 import Whitefoot.DescribeProof.Others.Roots
 import Whitefoot.DescribeProof.Arrivals

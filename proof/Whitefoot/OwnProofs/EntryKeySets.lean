@@ -654,7 +654,7 @@ theorem ret_backed {r : List Owned} {q : Place} (reach : R.Reached m) (run : R.A
 
 omit [Code C P] [DecidableEq Ty] in
 /-- What a new activation's binding holds is what it was passed. -/
-private theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
+theorem bound_value {A : ActId} {args : List (String × Held)} {n : String} {v : Held}
     (fresh : u.root? (.binding A n) = none) (h : (bindArgs u A args).root? (.binding A n) = some v) :
     (n, v) ∈ args := by
   rcases bindArgs_roots u A args _ (ov_root?_mem h) with old | ⟨x, w, mem, eq⟩
