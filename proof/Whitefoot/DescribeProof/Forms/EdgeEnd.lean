@@ -65,7 +65,7 @@ is the machine after the step.
   object's state or outside the activation; a binding that leaves scope on the
   way is one of these roots, or nothing refers into it.
 - `empty`, `away`, `unbound`: of the bindings `aside`, where the stores differ, a
-  root only acts have is empty in the row's store and bound in no trace, and no
+  root of `extra` is empty in the row's store and bound in no trace, and no
   valid reference in that store goes to a place of any.
 - `whole`, `logged`: a reference stands in the whole of a root's own binding, and
   the row's trace put it there last.
@@ -79,10 +79,10 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   places : OwnPlaces f.readAct (st0.applyAll made) a
   rooted : ∀ x ∈ own ++ roots, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) →
     Unreferred (rowTrace m s t events owed) (.binding f.readAct x)
-  empty : ∀ x ∈ aside, ActsOnly x → (rowStore t owed).root? (.binding f.readAct x) = none
+  empty : ∀ x ∈ aside, x ∈ extra → (rowStore t owed).root? (.binding f.readAct x) = none
   away : ∀ p h, (rowStore t owed).get? p = some h → (R.setting src).refValid a.history p.root = true →
     ∀ q ∈ heldPlaces h, ∀ x ∈ aside, q.root ≠ .binding f.readAct x
-  unbound : ∀ x ∈ aside, ActsOnly x → refValid (rowTrace m s t events owed) (.binding f.readAct x) = false
+  unbound : ∀ x ∈ aside, x ∈ extra → refValid (rowTrace m s t events owed) (.binding f.readAct x) = false
   whole : ∀ r ∈ (st0.applyAll made).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → q = .binding f.readAct r.1
   logged : ExitHistory.Logged t (m.afterRow s t events).trace

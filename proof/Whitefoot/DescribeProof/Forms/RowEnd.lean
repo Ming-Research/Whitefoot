@@ -147,7 +147,7 @@ owed consumptions made, where that store holds nothing at a root only acts have
 (`empty`) and no valid reference in it selects a place of a hidden binding
 (`away`). -/
 theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places : OwnPlaces act st a)
-    (empty : ∀ x ∈ aside, ActsOnly x →
+    (empty : ∀ x ∈ aside, x ∈ extra →
       (t.emptied ((RowEvent.accesses owed).map (·.place))).root? (.binding act x) = none)
     (away : ∀ p h, (t.emptied ((RowEvent.accesses owed).map (·.place))).get? p = some h →
       σ.refValid a.history p.root = true → ∀ q ∈ heldPlaces h, ∀ x ∈ aside, q.root ≠ .binding act x) :
@@ -163,7 +163,7 @@ theorem end_holds (left : RowLeaves m s act acc t st a extra aside owed) (places
   refine .inr fun p at_ h found => ?_
   have off : ∀ x ∈ aside, p.root ≠ .binding act x := by
     intro x hx e
-    rcases left.apart x hx with ⟨only, _⟩ | none_
+    rcases left.apart x hx with ⟨_, only⟩ | none_
     · have none_ : T.root? p.root = none := by
         rw [e]
         exact empty x hx only
@@ -282,14 +282,14 @@ theorem end_refs {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {
     (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none)
     (whole : ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
       held.targets.isNone = false → q = .binding act r.1)
-    (unbound : ∀ x ∈ aside, ActsOnly x → refValid (m.afterRow s t' (acc ++ owed)).trace (.binding act x) = false) :
+    (unbound : ∀ x ∈ aside, x ∈ extra → refValid (m.afterRow s t' (acc ++ owed)).trace (.binding act x) = false) :
     RefsLast st act (m.afterRow s t' (acc ++ owed)).trace a := by
   intro r mem q at_ held there refers
   obtain rfl := whole r mem q at_ held there refers
   refine ⟨rfl, fun valid => ?_⟩
   have off : ∀ x ∈ aside, r.1 ≠ x := by
     intro x hx e
-    rcases left.apart x hx with ⟨only, _⟩ | none_
+    rcases left.apart x hx with ⟨_, only⟩ | none_
     · rw [e, unbound x hx only] at valid
       cases valid
     · exact none_ r mem e
