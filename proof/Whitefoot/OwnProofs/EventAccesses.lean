@@ -459,14 +459,14 @@ omit [DecidableEq Ty] in
 /-- The operand that makes an access, and the accesses of the operands before
 it. -/
 theorem attempted_operand {xs : List (Arg Ty)} {left right : List (SAccess Ty)} {sa : SAccess Ty}
-    (inside : xs.flatMap (RowTail.argAccesses kw c a) = left ++ sa :: right) :
-    ∃ l x r left' p, xs = l ++ x :: r ∧ left = l.flatMap (RowTail.argAccesses kw c a) ++ left' ∧
+    (inside : xs.flatMap (RowOperands.argAccesses kw c a) = left ++ sa :: right) :
+    ∃ l x r left' p, xs = l ++ x :: r ∧ left = l.flatMap (RowOperands.argAccesses kw c a) ++ left' ∧
       (∀ s ∈ left', s.kind = .read) ∧ FirstEvent.argPlace x = some p ∧ (sa ∈ resolveAccesses kw c a p ∨
         ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve a p, false, some p, none⟩) := by
   obtain ⟨l, x, r, left', right', hx, one, len⟩ := flatMap_at _ xs left.length sa (by
     rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl)
-  have before : left = l.flatMap (RowTail.argAccesses kw c a) ++ left' := by
+  have before : left = l.flatMap (RowOperands.argAccesses kw c a) ++ left' := by
     have whole := inside
     rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
     exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm

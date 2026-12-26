@@ -58,10 +58,10 @@ structure Handles (I : Inside d pre post e) (left : List (SAccess Ty)) (sa : SAc
   writes : Whole sa → Q
   operands : ∀ (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty)) (right : List (SAccess Ty)),
     (∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k) →
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k) →
     (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [] →
     (∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) →
-    xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right → Q
+    xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right → Q
   resolves : ∀ p, Usable I (d.after pre) [] [] [] p → (∀ s ∈ left, s.kind = .read) →
     sa ∈ resolveAccesses d.widths d.context (d.after pre) p → Q
   takes : ∀ p kind mark, kind ≠ .write → Usable I (d.after pre) [] [] [] p →

@@ -211,7 +211,7 @@ theorem readsOfRuns (eventReads : EventReadsTyped) (accepts : R.Accepts src) (h 
       (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
       (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
       h.ownership.waits (h.ownership.contents free) (h.ownership.types free) h.ownership.literals m reach).1)
-    (h.ownership.attempts free) (h.ownership.headers free) h.ownership.transfers h.ownership.named
+    (h.ownership.attempts free) (h.ownership.headers free) h.ownership.named
     (h.rows.references free)
 
 /-- No strand is stuck: each reason's part excludes it. -/
