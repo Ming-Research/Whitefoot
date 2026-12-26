@@ -68,6 +68,22 @@ def shapes : List (Ty × Nat) :=
 #guard [("append", [win ringT [7, 8] 4 3, win slotsT [5] 2]), ("append", [win slotsT [7, 8] 4, win ringT [5, 6] 3 2])].all
   fun (op, os) => holds table op os
 
+-- Each of these rows, a growth and a ring's front rows change what their records list and nothing else.
+def listed (op : String) (os : List (MT × Owned)) : Bool :=
+  os.all (fun o => σ.typed o.2 o.1) && WindowLaws.changesListed table op os
+#guard shapes.all fun (t, h) => (calls t h).all fun (op, os) => listed op os
+#guard [("place_back", [paged [1, 2, 3], (.owned bigT, big 9)]), ("take_back", [paged [1, 2, 3, 4, 5]]), ("clear", [paged [1]])].all
+  fun (op, os) => listed op os
+#guard [("append", [win ringT [7, 8] 4 3, win slotsT [5] 2]), ("append", [win slotsT [7, 8] 4, win ringT [5, 6] 3 2]),
+  ("place_front", [win ringT [7, 8] 4 3, value 9]), ("take_front", [win ringT [7, 8] 4 3])].all
+  fun (op, os) => listed op os
+def boxed (w : MT × Owned) : MT × Owned :=
+  match w.1 with
+  | .owned t => (.owned (StateCounter.HeaderChanges.boxed t), rebox w.2)
+  | _ => w
+#guard listed "grow" [boxed (win slotsT [7, 8] 3), number 5]
+#guard listed "grow_paged" [boxed (paged [1, 2, 3]), number 12]
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "w" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])

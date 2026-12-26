@@ -289,6 +289,7 @@ import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
 import Fixtures.HeaderPartsSaved
+import Fixtures.HeaderPartsPlaced
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting

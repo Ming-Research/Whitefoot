@@ -809,6 +809,11 @@ def StateSetting.rowChanges (σ : StateSetting) (fn : String) : List (String × 
   | some op => changedPlaces op (σ.rowWrites fn)
   | none => σ.rowWrites fn
 
+/-- The places a call of a function changes of what its parameter `x` refers
+to, each from there. -/
+def StateSetting.changesOf (σ : StateSetting) (fn x : String) : List ChangedPlace :=
+  (σ.rowChanges fn).filterMap fun (y, r) => if y == x then r.changed [] else none
+
 /-- The relation `F >= c + 1`. -/
 def atLeastNext (F : Term) (c : Int) : Rel :=
   .cmp .ge F (.lit 128 true (c + 1))
