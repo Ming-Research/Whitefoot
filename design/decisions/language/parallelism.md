@@ -16,7 +16,7 @@ The draft judges two accesses disjoint under the facts before the first member a
 ### decision recorded-facts-are-promised-where-no-members-overlap
 The draft promises that a fact recorded at a point holds at every arrival there of an execution that overlaps no members, and says nothing of the facts in an execution that overlaps some.
 - replaced: the promise about every execution, in the draft, was on main; the owner changed it, because a member may arrive before an earlier one has written what its fact says, and this is the smallest change and adds no exception.
-- rejected: the architect proposed keeping the promise for every execution and saying of an overlapped member that only the facts before the group and its own hold at its arrival; the owner rejected it, because it adds a special case to the rule and a second state, with its own proof, for members.
+- rejected: an agent proposed keeping the promise for every execution and saying of an overlapped member that only the facts before the group and its own hold at its arrival; the owner rejected it, because it adds a special case to the rule and a second state, with its own proof, for members.
 
 ### decision nested-layers-share-no-earlier-fact
 Overlapped layers that lie in one another rest on no fact an earlier member of any of them establishes, and where two cannot both overlap the outer one does.
