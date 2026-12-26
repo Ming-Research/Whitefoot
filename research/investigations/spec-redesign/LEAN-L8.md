@@ -819,6 +819,9 @@ the nearest good instance.
 | `StateLaws.theory_sound` and `sup_holds` ask only of frames with `ConstantsRead` | the laws themselves | `FoldedConst` |
 | `CallInfo.formedIn`: the result is new and no node has a name the continuation gives | `CallContinuationCovered` | `ResultTaken` |
 | `HeaderInfo.formedIn`: no node of the entering state has a name the header gives | `HeaderCoversEveryIteration` | `HeaderNameTaken` |
+| `Into.formedIn` (`HeaderInfo.keptByNexts`): each next-header input has the entering state's nodes, and its version of each formal's referent the loop does not write; and the entering state has each formal's referent root | `SiteStepsTaken` over a loop's back edge | `HeaderInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `Into.formedIn` (`State.knownRooted`): each input of a join has each formal's referent root | `SiteStepsTaken` into a join | `JoinInputs` (`Fixtures/HeaderInputsTesting.lean`) |
+| `SymStep.join` and `SymRun.join` admit only a valuation that covers the arrival in the input's state, as a header's do | `SiteStepsTaken` into a join | none: the versions of an input's state follow the store under such a valuation alone |
 | `HeaderInfo.formedIn` requires the entering type at each root of each next-header input | `HeaderCoversEveryIteration` | `HeaderType` keeps the integer entry version and gives only the current version the pair type. Giving both versions that type failed the entry store check before the header in run 48962817370. |
 | `State.WellFormed`, `State.fresh`, `StateLaws.const_names`: no node has a named const's name | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `ConstNamedNode` |
 | `State.WellFormed` (`Stated.scoped`), `State.addRead`: no fact reads a bound variable before its binder | `UninhabitedBodyDerivesAll` (`factsHold_of_extends`) | `UnscopedBinder` |
