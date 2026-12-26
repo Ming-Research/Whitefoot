@@ -299,6 +299,7 @@ import Fixtures.TypedWalks
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.CountedEndpoints
+import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes

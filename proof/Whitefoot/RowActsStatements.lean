@@ -18,7 +18,8 @@ proved.
   after the step that executes the row. `FormsReachEdges` (#2025) says that the
   step takes the acts of an edge, and `EdgesReachArrivals` (#2026) that the
   machine at the next arrival is what they leave. `LEAN-L8/1911.md` says why it
-  is cut there. The first finds which write, release or walk of the row an act
+  is cut there. `FormsReachEdges` is proved in four groups of forms
+  (`RowGroup`). Its proof finds which write, release or walk of the row an act
   is (`RowWrites`, `RowReleases`, `RowPrefix`), that the arrival has the
   complete values the row can read (`KeepsComplete`), and that the acts so far
   keep the references valid that the row does (`InRow`).
@@ -544,6 +545,149 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Mac
   stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
+/-! ### The forms in four groups
+
+`FormsReachEdges` speaks of every form of a statement at every phase. The
+forms fall into four groups by what their proofs need, and each group has a
+statement of its own. -/
+
+/-- The groups of the points of a source's code, by the row there. -/
+inductive RowGroup where
+  /-- A jump, or one expression and what is made of its value where it stands:
+  a binding, a write, a test. -/
+  | plain
+  /-- Values are taken out of what holds them: a `match`, a destructuring, a
+  counted loop, the row that goes on once a call returned or an object was
+  made, both rows of a statement that moves a part, a stage of a returned
+  list. -/
+  | taking
+  /-- Objects and contexts: an atomic statement, the creation or share of an
+  object, a start, a join. -/
+  | sharing
+  /-- A return or a propagation, whichever way it goes. -/
+  | returning
+  deriving DecidableEq, Repr
+
+/-- The group of a statement's phase 0. A call takes its arguments, which is
+all that is left to say of its row where the strand enters no function. -/
+def openingGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) : RowGroup :=
+  let es := rowExprs s
+  if es.any fun e => (objectOf prm src e).isSome || (spawnOf prm src e).isSome then .sharing
+  else if s.prod == "return_stmt" || (propagated? s).isSome then .returning
+  else if es.any fun e => (callOf prm src e).isSome || (declaredCall? prm sp src e).isSome then .taking
+  else match s.prod with
+  | "atomic_stmt" => .sharing
+  | "loop_stmt" | "invariant_stmt" | "break_stmt" | "continue_stmt" | "expr_stmt" | "give_stmt" | "if_stmt"
+  | "set_stmt" => .plain
+  | "let_stmt" =>
+    if (formOf s).isSome then .taking
+    else match valueForm? s with
+      | some v => if v.prod == "value_if" then .plain else .taking
+      | none => .plain
+  | _ => .taking
+
+/-- The group of a phase of a statement whose row is `stmtRow`'s. -/
+def stmtGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (phase : Nat) :
+    RowGroup :=
+  if leavePhase 0 ≤ phase then .plain
+  else match phase with
+  | 0 => openingGroup prm sp src s
+  | 8 => .plain
+  | 5 | 6 | 7 | 12 | 15 => .sharing
+  | 13 => if s.prod == "return_stmt" || s.prod == "let_stmt" then .returning else .sharing
+  | 4 | 9 | 14 | 17 => .returning
+  | 1 =>
+    if s.prod == "loop_stmt" then .plain
+    else if s.prod == "return_stmt" || (propagated? s).isSome then .returning
+    else .taking
+  | _ => .taking
+
+/-- The group of a point, by the row `sourceRowWith` gives there. A returned
+list begins at phase 0 with its first expression; its later stages have the
+numbers of the phases by which a test leaves a block (`leavePhase`). -/
+def pointGroup {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (pt : SourcePt) :
+    RowGroup :=
+  match (src.fn? pt.fn).bind (posInfo · pt.pos) with
+  | none => .plain
+  | some pi =>
+    match listStage? prm src pi.stmt pt.phase with
+    | some (es, _, _) =>
+      if pt.phase = 0 then
+        match es.head? with
+        | some e =>
+          if (partMove? pi.scope (.node "return_stmt" [e])).isSome then .taking
+          else if (objectOf prm src e).isSome then .sharing
+          else .returning
+        | none => .returning
+      else .taking
+    | none =>
+      match partMove? pi.scope pi.stmt with
+      | none => stmtGroup prm sp src pi.stmt pt.phase
+      | some m =>
+        if pt.phase = 0 then .taking
+        else if pt.phase = afterPartMove then
+          match openingGroup prm sp src m.stmt with
+          | .plain => .taking
+          | group => group
+        else stmtGroup prm sp src m.stmt pt.phase
+
+/-- `pointGroup` under the reader's parameters. -/
+def Reader.rowGroup (R : Reader) (src : SourceProgram) (pt : SourcePt) : RowGroup :=
+  pointGroup (R.params src) (R.stateParams src) (R.source src) pt
+
+/-- `StepsTakeEdges` of the points of one group. A row that is stuck for an
+operation's domain or a subscript reached a site (`stops`), and so did the
+test of a guard (`guards`), which is of the group of atomic statements as the
+step into their block is (`enters`). -/
+structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
+  goes : R.Described src env (m :: prior) → ∀ s f, Ready m s f → R.rowGroup src f.point = group →
+    ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → NoneTaken m1 → m1.strand? s = some st1 →
+      st1.goesOn = some g → g.act = f.act →
+      ∀ strand store events c, m.strand? s = some strand →
+        execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
+        match c with
+        | .scopeExit names rel _ =>
+          let gone := names.map (Root.binding f.act)
+          R.EdgeTaken src m prior s f g m1 st1 (R.leftTrace src m s g strand.reach store events gone rel) gone
+        | _ => R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+  ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → R.rowGroup src f.point = group →
+    m.strand? s = some st → f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    ∀ store events rs,
+      execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
+      R.EndsAt src m prior s f rs (m.afterRow s store events)
+  stops : R.Described src env (m :: prior) → ∀ s f st why, Ready m s f → R.rowGroup src f.point = group →
+    m.strand? s = some st → execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
+    stuckOwner why = some .operations → R.SiteReached src
+  enters : group = .sharing → R.Described src env (m :: prior) → ∀ s f st callers o header seen next,
+    m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
+    ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
+      R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+  guards : group = .sharing → R.Described src env (m :: prior) → ∀ s st o header seen next why,
+    m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
+    evalTest [o] (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
+    R.SiteReached src
+
+/-- What every group is proved from: the parts of `RowTakesActs` before the
+forms. -/
+def GroupReachesEdges (group : RowGroup) : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
+    OthersAndAtomic → EveryDescribed (GroupTakesEdges group)
+
+/-- The jumps, and the statements of one expression that enters no function
+and makes no object (#2025). -/
+def PlainFormsReachEdges : Prop := GroupReachesEdges .plain
+
+/-- The forms that take values out of what holds them (#2122). -/
+def TakingFormsReachEdges : Prop := GroupReachesEdges .taking
+
+/-- The forms of objects and contexts (#2123). -/
+def SharingFormsReachEdges : Prop := GroupReachesEdges .sharing
+
+/-- The returns and the propagations, a success of one among them (#2124). -/
+def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
+
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
 reached from a run there. The step of an overlap member's return is
 `SiteStepsTake.returns`'. -/
@@ -558,7 +702,8 @@ it which records the row made by an act (`InRow`), that it came to the walk or
 the write (`RowPrefix`, `RowWrites`) or left the release (`RowReleases`), that
 the arrival has the complete values the row can read at a walk
 (`KeepsComplete`), and that the versions follow the store after an act that
-does not change it (`FollowsAfter`). -/
+does not change it (`FollowsAfter`). The four groups of forms give it
+(`formsReachEdges_of_groups`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → EveryDescribed StepsTakeEdges
