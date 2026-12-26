@@ -366,6 +366,50 @@ def entryUpto (z : Int) : Stated :=
 
 end Parameter
 
+/-! ## A reference a loop binds again
+
+At the loop's head the reference refers to a place the header knows by its shape
+alone, so a call through it may have changed that part of any element. -/
+
+namespace Rebound
+
+/-- `let r = &ws[i]; loop { bump(p: r); set r = &ws[m]; }` at the loop's head, whose
+header finds `r` at the locations `ls`, and whose invariants say `ws[j].lo == 6`
+and `z.lo == 6`. -/
+def looped (ls : List HeaderLoc) : St := header stSetting (fun _ _ => true) ((stateAtEntry stSetting
+    (sig [("ws", .arr .pair, false), ("z", .pair, false), ("i", u64, false), ("j", u64, false)]
+      (Element.known ++ [.rel (eq (lo (n "z")) (lit 6)), .rel (eq (hi (n "z")) (lit 8))]))).applyAll
+    [.read "vi" "i" [], .form "re" "ws" [.index "vi"] (.ref .pair) none, .declare "r" "r" "re" "r0"])
+  { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] }), ("z", { path := [.field "lo"] })],
+    summaries := [("r", ls)],
+    invariants := [.rel "element" (eq (lo (at_ "ws" "j")) (lit 6)), .rel "z" (eq (lo (n "z")) (lit 6))] }
+/-- `bump(p: r);`, which writes `p^.lo` alone. -/
+def called (ls : List HeaderLoc) : St :=
+  callContinuation stSetting ((looped ls).applyAll [.read "vr" "r" []]) (call "bump" "p" "vr" .pair)
+def element : HeaderLoc := { root := "ws", steps := [.place (.index "*")] }
+#guard derived (looped [element]) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+#guard derived (called [element]) (.rel (eq (len (n "ws")) (lit 9)))
+#guard derived (called [element]) (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
+#guard derived (called [element]) (.rel (eq (lo (n "z")) (lit 6)))
+#guard !derived (called [element]) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+
+/-- The loop binds `r` to `&z` too. -/
+def either : List HeaderLoc := [element, { root := "z", steps := [] }]
+#guard derived (looped either) (.rel (eq (lo (n "z")) (lit 6)))
+#guard derived (called either) (.rel (eq (len (n "ws")) (lit 9)))
+#guard derived (called either) (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
+#guard derived (called either) (.rel (eq (hi (n "z")) (lit 8)))
+#guard !derived (called either) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
+#guard !derived (called either) (.rel (eq (lo (n "z")) (lit 6)))
+
+/-- A header that knows only that `r` lies somewhere in `ws`. -/
+def somewhere : List HeaderLoc := [{ root := "ws", steps := [], cover := true }]
+#guard derived (called somewhere) (.rel (eq (lo (n "z")) (lit 6)))
+#guard !derived (called somewhere) (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
+#guard !derived (called somewhere) (.rel (eq (len (n "ws")) (lit 9)))
+
+end Rebound
+
 /-! ## A reference to a run of elements
 
 The elements a range reference leads to lie where its endpoints say, so a write
@@ -452,6 +496,24 @@ def nestedRows : State runs := through ((entered [("rows", .arr (.arr u64), fals
 #guard derived nestedRows (.rel (eq (row "j" 3) (lit 5)))
 #guard derived nestedRows (.rel (eq (len (at_ "rows" "i")) (lit 9)))
 #guard !derived nestedRows (.rel (eq (row "i" 3) (lit 5)))
+
+/-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
+head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/
+def rebound : State runs := (header runs (fun _ _ => true) ((entered [("xs", .arr u64, false), ("ys", .arr u64, false)]
+    [.rel (eq (len (n "xs")) (lit 9)), .rel (eq (len (n "ys")) (lit 9))]).applyAll
+  [.lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64, .lit "one" (u 1) u64, .lit "zero" (u 0) u64,
+   .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) (.interval .contiguous "lo2" "hi5" none) (lit 3), .declare "s" "s" "rs" "s0"])
+  { name := "L", writes := [("xs", { path := [.index "*"] })],
+    summaries := [("s", [{ root := "xs", steps := [.run .range], mode := some .contiguous }])],
+    invariants := [.rel "x" (le (element 1) (lit 5)), .rel "y" (le (.index (n "ys") (lit 1)) (lit 5))] }).applyAll
+  [.read "vs" "s" []]
+#guard derived rebound (.rel (le (element 1) (lit 5)))
+/-- The call, and `set s^[0] = 1;`. -/
+def reboundAfter : List (State runs) :=
+  [through rebound "setSecond" "q" "vs", rebound.applyAll [.through "vs" [.index "zero"] (.value "one") "xs1"]]
+#guard reboundAfter.all (derived · (.rel (eq (len (n "xs")) (lit 9))))
+#guard reboundAfter.all (derived · (.rel (le (.index (n "ys") (lit 1)) (lit 5))))
+#guard reboundAfter.all fun st => st.WellFormed && !derived st (.rel (le (element 1) (lit 5)))
 
 /-- `v: &[u64]`, `requires i < v^.len`. -/
 def parameter (reqs : List Rel := [lt (n "i") (len (deref "v"))]) : State runs := stateAtEntry runs
