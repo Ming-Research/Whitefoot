@@ -26,6 +26,9 @@ sys.setrecursionlimit(10000)
 for m in sorted(src): visit(m)
 closure = {}
 for m in order: closure[m] = set(imports[m]).union(*[closure[i] for i in imports[m]])
+# The sources a module is built from: equal for modules of different builds.
+whole = {m: hashlib.sha1('\n'.join([sha[m]] + sorted(d + sha[d] for d in closure[m])).encode()).hexdigest() for m in order}
+def same(was, now): return was[1] == now[1] or (was[0] == now[0] and was[0] != 'base')
 # The parts: the modules under OwnProofs with all they import, the ones that
 # use none of them, and the ones above both.
 under = {m for m in order if m.startswith('Whitefoot.OwnProofs')}
@@ -80,7 +83,7 @@ def finish(m, code, secs):
     ok = o.exists() and h.exists()
     if ok:
         iface[m] = h.read_text(); place(m)
-        new[m] = dict(sha=sha[m], deps={d: iface[d] for d in closure[m]}, hash=iface[m], code=code, secs=secs)
+        new[m] = dict(sha=sha[m], deps={d: [iface[d], whole[d]] for d in closure[m]}, hash=iface[m], code=code, secs=secs)
     else: new.pop(m, None)
     return ok
 failed = set()
@@ -88,8 +91,9 @@ last = time.time()
 while todo or running:
     for m in sorted([m for m in todo if all(i in done for i in imports[m])], key=lambda m: -rest[m]):
         if any(i in failed for i in closure[m]): todo.remove(m); failed.add(m); done.add(m); continue
-        deps = {d: iface[d] for d in closure[m]}
-        hit = next(((d, e[m]) for d, e in earlier if m in e and e[m]['sha'] == sha[m] and e[m]['deps'] == deps
+        deps = {d: [iface[d], whole[d]] for d in closure[m]}
+        hit = next(((d, e[m]) for d, e in earlier if m in e and e[m]['sha'] == sha[m] and e[m]['deps'].keys() == deps.keys()
+                    and all(same(e[m]['deps'][d], deps[d]) for d in deps)
                     and (d / f'{m}.olean').exists()), None)
         if hit:
             for f in hit[0].glob(m + '.*'):

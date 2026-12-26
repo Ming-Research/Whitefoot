@@ -28,12 +28,11 @@ records (#762). Three things stand between them.
    witness takes only a program within the limit of `ViewPremises` (#2018,
    #2047).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
-   item that owes each. Whole programs need two that #1848 owes. No row makes
-   a tail transfer for `return musttail f(..)`. None calls a function whose
-   definition the build or the host supplies:
-   `Rows.lean` makes no host call, takes no host input, ends no execution and
-   links no definition of `Prelude/Supplied.lean`, so the trusted base's
-   conditions on both speak of no step of a program yet.
+   item that owes each. One of them stands at every call of a
+   function whose definition the build supplies: the rows enter the definition
+   and `LinkedCode` runs it, but `Reader.code` links none
+   (`whyUnlinked`, #1872), so the trusted base's conditions on those
+   definitions speak of no step of a program yet.
 3. The statements of the chapters start an execution at `Machine.start`, so an
    entry with parameters, which `startWith` begins, is outside the
    composition (#1824).
@@ -67,7 +66,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env) :
       StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
         (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m :=
   .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src))) h.waits
-    h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names)
+    h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names h.places)
 
 /-- No execution has a race, by induction on its steps: the start's trace is
 empty, and a step from a machine with no race is faithful, so chapter 12's
@@ -149,13 +148,32 @@ theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
 
+/-- No member's next step waits, since the choice overlaps only what the
+judgment permits (`membersNeverWait`). -/
+theorem noMemberWaits
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
+    (h : ContextPremises w src env) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (s : StrandId) :
+    ¬ MemberWaits (R.code src) m s := by
+  rcases reach.last with rfl | ⟨u, taken, before, step⟩
+  · rintro ⟨_, st, _, _, _, _, _, found, member, _⟩
+    obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
+    cases member
+  · have faithful := h.faithful u m taken before (free u before) step
+    exact membersNeverWait SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src)
+      (viewsAt (R.code src) (R.views src) m)
+      (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m
+      (LaunchViews.permittedChoice_viewsAt choice reach) reach faithful.sites faithful.stayLocal s
+
 /-- No strand is stuck for a reason of chapter 12's: those that no open
 premise excludes the code never gives (`siteCode_contextStops`). -/
-theorem contextStopsExcluded (h : ContextPremises w src env)
+theorem contextStopsExcluded
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
+    (h : ContextPremises w src env)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops h.sites texts reach stuck owner with join | statement | guard
+  rcases siteCode_contextStops h.sites texts reach (noMemberWaits choice h free reach s) stuck owner with join | statement | guard
   · exact h.joins free m s why reach stuck join
   · exact h.statements free m s why reach stuck statement
   · exact h.guards free m s why reach stuck guard
@@ -163,6 +181,7 @@ theorem contextStopsExcluded (h : ContextPremises w src env)
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
     (covered : StepStaysCovered) (accepts : R.Accepts src)
+    (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
     ∀ m : Machine SourcePt, Reaches (R.code src) env (Machine.start (R.code src)) m →
@@ -175,10 +194,12 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
-  have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded h.contexts h.rows.texts free
+  have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
-  | none => exact (siteCode_stops h.contexts.sites h.rows.texts reach stuck).1 owner
+  | none =>
+    exact (siteCode_stops h.contexts.sites h.rows.texts reach (noMemberWaits choice h.contexts free reach s) stuck).1
+      owner
   | some o =>
     cases o with
     | form => exact h.rows.form m s why reach stuck owner
@@ -204,7 +225,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.supplied h free m reach,
+  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.choice base.supplied h free m reach,
     ?_,
     fun m reach => free m reach⟩
   intro ms ex x hx

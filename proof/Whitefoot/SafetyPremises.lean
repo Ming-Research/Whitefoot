@@ -354,15 +354,19 @@ structure StatePremises : Prop where
   objects from that count.
 - `sites` and `views`: the reader's sites are of call statements, and the view
   it gives of each has their members (#762). With them the launches fit their
-  views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
-  (`firstFramesMakeNoTail`).
-- `names`: no name of the source is one the machine keeps for a member's copy
-  of a cell, and the reader releases no such place (#762). With it no step
-  names a copy (`siteCode_copiesUnnamed`).
-- `joins`, `statements` and `guards`: contexts are joined, statements begin on
-  live objects outside every other, and guards only read (#1923). No execution
-  of a source's code gives any other reason of chapter 12's, where the
-  reader's parameters give none (`RowPremises.texts`, `siteCode_contextStops`).
+  views (`siteCode_launchesFit`), and no member's first frame makes a
+  self-tail transfer (`firstFramesMakeNoTail`).
+- `names`: no name of the source, and none of a parameter of an instance the
+  reader gives of a function with no source body, is one the machine keeps for
+  a member's copy of a cell, and the reader releases no such place (#762).
+  With it, and with `places`, by which the host supplies values, no step names
+  a copy (`siteCode_copiesUnnamed`).
+- `joins`, `statements` and `guards`: contexts are joined and no statement
+  starts a host function, statements begin on live objects outside every other
+  and hold no self-tail call, and guards only read (#1923). No execution of a
+  source's code gives any other reason of chapter 12's, where the reader's
+  parameters give none (`RowPremises.texts`, `siteCode_contextStops`) and no
+  member waits (`noMemberWaits`).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
@@ -395,7 +399,8 @@ structure ContextPremises : Prop where
   row.
 - `texts`: the operation table, name resolution and forwarding outcome the
   reader supplies give only reasons that have an owner, and none of chapter
-  12's (#762). The machine's and the rows' own reasons all have one, so no
+  12's, and the entry it gives for a supplied definition is no member's at a
+  site (#762). The machine's and the rows' own reasons all have one, so no
   strand is stuck for a reason of no part (`siteCode_stops`). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form

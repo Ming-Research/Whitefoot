@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.CallAccess
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.StructuralRow
 

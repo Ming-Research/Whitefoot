@@ -1,0 +1,26 @@
+nocopy struct Token {
+  value: u64;
+}
+
+fn renewed(old: Token, holder: &Box<Token>) -> result: Token writes(holder) {
+  set holder^.inner = Token(value: 0_u64);
+  return move old;
+}
+
+fn turn(c: Bool) -> result: unit pure {
+  doc "The update takes the token out of either cell, and the callee writes the content of one of them, a prefix of the place the update may write.";
+  let first = Token(value: 1_u64);
+  let x = box_new::<Token>(value: move first);
+  let second = Token(value: 2_u64);
+  let w = box_new::<Token>(value: move second);
+  let r = &x.inner;
+  if c {
+    set r = &w.inner;
+  }
+  set r^ = renewed(old: move r^, holder: &x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

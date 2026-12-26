@@ -1131,6 +1131,71 @@ def refThenMove : Lowered := { prog := [{
 #guard accepted cells refThenMove.pr refThenMove.prog &&
   !programArgsApart cells refThenMove.pr refThenMove.prog
 
+/-! ## References to an update's target
+
+After `set p = f(move p)` a reference to the target itself reads the value
+the update committed, and one into it is ended [REF-2, OP-12]: the same for a
+target in a slot, beside a slot no fact tells from it, and for one a joined
+reference names. -/
+
+/-- The callee of the updates below. -/
+private def renewed : Body T :=
+  { params := [("old", "Box<u64>", .own)], result := some "Box<u64>",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+
+/-- `turn(&v, 0, 1)`, whose body forms a reference to `v^[j]`, or to its
+content where `inside`, updates `v^[i]`, and reads the content through the
+reference. -/
+private def updateBesideSlot (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("v", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+        nd [.call 1 [.ref (B "v"), .own (lit (u 0)), .own (lit (u 1))] [B "v"] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("v", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+      locals := [("r", if inside then "u64" else "Box<u64>", .ref), ("seen", "u64", .own)],
+      row := [rowWrites "v"],
+      syms := [(100, "i"), (101, "j")],
+      nodes := [
+        nd [.formRef "r" (via "v" (.index "Slots<Box<u64>>" 101 :: if inside then [.field 0] else []))] [1],
+        nd [.update (via "v" [.index "Slots<Box<u64>>" 100]) 2 [] []] [2],
+        nd [.init "seen" (.leaf (bare (via "r" (if inside then [] else [.field 0]))))] [3],
+        nd [.scopeExit [["seen", "r", "i", "j", "v"]]] [4],
+        nd [retUnit] []] },
+    renewed],
+  facts := [(1, .ltLen 100 ⟨.refParam "v", []⟩), (1, .ltLen 101 ⟨.refParam "v", []⟩)] }
+
+/-- An update of what `r` names, `x` or `w` as a branch chose, and then a
+read of the target through `r`, or through a reference to the content of `x`
+formed before where `inside`. -/
+private def updateJoined (inside : Bool) : Lowered := {
+  prog := [{
+      locals := [("x", "Box<u64>", .own), ("w", "Box<u64>", .own), ("c", "bool", .own), ("r", "Box<u64>", .ref),
+        ("part", "u64", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (boxed (u 1))))] [1],
+        nd [.init "w" (.leaf (lit (boxed (u 2))))] [2],
+        nd [.init "c" (.leaf (lit (bool true)))] [3],
+        nd [.formRef "part" (at_ "x" [.field 0])] [4],
+        nd [.formRef "r" (B "x")] [5],
+        nd [.branch (B "c")] [6, 7],
+        nd [.formRef "r" (B "w")] [7],
+        nd [.update (via "r") 1 [] []] [8],
+        nd [.init "seen" (.leaf (bare (if inside then via "part" else via "r" [.field 0])))] [9],
+        nd [.scopeExit [["x", "w", "c", "r", "part", "seen"]]] [10],
+        nd [retStatus 0] []] },
+    renewed] }
+
+/-- The rules of the rejections the model gives a program. -/
+private def rejectedBy (low : Lowered) : List String := (checkOwnership cells low.pr low.prog).map (·.rule)
+
+#guard (rejectedBy (updateBesideSlot false)) == []
+#guard (rejectedBy (updateBesideSlot true)) == ["REF-2"]
+#guard (rejectedBy (updateJoined false)) == []
+#guard (rejectedBy (updateJoined true)) == ["REF-2"]
+
 /- An accepted case exchanges a place it reaches through a reference as the
 exchange's second operand (`swapSamePlace`). -/
 #guard cases.any fun c => c.kind == "accept" && c.low.prog.any fun b => b.nodes.any fun n => n.evs.any fun
