@@ -820,7 +820,7 @@ theorem holder_dead (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.sto
 /-- Where the frame holds a reference into a state, the row begins no
 statement. -/
 theorem outside_state (begins : d.node.beginsAtomic = true) : b.refsOutsideState g.act a d.m.store = true := by
-  have sources := d.toRowWhole.atomic_sources
+  have sources := (d.toRowWhole.outside_state d.reached).1
   unfold atomicSources at sources
   have first := (Bool.and_eq_true_iff.mp sources).1
   simp only [begins, Bool.not_true, Bool.false_or, Bool.and_eq_true] at first
