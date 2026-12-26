@@ -67,16 +67,19 @@ state reads from other chapters beyond the relation language:
 
 L11 is now on main: `Lifted.stated` gives a lifted invariant's clause over
 its part, which is what `carriedClause` is for a setting built by
-`CarryInputs.setting`. That filling, and each other row, is done where a
-setting is built from the parts' own definitions; until then every L8
-statement quantifies over all settings.
+`CarryInputs.setting`. `ChapterInput.chapterSetting` is the setting built from
+the parts' own definitions, and [LEAN-L8/1880.md](LEAN-L8/1880.md) says where
+each of its fields comes from and which are inputs still to be filled. Every
+L8 statement quantifies over all settings.
 
 ### The laws
 
 `StateLaws` (`StateCode.lean`) is what L8 takes from those parts as
-premises. Each field is a theorem the part named owes for a setting built
-from its definitions; until such a setting exists, every statement that
-needs one takes `StateLaws` whole.
+premises. Each field is a theorem the part named owes for the setting built
+from its definitions, `ChapterInput.chapterSetting`;
+[LEAN-L8/1880.md](LEAN-L8/1880.md#where-each-law-comes-from) says which are
+proved of it and which are open. Every statement that needs one takes
+`StateLaws` whole.
 
 | Law | What it says | Owed by |
 | --- | --- | --- |
@@ -110,7 +113,8 @@ needs one takes `StateLaws` whole.
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
 | `part_present` | a value of a type holds a value at each part a step reaches | L3 |
-| `slot_inside` | each offset below the measure `len` selects a slot | L3 |
+| `slot_inside` | in a value of a type whose subscript selects one element (`selectsElement`), each offset below the measure `len` selects a slot. The `len` of `Segments` counts segments, which may be empty | L3 |
+| `equal_values` | two values of an equality type are equal where the steps into fields and payload fields reach all they hold, no part having elements, and find the same variants and integers | L3 |
 | `measure_present` | a value of a type has each measure of the type, in the range of the measure's type | L3 |
 | `same_ty`, `same_ty_refl` | a successful `sameTy` establishes equality and comparing a type with itself succeeds | L3 |
 | `const_names` | a named const's name holds none of the characters a transfer puts in each name it makes: a space, `#`, `?`, `^`, `&` | L3 |
@@ -527,7 +531,7 @@ Three assumptions that these statements share are stronger since #1205:
   first from `StateLaws`, well-formed states at the running arrivals and the
   folded constants. `headAnswersAgree` gives the second from the identities'
   integers (`identityVal`) and the length of the described range, which
-  #1880 owes.
+  #2088 owes.
 
 `ExitDerivedGivesReturn` takes what a real exit gives: the exit's state
 covers the arrival at the exit, the valuation keeps the activation's entry
