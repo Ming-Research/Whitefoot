@@ -34,11 +34,11 @@ def movedOut (f : SourceFn) : List String :=
       | .node "atom" [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (scopeAt f p).lookup x.text
       | _ => none
 
-/-- A source's rows with the second case's parameters, where every edge
+/-- A source's rows with the parameters of the derived sites, where every edge
 releases each binding it leaves but the reference variables and those moved
 out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
-  { source, params := { secondCaseParams with
+  { source, params := { DerivedSites.params with
       release := fun pt act gone =>
         let kept := match source.fn? pt.fn with
           | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f
@@ -237,8 +237,7 @@ def programs : List Program := [
       "  set a[0_u64] = 2_u64;"],
     watch := [("a", [0], cells [2, 1, 0, 0, 0, 0])] },
   { name := "a loop through a reference that each round rebinds alike",
-    source := turning ["  let r = &a[0_u64..3_u64];"] ["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }",
-      "    set r = &a[3_u64..6_u64];"],
+    source := turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
     watch := [("a", [0], cells [0, 1, 2, 0, 1, 2])] },
   { name := "a loop through a reference that each round rebinds to another shape",
     source := unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
@@ -262,7 +261,7 @@ def differs (p : Program) (site : SourceSite) : Bool :=
   let ends := fun (env : Env) => picks.map fun pick =>
     (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2.1)
   let expected := some (p.watch.map fun (_, _, v) => some v)
-  !sitePermitted secondCaseParams p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
+  !sitePermitted DerivedSites.params p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
     (ends taking).all (·.isSome)
 
 def controls : List (Program × SourceSite) := [

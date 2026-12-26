@@ -59,7 +59,7 @@ structure Case where
   /-- The numbers of the offsets of each place listed. -/
   numbers : List (List (Option Nat))
 
-def Case.code (c : Case) : SiteCode := ⟨{ source := c.source, params := secondCaseParams }, [c.site]⟩
+def Case.code (c : Case) : SiteCode := ⟨{ source := c.source, params := params }, [c.site]⟩
 
 /-- What `f` says of the case's reference at its launch: the variable and the
 places listed for it. -/
@@ -90,7 +90,7 @@ def present (L : Ledger) : Ledger :=
 def Case.wrong (c : Case) : List String :=
   let say := fun (ok : Option Bool) (what : String) => if ok == some true then [] else [s!"{c.what}: {what}"]
   let theirs := some (c.places c.slots)
-  say (some ((sitesOf secondCaseParams c.source).contains c.site)) "no site" ++
+  say (some ((sitesOf params c.source).contains c.site)) "no site" ++
     say (c.ask holds) "it holds no place listed" ++
     say (c.ask fun l _ qs => qs.any fun q => selected l q == theirs)
       s!"no place listed selects its slots: {reprStr (c.ask fun l _ qs => qs.map (selected l))}" ++
@@ -99,23 +99,23 @@ def Case.wrong (c : Case) : List String :=
       s!"other numbers: {reprStr (c.ask fun l _ qs => qs.map fun q => q.map fun q =>
         (q.offsets, q.offsets.map (launchOffset l.ledger l.act)))}" ++
     say (c.ask fun l r qs => !holds l r (qs.filter fun q => selected l q != theirs)) "it holds without its place" ++
-    say (c.ask fun l r qs => qs.all (fun q => q.all fun q => q.offsets.isEmpty) || !holds { l with ledger := shifted l.ledger } r qs)
+    say (c.ask fun l r qs => qs.all (fun q => q.all (·.offsets.isEmpty)) || !holds { l with ledger := shifted l.ledger } r qs)
       "it holds by other numbers"
 
 /-- The loop at a position of `main`, the run of `n` statements there. -/
 def loop (p : SPos) : SourceSite := { fn := "main", first := p, form := .loop }
 def run (p : SPos) (n : Nat) : SourceSite := { fn := "main", first := p, count := n }
 
-/-- `q` copies `r`, which leads to the element of `a` at `k`; then `r` is
-rebound and `k` assigned. -/
+/-- `q` copies `r`, which leads to the element of `a` at `k`; then `k` is
+assigned and `r` rebound. -/
 def copied : Source :=
-  six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set k = 2_u64;",
+  six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set k = 2_u64;", "  set r = &a[0_u64];",
     "  set q^ = 1_u64;", "  set a[0_u64] = 2_u64;"]
 
 /-- The part `q` of the run that `r` led to. -/
 def cut : Source :=
-  six ["  let k = 1_u64;", "  let r = &a[k..5_u64];", "  let q = &r^[k..3_u64];", "  set r = &a[3_u64..6_u64];",
-    "  set k = 2_u64;", "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]
+  six ["  let k = 1_u64;", "  let r = &a[k..5_u64];", "  let q = &r^[k..3_u64];", "  set k = 2_u64;",
+    "  set r = &a[3_u64..6_u64];", "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]
 
 /-- `r` leads to `b`, one of two arrays. -/
 def branched : Source :=
@@ -124,8 +124,7 @@ def branched : Source :=
 
 /-- `r` leads to a run at `k` elements into `a`, which each round moves. -/
 def rounds : Source :=
-  turning ["  let r = &a[0_u64..3_u64];"] ["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }",
-    "    set r = &a[3_u64..6_u64];"]
+  turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"])
 
 def alias : Source := unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[i] = i;")
 
@@ -136,9 +135,9 @@ def cases : List Case := [
     array := ("a", [0]), slots := [2, 3], numbers := [[some 1, some 5, some 1, some 3]] },
   { what := "a reference that a branch has rebound", source := branched, site := loop [5], name := "r",
     array := ("b", [1]), slots := [0, 1, 2], numbers := [[some 0, some 3], [some 0, some 3]] },
-  { what := "the first round of a loop that rebinds a reference", source := rounds, site := loop [3, 0, 0], name := "r",
-    array := ("a", [0]), slots := [0, 1, 2], numbers := [[some 0, some 3]] },
-  { what := "the second round", source := rounds, site := loop [3, 0, 0], turn := 1, name := "r", array := ("a", [0]),
+  { what := "the first round of a loop that rebinds a reference", source := rounds, site := loop [3, 0, 0, 0, 0],
+    name := "r", array := ("a", [0]), slots := [0, 1, 2], numbers := [[some 0, some 3]] },
+  { what := "the second round", source := rounds, site := loop [3, 0, 0, 0, 0], turn := 1, name := "r", array := ("a", [0]),
     slots := [3, 4, 5], numbers := [[some 3, some 6]] },
   { what := "the first round's target through a copy, the reference rebound since", source := alias,
     site := loop [4, 0, 2, 0, 0], name := "q", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
@@ -161,6 +160,6 @@ def program : Source :=
     times 2 ["    let x = e^;", "    let y = k;", "    set q^[i] = x;"])
 
 -- The members name two reference variables, and not the one `q` goes through.
-#guard ((⟨{ source := program, params := secondCaseParams }, [loop [7]]⟩ : SiteCode).outerReferences (loop [7])).length == 2
+#guard ((⟨{ source := program, params := params }, [loop [7]]⟩ : SiteCode).outerReferences (loop [7])).length == 2
 
 end FormedReferences

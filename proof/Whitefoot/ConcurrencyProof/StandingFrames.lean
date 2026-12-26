@@ -2,6 +2,7 @@ import Whitefoot.ReferenceLedger
 import Whitefoot.ConcurrencyProof.JoinsOwed
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.FrameSample
+import Whitefoot.SafetyMachine
 
 /-!
 # What a row leaves of what every frame's point satisfies
@@ -91,10 +92,14 @@ private theorem at_goto {p : P} (h : At K x) (on : x.mode.onward = some p) (fram
   · rename_i eq
     exact at_run run fun g hg => by rw [eq] at hg; cases hg
 
+private theorem ended_emit (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).ended = m.ended := by
+  unfold Machine.emit
+  split <;> rfl
+
 theorem facing_frame {g : Frame P} (h : g ∈ x.facing) : ∃ g' ∈ x.frames, g'.act = g.act := by
   unfold Strand.facing facingOf at h
   split at h
-  · rename_i p g' rest eq
+  · rename_i g' rest _ eq
     rcases List.mem_cons.mp h with rfl | old
     · exact ⟨g', by rw [eq]; exact List.mem_cons_self, rfl⟩
     · exact ⟨g, by rw [eq]; exact List.mem_cons_of_mem _ old, rfl⟩
@@ -252,7 +257,9 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     · cases h
     split at h
     · cases h
-      exact .inl (by simp [Machine.emit])
+      exact .inl fun eq => by
+        have none_ := (ended_emit _ _ _).symm.trans eq
+        exact absurd none_ (Option.some_ne_none _)
     cases fs with
     | nil =>
       simp only [List.isEmpty_nil, ↓reduceIte] at h
@@ -346,7 +353,7 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     split at h
     · rename_i hc
       cases h
-      exact .inr (Beside.set (beside.keep (create_strands hc)) id (at_run run (above leads)))
+      exact .inr (Beside.set (beside.keep ((OwnStep.setCounts_strands _ _ _).trans (create_strands hc))) id (at_run run (above leads)))
     · cases h
   case share o dest next =>
     split at h
@@ -403,13 +410,16 @@ private theorem control {env : Env} {st : Strand P} {ctl : Control P} {accs : Li
     split at h
     · rename_i hw
       cases h
-      exact .inr (Beside.set (beside.keep (lifecycleWrite_strands hw)) id (at_run run (above leads)))
+      exact .inr (Beside.set (beside.keep ((OwnStep.setCounts_strands _ _ _).trans (lifecycleWrite_strands hw))) id
+        (at_run run (above leads)))
     · cases h
   case endExecution fn args status =>
     split at h
     · cases h
     · cases h
-      exact .inl (by simp [Machine.emit])
+      exact .inl fun eq => by
+        have none_ := (ended_emit _ _ _).symm.trans eq
+        exact absurd none_ (Option.some_ne_none _)
 
 /-! ## A step -/
 
@@ -457,6 +467,7 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
       | [], .run => x.frames.head?
       | _, _ => none := by
     simp only [rowFrame?, look, Option.bind_some]
+    cases x.pending <;> cases x.mode <;> rfl
   -- No row runs.
   have all : rowFrame? m (.strand s) = none → On K' m := fun none_ y hy g hg => kept none_ _ _ (on y hy g hg)
   cases hp : x.pending with
@@ -464,7 +475,7 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
     rw [hp] at h frame
     dsimp only at h
     have on := all frame
-    exact .inr (owed on (at_alike (on x hx) rfl rfl) h)
+    exact .inr (owed on (by exact at_alike (on x hx) rfl rfl) h)
   | nil =>
     rw [hp] at h frame
     cases hm : x.mode with
@@ -484,7 +495,7 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
           exact this
         have other : ∀ g ∈ fs, g.act ≠ f.act := by
           have nd := struct.once x hx
-          unfold FrameReach.owned keys at nd
+          unfold FrameReach.owned FrameReach.keys at nd
           rw [frames] at nd
           have nd := (List.nodup_append.mp nd).1
           simp only [List.map_cons, List.nodup_cons] at nd
@@ -498,7 +509,7 @@ private theorem own {e : List Effect} (struct : Struct m) (h : stepStrand c env 
           have here : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
           have alive := struct.alive x hx _ (owns here)
           have leads := own_execRow_finishes _ (row f frame alive (mine f here)) ran
-          refine control (s := s) (old := m.store.acts) (K := K') ?_ named (by first | exact hm | rfl) (by exact frames)
+          refine control (s := s) (old := m.store.acts) (K := K') ?_ (by exact named) (by first | exact hm | rfl) (by exact frames)
             (fun g hg => ?_) (fun act ha => ?_) (by rw [members]; exact leads) h
           · refine Beside.keep (m := m) (fun y hy ne g hg => ?_) (FrameSample.afterRow_strands m x.id t evs)
             obtain ⟨g', hg', same⟩ := facing_frame hg
@@ -580,7 +591,9 @@ theorem step {src : StepSource} (reach : Reaches c env (Machine.start c) m) (h :
     obtain ⟨n', e, raw⟩ := stepBy_next h
     have eq := ReplaySteps.commitOf h raw
     subst eq
-    exact own (struct_reaches reach) raw on kept others row
+    rcases own (struct_reaches reach) raw on kept others row with ended | all
+    · exact .inl ended
+    · exact .inr all
   | host s =>
     have on : On K' m := fun y hy g hg => kept rfl _ _ (on y hy g hg)
     simp only [stepAt] at h

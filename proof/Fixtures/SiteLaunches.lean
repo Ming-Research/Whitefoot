@@ -126,7 +126,7 @@ def writing : Machine SourcePt × List (Option Nat) := alone toWrite started fir
 /-- The element of the array at an index. -/
 def slot (i : Nat) : Place := (Place.binding ([], 0) (binderName "a" [0])).below (Layout.slotPath i)
 
-def reading : LaunchReading SourcePt SitePlace String := siteReading code env
+noncomputable def reading : LaunchReading SourcePt SitePlace String := siteReading code env
 
 /-- The value the second iteration computes. -/
 def two : Valuation := fun s => if s == .at 0 then 2 else 0
