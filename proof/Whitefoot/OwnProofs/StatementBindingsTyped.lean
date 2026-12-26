@@ -190,7 +190,7 @@ theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e �
 
 /-- A row keeps the root of a statement binding of a frame, unless the binding is the
 running frame's and the node's last event begins its statement. -/
-theorem row_root (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem row_root {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
     {g : Frame P} {bg : Body Ty} {x : String} (hB : BinderSet.Binder R m g bg x)
     (nl : g.act = f.act → ∀ h gd, node.evs.getLast? ≠ some (Ev.atomicBegin x h gd)) :

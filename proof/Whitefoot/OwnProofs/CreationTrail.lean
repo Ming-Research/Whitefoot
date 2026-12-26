@@ -244,26 +244,30 @@ structure Grows (R : Realized C P Ty) (H H' : List (ObjId × Ty)) (m : Machine P
   listed : ∀ o w, m.walk? o = some w → ∃ t, (o, t) ∈ H
   created : ∀ o t, (o, t) ∈ H → CreatedAs R.code R.env R.prog R.nodeOf m o t
 
-/-- A trail is the start's or goes on from one a step before. -/
-theorem Trail.last (h : Trail R m H) : (m = Machine.start R.code ∧ H = []) ∨
-    ∃ u src H₀, Trail R u H₀ ∧ stepAt R.code R.env u src = some m ∧ ∀ s, src = .strand s → Grows R H₀ H u s := by
-  have once := h.once real
-  cases h with
-  | start => exact .inl ⟨rfl, rfl⟩
-  | @made u _ H₀ s o t before made step =>
-    refine .inr ⟨u, _, H₀, before, step, fun s' eq => ?_⟩
-    obtain rfl := StepSource.strand.inj eq
-    refine ⟨fun _ mem => List.mem_cons_of_mem _ mem, fun o' t' made' => ?_, fun o' t' mem => ?_, once,
-      fun _ _ walk => before.listed real walk, before.created⟩
-    · obtain ⟨rfl, rfl⟩ := creates_one made made'
-      exact List.mem_cons_self
-    · rcases List.mem_cons.mp mem with eq | mem
-      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-        exact .inr made
-      · exact .inl mem
-  | @kept u _ _ src before none_ step =>
-    exact .inr ⟨u, src, H, before, step, fun s eq => ⟨fun _ mem => mem, fun o t made => (none_ s o t eq made).elim,
-      fun _ _ => .inl, once, fun _ _ walk => before.listed real walk, before.created⟩⟩
+/-- A step that creates an object adds it to the list. -/
+theorem Trail.grows_made (h : Trail R m H) {o : ObjId} {t : Ty} (made : Creates R m s o t)
+    (step : stepAt R.code R.env m (.strand s) = some m') : Grows R H ((o, t) :: H) m s where
+  keeps _ mem := List.mem_cons_of_mem _ mem
+  made o' t' made' := by
+    obtain ⟨rfl, rfl⟩ := creates_one made made'
+    exact List.mem_cons_self
+  back o' t' mem := by
+    rcases List.mem_cons.mp mem with eq | mem
+    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+      exact .inr made
+    · exact .inl mem
+  once := (Trail.made h made step).once real
+  listed _ _ walk := h.listed real walk
+  created := h.created
+
+/-- A step that creates none keeps it. -/
+theorem Trail.grows_kept (h : Trail R m H) (none_ : ∀ o t, ¬ Creates R m s o t) : Grows R H H m s where
+  keeps _ mem := mem
+  made o t made := (none_ o t made).elim
+  back _ _ := .inl
+  once := h.once real
+  listed _ _ walk := h.listed real walk
+  created := h.created
 
 end
 

@@ -125,11 +125,10 @@ theorem transfer_typed (reach : R.Reached m) (typed : Typed R H m) (running : Ru
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node', at_, acts, leaves⟩ := stepRealizes_ok hz
-  have single := SelfTransfer.singleton real.2.2.2.1 body atNode
   obtain ⟨b', body', _, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')
-  have single := single (nodeFormed_of_programFormed real.2.1 at_) moves
+  have single := SelfTransfer.singleton real.2.2.2.1 body atNode (nodeFormed_of_programFormed real.2.1 at_) moves
   have cb : c.body = b := by rw [context]
   have ct : c.tc = R.tc := by rw [context]
   have written := (stepLeaves_parts leaves).writesMatchSources

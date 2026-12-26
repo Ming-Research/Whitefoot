@@ -12,7 +12,8 @@ that own nothing (`joining`); a statement that waits or takes effect moves no
 handle (`atomic`). With the rows (`CountControls.control`), each step of a
 run keeps `StrandCount.Count` (`step`), so at every machine a realized run
 reaches each live object has the handles the machine holds
-(`countHandles`).
+(`countHandles`). On one path to a machine the same induction keeps the types
+of those handles (`trailed`).
 -/
 
 namespace Kernel
@@ -782,6 +783,58 @@ theorem committed {k : ObjId → Nat} {u : Machine P} (next : Count R k u hist) 
     next.binders, next.program, next.final, next.live, next.once, next.released, fun H eq =>
       ⟨(next.typed H eq).roots, (next.typed H eq).binders, (next.typed H eq).results⟩⟩
 
+/-- `step` of the machine's step, which records what the strand's did. -/
+theorem strand_step (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (reach : R.Reached m) (run : R.AgreedRun m) (count : Count R (fun _ => 0) m hist)
+    (listed : Listed R hist hist' m s) {m' : Machine P} (taken : stepAt R.code R.env m (.strand s) = some m') :
+    Count R (fun _ => 0) m' hist' := by
+  have taken : stepBy R.code R.env m s = some m' := taken
+  obtain ⟨u, e, hu⟩ := stepBy_next taken
+  have eq : m' = commit u e := by
+    unfold stepBy at taken
+    simp only [hu] at taken
+    split at taken
+    · exact (Option.some.inj taken).symm
+    · cases taken
+  rw [eq]
+  exact committed (step keeps exits starts reach run count listed hu)
+
+/-- A machine that has not ended, each before it reached, holds its handles at
+the types of the creations on each path to it. -/
+theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+    (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
+    (runs : ∀ m, R.Reached m → R.AgreedRun m) {H : List (ObjId × Ty)} (trail : Trail R m H) :
+    (∀ u src, Reaches R.code R.env (Machine.start R.code) u → stepAt R.code R.env u src = some m → R.Reached u) →
+      m.ended = none → Count R (fun _ => 0) m (some H) := by
+  have goes : ∀ {m m' : Machine P} {s : StrandId} {H H' : List (ObjId × Ty)}, R.Reached m → Grows R H H' m s →
+      stepAt R.code R.env m (.strand s) = some m' → Count R (fun _ => 0) m (some H) →
+      Count R (fun _ => 0) m' (some H') := fun reach grows taken old =>
+    strand_step keeps exits starts reach (runs _ reach) old
+      (fun _ eq => ⟨rows, plain, _, rfl, Option.some.inj eq ▸ grows⟩) taken
+  have unended : ∀ {m m' : Machine P} {s : StrandId}, stepAt R.code R.env m (.strand s) = some m' →
+      m.ended = none := fun {_ _ s} taken => by
+    obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
+    exact (stepStrand_next_shape hu).1
+  induction trail with
+  | start => exact fun _ _ => start fun _ eq => (Option.some.inj eq).symm
+  | made before made taken ih =>
+    intro earlier _
+    have here := earlier _ _ before.reaches taken
+    exact goes here (before.grows_made here.1 made taken) taken
+      (ih (fun _ _ path next => here.before path next) (unended taken))
+  | @kept m m' H src before none_ taken ih =>
+    intro earlier live
+    have here := earlier _ _ before.reaches taken
+    cases src with
+    | strand s =>
+      exact goes here (before.grows_kept here.1 fun o t => none_ s o t rfl) taken
+        (ih (fun _ _ path next => here.before path next) (unended taken))
+    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) taken).elim
+    | terminate =>
+      obtain ⟨_, ended, _⟩ := stepAt_terminate taken
+      rw [ended] at live
+      cases live
+
 /-- Every machine of an agreed run keeps the count of its handles, but one
 whose execution the host has ended, which says so in its trace and holds what
 the machine before held. -/
@@ -795,18 +848,10 @@ theorem counted (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R)
     have here : R.Reached m := reach.before (OpenStates.reaches_of_agreed run) taken
     cases src with
     | strand s =>
-      have taken : stepBy R.code R.env m s = some m' := taken
-      obtain ⟨u, e, hu⟩ := stepBy_next taken
-      have eq : m' = commit u e := by
-        unfold stepBy at taken
-        simp only [hu] at taken
-        split at taken
-        · exact (Option.some.inj taken).symm
-        · cases taken
       rcases old here with old | ⟨done, _⟩
-      · rw [eq]
-        exact .inl (committed (step keeps exits starts here run old (fun _ h => nomatch h) hu))
-      · rw [(stepStrand_next_shape hu).1] at done
+      · exact .inl (strand_step keeps exits starts here run old (fun _ h => nomatch h) taken)
+      · obtain ⟨_, _, hu⟩ := stepBy_next (s := s) taken
+        rw [(stepStrand_next_shape hu).1] at done
         cases done
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) taken).elim
     | terminate =>

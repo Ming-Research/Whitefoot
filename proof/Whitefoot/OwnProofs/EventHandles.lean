@@ -514,8 +514,6 @@ theorem pop_kept {p : RPlace Ty} {dest : String} (S : Here d pre (.pop p dest) p
       refine founds.right 3 _ rfl _ T h rfl (OccupiedSlots.append_type ty elemT) ?_
       rw [lv.2, size]
       congr 1
-      rw [List.nil_append]
-      omega
 
 /-! ## A selection and a destructuring -/
 
@@ -570,7 +568,7 @@ theorem arm_kept (S : Here d pre e post s prior) (plain : literalsWithoutHandles
     | some g =>
       have leafTy : leafTyped d.R.tc d.b T (.use q um) = true := by simp [leafTyped, hT]
       have good : GoodHeld d.R.tc H T g :=
-        leaf_found (left := []) (more := []) (by simpa using founds) (fun _ eq => nomatch eq) op leafTy
+        leaf_found (l := .use q um) (left := []) (more := []) (by simpa using founds) (fun _ eq => nomatch eq) op leafTy
       obtain ⟨o, m, rfl, fit⟩ := fits.2 g T op leafTy
       obtain ⟨t, hd, holds⟩ := arm_good arm hT ⟨m, fit⟩ (fun n eq => variant n o eq op)
         (List.mem_of_getElem? hx) good

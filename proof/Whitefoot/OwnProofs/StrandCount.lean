@@ -840,7 +840,7 @@ theorem Count.same {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
   refine old.next (extra := []) live mv mem sid id (by rw [nil]; exact strands) (by rw [nil]; exact nd) target
     (fun _ h => by cases h) (fun o => ?_) (fun o ho no => (no (holding o ho)).elim) (.empty now) (fun _ h => by cases h)
     (fun o _ owes => (owes.not_empty was).elim) (fun _ h => by cases h) (fun _ h => by cases h)
-    (fun x _ _ c => ?_) wait (.empty now) whole ⟨fun _ h => by cases h, fun a i l => .inl (linked a i l)⟩
+    (fun x _ _ c => ?_) wait (.empty now) whole ⟨fun _ h => nomatch h, fun a i l => .inl (linked a i l)⟩
     (fun _ _ _ h => .inl (result ▸ h))
   · have all := hands_keep nd mem id children result o
     have here := sum o
@@ -878,7 +878,7 @@ theorem Count.one {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
   exact old.next (extra := []) live mv mem sid id (by rw [nil]; exact strands) (by rw [nil]; exact nd) target
     (fun _ h => by cases h) (fun o => by rw [strands]; exact sum o) held queue owing kept (fun _ h => by cases h)
     (fun _ h => by cases h) (fun x hx eq c => cover x hx eq (c.elim (fun h => h) fun h => by cases h)) wait passes whole
-    ⟨fun _ h => by cases h, fun a i l => .inl (linked a i l)⟩ given
+    ⟨fun _ h => nomatch h, fun a i l => .inl (linked a i l)⟩ given
 
 end StrandCount
 end Kernel
