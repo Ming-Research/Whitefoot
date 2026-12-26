@@ -51,7 +51,7 @@ theorem Kept.quiet (h : Kept cells temps start m n) (raw : stepStrand c env m s 
 
 /-- The row of an assignment. `stores` are what it leaves in each run, and `temps'`
 the temporaries after it. -/
-theorem Kept.assign (h : Kept cells temps start m n) (raw : stepStrand c env m s = .next m' es) {st : Strand P}
+theorem Kept.assign (h : Kept cells temps start m n) (base : ι) (raw : stepStrand c env m s = .next m' es) {st : Strand P}
     {f : Frame P} {fs : List (Frame P)} (found : m.strand? s = some st) (run : st.mode = .run)
     (idle : st.pending = []) (frames : st.frames = f :: fs) {s₁ : Store} {stores : ι → Store}
     {evs : List RowEvent} {ctl : Control P} (goes : Transfers ctl)
@@ -59,7 +59,9 @@ theorem Kept.assign (h : Kept cells temps start m n) (raw : stepStrand c env m s
     (rows : ∀ i, execRow st.reach (Code.rowAt c f.point f.act) (n i).store [] = .ok (stores i) evs ctl)
     (same : ∀ i, s₁.without (differs cells temps') = (stores i).without (differs cells temps'))
     (holds : Holding cells temps' start fun i r => (stores i).root? r) :
-    ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' := by
+    ∃ n' : ι → Machine P, (∀ i, stepStrand c env (n i) s = .next (n' i) es) ∧ Kept cells temps' start m' n' ∧
+      ∃ q, m'.strand? s = some { st with
+        steps := st.steps + 1, frames := { f with point := q } :: fs, pending := owes st ctl } := by
   have each : ∀ i, ∃ n₁, stepStrand c env (n i) s = .next n₁ es ∧
       (∃ ks ls, Vary (differs cells temps') ks ls m' n₁) ∧
       ∀ r, differs cells temps' r = true → n₁.store.root? r = (stores i).root? r := by
@@ -67,8 +69,10 @@ theorem Kept.assign (h : Kept cells temps start m n) (raw : stepStrand c env m s
     obtain ⟨ks, ls, al⟩ := h.alike i
     obtain ⟨_, n₁, e₁, al₁⟩ := transferAlike al raw found run idle frames goes row (rows i) (same i)
     exact ⟨n₁, e₁, ⟨_, _, al₁⟩, fun r at_ => al₁.at_ at_⟩
-  exact ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, fun i => (each i).choose_spec.2.1,
-    holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩
+  refine ⟨fun i => (each i).choose, fun i => (each i).choose_spec.1, ⟨fun i => (each i).choose_spec.2.1,
+    holds.kept fun i r at_ => (each i).choose_spec.2.2 r at_⟩, ?_⟩
+  obtain ⟨ks, ls, al⟩ := h.alike base
+  exact (transferAlike al raw found run idle frames goes row (rows base) (same base)).1
 
 /-- The places at which the runs differ, one temporary set apart. -/
 theorem differs_put {r : Root} (free : cells r = none) {t : Temp} (temp : temps r = some t) :
