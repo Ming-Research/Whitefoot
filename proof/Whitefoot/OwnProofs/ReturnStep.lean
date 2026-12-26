@@ -191,22 +191,23 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
   have old := below_retyped stack before (return_quiet d ctl) nd store (g :: fs) [] d.f
     (by rw [stack]; exact List.suffix_refl _) waits
   have lower := callers_lower stack
-  have closed : EarlierRefs d.f.act.2 (RowControl.rowMachine d).store := by
+  have closed : EarlierRefs d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact earlierAfterRow d.reached d.running d.ran _
-  have keys : KeysBelow d.f.act.2 (RowControl.rowMachine d).store := by
+  have keys : KeysBelow d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact keysAfterRow d.reached d.running d.ran _
-  have valid : KeepsHeldValid d.f.act.2 (RowControl.rowMachine d).store (RowControl.rowMachine d).trace
+  have valid : KeepsHeldValid d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store
+    (RowControl.rowMachine d).trace
       (dropped d).trace := by
     refine closed.endValid (act := d.f.act) keys (row_record d) (fun r w ts held targets => ?_) d.strand
     rw [store] at held
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts held targets
     exact ⟨i, last⟩
-  have view : BelowView d.f.act.2 (RowControl.rowMachine d).store (dropped d).store := by
+  have view : BelowView d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store (dropped d).store := by
     rw [store]
-    exact BelowView.drop d.store d.f.act
-  have types : ∀ q, RootBelow d.f.act.2 q → d.R.rootTy (g :: fs) (dropped d).store q =
+    exact BelowView.drop (rank := d.R.order.rank) d.store d.f.act
+  have types : ∀ q, RootBelow d.R.order.rank (d.R.order.rank d.f.act) q → d.R.rootTy (g :: fs) (dropped d).store q =
       d.R.rootTy (g :: fs) (RowControl.rowMachine d).store q := by
     intro q _
     rw [store]

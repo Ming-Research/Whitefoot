@@ -66,13 +66,13 @@ private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s f
 omit [Code C P] in
 /-- The places a waiting frame keeps ready read only bindings of that
 frame and of the frames below it. -/
-theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView n x.store y.store)
+theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView R.order.rank n x.store y.store)
     {g above : Frame P} {rest : List (Frame P)} {holes : List Place}
-    (hs : ∀ w ∈ g :: rest, w.act.2 < n)
+    (hs : ∀ w ∈ g :: rest, R.order.rank w.act < n)
     (old : R.PendingHeld x g rest holes above) : R.PendingHeld y g rest holes above := by
   obtain ⟨⟨fn, j, b, a, hn, hb, hu, apart⟩, typed⟩ := old
   refine ⟨⟨fn, j, b, a, hn, hb, hu, fun w hw hvalid q hq => ?_⟩, fun d hd => ?_⟩
-  · rw [view.root _ (show RootBelow n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
+  · rw [view.root _ (show RootBelow R.order.rank n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
   · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed d hd
     exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) hs d t).trans h4⟩
@@ -82,15 +82,15 @@ omit [Code C P] in
 call link when it stays in the same function. The link reads only its entry writes.
 A local result can leave the list of pending sites at the same time. -/
 theorem BelowView.suspended {x y : Machine P} {n : Nat}
-    {before after : List (Frame P)} (view : BelowView n x.store y.store)
-    (hr : EarlierRefs n x.store) (hk : KeysBelow n x.store)
-    (ht : ∀ r, RootBelow n r → R.rootTy after y.store r = R.rootTy before x.store r)
-    (hv : KeepsHeldValid n x.store x.trace y.trace)
+    {before after : List (Frame P)} (view : BelowView R.order.rank n x.store y.store)
+    (hr : EarlierRefs R.order.rank n x.store) (hk : KeysBelow R.order.rank n x.store)
+    (ht : ∀ r, RootBelow R.order.rank n r → R.rootTy after y.store r = R.rootTy before x.store r)
+    (hv : KeepsHeldValid R.order.rank n x.store x.trace y.trace)
     (hw : rangesWellFormed y.store = true)
     {above next : Frame P} {holes : List Place}
-    {extra : List Place} (outside : BelowView.Outside n extra)
+    {extra : List Place} (outside : BelowView.Outside R.order.rank n extra)
     (writes : ∀ b : Body Ty, writeEntryPlaces y.store b above.act = writeEntryPlaces x.store b above.act)
-    (hs : ∀ z ∈ fs, z.act.2 < n)
+    (hs : ∀ z ∈ fs, R.order.rank z.act < n)
     (hact : next.act = above.act) (hd : next.dests = above.dests)
     (hfn : (R.nodeOf next.point).map Prod.fst = (R.nodeOf above.point).map Prod.fst)
     (old : (R.valuedAt m).SuspendedAgree x before (extra ++ holes) above fs) :
@@ -115,7 +115,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
       rw [hact, hd]
       exact view.waits hz writes hwait
     · intro w hw hvalid q hq
-      rw [view.root _ (show RootBelow n (.binding z.act w.name) from hz)] at hq
+      rw [view.root _ (show RootBelow R.order.rank n (.binding z.act w.name) from hz)] at hq
       have c := apart w hw hvalid q hq
       simp only [List.all_append, Bool.and_eq_true] at c ⊢
       exact c.2
@@ -386,7 +386,7 @@ theorem SeqRun.StepFrom.callTypes {entry resume : P} {args : List (String × Hel
     exact stackRootTy_point (prog := R.prog) hfn hk
   have older := (h.rowBound hp hm hs hr).2
   have same : R.rootTy st.frames (bindArgs store act args) r = R.rootTy st.frames store r :=
-    (BelowView.bind store act args).rootTy_eq (R := R) older r
+    (BelowView.bind (rank := R.order.rank) store act args).rootTy_eq (R := R) older r
   rw [← same, ← low]
   cases r with
   | binding a x =>
@@ -492,17 +492,18 @@ theorem SeqRun.StepFrom.callBelow {entry resume : P} {args : List (String × Hel
   obtain ⟨hi, hst, htr, _⟩ := h.callControl hp hm hs hr
   obtain ⟨hpost, hlt⟩ := h.rowBound hp hm hs hr
   have hrow : row.store = store := (afterRow_state m st.id store evs).1
-  have view : BelowView act.2 row.store m'.store := by
+  have view : BelowView R.order.rank (R.order.rank act) row.store m'.store := by
     rw [hrow, hst]
-    exact BelowView.bind store act args
-  have href : EarlierRefs act.2 row.store := by rw [hrow]; exact hpost _
-  have keys : KeysBelow act.2 row.store := by
+    exact BelowView.bind (rank := R.order.rank) store act args
+  have href : EarlierRefs R.order.rank (R.order.rank act) row.store := by rw [hrow]; exact hpost _
+  have keys : KeysBelow R.order.rank (R.order.rank act) row.store := by
     rw [hrow]
     exact keysAfterRow h.1 (h.running hp hm hs) hr _
-  have ht : ∀ r, RootBelow act.2 r → R.rootTy frames m'.store r = R.rootTy st.frames row.store r := by
+  have ht : ∀ r, RootBelow R.order.rank (R.order.rank act) r → R.rootTy frames m'.store r =
+    R.rootTy st.frames row.store r := by
     rw [hrow, hst]
     exact fun r hroot => h.callTypes hp hm hs hr hfn hk hen hcb names r (RootBelow.outside hroot)
-  have hv : KeepsHeldValid act.2 row.store row.trace m'.trace := by
+  have hv : KeepsHeldValid R.order.rank (R.order.rank act) row.store row.trace m'.trace := by
     rw [htr]
     exact fun r _ _ _ _ _ hv => bindEvents_valid row st.id act args r
       (afterRow_record h.2.1.1 _ _ _) (.inl hv)
@@ -510,8 +511,8 @@ theorem SeqRun.StepFrom.callBelow {entry resume : P} {args : List (String × Hel
     obtain ⟨_, _, _, _, _, _, _, hf⟩ := head
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at hf
     exact hf.1.2.2.2
-  have hfa : f.act.2 < act.2 := hlt f (by rw [hs]; exact List.mem_cons_self)
-  have hfs : ∀ z ∈ fs, z.act.2 < act.2 := by
+  have hfa : R.order.rank f.act < R.order.rank act := hlt f (by rw [hs]; exact List.mem_cons_self)
+  have hfs : ∀ z ∈ fs, R.order.rank z.act < R.order.rank act := by
     intro z hz
     exact hlt z (by rw [hs]; exact List.mem_cons_of_mem _ hz)
   have carried := h.resumeCarried (g := caller) hs hi rfl hk hb hu
@@ -575,19 +576,19 @@ theorem resultRoot {u v : Store} {d : Place} {w : Owned}
       | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem EarlierRefs.writeValid {n : Nat} {u : Store} {tr : History} {d : Place}
-    (hr : EarlierRefs n u) (hk : KeysBelow n u) (hd : ¬RootBelow n d.root)
-    (view : BelowView n u m'.store)
+private theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
+    (hr : EarlierRefs rank n u) (hk : KeysBelow rank n u) (hd : ¬RootBelow rank n d.root)
+    (view : BelowView rank n u m'.store)
     (recorded : ∀ r w ts, m'.store.root? r = some w → w.targets = some ts →
       ∃ i, lastBind m'.trace r = some (i, ts, w.support))
     (s a : StrandId) (ht : m'.trace = tr.push ⟨s, Creation.written d, a, false⟩) :
-    KeepsHeldValid n u tr m'.trace := by
+    KeepsHeldValid rank n u tr m'.trace := by
   intro r below w ts hw targets valid
   obtain ⟨i, last⟩ := recorded r w ts ((view.root r below).trans hw) targets
   rw [ht] at last ⊢
   simp only [Creation.last_push, Creation.written] at last
   have bound := (selection_targets targets).mp (hr _ (ov_root?_mem hw) below)
-  have other (q : Place) (hq : RootBelow n q.root) : q.root ≠ d.root := by
+  have other (q : Place) (hq : RootBelow rank n q.root) : q.root ≠ d.root := by
     intro eq
     exact hd (eq ▸ hq)
   exact Creation.write_valid last valid (fun q hq => .inl (other q (bound.1 q hq)))
@@ -615,23 +616,24 @@ theorem localWriteBelow {x y : Machine P} {frames : List (Frame P)} {above : Fra
     (root : d.root = .binding above.act name) (user : machineName name = false)
     (stored : y.store = x.store.setRoot (.binding above.act name) (some (.owned v)))
     (trace : y.trace = x.trace.push ⟨s, Creation.written d, a, false⟩)
-    (earlier : EarlierRefs above.act.2 x.store) (keys : KeysBelow above.act.2 x.store)
+    (earlier : EarlierRefs R.order.rank (R.order.rank above.act) x.store)
+      (keys : KeysBelow R.order.rank (R.order.rank above.act) x.store)
     (recorded : ∀ r w ts, y.store.root? r = some w → w.targets = some ts →
       ∃ i, lastBind y.trace r = some (i, ts, w.support))
     (ranges : rangesWellFormed x.store = true)
     (types : R.rootTy frames y.store = R.rootTy frames x.store)
-    (older : ∀ z ∈ fs, z.act.2 < above.act.2)
+    (older : ∀ z ∈ fs, R.order.rank z.act < R.order.rank above.act)
     (old : (R.valuedAt m).SuspendedAgree x frames extra above fs) :
     (R.valuedAt m).SuspendedAgree y frames [] above fs := by
-  have view : BelowView above.act.2 x.store y.store := by
+  have view : BelowView R.order.rank (R.order.rank above.act) x.store y.store := by
     rw [stored]
     exact BelowView.commit _ _ _ _
-  have away : ¬RootBelow above.act.2 d.root := by
+  have away : ¬RootBelow R.order.rank (R.order.rank above.act) d.root := by
     rw [root]
     exact Nat.lt_irrefl _
-  have valid : KeepsHeldValid above.act.2 x.store x.trace y.trace :=
+  have valid : KeepsHeldValid R.order.rank (R.order.rank above.act) x.store x.trace y.trace :=
     earlier.writeValid keys away view recorded s a trace
-  have outside : BelowView.Outside above.act.2 extra := by
+  have outside : BelowView.Outside R.order.rank (R.order.rank above.act) extra := by
     intro p mem
     obtain rfl := under p mem
     exact away

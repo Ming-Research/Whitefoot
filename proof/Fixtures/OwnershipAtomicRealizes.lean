@@ -216,14 +216,14 @@ private def atomicSelection : Option (ActId × Root) := do
 #guard atomicSelection == some (([], 0), .state ([], 0))
 
 -- ExitStackOrigins asks for accessibility of that selection.
-example (act : ActId) (o : ObjId) : ExitFacts.accessible act (.state o) := by
-  simp [ExitFacts.accessible]
+example (act : ActId) (o : ObjId) : ExitFacts.accessible .machine act (.state o) := by
+  simp [ExitFacts.accessible, ActOrder.machine]
 
 -- The shared state is accessible across strands, the other strand's
 -- binding of that state is not. A caller cannot reach a callee's binding.
-example : ¬ ExitFacts.accessible ([], 0) (.binding ([0], 0) valueW) ∧
-    ¬ ExitFacts.accessible ([], 0) (.binding ([], 1) valueM) := by
-  simp [ExitFacts.accessible]
+example : ¬ ExitFacts.accessible .machine ([], 0) (.binding ([0], 0) valueW) ∧
+    ¬ ExitFacts.accessible .machine ([], 0) (.binding ([], 1) valueM) := by
+  simp [ExitFacts.accessible, ActOrder.machine]
 
 /-- The transcription with the further handle, at node 3 of `main`, written
 to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses

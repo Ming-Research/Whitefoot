@@ -114,7 +114,7 @@ def Frames.At (T : Frames P Ty) (R : SeqRun C P Ty) (g : Frame P) (b : Body Ty) 
 
 /-- What no write changes of the stack. -/
 structure Frames.Static (T : Frames P Ty) (R : SeqRun C P Ty) : Prop where
-  order : T.all.Pairwise fun f g => g.act.2 < f.act.2
+  order : T.all.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act
   body : ∃ fn r, R.nodeOf T.f.point = some (fn, r) ∧ R.prog[fn]? = some T.b
   paths : ∀ z ∈ T.a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved
 

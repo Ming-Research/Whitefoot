@@ -147,7 +147,7 @@ def belowTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Trac
     · have top := top_frame reach run
       have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
         intro eq
-        have lt := top.2.2
+        have lt := top.2.1
         rw [← eq] at lt
         exact Nat.lt_irrefl _ lt
       exact unbound reach run res ne (fresh_call reach f.origin) hx point

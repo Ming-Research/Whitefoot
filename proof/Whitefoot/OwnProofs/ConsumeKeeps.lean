@@ -1857,9 +1857,9 @@ def ParamAvoid (d : Root) (s : Store) (act : ActId) (b : Body Ty) : Prop :=
     (b.inRow x = true → NamedAvoids d s act (entryName x)) ∧ NamedAvoids d s act (tempName "arg" i)
 
 omit [DecidableEq Ty] in
-theorem paramAvoid_of_parameterRoots {d : Root} {s : Store} {act : ActId} {b : Body Ty}
-    (hpar : ExitFacts.parameterRoots s act b)
-    (hP : ∀ r, (ExitFacts.accessible act r ∧ ∀ y, r ≠ Root.binding act y) → r ≠ d) :
+theorem paramAvoid_of_parameterRoots {ord : ActOrder} {d : Root} {s : Store} {act : ActId} {b : Body Ty}
+    (hpar : ExitFacts.parameterRoots ord s act b)
+    (hP : ∀ r, (ExitFacts.accessible ord act r ∧ ∀ y, r ≠ Root.binding act y) → r ≠ d) :
     ParamAvoid d s act b := by
   intro i x t hi
   refine ⟨fun _ held hheld => ?_, fun held hheld => ?_⟩
@@ -1898,7 +1898,7 @@ theorem frameUnread_of_origins {R : SeqRun C P Ty} {m : Machine P} {d : Root} {g
     (hhold : ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
       ∀ h ∈ a.holders, h.invalid = none → NamedAvoids d m.store g.act h.name)
     (hrecs : ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
-      ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act)) :
+      ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act)) :
     FrameUnread R m d g := by
   refine ⟨hentN, htmp, fun fn j b a hn hb ha => ⟨hlive fn j b a hn hb ha, ?_, ?_,
     hhold fn j b a hn hb ha, ?_⟩⟩
@@ -1919,17 +1919,17 @@ omit [Code C P] in
 /-- A frame that cannot reach `d` and has no binding at it reads nothing of
 it, by the origins of its references (`ExitStackOrigins`). -/
 theorem frameUnread_of_inaccessible {R : SeqRun C P Ty} {m : Machine P} {d : Root} {g : Frame P}
-    (hacc : ¬ ExitFacts.accessible g.act d) (hoff : ∀ n, Root.binding g.act n ≠ d)
+    (hacc : ¬ ExitFacts.accessible R.order g.act d) (hoff : ∀ n, Root.binding g.act n ≠ d)
     (horig : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act)) :
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act)) :
     FrameUnread R m d g :=
   frameUnread_of_origins (fun _y => hoff _) (fun _i => hoff _)
     (fun _ _ _ _ _ _ _ x _ => hoff x)
     (fun fn j b a hn hb ha => paramAvoid_of_parameterRoots (horig fn j b a hn hb ha).1
       (fun _r hr h => hacc (h ▸ hr.1)))
     (fun fn j b a hn hb ha h hh hv held hheld =>
-      heldAvoids_of_rootsOf (Q := ExitFacts.accessible g.act) (fun _r hr h' => hacc (h' ▸ hr))
+      heldAvoids_of_rootsOf (Q := ExitFacts.accessible R.order g.act) (fun _r hr h' => hacc (h' ▸ hr))
         (fun ts hts => (((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts).2))
     (fun fn j b a hn hb ha => (horig fn j b a hn hb ha).2)
 
@@ -1942,8 +1942,8 @@ theorem frameUnread_running_binding {R : SeqRun C P Ty} {m : Machine P} {f : Fra
       h.name ≠ x ∧ ∀ held ts, m.store.root? (.binding f.act h.name) = some held → held.targets = some ts →
         ExitFacts.rootsOf ts held.support (· ≠ Root.binding f.act x))
     (horig : ExitFacts.atFrame R f fun b a =>
-      ExitFacts.parameterRoots m.store f.act b ∧
-        ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible f.act)) :
+      ExitFacts.parameterRoots R.order m.store f.act b ∧
+        ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible R.order f.act)) :
     FrameUnread R m (.binding f.act x) f :=
   frameUnread_of_origins (fun y h => hne1 y (Root.binding.inj h).2.symm)
     (fun i h => hne2 i (Root.binding.inj h).2.symm)
@@ -1977,15 +1977,16 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
   have hids : st.id = s := strand?_id hst
   have horder := StackOrder.activationOrder hreach hmem
   rw [hfr] at horder
-  have hcallers : ∀ g ∈ callers, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2 := (List.pairwise_cons.mp horder).1
-  have hfid : f.act.1 = s :=
+  have hcallers : ∀ g ∈ callers, R.order.home g.act.1 = R.order.home f.act.1 ∧ R.order.rank g.act <
+    R.order.rank f.act := (List.pairwise_cons.mp horder).1
+  have hfid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids hreach hend hmem f (by rw [hfr]; exact List.mem_cons_self)).trans hids
   have hsame : ∀ t st', m.strand? t = some st' → t = s → st' = st := by
     intro t st' hst' hts
     rw [hts] at hst'
     exact Option.some.inj (hst'.symm.trans hst)
   have apart : ∀ t st', m.strand? t = some st' → ∀ g ∈ (if t = s then st'.frames.drop 1 else st'.frames),
-      ¬ ExitFacts.accessible g.act p.root ∧ ∀ n, Root.binding g.act n ≠ p.root := by
+      ¬ ExitFacts.accessible R.order g.act p.root ∧ ∀ n, Root.binding g.act n ≠ p.root := by
     intro t st' hst' g hg
     rw [hx]
     by_cases hts : t = s
@@ -1994,8 +1995,7 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
       obtain ⟨he1, hlt⟩ := hcallers g hg'
       refine ⟨?_, ?_⟩
       · intro hacc
-        obtain ⟨_, h2⟩ := hacc
-        exact Nat.not_le_of_lt hlt h2
+        exact Nat.not_le_of_lt hlt hacc.le
       · intro n h
         have := (Root.binding.inj h).1
         rw [this] at hlt
@@ -2010,7 +2010,7 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
         exact hts (hid'.symm.trans (hgid.symm.trans (h1.symm.trans hfid)))
       · intro n h
         have := (Root.binding.inj h).1
-        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg Prod.fst this).trans hfid)))
+        exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg (fun a : ActId => R.order.home a.1) this).trans hfid)))
   have hmemIf : ∀ (t : StrandId) (st' : Strand P) (g : Frame P),
       g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
     intro t st' g hg
@@ -2044,7 +2044,7 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
       rw [e, hfr] at hg
       rcases List.mem_cons.mp hg with hgf | hgc
       · rw [hgf] at hnb
-        exact hnb x (hqd.trans hx)
+        exact Nat.lt_irrefl _ (hnb _ x (hqd.trans hx))
       · exact (apart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)).1 (hqd ▸ hacc)
     · have hg' : g ∈ (if t = s then st'.frames.drop 1 else st'.frames) := by rw [ite_eq_right hts]; exact hg
       exact (apart t st' hst' g hg').1 (hqd ▸ hacc)
@@ -2061,7 +2061,7 @@ theorem rootUnheld_binding {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {s
 frozen value or the word of an object. -/
 theorem rootUnheld_inaccessible {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {d : Root}
     (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
-    (hacc : ∀ a, ¬ ExitFacts.accessible a d) (hnb : ∀ a n, Root.binding a n ≠ d) :
+    (hacc : ∀ a, ¬ ExitFacts.accessible R.order a d) (hnb : ∀ a n, Root.binding a n ≠ d) :
     RootUnheld R m s d where
   unread t st' hst' g hg :=
     frameUnread_of_inaccessible (hacc _) (fun n => hnb _ n)

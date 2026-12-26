@@ -214,21 +214,15 @@ theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {cal
     · exact Or.inl ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ hg, hact, Or.inl ho⟩
   · exact Or.inl ⟨y, hy', hpy⟩
 
-/-- A binding a frame's saved destination names is an earlier activation of the frame's
-own origin. -/
+/-- A binding a frame's saved destination names is of an earlier activation the frame's
+strand runs. -/
 theorem destsBelowAct {K : Machine P → Prop} (h : R.ReachedWith K m) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
-    (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
-  obtain ⟨hbef, hne⟩ := StackOrder.destsBelow h mem f hf d hd
-  rw [hr] at hbef hne
-  obtain ⟨e1, e2⟩ := hbef
-  refine ⟨e1, ?_⟩
-  rcases Nat.lt_or_eq_of_le e2 with lt | eq
-  · exact lt
-  · exfalso
-    have : a = f.act := Prod.ext e1 eq
-    subst this
-    exact hne x rfl
+    (hr : d.root = .binding a x) :
+    R.order.home a.1 = R.order.home f.act.1 ∧ R.order.rank a < R.order.rank f.act := by
+  obtain ⟨hbef, below⟩ := StackOrder.destsBelow h mem f hf d hd
+  rw [hr] at hbef
+  exact ⟨hbef.1, below a x hr⟩
 
 /-- No place that any strand's frame saves as a destination is the root of a binding of
 the running frame's activation: a frame saves only bindings of strictly older activations. -/

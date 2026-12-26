@@ -36,21 +36,38 @@ def records {Ty : Type} (store : Store) (trace : History) (act : ActId) (a : ASt
       recorded trace 0 r ts held.support ∧ rootsOf ts held.support allowed
 
 /-- An activation can reach its own bindings and those of older activations
-on the same strand, named constants and shared state [SHARE-2]. This bound
+the same strand runs, named constants and shared state [SHARE-2]. This bound
 on roots does not establish the lifetime of a shared object. -/
-def accessible (act : ActId) : Root → Prop
-  | .binding a _ => a.1 = act.1 ∧ a.2 ≤ act.2
+def accessible (ord : ActOrder) (act : ActId) : Root → Prop
+  | .binding a _ => ord.home a.1 = ord.home act.1 ∧ (a = act ∨ ord.rank a < ord.rank act)
   | .constant _ | .state _ => True
   | _ => False
+
+theorem accessible.self {ord : ActOrder} {act : ActId} {x : String} : accessible ord act (.binding act x) :=
+  ⟨rfl, .inl rfl⟩
+
+/-- No binding an activation can reach has a greater rank. -/
+theorem accessible.le {ord : ActOrder} {a act : ActId} {x : String} (h : accessible ord act (.binding a x)) :
+    ord.rank a ≤ ord.rank act := by
+  rcases h.2 with rfl | lt
+  · exact Nat.le_refl _
+  · exact Nat.le_of_lt lt
+
+/-- An activation can reach what an older one of its strand can. -/
+theorem accessible.up {ord : ActOrder} {b act : ActId} {r : Root} (h : accessible ord b r)
+    (home : ord.home b.1 = ord.home act.1) (lt : ord.rank b < ord.rank act) : accessible ord act r := by
+  cases r with
+  | binding a x => exact ⟨h.1.trans home, .inr (Nat.lt_of_le_of_lt h.le lt)⟩
+  | _ => exact h
 
 /-- A reference parameter's entry target and its next argument at a self
 transfer can reach only older bindings, constants or shared state [FN-10].
 This includes each key set the reference depends on [PRE-1]. -/
-def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
+def parameterRoots {Ty : Type} (ord : ActOrder) (store : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
     ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,
       store.root? (.binding act name) = some held → held.targets = some ts →
-      rootsOf ts held.support (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
+      rootsOf ts held.support (fun r => accessible ord act r ∧ ∀ y, r ≠ .binding act y)
 
 /-- Read the analysis at a frame's current node, including the resume node
 of a caller and the destination of an exit with releases still pending. -/
@@ -81,10 +98,10 @@ def ExitStackOrigins : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P),
     R.Reached m → m.ended = none → m.strand? s = some st →
-    st.redirect = [] ∧ st.frames.Pairwise (fun f g => g.act.2 < f.act.2) ∧
+    st.redirect = [] ∧ st.frames.Pairwise (fun f g => R.order.rank g.act < R.order.rank f.act) ∧
     ∀ f ∈ st.frames, ExitFacts.atFrame R f fun b a =>
-      ExitFacts.parameterRoots m.store f.act b ∧
-      ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible f.act)
+      ExitFacts.parameterRoots R.order m.store f.act b ∧
+      ExitFacts.records m.store m.trace f.act a (ExitFacts.accessible R.order f.act)
 
 /-- After the row, the output state's surviving holders and the waiting
 frames' holders have matching records disjoint from the coming scope end.
@@ -132,7 +149,7 @@ def PendingHeadOrigin : Prop :=
     | .release p _ =>
       (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
       (∃ f callers, st.frames = f :: callers ∧ ExitFacts.bindingRelease R m.store f p tail) ∨
-      ∃ a : ActId, st.frames = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
-    | .drop a => st.frames = [] ∧ a.1 = s ∧ tail = []
+      ∃ a : ActId, st.frames = [] ∧ R.order.home a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]
+    | .drop a => st.frames = [] ∧ R.order.home a.1 = s ∧ tail = []
 
 end Kernel

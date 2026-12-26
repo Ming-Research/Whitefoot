@@ -164,7 +164,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
   obtain ⟨_, rfl, rfl⟩ := last'
   have ne : f.act ≠ (f.origin, (m.counts f.origin).acts) := by
     intro eq
-    have lt := (StateRuns.top_frame reach run).2.2
+    have lt := (StateRuns.top_frame reach run).2.1
     rw [eq] at lt
     exact Nat.lt_irrefl _ lt
   refine ⟨w, ?_, ht, rfl⟩
@@ -229,7 +229,7 @@ private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.facts whe
     have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
     rw [stack] at order
     have lt := ((List.pairwise_cons.mp order).1 g hg).2
-    exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
+    exact fun eq => Nat.ne_of_lt lt (congrArg R.order.rank eq)
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ => by
     have kept := call_entries_recorded reach run res after store
     exact ⟨m, s, st, f, u, es, entry, args, reach, run, rfl, res, rfl, kept⟩
@@ -280,18 +280,18 @@ private theorem reached_calls (h : R.Reached m) (live : m.ended = none) (mem : s
     simp only [mode] at ready
     exact calls_running logged ready.2
 
-/-- The frames of a strand, each newer than every caller, with the call that
+/-- The frames of a strand, each of a greater rank than every caller, with the call that
 began it: its destinations and the point where its caller waits come from one
 execution of the caller's row, and each reference an entry binding of the
 caller holds in `now` was there when that row started. -/
 def StackBelow (R : SeqRun C P Ty) (now : Store) : Nat → List (Frame P) → Prop
   | _, [] => True
-  | n, f :: fs => f.origin = f.act.1 ∧ f.act.2 < n ∧
+  | n, f :: fs => R.order.home f.origin = R.order.home f.act.1 ∧ R.order.rank f.act < n ∧
     CalledBy R (fun s a => CallScope.EntriesFrom s now a) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
-    StackBelow R now f.act.2 fs
+    StackBelow R now (R.order.rank f.act) fs
 
 theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBelow R now n fs) :
-    ∀ f ∈ fs, f.act.2 < n := by
+    ∀ f ∈ fs, R.order.rank f.act < n := by
   induction fs generalizing n with
   | nil => simp
   | cons g gs ih =>
@@ -302,8 +302,9 @@ theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBe
     · exact Nat.lt_trans (ih h.2.2.2 f hf) h.2.1
 
 private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
-    fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) → (∀ g ∈ fs, g.origin = g.act.1) →
-    (∀ g ∈ fs, g.act.2 < n) → Calls R now fs → StackBelow R now n fs := by
+    fs.Pairwise (fun f g => R.order.home g.act.1 = R.order.home f.act.1 ∧ R.order.rank g.act < R.order.rank f.act) →
+    (∀ g ∈ fs, R.order.home g.origin = R.order.home g.act.1) →
+    (∀ g ∈ fs, R.order.rank g.act < n) → Calls R now fs → StackBelow R now n fs := by
   induction fs with
   | nil => exact fun _ _ _ _ => True.intro
   | cons f fs ih =>
@@ -316,12 +317,17 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
 theorem SeqRun.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
-    StackBelow R m.store (m.counts st.id).acts st.frames := by
+    StackBelow R m.store ((st.frames.head?.map fun f => R.order.rank f.act).getD 0 + 1) st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)
-    (reached_calls h live mem)
-  rw [← ExitHistory.frame_ids h live mem g hg]
-  exact StackOrder.counted h mem hg
+  have order := StackOrder.activationOrder h mem
+  refine stackBelow order (StackOrder.frameOrigin h mem) (fun g hg => ?_) (reached_calls h live mem)
+  cases frames : st.frames with
+  | nil => simp [frames] at hg
+  | cons f fs =>
+    rw [frames] at hg order
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact Nat.lt_succ_self _
+    · exact Nat.lt_succ_of_lt ((List.pairwise_cons.mp order).1 g hg).2
 
 end
 
@@ -376,7 +382,7 @@ theorem writesNotConstant (h : R.Reached m) {now : Store} {frames : List (Frame 
         simp only [WaitingView.allows, coverHeld, root, Bool.false_or, Bool.and_eq_true] at hv
         obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp hv.1.1
         rw [StackBelow] at stack
-        exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' c
+        exact ih (holes ++ above.dests) g (R.order.rank above.act) tail stack.2.2.2 fn r bg gpoint gb q' hq' c
           ((ov_covers_iff.mp cq).1.symm.trans root)
       · cases allows
 

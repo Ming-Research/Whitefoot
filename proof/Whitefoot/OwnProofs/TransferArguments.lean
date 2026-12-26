@@ -158,7 +158,7 @@ private theorem caller_plain (frames : R.ReachableFrames) (form : transfersFollo
 /-- A row leaves the bindings of a frame of another strand as they are. -/
 private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
     (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) {y : Strand P}
-    (mem : y ∈ m.strands) (ne : y.id ≠ st.id) (own : g.act.1 = y.id) (x : String) :
+    (mem : y ∈ m.strands) (ne : y.id ≠ st.id) (own : R.order.home g.act.1 = y.id) (x : String) :
     u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
   have sid := ExitOthers.strand_id run.2.2.1
   have found : m.strand? y.id = some y :=
@@ -169,7 +169,7 @@ private theorem other_root (frames : R.ReachableFrames) (reach : R.Reached m)
   rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, stack] at agree
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := agree
   rw [← stack] at agrees
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 here f (by rw [stack]; exact List.mem_cons_self)).trans sid
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st here).within
   have apart : y.id ≠ s := by rw [← sid]; exact ne

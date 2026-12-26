@@ -403,14 +403,14 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
 theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
     (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs ctl) {y : Strand P} (hy : y ∈ m.strands) (ne : y.id ≠ st.id)
-    {r : Root} (read : StrandLocal.Readable y.id y.holding r) : RootKept.Same r m.store store := by
+    {r : Root} (read : StrandLocal.Readable R.order.home y.id y.holding r) : RootKept.Same r m.store store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
   have top : f ∈ st.frames := by
     rw [stack]
     exact List.mem_cons_self
-  have fid : f.act.1 = s := (ExitHistory.frame_ids reach running.2.1 mem f top).trans id
+  have fid : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach running.2.1 mem f top).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have apart := ExitSeparate.exit_writes_apart reach running res (running_agrees run running stack).1 fid within
     (by rw [← id]; exact ne) (holdingsDisjoint reach (by rw [← id]; exact ne) running.2.2.1

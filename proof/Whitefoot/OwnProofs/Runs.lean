@@ -23,9 +23,32 @@ machinery over part L4's relation and part L1's machine.
 
 namespace Kernel
 
-/-- What a proof about a run is given: what `Realized` gives, and the steps of
-the run. -/
+/-- How a run orders the activations of its machines. The machine names an
+activation by an origin and a number of that origin. -/
+structure ActOrder where
+  /-- The strand that runs the activations of an origin. -/
+  home : StrandId → StrandId
+  /-- A number that grows up the stack of a strand. -/
+  rank : ActId → Nat
+
+/-- The order of the machine's own runs: each strand runs the activations of
+its own origin, and their numbers grow up its stack. -/
+def ActOrder.machine : ActOrder := ⟨id, (·.2)⟩
+
+/-- The later activations of one origin have the greater ranks. -/
+structure ActOrder.Lawful (ord : ActOrder) : Prop where
+  rises : ∀ (s : StrandId) {j k : Nat}, j < k → ord.rank (s, j) < ord.rank (s, k)
+
+theorem ActOrder.Lawful.mono {ord : ActOrder} (law : ord.Lawful) (s : StrandId) {j k : Nat} (le : j ≤ k) :
+    ord.rank (s, j) ≤ ord.rank (s, k) := by
+  rcases Nat.lt_or_eq_of_le le with lt | rfl
+  · exact Nat.le_of_lt (law.rises s lt)
+  · exact Nat.le_refl _
+
+/-- What a proof about a run is given: what `Realized` gives, the order of the
+run's activations, and the steps of the run. -/
 structure SeqRun (C P Ty : Type) extends Realized C P Ty where
+  order : ActOrder
   /-- The run goes from a machine to the next by a step of a source. -/
   Goes : Machine P → StepSource → Machine P → Prop
 
@@ -65,11 +88,11 @@ def PassesAbove (R : SeqRun C P Ty) (s : StrandId) (d : Nat) : Machine P → Mac
 variable [Code C P]
 
 /-- What the run's machines and steps are to the machine's own: every machine
-it reaches is one an execution reaches, and every step it takes from there is
-the machine's. -/
+it reaches is one an execution reaches, each strand there runs the activations
+of its own origin, and every step the run takes from there is the machine's. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
-  ∀ m : Machine P, R.Passes (Machine.start R.code) m →
-    Reaches R.code R.env (Machine.start R.code) m ∧
+  R.order.Lawful ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
+    Reaches R.code R.env (Machine.start R.code) m ∧ (∀ x ∈ m.strands, R.order.home x.id = x.id) ∧
       ∀ src m', R.Goes m src m' → stepAt R.code R.env m src = some m'
 
 /-- `m` is a machine of the run. -/
@@ -88,12 +111,19 @@ theorem At.start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.At (Machin
 
 /-- An execution reaches a machine of the run. -/
 theorem At.raw {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : Reaches R.code R.env (Machine.start R.code) m :=
-  (h.1 m h.2).1
+  (h.1.2 m h.2).1
+
+theorem At.lawful {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.order.Lawful := h.1.1
+
+/-- A strand of a machine of the run runs the activations of its own origin. -/
+theorem At.home {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {x : Strand P} (mem : x ∈ m.strands) :
+    R.order.home x.id = x.id :=
+  (h.1.2 m h.2).2.1 x mem
 
 /-- A step of the run is the machine's. -/
 theorem At.honest {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
     stepAt R.code R.env m src = some m' :=
-  (h.1 m h.2).2 src m' goes
+  (h.1.2 m h.2).2.2 src m' goes
 
 /-- `ReachableWellFormed` of the machines of every run. -/
 def MachinesWellFormed : Prop :=

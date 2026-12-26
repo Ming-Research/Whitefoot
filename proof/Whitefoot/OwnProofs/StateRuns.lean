@@ -233,14 +233,13 @@ private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.R
   exact ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
 
 theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) :
-    f.act.1 = f.origin ∧ RootAligned R m.store f ∧ f.act.2 < (m.counts f.act.1).acts := by
+    RootAligned R m.store f ∧ FrameStep.Allocated m f.act := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := run
   have mem := List.mem_of_find?_eq_some found
   have ready := rootAligned_ready reach live mem
   simp only [ExitHistory.Ready, mode] at ready
   have hf : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
-  obtain ⟨id, origin, aligned⟩ := ready f hf
-  exact ⟨id.trans origin.symm, aligned, StackOrder.counted reach mem hf⟩
+  exact ⟨(ready f hf).2.2, reach.2.2.1.allocated mem hf⟩
 
 theorem fresh_call {K : Machine P → Prop} (reach : R.ReachedWith K m) (o : StrandId) (name : String) :
     m.store.root? (.binding (o, (m.counts o).acts) name) = none := by
@@ -338,7 +337,7 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
   have top := top_frame reach run
   have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
     intro eq
-    have lt := top.2.2
+    have lt := top.2.1
     rw [← eq] at lt
     exact Nat.lt_irrefl _ lt
   have origin : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
@@ -380,7 +379,7 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
         origin := f.origin ++ [(m.counts f.origin).started] } := by
   intro fn j b a pt hb ha
   have top := top_frame reach run
-  obtain ⟨land, passed⟩ := row_landing reach run res top.2.1
+  obtain ⟨land, passed⟩ := row_landing reach run res top.1
   obtain ⟨callee, hentry, names⟩ := land.2
   change R.nodeOf entry = some (fn, j) at pt
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
@@ -391,10 +390,9 @@ theorem start_entry {entry n : P} {args : List (String × Held)} {dest : Option 
     exact names_nodup reach hb
   have ne : ((f.origin ++ [(m.counts f.origin).started], 0) : ActId) ≠ f.act := by
     intro eq
-    have same : f.origin ++ [(m.counts f.origin).started] = f.origin :=
-      (congrArg Prod.fst eq).trans top.1
-    have len := congrArg List.length same
-    simp at len
+    have reserved := top.2.2
+    rw [← eq] at reserved
+    exact Nat.lt_irrefl _ (reserved _ _ (List.prefix_refl _))
   have empty : ∀ h ∈ a.holders, h.invalid = none → ∀ o,
       ¬ selectsState N.store (f.origin ++ [(m.counts f.origin).started], 0) h.name o := by
     intro h hh valid o sel

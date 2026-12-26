@@ -49,10 +49,10 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
 root the strand reads. -/
 theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllAgree m) (shares : R.AllShare m)
     (hs : m.strand? s = some st) {u : Store}
-    (same : ∀ r, StrandLocal.Readable s st.holding r → u.root? r = m.store.root? r) :
+    (same : ∀ r, StrandLocal.Readable R.order.home s st.holding r → u.root? r = m.store.root? r) :
     ∀ g ∈ st.frames, Keeps R (R.val m g) u st.frames g := by
   intro g mem
-  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
+  have ids : ∀ g ∈ st.frames, R.order.home g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
       (ExitOthers.strand_id hs)
   have types : R.rootTy st.frames u = R.rootTy st.frames m.store :=
@@ -477,13 +477,13 @@ theorem joined_frameless (reach : R.Reached m) {ids : List StrandId} (done : wai
 omit [Code C P] [DecidableEq Ty] in
 /-- Dropping the first activations of the joined strands leaves what every
 other strand reads. -/
-theorem dropped_reads {ids : List StrandId} (u : Store) {t : StrandId} {holding : List ObjId} (no : t ∉ ids)
-    {r : Root} (reads : StrandLocal.Readable t holding r) :
+theorem dropped_reads {home : StrandId → StrandId} {ids : List StrandId} (homes : ∀ i ∈ ids, home i = i) (u : Store)
+    {t : StrandId} {holding : List ObjId} (no : t ∉ ids) {r : Root} (reads : StrandLocal.Readable home t holding r) :
     (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r := by
   refine StoreSame.foldDrop_same _ u fun a ha y eq => ?_
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
   subst eq
-  have same : i = t := reads
+  have same : i = t := (homes i hi).symm.trans reads
   exact no (same ▸ hi)
 
 /-- A step of a strand that joins goes on at the join's edge. -/
@@ -510,14 +510,16 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
   have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have ids' : ∀ g ∈ st.frames, g.act.1 = s :=
+  have waitedHome := joins.home reach.2.2.1
+  have ids' : ∀ g ∈ st.frames, R.order.home g.act.1 = s :=
     fun g hg => (ExitHistory.frame_ids reach live mem g hg).trans sid
   have apart : ∀ {t : StrandId} {o : Strand P}, m.strand? t = some o → o.frames ≠ [] → t ∉ ids :=
     fun ho frames => joined_frameless reach done ho frames
   have notMine : s ∉ ids := apart hs (by rw [hfr]; exact List.cons_ne_nil _ _)
-  have lower : ∀ (u : Store) (t : StrandId) (holding : List ObjId), t ∉ ids → ∀ r, StrandLocal.Readable t holding r →
+  have lower : ∀ (u : Store) (t : StrandId) (holding : List ObjId), t ∉ ids →
+    ∀ r, StrandLocal.Readable R.order.home t holding r →
       (dropped (ids.map fun i => (i, 0)) u).root? r = u.root? r :=
-    fun u _ _ no _ reads => dropped_reads u no reads
+    fun u _ _ no _ reads => dropped_reads waitedHome u no reads
   let u : Store := dropped (ids.map fun i => (i, 0)) m.store
   have below := same_keeps reach live hfrom.2.1 shares hs (u := u) fun r reads => lower m.store s st.holding notMine r reads
   have ranges : rangesWellFormed u = true := dropped_ranges (ranges_at live hfrom.2.1 hs top)
@@ -529,7 +531,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
   obtain ⟨left, formed⟩ := out_of reach body atNode state
   have paths := WaitingKept.state_paths reach body state
   have stay : ∀ x ∈ rest, x ∈ st.frames := fun x hx => by rw [hfr]; exact List.mem_cons_of_mem _ hx
-  have named : ∀ x ∈ rest, ∀ r, Named R u x r → ExitFacts.accessible x.act r := by
+  have named : ∀ x ∈ rest, ∀ r, Named R u x r → ExitFacts.accessible R.order x.act r := by
     rintro x hx r ⟨y, held, ts, root, targets, sel, reads⟩
     have before : m.store.root? (.binding x.act y) = some held :=
       (lower m.store s st.holding notMine (.binding x.act y) (ids' x (stay x hx))).symm.trans root
@@ -582,7 +584,8 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     have fresh : g.act ∉ ([i].map fun i => ((i, 0) : ActId)) := by
       intro hi
       obtain ⟨z, hz, eq⟩ := List.mem_map.mp hi
-      have same : z = s := (congrArg Prod.fst eq).trans (ids' g top)
+      have same : z = s := (waitedHome z hz).symm.trans
+        ((congrArg (fun a : ActId => R.order.home a.1) eq).trans (ids' g top))
       exact notMine (same ▸ hz)
     rw [Place.binding, Store.put_root] at put
     have set : (commit n e).store = u.setRoot (.binding g.act name) (some (.owned v)) := by
@@ -616,7 +619,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     have other : r ≠ .binding g.act name := by
       intro eq
       subst eq
-      have mine : g.act.1 = t := reads
+      have mine : R.order.home g.act.1 = t := reads
       exact ne (mine.symm.trans (ids' g top))
     rw [set, Store.root?_setRoot_other _ _ other]
     exact lower m.store t o.holding (apart ho frames) r reads

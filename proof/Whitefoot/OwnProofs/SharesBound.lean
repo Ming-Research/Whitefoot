@@ -222,7 +222,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y)
     (apart : entryKeysApart u b f.act) (prepared : R.PreparedAt u st.frames f) (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
-    (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
+    (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible R.order g.act r)
     (outside : passedRefsOutside u f.act = true) (names : ReferenceNames.Names u f.act b) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) :
     rangesWellFormed m'.store = true ∧ ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
@@ -233,7 +233,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
-  have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have older : ∀ g ∈ callers, R.order.rank g.act < R.order.rank f.act := fun g hg =>
+    ((List.pairwise_cons.mp order).1 g hg).2
   have user : machineName x = false := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
   have free := own_free reach body decl names
   have set := put
@@ -300,14 +301,14 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
     rw [Option.some.inj (root.symm.trans hw.1.1)]
     exact clear
-  · have other : ∀ r, ExitFacts.accessible g.act r → r ≠ .binding f.act x := by
+  · have other : ∀ r, ExitFacts.accessible R.order g.act r → r ≠ .binding f.act x := by
       intro r reached eq
       subst eq
-      exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (older g hg) reached.2)
-    have same : ∀ r, ExitFacts.accessible g.act r → m'.store.root? r = u.root? r := fun r reached => by
+      exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (older g hg) (ExitFacts.accessible.le reached))
+    have same : ∀ r, ExitFacts.accessible R.order g.act r → m'.store.root? r = u.root? r := fun r reached => by
       rw [set]
       exact Store.root?_setRoot_other _ _ (other r reached)
-    exact Keeps.kept reach wf (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩)
+    exact Keeps.kept reach wf (.of_same fun n => same _ ExitFacts.accessible.self)
       (fun r named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
 
 end Step

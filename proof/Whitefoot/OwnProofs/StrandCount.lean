@@ -305,19 +305,19 @@ def Clean (s : Store) (a : ActId) : Prop :=
 /-- The releases a strand owes at bindings are of its own, and each meets in
 its turn a value its walk visits exactly, where `full` says that it meets one.
 An activation it owes the drop of is its own, and owns nothing by then. -/
-def Ready (full : Prop) (i : StrandId) : Store → List Pending → Prop
+def Ready (full : Prop) (home : StrandId → StrandId) (i : StrandId) : Store → List Pending → Prop
   | _, [] => True
   | s, .release p w :: rest =>
-    (∀ a x, p.root = .binding a x → a.1 = i ∧ (full → (s.get? p).isSome = true) ∧
+    (∀ a x, p.root = .binding a x → home a.1 = i ∧ (full → (s.get? p).isSome = true) ∧
       (∀ v, s.get? p = some (.owned v) → Visits (w v) v) ∧
-      ∀ h t, s.get? p = some h → s.put p none = some t → Ready full i t rest) ∧
-    ((∀ a x, p.root ≠ .binding a x) → Ready full i s rest)
-  | s, .endOfLife _ _ :: rest => Ready full i s rest
-  | s, .drop a :: rest => a.1 = i ∧ Clean s a ∧ Ready full i (s.dropActivation a) rest
+      ∀ h t, s.get? p = some h → s.put p none = some t → Ready full home i t rest) ∧
+    ((∀ a x, p.root ≠ .binding a x) → Ready full home i s rest)
+  | s, .endOfLife _ _ :: rest => Ready full home i s rest
+  | s, .drop a :: rest => home a.1 = i ∧ Clean s a ∧ Ready full home i (s.dropActivation a) rest
 
-theorem ready_sub {full full' : Prop} (imp : full' → full) {i : StrandId} :
-    ∀ {ps : List Pending} {s t : Store}, Ready full i s ps →
-    (∀ a x, a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' i t ps
+theorem ready_sub {full full' : Prop} {home : StrandId → StrandId} (imp : full' → full) {i : StrandId} :
+    ∀ {ps : List Pending} {s t : Store}, Ready full home i s ps →
+    (∀ a x, home a.1 = i → t.root? (.binding a x) = s.root? (.binding a x)) → Ready full' home i t ps
   | [], _, _, _, _ => trivial
   | .endOfLife _ _ :: ps, s, t, h, same => ready_sub imp (ps := ps) (s := s) h same
   | .drop a :: ps, s, t, h, same => by
@@ -345,8 +345,8 @@ theorem ready_sub {full full' : Prop} (imp : full' → full) {i : StrandId} :
     · rw [Store.root?_setRoot_other _ _ eq, Store.root?_setRoot_other _ _ eq]
       exact same b y mine
 
-theorem ready_ends {full : Prop} {i : StrandId} {s : Store} : ∀ {ps rest : List Pending},
-    (∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none) → Ready full i s rest → Ready full i s (ps ++ rest)
+theorem ready_ends {full : Prop} {home : StrandId → StrandId} {i : StrandId} {s : Store} : ∀ {ps rest : List Pending},
+    (∀ p ∈ ps, ∃ o, p = Pending.endOfLife o none) → Ready full home i s rest → Ready full home i s (ps ++ rest)
   | [], _, _, h => h
   | p :: ps, rest, only, h => by
     obtain ⟨o, rfl⟩ := only p List.mem_cons_self
@@ -371,11 +371,12 @@ theorem Item.keep {m m' : Machine P} (spent : ∀ o, Spent m o → Spent m' o)
     · exact .inr ⟨o, eq, spent o done, walks o w walk⟩
 
 /-- The steps a strand owes can be taken in their order. -/
-structure Queue (full : Prop) (m : Machine P) (y : Strand P) : Prop where
-  ready : Ready full y.id m.store y.pending
+structure Queue (full : Prop) (home : StrandId → StrandId) (m : Machine P) (y : Strand P) : Prop where
+  ready : Ready full home y.id m.store y.pending
   items : ∀ p ∈ y.pending, Item m p
 
-theorem Queue.empty {full : Prop} {m : Machine P} {y : Strand P} (h : y.pending = []) : Queue full m y :=
+theorem Queue.empty {full : Prop} {home : StrandId → StrandId} {m : Machine P} {y : Strand P} (h : y.pending = []) :
+    Queue full home m y :=
   ⟨by rw [h]; trivial, fun p hp => by rw [h] at hp; cases hp⟩
 
 /-- The strand owes the end of life of an object, or the release of its state. -/
@@ -473,7 +474,7 @@ structure Whole (R : SeqRun C P Ty) (s : StrandId) (m m₂ : Machine P) (hist : 
     Prop where
   names : StatementBindings.Back R m m₂
   early : Edged R m₂ → Edged R m
-  stays : ∀ y ∈ m.strands, y.id ≠ s → y.pending ≠ [] → ∀ a ∈ m.store.acts, a.1 = y.id → a ∈ m₂.store.acts
+  stays : ∀ y ∈ m.strands, y.id ≠ s → y.pending ≠ [] → ∀ a ∈ m.store.acts, R.order.home a.1 = y.id → a ∈ m₂.store.acts
   typed : ∀ H, hist = some H → HandleTypes.Passed R H m m₂
 
 theorem Whole.before {s : StrandId} (whole : Whole R s m m₂ hist) : (says R hist m₂.strands).holds m.store :=
@@ -489,11 +490,11 @@ structure Count (R : SeqRun C P Ty) (k : ObjId → Nat) (m : Machine P)
   balance : ∀ o, m.outstanding o = (storeHandles m.store).count o + hands m.strands o + heldCount o m.ended + k o
   visits : ∀ o w v, (∀ y ∈ m.strands, o ∉ y.holding) → m.walk? o = some w →
     m.store.root? (.state o) = some (.owned v) → Visits (w v) v
-  queue : ∀ y ∈ m.strands, Queue (Edged R m) m y
+  queue : ∀ y ∈ m.strands, Queue (Edged R m) R.order.home m y
   due : ∀ o, m.outstanding o = 0 → (m.store.root? (.state o)).isSome = true → ∃ y ∈ m.strands, Owes y o
-  cover : ∀ a ∈ m.store.acts, ∃ y ∈ m.strands, a.1 = y.id ∧ Covers m.store y a
+  cover : ∀ a ∈ m.store.acts, ∃ y ∈ m.strands, R.order.home a.1 = y.id ∧ Covers m.store y a
   wait : ∀ y ∈ m.strands, ∀ i ∈ awaited y.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-    (∃ a n, d.root = .binding a n ∧ a.1 = y.id) ∧ Quiet m.store d
+    (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = y.id) ∧ Quiet m.store d
   binders : ∀ o d, StatementBindings.BinderNames R m o d →
     ∃ t, d = some (t, .ref) ∧ m.walk? o = some (releaseWalk R.tc t)
   program : m.endedByHost = false
@@ -561,9 +562,10 @@ theorem Count.owed_once {k : ObjId → Nat} (h : Count R k m hist) {y : Strand P
 
 /-- While a step has used no handle the strand did not take from the store, an
 object the strand holds has one. -/
-theorem Count.out {k b : ObjId → Nat} (h : Count R k m hist) {y : Strand P} (hy : y ∈ m.strands) {s : StrandId}
+theorem Count.out {home : StrandId → StrandId} {k b : ObjId → Nat} (h : Count R k m hist) {y : Strand P}
+    (hy : y ∈ m.strands) {s : StrandId}
     {hs gone : List ObjId} {new : List ActId} {ps : List Pending} {Θ : Says}
-    (mv : Moves s hs gone new ps (fun _ => 0) b m m₂ Θ) : ∀ o ∈ y.holding, m₂.outstanding o ≠ 0 := by
+    (mv : Moves home s hs gone new ps (fun _ => 0) b m m₂ Θ) : ∀ o ∈ y.holding, m₂.outstanding o ≠ 0 := by
   intro o ho zero
   have some_ := part_of_holding (c := claimed m.strands) ho
   have le := part_le hy o
@@ -589,20 +591,20 @@ hold is asked to hold only handles of it, at the type of the binding that
 receives it. -/
 theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P} {extra : List (Strand P)}
     {gone : List ObjId} {new : List ActId} {ps : List Pending} (old : Count R k m hist) (live : m.ended = none)
-    (mv : Moves s st.holding gone new ps a b m m₂ (says R hist' m₂.strands))
+    (mv : Moves R.order.home s st.holding gone new ps a b m m₂ (says R hist' m₂.strands))
     (mem : st ∈ m.strands) (sid : st.id = s) (id : st'.id = st.id) (strands : m₂.strands = setL (m.strands ++ extra) st')
     (nd : ((m.strands ++ extra).map Strand.id).Nodup) (target : st'.resultTo = st.resultTo)
     (plain : ∀ S ∈ extra, S.pending = [] ∧ S.mode = .run ∧ S.id ∉ claimed m.strands ∧ S.id ∉ awaited st'.mode)
     (sum : ∀ o, hands m₂.strands o + k' o + a o = hands m.strands o + k o + b o)
     (held : ∀ o ∈ st.holding, o ∉ st'.holding → (m₂.store.root? (.state o)).isSome = true ∧
       ∀ w v, m₂.walk? o = some w → m₂.store.root? (.state o) = some (.owned v) → Visits (w v) v)
-    (queue : Queue (Edged R m₂) m₂ st') (owing : ∀ p ∈ ps, p ∈ st'.pending)
+    (queue : Queue (Edged R m₂) R.order.home m₂ st') (owing : ∀ p ∈ ps, p ∈ st'.pending)
     (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true → StrandCount.Owes st o → StrandCount.Owes st' o)
-    (fresh : ∀ x ∈ new, x.1 = s ∨ ∀ y ∈ m.strands, x.1 ≠ y.id)
-    (born : ∀ x ∈ new, x.1 ≠ s → ∃ S ∈ extra, x.1 = S.id ∧ ∃ g ∈ S.frames, g.act = x)
-    (cover : ∀ x ∈ m₂.store.acts, x.1 = s → Covers m.store st x ∨ x ∈ new → Covers m₂.store st' x)
+    (fresh : ∀ x ∈ new, R.order.home x.1 = s ∨ ∀ y ∈ m.strands, R.order.home x.1 ≠ y.id)
+    (born : ∀ x ∈ new, R.order.home x.1 ≠ s → ∃ S ∈ extra, R.order.home x.1 = S.id ∧ ∃ g ∈ S.frames, g.act = x)
+    (cover : ∀ x ∈ m₂.store.acts, R.order.home x.1 = s → Covers m.store st x ∨ x ∈ new → Covers m₂.store st' x)
     (wait : ∀ i ∈ awaited st'.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-      (∃ a n, d.root = .binding a n ∧ a.1 = s) ∧ Quiet m₂.store d)
+      (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = s) ∧ Quiet m₂.store d)
     (passes : Passes m m₂ gone st.pending st'.pending) (whole : Whole R s m m₂ hist')
     (linked : (∀ S ∈ extra, S.result = none ∧ ∀ a i, ¬ Linked S a i) ∧
       ∀ a i, Linked st' a i → Linked st a i ∨ ∀ y ∈ m.strands, y.id ≠ i)
@@ -638,7 +640,8 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     have two := strand?_of_nodup nd mem
     rw [eq] at one
     exact Option.some.inj (one.symm.trans two)
-  have aside : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ x : ActId, x.1 = y.id → x.1 ≠ st.id ∧ x ∉ new := by
+  have aside : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ x : ActId, R.order.home x.1 = y.id → R.order.home x.1 ≠ st.id ∧
+    x ∉ new := by
     intro y hy ne x eq
     refine ⟨fun h => ne (eq.symm.trans h), fun mem' => ?_⟩
     rcases fresh x mem' with h | h
@@ -688,7 +691,7 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       · exact ⟨y, there y (.inl hy) eq, owes⟩
     · exact ⟨st', here, .inl (owing _ mem')⟩
   · intro x hx
-    by_cases mine : x.1 = st.id
+    by_cases mine : R.order.home x.1 = st.id
     · refine ⟨st', here, mine.trans id.symm, cover x hx mine ?_⟩
       rcases mv.acts x hx with hx | hx
       · obtain ⟨y, hy, eq, c⟩ := old.cover x hx
@@ -827,14 +830,14 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
 join, holds what it held, and keeps its frames' activations. -/
 theorem Count.same {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P} (old : Count R k m hist)
     (live : m.ended = none) (nd : (m.strands.map Strand.id).Nodup)
-    (mv : Moves s st.holding [] [] [] a b m m₂ (says R hist' m₂.strands))
+    (mv : Moves R.order.home s st.holding [] [] [] a b m m₂ (says R hist' m₂.strands))
     (mem : st ∈ m.strands) (sid : st.id = s) (id : st'.id = st.id) (strands : m₂.strands = setL m.strands st')
     (target : st'.resultTo = st.resultTo) (result : st'.result = st.result) (children : (kids st').Perm (kids st))
     (sum : ∀ o, mark st' o + k' o + a o = mark st o + k o + b o)
     (holding : ∀ o ∈ st.holding, o ∈ st'.holding) (was : st.pending = []) (now : st'.pending = [])
     (open_ : st.completed = false) (frames : ∀ g ∈ st.frames, ∃ g' ∈ st'.frames, g'.act = g.act)
     (wait : ∀ i ∈ awaited st'.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-      (∃ a n, d.root = .binding a n ∧ a.1 = s) ∧ Quiet m₂.store d)
+      (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = s) ∧ Quiet m₂.store d)
     (whole : Whole R s m m₂ hist') (linked : ∀ a i, Linked st' a i → Linked st a i) : Count R k' m₂ hist' := by
   have nil : m.strands ++ [] = m.strands := List.append_nil _
   refine old.next (extra := []) live mv mem sid id (by rw [nil]; exact strands) (by rw [nil]; exact nd) target
@@ -858,17 +861,18 @@ theorem Count.same {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
 /-- A step of one strand that starts and joins none. -/
 theorem Count.one {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
     {gone : List ObjId} {ps : List Pending} (old : Count R k m hist) (live : m.ended = none)
-    (nd : (m.strands.map Strand.id).Nodup) (mv : Moves s st.holding gone [] ps a b m m₂ (says R hist' m₂.strands))
+    (nd : (m.strands.map Strand.id).Nodup)
+      (mv : Moves R.order.home s st.holding gone [] ps a b m m₂ (says R hist' m₂.strands))
     (mem : st ∈ m.strands) (sid : st.id = s) (id : st'.id = st.id)
     (strands : m₂.strands = setL m.strands st') (target : st'.resultTo = st.resultTo)
     (sum : ∀ o, hands (setL m.strands st') o + k' o + a o = hands m.strands o + k o + b o)
     (held : ∀ o ∈ st.holding, o ∉ st'.holding → (m₂.store.root? (.state o)).isSome = true ∧
       ∀ w v, m₂.walk? o = some w → m₂.store.root? (.state o) = some (.owned v) → Visits (w v) v)
-    (queue : Queue (Edged R m₂) m₂ st') (owing : ∀ p ∈ ps, p ∈ st'.pending)
+    (queue : Queue (Edged R m₂) R.order.home m₂ st') (owing : ∀ p ∈ ps, p ∈ st'.pending)
     (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true → StrandCount.Owes st o → StrandCount.Owes st' o)
-    (cover : ∀ x ∈ m₂.store.acts, x.1 = s → Covers m.store st x → Covers m₂.store st' x)
+    (cover : ∀ x ∈ m₂.store.acts, R.order.home x.1 = s → Covers m.store st x → Covers m₂.store st' x)
     (wait : ∀ i ∈ awaited st'.mode, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
-      (∃ a n, d.root = .binding a n ∧ a.1 = s) ∧ Quiet m₂.store d)
+      (∃ a n, d.root = .binding a n ∧ R.order.home a.1 = s) ∧ Quiet m₂.store d)
     (passes : Passes m m₂ gone st.pending st'.pending) (whole : Whole R s m m₂ hist')
     (linked : ∀ a i, Linked st' a i → Linked st a i)
     (given : ∀ H, hist' = some H → ∀ v, st'.result = some v → st.result = some v ∨

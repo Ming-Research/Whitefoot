@@ -409,7 +409,7 @@ theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
 /-- Writes at places one strand reads keep the states the others hold. -/
 theorem others_written (reach : R.Reached m) {ps : List Place} {t t' : Store}
     (wrote : HostPlaces.Written ps t t') {x y : Strand P} (hx : x ∈ m.strands) (hy : y ∈ m.strands) (ne : y.id ≠ x.id)
-    (read : ∀ p ∈ ps, StrandLocal.Readable x.id x.holding p.root) :
+    (read : ∀ p ∈ ps, StrandLocal.Readable R.order.home x.id x.holding p.root) :
     ∀ o ∈ y.holding, RootKept.Same (.state o) t t' := fun o ho => wrote.same fun p hp _ root => by
   have right := read p hp
   rw [root] at right
@@ -429,7 +429,7 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     rw [← S.hM1]
     exact HostPlaces.call_written hss S.hred
   have ids := ExitHistory.frame_ids reach live S.hmem f (by rw [stack]; exact List.mem_cons_self)
-  have read : ∀ q ∈ d :: ws, StrandLocal.Readable st.id st.holding q.root := fun q hq =>
+  have read : ∀ q ∈ d :: ws, StrandLocal.Readable R.order.home st.id st.holding q.root := fun q hq =>
     OtherRoots.readable_of (StackOrder.hostPlaces reach running res q hq)
       (StateHeld.host_held atomicStackHolds reach running stack res q hq) ids
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store :=

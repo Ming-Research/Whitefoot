@@ -23,9 +23,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' :
 /-- A self transfer gives each reference parameter's entry binding what the
 argument temporary held, so what the function may write stays apart from the
 key sets of its arguments, as the call compared them. -/
-theorem transfer_apart (d : SelfTransfer.TransferRow P Ty)
+theorem transfer_apart {ord : ActOrder} (d : SelfTransfer.TransferRow P Ty)
     (rows : ∀ e ∈ d.c.body.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ d.c.body.params)
-    (roots : ExitFacts.parameterRoots d.m.store d.act d.c.body)
+    (roots : ExitFacts.parameterRoots ord d.m.store d.act d.c.body)
     (passed : entryKeysApart d.m.store d.c.body d.act) (separate : argumentKeysApart d.m.store d.c.body d.act) :
     entryKeysApart d.store d.c.body d.act := by
   rintro q ⟨x, hx, v, get, hq⟩
@@ -71,7 +71,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   have zero : k = 0 := kind.elim (fun h => by simp [transfers] at h) And.right
   subst zero
   obtain ⟨whole, _⟩ := BinderSet.transfer_whole reach run hres at'.point at'.body at'.atNode transfers
-  have sameRow := (ExitSeparate.row_apart (Z := Suspended.Older f.act) hres (by
+  have sameRow := (ExitSeparate.row_apart (Z := Suspended.Older R.order f.act) hres (by
     intro x hx write named
     obtain ⟨y, place, _⟩ := whole x hx write
     rw [place] at named
@@ -117,13 +117,12 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
         have typed := typed i x t hi held z temp sel
         have roots := StackOrder.parameterRoots reach f.act b i x t hi (tempName "arg" i) (by simp) held ts temp
           targets
-        have older : Suspended.Older f.act (selRoot z) := by
+        have older : Suspended.Older R.order f.act (selRoot z) := by
           obtain ⟨reached, outside⟩ := of_points roots (.inl (sel_selects targets sel))
           cases r : selRoot z with
           | binding c y =>
             rw [r] at reached outside
-            refine ⟨reached.1, Nat.lt_of_le_of_ne reached.2 fun eq => ?_⟩
-            exact outside y (by rw [show c = f.act from Prod.ext reached.1 eq])
+            exact ⟨reached.1, reached.2.resolve_left fun eq => outside y (by rw [eq])⟩
           | constant c => exact True.intro
           | state o => exact True.intro
           | frozen o => exact True.intro
@@ -155,11 +154,11 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
         cases hp
   · have lt := (List.pairwise_cons.mp order).1 g below
     have mem' : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_of_mem _ below
-    have named : ∀ r, Named R m.store g r → Suspended.Older f.act r := by
+    have named : ∀ r, Named R m.store g r → Suspended.Older R.order f.act r := by
       intro r names
       have reached := (named_at reach live hs mem' names).1
       cases r with
-      | binding c y => exact ⟨reached.1.trans lt.1, Nat.lt_of_le_of_lt reached.2 lt.2⟩
+      | binding c y => exact ⟨reached.1.trans lt.1, Nat.lt_of_le_of_lt (ExitFacts.accessible.le reached) lt.2⟩
       | constant c => exact True.intro
       | state o => exact True.intro
       | frozen o => exact True.intro

@@ -203,12 +203,12 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
 return, where the store agrees at every root the strand reads and the states
 those places lie in are held. -/
 theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {frames : List (Frame P)}
-    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable id holding) m.store m'.store)
-    (hids : ∀ g ∈ frames, g.act.1 = id)
+    {id : StrandId} {holding : List ObjId} (hSame : SameOn (Readable R.order.home id holding) m.store m'.store)
+    (hids : ∀ g ∈ frames, R.order.home g.act.1 = id)
     (hdests : ∀ above ∈ frames, ∀ d ∈ above.dests, ExitFacts.stateHeld holding d.root) :
     ∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
       R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above := by
-  have hframes : ∀ g ∈ frames, ∀ n, Readable id holding (.binding g.act n) :=
+  have hframes : ∀ g ∈ frames, ∀ n, Readable R.order.home id holding (.binding g.act n) :=
     fun g hg _ => hids g hg
   intro g hg above habove rest holes hrest ⟨⟨fn, j, b, a, hn, hb, hs, hfree⟩, hpend⟩
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun d hd => ?_⟩
@@ -224,7 +224,7 @@ theorem pendingHeld_local {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
     have hrt : R.rootTy (g :: rest) m'.store = R.rootTy (g :: rest) m.store :=
       stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) hSame (g :: rest)
         (fun x hx => .of_all (hframes x (hsub x hx)))
-    have hdz : Readable id holding d.root := by
+    have hdz : Readable R.order.home id holding d.root := by
       have htyped : typedAt R.tc m.store (R.rootTy (g :: rest) m.store) t' d = true := by
         have hp2 := hpos
         simp only [pendingPosition, Bool.and_eq_true] at hp2
@@ -253,24 +253,24 @@ theorem ExitOthers.stackAgrees_unread {C P Ty : Type} [Code C P] [DecidableEq Ty
     {v : Machine P → Frame P → Valuation} {m m' : Machine P} {t : StrandId} {other : Strand P}
     {holes releasing : List Place} (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (hother : m.strand? t = some other) (single : (m'.store.roots.map (·.1)).Nodup)
-    (hSame : SameOn (Readable t other.holding) m.store m'.store)
+    (hSame : SameOn (Readable R.order.home t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
-      (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
-      ∀ e ∈ new1, EvApart (Readable t other.holding) e)
+      (∀ e ∈ new0, EvApart (Readable R.order.home t other.holding) e) ∧
+      ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e)
     (hval : ∀ g ∈ other.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a →
       v m' g = v m g ∨ CapturesCarried R.tc (reboundAt b j) a (v m g) (v m' g) m'.store g.act)
     (old : ({ R with val := v } : SeqRun C P Ty).StackAgrees m holes releasing other.frames) :
     ({ R with val := v } : SeqRun C P Ty).StackAgrees m' holes releasing other.frames := by
   have memT : other ∈ m.strands := List.mem_of_find?_eq_some hother
-  have hids : ∀ g ∈ other.frames, g.act.1 = t :=
+  have hids : ∀ g ∈ other.frames, R.order.home g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach hend memT g hg).trans (ExitOthers.strand_id hother)
   have wf0 := reach.2.2.1.wellFormed
-  have hwalk : WalkFacts (Readable t other.holding) m.store :=
+  have hwalk : WalkFacts (Readable R.order.home t other.holding) m.store :=
     walkFacts_readable reach t other.holding hrangeOld
-  have hframes : ∀ g ∈ other.frames, ∀ n, Readable t other.holding (.binding g.act n) :=
+  have hframes : ∀ g ∈ other.frames, ∀ n, Readable R.order.home t other.holding (.binding g.act n) :=
     fun g hg _ => hids g hg
   have origins := (exitStackOrigins C P Ty R m t other reach hend hother).2.2
   have stateF := states C P Ty R m t other reach hend hother
@@ -293,12 +293,12 @@ theorem ExitOthers.stackAgrees_kept {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     (goes : src ≠ .terminate)
     (step : R.Goes m src m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
-    (hSame : SameOn (Readable t other.holding) m.store m'.store)
+    (hSame : SameOn (Readable R.order.home t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
-      (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
-      ∀ e ∈ new1, EvApart (Readable t other.holding) e)
+      (∀ e ∈ new0, EvApart (Readable R.order.home t other.holding) e) ∧
+      ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e)
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames := by
   have reach' : R.At m' :=
     reach.2.2.1.tail step
@@ -312,12 +312,12 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
     (states : StateRootsHeld) (reach : R.Reached m) (hend : m.ended = none)
     (step : R.Goes m (.strand s) m') (hother : m.strand? t = some other)
     (hother' : m'.strand? t = some other') (hfr : other'.frames = other.frames)
-    (hSame : SameOn (Readable t other.holding) m.store m'.store)
+    (hSame : SameOn (Readable R.order.home t other.holding) m.store m'.store)
     (hrangeOld : rangesWellFormed m.store = true)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
-      (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
-      ∀ e ∈ new1, EvApart (Readable t other.holding) e)
+      (∀ e ∈ new0, EvApart (Readable R.order.home t other.holding) e) ∧
+      ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e)
     (old : R.StackAgrees m holes releasing other.frames) : R.StackAgrees m' holes releasing other.frames :=
   ExitOthers.stackAgrees_kept (src := .strand s) states reach hend (fun h => nomatch h) step hother hother' hfr hSame
     hrangeOld hrange hnew old

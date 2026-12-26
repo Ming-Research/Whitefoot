@@ -194,15 +194,15 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
   have live := (stepStrand_next_shape taken).1
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have own : g.act.1 = y.id :=
+  have own : R.order.home g.act.1 = y.id :=
     ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)
-  have self : g.act.1 = s → y = st := by
+  have self : R.order.home g.act.1 = s → y = st := by
     intro same
     have here : m.strand? y.id = some y := strand?_of_nodup shape.1 mem
     rw [← own, same, found] at here
     exact (Option.some.inj here).symm
   -- the last activation of a strand with no frame is none of a strand that waits
-  have finished : ∀ (a : ActId) z, a.1 = s → st.frames = [] → Root.binding a z ≠ .binding g.act x := by
+  have finished : ∀ (a : ActId) z, R.order.home a.1 = s → st.frames = [] → Root.binding a z ≠ .binding g.act x := by
     intro a z ours none same
     have act : a = g.act := (Root.binding.inj same).1
     have eq := self (by rw [← act]; exact ours)
@@ -225,7 +225,7 @@ private theorem owed_keeps (h : R.StepFrom m s st m') {p : Pending} {tail : List
         cases k <;> cases same
       · intro same
         have act : f.act = g.act := (Root.binding.inj (root.symm.trans same)).1
-        have fid : f.act.1 = s :=
+        have fid : R.order.home f.act.1 = s :=
           (ExitHistory.frame_ids reach live acts f (by rw [stack]; exact List.mem_cons_self)).trans
             (ExitOthers.strand_id found)
         obtain rfl := self (by rw [← act]; exact fid)
@@ -289,7 +289,7 @@ theorem step_keeps (h : R.StepFrom m s st m') (mem : y ∈ m.strands) (waits : W
     obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
     obtain rfl := Option.some.inj (found.symm.trans found')
     have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 mem
-    have own : g.act.1 = y.id :=
+    have own : R.order.home g.act.1 = y.id :=
       ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)
     have calm : ∀ {Z : Root → Prop}, OtherStrands.Quiet Z m m' → Z (.binding g.act x) →
         ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, Keeps (.binding g.act x) o e := by
@@ -566,7 +566,7 @@ private theorem production_valid (reach : R.Reached m) (record : m.record = true
   · obtain ⟨_, last⟩ := bound reach before waits
     have here : m.strand? y.id = some y := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 before
     obtain ⟨_, ⟨_, frames⟩, _⟩ := id waits
-    have own : g.act.1 = y.id :=
+    have own : R.order.home g.act.1 = y.id :=
       ExitHistory.frame_ids reach live before g (by rw [frames]; exact List.mem_cons_self)
     obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach record step
       (fun same => ne (same.trans named.symm)) here).events

@@ -281,6 +281,7 @@ theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hgm : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have hsh := (reached_inv1 reach.1 reach.2.2.1).1
+  have homes := hj.home reach.2.2.1
   have nd := hsh.1
   have hred : st.redirect = [] := (hsh.2.2 st hmem).redirect
   obtain ⟨st', hstr, hid, hpend, hhold, hmd, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
@@ -321,7 +322,9 @@ theorem joining_inv {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv :
       obtain ⟨e1, _⟩ := Root.binding.inj heq
       obtain ⟨y0, hy0, g0, hg0, hga, _⟩ := hpr
       have own := (reached_inv1 reach.1 reach.2.2.1).2 y0 hy0 g0 hg0
-      have hid0 : y0.id = i := by rw [← own.1, hga, e1]
+      have hid0 : y0.id = i := by
+        rw [← own.1, hga, e1]
+        exact homes i hi
       have hsy : m.strand? i = some y0 := by
         rw [← hid0]
         exact strand?_of_nodup nd hy0

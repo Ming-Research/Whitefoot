@@ -70,7 +70,8 @@ theorem gives_of {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} : ∀ (ps : Li
 section Facts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
-theorem facts_of (reach : R.Reached m) {fs : List (Frame P)} (order : fs.Pairwise fun f g => g.act.2 < f.act.2)
+theorem facts_of (reach : R.Reached m) {fs : List (Frame P)}
+    (order : fs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act)
     {g : Frame P} (here : g ∈ fs) {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : R.nodeOf g.point = some (fn, r))
     (body : R.prog[fn]? = some b) {v : Valuation} {u : Store} {G : TargetMap}
     (unprepared : noPreparedRefs u g.act = true) (own : ∀ x ∈ a.live, ∃ t, b.decl? x = some (t, .own))
@@ -212,7 +213,7 @@ variable (stack : d.st.frames = d.f :: callers) (below : d.R.SuspendedAgree d.m 
   (h : HostCall d dest writes)
 
 include stack in
-theorem stack_order : (d.f :: callers).Pairwise fun f g => g.act.2 < f.act.2 := by
+theorem stack_order : (d.f :: callers).Pairwise fun f g => d.R.order.rank g.act < d.R.order.rank f.act := by
   have order := (order_of d.reached d.running.2.1 d.running.2.2.1).acts
   rw [stack] at order
   exact order.imp And.right

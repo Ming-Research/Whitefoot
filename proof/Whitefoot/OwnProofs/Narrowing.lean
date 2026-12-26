@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ArgumentWords
 import Whitefoot.OwnProofs.CallCover
+import Whitefoot.OwnProofs.ExitExclusive
 import Whitefoot.OwnProofs.Resolution
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowTailSelections
@@ -535,7 +536,6 @@ structure Call where
   depth : Nat
   act : ActId
   fn : Nat
-  positive : 0 < act.2
 
 variable {w : Call} {nodes : P → Option (Nat × Nat)} {xs : List (Strand P)}
   {fs gs : List (Frame P)} {x y : Strand P}
@@ -576,12 +576,12 @@ private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = s
     cases shape
     exact (away _ List.mem_cons_self eq).elim
 
-theorem Located.counted (loc : Located w R.nodeOf m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m) :
-    w.act.2 < (m.counts w.act.1).acts := by
+theorem Located.allocated (loc : Located w R.nodeOf m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m) :
+    FrameStep.Allocated m w.act := by
   obtain ⟨x, hx, above, g, below, shape, _, _, _, eq, _⟩ := loc.1
   have mem : g ∈ x.frames := by simp [shape]
   rw [← eq]
-  exact StackOrder.counted reach (strandAt_some hx).1 mem
+  exact reach.2.2.1.allocated (strandAt_some hx).1 mem
 
 /-- How a control can change a stack. A pushed frame has a fresh
 activation. The depth bound below will rule out popping the marked frame. -/
@@ -700,7 +700,7 @@ omit [DecidableEq Ty] in
 keep their point until the corresponding waiting step finishes. -/
 private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Access}
     {eff : List Effect} (old : Within chosen b w.act m.store)
-    (loc : Located w nodes m.strands) (count : w.act.2 < (m.counts w.act.1).acts)
+    (loc : Located w nodes m.strands) (numbered : FrameStep.Allocated m w.act)
     (hs : strandAt m.strands sid = some st) (fr : st.frames = f :: fs)
     (id : x.id = st.id) (xf : x.frames = st.frames)
     (point : nodes f.point = some (g, j)) (stays : ControlStays nodes g node ctl)
@@ -731,8 +731,8 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
   case call entry args dests resume =>
     have fresh : (f.origin, (m.counts f.origin).acts) ≠ w.act := by
       intro eq
-      rw [← eq] at count
-      exact Nat.lt_irrefl _ count
+      rw [← eq] at numbered
+      exact Nat.lt_irrefl _ numbered.1
     refine ⟨?_, replace _ (call_strands hc) id
       (.push (.top rfl (nextPoint point stays.2)) rfl fresh)⟩
     simp only [applyControl] at hc
@@ -758,22 +758,23 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
       exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
     · cases hc
   case start entry args dest n walk =>
-    obtain ⟨z, hz, _, start, _⟩ := start_strands hc
-    have fresh (o : StrandId) : (o, 0) ≠ w.act := by
+    obtain ⟨z, hz, zid, start, _⟩ := start_strands hc
+    have fresh : (f.origin ++ [(m.counts f.origin).started], 0) ≠ w.act := by
       intro eq
-      have pos := w.positive
-      rw [← eq] at pos
-      exact Nat.lt_irrefl _ pos
+      have reserved := numbered.2
+      rw [← eq] at reserved
+      exact Nat.lt_irrefl _ (reserved _ _ (List.prefix_refl _))
     constructor
     · simp only [applyControl] at hc
       cases hc
       simp only [Machine.setStrand, Machine.emit_store, Machine.setCounts]
-      exact old.bind (fresh _).symm args
+      exact old.bind fresh.symm args
     · have away : Away w z.frames := by
         intro a ha
         rw [start] at ha
         cases List.mem_singleton.mp ha
-        exact fresh _
+        intro same
+        exact fresh (by rw [← zid]; exact same)
       rw [hz] at deep ⊢
       refine (loc.append away).set (sid := sid) (FrameStep.find?_append_some hs) id ?_ deep
       rw [fr]
@@ -922,7 +923,10 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
           exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
-            (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
+            (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by
+              have old := loc.allocated h
+              exact ⟨by rw [hMc]; exact old.1,
+                FrameStep.reservedGrow old.2 fun o => Nat.le_of_eq (by rw [hMc])⟩)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
             (HostCalls.supplied_counts (funext hMc) (HostCalls.supplied_at h.1 run hc res)) applyCtl deep
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait

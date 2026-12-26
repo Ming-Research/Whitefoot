@@ -32,8 +32,9 @@ theorem strand_of (reach : R.Reached m) (hy : y ∈ m.strands) : m.strand? y.id 
 omit [Code C P] [DecidableEq Ty] in
 /-- A root a frame reaches, whose object's state its strand holds, is one the
 strand reads. -/
-theorem readable_of {r : Root} (near : accessible g.act r) (held : stateHeld y.holding r) (own : g.act.1 = y.id) :
-    Readable y.id y.holding r := by
+theorem readable_of {r : Root} (near : accessible R.order g.act r) (held : stateHeld y.holding r)
+    (own : R.order.home g.act.1 = y.id) :
+    Readable R.order.home y.id y.holding r := by
   cases r with
   | binding a x => exact near.1.trans own
   | constant c => exact True.intro
@@ -42,7 +43,7 @@ theorem readable_of {r : Root} (near : accessible g.act r) (held : stateHeld y.h
   | word o => exact near
 
 theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ m.strands) (hg : g ∈ y.frames)
-    {d : Place} (hd : d ∈ g.dests) : Readable y.id y.holding d.root :=
+    {d : Place} (hd : d ∈ g.dests) : Readable R.order.home y.id y.holding d.root :=
   readable_of (StackOrder.destsBelow reach hy g hg d hd).1
     ((stateRootsHeld C P Ty R m y.id y reach live (strand_of reach hy) g hg).1 d hd)
     (ExitHistory.frame_ids reach live hy g hg)
@@ -51,7 +52,7 @@ theorem dest_readable (reach : R.Reached m) (live : m.ended = none) (hy : y ∈ 
 strand reads. -/
 theorem host_readable (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : y.mode = .host k dest writes next produced) :
-    ∀ q ∈ dest :: writes, Readable y.id y.holding q.root := by
+    ∀ q ∈ dest :: writes, Readable R.order.home y.id y.holding q.root := by
   obtain ⟨g, rest, frames, within⟩ := StackOrder.waitingPlaces reach hy mode
   intro q hq
   exact readable_of (within q hq) (StateHeld.waiting_held atomicStackHolds reach hy mode q hq)
@@ -111,7 +112,8 @@ theorem produced_writes {m' : Machine P} (reach : R.Reached m) (hy : y ∈ m.str
 
 /-- The frames of two strands can both read only constants. -/
 theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.strands) (ne : y.id ≠ z.id) {r : Root}
-    (left : Readable y.id y.holding r) (right : Readable z.id z.holding r) : ∃ c, r = .constant c := by
+    (left : Readable R.order.home y.id y.holding r) (right : Readable R.order.home z.id z.holding r) : ∃ c, r =
+      .constant c := by
   cases r with
   | binding a x => exact (ne (Eq.trans (Eq.symm left) right)).elim
   | constant c => exact ⟨c, rfl⟩
@@ -125,7 +127,8 @@ theorem both_read (reach : R.Reached m) (hy : y ∈ m.strands) (hz : z ∈ m.str
 /-- A step of strand `s` leaves each root another strand with a frame reads,
 but for the constants, of which this says nothing. -/
 theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand R.code R.env m s = .next m₂ e)
-    (hy : y ∈ m.strands) (ne : y.id ≠ s) (busy : y.frames ≠ []) (read : Readable y.id y.holding r)
+    (homes : ∀ x ∈ m₂.strands, R.order.home x.id = x.id)
+    (hy : y ∈ m.strands) (ne : y.id ≠ s) (busy : y.frames ≠ []) (read : Readable R.order.home y.id y.holding r)
     (plain : ∀ c, r ≠ .constant c) : RootKept.Same r m.store m₂.store := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -133,13 +136,13 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
   have shapes := (reached_inv1 reach.1 reach.2.2.1).1
   have shape := shapes.2.2 st mem
   have red : st.redirect = [] := shape.redirect
-  have other : ∀ r', Readable st.id st.holding r' → r' ≠ r := by
+  have other : ∀ r', Readable R.order.home st.id st.holding r' → r' ≠ r := by
     rintro _ mine rfl
     obtain ⟨c, root⟩ := both_read reach hy mem (by rw [id]; exact ne) read mine
     exact plain c root
-  have off : ∀ (a : ActId) (x : String), a.1 = s → r ≠ .binding a x := by
+  have off : ∀ (a : ActId) (x : String), R.order.home a.1 = s → r ≠ .binding a x := by
     rintro a x own rfl
-    exact ne ((show a.1 = y.id from read).symm.trans own)
+    exact ne ((show R.order.home a.1 = y.id from read).symm.trans own)
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
@@ -204,8 +207,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           rw [hfr]
           exact List.mem_cons_self
         have ids := ExitHistory.frame_ids reach hend mem f top
-        have fid : f.act.1 = s := ids.trans id
-        have origin : f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
+        have fid : R.order.home f.act.1 = s := ids.trans id
+        have origin : R.order.home f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
@@ -235,7 +238,9 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           | start entry args dest n walk =>
             refine start_same hss fun x root => ?_
             rw [root, hM1c] at read
-            exact Hold.id_ne_started reach hy f.origin (Eq.symm read)
+            have started := started_home hss homes
+            rw [hM1c] at started
+            exact Hold.id_ne_started reach hy f.origin ((Eq.symm read).trans started)
           | ret rs =>
             exact ret_same hss red (fun x => off f.act x fid) fun p hp =>
               .other (other p.root (dest_readable reach hend mem top hp))
@@ -255,7 +260,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
                 (StateHeld.host_held atomicStackHolds reach running hfr res q hq) ids))
           | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
           | _ => exact False.elim rf.edge
-    · obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
+    · have waitedHome := hjoin.home reach.2.2.1
+      obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, results, _⟩ := hjoin
       have waited := Hold.joining_done hend hs hcomp hexh hp hmode hss
       refine Hold.joining_same hend hs hcomp hexh hp hmode red ?_ ?_ hss
       · intro i hi x hx hxi d hd
@@ -276,7 +282,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           exact off g.act name ((ExitHistory.frame_ids reach hend mem g (by rw [hfr]; exact List.mem_cons_self)).trans id)
             root.symm
       · rintro i hi x rfl
-        have own : i = y.id := read
+        have own : i = y.id := (waitedHome i hi).symm.trans read
         have all : ids.find? (fun i => match m.strand? i with | some x => !x.completed | none => false) = none := waited
         have one := List.find?_eq_none.mp all i hi
         rw [own] at one
@@ -289,7 +295,8 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
 /-- The host's production of the outcome strand `s` waits for leaves each root
 another strand reads. -/
 theorem production_root {m' : Machine P} (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m')
-    (hy : y ∈ m.strands) (ne : y.id ≠ s) (read : Readable y.id y.holding r) (plain : ∀ c, r ≠ .constant c) :
+    (hy : y ∈ m.strands) (ne : y.id ≠ s) (read : Readable R.order.home y.id y.holding r)
+      (plain : ∀ c, r ≠ .constant c) :
     RootKept.Same r m.store m'.store := by
   obtain ⟨st, k, dest, writes, next, live, hs, mem, id, _, mode, _⟩ := HostCalls.produced_strands step
   have red : st.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
@@ -311,7 +318,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       HostCalls.Made R m s st f callers store evs name args dest writes next →
       Q m₁ (HostCalls.waiting st f callers (m.counts f.origin).hostCalls dest writes next none))
     (other : ∀ {m m' : Machine P} {x : Strand P}, R.Reached m → R.AgreedRun m → x ∈ m.strands → x ∈ m'.strands →
-      x.atHost → (∀ r, Readable x.id x.holding r → RootKept.Same r m.store m'.store) →
+      x.atHost → (∀ r, Readable R.order.home x.id x.holding r → RootKept.Same r m.store m'.store) →
       Q m x → Q m' x)
     (produce : ∀ {m m' : Machine P} {x : Strand P} {k : Nat} {dest : Place} {writes : List Place} {next : P},
       R.Reached m → R.AgreedRun m → stepAt R.code R.env m (.host x.id) = some m' → x ∈ m.strands →
@@ -329,8 +336,9 @@ theorem waiting {Q : Machine P → Strand P → Prop}
     have goes := step
     have step := here.2.2.1.honest step
     -- the constants are the start's at both machines
-    have whole : ∀ {x : Strand P}, (∀ r, Readable x.id x.holding r → (∀ c, r ≠ .constant c) →
-        RootKept.Same r m.store m'.store) → ∀ r, Readable x.id x.holding r → RootKept.Same r m.store m'.store := by
+    have whole : ∀ {x : Strand P}, (∀ r, Readable R.order.home x.id x.holding r → (∀ c, r ≠ .constant c) →
+        RootKept.Same r m.store m'.store) → ∀ r, Readable R.order.home x.id x.holding r →
+          RootKept.Same r m.store m'.store := by
       intro x kept r read
       cases r with
       | constant c =>
@@ -353,8 +361,9 @@ theorem waiting {Q : Machine P → Strand P → Prop}
           obtain ⟨_, _, frames, _⟩ := StackOrder.waitingPlaces here before mode
           rw [frames]
           exact List.cons_ne_nil _ _
-        have same := step_root here run hn before ne busy read plain
-        rw [eq]
+        have next : R.At m' := here.2.2.1.tail goes
+        rw [eq] at next ⊢
+        have same := step_root here run hn (fun _ hx => next.home hx) before ne busy read plain
         exact same
       · exact call here run (.step _ run goes agree share fits) taken made
     | host s =>

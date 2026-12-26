@@ -465,7 +465,7 @@ theorem control_excluded (S : Setting R m st) (running : R.Running m st.id st f)
               Bool.and_self] at step
             cases step
         · refine last_return_stops (by rw [id]; exact root) idle there
-            ((ExitHistory.frame_ids S.reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans
+            ((reached_named S.reach.1 S.reach.2.2.1 st mem f (by rw [stack]; exact List.mem_cons_self)).trans
               id.symm) (fun to work => ?_) step
           rcases one with rfl | ⟨v, rfl⟩
           · cases work

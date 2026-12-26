@@ -53,7 +53,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' :
 keeps the store at every root `s` can read. -/
 theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
     (goes : R.Goes m src m') (other : src ≠ .strand s) (away : src ≠ .host s)
-    (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+    (found : m.strand? s = some st) (busy : st.frames ≠ []) :
+      SameOn (Readable R.order.home s st.holding) m.store m'.store := by
   have step := reach.2.2.1.honest goes
   cases src with
   | strand t =>
@@ -105,7 +106,7 @@ theorem source_other {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine
 theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
     (goes : R.Goes m src m') (live : m'.ended = none) (found : m.strand? s = some st)
     (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
-    SameOn (Readable s st.holding) m.store m'.store := by
+    SameOn (Readable R.order.home s st.holding) m.store m'.store := by
   obtain ⟨other, away⟩ := source_other reach.2.2.1.raw (reach.2.2.1.honest goes) live found same
   exact source_keeps reach run next goes other away found busy
 
@@ -157,7 +158,8 @@ host's production for it puts no reference into a binding of an activation of
 theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
     (goes : R.Goes m src m') (live : m'.ended = none) (other : src ≠ .strand s) (away : src ≠ .host s)
     (found : m.strand? s = some st) (busy : st.frames ≠ []) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, R.order.home a.1 = s →
+      Elsewhere a e := by
   have step := reach.2.2.1.honest goes
   cases src with
   | strand t =>
@@ -642,7 +644,7 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (ex : Execution (R.code src) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
     (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
     (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
-      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable id s st.holding p.root)
     (inputs : SValuation → Prop) :
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
         (R.reading src m (m0 :: before) s f) ∧
@@ -662,9 +664,9 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
     rw [Option.some.inj (found.symm.trans found'), frames]
     exact List.cons_ne_nil _ _
   obtain ⟨owned, run⟩ := owned_reached h free reach
-  have kept : SameOn (Readable s st.holding) m0.store m.store :=
+  have kept : SameOn (Readable id s st.holding) m0.store m.store :=
     unread_kept owned run (owned_reached h free reach').1 step ready.1 found same busy
-  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Readable s st.holding) (inputs := inputs)
+  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Readable id s st.holding) (inputs := inputs)
     (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
     ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
   refine ⟨settles, fun state _ x _ valid => ?_, took, follows⟩

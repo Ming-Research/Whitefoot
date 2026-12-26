@@ -135,10 +135,7 @@ theorem SeqRun.callAliasing : SeqRun.CallAliasing := by
   have reach := SeqRun.reached_of_premises hr.1
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
     entry_places_selected reach.1 run₀ point₀ row hb' hn' last called (run₀.1.honest step)
-  have pos : 0 < f₁.act.2 := by
-    rw [fresh]
-    exact run₀.1.inv.first _
-  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee⟩
   let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
   have started : R.At m₁ := run₀.1.tail step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)

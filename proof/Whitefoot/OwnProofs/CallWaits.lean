@@ -495,7 +495,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
     (he : node.evs.getLast? = some e) (hcall : e.callee = some (fa, ws))
-    (hcb : R.prog[fa]? = some cb) (ha : act.2 < fresh.2)
+    (hcb : R.prog[fa]? = some cb) (ha : R.order.rank act < R.order.rank fresh)
     (ready : noPreparedRefs store act = true)
     (sep : (writeEntryPlaces (bindArgs store fresh args) cb fresh).all
       (apartFromDest (protectedDest R.tc b act dests)) = true)
@@ -510,7 +510,7 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (hlive : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ x, q.root = .binding act x → x ∈ u.live) :
     waitsHeld R.tc R.prog R.pr (bindArgs store fresh args) fn k act fa fresh dests = true := by
-  have view := BelowView.bind store fresh args
+  have view := BelowView.bind (rank := R.order.rank) store fresh args
   simp only [waitsHeld, hb, hcb, Realized.ins_of_stateAt hb hu, Option.bind_some, id,
     waitingRefs, view.writes ha, view.binding ha, Bool.and_eq_true]
   refine ⟨⟨List.any_eq_true.mpr ?_, view.prepared ha ready⟩,
@@ -3857,7 +3857,7 @@ theorem SeqRun.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
     (hk : R.nodeOf resume = some (fn, k))
     (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
     (he : node.evs.getLast? = some e) (hc : e.callee = some (fa, ws))
-    (hcb : R.prog[fa]? = some cb) (hlt : f.act.2 < fresh.2)
+    (hcb : R.prog[fa]? = some cb) (hlt : R.order.rank f.act < R.order.rank fresh)
     (hen : R.nodeOf entry = some (fa, 0))
     (updates : ∀ u : UpdatePush R,
       (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest [u.dest]) = true)

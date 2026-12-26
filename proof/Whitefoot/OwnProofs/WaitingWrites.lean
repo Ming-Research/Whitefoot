@@ -41,7 +41,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Ma
 older one, a named constant, or a state while one of them has a statement
 open. -/
 def Foot (R : SeqRun C P Ty) (gs : List (Frame P)) : Root → Prop
-  | .binding a _ => ∃ g ∈ gs, a.1 = g.act.1 ∧ a.2 ≤ g.act.2
+  | .binding a _ => ∃ g ∈ gs, R.order.home a.1 = R.order.home g.act.1 ∧ R.order.rank a ≤ R.order.rank g.act
   | .state _ => ∃ g ∈ gs, Opened R g
   | .constant _ => True
   | _ => False
@@ -69,10 +69,10 @@ theorem Foot.own (n : String) : Foot R (g :: rest) (.binding g.act n) :=
   ⟨g, List.mem_cons_self, rfl, Nat.le_refl _⟩
 
 omit [Code C P] [DecidableEq Ty] in
-theorem Foot.accessible {r : Root} (h : ExitFacts.accessible g.act r)
+theorem Foot.accessible {r : Root} (h : ExitFacts.accessible R.order g.act r)
     (state : ∀ o, r = .state o → ∃ x ∈ g :: rest, Opened R x) : Foot R (g :: rest) r := by
   cases r with
-  | binding a x => exact ⟨g, List.mem_cons_self, h⟩
+  | binding a x => exact ⟨g, List.mem_cons_self, h.1, h.le⟩
   | state o => exact state o rfl
   | constant c => exact True.intro
   | frozen o => exact (show False from h).elim
@@ -83,7 +83,7 @@ theorem Foot.accessible {r : Root} (h : ExitFacts.accessible g.act r)
 /-- Down a stack the activations are older, and below a frame with a
 statement open no frame has one. -/
 structure Order (R : SeqRun C P Ty) (gs : List (Frame P)) : Prop where
-  acts : gs.Pairwise fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2
+  acts : gs.Pairwise fun f g => R.order.home g.act.1 = R.order.home f.act.1 ∧ R.order.rank g.act < R.order.rank f.act
   opened : gs.Pairwise fun f g => Opened R f → ¬ Opened R g
 
 omit [Code C P] [DecidableEq Ty] in

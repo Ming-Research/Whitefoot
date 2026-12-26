@@ -30,9 +30,9 @@ theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
     (hS : StateRootsHeld) (hfrom : R.StepFrom m s st m')
     (hmine : ∀ st', m'.strand? s = some st' → st'.frames = [])
     (hothers : ∀ t st', t ≠ s → m'.strand? t = some st' → m.strand? t = some st')
-    (hsame : ∀ t holding, t ≠ s → SameOn (Readable t holding) m.store m'.store)
+    (hsame : ∀ t holding, t ≠ s → SameOn (Readable R.order.home t holding) m.store m'.store)
     (hnew : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧
-      ∀ t holding, t ≠ s → ∀ e ∈ new, EvApart (Readable t holding) e)
+      ∀ t holding, t ≠ s → ∀ e ∈ new, EvApart (Readable R.order.home t holding) e)
     (hrec : m'.record = m.record) (hroots : ∀ x ∈ m'.store.roots, x ∈ m.store.roots) :
     R.AllAgree m' := by
   obtain ⟨reach, agree, _, step, _, _, _, goes⟩ := hfrom
@@ -61,8 +61,8 @@ theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
       exact fun x hx => hrangeOld x (hroots x hx)
     rw [← hfr]
     have hadd : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
-        (∀ e ∈ new0, EvApart (Readable t other.holding) e) ∧
-        ∀ e ∈ new1, EvApart (Readable t other.holding) e := by
+        (∀ e ∈ new0, EvApart (Readable R.order.home t other.holding) e) ∧
+        ∀ e ∈ new1, EvApart (Readable R.order.home t other.holding) e := by
       obtain ⟨new, htrace, hapart⟩ := hnew
       exact ⟨new, [], by simpa using htrace, hapart t other.holding hts, by simp⟩
     exact ExitOthers.stackAgrees_of_unread hS reach hend goes hother hother' rfl (hsame t other.holding hts)
@@ -70,10 +70,10 @@ theorem frameless_step_agrees {R : SeqRun C P Ty} {m m' : Machine P} {s : Strand
 
 end
 
-/-- A binding of an activation of strand `s` is none another strand reads. -/
-theorem own_unread {s t : StrandId} {holding : List ObjId} {a : ActId} {x : String} (ha : a.1 = s)
-    (hts : t ≠ s) : ¬ Readable t holding (.binding a x) :=
-  fun h => hts ((show a.1 = t from h).symm.trans ha)
+/-- A binding of an activation strand `s` runs is none another strand reads. -/
+theorem own_unread {home : StrandId → StrandId} {s t : StrandId} {holding : List ObjId} {a : ActId} {x : String}
+    (ha : home a.1 = s) (hts : t ≠ s) : ¬ Readable home t holding (.binding a x) :=
+  fun h => hts ((show home a.1 = t from h).symm.trans ha)
 
 /-- The events of a release are apart from every root but the one it consumes. -/
 theorem evApart_of_harmless {Z : Root → Prop} {d : Root} {e : Event} (h : ConsumeKeeps.Harmless d e)
@@ -139,7 +139,7 @@ def OwedDiscardAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (a : ActId) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release (discardedResultPlace a) walk :: tail →
-    st.frames = [] → a.1 = s → R.AllAgree m'
+    st.frames = [] → R.order.home a.1 = s → R.AllAgree m'
 
 theorem owedDiscardAgrees : OwedDiscardAgrees := by
   intro hS C P Ty _ _ R m m' s st a walk tail hfrom hp hnil ha
@@ -188,7 +188,7 @@ def OwedDropAgrees : Prop :=
   StateRootsHeld →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (a : ActId) (tail : List Pending),
-    R.StepFrom m s st m' → st.pending = Pending.drop a :: tail → st.frames = [] → a.1 = s → R.AllAgree m'
+    R.StepFrom m s st m' → st.pending = Pending.drop a :: tail → st.frames = [] → R.order.home a.1 = s → R.AllAgree m'
 
 theorem owedDropAgrees : OwedDropAgrees := by
   intro hS C P Ty _ _ R m m' s st a tail hfrom hp hnil ha

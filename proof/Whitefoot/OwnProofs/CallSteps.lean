@@ -207,7 +207,7 @@ private theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
         v.qualified R.tc store (R.rootTy st.frames store) b y = true)
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] o = true)
-    (bound : m'.store = bindArgs store fresh args) (hlt : f.act.2 < fresh.2) :
+    (bound : m'.store = bindArgs store fresh args) (hlt : R.order.rank f.act < R.order.rank fresh) :
     ∀ z ∈ u.holders, z.invalid = none → ∀ x, m'.store.root? (.binding f.act z.name) = some x →
       x.selectsInside (Place.binding f.act name) = false := by
   intro z hz hv x hx
@@ -221,7 +221,7 @@ private theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
   rw [Holder.atHeader_invalid] at vy
   have hx0 : store.root? (.binding f.act y0.name) = some x := by
     rw [ny, ← hx, bound]
-    exact ((BelowView.bind store fresh args).root (.binding f.act z.name) hlt).symm
+    exact ((BelowView.bind (rank := R.order.rank) store fresh args).root (.binding f.act z.name) hlt).symm
   cases np : R.tc.primitive t
   case true =>
     have root : R.rootTy st.frames store (.binding f.act name) = some t := by
@@ -304,7 +304,8 @@ private theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     refine List.all_eq_true.mpr fun d hd => ?_
     obtain ⟨y, t, rfl, rfl, decl, _⟩ := site d hd
     have bound := (h.callControl hp hm hs hr).2.1
-    have lt : f.act.2 < act.2 := (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
+    have lt : R.order.rank f.act < R.order.rank act :=
+      (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
     have clear := h.callResultClear hp hm hs hr hb hn hed he hk hu ho decl point
       (fun _ => qualified) hag bound lt z hz valid x hx
     simp only [clear, Bool.not_false]
@@ -335,9 +336,9 @@ private theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
     R.PendingHeld m' { f with point := resume } fs [dest]
       { point := entry, act, dests := [dest], origin := f.origin } := by
   intro row act
-  have view : BelowView act.2 store m'.store := by
+  have view : BelowView R.order.rank (R.order.rank act) store m'.store := by
     rw [(h.callControl hp hm hs hr).2.1]
-    exact BelowView.bind store act args
+    exact BelowView.bind (rank := R.order.rank) store act args
   have older := (h.rowBound hp hm hs hr).2
   rw [hs] at older position
   refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩

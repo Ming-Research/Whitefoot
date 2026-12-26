@@ -182,7 +182,8 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
   obtain ⟨⟨fn', j', b', a', point', body', state', agree⟩, low⟩ := waiting_agrees reach run live mem mode frames
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
   have found := OtherRoots.strand_of reach mem
-  have order : (f :: callers).Pairwise fun f g => g.act.2 < f.act.2 := (stands.static reach mem).order
+  have order : (f :: callers).Pairwise fun f g => R.order.rank g.act < R.order.rank f.act :=
+    (stands.static reach mem).order
   have shares : ∀ g ∈ f :: callers, Keeps R (R.val m g) m.store (f :: callers) g := fun g hg => by
     have each := run.share live x.id x found g (by rw [frames]; exact hg)
     rw [frames] at each
@@ -449,7 +450,7 @@ theorem production_own (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId
 /-- Every other strand is as it was. -/
 theorem production_others (reach : R.Reached m) (run : R.AgreedRun m) {s t : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') (ne : t ≠ s) {o : Strand P} (found : m'.strand? t = some o) :
-    m.ended = none ∧ m.strand? t = some o ∧ OtherStrands.Quiet (StrandLocal.Readable t o.holding) m m' := by
+    m.ended = none ∧ m.strand? t = some o ∧ OtherStrands.Quiet (StrandLocal.Readable R.order.home t o.holding) m m' := by
   obtain ⟨x, k, dest, writes, next, _, _, _, _, _, live, _, id, _, _, _, _, _, strands, _⟩ := production reach run step
   rcases strand_after strands id found with ⟨same, _⟩ | ⟨_, before⟩
   · exact absurd same ne

@@ -301,7 +301,7 @@ theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Pl
   have top := StateRuns.top_frame reach run
   have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
     intro eq
-    have lt := top.2.2
+    have lt := top.2.1
     rw [← eq] at lt
     exact Nat.lt_irrefl _ lt
   intro x r point
@@ -329,7 +329,7 @@ theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option 
         origin := f.origin ++ [(m.counts f.origin).started] } := by
   intro fn j b pt hb
   have top := StateRuns.top_frame reach run
-  obtain ⟨land, passed⟩ := row_landing reach run res top.2.1
+  obtain ⟨land, passed⟩ := row_landing reach run res top.1
   obtain ⟨callee, hentry, names⟩ := land.2
   change R.nodeOf entry = some (fn, j) at pt
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
@@ -340,10 +340,9 @@ theorem start_names {entry n : P} {args : List (String × Held)} {dest : Option 
     exact StateRuns.names_nodup reach hb
   have ne : ((f.origin ++ [(m.counts f.origin).started], 0) : ActId) ≠ f.act := by
     intro eq
-    have same : f.origin ++ [(m.counts f.origin).started] = f.origin :=
-      (congrArg Prod.fst eq).trans top.1
-    have len := congrArg List.length same
-    simp at len
+    have reserved := top.2.2
+    rw [← eq] at reserved
+    exact Nat.lt_irrefl _ (reserved _ _ (List.prefix_refl _))
   intro x r point
   by_cases hx : x ∈ args.map Prod.fst
   · obtain ⟨⟨y, w⟩, hw, hy⟩ := List.mem_map.mp hx

@@ -72,14 +72,14 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     (own : m'.strand? s = some X) (holding : X.holding = st.holding) {f' : Frame P}
     (stack : f' ∈ X.frames) (act : f'.act = f.act) (next : R.nodeOf f'.point = some (fn, k))
     (ended : m'.ended = none) {u : Store}
-    (same : ∀ r, ExitFacts.accessible f.act r → ExitFacts.stateHeld st.holding r → u.root? r = store.root? r)
+    (same : ∀ r, ExitFacts.accessible R.order f.act r → ExitFacts.stateHeld st.holding r → u.root? r = store.root? r)
     (there : ∀ y held ts, store.root? (.binding f.act y) = some held → held.targets = some ts →
       m'.store.root? (.binding f.act y) = some held) :
     ∃ G, (∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
           ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
         HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y) ∧
       entryKeysApart u b f.act ∧ R.PreparedAt u st.frames f ∧ (∀ g ∈ callers, Keeps R (R.val m g) u st.frames g) ∧
-      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r := by
+      ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible R.order g.act r := by
   have reach := hfrom.1
   have live := live_of hfrom
   have hs := hfrom.2.2.1
@@ -87,27 +87,18 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   have run := running_of hfrom hp hm hfr
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary (at'.unbegun other)
   let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
-  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
-    fun g hg => (ExitHistory.frame_ids reach live (List.mem_of_find?_eq_some hs) g hg).trans
-      (ExitOthers.strand_id hs)
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have sub : ∀ g ∈ callers, g ∈ st.frames := fun g hg => by rw [hfr]; exact List.mem_cons_of_mem _ hg
-  have below : ∀ g ∈ st.frames, g.act.2 ≤ f.act.2 := by
+  have reads : ∀ g ∈ st.frames, ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.accessible R.order f.act r := by
     have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some hs)
     rw [hfr] at order ⊢
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact Nat.le_refl _
-    · exact Nat.le_of_lt ((List.pairwise_cons.mp order).1 g hg).2
-  have reads : ∀ g ∈ st.frames, ∀ r, ExitFacts.accessible g.act r → ExitFacts.accessible f.act r := by
     intro g hg r acc
-    cases r with
-    | binding a x =>
-      exact ⟨acc.1.trans ((ids g hg).trans (ids f top).symm), Nat.le_trans acc.2 (below g hg)⟩
-    | constant _ | state _ => trivial
-    | frozen _ | word _ => exact acc
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact acc
+    · have lower := (List.pairwise_cons.mp order).1 g hg
+      exact acc.up lower.1 lower.2
   have bindings : ∀ g ∈ st.frames, ∀ n, u.root? (.binding g.act n) = store.root? (.binding g.act n) :=
-    fun g hg _ => same _ (reads g hg _ ⟨rfl, Nat.le_refl _⟩) trivial
+    fun g hg _ => same _ (reads g hg _ ExitFacts.accessible.self) trivial
   have types : R.rootTy st.frames u = R.rootTy st.frames store :=
     rootTy_same bindings
   have back : ∀ g ∈ callers, ∀ r, Named R u g r → Named R m.store g r := by
@@ -164,7 +155,8 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     {n : P} (next : R.nodeOf n = some (fn, k)) (edge : k ∈ node.succ ∨ node.back = some k) {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) (holding : X.holding = st.holding)
     (stack : X.frames = { f with point := n } :: callers) {u : Store}
-    (same : ∀ t o, m.strand? t = some o → ∀ r, StrandLocal.Readable t o.holding r → u.root? r = store.root? r)
+    (same : ∀ t o, m.strand? t = some o → ∀ r, StrandLocal.Readable R.order.home t o.holding r → u.root? r =
+      store.root? r)
     (roots : ∀ z ∈ u.roots, z ∈ store.roots ∨ ∃ o v, z = (.state o, .owned v)) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) : R.AllShare m' := by
   intro ended
@@ -180,7 +172,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have quiet := quiet_of at'.formed last tail exit
   have own := own_strand hfrom strands id
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f top).trans (ExitOthers.strand_id hs)
   let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   obtain ⟨T, decl⟩ : ∃ T, b.decl? x = some (T, .own) := by
@@ -237,7 +229,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
   have other : r ≠ .binding f.act x := by
     intro eq
     subst eq
-    have mine : f.act.1 = t := reads
+    have mine : R.order.home f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
   rw [set, Store.root?_setRoot_other _ _ other, same t o ho r reads]
   exact (row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads
@@ -447,16 +439,19 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     rw [eq, idS] at r
     exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
   have ne : s ≠ S.id := fun eq => fresh st mem (sid.trans eq)
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f (by rw [hfr]; exact List.mem_cons_self)).trans sid
-  have same : ∀ t, t ≠ S.id → ∀ (holding : List ObjId) r, StrandLocal.Readable t holding r →
+  have homeS : R.order.home S.id = S.id :=
+    Strands.home_of_set (by rw [← strands]; exact fun y hy => hfrom.next_reached.2.2.1.home hy)
+      (List.mem_append_right _ List.mem_cons_self)
+  have same : ∀ t, t ≠ S.id → ∀ (holding : List ObjId) r, StrandLocal.Readable R.order.home t holding r →
       (commit m1 e).store.root? r = store.root? r := by
     intro t other holding r reads
     rw [stored]
     refine bindArgs_other _ _ _ _ fun x eq => ?_
     subst eq
-    have mine : S.id = t := reads
-    exact other mine.symm
+    have mine : R.order.home S.id = t := reads
+    exact other (mine.symm.trans homeS)
   have wf : rangesWellFormed (commit m1 e).store = true := by
     rw [stored]
     refine List.all_eq_true.mpr fun z hz => ?_

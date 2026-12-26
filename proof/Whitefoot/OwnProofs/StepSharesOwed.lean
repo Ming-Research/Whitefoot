@@ -105,7 +105,7 @@ reads, keeps the shared targets. -/
 theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     (stacks : ∀ t o', m'.strand? t = some o' → ∃ o, m.strand? t = some o ∧ o'.frames = o.frames)
     (ranges : rangesWellFormed m.store = true → rangesWellFormed m'.store = true)
-    (same : ∀ t held r, t ≠ s → StrandLocal.Readable t held r → m'.store.root? r = m.store.root? r) :
+    (same : ∀ t held r, t ≠ s → StrandLocal.Readable R.order.home t held r → m'.store.root? r = m.store.root? r) :
     R.AllShare m' := by
   intro _ t o' ho' g mem'
   obtain ⟨o, ho, stack⟩ := stacks t o' ho'

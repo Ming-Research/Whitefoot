@@ -22,7 +22,7 @@ variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
 
 /-- Every frame of a strand belongs to it and is tracked at its point. -/
 def Frames (R : SeqRun C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
-  ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
+  ∀ g ∈ fs, R.order.home g.act.1 = s ∧ R.order.home g.origin = s ∧ RootAligned R u g
 
 /-- A strand whose row has run is tracked at the point where it goes on:
 its frames while it runs or waits on the host, and the resumed frames while it waits at a join or
@@ -130,9 +130,9 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
   fun g hg => (rootAligned_pending reach live mem due g hg).tracks
 
 /-- Every frame of a strand of a machine a realized run reaches is an
-activation of that strand. -/
+activation that strand runs. -/
 theorem frame_ids {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
-    ∀ g ∈ st.frames, g.act.1 = st.id :=
+    ∀ g ∈ st.frames, R.order.home g.act.1 = st.id :=
   (ready_at reach live mem).ids
 
 end Kernel.ExitHistory

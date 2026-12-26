@@ -668,7 +668,7 @@ theorem Keeps.put (reach : R.Reached m) (law : LawfulCells R.tc) (wf : rangesWel
 the states its strand holds. -/
 theorem named_at (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
     (mem : g ∈ st.frames) {r : Root} (named : Named R m.store g r) :
-    ExitFacts.accessible g.act r ∧ ExitFacts.stateHeld st.holding r := by
+    ExitFacts.accessible R.order g.act r ∧ ExitFacts.stateHeld st.holding r := by
   obtain ⟨x, held, ts, root, targets, sel, fn, j, b, a, point, body, state, reads⟩ := named
   have states := (stateRootsHeld C P Ty R m s st reach live hs g mem).2 fn j b a point body state
   have inside : ExitFacts.selectionHeld m.store st.holding g.act x := by
@@ -756,12 +756,12 @@ theorem others_keep_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ 
     (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
-    (same : ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r) :
+    (same : ∀ r, StrandLocal.Readable R.order.home t o.holding r → m'.store.root? r = m.store.root? r) :
     ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g ∧ R.PreparedAt m'.store o'.frames g := by
   intro g mem'
   have mem : g ∈ o.frames := by rw [← stack]; exact mem'
   have memO : o ∈ m.strands := List.mem_of_find?_eq_some ho
-  have ids : ∀ g ∈ o.frames, g.act.1 = t :=
+  have ids : ∀ g ∈ o.frames, R.order.home g.act.1 = t :=
     fun g hg => (ExitHistory.frame_ids reach live memO g hg).trans (ExitOthers.strand_id ho)
   have bindings : ∀ g ∈ o.frames, ∀ n, m'.store.root? (.binding g.act n) = m.store.root? (.binding g.act n) :=
     fun g hg _ => same _ (ids g hg)
@@ -789,7 +789,7 @@ theorem others_keep (reach : R.Reached m) (step : R.Goes m (.strand s) m') (live
     (agree : R.AllAgree m) (shares : R.AllShare m) {t : StrandId} {o o' : Strand P}
     (ho : m.strand? t = some o) (ho' : m'.strand? t = some o') (stack : o'.frames = o.frames)
     (wf' : rangesWellFormed m'.store = true)
-    (same : ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r) :
+    (same : ∀ r, StrandLocal.Readable R.order.home t o.holding r → m'.store.root? r = m.store.root? r) :
     ∀ g ∈ o'.frames, R.SharesAt m' o'.frames g ∧ R.PreparedAt m'.store o'.frames g :=
   others_keep_at reach (src := .strand s) (fun h => nomatch h) step live agree shares ho ho' stack wf' same
 
@@ -1269,11 +1269,11 @@ theorem After.frame {b : Body Ty} {node : Node Ty} {out : AState Ty} (after : Af
 theorem row_unread (reach : R.Reached m) (agree : R.AllAgree m) (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {t : StrandId} {o : Strand P}
     (ne : t ≠ s) (ho : m.strand? t = some o) :
-    StrandLocal.SameOn (StrandLocal.Readable t o.holding) m.store store := by
+    StrandLocal.SameOn (StrandLocal.Readable R.order.home t o.holding) m.store store := by
   have hs := run.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have id : st.id = s := ExitOthers.strand_id hs
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach run.2.1 mem f (by rw [hfr]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach run.2.1 hs
@@ -1319,7 +1319,7 @@ one whose record it leaves, at whose roots the store agrees. -/
 theorem allShare_step (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s) (wf : rangesWellFormed m'.store = true)
     (unread : ∀ t o, t ≠ s → m.strand? t = some o → o.frames ≠ [] →
-      ∀ r, StrandLocal.Readable t o.holding r → m'.store.root? r = m.store.root? r)
+      ∀ r, StrandLocal.Readable R.order.home t o.holding r → m'.store.root? r = m.store.root? r)
     (own : ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g) : R.AllShare m' := by
   intro _ t o ho g mem
   rcases strand_after strands id ho with ⟨_, rfl⟩ | ⟨ne, before⟩

@@ -140,14 +140,14 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
 
 /-- The roots older activations of a strand name: no binding of `act` or of a
 younger activation, and none of another strand. -/
-def Older (act : ActId) : Root → Prop
-  | .binding a _ => a.1 = act.1 ∧ a.2 < act.2
+def Older (ord : ActOrder) (act : ActId) : Root → Prop
+  | .binding a _ => ord.home a.1 = ord.home act.1 ∧ ord.rank a < ord.rank act
   | _ => True
 
-theorem older_closed (act a : ActId) (x : String) (q : Root) (h : Older act (.binding a x))
-    (reach : ExitFacts.accessible a q) : Older act q ∨ NB q := by
+theorem older_closed {ord : ActOrder} (act a : ActId) (x : String) (q : Root) (h : Older ord act (.binding a x))
+    (reach : ExitFacts.accessible ord a q) : Older ord act q ∨ NB q := by
   cases q with
-  | binding a' y => exact .inl ⟨reach.1.trans h.1, Nat.lt_of_le_of_lt reach.2 h.2⟩
+  | binding a' y => exact .inl ⟨reach.1.trans h.1, Nat.lt_of_le_of_lt reach.le h.2⟩
   | constant c => exact .inl trivial
   | state o => exact .inl trivial
   | frozen o => exact .inl trivial
@@ -218,7 +218,7 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
   rw [empty]
   have order := StackOrder.activationOrder reach mem
   rw [stack] at order
-  have older : ∀ g ∈ callers, ∀ n, Older f.act (.binding g.act n) :=
+  have older : ∀ g ∈ callers, ∀ n, Older R.order f.act (.binding g.act n) :=
     fun g hg _ => (List.pairwise_cons.mp order).1 g hg
   have sub : ∀ g ∈ callers, g ∈ st.frames := by
     intro g hg
@@ -226,13 +226,13 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
     exact List.mem_cons_of_mem _ hg
   have exec := res
   unfold Realized.result at exec
-  obtain ⟨sameRow, records⟩ := ExitSeparate.row_apart (Z := Older f.act) exec (by
+  obtain ⟨sameRow, records⟩ := ExitSeparate.row_apart (Z := Older R.order f.act) exec (by
     intro a ha write named
     obtain ⟨y, place, _⟩ := whole a ha write
     rw [place] at named
     exact Nat.lt_irrefl _ named.2)
   have stored : (m.afterRow s store evs).store = store := Machine.afterRow_store m s store evs
-  have same : SameOn (Older f.act) m.store (m.afterRow s store evs).store := by
+  have same : SameOn (Older R.order f.act) m.store (m.afterRow s store evs).store := by
     rw [stored]
     exact sameRow
   have types : ∀ gs : List (Frame P), (∀ k ∈ gs, k ∈ st.frames) →
@@ -242,7 +242,7 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
     refine types_kept reach run res point body atNode hgs fun _ _ _ y p q begins => ?_
     rw [single] at begins
     cases List.mem_singleton.mp begins
-  have walk : WalkFacts (Older f.act) m.store := by
+  have walk : WalkFacts (Older R.order f.act) m.store := by
     refine walkFacts_of_closed ?_ (older_closed f.act) rangesOld
     intro r v ts root targets
     obtain ⟨a, x, rfl⟩ := StackOrder.refsAt reach root targets
@@ -260,7 +260,7 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
       cases r with
       | binding a x =>
         have lt := (List.pairwise_cons.mp order).1 g hg
-        exact ⟨reads.1.trans lt.1, Nat.lt_of_le_of_lt reads.2 lt.2⟩
+        exact ⟨reads.1.trans lt.1, Nat.lt_of_le_of_lt (ExitFacts.accessible.le reads) lt.2⟩
       | constant c => exact True.intro
       | state o => exact True.intro
       | frozen o => exact True.intro
@@ -287,7 +287,7 @@ theorem transfer (reach : R.Reached m) (run : R.Running m s st f)
         rcases List.mem_cons.mp hk with rfl | hk
         · exact hg
         · exact hrest k hk
-      have named : Older f.act q.root := by
+      have named : Older R.order f.act q.root := by
         rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with ⟨k, hk, n, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
         · rw [root]
           exact older k (low k hk) n

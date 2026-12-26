@@ -204,7 +204,8 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     exact parts.1.2.2.1
   have order := StackOrder.activationOrder d.reached mem
   rw [frames] at order
-  have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have older : ∀ g ∈ callers, d.R.order.rank g.act < d.R.order.rank d.f.act := fun g hg =>
+    ((List.pairwise_cons.mp order).1 g hg).2
   have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
     WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)

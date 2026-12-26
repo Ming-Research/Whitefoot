@@ -36,9 +36,9 @@ theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
 theorem act_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
-  have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1
-  rw [hact] at e1
-  exact id_ne_started reach hy o e1.symm
+  have r := (reach.2.2.1.allocated hy hg).2
+  rw [hact] at r
+  exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame open at a statement whose head frame was moved along an edge with the label

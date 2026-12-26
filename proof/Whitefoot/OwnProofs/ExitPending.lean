@@ -89,7 +89,7 @@ private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
     | (cases he; done)
     | (cases he; exact Due.cons (.inl ⟨_, o, rfl⟩) h)
 
-private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : a.1 = s) :
+private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : R.order.home a.1 = s) :
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
   Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨rfl, id, rfl⟩ Due.nil)
 

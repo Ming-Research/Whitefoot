@@ -54,9 +54,9 @@ theorem namedIn_of {A : Root → Prop} {store : Store} {act : ActId} {x : String
   intro held hr
   exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht) (hheld held ts hr ht) hz
 
-theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : ActId}
-    (hid : act.1 = id) :
-    ∀ r, ExitFacts.accessible act r → ExitFacts.stateHeld holding r → Readable id holding r := by
+theorem readable_of_accessible {ord : ActOrder} {id : StrandId} {holding : List ObjId} {act : ActId}
+    (hid : ord.home act.1 = id) :
+    ∀ r, ExitFacts.accessible ord act r → ExitFacts.stateHeld holding r → Readable ord.home id holding r := by
   intro r hacc hheld
   cases r with
   | binding a n => exact hacc.1.trans hid
@@ -74,9 +74,9 @@ theorem range_roots {st : Store} (h : rangesWellFormed st = true) {r : Root} {b 
   obtain ⟨k, hk⟩ := hs e he
   exact (congrArg Place.root hk).trans rfl
 
-theorem readable_or_nb {id : StrandId} {holding : List ObjId} {a : ActId} {x : String} {q : Root}
-    (hz : Readable id holding (.binding a x)) (hq : ExitFacts.accessible a q) :
-    Readable id holding q ∨ NB q := by
+theorem readable_or_nb {ord : ActOrder} {id : StrandId} {holding : List ObjId} {a : ActId} {x : String} {q : Root}
+    (hz : Readable ord.home id holding (.binding a x)) (hq : ExitFacts.accessible ord a q) :
+    Readable ord.home id holding q ∨ NB q := by
   cases q with
   | binding a' n => exact Or.inl (hq.1.trans hz)
   | constant c => exact Or.inr (NB.constant c)
@@ -89,10 +89,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- A store gives a walk under the roots `Z` names what it needs where only
 bindings hold references, each selects places its activation can reach, and
 `Z` names, with a binding, each binding its activation can reach. -/
-theorem walkFacts_of_closed {store : Store}
+theorem walkFacts_of_closed {ord : ActOrder} {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
-    (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible a q → Z q ∨ NB q)
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible ord a))
+    (closed : ∀ a x q, Z (.binding a x) → ExitFacts.accessible ord a q → Z q ∨ NB q)
     (hrange : rangesWellFormed store = true) : WalkFacts Z store where
   refs := by
     intro r h ts hr ht
@@ -114,17 +114,17 @@ theorem walkFacts_of_closed {store : Store}
 only bindings hold references and each selects places its activation can
 reach: what a binding of the strand holds selects under its roots, constants
 or states, and a range's elements lie under its base's root. -/
-theorem walkFacts_of_refs {store : Store}
+theorem walkFacts_of_refs {ord : ActOrder} {store : Store}
     (refs : ∀ r v ts, store.root? r = some v → v.targets = some ts →
-      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible a))
+      ∃ a x, r = .binding a x ∧ ExitFacts.rootsOf ts v.support (ExitFacts.accessible ord a))
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed store = true) :
-    WalkFacts (Readable id holding) store :=
+    WalkFacts (Readable ord.home id holding) store :=
   walkFacts_of_closed refs (fun _ _ _ hz hq => readable_or_nb hz hq) hrange
 
 /-- The store of a machine a realized run reaches gives a walk what it needs. -/
 theorem walkFacts_readable {R : SeqRun C P Ty} {m : Machine P} (reach : R.Reached m)
     (id : StrandId) (holding : List ObjId) (hrange : rangesWellFormed m.store = true) :
-    WalkFacts (Readable id holding) m.store := by
+    WalkFacts (Readable R.order.home id holding) m.store := by
   refine walkFacts_of_refs ?_ id holding hrange
   intro r v ts hr ht
   obtain ⟨a, x, rfl⟩ := StackOrder.refsAt reach hr ht
@@ -156,11 +156,11 @@ theorem frameAgreesAt_roots {R : SeqRun C P Ty} {m m' : Machine P} {frames : Lis
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act))
     (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)
@@ -228,11 +228,11 @@ theorem frameAgreesAt_local {R : SeqRun C P Ty} {m m' : Machine P} {frames : Lis
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, ExitFacts.accessible R.order g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
-      ExitFacts.parameterRoots m.store g.act b ∧
-        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible g.act))
+      ExitFacts.parameterRoots R.order m.store g.act b ∧
+        ExitFacts.records m.store m.trace g.act a (ExitFacts.accessible R.order g.act))
     (hstates : ExitFacts.atFrame R g (ExitFacts.frameStatesHeld m.store holding g.act))
     (hnew : ∃ new0 new1 : List Event, m'.trace = (m.trace ++ new0.toArray) ++ new1.toArray ∧
       (∀ e ∈ new0, EvApart Z e) ∧ ∀ e ∈ new1, EvApart Z e)

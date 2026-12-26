@@ -303,7 +303,8 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
   have nstore : N.store = u.dropActivation f.act := by
     show (M1.emit st.id (activationEnd M1 f.act)).store.dropActivation f.act = _
     rw [Machine.emit_store, T.row.hM1]
-  have dropped : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m N
+  have dropped : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0)
+    (fun o => (r.flatMap Owned.handles).count o) m N
       (says R hist' m₂.strands) := by
     have ends := T.moves.trans (.emit M1 st.id (activationEnd M1 f.act))
     refine (ends.trans (.drop (ends.unique T.unique) (T.count.out T.row.hmem (ends.weaken (fun _ h => h) (fun _ h => h)
@@ -311,7 +312,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         (fun _ h => h) (fun _ h => h) fun o => by simp [Control.carriedHandles]
     rw [Machine.emit_store, T.row.hM1] at root
     exact clean x v root
-  have moved : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
+  have moved : Moves R.order.home st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
       (fun o => (r.flatMap Owned.handles).count o) m y (says R hist' m₂.strands) := by
     have wrote : writePairs N st.id ({ st with frames := f :: g :: rest, steps := st.steps + 1 } : Strand P).writes
         (if !f.dests.isEmpty then (f.dests.map
@@ -368,7 +369,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
                 (by rw [eq]; exact (show y.store = _ from wrote_store put written)) before)
           exact all.weaken (fun _ h => h) (fun _ h => h) fun o => by simp [Held.handleList]
         · cases wrote
-  have mv : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
+  have mv : Moves R.order.home st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
       (fun o => (r.flatMap Owned.handles).count o) m m₂ (says R hist' m₂.strands) := by
     generalize says R hist' m₂.strands = Θ at moved ⊢
     rw [eq]
@@ -431,7 +432,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
   have childless : kids st = [] := by rw [T.kids_eq, alone]; rfl
   rcases ret_done hss inner with ⟨res, eq, out⟩ | ⟨walk, M, to, release_, work, wrote, eq⟩
   · -- the strand completes, and its join takes the result
-    have ends : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m
+    have ends : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m
         (M1.lastReturn st.id f.act) (says R hist' m₂.strands) ∧ ((M1.lastReturn st.id f.act).store = u ∨
           (M1.lastReturn st.id f.act).store = u.dropActivation f.act) := by
       rcases Machine.lastReturn_cases M1 st.id f.act with ⟨_, same⟩ | ⟨_, same⟩
@@ -450,7 +451,8 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     have store : m₂.store = (M1.lastReturn st.id f.act).store := by rw [eq]; rfl
     have strands := congrArg Machine.strands eq
     rw [setStrand_strands, Machine.lastReturn_strands, T.row.hM1s] at strands
-    have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m m₂
+    have mv : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0)
+      (fun o => (r.flatMap Owned.handles).count o) m m₂
         (says R hist' m₂.strands) := by
       generalize says R hist' m₂.strands = Θ at mv ⊢
       rw [eq]
@@ -540,7 +542,8 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
         rw [Machine.emit_store]
         exact StateProof.get?_put_self hp
       · cases wrote
-    have mv : Moves st.id st.holding [] [] [] (fun o => v.handles.count o) (fun o => v.handles.count o) m m₂
+    have mv : Moves R.order.home st.id st.holding [] [] [] (fun o => v.handles.count o)
+      (fun o => v.handles.count o) m m₂
         (says R hist' m₂.strands) := by
       generalize says R hist' m₂.strands = Θ at put ⊢
       rw [eq]
@@ -556,7 +559,8 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       (T.linked (congrArg awaited T.row.hmode) fun _ hg => by cases hg) (fun _ _ _ h => .inl h)
     · rw [hands_plain T.nodup T.row.hmem (by exact rfl)
         (by rw [childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    · show StrandCount.Ready (Edged R m₂) st.id m₂.store [.release (discardedResultPlace f.act) walk, .drop f.act]
+    · show StrandCount.Ready (Edged R m₂) R.order.home st.id m₂.store
+        [.release (discardedResultPlace f.act) walk, .drop f.act]
       refine ⟨fun a x root => ⟨T.act_of (y := "%spawn-result") rfl root, fun _ => by rw [get]; rfl, fun w hw => ?_,
         fun _ t _ put => ⟨T.act, fun x v root => ?_, trivial⟩⟩, fun away => (away f.act "%spawn-result" rfl).elim⟩
       · rw [get] at hw

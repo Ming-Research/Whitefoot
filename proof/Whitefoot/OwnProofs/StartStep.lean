@@ -89,13 +89,13 @@ theorem Reads.suspended (h : Reads Z x.store y.store frames) (trace : y.trace = 
 
 end Reads
 
-/-- A root that is no binding of strand `i`. -/
-def Elsewhere (i : StrandId) : Root → Prop
-  | .binding a _ => a.1 ≠ i
+/-- A root that is no binding strand `i` runs. -/
+def Elsewhere (ord : ActOrder) (i : StrandId) : Root → Prop
+  | .binding a _ => ord.home a.1 ≠ i
   | _ => True
 
-theorem elsewhere_of_accessible {i : StrandId} {a : ActId} (ne : a.1 ≠ i) :
-    ∀ r, ExitFacts.accessible a r → Elsewhere i r := by
+theorem elsewhere_of_accessible {ord : ActOrder} {i : StrandId} {a : ActId} (ne : ord.home a.1 ≠ i) :
+    ∀ r, ExitFacts.accessible ord a r → Elsewhere ord i r := by
   intro r hr
   cases r with
   | binding b x => exact fun e => ne (hr.1.symm.trans e)
@@ -341,13 +341,26 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     kinds⟩ := start_machine d h frames ctl
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have own : d.st.id = d.strand := ExitOthers.strand_id d.running.2.2.1
-  have ids : ∀ g ∈ d.st.frames, g.act.1 = d.strand :=
+  have ids : ∀ g ∈ d.st.frames, d.R.order.home g.act.1 = d.strand :=
     fun g hg => (ExitHistory.frame_ids d.reached live mem g hg).trans own
   have unused : ∀ y ∈ d.m.strands, y.id ≠ child d :=
     OwnStep.fresh_child d.reached.2.2.1.inv d.f.origin
   have apart : d.strand ≠ child d := by
     rw [← own]
     exact unused d.st mem
+  -- the new strand runs its own activations
+  have homeS : d.R.order.home S.id = S.id := by
+    have all : ∀ x ∈ Strands.setL mc.strands X, d.R.order.home x.id = x.id := by
+      intro x hx
+      apply next.2.2.1.home
+      rw [eq]
+      exact hx
+    refine Strands.home_of_set all ?_
+    rw [strands]
+    exact List.mem_append_right _ List.mem_cons_self
+  have homeChild : d.R.order.home (child d) = child d := by
+    rw [sid] at homeS
+    exact homeS
   -- the strands the step leaves: its own, moved on, and the new one
   have found : m'.strand? d.strand = some X := by
     have old : d.m.strands.find? (·.id == d.strand) = some d.st := d.running.2.2.1
@@ -417,11 +430,11 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       subst hw'
       rfl
   -- what the starting strand reads is as the row left it
-  have apart_frames : ∀ g ∈ d.st.frames, g.act.1 ≠ child d := by
+  have apart_frames : ∀ g ∈ d.st.frames, d.R.order.home g.act.1 ≠ child d := by
     intro g hg
     rw [ids g hg]
     exact apart
-  have reads : Reads (Elsewhere (child d)) d.store m'.store d.st.frames := by
+  have reads : Reads (Elsewhere d.R.order (child d)) d.store m'.store d.st.frames := by
     refine ⟨?_, clean.1, ?_, ?_, fun g hg _ => apart_frames g hg, ?_, ranged.trans ranges.symm⟩
     · rw [store]
       constructor
@@ -429,14 +442,14 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
         apply bindArgs_other
         intro x same
         subst same
-        exact hr rfl
+        exact hr homeChild
       · intro a x hz
         rw [PlaceFrame.bind_acts]
         constructor
         · intro ha
           rcases List.mem_cons.mp ha with same | ha
           · subst same
-            exact absurd rfl hz
+            exact absurd homeChild hz
           · exact ha
         · exact List.mem_cons_of_mem _
     · rw [store]
@@ -450,7 +463,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact heldIn_of_rootsOf fun ts ht =>
         rootsOf_mono (StackOrder.targetsAfterRow d.reached d.running d.ran hr ht)
           (elsewhere_of_accessible (apart_frames g hg))
-  have dests : ∀ g ∈ d.st.frames, ∀ p ∈ g.dests, Elsewhere (child d) p.root :=
+  have dests : ∀ g ∈ d.st.frames, ∀ p ∈ g.dests, Elsewhere d.R.order (child d) p.root :=
     fun g hg p hp => elsewhere_of_accessible (apart_frames g hg) _ (StackOrder.destsBelow d.reached mem g hg p hp).1
   have top : d.f ∈ d.st.frames := by
     rw [frames]
@@ -464,7 +477,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     · have between : (d.R.valuedAt d.m).SuspendedAgree
           ({ rowMachine d with trace := m'.trace } : Machine P) d.st.frames [] d.f callers :=
         waits_inert d (n := rowMachine d) rfl events below
-      have reads' : Reads (Elsewhere (child d)) (rowMachine d).store m'.store d.st.frames := by
+      have reads' : Reads (Elsewhere d.R.order (child d)) (rowMachine d).store m'.store d.st.frames := by
         rw [Machine.afterRow_store]
         exact reads
       refine Reads.suspended (R := d.R.valuedAt d.m)

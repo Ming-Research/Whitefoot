@@ -429,7 +429,7 @@ private theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = 
     rcases kind with ⟨_, _, _, mode⟩ | ⟨_, mode, _⟩ <;> simp [Strand.awaited, mode]
   refine allAgree_replaced hfrom strands (xid.trans sid) still fun ended => ?_
   rcases kind with ⟨_, stack, _⟩ | ⟨holding, _, stack⟩
-  · obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
+  · obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable R.order.home s st.holding)).events
     have ranges : rangesWellFormed m.store = true := by
       rw [hfr] at before
       obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
@@ -535,7 +535,8 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
   obtain ⟨fn, j, b, node, point, body, atNode, ⟨k, nextAt, edge⟩, kind, childs⟩ := joins
   have edge : k ∈ node.succ ∨ node.back = some k := by simpa using edge
   have top : g ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have mine : g.act.1 = s := (ExitHistory.frame_ids reach live mem g top).trans sid
+  have mine : R.order.home g.act.1 = s := (ExitHistory.frame_ids reach live mem g top).trans sid
+  have homes := joins.home reach.2.2.1
   have notMine : s ∉ ids := joined_frameless reach done hs (by rw [hfr]; exact List.cons_ne_nil _ _)
   -- the events of the step: the joins, the results' writes, and the ends of the activations
   obtain ⟨J, joined, joinKinds⟩ := emit_appends m s (ids.map EvKind.join)
@@ -551,12 +552,12 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     obtain ⟨act, ha, kind⟩ := List.mem_flatMap.mp (endKinds x hx)
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
     exact ⟨i, hi, OwedRetire.activationEnd_own kind⟩
-  have endsApart : ∀ x ∈ E, StrandLocal.EvApart (StrandLocal.Readable s st.holding) x := by
+  have endsApart : ∀ x ∈ E, StrandLocal.EvApart (StrandLocal.Readable R.order.home s st.holding) x := by
     intro x hx
     obtain ⟨i, hi, roots, kind, all⟩ := ends x hx
     refine ExitOthers.evApart_scopeEnd kind fun r hr => ?_
     obtain ⟨y, rfl⟩ := all r hr
-    exact OwedRetire.own_unread (s := i) rfl fun same => notMine (same ▸ hi)
+    exact OwedRetire.own_unread (s := i) (homes i hi) fun same => notMine (same ▸ hi)
   have quietJ : ∀ x ∈ J, Unbinding x := fun x hx => unbinding_of_inert (inert x hx)
   have quietE : ∀ x ∈ E, Unbinding x := by
     intro x hx r ts base bind
@@ -573,11 +574,11 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     obtain ⟨⟨_, _, _, _, _, _, _, agrees⟩, _⟩ := before
     exact ExitOthers.rangesWellFormed_of_frameAgrees agrees
   have ranges' : rangesWellFormed x.store = true := dropped_ranges ranges
-  have same : StrandLocal.SameOn (StrandLocal.Readable s st.holding) m.store x.store := by
-    refine ⟨fun r reads => dropped_reads m.store notMine reads, fun a y (reads : a.1 = s) => ?_⟩
+  have same : StrandLocal.SameOn (StrandLocal.Readable R.order.home s st.holding) m.store x.store := by
+    refine ⟨fun r reads => dropped_reads homes m.store notMine reads, fun a y (reads : R.order.home a.1 = s) => ?_⟩
     refine dropped_acts _ _ fun ended => ?_
     obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ended
-    have eq : i = s := reads
+    have eq : i = s := (homes i hi).symm.trans reads
     exact notMine (eq ▸ hi)
   have after : (R.valuedAt m).StackAgrees x [] [] st.frames :=
     ExitOthers.stackAgrees_unread (v := fun _ g => R.val m g) stateRootsHeld reach live hs
@@ -636,7 +637,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     have fresh : g.act ∉ ([i].map fun i => ((i, 0) : ActId)) := by
       intro hi
       obtain ⟨z, hz, eq⟩ := List.mem_map.mp hi
-      have same : z = s := (congrArg Prod.fst eq).trans mine
+      have same : z = s := (homes z hz).symm.trans ((congrArg (fun a : ActId => R.order.home a.1) eq).trans mine)
       exact notMine (same ▸ hz)
     have set : (commit n e).store = x.store.setRoot (.binding g.act name) (some (.owned v)) := by
       rw [Machine.emit_store, Place.binding, Store.put_root] at put
@@ -706,7 +707,7 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
           held.selectsInside (Place.binding g.act name) = false := by
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
-        (fun r reads => dropped_reads m.store notMine reads) g top
+        (fun r reads => dropped_reads homes m.store notMine reads) g top
       obtain ⟨⟨fn', j', b', a', G, point', body', state', shared⟩, _⟩ := shares
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
       obtain rfl := Option.some.inj (body.symm.trans body')
@@ -728,9 +729,10 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       WaitingCreate.landed_types reach mem hfr rfl point body (by simp [Body.isOwn, decl]) put
     have order := StackOrder.activationOrder reach mem
     rw [hfr] at order
-    have older : ∀ z ∈ rest, z.act.2 < g.act.2 := fun z hz => ((List.pairwise_cons.mp order).1 z hz).2
+    have older : ∀ z ∈ rest, R.order.rank z.act < R.order.rank g.act := fun z hz =>
+      ((List.pairwise_cons.mp order).1 z hz).2
     have refs : ∀ r z ts, (r, z) ∈ x.store.roots → z.targets = some ts →
-        ∃ a y, r = .binding a y ∧ ExitFacts.rootsOf ts z.support (ExitFacts.accessible a) :=
+        ∃ a y, r = .binding a y ∧ ExitFacts.rootsOf ts z.support (ExitFacts.accessible R.order a) :=
       fun _ _ _ hz targets => StackOrder.refsIn reach (dropped_mem _ _ _ hz) targets
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
     · rw [types]

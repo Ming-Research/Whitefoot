@@ -226,7 +226,8 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → Clear R m₂.store y.frames := fun y hy ne =>
     (old y hy).keep fun g hg => back y hy g (List.mem_of_mem_tail hg) fun same => ne
       ((ExitHistory.frame_ids reach running.2.1 hy g (List.mem_of_mem_tail hg)).symm.trans
-        ((congrArg Prod.fst same).trans (ExitHistory.frame_ids reach running.2.1 S.hmem f top)))
+        ((congrArg (fun a : ActId => R.order.home a.1) same).trans
+          (ExitHistory.frame_ids reach running.2.1 S.hmem f top)))
   have low : Clear R m₂.store (f :: callers) := by
     have h := old st S.hmem
     rw [stack] at h
@@ -311,8 +312,9 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
       cases none
     · have root : q.root = dest.root := (ov_covers_iff.mp cover).1
       have same : m₂.store.root? q.root = M1.store.root? q.root := call_same hss fun x => by
-        rw [root]
-        exact (StackOrder.destsBelow reach' mem' _ List.mem_cons_self dest hd).2 x
+        intro eq
+        exact Nat.lt_irrefl _
+          ((StackOrder.destsBelow reach' mem' _ List.mem_cons_self dest hd).2 _ x (root.symm.trans eq))
       have before : EntryKeys.Backed M1.store q := live.same same.symm
       rw [S.hM1] at before
       rw [quiet q before] at cover

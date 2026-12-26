@@ -67,7 +67,8 @@ theorem apart_below {view : Body Ty → Body Ty} (stack : d.st.frames = d.f :: c
 /-! ### The declared types of the callers -/
 
 /-- The callers' activations are older than the returning one. -/
-theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers, x.act.2 < d.f.act.2 := by
+theorem callers_lower (stack : d.st.frames = d.f :: callers) : ∀ x ∈ callers, d.R.order.rank x.act <
+    d.R.order.rank d.f.act := by
   have order := (order_of d.reached d.running.2.1 d.running.2.2.1).acts
   rw [stack] at order
   exact fun x hx => ((List.pairwise_cons.mp order).1 x hx).2
@@ -85,7 +86,7 @@ theorem row_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (
 /-- So does the end of its activation. -/
 theorem drop_types (stack : d.st.frames = d.f :: callers) {gs : List (Frame P)} (sub : ∀ x ∈ gs, x ∈ callers) :
     d.R.rootTy gs (d.store.dropActivation d.f.act) = d.R.rootTy gs d.store :=
-  funext fun r => (BelowView.drop d.store d.f.act).rootTy_eq (R := d.R)
+  funext fun r => (BelowView.drop (rank := d.R.order.rank) d.store d.f.act).rootTy_eq (R := d.R)
     (fun x hx => callers_lower stack x (sub x hx)) r
 
 /-- A root that is none of the running frame's has the type in the callers'

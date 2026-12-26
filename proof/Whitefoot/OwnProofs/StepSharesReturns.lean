@@ -234,7 +234,7 @@ theorem shorter_types (reach : R.Reached m) (run : R.Running m s st f)
   | binding a x =>
     have ne : (f.act == a) = false := by
       refine beq_false_of_ne fun eq => ?_
-      have le : a.2 ≤ g.act.2 := acc.2
+      have le : R.order.rank a ≤ R.order.rank g.act := ExitFacts.accessible.le acc
       rw [← eq] at le
       exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le lower le)
     simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]
@@ -276,7 +276,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have sid : st.id = s := ExitOthers.strand_id hs
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
+  have fid : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
@@ -289,10 +289,11 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     rw [only] at last
     cases last
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
-  have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable t o.holding q → ∀ x, q ≠ .binding f.act x := by
+  have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable R.order.home t o.holding q → ∀ x, q ≠
+    .binding f.act x := by
     intro t o ne q reads x eq
     subst eq
-    have mine : f.act.1 = t := reads
+    have mine : R.order.home f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
   cases callers with
   | nil =>
@@ -324,13 +325,13 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have other : ∀ q, (∀ x, q ≠ .binding f.act x) → u.root? q = store.root? q := fun q no => by
       rw [dropEq]
       exact RootKept.dropActivation_same store f.act no
-    have below : ∀ h ∈ g :: rest, ∀ q, ExitFacts.accessible h.act q → ∀ x, q ≠ .binding f.act x := by
+    have below : ∀ h ∈ g :: rest, ∀ q, ExitFacts.accessible R.order h.act q → ∀ x, q ≠ .binding f.act x := by
       intro h hh q acc x eq
       subst eq
-      have le : f.act.2 ≤ h.act.2 := acc.2
+      have le : R.order.rank f.act ≤ R.order.rank h.act := ExitFacts.accessible.le acc
       exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (first h hh).2 le)
     have bindings : ∀ h ∈ g :: rest, ∀ n, u.root? (.binding h.act n) = store.root? (.binding h.act n) :=
-      fun h hh n => other _ (below h hh _ ⟨rfl, Nat.le_refl _⟩)
+      fun h hh n => other _ (below h hh _ ExitFacts.accessible.self)
     have typesTop : R.rootTy st.frames store = R.rootTy st.frames m.store :=
       WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode (fun _ h => h) fun _ _ _ => noBegin
     have typesLow : R.rootTy (g :: rest) store = R.rootTy (g :: rest) m.store :=
@@ -367,7 +368,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       rw [Machine.afterRow_store] at position
       have far := StackOrder.destsBelow reach mem f top d saved
       have typed : typedAt R.tc u (R.rootTy (g :: rest) u) T d = true := by
-        rw [typesDrop, CallFill.typed_root (other d.root far.2)]
+        rw [typesDrop, CallFill.typed_root (other d.root fun x eq => Nat.lt_irrefl _ (far.2 _ x eq))]
         exact (Bool.and_eq_true_iff.mp position).1
       obtain ⟨D, declared⟩ := typed_some fixed typed
       have types : R.rootTy (g :: rest) (commit m1 e).store = R.rootTy (g :: rest) u := by
@@ -453,7 +454,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
           rw [← eq] at acc held
           cases q with
           | binding a x =>
-            have mine : a.1 = t := reads
+            have mine : R.order.home a.1 = t := reads
             exact ne (mine.symm.trans (acc.1.trans fid))
           | state i =>
             obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach live hs

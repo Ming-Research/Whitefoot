@@ -2367,12 +2367,12 @@ private def SafePending (ps : List Pending) : Prop :=
 /-- What a strand owes. Only its last return queues the drop of an
 activation, one of its own, after the release of a result no binding
 receives [WAIT-3]; no frame is left then. -/
-private def Owes (y : Strand P) : Prop :=
-  ∀ p ∈ y.pending, SafePending [p] ∨ (y.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ a.1 = y.id)
+private def Owes (ord : ActOrder) (y : Strand P) : Prop :=
+  ∀ p ∈ y.pending, SafePending [p] ∨ (y.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ ord.home a.1 = y.id)
 
 /-- What holds of each strand between its steps. -/
 private structure Sound (R : SeqRun C P Ty) (store : Store) (y : Strand P) : Prop where
-  owes : Owes y
+  owes : Owes R.order y
   to : SafeDest y.resultTo.toList
   stack : Stack R store y.frames
 
@@ -2393,15 +2393,15 @@ private theorem SafePending.one (h : SafePending ps) {p : Pending} (hp : p ∈ p
   rw [List.mem_singleton.mp hq]
   exact h p hp
 
-private theorem owes (h : SafePending y.pending) : Owes y := fun _ hp => .inl (h.one hp)
+private theorem owes {ord : ActOrder} (h : SafePending y.pending) : Owes ord y := fun _ hp => .inl (h.one hp)
 
 private theorem Sound.keep (h : Sound R store y) (hp : Away (· ∈ y.frames.map Frame.act) store after) :
     Sound R after y := ⟨h.owes, h.to, h.stack.keep hp⟩
 
 /-- A step that changes only acts of one strand keeps what holds of every
 other strand, whose frames run acts of its own. -/
-private theorem Sound.other {i : StrandId} (h : Sound R store y) (own : ∀ g ∈ y.frames, g.act.1 = y.id)
-    (ne : y.id ≠ i) (hp : Away (fun a => a.1 ≠ i) store after) : Sound R after y := by
+private theorem Sound.other {i : StrandId} (h : Sound R store y) (own : ∀ g ∈ y.frames, R.order.home g.act.1 = y.id)
+    (ne : y.id ≠ i) (hp : Away (fun a => R.order.home a.1 ≠ i) store after) : Sound R after y := by
   refine h.keep (hp.mono ?_)
   intro a ha
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp ha
@@ -2444,8 +2444,8 @@ private theorem lifecycle_preserves {hs : List ObjId} {d : Place} {v : Held}
 
 /-- A write below a binding of one strand changes no act of another. -/
 private theorem lifecycle_away {hs : List ObjId} {d : Place} {v : Held} {i : StrandId}
-    (hd : ∀ a x, d.root = .binding a x → a.1 = i) (h : lifecycleWrite m s hs d v = .ok m') :
-    Away (fun a => a.1 ≠ i) m.store m'.store := by
+    {home : StrandId → StrandId} (hd : ∀ a x, d.root = .binding a x → home a.1 = i)
+    (h : lifecycleWrite m s hs d v = .ok m') : Away (fun a => home a.1 ≠ i) m.store m'.store := by
   simp only [lifecycleWrite] at h
   split at h
   · rename_i store _ hp
@@ -2559,12 +2559,12 @@ private theorem complete_keeps : ∀ (os : List ObjId) {m m' : Machine P} {ps : 
         exact ⟨hs'.trans hs, hp.append hq⟩
 
 private theorem pending_keeps {p : Pending} {eff : List Effect}
-    (old : ∀ z ∈ m.strands, Sound R m.store z) (own : Strands.FramesOwn m.strands)
+    (old : ∀ z ∈ m.strands, Sound R m.store z) (own : Strands.FramesOwn R.order m.strands)
     (mine : Sound R m.store st)
-    (hp : SafePending [p] ∨ (st.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ a.1 = st.id))
+    (hp : SafePending [p] ∨ (st.frames = [] ∧ ∃ a : ActId, p = .drop a ∧ R.order.home a.1 = st.id))
     (h : pendingStep m st p = .next m' eff) : Valid R m' := by
   have queue {ps : List Pending} (clean : SafePending ps) :
-      Owes ({st with pending := ps ++ st.pending} : Strand P) := by
+      Owes R.order ({st with pending := ps ++ st.pending} : Strand P) := by
     intro q hq
     rcases List.mem_append.mp hq with hq | hq
     · exact .inl (clean.one hq)
@@ -2679,20 +2679,20 @@ private theorem results_preserve {r : StrandReach} (hr : ∀ d : Place, d.redire
       · exact results_preserve hr ids to h
     · exact results_preserve hr ids to h
 
-private theorem last_away (hf : f.act.1 = st.id) :
-    Away (fun a => a.1 ≠ st.id) m.store (m.lastReturn st.id f.act).store := by
+private theorem last_away (hf : R.order.home f.act.1 = st.id) :
+    Away (fun a => R.order.home a.1 ≠ st.id) m.store (m.lastReturn st.id f.act).store := by
   rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact Away.refl _ _
   · rw [Machine.dropActivation_store, emit_store]
     exact (drop_away m.store f.act).mono fun a ne eq => ne (by rw [eq]; exact hf)
 
-private theorem return_keeps (own : Strands.FramesOwn m.strands)
-    (others : ∀ z ∈ m.strands, z.id ≠ st.id → Sound R m.store z) (hf : f.act.1 = st.id)
+private theorem return_keeps (own : Strands.FramesOwn R.order m.strands)
+    (others : ∀ z ∈ m.strands, z.id ≠ st.id → Sound R m.store z) (hf : R.order.home f.act.1 = st.id)
     (hd : st.redirect = []) (to : SafeDest st.resultTo.toList) (hp : SafePending st.pending)
     (ha : Active R m.store (f :: callers)) {r : List Owned}
     (h : applyControl env m st f callers (.ret r) accs eff = .next m' e) : Valid R m' := by
   have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.id = st.id →
-      Away (fun a => a.1 ≠ st.id) m.store m0.store → y.resultTo = st.resultTo → Owes y →
+      Away (fun a => R.order.home a.1 ≠ st.id) m.store m0.store → y.resultTo = st.resultTo → Owes R.order y →
       Stack R m0.store y.frames → Valid R (m0.setStrand y) := by
     intro m0 y h0 hy away hr hpend stack
     refine valid_set ?_ ⟨hpend, by rw [hr]; exact to, stack⟩
@@ -2709,7 +2709,7 @@ private theorem return_keeps (own : Strands.FramesOwn m.strands)
       | (cases h; done)
       | (cases h; exact valid_ended)
       | (rename_i hw
-         have away := lifecycle_away (i := st.id) (fun a x eq => by
+         have away := lifecycle_away (home := R.order.home) (i := st.id) (fun a x eq => by
            rw [← (Root.binding.inj (show Root.binding f.act "%spawn-result" = .binding a x from eq)).1]
            exact hf) hw
          have same := lifecycleWrite_strands hw
@@ -2755,16 +2755,16 @@ private theorem return_keeps (own : Strands.FramesOwn m.strands)
         rfl (owes hp) (ha.pop.keep (kept.away _))
     · cases h
 
-private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn m.strands)
+private theorem control_keeps (inv : FrameStep.Inv m) (own : Strands.FramesOwn R.order m.strands)
     (others : ∀ z ∈ m.strands, z.id ≠ st.id → Sound R m.store z)
-    (hf : Strands.OwnFrame st.id f) (hfs : st.frames = f :: callers)
+    (hf : Strands.OwnFrame R.order st.id f) (hfs : st.frames = f :: callers)
     (hd : st.redirect = []) (to : SafeDest st.resultTo.toList) (hp : SafePending st.pending)
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (ha : Active R m.store (f :: callers)) (row : RowBindings before m.store f.act b node)
     (route : Route R fn b node ctl)
     (h : applyControl env m st f callers ctl accs eff = .next m' e) : Valid R m' := by
   have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.id = st.id →
-      Away (fun a => a.1 ≠ st.id) m.store m0.store → y.resultTo = st.resultTo → Owes y →
+      Away (fun a => R.order.home a.1 ≠ st.id) m.store m0.store → y.resultTo = st.resultTo → Owes R.order y →
       Stack R m0.store y.frames → Valid R (m0.setStrand y) := by
     intro m0 y h0 hy away hr hpend stack
     refine valid_set ?_ ⟨hpend, by rw [hr]; exact to, stack⟩
@@ -2999,11 +2999,13 @@ private theorem goto_sound {next : P} (hfr : st.frames = f :: callers) (owe : Sa
 
 /-- A join writes the bindings of the joined starts and drops the joined
 strands' first acts, which are done and run no frame. -/
-private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (own : Strands.FramesOwn m.strands)
-    (distinct : (m.strands.map (·.id)).Nodup) (done : ∀ z ∈ m.strands, z.completed = true → z.frames = [])
+private theorem joining_keeps {ids : List StrandId} (old : ∀ z ∈ m.strands, Sound R m.store z)
+    (own : Strands.FramesOwn R.order m.strands)
+    (homes : ∀ i ∈ ids, R.order.home i = i) (distinct : (m.strands.map (·.id)).Nodup)
+    (done : ∀ z ∈ m.strands, z.completed = true → z.frames = [])
     (hd : st.redirect = []) (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
-    {ids : List StrandId} {next : P} (hmode : st.mode = .joining ids [] next)
+    {next : P} (hmode : st.mode = .joining ids [] next)
     (hfr : st.frames = f :: callers) (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
     (hj : b.nodes[j]? = some node) {x : Ev Ty} (hl : node.evs.getLast? = some x) (hxt : x.isTransfer = false)
     {k : Nat} (hk : R.nodeOf next = some (fn, k))
@@ -3040,6 +3042,8 @@ private theorem joining_keeps (old : ∀ z ∈ m.strands, Sound R m.store z) (ow
         obtain ⟨i, hmi, eq⟩ := List.mem_map.mp hi
         have hid : z.id ∈ ids := by
           rw [← (own z hz g hg).1, ← eq]
+          show R.order.home i ∈ ids
+          rw [homes i hmi]
           exact hmi
         rw [done z hz (ended z hz hid)] at hg
         cases hg
@@ -3217,7 +3221,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
     have first := mine.owes p (by rw [hp]; exact .head _)
-    have later : Owes ({st with steps := st.steps + 1, pending := rest} : Strand P) :=
+    have later : Owes R.order ({st with steps := st.steps + 1, pending := rest} : Strand P) :=
       fun q hq => mine.owes q (by rw [hp]; exact .tail _ hq)
     exact pending_keeps (st := {st with steps := st.steps + 1, pending := rest})
       old own ⟨later, mine.to, mine.stack⟩ first hss
@@ -3261,11 +3265,12 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
             exact active
           · rw [hstore]
             exact facts.bindings
-    · obtain ⟨fn, j, b, node, hn, hb, hj, ⟨k, hk, _⟩, last, _⟩ := wait
+    · have homes := wait.home hy
+      obtain ⟨fn, j, b, node, hn, hb, hj, ⟨k, hk, _⟩, last, _⟩ := wait
       have plain : ∃ x, node.evs.getLast? = some x ∧ x.isTransfer = false := by
         rcases last with ⟨hl, _⟩ | ⟨_, _, _, hl, _⟩ <;> exact ⟨_, hl, rfl⟩
       obtain ⟨x, hl, hxt⟩ := plain
-      exact joining_keeps old own shape.1 (fun z hz => (shape.2.2 z hz).done) form.redirect hend hs hcomp
+      exact joining_keeps old own homes shape.1 (fun z hz => (shape.2.2 z hz).done) form.redirect hend hs hcomp
         hexh hp mode hfr hn hb hj hl hxt hk hss
     · obtain ⟨fn, j, b, node, hn, hb, hj, ⟨k, hk, _⟩, _, _, _, hl⟩ := wait
       simp only [stepStrand, hend, hs, hcomp, hexh, hp, mode, Bool.false_eq_true, ↓reduceIte] at hss

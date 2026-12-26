@@ -74,12 +74,12 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
   rw [frames] at order
   have older := ((List.pairwise_cons.mp order).1 g mem).2
-  have apart : ∀ r, accessible g.act r → r ∉ ends.map (Root.binding f.act) := by
+  have apart : ∀ r, accessible R.order g.act r → r ∉ ends.map (Root.binding f.act) := by
     intro r acc hr
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
-    exact (Nat.not_le_of_lt older) acc.2
+    exact (Nat.not_le_of_lt older) acc.le
   intro _ _ _ _ _ _ _ holder _ _
-  refine ⟨apart _ ⟨rfl, Nat.le_refl _⟩, ?_⟩
+  refine ⟨apart _ accessible.self, ?_⟩
   intro v ts hv ht
   have selected := StackOrder.targetsAfterRow reach run res hv ht
   exact ⟨recordedAfter reach run res _ _ _ hv ht,

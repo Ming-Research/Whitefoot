@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.StackOrder
 
 Two frames of a strand that have one activation are one frame
 (`StackOrdered` of every strand of a reached machine), and a frame of one
-strand has the strand's identity in its activation (`FramesOwn`), so two
+strand has an activation of that strand (`FramesOwn`), so two
 frames of a reached machine with one activation are one frame of one strand.
 A root of a binding of a frame's activation is therefore the binding of that
 frame alone, whichever strand's step names it.

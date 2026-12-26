@@ -104,12 +104,13 @@ theorem holds_apart {s t : Store} {p q : Place} (put : s.put p none = some t) (o
 /-- The releases of a scope exit at bindings of the strand, each of whose
 walks fits the value it meets, can be taken in their order. Each meets a value
 where all hold one at the exit and none is of a place an earlier one covers. -/
-theorem ready_exit {full : Prop} {i : StrandId} : ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
-    (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ a.1 = i) →
+theorem ready_exit {full : Prop} {home : StrandId → StrandId} {i : StrandId} :
+    ∀ {rel : List (Place × (Owned → List ObjId))} {s : Store},
+    (∀ pw ∈ rel, ∃ a x, pw.1.root = .binding a x ∧ home a.1 = i) →
     (full → (∀ pw ∈ rel, s.holds pw.1 = true) ∧ rel.Pairwise fun x y => x.1.covers y.1 = false) →
     (∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∀ v, (s.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles) →
-    StrandCount.Ready full i s (rel.map fun (q, w) => Pending.release q w)
+    StrandCount.Ready full home i s (rel.map fun (q, w) => Pending.release q w)
   | [], _, _, _, _ => trivial
   | (q, w) :: rel, s, roots, there, fits => by
     obtain ⟨b, y, root, own⟩ := roots (q, w) List.mem_cons_self
@@ -359,10 +360,11 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
     (count : Count R (fun _ => 0) m hist) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
     (typed : Θ.holds m.store → Θ.holds store) :
-    Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m (m.afterRow s store evs) Θ := by
+    Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+      (m.afterRow s store evs) Θ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
   have id : st.id = s := ExitOthers.strand_id running.2.2.1
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach running.2.1 mem f (by rw [stack]; exact List.mem_cons_self)).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have wf := reach.2.2.1.wellFormed
@@ -372,20 +374,21 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
   have exec := res
   unfold Realized.result at exec
   have kept : Kept m.store store := row_kept _ ⟨wf.2.1, count.active, rfl⟩ exec
-  have still : Moves s st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m := .still rfl rfl rfl rfl rfl
-  have outside : ∀ (a : ActId) (x : String), a.1 ≠ s → RootKept.Same (.binding a x) m.store store := fun a x ne =>
+  have still : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m := .still rfl rfl rfl rfl rfl
+  have outside : ∀ (a : ActId) (x : String), R.order.home a.1 ≠ s → RootKept.Same (.binding a x) m.store store :=
+    fun a x ne =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq =>
-      ExitSeparate.exit_writes_apart (t := a.1) (held := []) reach running res agrees fid within ne
+      ExitSeparate.exit_writes_apart (t := R.order.home a.1) (held := []) reach running res agrees fid within ne
         (fun _ _ h => nomatch h) c hc write (by
           rw [eq]
-          show a.1 = a.1
+          show R.order.home a.1 = R.order.home a.1
           rfl)
   have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
       have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
-  have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
+  have base : Moves R.order.home s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
       ({ m with store := store } : Machine P) Θ := by
     refine .store rfl rfl rfl rfl (fun o => ?_) (fun _ => kept.unique) (fun _ => kept.active) (fun a ha => ?_)
       (fun a x v ne _ root => (outside a x ne).symm.trans root) (fun a x v ne _ _ root => Eq.trans (outside a x ne) root)

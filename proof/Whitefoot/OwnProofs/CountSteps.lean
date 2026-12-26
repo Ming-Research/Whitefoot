@@ -111,12 +111,12 @@ theorem due_runs (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.s
 theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (live : m.ended = none)
     (mem : st ∈ m.strands) (open_ : st.completed = false) {p : Pending} {rest qs ps : List Pending}
     {lost : List ObjId} (due : st.pending = p :: rest) {st' : Strand P}
-    (mv : Moves st.id st.holding lost [] ps (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands))
+    (mv : Moves R.order.home st.id st.holding lost [] ps (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands))
     (strands : m₂.strands = setL m.strands st')
     (id : st'.id = st.id) (target : st'.resultTo = st.resultTo) (result : st'.result = st.result)
     (frames : st'.frames = st.frames) (mode : st'.mode = st.mode) (holding : st'.holding = st.holding)
     (pending : st'.pending = qs ++ rest) (owing : ∀ q ∈ ps, q ∈ qs)
-    (ready : StrandCount.Ready (Edged R m₂) st.id m₂.store (qs ++ rest)) (items : ∀ q ∈ qs, Item m₂ q)
+    (ready : StrandCount.Ready (Edged R m₂) R.order.home st.id m₂.store (qs ++ rest)) (items : ∀ q ∈ qs, Item m₂ q)
     (kept : ∀ o, (m₂.store.root? (.state o)).isSome = true →
       (p = .endOfLife o none ∨ ∃ w, p = .release ⟨.state o, []⟩ w) →
       (Pending.endOfLife o none ∈ qs ∨ ∃ w, Pending.release ⟨.state o, []⟩ w ∈ qs))
@@ -178,7 +178,8 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e)
     (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have unique : Unique m.store := reach.2.2.1.wellFormed.2.1
-  have out := count.out mem (Moves.still (Θ := .nothing) (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
+  have out := count.out mem (Moves.still (home := R.order.home) (Θ := .nothing) (s := st.id) (hs := st.holding)
+    (m' := m) rfl rfl rfl rfl rfl)
   have ready := (count.queue st mem).ready
   have item := (count.queue st mem).items p (by rw [due]; exact List.mem_cons_self)
   have once := count.owed_once mem
@@ -195,10 +196,11 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
       -- the walk visits what the place holds, and the place is the strand's to take
       have visits : ∀ w, v = .owned w → Visits (walk w) w := fun w h =>
         release_visits count mem due (by rw [get, h])
-      have facts : ((∃ a x, q.root = .binding a x ∧ a.1 = st.id ∧ a ∈ m.store.acts) ∨
+      have facts : ((∃ a x, q.root = .binding a x ∧ R.order.home a.1 = st.id ∧ a ∈ m.store.acts) ∨
             (∃ o ∈ st.holding, q.root = .state o) ∨
             ((none : Option Held) = none ∧ ∃ o ∈ StrandCount.statesOf [.release q walk], q = ⟨.state o, []⟩)) ∧
-          StrandCount.Ready (Edged R m) st.id t rest ∧ ∀ o, q = ⟨.state o, []⟩ → t.root? (.state o) = none := by
+          StrandCount.Ready (Edged R m) R.order.home st.id t rest ∧ ∀ o, q = ⟨.state o, []⟩ → t.root? (.state o) =
+            none := by
         rcases item with ⟨a, x, root⟩ | ⟨o, rfl, _, _⟩
         · obtain ⟨own, _, _, next⟩ := ready.1 a x root
           refine ⟨.inl ⟨a, x, root, own, ?_⟩, next v t get put, fun o h => ?_⟩
@@ -218,7 +220,8 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
             rw [← set]
             exact Store.root?_setRoot_self _ _ _
       obtain ⟨here, next, cleared⟩ := facts
-      have mv : Moves st.id st.holding (StrandCount.statesOf [.release q walk]) [] pend (fun _ => 0) (fun _ => 0) m
+      have mv : Moves R.order.home st.id st.holding (StrandCount.statesOf [.release q walk]) [] pend (fun _ => 0)
+        (fun _ => 0) m
           (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest })
           (says R hist' (m₃.setStrand { st with steps := st.steps + 1, pending := pend ++ rest }).strands) := by
         refine Moves.gone ((((Moves.put unique put out here fun _ h => nomatch h).trans (mid _ _ _)).trans (.ends ends)).trans
@@ -270,7 +273,7 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
               exact ⟨ob, w, found, by cases ob; cases kind; rfl, hw, rfl⟩
             · cases hr
       obtain ⟨ob, w, found, eq, walk_, rfl⟩ := life
-      have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m
+      have mv : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m
           (m₃.setStrand { st with steps := st.steps + 1, pending := [.release ⟨.state o, []⟩ w] ++ rest })
           (says R hist' (m₃.setStrand { st with
             steps := st.steps + 1, pending := [.release ⟨.state o, []⟩ w] ++ rest }).strands) := by
@@ -329,14 +332,15 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
       have clean : Clean m.store a := clean_activation (by simpa using idle)
       have store : ((m.emit st.id (activationEnd m a)).dropActivation a).store = m.store.dropActivation a := by
         rw [Machine.dropActivation_store, Machine.emit_store]
-      have emitted := Moves.emit (s := st.id) (hs := st.holding) (Θ := says R hist' (((m.emit st.id
+      have emitted := Moves.emit (home := R.order.home) (s := st.id) (hs := st.holding)
+        (Θ := says R hist' (((m.emit st.id
         (activationEnd m a)).dropActivation a).setStrand { st with
           steps := st.steps + 1, pending := rest
           completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }).strands) m st.id (activationEnd m a)
       have dropped := emitted.trans (.drop (a := a) (emitted.unique unique) (count.out mem emitted) (fun x v root => by
         rw [Machine.emit_store] at root
         exact clean x v root))
-      have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m
+      have mv : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m
           (((m.emit st.id (activationEnd m a)).dropActivation a).setStrand { st with
             steps := st.steps + 1, pending := rest
             completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }) _ :=
@@ -346,7 +350,8 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (liv
           completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }) mv
         (by rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands]) rfl rfl rfl rfl rfl rfl rfl
         (fun _ h => h) ?_ (fun _ h => by cases h) (fun o _ h => ?_) (fun x h hx => ?_) (.tail once rfl) back
-      · refine ready_sub back.early (ready : StrandCount.Ready (Edged R m) st.id m.store (.drop a :: rest)).2.2
+      · refine ready_sub back.early (ready :
+          StrandCount.Ready (Edged R m) R.order.home st.id m.store (.drop a :: rest)).2.2
           fun _ _ _ => ?_
         show ((m.emit st.id (activationEnd m a)).dropActivation a).store.root? _ = _
         rw [store]
@@ -391,7 +396,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
   · rename_i M joined
     obtain ⟨eq, _⟩ := StrandStep.next.inj step
     -- the join's writes take the results it waited for
-    have written : ∃ a : ObjId → Nat, Moves st.id st.holding [] [] [] a (fun _ => 0) m M
+    have written : ∃ a : ObjId → Nat, Moves R.order.home st.id st.holding [] [] [] a (fun _ => 0) m M
           (says R hist' m₂.strands) ∧
         (∀ o, a o = owed m.strands ids o) ∧ ∀ o, M.outstanding o = m.outstanding o := by
       obtain ⟨_, _, _, _, _, _, _, _, kind, _⟩ := waits
@@ -424,9 +429,11 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
             have wrote : lifecycleWrite (m.emit st.id ([i].map EvKind.join)) st.id st.reach.writeHolding
                 (st.reached (Place.binding g.act name)) v = .ok M' := wrote
             rw [Strand.reached_nil redirect, Except.ok.inj joined] at wrote
-            have start := Moves.emit (s := st.id) (hs := st.holding) (Θ := says R hist' m₂.strands) m st.id
+            have start := Moves.emit (home := R.order.home) (s := st.id) (hs := st.holding)
+              (Θ := says R hist' m₂.strands) m st.id
               ([i].map EvKind.join)
-            have put := Moves.write (s := st.id) (start.unique unique) wrote (count.out mem start)
+            have put := Moves.write (home := R.order.home) (s := st.id) (start.unique unique) wrote
+              (count.out mem start)
               (fun _ h => ExitSeparate.writeHolding_mem within h) (fun a' x root' _ => by
                 rw [← (Root.binding.inj (root.symm.trans root')).1]
                 exact own) (fun t put before => says_put (fun H eq T' root => ⟨T', by simp [RowKept.walk, Place.binding],
@@ -451,7 +458,8 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
               · cases wrote
           · cases joined
     obtain ⟨a, mv, amount, same⟩ := written
-    have out := count.out mem (Moves.still (Θ := .nothing) (s := st.id) (hs := st.holding) (m' := m) rfl rfl rfl rfl rfl)
+    have out := count.out mem (Moves.still (home := R.order.home) (Θ := .nothing) (s := st.id) (hs := st.holding)
+      (m' := m) rfl rfl rfl rfl rfl)
     have ended := mv.trans (.emit M st.id ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd M)))
     have dropped := ended.trans (.drops (as := ids.map fun i => ((i, 0) : ActId)) (ended.unique unique)
       (fun o ho => by rw [outstanding_emit, same]; exact out o ho) (fun x hx n v root => by
@@ -466,7 +474,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
         · rw [joins.done y hy complete] at c
           cases c
         · exact clean n v root))
-    have mv : Moves st.id st.holding [] [] [] a (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
+    have mv : Moves R.order.home st.id st.holding [] [] [] a (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
       generalize says R hist' m₂.strands = Θ at dropped ⊢
       rw [← eq]
       exact (dropped.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
@@ -541,7 +549,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
     Count R (fun _ => 0) m₂ hist' := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-  have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
+  have mv : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
     have step := hss
     simp only [stepStrand, live, found, open_, more, idle, mode, Bool.false_eq_true, ↓reduceIte] at step
     simp only [atomicStep] at step

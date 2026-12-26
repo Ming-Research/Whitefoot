@@ -638,9 +638,9 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
     Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
-    records m.store m.trace act state (accessible act) := by
+    records m.store m.trace act state (accessible R.order act) := by
   intro holder _ _
-  exact ⟨⟨rfl, Nat.le_refl _⟩, fun _ _ hr ht =>
+  exact ⟨accessible.self, fun _ _ hr ht =>
     ⟨recordedAt reach _ _ _ hr ht, StackOrder.targetsAt reach hr ht⟩⟩
 
 end ExitHistory

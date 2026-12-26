@@ -164,10 +164,11 @@ omit [Code C P] [DecidableEq Ty] in
 /-- A write of a value without a handle over a place that has none. -/
 theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : Held} (unique : Unique M.store)
     (ok : lifecycleWrite M s held d v = .ok M') (out : ∀ o ∈ hs, M.outstanding o ≠ 0) (sub : ∀ o ∈ held, o ∈ hs)
-    (mine : ∀ a x, d.root = .binding a x → a.1 = s) (bare : v.handleList = [])
+    (mine : ∀ a x, d.root = .binding a x → R.order.home a.1 = s) (bare : v.handleList = [])
     (empty : ∀ o, heldCount o (M.store.get? d) = 0) :
-    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs) := by
-  have moved := Moves.write (Θ := says R hist xs) unique ok out sub (fun a x root _ => mine a x root)
+    Moves R.order.home s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs) := by
+  have moved := Moves.write (home := R.order.home) (Θ := says R hist xs) unique ok out sub
+    (fun a x root _ => mine a x root)
     fun _ put before => says_bare bare put before
   have before : (fun o => v.handleList.count o) = fun _ => 0 := by
     funext o
@@ -181,9 +182,9 @@ omit [Code C P] [DecidableEq Ty] in
 /-- Writes of values without a handle over places that have none. -/
 theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
-      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
+      (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → R.order.home a.1 = s) →
       (∀ w ∈ ws, w.2.handleList = []) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
-      Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs)
+      Moves R.order.home s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' (says R hist xs)
   | [], M, _, _, ok, _, _, _, _ => by
     simp only [writePairs] at ok
     cases ok
@@ -329,13 +330,15 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
   obtain ⟨given, outcome, written, held⟩ := host_bare none_
   obtain ⟨mode, strands, waited⟩ := ctlHost_strands hss
   rw [T.row.hM1s] at strands
-  have mine : ∀ q ∈ dest :: writes, ∀ a x, q.root = .binding a x → a.1 = st.id := by
+  have mine : ∀ q ∈ dest :: writes, ∀ a x, q.root = .binding a x → R.order.home a.1 = st.id := by
     intro q hq a x root
     have near := StackOrder.hostPlaces T.reach T.running T.res q hq
     rw [root] at near
     exact near.1.trans T.act
-  have moved : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
-    have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m M1 (says R hist' m₂.strands) := by
+  have moved : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂
+    (says R hist' m₂.strands) := by
+    have start : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m M1
+      (says R hist' m₂.strands) := by
       have base := T.moves
       have carried : (fun o => (Control.host name args waits dest writes n : Control P).carriedHandles.count o) =
           fun _ => 0 := by
@@ -529,7 +532,7 @@ theorem waiting_bare (premise : R.HostValuesHoldNoHandle) {m : Machine P} (reach
 /-- The writes of a strand at the host are at places of its own. -/
 theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place}
     {writes : List Place} {next : P} {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
-    ∀ q ∈ dest :: writes, ∀ a z, q.root = .binding a z → a.1 = x.id := by
+    ∀ q ∈ dest :: writes, ∀ a z, q.root = .binding a z → R.order.home a.1 = x.id := by
   intro q hq a z root
   have read := OtherRoots.host_readable reach hx mode q hq
   rw [root] at read
@@ -548,7 +551,7 @@ theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (r
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have idle : st.pending = [] := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
   have unique := reach.2.2.1.wellFormed.2.1
-  have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks)
+  have start : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks)
       (says R hist' m'.strands) := .emit _ _ _
   have wrote' := writes_none (R := R) (hist := hist') (xs := m'.strands) (s := st.id) (hs := st.holding)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) _ (start.unique unique) wrote (count.out mem start)
@@ -557,7 +560,8 @@ theorem production (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (r
     fun w hw o => by
       rw [Machine.emit_store]
       exact empty _ (List.mem_cons_of_mem _ (List.of_mem_zip (a := w.1) (b := w.2) hw).1) o
-  have moved : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m' (says R hist' m'.strands) := by
+  have moved : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m'
+    (says R hist' m'.strands) := by
     generalize says R hist' m'.strands = Θ at start wrote' ⊢
     rw [whole]
     refine ((start.trans wrote').trans (Moves.still (m := u) ?_ ?_ ?_ ?_ ?_)).weaken (fun _ h => h) (fun _ h => h)
@@ -604,7 +608,7 @@ theorem resume (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run :
       exact outcome
   rw [Strand.reached_nil shape.redirect] at wrote
   have unique := reach.2.2.1.wellFormed.2.1
-  have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k])
+  have start : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k])
       (says R hist' m₂.strands) := .emit _ _ _
   have put := write_none (R := R) (hist := hist') (xs := m₂.strands) (start.unique unique) wrote (count.out mem start)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) (host_mine reach mem mode dest List.mem_cons_self) bare
@@ -612,7 +616,8 @@ theorem resume (premise : R.HostValuesHoldNoHandle) (reach : R.Reached m) (run :
       intro o
       rw [Machine.emit_store]
       exact empty dest List.mem_cons_self o)
-  have moved : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
+  have moved : Moves R.order.home st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂
+    (says R hist' m₂.strands) := by
     generalize says R hist' m₂.strands = Θ at start put ⊢
     rw [eq]
     exact ((start.trans put).trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun _ => rfl
