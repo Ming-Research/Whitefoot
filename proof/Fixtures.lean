@@ -302,6 +302,8 @@ import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
+import Fixtures.CertificateReadTesting
+import Fixtures.CertificateTypesTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks

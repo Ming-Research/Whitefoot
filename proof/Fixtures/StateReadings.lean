@@ -234,6 +234,7 @@ def changedReading (element : MT → Option MT) (slot : MT → Owned → Int →
     stateOf := sp.stateOf
     headerInvariants := fun _ _ => []
     localInvariant := fun _ _ => none
+    separation := fun _ _ => none
     rowReading := fun _ _ _ => none }
 
 /-- The second case's setting, not knowing the element of an array. -/

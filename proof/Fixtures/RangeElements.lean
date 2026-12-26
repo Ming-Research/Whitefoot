@@ -124,6 +124,7 @@ def typedWith (alter : List (String × Option MT)) (roots : List (String × Opti
     stateOf := fun _ => none,
     headerInvariants := fun _ _ => [],
     localInvariant := fun _ _ => none,
+    separation := fun _ _ => none,
     rowReading := fun _ _ _ => none }
   src.fns.all fun f => givesB (typeEquations prm sp src f
     (fun b => (roots.lookup b).getD (bound b)) shelfPageTy)

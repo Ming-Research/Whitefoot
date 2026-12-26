@@ -9,7 +9,7 @@ grammar data as every other production, and builds one node for each
 production it expands, its children in order [GRAM-1]. This reads such a
 node as the tree part L7 gives each production (`Relation.lean`): a
 `relation`, a `range_clause`, a `contract_block` and its clauses, a
-`header_invariant`, an `invariant_stmt` and a `type_invariant`, with the
+`header_invariant`, an `invariant_stmt`, an `apart_clause` and a `type_invariant`, with the
 `affine_expr`, `atom`, `place` and `call` nodes under them read as terms.
 
 A read keeps its names as written. A last step `.m` of a read is written
@@ -324,6 +324,20 @@ def localInvariant (n : Tree) : Option LocalInvariant :=
       some { name := x.text, rel, certificate := if uses.isEmpty then none else some steps }
     | _, _ => none
   | _ => none
+
+/-- An `apart_clause`: its two names and its `proof_use` steps, in source
+order. -/
+def apartClause (n : Tree) : Option SeparationCertificate :=
+  match n.kids with
+  | _ :: _ :: .leaf a :: _ :: .leaf b :: rest =>
+    ((rest.filter (·.prod == "proof_use")).mapM proofUse).map fun steps =>
+      { lower := a.text, higher := b.text, steps }
+  | _ => none
+
+/-- The separation certificate a statement writes in its header, if it writes
+one [PAR-3]. -/
+def separation (stmt : Tree) : Option SeparationCertificate :=
+  (stmt.kids.find? (·.prod == "apart_clause")).bind apartClause
 
 /-- A `type_invariant`: a named relation over its binder, or a range clause
 over it. -/

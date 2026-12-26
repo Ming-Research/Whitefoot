@@ -94,8 +94,8 @@ def literalRead (sp : SourceStateParams σ) (t : Tok) : Bool :=
   | .ok v => (sp.litTy v).all fun ty => σ.typed v ty
   | .error _ => true
 
-/-- What the kernel decides of a source that writes no invariant and its
-reading. -/
+/-- What the kernel decides of a source that writes no invariant and no
+separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   names : (src.fns.map (·.name)).Nodup
   roots : ∀ f ∈ src.fns, (bindingRoots f).Nodup
@@ -105,10 +105,13 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
   noLocal : (src.fns.all fun f => (statementsOf f).all fun x => x.2.stmt.prod != "invariant_stmt") = true
+  noSeparation : (src.fns.all fun f => (statementsOf f).all fun x =>
+    (x.2.stmt.kids.find? (·.prod == "apart_clause")).isNone) = true
   noCarried : (src.decls.all fun d => (d.kids.filter (·.prod == "type_invariant")).isEmpty) = true
 
 /-- What the kernel decides, and what holds of a reading at every state,
-value and type, make a reading that is true of a source without invariants. -/
+value and type, make a reading that is true of a source without invariants and
+separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
@@ -141,7 +144,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
-    (locals : ∀ f pos, sp.localInvariant f pos = none) (constants : ∀ x, σ.constant x = none)
+    (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
+    (constants : ∀ x, σ.constant x = none)
     (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true) :
     StateReading (readSource tree) prm sp bound where
   table := table
@@ -211,6 +215,12 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     have hne : x.2.stmt.prod ≠ "invariant_stmt" := by simpa using h
     rw [ite_eq_right hne]
     exact locals f x.1
+  separations := by
+    unfold SeparationsRead
+    intro f hf x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noSeparation f hf) x hx
+    rw [Option.isNone_iff_eq_none.mp h]
+    exact separations f x.1
   constants := by
     intro x ty k h
     rw [constants x] at h
@@ -434,6 +444,7 @@ theorem firstCaseReadingFacts :
   literals := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
+  noSeparation := by decide +kernel
   noCarried := by decide +kernel
 
 /-- No function of the first case writes a contract, and each has the one
@@ -455,7 +466,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -525,6 +536,7 @@ theorem secondCaseReadingFacts :
   literals := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
+  noSeparation := by decide +kernel
   noCarried := by decide +kernel
 
 private theorem secondCase_names :
@@ -571,7 +583,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩
