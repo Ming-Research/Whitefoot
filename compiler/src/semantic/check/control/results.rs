@@ -211,7 +211,13 @@ impl<'unit> Checker<'_, 'unit> {
                     SemanticRule::Type7,
                     place,
                     SemanticIssueKind::MissingDereference {
-                        mechanical_fix: if copy {
+                        mechanical_fix: if explicit_move {
+                            self.moved_reference_repair(
+                                check_context,
+                                place,
+                                value.expression.ty(),
+                            )?
+                        } else if copy {
                             format!("write `{selected}`")
                         } else {
                             format!("read the fields the program needs through `{selected}`, each as `{selected}.field`, in place of this statement")

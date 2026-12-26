@@ -245,8 +245,9 @@ impl<'unit> DeclarationInventory<'unit> {
     }
     /// The draft's [TYPE-7] condition 1 at a position that takes an owned
     /// value of type `required`: an operand that names a reference to one is an
-    /// implicit read, not a value of another type. The active specification
-    /// refuses it as every other wrong operand there.
+    /// implicit read, not a value of another type. A reference to a run names
+    /// no such value. The active specification refuses each as every other
+    /// wrong operand there.
     pub(super) fn reject_reference_operand(
         &self,
         node: NodeId,
@@ -255,6 +256,7 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<(), CheckStop> {
         if self.rule_set() != crate::RuleSet::Draft
             || !value.reference_value
+            || value.mode.is_range()
             || value.expression.ty() != required
         {
             return Ok(());

@@ -1031,20 +1031,33 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                     if options.explicit_move {
-                        return self.types.declarations.issue_node(
-                            SemanticRule::Own1,
+                        let consumption = self.ownership_issue(
+                            check_context,
+                            node,
+                            local.ty,
+                            true,
+                            Some(local.mode),
+                            None,
+                        )?;
+                        if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                            return self.types.declarations.issue_node(
+                                SemanticRule::Own1,
+                                use_node,
+                                consumption,
+                            );
+                        }
+                        // The rejection is certain, and [DIAG-4] cites it
+                        // before the reference's validity [REF-2].
+                        self.defer_moved_reference(
+                            check_context,
                             use_node,
-                            self.ownership_issue(
-                                check_context,
-                                node,
-                                local.ty,
-                                true,
-                                Some(local.mode),
-                                None,
-                            )?,
-                        );
+                            node,
+                            local.ty,
+                            consumption,
+                        )?;
+                    } else {
+                        self.check_reference_valid(&local, use_node)?;
                     }
-                    self.check_reference_valid(&local, use_node)?;
                     return Ok(TypedExpression {
                         expression: CheckedExpression::Binding {
                             carrier: self.types.declarations.tree.path(use_node)?.clone(),
