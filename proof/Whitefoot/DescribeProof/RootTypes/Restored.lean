@@ -545,18 +545,18 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
     subst hk
     have h : [m.written a] = [.node "atom" ak] := h
     exact h
-  · next ops row rest hk =>
+  · next row rest hk =>
     have hk : ks = [.node "truth_apply" (row :: rest)] := hk
     subst hk
-    have h : ops.map m.written = rest.filter (·.prod == "atom") := h
+    have h : _ = rest.filter (·.prod == "atom") := h
     have truth := fit _ List.mem_cons_self
     rw [List.map_singleton, written_node (p := "truth_apply") (by decide) (by decide), List.map_cons,
       written_fit n row (truth.kid List.mem_cons_self),
-      refill_written rest ops h fun k hk => written_fit n k (truth.kid (List.mem_cons_of_mem _ hk))]
-  · next ops ck hk =>
+      refill_written rest _ h fun k hk => written_fit n k (truth.kid (List.mem_cons_of_mem _ hk))]
+  · next ck hk =>
     have hk : ks = [.node "call" ck] := hk
     subst hk
-    have h : ops.map m.written = (callArgs ck).map (·.2) := h
+    have h : _ = (callArgs ck).map (·.2) := h
     have derived := W.call ck rfl
     have call := fit _ List.mem_cons_self
     rw [List.map_singleton, written_node (p := "call") (by decide) (by decide), List.map_map]
@@ -569,11 +569,11 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
       obtain ⟨as, rfl⟩ := node_of (eq_of_beq is) (by decide)
       have args : callArgs ck = (as.filter (·.prod == "atom")).map fun a => (none, a) := by
         unfold callArgs
-        rw [found]
+        rw [found] <;> rfl
       rw [args, List.map_map] at h
-      have h : ops.map m.written = as.filter (·.prod == "atom") := h.trans (map_same fun _ _ => rfl)
-      show m.written (.node "atom_list" (refill (·.prod == "atom") as ops)) = _
-      rw [written_node (by decide) (by decide), refill_written as ops h fun x hx => written_fit n x (kf.kid hx)]
+      have h : _ = as.filter (·.prod == "atom") := h.trans (map_same fun _ _ => rfl)
+      show m.written (.node "atom_list" (refill (·.prod == "atom") as _)) = _
+      rw [written_node (by decide) (by decide), refill_written as _ h fun x hx => written_fit n x (kf.kid hx)]
     · split
       · next is =>
         have found := args_found derived.self hk (by rw [eq_of_beq is]; decide)
@@ -583,9 +583,9 @@ theorem operands_written (n : Numbered m.held) {e : Tree} (W : Written e) {ops :
             | [.leaf n, _, a] => some (some n.text, a)
             | _ => none := by
           unfold callArgs
-          rw [found]
+          rw [found] <;> rfl
         rw [args] at h
-        have inits := inits_written n (fs.filter (·.prod == "fieldinit")) ops (fun i hi => by
+        have inits := inits_written n (fs.filter (·.prod == "fieldinit")) _ (fun i hi => by
           obtain ⟨mem, is⟩ := List.mem_filter.1 hi
           exact ⟨eq_of_beq is, (derived.kid hk).kid mem, kf.kid mem⟩) h
         show m.written (.node "fieldinit_list" (refill (·.prod == "fieldinit") fs _)) = _
@@ -693,7 +693,7 @@ theorem let_restored (n : Numbered m.held) {s : Tree} (is : s.prod = "let_stmt")
           · cases h0
     rw [one_kid (S := letParts) (by decide) let_parts derived hk hk0 part part0]
     exact h0
-  show m.written (if k.prod == "call" then (es'.flatMap Tree.kids).headD k
+  show m.written (if k.prod == "call" then ((es'.flatMap Tree.kids).find? (·.prod == "call")).getD k
     else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids es')
     else if k.prod == "place" then _ else k) = k
   split
@@ -719,7 +719,19 @@ theorem let_restored (n : Numbered m.held) {s : Tree} (is : s.prod = "let_stmt")
         obtain ⟨l', rfl, hl⟩ := expr_back (prods e' List.mem_cons_self) h1
         match l', hl with
         | [], hl => cases hl
-        | c :: _, hl => exact (List.cons.inj hl).1
+        | c :: l', hl =>
+          have e : m.written c = k := (List.cons.inj hl).1
+          have none1 : l' = [] := List.map_eq_nil_iff.1 (List.cons.inj hl).2
+          have none2 : es' = [] := List.map_eq_nil_iff.1 h2
+          subst none1 none2
+          show m.written (([c].find? (·.prod == "call")).getD k) = k
+          cases is : c.prod == "call" with
+          | true =>
+            rw [List.find?_cons_of_pos (p := fun x : Tree => x.prod == "call") is]
+            exact e
+          | false =>
+            rw [List.find?_cons_of_neg (p := fun x : Tree => x.prod == "call") (by rw [is]; decide)]
+            exact written_fit n k kf
   · next call =>
     split
     · next right =>

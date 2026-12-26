@@ -149,6 +149,11 @@ theorem into_resume {q : Option Arrival} (first : pt.phase = 0) (into : Into f p
   · exact into b found
   · exact into_again (.inl first) _ rfl
 
+theorem into_bind {α : Type} {o : Option α} {g : α → Option Arrival} (h : ∀ x, Into f pt (g x)) :
+    Into f pt (o.bind g) := fun a e => by
+  obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.1 e
+  exact h x a e
+
 theorem into_mapped {q : Option Arrival} : Into f pt (q.map fun _ => ((pt.pos, discardPhase), [])) := by
   intro a h
   obtain ⟨b, _, rfl⟩ := Option.map_eq_some_iff.1 h
@@ -368,9 +373,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact into_following
       | exact into_joined
       | exact into_resume (by first | assumption | (subst_vars; assumption)) into_following
-      | (exact fun a h => by
-          obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-          exact into_following a h)
+      | exact into_bind fun _ => into_following
       | exact into_entered (by assumption)
       | exact hApart _ rfl
       | exact hApart _ (by assumption)
@@ -630,12 +633,10 @@ theorem symEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
             intro e he none'
             obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
             have at_ : e0.exit = none := by
-              dsimp only at none'
               split at none' <;> exact none'
             have := (stmtEdges_land (pt := { pt with phase := 0 }) prm sp src m.stmt _ _ prod' e0 he0 at_).arrives
               (prm := prm) (src := src) (σ := σ) (pt := pt) rfl
               fun _ => (eq_of_beq second).trans phase.symm
-            dsimp only
             split <;> exact this
           · intro e he none'
             refine (stmtEdges_land prm sp src m.stmt _ _ prod' e he none').arrives rfl fun z => ?_
