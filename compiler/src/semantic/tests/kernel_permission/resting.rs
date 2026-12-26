@@ -4,7 +4,7 @@
 //! another, the two are taken together only where neither rests on what an
 //! iteration before one of them establishes.
 
-use super::{Apart, MAIN, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
+use super::{MAIN, Apart, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
 
 /// Each counted loop of `name` in source order: whether it is granted, and
 /// the function's report with the active checker's outcome. Some programs
@@ -14,11 +14,11 @@ fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     if functions.iter().all(|judged| judged.function != name) {
-        return (Vec::new(), format!("{name} is not judged; the active checker's outcome is {outcome}"));
+        return (Vec::new(), format!("{name} is not judged; the outcome is {outcome}"));
     }
     let (_, permissions) = function(&functions, name);
     let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect();
-    (granted, format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)))
+    (granted, format!("the outcome is {outcome}:\n{}", report(&functions, name)))
 }
 
 /// The loops of `name` granted are those of `expected`.

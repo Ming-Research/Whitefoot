@@ -64,10 +64,9 @@ fn constant_typed_places_remain_immutable_and_proof_checked() {
     });
     for (action, rule) in [
         ("let taken = move rows;", SemanticRule::Own1),
-        // No own-mode binding holds a constant, so its `move` is refused as a
-        // consumption [OWN-1] and not as the spelling of a copy [OWN-16].
-        ("let taken = move rows[0_u64];", SemanticRule::Own1),
-        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own1),
+        // An element's consumption is not [OWN-1]'s; the element is a copy.
+        ("let taken = move rows[0_u64];", SemanticRule::Own16),
+        ("let taken = move rows[0_u64][0_u64];", SemanticRule::Own16),
         ("let value = rows[1_u64][0_u64];", SemanticRule::Op4),
     ] {
         let source = format!(

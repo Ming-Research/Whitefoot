@@ -2527,7 +2527,23 @@ fn rebound(k: &[u8]) -> result: unit reads(k) waits {
         // A map whose entry reference the body rebinds keeps the whole-entry
         // write made through it before; the other map's write stays in its
         // entry's payload.
-        assert_eq!(flags("rebound"), [(false, true), (false, false)], "{:#?}", function(program, "rebound").blocks());
+        let locks = function(program, "rebound")
+            .blocks()
+            .iter()
+            .enumerate()
+            .flat_map(|(block, body)| {
+                body.instructions().iter().zip(&body.sources).filter_map(move |(instruction, source)| match instruction {
+                    IrInstruction::Define { operation: operation @ IrOperation::TableLockEntry { .. }, .. } => {
+                        Some(format!("block {block} node {source:?} {operation:?}\n"))
+                    }
+                    IrInstruction::Define { result, operation: operation @ IrOperation::ProjectAddress { .. }, .. } => {
+                        Some(format!("block {block} node {source:?} {result:?} {operation:?}\n"))
+                    }
+                    _ => None,
+                })
+            })
+            .collect::<String>();
+        assert_eq!(flags("rebound"), [(false, true), (false, false)], "{locks}");
     });
 }
 

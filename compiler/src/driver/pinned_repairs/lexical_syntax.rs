@@ -191,9 +191,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
         repaired: &[
             br#"fn value(a: Bool, b: Bool) -> result: unit pure contract {
-  define left = bnot(a);
-  define right = bnot(b);
-  define combined = bor(left, right);
+  define combined = bor(a is False, b is False);
   requires combined;
 } {
   return unit;

@@ -13,7 +13,7 @@ fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
 }
 
 /// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so its
-/// elements at the loop's own index are apart and so are two disjoint ranges
+/// elements at two positions are apart and so are two disjoint ranges
 /// of it. Nothing tells it from a segment or from another formation, and a
 /// range that starts elsewhere in each round shares elements with the next.
 /// A histogram over the run accumulates each cell [PAR-4]; the split has no
@@ -31,7 +31,8 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
         ("overlapping_ranges", false),
         ("overlapping_range_beside_index", false),
         ("rows_fixed", false),
-        ("rows_chosen", false),
+        // Two iterations take distinct positions, of one list or of two.
+        ("rows_chosen", true),
         ("index_chosen", false),
         ("histogram", true),
     ];

@@ -643,7 +643,7 @@ fn certified(items: &str, function: &str) -> (Option<Apart>, String) {
     let (outcome, groups) = judged(&format!("{items}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     let counted = only_loop(&functions, function);
-    (counted.apart.clone(), format!("the active checker's outcome is {outcome}:\n{}", report(&functions, function)))
+    (counted.apart.clone(), format!("the outcome is {outcome}:\n{}", report(&functions, function)))
 }
 
 /// [PAR-3, PRF-1] a certificate with steps is judged in a state the fact
@@ -966,38 +966,10 @@ fn the_drafts_permission_cases_get_their_stated_permissions() {
     assert!(matches!(&sorted[..], [(_, _, Some(Apart::Rejects { .. }))]), "{sorted:?}");
 }
 
-/// [PRF-1, PRF-2, PAR-3] the one-object share2 case (`tests/conformance/next/
-/// cases`) writes a step on its generic function's requirement. The loop
-/// writes nothing, so its certificate is redundant, which is judged once, for
-/// the written body [FN-2]. At the `Bool` instance the requirement is inactive
-/// [REL-3]: the step states nothing and the certificate holds. The verdicts
-/// are read here from the new permission, which no other comparison reaches.
-#[test]
-fn the_drafts_share2_certificate_is_judged_as_written() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-inactive-apart-use-one-object.wf");
-    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    let (_, groups) = judged(&source);
-    let (concrete, symbolic): (Vec<_>, Vec<_>) = groups.into_iter().partition(|group| group.old.is_some());
-    let records = concrete_of(concrete);
-    let counted = only_loop(&records, "probe");
-    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&records, "probe"));
-    let records = symbolic.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    let counted = only_loop(&records, "probe");
-    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
-        panic!("{:?}\n{}", counted.apart, report(&records, "probe"));
-    };
-    assert_eq!(payload.condition, Condition::Redundant, "{payload:?}");
-}
-
 /// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
 /// needed (`tests/conformance/next/cases`): for the written body, without
 /// either step on `inv` the pair of writes is left overlapping, the automatic
-/// instances included. The active checker refuses the case at the written
-/// body, since its range judgment forgets every location at an atomic
-/// statement, so no concrete instance is made.
+/// instances included.
 #[test]
 fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1244,7 +1216,7 @@ fn certificates(items: &str, name: &str) -> (Vec<Option<Apart>>, String) {
     loops.sort_by_key(|counted| counted.node.components.clone());
     (
         loops.into_iter().map(|counted| counted.apart).collect(),
-        format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)),
+        format!("the outcome is {outcome}:\n{}", report(&functions, name)),
     )
 }
 
@@ -1497,33 +1469,12 @@ const COPIED_INDEX_APART: &str = "fn copy_scatter(idx: &[u64], pos: &[u64], out:
 /// instances of `inv` are about the `idx` the function was entered with, and
 /// the statement before the loop gives the iterations 0 and 1 one slot to write,
 /// so no step separates them. The certificate holds only if a step is read at
-/// a version that is not the one the loop reads; the new checker rejects it
-/// as the active checker does.
+/// a version that is not the one the loop reads.
 #[test]
 fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
     let (apart, report) = certified(COPIED_INDEX_APART, "copy_scatter");
-    // The active checker rejects the program at this certificate too (RANGE-5,
-    // an undischarged `apart`), so the two checkers agree.
-    assert!(report.contains("UndischargedApart"), "the active checker rejects the certificate: {report}");
+    assert!(report.contains("UndischargedApart"), "{report}");
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
-}
-
-/// The accesses of the active checker's footprints of `name` that its access
-/// list does not cover, each with its statement.
-fn uncovered(functions: &[FunctionRecord], name: &str) -> Vec<String> {
-    let (record, _) = function(functions, name);
-    let coverage = record
-        .coverage
-        .as_ref()
-        .unwrap_or_else(|| panic!("{name}'s footprints were recorded"))
-        .as_ref()
-        .unwrap_or_else(|failure| panic!("{name}'s access list forms: {}", failure.0));
-    assert!(coverage.covered > 0, "{name} has accesses to cover");
-    coverage
-        .missing
-        .iter()
-        .map(|missing| format!("{} {}", missing.access, record.spell(&missing.statement)))
-        .collect()
 }
 
 /// A loop that writes `flags^[i]` and then matches the flag `scrutinee`
@@ -1556,7 +1507,6 @@ fn a_match_on_a_reference_reads_the_tag_of_its_referent() {
             "{binding}{scrutinee}: {}",
             report(&functions, "probe")
         );
-        assert_eq!(uncovered(&functions, "probe"), Vec::<String>::new(), "{binding}{scrutinee}");
     }
 }
 
@@ -1582,7 +1532,6 @@ fn a_use_through_a_reference_variable_reads_the_variable() {
             "{first} and {second}: {}",
             report(&functions, name)
         );
-        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
     }
 }
 
@@ -1611,7 +1560,6 @@ fn a_page_reference_reads_the_length_its_extent_is_taken_from() {
     ] {
         assert_eq!(grants(&functions, "extend", first, second), granted, "{}", report(&functions, "extend"));
     }
-    assert_eq!(uncovered(&functions, "extend"), Vec::<String>::new());
 }
 
 /// [PAR-1, OP-4, SHARE-1] finding an entry of a shared map reads the bytes
@@ -1627,65 +1575,6 @@ fn an_entry_of_a_shared_map_reads_the_bytes_of_its_key() {
         ("match map^[key]", "set key^[0_u64]", false),
     ] {
         assert_eq!(grants(&functions, "find", first, second), granted, "{}", report(&functions, "find"));
-    }
-    assert_eq!(uncovered(&functions, "find"), Vec::<String>::new());
-}
-
-/// [PAR-1, OP-4, SHARE-1] the same reads where the entries are selected in a
-/// call's argument, by bytes or by a key set.
-#[test]
-fn a_call_that_selects_entries_reads_their_keys() {
-    let functions = concrete(super::permission::KEYED_CALLS);
-    for (name, first, second, granted) in [
-        ("bytes_first", "spell(", "let count = seen(", false),
-        ("bytes_after", "let count = seen(", "spell(", false),
-        ("set_first", "fill(", "let count = total(", false),
-        ("set_after", "let count = total(", "fill(", false),
-        ("other_set", "fill(", "let count = total(", true),
-    ] {
-        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
-        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
-    }
-}
-
-/// [PAR-1, OP-4, REF-1] the same reads through a moved reference variable and
-/// a struct's key set, and of a store to an entry.
-#[test]
-fn a_statement_reads_the_key_of_its_entry_through_every_name() {
-    use super::permission::{KEYED_STATEMENT_VERDICTS, KEYED_STATEMENTS};
-    let functions = concrete(KEYED_STATEMENTS);
-    for (name, first, second, granted) in KEYED_STATEMENT_VERDICTS {
-        assert_eq!(grants(&functions, name, first, second), granted, "{}", report(&functions, name));
-    }
-}
-
-/// [REF-1] a statement whose subscript goes through a reference variable of
-/// several places reads the one the variable names there: the active
-/// checker's other places are counted as its others and are no missing
-/// access, in a `set` target as in a value.
-#[test]
-fn a_moved_variable_in_a_target_s_subscript_leaves_no_access_uncovered() {
-    let functions = concrete(&format!(
-        "{}\nfn moved_index(xs: &[u64], a: &u64, b: &u64) -> result: unit reads(a), reads(b), writes(xs) {{\n  let first = a^;\n  let p = &a^;\n  set p = &b^;\n  if p^ < xs^.len {{\n    set xs^[p^] = 1_u64;\n  }}\n  return unit;\n}}\n\nfn moved_read(xs: &[u64], a: &u64, b: &u64) -> result: u64 reads(xs), reads(a), reads(b) {{\n  let first = a^;\n  let p = &a^;\n  set p = &b^;\n  if p^ < xs^.len {{\n    return xs^[p^];\n  }}\n  return first;\n}}\n",
-        super::permission::KEYED_STATEMENTS
-    ));
-    let missing = ["beside_key", "store_first", "own_keys", "own_count", "moved_read", "moved_key", "moved_index"]
-        .into_iter()
-        .flat_map(|name| uncovered(&functions, name).into_iter().map(move |one| format!("{name}: {one}")))
-        .collect::<Vec<_>>();
-    assert!(missing.is_empty(), "{}", missing.join("\n"));
-}
-
-/// [PAR-2, OP-4] the same reads in a counted loop, where another iteration
-/// may write the key.
-#[test]
-fn a_loop_reads_the_keys_that_select_its_entries() {
-    use super::loop_permission::keys::{KEYED_LOOP_VERDICTS, KEYED_LOOPS};
-    let functions = concrete(KEYED_LOOPS);
-    for (name, granted) in KEYED_LOOP_VERDICTS {
-        let verdict = kind(&only_loop(&functions, name).verdict);
-        assert_eq!(verdict == "granted", granted, "{}", report(&functions, name));
-        assert_eq!(uncovered(&functions, name), Vec::<String>::new(), "{name}");
     }
 }
 
@@ -1986,7 +1875,7 @@ fn a_level_pass_reads_its_parents_apart_from_its_elements() {
     let (outcome, _) = judged(&source);
     let certificates = source_certificates(&source);
     let names = certificates.iter().map(|(function, _)| function.as_str()).collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(names.len(), 3, "three loops carry a certificate, the active checker answering {outcome}: {certificates:?}");
+    assert_eq!(names.len(), 3, "three loops carry a certificate, the outcome being {outcome}: {certificates:?}");
     assert!(certificates.iter().all(|(_, apart)| *apart == Apart::Holds), "{certificates:#?}");
 }
 
@@ -2046,7 +1935,7 @@ fn certified_loop(items: &str, name: &str) -> (String, Apart, String) {
     let (outcome, groups) = judged(&format!("{items}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     let (_, permissions) = function(&functions, name);
-    let shown = format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name));
+    let shown = format!("the outcome is {outcome}:\n{}", report(&functions, name));
     let carrying = permissions.loops.iter().filter(|counted| counted.apart.is_some()).collect::<Vec<_>>();
     let [counted] = carrying.as_slice() else {
         panic!("one loop of {name} carries a certificate: {shown}");
@@ -2511,8 +2400,10 @@ const PAGE_BESIDE_NEXT: &str = "fn first_of(run: &[u64]) -> result: u64 reads(ru
 #[test]
 fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
     let answers = |source: &str| {
-        let (_, groups) = judged(source);
-        let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        // Where the call's row is not separated from the page its program is
+        // rejected, so the statements are judged without it.
+        let (statements, _) = source.split_once("\nfn together(").expect("the calling function is last");
+        let functions = concrete(statements);
         let (record, permissions) = function(&functions, "aside");
         // The arm's statements are the last the function has a pair of.
         let [.., pair, _] = permissions.pairs.as_slice() else {

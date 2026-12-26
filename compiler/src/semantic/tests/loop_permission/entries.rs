@@ -267,9 +267,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// map the iterations share: also a key's, and in a branch.
 #[test]
 fn a_loop_is_told_the_selections_its_iterations_make_in_one_map() {
-    let source = |selection: &str| {
+    let source = |read: &str, selection: &str| {
         format!(
-            r#"fn fill(m: &ConcurrentHashMap<u64>, keys: &KeySet, others: &KeySet, key: &[u8]) -> result: unit reads(keys), reads(others), reads(key), writes(m) {{
+            r#"fn fill(m: &ConcurrentHashMap<u64>, keys: &KeySet, others: &KeySet, key: &[u8]) -> result: unit reads(keys), reads({read}), writes(m) {{
   let entries = &m^[keys^];
   for (at in 0_u64..entries^.len) {{
 {selection}
@@ -284,29 +284,27 @@ fn main() -> status: std::process::ExitStatus pure {{
 "#
         )
     };
-    for selection in [
-        "    let beside = &m^[others^];",
-        "    let beside = &m^[key];",
-        "    if at < 3_u64 {\n      let beside = &m^[key];\n    }",
+    for (read, selection) in [
+        ("others", "    let beside = &m^[others^];"),
+        ("key", "    let beside = &m^[key];"),
+        ("key", "    if at < 3_u64 {\n      let beside = &m^[key];\n    }"),
     ] {
-        assert_eq!(permitted(source(selection).as_bytes(), "fill").entered.len(), 1, "{selection}");
+        assert_eq!(permitted(source(read, selection).as_bytes(), "fill").entered.len(), 1, "{selection}");
     }
-    assert!(permitted(source("    let count = others^.len;").as_bytes(), "fill").entered.is_empty());
+    assert!(permitted(source("others", "    let count = others^.len;").as_bytes(), "fill").entered.is_empty());
 }
 
 /// [PAR-2, OWN-7] each iteration's selection in a map of its own meets no
 /// other's, and one in a map every iteration names does.
 #[test]
 fn a_selection_in_each_iterations_own_map_is_apart() {
-    let source = |map: &str| {
+    let source = |map: &str, written: &str| {
         format!(
             r#"fn fill(maps: &Slots<ConcurrentHashMap<u64>, 4>, keys: &KeySet) -> result: unit reads(keys), writes(maps) {{
   for (at in 0_u64..maps^.len) {{
     let entries = &maps^[{map}][keys^];
-    if at == {map} {{
-      if 0_u64 < entries^.len {{
-        set entries^[0_u64] = Some<u64>(value: at);
-      }}
+    if {written} < entries^.len {{
+      set entries^[{written}] = Some<u64>(value: at);
     }}
   }}
   return unit;
@@ -318,7 +316,7 @@ fn main() -> status: std::process::ExitStatus pure {{
 "#
         )
     };
-    assert!(permitted(source("at").as_bytes(), "fill").entered.is_empty());
-    let shared = source("0_u64").replace("  for (at", "  if maps^.len == 0_u64 {\n    return unit;\n  }\n  for (at");
+    assert!(permitted(source("at", "0_u64").as_bytes(), "fill").entered.is_empty());
+    let shared = source("0_u64", "at").replace("  for (at", "  if maps^.len == 0_u64 {\n    return unit;\n  }\n  for (at");
     assert_eq!(permitted(shared.as_bytes(), "fill").entered.len(), 1);
 }

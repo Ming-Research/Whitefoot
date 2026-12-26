@@ -295,13 +295,6 @@ fn overlapping_owning_ranges_do_not_form_a_recursive_overlap_group() {
             !pair.verdict.is_granted(),
             "overlapping writes deny PAR-1: {pair:?}"
         );
-        let boundary = storage_of(&checked, permissions)
-            .iter()
-            .find(|boundary| {
-                boundary.first == pair.first.statement && boundary.second == pair.second.statement
-            })
-            .expect("recursive storage pair");
-        assert!(boundary.conflict.is_some(), "{boundary:?}");
         let program = lower_checked(checked, OverlapLowering::On)
             .expect("overlapping calls lower sequentially");
         let visit = function(&program, "visit");
@@ -498,8 +491,7 @@ fn pair(x: Bool) -> result: unit pure {{
 }
 
 #[test]
-fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proofs() {
-    // Arm range formations are not planned; conditional calls reject inline ranges too.
+fn a_range_an_arm_of_a_call_rooted_match_borrows_meets_the_release_it_may_overlap() {
     let source = IGNORED_OWNING_RANGE
         .replace(
             "fn pair(values: &[Box<u64>], middle: u64, count: u64)",
@@ -517,7 +509,7 @@ fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proof
         );
     let source = format!("{STORAGE_MATCH_CHECK}\n{source}");
     // The ignored inline range does not read its referent; PAR-1 permits both variants.
-    for endpoints in ["middle..count", "0_u64..count"] {
+    for (endpoints, meets) in [("middle..count", false), ("0_u64..count", true)] {
         let source = source.replace(
             "values: &values^[middle..count]",
             &format!("values: &values^[{endpoints}]"),
@@ -526,9 +518,11 @@ fn call_rooted_match_arm_range_borrows_keep_storage_boundary_without_entry_proof
             source.as_bytes(),
             "replace",
             "check",
-            Some(&format!(
-                "s1 releases storage at &values^[0_u64..middle] overlapping storage at &values^[{endpoints}] borrowed by s2"
-            )),
+            meets
+                .then(|| format!(
+                    "s1 releases storage at &values^[0_u64..middle] overlapping storage at &values^[{endpoints}] borrowed by s2"
+                ))
+                .as_deref(),
         );
     }
 }

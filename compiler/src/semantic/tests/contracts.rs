@@ -313,7 +313,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_behavior_rule(direct, SemanticRule::Own1);
+    assert_behavior_rule(direct, SemanticRule::Own17);
 }
 
 #[test]

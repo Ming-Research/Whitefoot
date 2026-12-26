@@ -249,9 +249,12 @@ fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pur
   let cells = 6_u64 * stride;
   let total = cells + base;
   let values = box_array_filled::<u64>(count: total, value: 0_u64);
-  for (i in 0_u64..4_u64) apart(a, b) {
-    use stride times (a + 1_u64 <= b);
-  } {
+  for (
+    i in 0_u64..4_u64,
+    apart(a, b) {
+      use stride times (a + 1_u64 <= b);
+    }
+  ) {
     let offset = i * stride;
     let start = offset + base;
     let end = start + stride;
@@ -273,7 +276,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The same without the certificate, for the fixtures whose rows are not
 /// apart, which would reject it.
 fn uncertified_partition() -> String {
-    let source = RUNTIME_PARTITION_SOURCE.replace(" apart(a, b) {\n    use stride times (a + 1_u64 <= b);\n  }", "");
+    let source = RUNTIME_PARTITION_SOURCE.replace(",\n    apart(a, b) {\n      use stride times (a + 1_u64 <= b);\n    }", "");
     assert_ne!(source, RUNTIME_PARTITION_SOURCE);
     source
 }
@@ -327,7 +330,7 @@ fn runtime_preheader_products_expand_transparent_stride_handles() {
         "",
         "  invariant kept_stride: stride <= 16_u64;\n  set width = 0_u64;\n  set padding = 0_u64;\n",
     ] {
-        let source = source.replace("  for (i", &format!("{writes}  for (i"));
+        let source = source.replace("  for (\n    i in", &format!("{writes}  for (\n    i in"));
         with_semantics(source.as_bytes(), |outcome| {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("runtime partition must check: {outcome:?}");
@@ -366,9 +369,12 @@ fn partition(width: u64, padding: u64, base: u64) -> result: Box<Array<u64>> pur
   let cells = 6_u64 * stride;
   let total = cells + base;
   let values = box_array_filled::<u64>(count: total, value: 0_u64);
-  for (i in 0_u64..4_u64) apart(a, b) {
-    use stride times (a + 1_u64 <= b);
-  } {
+  for (
+    i in 0_u64..4_u64,
+    apart(a, b) {
+      use stride times (a + 1_u64 <= b);
+    }
+  ) {
     let offset = i * stride;
     let start = offset + base;
     let after = i + 1_u64;
@@ -431,7 +437,7 @@ fn forming_an_unused_shifted_reference_reads_no_written_elements() {
 
 #[test]
 fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
-    let source = RUNTIME_PARTITION_SOURCE
+    let source = uncertified_partition()
         .replace("writes(output)", "reads(output)")
         .replace(
             "    set output^[x] = 1_u64;",
@@ -447,7 +453,7 @@ fn read_only_range_work_does_not_fabricate_an_independent_write_map() {
 /// origin outside every iteration's own tile.
 #[test]
 fn a_whole_origin_read_outside_the_tile_denies_overlap() {
-    let source = RUNTIME_PARTITION_SOURCE.replace(
+    let source = uncertified_partition().replace(
         "    let painted = paint(output: row);\n  }",
         "    let painted = paint(output: row);\n    if 0_u64 < total {\n      let outside = values.inner[0_u64];\n    }\n  }",
     );
@@ -641,7 +647,8 @@ fn blocked_compute_helpers_retain_partition_permission_around_local_recurrences(
         assert_eq!(stage.verdict, Verdict::Granted, "{stage:?}");
         assert_eq!(stage.actualization, Some(LoopActualization::IndependentMap));
     }
-    assert!(!loops(&histogram, "count_block")[0].verdict.is_granted());
+    // Each iteration adds to one counter, which one operation accumulates.
+    assert_eq!(loops(&histogram, "count_block")[0].verdict, Verdict::Granted);
 }
 
 /// The reduction: a counted loop over a pure callee, folding one accumulator
@@ -1883,9 +1890,12 @@ fn rows(width: u64) -> result: Box<Array<u64>> pure contract {
 } {
   let cells = 3_u64 * width;
   let values = box_array_filled::<u64>(count: cells, value: 0_u64);
-  for (r in 0_u64..3_u64) apart(a, b) {
-    use width times (a + 1_u64 <= b);
-  } {
+  for (
+    r in 0_u64..3_u64,
+    apart(a, b) {
+      use width times (a + 1_u64 <= b);
+    }
+  ) {
     let start = r * width;
     let end = start + width;
     invariant bounded: end <= cells {
@@ -3349,7 +3359,7 @@ fn copied_cells_and_helper_calls_accumulate_by_what_the_values_reach() {
         ("copied-cell-root-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-root-read.wf").as_slice(), true),
         ("copied-cell-wrong-cell", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-copied-cell-wrong-cell.wf").as_slice(), false),
         ("helper-check-before-update", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-check-before-update.wf").as_slice(), false),
-        ("helper-unsummarized", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf").as_slice(), true),
+        ("helper-unsummarized", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-unsummarized.wf").as_slice(), false),
         ("helper-argument-read", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-argument-read.wf").as_slice(), true),
         ("helper-mixed-operations", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-mixed-operations.wf").as_slice(), false),
         ("helper-recursive", include_bytes!("../../../../tests/conformance/cases/par2-neg-indexed-helper-recursive.wf").as_slice(), false),

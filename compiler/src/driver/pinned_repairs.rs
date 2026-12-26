@@ -2056,11 +2056,7 @@ fn combine(first: u64, second: u64, third: u64, limits: Box<Bounds>, first_limit
   requires third <= third_limit;
 } {
   let length = limits.inner.len;
-  invariant combined: length + first + second + third <= length + first_limit + second_limit + third_limit {
-    use (first <= first_limit);
-    use (second <= second_limit);
-    use (third <= third_limit);
-  }
+  invariant combined: length + first + second + third <= length + first_limit + second_limit + third_limit;
   return 0_u8;
 }
 
@@ -3248,14 +3244,6 @@ fn main() -> status: std::process::ExitStatus pure waits {
   }
   atomic inner = &second {
     set inner^ = carried;
-  }
-  return std::process::exit_status(code: 0_u8);
-}
-"#, br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let first = shared_new::<u8>(value: 0_u8);
-  let second = shared_new::<u8>(value: 0_u8);
-  atomic outer = &first, inner = &second {
-    set inner^ = outer^;
   }
   return std::process::exit_status(code: 0_u8);
 }

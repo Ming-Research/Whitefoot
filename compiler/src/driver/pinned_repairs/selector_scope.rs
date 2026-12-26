@@ -1,12 +1,7 @@
-//! Selector and expired header-name repairs, consumed by the shared repair
-//! harness. Keep these programs while the corresponding repairs are printed.
+//! A postcondition over a result no relation compares, and a header
+//! invariant named after its loop.
 
 use super::RepairPair;
-
-const SELECTOR: &[&str] = &[
-    "]: InvalidPostconditionSelector\n",
-    "\n  mechanical_fix: remove this ensures clause, and remove its contract block if no requires or ensures clauses remain; an unrouted clause can name only result data admitted by [CALL-4]; a routed clause selects `when b is V(f: r):` for an own enum result, where b names that result, V is its variant, f is one declared field whose type supplies admitted data, and r is fresh [FN-9]; omit `b is` only when exactly one declared result has the route's enum type [CALL-4]; use a separate clause for each field\n",
-];
 
 pub(super) const SELECTOR_SCOPE: &[RepairPair] = &[
     RepairPair {
@@ -23,7 +18,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
         rule: "REL-5",
-        sentences: SELECTOR,
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: compare with `==` or `!=` only two values of one equality type, whose parts are integers and variant tags, and compare an integer field of other values on its own\n",
+        ],
         repaired: &[br#"fn invalid() -> result: unit pure {
   return unit;
 }
@@ -50,57 +48,6 @@ fn main() -> status: std::process::ExitStatus pure {
     set cursor = cursor + 1_u64;
   }
   invariant after_loop: cursor <= 4_u64;
-  return std::process::exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
-        name: "ordinary-header-out-of-scope-relation-premise.wf",
-        rejected: br#"fn combine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> result: unit pure contract {
-  requires a <= b;
-  requires c <= d;
-  requires e <= f;
-} {
-  loop (
-    invariant first: a <= b
-  ) {
-    break;
-  }
-  invariant total: 3_u64 * a + c + e <= 3_u64 * b + d + f {
-    use 3 times first;
-    use (c <= d);
-    use (e <= f);
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#,
-        rule: "GRAM-4",
-        sentences: &[
-            "]: UnexpectedToken\n",
-        ],
-        repaired: &[br#"fn combine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> result: unit pure contract {
-  requires a <= b;
-  requires c <= d;
-  requires e <= f;
-} {
-  loop (
-    invariant first: a <= b
-  ) {
-    break;
-  }
-  invariant total: 3_u64 * a + c + e <= 3_u64 * b + d + f {
-    use 3 times (a <= b);
-    use (c <= d);
-    use (e <= f);
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#],

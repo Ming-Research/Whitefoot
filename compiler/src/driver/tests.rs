@@ -2348,7 +2348,7 @@ fn a_counted_loop_reducing_under_a_float_operation_is_not_granted() {
     assert_answers(
         &ledger_of("folding.wf", source),
         &[
-            ("PAR-2", 4, "not granted: the write `set total = fadd.strict(total, step);` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet"),
+            ("PAR-2", 4, "not granted: the read `total` (folding.wf:5) and the write `set total = fadd.strict(total, step);` (folding.wf:5) meet"),
         ],
     );
 

@@ -159,10 +159,7 @@ fn refusal(doublings: usize, clause: &str) -> Option<Refusal> {
     let tree = SyntaxView::new(&unit).expect("a view");
     let mut definitions = BTreeMap::new();
     for definition in tree.descendants_with(tree.root(), Production::ContractDefine).expect("definitions") {
-        let expression = tree
-            .first_child_with(definition, Production::Expr)
-            .expect("a definition's children")
-            .expect("a definition's expression");
+        let expression = tree.definition(definition).expect("a definition's relation");
         let written = tree.source_spelling(definition).expect("its text");
         let name = written.split_whitespace().nth(1).expect("its name");
         definitions.insert(name.to_owned(), expression);

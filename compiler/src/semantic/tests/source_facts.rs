@@ -34,13 +34,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let outcomes = judgment(source, "read").operations;
-    assert_eq!(outcomes.len(), 2, "inner offset first, then the outer site");
+    assert_eq!(outcomes.len(), 2, "the outer subscript, then the one in it");
     assert!(
-        outcomes[0].discharged,
+        outcomes[1].discharged,
         "the inner index over order discharges"
     );
     assert!(
-        outcomes[1].discharged,
+        outcomes[0].discharged,
         "every element of the constant `order` is below the length of `lens`"
     );
 }
@@ -62,7 +62,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     let outcomes = judgment(source, "read").operations;
-    let [inner, outer] = outcomes.as_slice() else {
+    let [outer, inner] = outcomes.as_slice() else {
         panic!("each subscript owes its bound: {outcomes:?}");
     };
     assert_eq!(inner.owed, Owed::Record(RecordKind::Bounds));
@@ -128,13 +128,13 @@ fn main() -> status: std::process::ExitStatus pure {
         .into_iter()
         .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
         .collect::<Vec<_>>();
-    assert_eq!(window.len(), 2, "inner offset first, then the outer site");
+    assert_eq!(window.len(), 2, "the outer subscript, then the one in it");
     assert!(
-        window[0].discharged,
+        window[1].discharged,
         "the declared construction length proves the inner offset [STATE-2]"
     );
     assert!(
-        window[1].discharged,
+        window[0].discharged,
         "each element of the filled array is the value it was filled with"
     );
 
@@ -142,9 +142,9 @@ fn main() -> status: std::process::ExitStatus pure {
         .into_iter()
         .filter(|outcome| outcome.owed == Owed::Record(RecordKind::Bounds))
         .collect::<Vec<_>>();
-    assert_eq!(ranged.len(), 2, "inner offset first, then the outer site");
-    assert_eq!(ranged[0].residual.as_deref(), Some("0_u64 < order^.len"));
-    assert_eq!(ranged[1].residual.as_deref(), Some("order^[0_u64] < values.len"));
+    assert_eq!(ranged.len(), 2, "the outer subscript, then the one in it");
+    assert_eq!(ranged[1].residual.as_deref(), Some("0_u64 < order^.len"));
+    assert_eq!(ranged[0].residual.as_deref(), Some("order^[0_u64] < values.len"));
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
 
     let indexed = judgment(source, "add_after_index").operations;
-    let [inner_index, outer_addition] = indexed.as_slice() else {
+    let [outer_addition, inner_index] = indexed.as_slice() else {
         panic!("the subscript and the addition each owe a goal: {indexed:?}");
     };
     assert_eq!(inner_index.owed, Owed::Record(RecordKind::Bounds));
@@ -2918,9 +2918,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(detail.atom, "0_u64 < value");
     assert_eq!(detail.disposition, DerivedDisposition::Unproved);
     // `value` is a parameter of `caller` its body never writes, so a clause
-    // of `caller` can state the relation [DIAG-1].
+    // of `caller` can state the requirement [DIAG-1].
     assert!(
-        detail.mechanical_fix.contains("requires 0_u64 < value"),
+        detail.mechanical_fix.contains("requires band(0_u64 < value, value <= 9_u64);"),
         "{}",
         detail.mechanical_fix
     );

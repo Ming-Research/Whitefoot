@@ -1701,7 +1701,7 @@ The place p is any owned place named by a path [REF-1] and writable under SET-1,
 The function f has no failure exit when every declared result ordinal has p's type and no routed postcondition removes a normal return.
 The row of f may read anything and write disjoint storage [EFF-5]; the first argument reads every place an offset of p reads, and EFF-5 refuses a row that writes one of them, so p is located once, at the call's first argument, and the place SET-1's target evaluation names after the call is that same place.
 Nothing is said about termination, and a failure is a variant held in the place, not a second result.
-A call whose function fails the result condition is no in-place update and is judged as an ordinary assignment [SET-1], in which the consumed argument would end the target root, a rejection of OWN-1 at the argument.
+A call whose function fails the result condition is no in-place update and is judged as an ordinary assignment [SET-1], in which the consumed argument would end the target root, a rejection of OWN-17.
 The overlap permission of an in-place update is judged, as every member's, by [PAR-1, PAR-2].
 This rule is judged in the semantic stage [DIAG-4].
 Rejection: [OP-12] at the call, payload the substituted path of p that the row of f writes, moves out of or frees.

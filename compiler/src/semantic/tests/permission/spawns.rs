@@ -2,7 +2,7 @@
 //! read of a result still pending reports [WAIT-2, WAIT-3].
 
 use super::super::{assert_rule_at, assert_rule_kind, with_semantics};
-use crate::{RelationRefusal, SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 /// [WAIT-3] where the one bound spawn of `main` is joined: how many
 /// statements after it, or `None` for its block's end. The fixture binds
@@ -233,13 +233,10 @@ fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
 }
 
 #[test]
-fn a_pending_referent_in_a_step_forms_no_relation() {
+fn a_pending_referent_in_a_step_is_refused_at_the_step() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    assert_rule_kind(available.as_bytes(), SemanticRule::Rel5, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::RelationNotFormed { reason: RelationRefusal::PendingSpawnResult, .. }
-        )
+    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
+        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
     });
 }
 

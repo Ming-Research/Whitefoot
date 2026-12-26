@@ -1849,35 +1849,6 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [PRF-1] a source proof with the noncanonical factor one.
-    RepairPair {
-        name: "prf1-neg-explicit-factor-one.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/prf1-neg-explicit-factor-one.wf"
-        ),
-        rule: "GRAM-4",
-        sentences: &[
-            "]: UnexpectedToken\n",
-        ],
-        repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-fn scale_pair(first: u64, first_limit: u64, second: u64, second_limit: u64) -> result: unit pure contract {
-  requires first <= first_limit;
-  requires second <= second_limit;
-} {
-  invariant pair_bound: first + second <= first_limit + second_limit;
-  invariant scaled_bound: 3_u64 * first + 3_u64 * second <= 3_u64 * first_limit + 3_u64 * second_limit {
-    use 3 times pair_bound;
-  }
-  return unit;
-}
-
-fn main() -> status: ExitStatus pure {
-  return exit_status(code: 0_u8);
-}
-"##],
-    },
     // [PRF-1] a source proof whose premise nothing establishes.
     RepairPair {
         name: "prf1-neg-unproved-premise.wf",

@@ -252,6 +252,7 @@ pub(super) fn entered(tree: &Tree<'_>, state: &mut State<'_>, region: IrRegionId
             None => true,
             Some(map) => {
                 let mut shared = false;
+                let roots = pairing.state.places().roots(map.node);
                 for (other, beside) in &maps {
                     shared = shared
                         || match beside {
@@ -262,7 +263,9 @@ pub(super) fn entered(tree: &Tree<'_>, state: &mut State<'_>, region: IrRegionId
                 for met in &member {
                     shared = shared
                         || match met.access.place {
-                            Accessed::Unresolved { .. } => !within(met, &own),
+                            Accessed::Unresolved { .. } => {
+                                roots.iter().any(|root| !own.contains(root) && met.access.place.may_reach(*root))
+                            }
                             Accessed::Places { node, .. } => match stored(pairing.state.places_mut(), node) {
                                 None => false,
                                 Some(node) => {
@@ -524,8 +527,8 @@ struct Pairing<'s, 'f, 'a> {
     /// fail, which its facts would all do were they contradictory.
     met: bool,
     /// Whether the two accesses at each `reached` asked of are ever both
-    /// made.
-    together: HashMap<Vec<(u8, Point)>, bool>,
+    /// made, and the ceiling the facts that would say not exceed.
+    together: HashMap<Vec<(u8, Point)>, (bool, Option<Ceiling>)>,
     /// The ceiling a problem of the pair being compared exceeds, the atoms'
     /// where problems of it exceed both [DER-2].
     ceiling: Option<Ceiling>,
@@ -665,15 +668,19 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
         let Some(disposition) = self.of_places(one, other)? else {
             return Ok(None);
         };
-        Ok((self.met || self.together()?).then_some(disposition))
+        if self.met {
+            return Ok(Some(disposition));
+        }
+        let (together, ceiling) = self.together()?;
+        Ok(together.then(|| ceiling.map_or(disposition, Disposition::OverCeiling)))
     }
 
     /// Whether some two iterations may make the accesses at `reached`, by the
     /// facts both hold there, asked once of two points and for a certificate
-    /// alone.
-    fn together(&mut self) -> Result<bool, StateFailure> {
+    /// alone; and the ceiling those facts exceed.
+    fn together(&mut self) -> Result<(bool, Option<Ceiling>), StateFailure> {
         let (Members::Iterations(counted), Decide::WithSteps(_) | Decide::Basis) = (self.members, self.decide) else {
-            return Ok(true);
+            return Ok((true, None));
         };
         if let Some(together) = self.together.get(&self.reached) {
             return Ok(*together);
@@ -682,7 +689,8 @@ impl<'s, 'f, 'a> Pairing<'s, 'f, 'a> {
             Decide::WithSteps(steps) => Some(steps),
             _ => None,
         };
-        let together = !derive::never_together(self.state, counted, &self.reached, steps)?;
+        let (never, ceiling) = derive::never_together(self.state, counted, &self.reached, steps)?;
+        let together = (!never, ceiling);
         self.together.insert(self.reached.clone(), together);
         Ok(together)
     }

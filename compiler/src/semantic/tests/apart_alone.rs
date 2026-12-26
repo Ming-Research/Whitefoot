@@ -2,6 +2,7 @@
 //! iteration [PAR-3, PAR-2]: nothing that holds only because the iterations
 //! before it completed.
 
+use crate::semantic::DerivedDisposition;
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::kernel::permission::{Exclusion, Verdict};
@@ -663,9 +664,10 @@ fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
     permitted(&judged, 0);
 }
 
-/// `follows` rests on `counted`, and so many reads stand before it that its
-/// proof in one execution reaches a ceiling [RANGE-3]: seventeen select 289
-/// instances of `level`. The one write is separated without it.
+/// An iteration returns `done` where a cell is above 5, and writes it where
+/// none is, so no two iterations make both. Every cell it reads is one more
+/// place of `level`: seventeen give 289 instances of it, over the ceiling
+/// [DER-2].
 fn crowded(reads: usize) -> String {
     let guards = (0..reads)
         .map(|cell| format!("    if cells^[{cell}_u64] > 5_u64 {{\n      return done;\n    }}\n"))
@@ -684,8 +686,7 @@ fn crowded(reads: usize) -> String {
     }}
   ) {{
     set out^[k] = 1_u64;
-{guards}    invariant follows: done <= k;
-    set done = done +wrap 1_u64;
+{guards}    set done = done +wrap 1_u64;
   }}
   return done;
 }}
@@ -693,21 +694,22 @@ fn crowded(reads: usize) -> String {
     )
 }
 
+/// [PAR-3, DER-2] a certificate over a ceiling rejects, and its disposition
+/// says so.
 #[test]
-fn a_ceiling_met_proving_a_body_fact_again_is_a_rejection() {
+fn a_certificate_over_a_ceiling_is_a_rejection() {
     permissions(&crowded(12), "trail");
-    not_apart(&crowded(17));
-    // Moving every operation ahead of the reads admits the loop.
-    let follows = "    invariant follows: done <= k;\n";
-    let next = "    let next = k + 1_u64;\n";
-    not_apart(&crowded(17).replace(follows, next));
-    let write = "    set out^[k] = 1_u64;\n";
-    let ahead = crowded(17)
-        .replace(follows, "")
-        .replace("set done = done +wrap 1_u64;", "set done = next;")
-        .replace(write, &format!("{next}{write}"));
-    assert!(ahead.contains(next) && ahead.contains("set done = next;"));
-    permissions(&ahead, "trail");
+    let source = format!("{}{MAIN}", crowded(17));
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
+            panic!("expected a PAR-3 rejection, got {outcome:?}");
+        };
+        let SemanticIssueKind::UndischargedApart { disposition, mechanical_fix, .. } = issue.kind() else {
+            panic!("expected an unproved certificate, got {issue:?}");
+        };
+        assert_eq!(*disposition, Some(DerivedDisposition::OverInstances), "{issue:?}");
+        assert_eq!(*mechanical_fix, None, "{issue:?}");
+    });
 }
 
 /// `wide` holds because `done` is not negative, and its sums exceed every

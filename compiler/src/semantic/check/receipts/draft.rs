@@ -172,6 +172,7 @@ impl Checker<'_, '_> {
             return FunctionKeys::default();
         }
         let proof = text.text.clone().into_bytes();
+        crate::semantic::places::sets::counted::keyed(proof.len());
         let body = digest(&proof);
         let proved = text.named.len();
         let permission = tables
