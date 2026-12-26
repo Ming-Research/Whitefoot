@@ -59,7 +59,7 @@ theorem not_nested {prm : RowParams} {src : Source} {ty : SourceTyping} (accepts
     unfold atomicStmtAt
     simp only [at', is, Bool.false_eq_true, ↓reduceIte]
     exact ⟨_, rfl, rfl⟩
-  have no := nested_refused (atomic_of_accepted accepts hf at' view)
+  have no := nested_refused (SourceGuards.atomic_of_accepted accepts hf at' view)
   rw [deep, List.any_eq_false] at no
   exact no b below (atomicAt_iff.2 inner)
 
@@ -101,7 +101,7 @@ theorem wayOut_stands {pos : SPos} {t : Arrival} (h : wayOut body pos = some t) 
     obtain ⟨_, u, atQ, kind⟩ := OwedJoins.enclosingLoop_mem loop
     refine ⟨⟨u, atQ, fun eq => ?_⟩, stmtAt_length _ _ _ atQ⟩
     rcases kind with kind | kind <;> rw [eq] at kind <;> exact absurd kind (by decide)
-  have stands : ∀ {a : Arrival}, Good body a → ∃ s, stmtAt body a.1.1 = some s := fun good =>
+  have stands : ∀ {a : Arrival}, Formed.Good body a → ∃ s, stmtAt body a.1.1 = some s := fun good =>
     good.2.imp fun _ at' => at'.1
   unfold wayOut at h
   rw [Option.bind_eq_some_iff] at h
@@ -119,10 +119,11 @@ theorem wayOut_stands {pos : SPos} {t : Arrival} (h : wayOut body pos = some t) 
     · split at h
       · obtain ⟨⟨q, x⟩, init, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, u, v, atQ, form⟩ := OwedJoins.enclosingInit_mem init
-        refine stands (following_good ⟨u, atQ, fun eq => ?_⟩ h)
-        have none_ : valueForm? u.stmt = none := by simp [valueForm?, eq]
-        rw [none_] at form
-        cases form
+        have run : Runnable body q := ⟨u, atQ, fun eq => by
+          have none_ : valueForm? u.stmt = none := by simp [valueForm?, eq]
+          rw [none_] at form
+          cases form⟩
+        exact stands (following_good run h)
       · cases h
 
 /-- A way out of an atomic statement's block arrives where none is open. -/
