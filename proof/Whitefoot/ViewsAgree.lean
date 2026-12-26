@@ -372,9 +372,7 @@ def OverlapAt.sameAccess (o : OverlapAt T) (contributed : List PathAccess) (writ
 /-- Every access of an event, the reads of an atomic statement's guard
 included, is one its node contributes (`OverlapAt.sameAccess`), and so is an
 update's write of its target, which its first argument names; and each
-contributed path at a reference parameter resolves step by step. A formation
-reads the words that say which place it names, so its node contributes a read
-of that place. -/
+contributed path at a reference parameter resolves step by step. -/
 def accessesAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
   match viewAt prog states vm fn c.node with
   | none => false

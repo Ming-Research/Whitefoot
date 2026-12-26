@@ -1,6 +1,6 @@
+import Fixtures.FormedElements
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipTesting
-import Fixtures.ViewsAgree
 import Whitefoot.ViewsProof.Formed
 
 /-!
@@ -160,64 +160,44 @@ place the row's path names, and each of the three is at one it reaches. -/
 
 /-! ## A formation -/
 
-open ViewsFixture Probe.Calls in
-/-- `f(r: &Ring<u64>, i: u64)`, whose first node forms `e = &r^[i]` and
-contributes `formed`, and whose others are `rest`. -/
-def formsElement (row : List RowEntry) (row9 : EffRow) (formed : List PathAccess) (rest : List (Node T))
-    (rest9 : List ViewsFixture.View) : Both where
-  low := { prog := [(ringElement.low.prog[0]?).getD {},
-      { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)], locals := [("e", "u64", .ref)],
-        row, syms := [(.at 100, "i")],
-        nodes := nd [.formRef "e" (via "r" [.index "Ring<u64>" (.at 100)])] [1] :: rest }],
-           facts := [(1, .ltLen (.at 100) (via "r"))] }
-  prog := [
-    fn 0 (bnd [] []) [step 1, (callTo 1 [.ref [own "w"], litArg], [2], []), step 3, done],
-    fn 1 (bnd [refP "r" "Ring<u64>", valP "i" "u64"] row9) (step 1 formed :: rest9)]
-  nodes := [[0, 1, 2, 3], List.range (rest.length + 1)]
-
-open ViewsFixture Probe.Calls in
-/-- The reference is formed and not used. The formation itself reads the
-element's position. -/
-def formedOnly (row : List RowEntry) (row9 : EffRow) (formed : List PathAccess) : Both :=
-  formsElement row row9 formed [nd [.scopeExit [["e", "i"]]] [2], nd [retUnit] []] [step 2, done]
-
-open ViewsFixture Probe.Calls in
-/-- The element is read through it in a later node. -/
-def formedThenRead (formed : List PathAccess) : Both :=
-  formsElement [rowReads "r"] [ent .reads "r" [.index "i"]] formed
+open ViewsFixture Probe.Calls FormedElements in
+/-- `let e = &r^[i];`, then a node that reads the element through `e`. -/
+def formedThenRead (contributes : List PathAccess) : Both :=
+  ringFn [rowReads "r"] readsElement (.formRef "e" FormedElements.element) .other contributes
     [nd [.read (via "e")] [2], nd [.scopeExit [["e", "i"]]] [3], nd [retUnit] []]
-    [step 2 [rd (par "r" [.index "i"])], step 3, done]
+    [step 2 elementRead, step 3, done]
+
+/-- The rule of chapter 9 that refuses a function. -/
+def ruleOf : L6Fail T → String
+  | .eff1 _ => "EFF-1"
+  | .eff2 _ => "EFF-2"
+  | .eff5 .. => "EFF-5"
+  | _ => "another rule"
 
 /-- What refuses a program: clauses of the views' agreement, the rules of
 chapter 9 that refuse each function, whether chapter 7 accepts it, what its
 run finds, and the reads at node `j`. -/
 def verdicts (x : ViewsFixture.Both) (j : Nat := 0) :
     List String × List String × Bool × List Finding × Option (Nat × Nat × Nat) :=
-  (x.refusedBy, x.prog.filterMap fun f => (fnCheck x.prog (x.states f.name) f).map (·.rule),
+  (x.refusedBy, x.prog.filterMap fun f => (fnCheck x.prog (x.states f.name) f).map ruleOf,
     accepted x.tc x.pr x.low.prog, (checkRun x.low (cells := x.tc)).findings.take 3, readsUnder x j)
 
 section Formations
 
-open ViewsFixture Probe.Calls
+open ViewsFixture Probe.Calls FormedElements
 
-/-- The read of `r[i]` a formation of `&r^[i]` contributes. -/
-def formation : List PathAccess := [rd (par "r" [.index "i"])]
-
-#eval expectEq "a formed reference to a ring's element, not used, and the row that names the element"
-  (verdicts (formedOnly [rowReads "r"] [ent .reads "r" [.index "i"]] formation)) ([], [], true, [], some (2, 0, 2))
-#eval expectNone "a formed reference to a ring's element, not used"
-  (formedOnly [rowReads "r"] [ent .reads "r" [.index "i"]] formation).failures
+/- The formation reads the element's position, and each of its reads lies
+under what the row's path reaches, whether the reference is used or not. -/
+#eval expectEq "a formed reference to a ring's element, not used"
+  (verdicts (formed [rowReads "r"] readsElement elementRead)) ([], [], true, [], some (2, 0, 2))
 #eval expectEq "a formed reference to a ring's element, read later"
-  (verdicts (formedThenRead formation)) ([], [], true, [], some (2, 0, 2))
-#eval expectNone "a formed reference to a ring's element, read later" (formedThenRead formation).failures
-
-/- The same program under an empty row: chapter 9 refuses it [EFF-2]. -/
+  (verdicts (formedThenRead elementRead)) ([], [], true, [], some (2, 0, 2))
+#eval expectNone "a formed reference to a ring's element, read later" (formedThenRead elementRead).failures
+#eval expectEq "a formation's read left out of the view, the reference used later"
+  (formedThenRead []).refusedBy ["accesses", "formations"]
+/- Under an empty row chapter 9 refuses the formation [EFF-2]. -/
 #eval expectEq "a formed reference to a ring's element, not used, and an empty row"
-  (verdicts (formedOnly [] [] formation)).2.1 ["EFF-2"]
-/- A view whose formation contributes nothing is not one of the program. -/
-#eval expectEq "a formation's read left out of the view, the reference used and not"
-  ([formedOnly [rowReads "r"] [ent .reads "r" [.index "i"]] [], formedThenRead []].map (·.refusedBy))
-  [["accesses"], ["accesses"]]
+  (verdicts (formed [] [] elementRead)).2.1 ["EFF-2"]
 
 /-- `f(s: &Segments<u64>) reads(s.len)`, whose body forms `&s^.all`. The
 lowering has no segment step, so the formation's row is given here. -/

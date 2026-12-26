@@ -242,7 +242,7 @@ theorem position_under {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he :
           have isLen : v = Layout.len := beq_iff_eq.mp isLen
           have isCap := List.mem_singleton.mp hd
           have whole : w.known.steps.take i ++ [.measure Layout.len] = w.known.steps := by
-            have cut := List.take_succ (l := w.known.steps) (i := i)
+            have cut := List.take_add_one (l := w.known.steps) (i := i)
             rw [hy, List.take_of_length_le (by omega), isLen] at cut
             exact cut.symm
           have beside : (Loc.path { w.known with steps := w.known.steps.take i ++ [.measure d] }).known.lengthBeside =

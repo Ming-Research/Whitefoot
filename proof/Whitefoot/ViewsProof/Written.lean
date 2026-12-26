@@ -125,7 +125,7 @@ omit [ContractReads K] in
 /-- What chapter 9's view gives of an event of a node: each location it is
 judged at is contributed, and each contributed path of a reference parameter
 resolves step by step. -/
-theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
+theorem event_contributed {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
     {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap} {k j : Nat} {b : Body T} {f : Fn T K}
     {v : BodyView T} (hf : prog.fn? (vm.name k) = some f) (hv : f.body = some v) {st : AState T} {e : Ev T}
     (h : accessesAt prog states vm k (ctxAt tc (pr k) b j) st e = true) :
@@ -285,15 +285,16 @@ theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} 
   have cut : e.steps = y.path.steps.take e.steps.length :=
     List.prefix_iff_eq_take.mp (pre.trans (List.take_prefix _ _))
   have short : e.steps.length ≤ k := Nat.le_trans pre.length_le (by rw [List.length_take]; omega)
-  have path : ({ y.path with steps := y.path.steps.take e.steps.length } : CodePath) = ⟨.refParam e.root, e.steps⟩ := by
+  have path : (⟨y.path.root, y.path.steps.take e.steps.length⟩ : CodePath) = ⟨.refParam e.root, e.steps⟩ := by
     rw [← cut, eroot]
   refine ⟨e, he, fun isWrite => ?_, ?_⟩
   · have cat : (e.cat == Cat.writes || !y.write) = true := cat
     rw [written isWrite, Bool.not_true, Bool.or_false] at cat
     exact beq_iff_eq.mp cat
-  · have := covers e.steps.length (Nat.le_trans short len)
-    rw [path] at this
-    exact this
+  · obtain ⟨q, hq, over⟩ := covers e.steps.length (Nat.le_trans short len)
+    refine ⟨q, ?_, over⟩
+    rw [← path]
+    exact hq
 
 end ViewsProof
 end Kernel
