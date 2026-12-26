@@ -282,25 +282,24 @@ theorem owed_unbound {P : Type} {σ : StateSetting} (r : StrandReach) (st : Stat
 
 /-- A reference the arrival holds at a root of the state is the last one the
 row's trace puts there: the row's store holds it too, and records it (`logged`).
-A value only acts have is kept at a root no trace binds (`unbound`). -/
+At a root only acts have the arrival's store holds an owned value (`owned`). -/
 theorem end_refs {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId} {acc owed : List RowEvent}
     {t t' : Store} {st : State σ} {a : ArrivalAt σ} {extra aside : List String} (recording : m.record = true)
     (logged : ExitHistory.Logged t (m.afterRow s t acc).trace) (left : RowLeaves m s act acc t st a extra aside owed)
     (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none)
     (whole : ∀ r ∈ st.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
-      held.targets.isNone = false → q = .binding act r.1)
-    (unbound : ∀ x ∈ aside, x ∈ extra → refValid (m.afterRow s t' (acc ++ owed)).trace (.binding act x) = false) :
+      held.targets.isNone = false → q = .binding act r.1) :
     RefsLast st act (m.afterRow s t' (acc ++ owed)).trace a := by
   intro r mem q at_ held there refers
   obtain rfl := whole r mem q at_ held there refers
-  refine ⟨rfl, fun valid => ?_⟩
+  refine ⟨rfl, fun _ => ?_⟩
+  have look : a.store.root? (.binding act r.1) = some held := by simpa [Store.get?, Place.binding] using there
   have off : ∀ x ∈ aside, r.1 ≠ x := by
     intro x hx e
     rcases left.apart x hx with ⟨_, only⟩ | ⟨_, none_⟩
-    · rw [e, unbound x hx only] at valid
-      cases valid
+    · rw [left.owned x hx only held (e ▸ look)] at refers
+      cases refers
     · exact none_ r mem e
-  have look : a.store.root? (.binding act r.1) = some held := by simpa [Store.get?, Place.binding] using there
   have look := emptied_reference refers _
     ((left.beside.root (.binding act r.1) fun x hx e => off x hx (Root.binding.inj e).2).trans look)
   cases targets : held.targets with
@@ -341,30 +340,38 @@ theorem mem_gone {x : String} :
   rw [List.mem_filter, List.all_eq_true]
   simp only [bne_iff_ne]
 
-/-- After the step of a row that went on by an edge, but for one that joins the
-contexts it started, the strand runs at the point the edge goes to. With the
-releases it owes made, the machine's store holds what the arrival's does, but at
-the hidden bindings, those only acts have and those that left scope. -/
+/-- After the step of a row that went on by an edge the strand goes on at the
+point the edge goes to, at once or when the contexts it joins have ended. With
+the releases it owes made, the machine's store holds what the arrival's does,
+but at the hidden bindings, those only acts have and those that left scope. -/
 theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
     (plain : strand.reach.redirect = [])
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    (step : stepBy (R.code src) env m s = some m1) (unjoined : ∀ q, c ≠ .join q)
+    (step : stepBy (R.code src) env m s = some m1)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
-    ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { f with point := e.dst } :: callers ∧
+    ∃ st1 g, m1.strand? s = some st1 ∧ st1.goesOn = some g ∧ g.point = e.dst ∧ g.act = f.act ∧
       Beside f.readAct (aside ++ goneNames st0 e own roots) a.store (m1.store.emptied st1.owedPlaces) := by
   have beside := going.left.beside
   rcases going.leads with ⟨rfl | rfl, _⟩ | ⟨rel, rfl⟩
   · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := goto_step ready running row step
-    refine ⟨st1, callers, found, mode, frames, ?_⟩
+    refine ⟨st1, { f with point := e.dst }, found, by unfold Strand.goesOn; rw [mode, frames]; rfl, rfl, rfl, ?_⟩
     have owes : st1.owedPlaces = [] := by
       unfold Strand.owedPlaces
       rw [pending]
       rfl
     rw [owes, store]
     exact sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)
-  · exact absurd rfl (unjoined _)
+  · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := join_step ready running row step
+    refine ⟨st1, { f with point := e.dst, children := [] }, found,
+      by unfold Strand.goesOn; rw [mode, frames]; rfl, rfl, rfl, ?_⟩
+    have owes : st1.owedPlaces = [] := by
+      unfold Strand.owedPlaces
+      rw [pending]
+      rfl
+    rw [owes, store]
+    exact sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)
   · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := exit_step recording ready running row step
-    refine ⟨st1, callers, found, mode, frames, ?_⟩
+    refine ⟨st1, { f with point := e.dst }, found, by unfold Strand.goesOn; rw [mode, frames]; rfl, rfl, rfl, ?_⟩
     have owes : st1.owedPlaces = rel.map (·.1) := by
       unfold Strand.owedPlaces
       rw [pending, plain]

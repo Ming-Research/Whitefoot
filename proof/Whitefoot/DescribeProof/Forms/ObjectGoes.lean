@@ -167,7 +167,7 @@ omit making in
 /-- The edge of a row whose acts lead to the machine after the step was taken. -/
 theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x name acts ty d q after owns)
     (writes : WritesTake R src env m prior) {a : ArrivalAt (R.setting src)} {out : SValuation → Prop}
-    (each : ∀ act ∈ after, act.changesStore = true ∨ rooting act = false)
+    (each : Within after)
     (taken : ObjectTaken R src m prior s f st0 inputs m1 { fn := f.point.fn, pos := q.1.1, phase := q.1.2 }
       (acts ++ [.own name ty] ++ after) a out)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -184,13 +184,18 @@ theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x
     (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
-      fun act mem => ?_
-    rcases List.mem_append.1 mem with mem | mem
-    · rcases List.mem_append.1 mem with mem | mem
-      · exact .inr (atom_rootless making.gives act mem)
-      · rw [List.mem_singleton.1 mem]
-        exact .inr rfl
-    · exact each act mem
+      (fun act mem crossed => ?_) fun pre root post eq => nomatch making.quiet (.leave root) (by
+        rw [eq]
+        exact List.mem_append_right _ List.mem_cons_self)
+    have never : crosses act = false := by
+      rcases List.mem_append.1 mem with mem | mem
+      · rcases List.mem_append.1 mem with mem | mem
+        · exact (atom_rootless making.gives).within act mem
+        · rw [List.mem_singleton.1 mem]
+          rfl
+      · exact each act mem
+    rw [never] at crossed
+    cases crossed
 
 omit making in
 /-- A statement that binds the handle took its edge. -/
@@ -221,11 +226,9 @@ theorem bound_goes {y root ver : String}
       R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
     intro a1 out1 taken quiet
     rw [← List.append_assoc] at taken
-    refine taken_goes h H making writes (fun act mem => ?_) taken ran quiet (fun v _ => ?_) found on
-    · rw [List.mem_singleton.1 mem]
-      exact .inl rfl
-    · rw [slots]
-      rfl
+    refine taken_goes h H making writes (within_one rfl) taken ran quiet (fun v _ => ?_) found on
+    rw [slots]
+    rfl
   rcases control with ⟨walk, v, rfl⟩ | ⟨o, rfl⟩
   · obtain ⟨a1, out1, taken⟩ := created_taken h free reach others writes h.validity H.ready H.at_ along edge rootless
       places formed making.typed valid refs place ran step
@@ -268,7 +271,7 @@ theorem kept_goes {pos : SPos}
       (∀ entry args dest next rel, c ≠ .start entry args dest next rel) →
       R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
     intro o out1 taken content there quiet
-    refine taken_goes h H making writes (fun act mem => nomatch mem) (by rw [List.append_nil]; exact taken) ran quiet
+    refine taken_goes h H making writes within_nil (by rw [List.append_nil]; exact taken) ran quiet
       (fun v holds => ?_) found on
     rw [List.append_nil]
     unfold slotsAgree

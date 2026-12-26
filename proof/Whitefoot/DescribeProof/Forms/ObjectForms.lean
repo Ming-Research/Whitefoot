@@ -14,6 +14,8 @@ namespace Kernel
 
 namespace FormsProof
 
+open DescribeProof.Formed
+
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {e : Tree} {op : ObjectOp}
   {as : List Tree}
 

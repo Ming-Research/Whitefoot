@@ -138,8 +138,8 @@ theorem declared_with {y root x ver : String} {a1 : ArrivalAt σ} {prior out : S
       (∀ n ∈ st.nodes, batch.lookup n.name = none) → ActTaken σ st (v.supply batch) a a1 (.declare y root x ver) →
       ActTaken σ st (v.supply batch) a { a1 with history := H } (.declare y root x ver) := by
     intro v batch admitted covers fresh here
-    obtain ⟨p, place, put, entry, took, others, kept, free, typed, _⟩ := here
-    refine ⟨p, place, put, entry, took, others, kept, free, typed, ?_⟩
+    obtain ⟨p, place, put, entry, took, others, kept, free, typed, _, path⟩ := here
+    refine ⟨p, place, put, entry, took, others, kept, free, typed, ?_, path⟩
     rw [evalAll_supply v st batch fresh]
     exact after v p admitted covers place
   cases taken with

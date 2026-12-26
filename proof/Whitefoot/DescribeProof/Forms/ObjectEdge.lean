@@ -451,15 +451,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
   {strand st1 : Strand SourcePt} {e : SymEdge (R.setting src)} {fn : SourceFn} {s0 : Tree} {n : SourcePt}
 
 /-- A strand that completes the statement on the object whose state the root of
-`b` stands for took the edge by which that root leaves. `whole` says where a
-reference stands that a root of the state holds, and `formal` that this root is no
-reference parameter's referent. -/
+`b` stands for took the edge by which that root leaves. `formal` says that this
+root is no reference parameter's referent. -/
 theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (validity : ReadsTrace (R.setting src) (R.history src)) (others : OthersKeep R src env m prior)
     (H : Here R src m prior s f strand fn s0 st0 inputs)
-    (whole : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q = .binding f.readAct r.1)
     {b : String} (formal : st0.formal? (referentName b) = none) {o : ObjId}
     (place : (R.reading src m prior s f).place (referentName b) = some ⟨.state o, []⟩)
     (row : Code.rowAt (R.code src) f.point f.act = .finish (.atomicEnd n))
@@ -503,7 +500,7 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
   have refs : RefsLast st0 f.readAct (m.emit s (([] : List RowEvent).map RowEvent.toEvKind)).trace
       (R.reading src m prior s f) := by
     intro r mem q at_ held there refers
-    obtain rfl := whole r mem q at_ held there refers
+    obtain rfl := others.placed s f H.ready st0 H.state r mem q at_ (.inr ⟨held, there, refers⟩)
     refine ⟨rfl, fun _ => ?_⟩
     have there : m.store.get? (.binding f.readAct r.1) = some held := there
     have look : m.store.root? (.binding f.readAct r.1) = some held := by
@@ -538,12 +535,10 @@ theorem completed_edge {w : Witness R} {permits : HostPermits} (h : DescribePrem
     obtain ⟨v0, holds0, covers0, same⟩ := keeps v admitted
     exact slots_kept H.wellFormed wf rfl rfl same after slots (H.slots st0 H.state v0 holds0 covers0)
 
-variable (R src m prior s f st0) in
-/-- What a completion's edge asks of the roots of the state it leaves from. -/
-structure Placeable : Prop where
-  whole : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-    m.store.get? q = some held → held.targets.isNone = false → q = .binding f.readAct r.1
-  formal : ∀ x b, st0.formal? (referentName (binderName x b)) = none
+variable (st0) in
+/-- The state's roots for the objects of atomic statements are no reference
+parameter's referent. -/
+def StatesOwn : Prop := ∀ x b, st0.formal? (referentName (binderName x b)) = none
 
 open Began AtomicInside in
 /-- A block's end, and the completion on an edge that leaves a block, took the
@@ -552,7 +547,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env)
     (validity : ReadsTrace (R.setting src) (R.history src)) (so : DescribedSoFar (R := R) src env m prior)
     (described : R.Described src env (m :: prior)) (others : OthersKeep R src env m prior)
-    (H : Here R src m prior s f strand fn s0 st0 inputs) (roots : Placeable R src m prior s f st0)
+    (H : Here R src m prior s f strand fn s0 st0 inputs) (own : StatesOwn st0)
     (phase : (f.point.phase = 7 ∧ s0.stmt.prod = "atomic_stmt") ∨ f.point.phase = 12) {t : Store}
     {events : List RowEvent} {c : Control SourcePt}
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
@@ -592,7 +587,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
       (.inr ⟨rfl, .inl phase⟩)
     have pos_ : f.point.pos = pos := by rw [eq]
     rw [pos_] at place
-    refine ⟨ends row, completed_edge h free reach validity others H roots.whole (roots.formal _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H (own _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 8 } f.act) := by
       refine unread_coded rfl ?_
@@ -628,7 +623,7 @@ theorem completion_goes {w : Witness R} {permits : HostPermits} (h : DescribePre
     have unread : Unread (Code.rowAt (R.code src) { fn := name, pos, phase := 13 } f.act) :=
       unread_coded rfl (unread_row (sp := R.stateParams src) rfl fn_ stands rfl
         (stated_edges h.accepts h.reads H.mem rfl named stands state))
-    refine ⟨ends row, completed_edge h free reach validity others H roots.whole (roots.formal _ _) place row mem rfl
+    refine ⟨ends row, completed_edge h free reach validity others H (own _ _) place row mem rfl
       rfl rfl rfl rfl rfl rfl ?_ step found on⟩
     rw [row, eq, slots_after (ctl := .atomicEnd { fn := name, pos, phase := 13 }) unread]
     exact fun _ mem => mem

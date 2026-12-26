@@ -13,7 +13,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof.RootTypes
+open DescribeProof DescribeProof.RootTypes
 
 /-- An expression of a statement's row that makes an object or shares a handle is
 typed with the statement, and so are its arguments, which are atoms. -/
@@ -50,6 +50,7 @@ theorem object_argument {σ : StateSetting} {src : Source} {prm : RowParams} {sp
   have operands : operandsOf e = as := by
     unfold operandsOf
     rw [kids, args]
+    rfl
   refine ⟨?_, fun a ha => ?_⟩
   · rw [shape]
     exact typed (Listed.trees_atom (S.own _ (by rw [kids]; exact List.mem_cons_self)
