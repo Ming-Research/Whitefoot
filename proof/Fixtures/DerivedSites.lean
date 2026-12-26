@@ -6,7 +6,9 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
 #2138 is a limit of the model, not the draft's answer: [PAR-1] permits the
-site, and the model does not derive it yet. -/
+site, and the model does not derive it yet. So are the lines where a reference
+that one member hands back may have ended
+(`research/investigations/spec-redesign/LEAN-L12/2116.md`). -/
 
 namespace DerivedSites
 
