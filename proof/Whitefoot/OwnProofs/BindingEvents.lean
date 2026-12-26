@@ -317,7 +317,7 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       · rw [List.mem_singleton.mp hs] at hi'
         exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 
 end EventCut
 end Kernel

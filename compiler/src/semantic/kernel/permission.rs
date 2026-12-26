@@ -198,8 +198,6 @@ impl Permissions {
                     statement: counted.node.clone(),
                     shared: counted.shared.clone(),
                     outlives: counted.outlives,
-                    // #2079 takes them out of what lowering reads.
-                    written_places: None,
                 })
                 .collect(),
         }
