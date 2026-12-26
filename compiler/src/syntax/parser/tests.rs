@@ -155,7 +155,7 @@ fn every_form_the_amendment_adds_parses() {
 program no_heap;
 struct Header { readonly len: u64; head: u64; }
 fn window(run: &Slots<i32, 4>, part: &[i32], node: &Tree, lo: u64, hi: u64)
--> result: unit reads(node.Some.value), writes(part[lo..hi]), writes(run[lo])
+-> result: unit reads(node.Some.value), writes(run[lo]), writes(part[lo..hi])
 {
 let whole = &run[lo..hi];
 let element = &run[lo];

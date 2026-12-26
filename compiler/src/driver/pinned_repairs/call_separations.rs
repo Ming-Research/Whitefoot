@@ -469,7 +469,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // being below the window's length, which the call does not prove;
         // one argument supplies both entries [EFF-5].
         name: "call-separation-index-beside-next.wf",
-        rejected: br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.next), writes(r.len) contract {
+        rejected: br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
 } {
   let seen = if i < r^.len {
@@ -500,7 +500,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it, or replace the callee's row entries at or below their common path with one `writes` entry of that path\n",
         ],
         repaired: &[
-            br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.next), writes(r.len) contract {
+            br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
 } {
   let seen = if i < r^.len {
@@ -529,7 +529,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-            br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.next), writes(r.len) contract {
+            br#"fn read_then_append(r: &Slots<u64, 4>, i: u64) -> result: u64 reads(r[i]), writes(r.len), writes(r.next) contract {
   requires r^.len < 4_u64;
 } {
   let seen = if i < r^.len {
@@ -761,7 +761,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // [WIN-2] a range beside a window's `next` is separated from it once
         // proved to end at or below the window's length.
         name: "call-separation-range-beside-next.wf",
-        rejected: br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.next), writes(r.len) contract {
+        rejected: br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
 } {
@@ -796,7 +796,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there, or replace the callee's row entries at or below their common path with one `writes` entry of that path\n",
         ],
         repaired: &[
-            br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.next), writes(r.len) contract {
+            br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
 } {
@@ -829,7 +829,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-            br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.next), writes(r.len) contract {
+            br#"fn count_then_push(r: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(r[lo..hi]), writes(r.len), writes(r.next) contract {
   requires lo <= hi;
   requires r^.len < 4_u64;
 } {
