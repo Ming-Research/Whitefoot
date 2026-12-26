@@ -261,8 +261,8 @@ theorem Ongoing.At.produce (at' : w.At m) (reach : R.Reached m) (step : stepAt R
   · obtain rfl : x = y := Option.some.inj (found.symm.trans (by
       rw [← id, ← same, ExitOthers.strand_id seen]
       exact seen))
-    refine .inr ⟨{ x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) }, above, g, z,
-      ?_, shape, mem, dest⟩
+    refine .inr ⟨{ x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) },
+      above, g, z, ?_, shape, mem, dest⟩
     show strandAt m'.strands _ = _
     rw [strands]
     exact strandAt_setL_self seen rfl

@@ -835,7 +835,8 @@ theorem host (record : m.record = true) {name : String} {args : List Owned} {wai
         rw [eq, Strand.reached_nil straight] at second
         have called : Quiet Z m _ := Quiet.emit (h.same (n := m.setCounts f.origin
           { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 }) rfl rfl rfl) st.id
-          [.hostNow name args (m.counts f.origin).hostCalls (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls)
+          [.hostNow name args (m.counts f.origin).hostCalls
+            (env.inputs.hostOutcome f.origin (m.counts f.origin).hostCalls)
             (((writes.map st.reached).zip (env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)).map Prod.snd)
             accs] (plain_one (plain_kind (by simp) (by simp) (by simp)))
         have wrote : Adds Z (dest :: writes) _ _ :=

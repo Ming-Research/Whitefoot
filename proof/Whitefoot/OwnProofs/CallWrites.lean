@@ -49,7 +49,9 @@ An access is followed up the stack by the waiting conditions: what the running
 frame may write is in a root no frame below names, or under what the frame
 below it may write (`WaitsHeldAt`), and what the callee may write lies under
 the selected places (`CallScope.Within`). A place a frame saves for its return
-is followed the same way from the row that saves it.
+is followed the same way from the row that saves it, and so are the places a
+host call names: the calling row's frame may write each of them, and the host
+writes no other, at the call, at its production of the outcome or at the resume.
 -/
 
 namespace Kernel
@@ -682,13 +684,15 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
     obtain ⟨X, there, move⟩ := own_move h
     have hosts := step_hosts at' h there
     cases move with
-    | same frames kept => exact ⟨X, above, g, there, frames.trans shape, act, saved, fun o => kept.trans (holding o), hosts⟩
+    | same frames kept =>
+      exact ⟨X, above, g, there, frames.trans shape, act, saved, fun o => kept.trans (holding o), hosts⟩
     | @top f f' cs was now act' dests kept =>
       rw [was] at shape
       cases above with
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-        exact ⟨X, [], f', there, now, act'.trans act, (fun _ hk => by cases hk), fun o => (kept o).trans (holding o), hosts⟩
+        exact ⟨X, [], f', there, now, act'.trans act, (fun _ hk => by cases hk),
+          fun o => (kept o).trans (holding o), hosts⟩
       | cons k above =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
         refine ⟨X, f' :: above, g, there, now, act, fun k hk => ?_, fun ⟨x, hx, o⟩ =>
