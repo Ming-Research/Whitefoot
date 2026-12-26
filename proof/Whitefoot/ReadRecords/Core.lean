@@ -149,11 +149,12 @@ def rootedPath (root : Tok) (names : List Tok) : Modules.Path :=
     names.map (·.text)⟩
 
 /-- The path its name tokens spell, the `::` between them left out: one name
-is written alone, and the first of several is the root. -/
+is written alone, and the first of several is the root. A group's or type's
+own name roots no path, so a member written after it stays beside it. -/
 def pathOf : List Tok → Modules.Path
   | [] => ⟨.here, []⟩
   | [t] => ⟨.here, [t.text]⟩
-  | t :: ts => rootedPath t ts
+  | t :: ts => if Modules.isTypeId t.text then ⟨.here, (t :: ts).map (·.text)⟩ else rootedPath t ts
 
 /-- The names among a path's tokens. -/
 def pathNames (ts : List Tok) : List Tok := ts.filter (·.text != "::")
