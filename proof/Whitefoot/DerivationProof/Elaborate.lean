@@ -1271,6 +1271,21 @@ theorem ver_joined {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM : Model 
   rw [hA.mem]
   exact hM.vers _ hd jn hj hid i v' (by rw [← hA.val _ (join_sel_lt hW hj)]; exact hs) hv q
 
+theorem shape_val (v : Atom → Int) (path : List Step) :
+    (path.map (Step.val v)).map PathVal.shape = path.map Step.shape := by
+  rw [List.map_map]
+  refine List.map_congr_left fun s _ => ?_
+  cases s <;> rfl
+
+/-- A header version's content along a path that no changed place covers is
+that of the version it is kept from. -/
+theorem ver_kept {p : Problem} {I J : Interp} (hM : Model p I) (hA : Agree p.next I J) {n old : Nat}
+    {changed : List ChangedShape} (hd : (n, VerDef.kept old changed) ∈ p.vers) {path : List Step}
+    (hc : changed.any (·.covers (path.map Step.shape)) = false) :
+    J.mem n (path.map (Step.val J.val)) = J.mem old (path.map (Step.val J.val)) := by
+  rw [hA.mem]
+  exact hM.vers _ hd _ (by rw [shape_val]; exact hc)
+
 /-! ## Step 2: opening a value -/
 
 /-- Opening a computed truth value adds a definition one of whose two cases,
@@ -1751,6 +1766,30 @@ theorem openRead_ext {p : Problem} {I : Interp} (hW : p.WellFormed) (hM : Model 
                   rw [eval_var_sub_var, hJb, hE.agree.val r.atom hr.1, hrv, hver, hE.agree.mem,
                     path_agree hE.agree hr.2]
                   omega
+    | kept old changed =>
+      try dsimp only
+      split
+      · exact ⟨J, Ext.refl h.good⟩
+      · next hc =>
+        rcases hreg : st.register old r.path with ⟨o, st1⟩
+        try dsimp only
+        obtain ⟨J1, hE1, ho, hJo⟩ := register_ext h.good hr.2 hreg
+        have hold := ver_kept hM h.agree hd (path := r.path) (Bool.eq_false_iff.2 hc)
+        refine ⟨J1, hE1.trans (Ext.same (Good.addDef hE1.good _ ?_ ?_) rfl)⟩
+        · intro cs hcs l hl a ha
+          rw [List.mem_singleton] at hcs
+          subst hcs
+          rw [List.mem_singleton] at hl
+          subst hl
+          exact ap_sub (P := (· < st1.next)) (ap_var (Nat.lt_of_lt_of_le hr.1 hE1.le)) (ap_var ho) a ha
+        · refine ⟨_, List.mem_singleton_self _, ?_⟩
+          intro l hl
+          rw [List.mem_singleton] at hl
+          subst hl
+          show (Affine.var r.atom - Affine.var o).eval J1.val = 0
+          rw [eval_var_sub_var, hJo, hE1.agree.val r.atom hr.1, hrv, hold, hE1.agree.mem,
+            path_agree hE1.agree hr.2]
+          omega
 
 /-- One pass of step 2 keeps the state fresh and true at an extended
 valuation. -/
