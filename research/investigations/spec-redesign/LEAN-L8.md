@@ -177,12 +177,14 @@ read premise of `DerivesSound`.
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
   [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
   [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
-- **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
-  premises.** A `SymRun`'s entry takes the callee's requirements as holding
+- **SAFE-2's assembly (L14 by the skeleton): `ArrivalsDescribedIn` of each
+  execution that overlaps no members, and the contract premises.** SAFE-2
+  speaks of no other execution, and the assembly takes the premise as
+  `StatePremises.inOrder` (`DescribedInOrder`). A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
-  (`PostconditionsAtReturn`), so `Describes` also says that they hold at
-  every real entry and return. For the executions that take no parallel
-  group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
+  (`PostconditionsAtReturn`), so the premise also says that they hold at
+  every real entry and return of such an execution. `piecesDescribe`
+  (`DescribeProof/Compose.lean`) concludes `DescribedInOrder` by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
   [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
@@ -2086,7 +2088,7 @@ the whole array, where the old conjunct holds and the corrected one fails
 returns (`selection_returned`).
 
 The correction strengthens a premise of `CallContinuationCovered` and of
-`SymRun`'s continuation case. `Describes` now has one more obligation at
+`SymRun`'s continuation case. `ArrivalsDescribedIn` now has one more obligation at
 every real call: SAFE-2's assembly (L14 by the skeleton) proves it, with the
 resolution and validity of the selections that L4 supplies (see the
 hand-offs above), and the composition of part L8 (#893) does not.
@@ -2349,8 +2351,8 @@ The model stays stricter than EFF-5 in one case. It refuses a call that
 writes `len` of a window through one argument and accesses an element of the
 window through another.
 
-**What an assembly owes.** Whoever proves `Describes` for a program supplies
-the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
+**What an assembly owes.** Whoever proves `ArrivalsDescribedIn` of a
+program's executions supplies the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
@@ -2578,11 +2580,11 @@ had left open whether a clause reads the store through a value. It does not:
 `State.WellFormed` asks that each fact and carried form is stable, a stable
 term selects no referent, and `factsHold_of_agreement` and
 `carriedHold_of_agreement` carry such clauses across any history and any
-store that keeps the named constants. An assembly that proves `Describes`
-therefore owes neither comparison.
+store that keeps the named constants. An assembly that proves
+`ArrivalsDescribedIn` therefore owes neither comparison.
 
 **Affected blocks.** Only the composition (item 893) and the assemblies that
-prove `Describes` read `Untouched`. The statements of the other pieces are
+prove `ArrivalsDescribedIn` read `Untouched`. The statements of the other pieces are
 unchanged.
 
 ### The places a loop's header takes as changed (item 1771)
@@ -3103,8 +3105,8 @@ Checking the coverage of real frames after a host's production waits for a
 program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
-**What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#2021, open), which
+**What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
+of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (#1993 and #2063, open):
 
