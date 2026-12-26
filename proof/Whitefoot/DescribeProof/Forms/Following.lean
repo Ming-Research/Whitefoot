@@ -193,8 +193,8 @@ parameters. -/
 theorem act_formals (laws : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (formed : act.formedIn st = true)
     (still : act.changesStore = false) (rootless : DescribeProof.Formed.rooting act = false) :
     KeepsFormals st (st.perform act) := by
-  by_cases only : valuesOnly act = true
-  · exact .quiet (perform_quietWF laws w act formed only).1
+  by_cases only : act.quiet = true
+  · exact .quiet (perform_quiet laws w act formed only).1
   · cases act with
     | constant name k => exact constant_formals laws w formed
     | write => cases still
