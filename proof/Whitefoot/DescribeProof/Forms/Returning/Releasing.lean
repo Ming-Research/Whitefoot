@@ -563,8 +563,13 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
       exact whole
     · rw [consumed_places, store]
       exact .refl _
-  have opens : ({ src := ⟨name, pos, 9, none⟩, k := 0, dst := { fn := name, pos, phase := 4 }, passed := [],
-      acts := rs.map fun r => Act.write r [] .consumed (ver r), owns := [] } : SymEdge (R.setting src)).opens = [] := by
+  have opens : ({
+      src := ⟨name, pos, 9, none⟩
+      k := 0
+      dst := { fn := name, pos, phase := 4 }
+      passed := []
+      acts := rs.map fun r => Act.write r [] .consumed (ver r)
+      owns := [] } : SymEdge (R.setting src)).opens = [] := by
     refine List.filterMap_eq_nil_iff.2 fun x mem => ?_
     obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem
     rfl
