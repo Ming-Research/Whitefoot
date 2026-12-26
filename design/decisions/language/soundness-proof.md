@@ -884,11 +884,6 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 The Lean build of the proof check fails on any warning, a module not rebuilt included, with no linter turned off.
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
 
-### decision lean-ownership-check-judges-invariant-reads
-The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.
-- rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
-- rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.
-
 ### decision lean-atomic-completion-ends-its-own-strands-references
 In the Lean model `refValid` ends a reference into an atomic statement's state when the statement completes, if a binding of the completing strand holds it.
 - rejected: an agent proposed keeping chapter 7's definition and adding the condition in part L8 alone; the architect rejected it for the owner, because the definition would differ from the specification and every user of validity would need the condition again.
@@ -904,3 +899,8 @@ The Lean model's acceptance judges that the relation of each loop invariant and 
 ### decision lean-header-formation-judges-what-an-iteration-keeps
 The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
 - rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because the draft makes it true of every accepted program, and a check of the header shows it for each one.
+
+### decision lean-ownership-check-judges-invariant-reads
+The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.
+- rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
+- rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.

@@ -288,6 +288,7 @@ import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
