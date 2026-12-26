@@ -161,7 +161,7 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
   StatementStops.statementStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) reach stuck
+    (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
@@ -171,7 +171,8 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
   StatementStops.guardStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
     (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) (own.headers free) own.transfers own.named
+    (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free) own.transfers
+    own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
@@ -201,6 +202,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
+      (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.code src) env .contexts :=
     contextStopsExcluded accepts h.ownership h.contexts h.rows.texts free
   intro m reach s why stuck

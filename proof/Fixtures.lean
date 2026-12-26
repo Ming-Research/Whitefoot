@@ -302,3 +302,4 @@ import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
+import Fixtures.HandleTypes

@@ -90,7 +90,10 @@ theorem begins (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (start
     · exact count
     · rw [running.2.1] at ended
       cases ended
-  obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken keeps starts reach run count running frames ran
+  have same : StatementBindings.Back R m m :=
+    ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
+  obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+    (fun _ h => by cases h) same running frames ran
   obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
   obtain ⟨q, get⟩ := begin_names J
   obtain ⟨ob, found, pos⟩ := named_object T List.count_nil get
@@ -108,13 +111,14 @@ variable {G : P → Prop} (rows : RowsSettle R.code G)
   (constants : constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true)
   (keeps : RowsKeepHandles R) (exits : ExitsWalkTheirType R) (starts : StartsWalkTheirType R)
   (waiting : ∃ waits, WaitsFormed waits R.prog) (contents : StateContentsFit R)
-include rows real holds constants keeps exits starts waiting contents
+  (types : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R.prog = true)
+include rows real holds constants keeps exits starts waiting contents types plain
 
 /-- SHARE-2: no strand is stuck where an atomic statement begins. -/
 theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ statementStops := by
   obtain ⟨here, unheld, run, _⟩ :=
-    reached_of_realizes real holds constants keeps exits starts waiting contents m reach
+    reached_of_realizes real holds constants keeps exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_left _ mem))
   · cases stop with
@@ -135,7 +139,8 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     (guards : ∀ pt act, RowFinishes Control.GuardReads (Code.rowAt R.code pt act))
     (reach : Reaches R.code R.env (Machine.start R.code) m)
     (h : stepStrand R.code R.env m s = .stop (.stuck why)) : why ∉ guardStops := by
-  obtain ⟨here, _⟩ := reached_of_realizes real holds constants keeps exits starts waiting contents m reach
+  obtain ⟨here, _⟩ :=
+    reached_of_realizes real holds constants keeps exits starts waiting contents types plain m reach
   rcases SourceStops.stopped rows reach h with fine | stop
   · exact fun mem => fine.2 (List.mem_append_left _ (List.mem_append_right _ mem))
   · cases stop with
