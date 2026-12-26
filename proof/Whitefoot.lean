@@ -1223,6 +1223,7 @@ import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.ConcurrencyProof.StatementStops
 import Whitefoot.ConcurrencyProof.OwedJoins
 import Whitefoot.ConcurrencyProof.OwedEdges
+import Whitefoot.ConcurrencyProof.JoinsOwed
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
