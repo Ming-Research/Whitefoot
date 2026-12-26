@@ -1650,6 +1650,47 @@ def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
       else none
     | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
 
+mutual
+/-- The paths of the handles a value is or holds, in the order `Owned.handles`
+gives them. -/
+def Owned.handlePaths : Owned → List Path
+  | .handle _ => [[]]
+  | .agg _ _ ps => Parts.handlePaths 0 ps
+  | .keyed s => Sparse.handlePaths 0 s
+  | _ => []
+
+/-- The paths of the handles parts hold, the first part being part `i`. -/
+def Parts.handlePaths : Nat → Parts → List Path
+  | _, .nil => []
+  | i, .vacant r => Parts.handlePaths (i + 1) r
+  | i, .full v r => (Owned.handlePaths v).map (i :: ·) ++ Parts.handlePaths (i + 1) r
+
+/-- The paths of the handles a map's entries hold, counted from index `i`. -/
+def Sparse.handlePaths : Nat → Sparse → List Path
+  | _, .nil _ => []
+  | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
+end
+
+/-- The object of each handle of a frozen object that a value of type `t` is or
+holds at a part of such a handle's type, with the type of the value it names
+[SHARE-1]. -/
+def frozenHandles (tc : TypeCells Ty) (t : Ty) (v : Owned) : List (ObjId × Ty) :=
+  v.handlePaths.filterMap fun l =>
+    match v.at? l, (typeAtPath tc t v l).bind tc.object with
+    | some (.handle o), some (.frozen, u) => some (o, u)
+    | _, _ => none
+
+/-- The type of the value of frozen object `o`, found from the objects `hs`
+with the types of their values: that of one of them, or the one a handle in
+their values gives it, past at most `n` objects. -/
+def contentTy (tc : TypeCells Ty) (st : Store) : Nat → List (ObjId × Ty) → ObjId → Option Ty
+  | 0, _, _ => none
+  | n + 1, hs, o => hs.findSome? fun (x, u) =>
+      if x == o then some u else
+      match st.root? (.frozen x) with
+      | some (.owned v) => contentTy tc st n (frozenHandles tc u v) o
+      | _ => none
+
 omit [DecidableEq Ty] in
 /-- A step of the walk leaves a type that is neither primitive nor a handle. -/
 theorem typeAtPath_steps {tc : TypeCells Ty} {t e : Ty} {v : Owned} {i : Nat} {l : Path}

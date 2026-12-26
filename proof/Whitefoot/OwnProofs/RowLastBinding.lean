@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReachTypes
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.ExitTrace

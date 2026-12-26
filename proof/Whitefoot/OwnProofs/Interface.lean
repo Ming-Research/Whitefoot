@@ -183,14 +183,15 @@ def typedAt (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (w
     | none => false
 
 /-- The typed-position test for one reference binding, an entry target
-and an argument temporary included. -/
+and an argument temporary included. A place in a frozen value is typed through
+the handles the reference records (`RowEdit.reachTy`). -/
 def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
     (t : Ty) (x : String) : Bool :=
   match store.root? (.binding act x) with
-  | some (.ref q _) => typedAt tc store rootTy t q
-  | some (.range _ es _) =>
+  | some (.ref q ks) => typedAt tc store (RowEdit.reachTy tc store rootTy ks) t q
+  | some (.range _ es ks) =>
     match tc.elem t with
-    | some e => es.all (typedAt tc store rootTy e)
+    | some e => es.all (typedAt tc store (RowEdit.reachTy tc store rootTy ks) e)
     | none => false
   | _ => true
 
@@ -207,7 +208,7 @@ def wordTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) 
 def bindingWord (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
     (t : Ty) (x : String) : Bool :=
   match store.root? (.binding act x) with
-  | some (.ref q _) => wordTyped tc store rootTy t q
+  | some (.ref q ks) => wordTyped tc store (RowEdit.reachTy tc store rootTy ks) t q
   | _ => false
 
 /-- What the binding `n`, which holds the argument of the parameter `x` of
@@ -440,8 +441,9 @@ variables that read below one target identity so are two walks from one
 selection, which the comparison of their suffixes speaks of. It asks for one
 location: after a join, a cover of a reference variable can select its
 reference, under its anchor, without reading below its target. The same
-location checks the physical storage at every slot step on both walks.
-The final selection is checked once against the holder declaration. -/
+location checks the physical storage at every slot step on both walks, a
+frozen value typed through the handles the reference records
+(`RowEdit.reachTy`). The final selection is checked once against the holder declaration. -/
 def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty)
     (b : Body Ty) (act : ActId) (G : TargetMap) (a : AState Ty) : Bool :=
   a.holders.all fun h =>
@@ -450,6 +452,7 @@ def targetsShared (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Ro
        | some held =>
          (match held.targets with
           | some ts =>
+            let rt := RowEdit.reachTy tc store rt held.selectors
             held.qualified tc store rt b h && h.targets.any fun l =>
               (locHolds tc val store act l ts held.base && l.knownTyped tc val store rt act) &&
                 l.typedBelow tc val store rt G held
@@ -480,16 +483,21 @@ def StepR.placed : StepR Ty → Bool
   | .deref | .part .. => false
   | _ => true
 
+/-- Whether a reference may record a place of type `t` as one it depends on: a
+key set [PRE-1], or a handle of a frozen object [SHARE-1]. -/
+def TypeCells.selects (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.keySet t || (tc.object t).any (·.1 == .frozen)
+
 /-- Whether location `l`, read under valuation `v`, selects the key set at
-`q`, reads below its target under the map `G`, and `q` has a key set's type
-[PRE-1]. -/
+`q`, reads below its target under the map `G`, and `q` has the type of a key set
+[PRE-1] or of a handle of a frozen object [SHARE-1]. -/
 def Loc.selectsKey (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (G : TargetMap) (q : Place) (l : Loc Ty) : Bool :=
   (l.known.steps.all StepR.placed && (match l with
     | .path _ => true
     | .cover _ _ suf _ => suf.all StepR.placed)) &&
     ((locHolds tc v s act l [q] none && l.knownTyped tc v s rt act) &&
-      (l.typedBelow tc v s rt (G.atKey q) (.ref q []) && (RowEdit.addressTy tc s rt q).any tc.keySet))
+      (l.typedBelow tc v s rt (G.atKey q) (.ref q []) && (RowEdit.addressTy tc s rt q).any tc.selects))
 
 /-- `Loc.selectsKey` under some valuation of the key set's own. -/
 def KeyAt (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) (act : ActId)
@@ -506,14 +514,15 @@ statement of body `b` [SHARE-2]. -/
 def Loc.stateIn (b : Body Ty) (l : Loc Ty) : Prop :=
   ∀ n, l.known.root = .state n → n ∈ b.atomicBinders
 
-/-- Every key set a valid reference variable depends on is one of the
+/-- Every key set and handle a valid reference variable depends on is one of the
 activation's arguments' or is selected by a dependency the analysis holds of
-the variable [PRE-1]. -/
+the variable or by the part of a location that leads to a handle
+(`Holder.supports`) [PRE-1, SHARE-1]. -/
 def keysShared (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty)
     (b : Body Ty) (act : ActId) (G : TargetMap) (a : AState Ty) : Prop :=
   ∀ h ∈ a.holders, h.invalid = none → ∀ held, s.root? (.binding act h.name) = some held →
     ∀ q ∈ held.selectors, EntryKey s b act q ∨
-      ∃ d ∈ h.dependencies, d.selector.stateIn b ∧ KeyAt tc val s rt act G q d.selector
+      ∃ l ∈ h.supports, l.stateIn b ∧ KeyAt tc val s (RowEdit.reachTy tc s rt held.selectors) act G q l
 
 /-- A key set that selected the entries an argument reaches lies outside the
 activation, and no place a `writes` entry of the row selects covers it: the
@@ -1670,6 +1679,16 @@ def RowRun.snapshot (d : RowRun C P Ty) : Nat → Option Store :=
 def RowRun.captures (d : RowRun C P Ty) (pre : List (Ev Ty)) : CaptureState Ty :=
   capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
 
+/-- The types of roots written place `p` is judged at in store `s`, after the
+records `prior` of the row (`RowEdit.writtenTy`). -/
+def RowRun.typesAfter (d : RowRun C P Ty) (s : Store) (prior : List RowEvent) (p : RPlace Ty) : Root → Option Ty :=
+  RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (boundSoFar d.f.act prior) (boundSelectors d.f.act prior) p
+
+/-- The same with the bindings the events before captured. -/
+def RowRun.typesIn (d : RowRun C P Ty) (s : Store) (a : CaptureState Ty) (p : RPlace Ty) : Root → Option Ty :=
+  RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs a.selectors p
+
 /-- An actual prefix ending between events. Two consecutive events may
 have the same access count. Neither their indices nor their states need
 agree. The continuation fixes the records to this execution. -/
@@ -2264,10 +2283,9 @@ def RowRun.formations (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
     resolveFormation d.context val s d.f.act (boundSoFar d.f.act prior) p = some sel ∧
     (d.captures (pre ++ [e])).refs.lookup name = some (some sel) ∧
     (∃ t, d.b.decl? name = some (t, .ref) ∧
-      sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true) ∧
-    RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act a.refs p = some sel ∧
-    RowEdit.fresh d.context val d.m.store s (d.R.rootTy d.st.frames s) d.f.act
-      (boundSoFar d.f.act prior) p = some sel
+      sourcePlaced d.R.tc s (d.typesIn s a p) d.b p t sel = true) ∧
+    RowEdit.fresh d.context val d.m.store s (d.typesIn s a p) d.f.act a.refs p = some sel ∧
+    RowEdit.fresh d.context val d.m.store s (d.typesIn s a p) d.f.act (boundSoFar d.f.act prior) p = some sel
 
 /-- One OP-10 event. The six accesses after address evaluation have
 one window. The length write follows the take at once, and the result
@@ -2320,9 +2338,9 @@ def RowAccess.operandAt {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess Ty) 
   ∀ p, sa.place = some p → ∃ sel,
     resolvePlaceWith (formationStep d.R.tc val x.before) d.b (formationStore d.m.store x.before act p.root)
       act (boundSoFar act x.prior) p = some sel ∧ x.access.place ∈ sel.places ∧
-    RowEdit.fresh d.context val d.m.store x.before (d.R.rootTy d.st.frames x.before) act
+    RowEdit.fresh d.context val d.m.store x.before (d.typesAfter x.before x.prior p) act
       (boundSoFar act x.prior) p = some sel ∧
-    RowEdit.editTyped d.context x.before (d.R.rootTy d.st.frames x.before) x.access p = true
+    RowEdit.editTyped d.context x.before (d.typesAfter x.before x.prior p) x.access p = true
 
 def RowAccess.factsAt {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
   let val := d.R.val d.m d.f
@@ -2446,10 +2464,10 @@ def RowTailSelections : Prop :=
         .deref ∉ (writtenSteps d.context p).2 ∧
         (holderOf d.context p).all (fun r =>
           (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
-        RowEdit.selectionPlaced d.R.tc d.store (rt d.store) t x = true ∧
+        RowEdit.selectionPlaced d.R.tc d.store (RowEdit.reachTy d.R.tc d.store (rt d.store) v.selectors) t x = true ∧
         ∃ now source prepared,
           d.snapshot (offset (args.take i)) = some now ∧
-          RowEdit.fresh d.context val d.m.store now (rt now) d.f.act a.refs p = some x ∧
+          RowEdit.fresh d.context val d.m.store now (d.typesIn now a p) d.f.act a.refs p = some x ∧
           d.snapshot (offset args) = some source ∧
           resolveFormation d.context val source d.f.act [] p = some x ∧
           d.snapshot (d.captures (pre ++ [call])).accesses = some prepared ∧

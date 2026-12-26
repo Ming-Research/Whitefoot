@@ -35,7 +35,7 @@ structure Reads (tc : TypeCells Ty) (v : Valuation) (s : Store) (rt : Root → O
   selects : locHolds tc v s act l [q] none = true
   typed : l.knownTyped tc v s rt act = true
   below : l.typedBelow tc v s rt (G.atKey q) (.ref q []) = true
-  key : (RowEdit.addressTy tc s rt q).any tc.keySet = true
+  key : (RowEdit.addressTy tc s rt q).any tc.selects = true
 
 theorem reads_iff : l.selectsKey tc v s rt act G q = true ↔ Reads tc v s rt act G q l := by
   unfold Loc.selectsKey

@@ -2295,19 +2295,26 @@ def inheritedSelector (entry : Store) (act : ActId) (q : Place) : SRoot → Bool
   | .refParam x => (entry.root? (.binding act (entryName x))).any (fun h => h.selectors.contains q)
   | _ => false
 
+/-- Whether `q` is a place of the handle through which location `l` enters a
+frozen object's value (`Loc.handlePart`), judged as an argument's targets are. -/
+def selectorCrossed (tc : TypeCells Ty) (val : Valuation) (entry now : Store) (act : ActId) (q : Place)
+    (l : Loc Ty) : Bool :=
+  l.handlePart.any fun k => argLocHolds tc val (formationStore entry now act k.known.root) act k [q] none
+
 /-- Just as the argument's targets have to realize a resolved location,
-each recorded key set must come from the parameter behind the argument,
-or from a selector on that path. A selector can itself be reached through
+each recorded key set or handle must come from the parameter behind the
+argument, from a handle that path crosses, or from a selector on it. A selector can itself be reached through
 an incoming reference with key sets of its own. The formation check fixes
 the actual list, including its order, among the alternatives of a join.
 This checks the lowering of ordinary and self calls alike [REF-1, PRE-1]. -/
 def argSelectorsMatch (tc : TypeCells Ty) (val : Valuation) (entry now : Store)
     (act : ActId) (sa : AState Ty) (p : RPlace Ty) (selectors : List Place) : Bool :=
   selectors.all fun q =>
-    (resolve sa p).any (fun l => inheritedSelector entry act q l.root) ||
+    (resolve sa p).any (fun l => inheritedSelector entry act q l.root || selectorCrossed tc val entry now act q l) ||
     (dependenciesOf sa p).any fun d =>
       inheritedSelector entry act q d.selector.root ||
-      argLocHolds tc val (formationStore entry now act d.selector.known.root) act d.selector [q] none
+      argLocHolds tc val (formationStore entry now act d.selector.known.root) act d.selector [q] none ||
+      selectorCrossed tc val entry now act q d.selector
 
 /-- A self-tail temporary stays under a resolved parameter path [REF-1,
 FN-10]. `eventSelectionsMatch` checks the exact selection at each
@@ -2322,7 +2329,7 @@ def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act :
         (List.range args.length).any fun i =>
           x == tempName "arg" i &&
             (match args[i]? with
-             | some (.ref p) => support.selectors == pathSelectors store act (fun _ => none) p &&
+             | some (.ref p) => support.selectors == formedSelectors c.tc c.body val store act p &&
                  argSelectorsMatch c.tc val st store act sa p support.selectors &&
                  (resolve sa p).any fun l =>
                    argLocHolds c.tc val (formationStore st store act l.known.root) act l ts support.base
@@ -2369,6 +2376,30 @@ Only the remaining steps evaluate their own symbols under `val`. -/
 def resolvePlace (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st : Store) (act : ActId)
     (p : RPlace Ty) : Option Sel :=
   resolvePlaceWith (selStep tc val st) b st act [] p
+
+/-- The place of the first handle through which written place `p` enters a
+frozen object's value, where it does so from outside every such value
+[SHARE-1]. A place that starts in one stands on the handles recorded for its
+start (`pathSelectors`). Its root is read in `st` and its steps in `s`. -/
+def crossedHandle (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (st s : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (p : RPlace Ty) : List Place :=
+  match (beforeContent p.steps).bind fun ss => resolvePlaceWith (selStep tc val s) b st act refs ⟨p.root, ss⟩ with
+  | some (.one q) => if q.root.isFrozen then [] else [q]
+  | _ => []
+
+/-- The key sets and handles a reference formed at `p` in store `s` depends on,
+in the order it records them (`Held`): those of the reference it starts from,
+then the handle it crosses. -/
+def formedSelectors (tc : TypeCells Ty) (b : Body Ty) (val : Valuation) (s : Store) (act : ActId) (p : RPlace Ty) :
+    List Place :=
+  pathSelectors s act (fun _ => none) p ++ crossedHandle tc b val s s act [] p
+
+/-- The key sets and handles the reference variables of activation `act` depend
+on after the records `prior` of a row, each as its last record gives them. -/
+def boundSelectors (act : ActId) (prior : List RowEvent) (r : String) : Option (List Place) :=
+  prior.reverse.findSome? fun
+    | .refBind (.binding a x) _ support => if a == act && x == r then some support.selectors else none
+    | _ => none
 
 /-- The selection a record `refBind` of a reference with targets `ts` and
 range base `base` gives: what `Held.sel?` gives of the reference recorded. -/
@@ -2457,6 +2488,29 @@ termination_by structural path => path
 last position to be occupied. -/
 def addressTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option Ty :=
   (rt q.root).bind fun t => route tc s ⟨q.root, []⟩ t q.path
+
+/-- The types of roots `rt` gives, and those of the frozen values reached from
+the handles at the places `hs` [SHARE-1]. A frozen value has no declared root:
+its type is the one the type of a handle of it names, for the objects of `hs`
+and, walking their values, for those of the handles inside (`contentTy`). Every
+handle of an object names the type it was created at, so the first found is the
+type, and a chain that meets no object twice is within the bound, the number of
+frozen values, which no access of a row changes. -/
+def reachTy (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (hs : List Place) : Root → Option Ty
+  | .frozen o => contentTy tc s ((s.roots.filter (·.1.isFrozen)).length + 1) (hs.filterMap fun q =>
+      match s.get? q, (addressTy tc s rt q).bind tc.object with
+      | some (.owned (.handle x)), some (.frozen, u) => some (x, u)
+      | _, _ => none) o
+  | r => rt r
+
+/-- The types of roots a written place is judged at (`reachTy`): the declared
+ones, and those of the frozen values reached from the key sets and handles of
+the reference it starts from, as the bindings made earlier in the row (`prior`)
+or else the store give them, and from the handle it crosses. -/
+def writtenTy (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
+    (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) : Root → Option Ty :=
+  let from_ := formationStore entry now act p.root
+  reachTy c.tc now rt (pathSelectors from_ act prior p ++ crossedHandle c.tc c.body val from_ now act refs p)
 
 /-- Only a storage has a slots component. Its elements may be vacant. -/
 def storageAt (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Option Ty :=
@@ -2618,6 +2672,7 @@ asked here, as it is of no other access. -/
 def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (a : Access) (r : KeyRead) : Bool :=
   let key := Sparse.bytes (val r.sym)
+  let rt := RowEdit.writtenTy c val entry now rt act (boundSoFar act prior) (boundSelectors act prior) (keyPlace r.var)
   match RowEdit.fresh c val entry now rt act (boundSoFar act prior) (keyPlace r.var), r.byte with
   | some (.elems _ ps), none => ps.length == key.length
   | some (.elems _ ps), some n =>
@@ -2650,16 +2705,22 @@ the place the variable's reference selects. The fresh steps check the physical
 parents and current variants, and the address of each edit and of each read
 but a descriptor word's has the written place's type (`editTyped`). A read is
 at a place one of its locations could be written at (`Loc.stored`), or at the
-length of selected entries, where it finds their number. A whole binding has no written place, and its locations give its place. A
+length of selected entries, where it finds their number, or in a frozen
+value one of them enters [SHARE-1]. The types of roots are those the written
+place is judged at (`RowEdit.writtenTy`). A whole binding has no written place, and its locations give its place. A
 read of a key has none either, and owes what `keyHeld` asks. -/
 def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId) (prior : List RowEvent)
     (a : Access) (s : SAccess Ty) : Bool :=
   match s.place with
   | some p =>
+    let rt := RowEdit.writtenTy c val entry now rt act (boundSoFar act prior) (boundSelectors act prior) p
     match RowEdit.fresh c val entry now rt act (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place && RowEdit.editTyped c now rt a p &&
         (a.kind != .read || RowEdit.lengthPlace c.tc now rt a.place ||
-          s.locs.any fun l => l.stored c.tc val (formationStore entry now act l.known.root) act a.place)
+          s.locs.any fun l =>
+            l.stored c.tc val (formationStore entry now act l.known.root) act a.place ||
+              (a.place.root.isFrozen && l.throughContent &&
+                concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place))
     | none => false
   | none => s.key.all (keyHeld c val entry now rt act prior a)
 
@@ -2806,17 +2867,23 @@ structure CaptureState (Ty : Type) where
 def CaptureState.refs (s : CaptureState Ty) : List (String × Option Sel) :=
   s.rev.map fun b => (b.name, b.formed.map fun (_, sel, _) => sel)
 
+/-- The key sets and handles each binding made earlier in the node depends on. -/
+def CaptureState.selectors (s : CaptureState Ty) (r : String) : Option (List Place) :=
+  (s.rev.find? (·.name == r)).map (·.selectors)
+
+/-- What the reference event `e` forms for `x` depends on, in the order it is
+recorded (`Held`). -/
 def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)
     (snapshot : Option Store) (e : Ev Ty) (x : String) : List Place :=
   match snapshot, e.formedPlace c x with
   | some now, some p =>
-    let inherited := pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors))
+    let supports := fun q => pathSelectors now act s.selectors q ++ crossedHandle c.tc c.body val now now act s.refs q
     match e with
     | .formEntries _ _ keys _ =>
       match resolveFormation c val now act s.refs keys with
-      | some (.one q) => inherited p ++ inherited keys ++ [q]
+      | some (.one q) => supports p ++ supports keys ++ [q]
       | _ => []
-    | _ => inherited p
+    | _ => supports p
   | _, _ => []
 
 -- spec PRE-1 55d6688b3ba9e87f
@@ -2950,16 +3017,17 @@ def boundRefsHeld (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
          | none => false) &&
     boundRefsHeld tc val st act store bs
 
-/-- Each key set a holder's reference depends on is one a parameter brings
-in, or lies at one of the holder's dependency locations, judged as its
+/-- Each key set or handle a holder's reference depends on is one a parameter
+brings in, the handle one of its locations crosses, or lies at one of the holder's dependency locations, judged as its
 targets are in the snapshot of its formation [REF-1, PRE-1]. -/
 def heldSelectorsCovered (tc : TypeCells Ty) (val : Valuation) (st now : Store) (act : ActId)
     (h : Holder Ty) (selectors : List Place) : Bool :=
   selectors.all fun q =>
-    h.targets.any (fun l => inheritedSelector st act q l.root) ||
+    h.targets.any (fun l => inheritedSelector st act q l.root || selectorCrossed tc val st now act q l) ||
     h.dependencies.any fun d =>
       inheritedSelector st act q d.selector.root ||
-      argLocHolds tc val (formationStore st now act d.selector.known.root) act d.selector [q] none
+      argLocHolds tc val (formationStore st now act d.selector.known.root) act d.selector [q] none ||
+      selectorCrossed tc val st now act q d.selector
 
 /-- The key sets the last binding of each name holds are those the
 analysis records for its holder after the node (`heldSelectorsCovered`),
@@ -2984,7 +3052,7 @@ def preparedRefsMatch (c : Ctx Ty) (val : Valuation) (act : ActId) (args : List 
     | some (.ref p) =>
       (match prepared.root? (.binding act (tempName "arg" i)) with
        | some h => (resolveFormation c val source act [] p).any h.selects &&
-           h.selectors == pathSelectors source act (fun _ => none) p
+           h.selectors == formedSelectors c.tc c.body val source act p
        | none => false)
     | _ => true
 
@@ -3071,7 +3139,7 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
     boundedIn (fun q => q.holds c.tc val store act) p &&
     variantsProved (fun q => q.holds c.tc val store act) p &&
     ((resolveFormation c val store act [] p).any h.selects &&
-      (h.selectors == pathSelectors store act (fun _ => none) p &&
+      (h.selectors == formedSelectors c.tc c.body val store act p &&
        argSelectorsMatch c.tc val store store act sa p h.selectors)) &&
     argsMatch c val store act sa ts as hs
   | _, _, _ => false
@@ -3227,11 +3295,12 @@ def selFitsExcept (tc : TypeCells Ty) (store : Store) (holes : List Place) (t : 
     | none => false
   | none => false
 
-/-- A selecting set has its own heap-backed descriptor, even when empty.
-Formation checks the contents. Only the descriptor's allocation matters
-for liveness, independently of the other fields of its owner. -/
+/-- A selecting set has its own heap-backed descriptor, even when empty, and a
+handle names a live object as long as it is held. Formation checks the
+contents. Only the descriptor's allocation or the handle matters for liveness,
+independently of the other fields of its owner. -/
 def selectorBacked : Option Held → Bool
-  | some (.owned (.agg true 0 _)) => true
+  | some (.owned (.agg true 0 _)) | some (.owned (.handle _)) => true
   | _ => false
 
 def selectorRootsLive (store : Store) (h : Held) : Bool :=
@@ -3747,9 +3816,12 @@ def sourcePlaced (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : 
       | _ => true) && RowEdit.selectionPlaced tc s rt want sel)
 
 /-- At the boundary where a source is evaluated, check its actual route
-and final selection. All the binders of a selection share these inputs. -/
+and final selection, at the types of roots it is judged at
+(`RowEdit.writtenTy`). All the binders of a selection share these inputs. -/
 def sourceTyped (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty)
-    (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty) (t : Ty) : Bool :=
+    (act : ActId) (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty) (t : Ty) :
+    Bool :=
+  let rt := RowEdit.writtenTy c val entry now rt act refs prior p
   (RowEdit.fresh c val entry now rt act refs p).any (sourcePlaced c.tc now rt c.body p t)
 
 /-- Each argument is formed after the accesses of the preceding arguments.
@@ -3761,7 +3833,7 @@ def argumentSources (c : Ctx Ty) (val : Valuation) (entry : Store) (rt : Store �
   | n, _ :: ts, .own l :: args =>
     argumentSources c val entry rt act before s (n + (leafAccesses (keyWidths val) c s.input l).length) ts args
   | n, t :: ts, .ref p :: args =>
-    (before n).any (fun now => sourceTyped c val entry now (rt now) act s.refs p t) &&
+    (before n).any (fun now => sourceTyped c val entry now (rt now) act s.refs s.selectors p t) &&
       argumentSources c val entry rt act before s (n + (resolveAccesses (keyWidths val) c s.input p).length) ts args
   | _, [], _ :: _ => false
 
@@ -3783,7 +3855,7 @@ def eventSources (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
   | _ => e.boundRefs.all fun x =>
     match before s.accesses, e.formedPlace c x, c.body.decl? x with
     | some now, some p, some (t, .ref) =>
-      let typed := sourceTyped c val entry now (rt now) act s.refs
+      let typed := sourceTyped c val entry now (rt now) act s.refs s.selectors
       typed p t &&
         match e with
         | .formEntries _ _ keys _ =>

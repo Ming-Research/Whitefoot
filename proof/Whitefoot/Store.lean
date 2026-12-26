@@ -114,8 +114,17 @@ whose path ends in a range, run or page step [REF-4], that path: its `base`,
 the place the step applies to, and the element places the step selects, in
 logical order, captured when the reference is formed. Its element `i` is the
 place a subscript `r^[i]` selects and its length the reference's one measure
-`len`. Both forms also carry the key sets used to select entries. These
-are dependencies of validity, never additional targets. -/
+`len`.
+
+Both forms also carry the places of the key sets [PRE-1] and of the handles of
+frozen objects [SHARE-1] the reference depends on, its selectors. These are
+dependencies of validity, never additional targets. A reference formed at a
+written place records, in this order: those of the reference the place starts
+from; the handle it crosses, where it enters a frozen object's value from
+outside every such value, the first it crosses and the one that lies in none
+(a place that starts in such a value, or enters none, adds nothing); and, for
+entries of a map, the same two of the key set's own place and then that place.
+An argument temporary records what a binding does. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place) (selectors : optParam (List Place) [])
@@ -142,8 +151,9 @@ def Held.selectors : Held → List Place
   | .owned _ => []
   | .ref _ ks | .range _ _ ks => ks
 
-/-- The paths that support a reference independently of its targets.
-An empty selection retains both the map and the selecting set. -/
+/-- The paths that support a reference independently of its targets: the base
+of a range and the selectors (`Held`). An empty selection retains both the map
+and the selecting set. -/
 structure RefSupport where
   base : Option RunBase
   selectors : List Place
