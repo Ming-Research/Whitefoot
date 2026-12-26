@@ -50,6 +50,16 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   the bounds when the reference is formed, so one formation is one step. The
   compiler now says so, and the cells of such operations have their cases. Terms
   still spell the run without its formation.
+- Two formations of `all` over one `s`, with distinct indices below them
+  (`first^[0]` written, `second^[1].value` kept): the active checker refuses the
+  later use by REF-2, and the new checker accepts it (run 51871869475). REF-4
+  says that no relation names the bounds of `all`, so OWN-7 has nothing by which
+  the two range steps are one. The new checker compares `all` as one step
+  whatever formation it came from, and so does the Lean model (`segAll` in
+  `proof/Whitefoot/Places.lean`). A write that could
+  move the segments writes the storage both formations name, so by the rules it
+  ends both references and the program above reads no released memory. This last
+  point is an argument, not a run.
 - A whole element replaced beside a reference through `all` (#2035) and a range
   clause that reads an ended reference (#2016) were judged by those works and
   not again here.
@@ -79,8 +89,9 @@ The compiler of main `1aa6f7789`, which holds #2035, #2044 and #2016, was then
 compared with main `8d1aee757`, which holds none of them, on the same commits of
 the three programs and the standard library (run 51868632724): both print the
 same for every graph. So none of the three
-works, nor this one, which changes no judgment, refuses a program there that
-main accepts.
+works refuses a program there that main accepts. Nor does the one identity of a
+formation of `all`: with it the compiler prints the same as main `1aa6f7789`
+for all of them (run 51871869472).
 
 Two research graphs name directories that do not exist, so neither compiler
 judged them: Firn's `hash-map-release` and Snowghost's `incremental/x12`.
