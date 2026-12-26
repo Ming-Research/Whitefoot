@@ -80,9 +80,9 @@ theorem claimed {s t : Store} {p : Place} {w : Owned} (unique : Unique s)
 root as it was, or a word that held a value and now holds one without
 handles. -/
 theorem row_root {r : Root} (target : Target o r) (reach : StrandReach) (act : ActId) (row : Row P)
-    {s t : Store} {acc evs : List RowEvent} {ctl : Control P} (unique : Unique s)
+    {s t s₀ : Store} {acc evs : List RowEvent} {ctl : Control P} (unique : Unique s)
     (run : execRow reach row s acc = .ok t evs ctl)
-    (valid : ∀ e ∈ evs, RowEvent.validOrigin act e = true)
+    (valid : ∀ e ∈ evs, RowEvent.validOrigin s₀ act e = true)
     (plain : r = .word o → ∀ h, s.root? r = some h → Plain h) :
     t.root? r = s.root? r ∨
       (r = .word o ∧ s.root? r ≠ none ∧ ∃ w, t.root? r = some (.owned w) ∧ w.handles = []) := by
@@ -219,9 +219,9 @@ theorem Own.shift (own : Own m o k walk) (kinds : ∀ x q, KindIs m x q → Kind
 
 /-- What the row of a step keeps. -/
 theorem Own.row (own : Own u o k walk) (ne : k ≠ .shared) (unique : Unique u.store) {reach : StrandReach}
-    {act : ActId} {row : Row P} {t : Store} {evs : List RowEvent} {ctl : Control P}
+    {act : ActId} {row : Row P} {t s₀ : Store} {evs : List RowEvent} {ctl : Control P}
     (run : execRow reach row u.store [] = .ok t evs ctl)
-    (valid : ∀ e ∈ evs, RowEvent.validOrigin act e = true) :
+    (valid : ∀ e ∈ evs, RowEvent.validOrigin s₀ act e = true) :
     Own ({ u with store := t } : Machine P) o k walk := by
   have word : ∀ {k' : ObjKind}, k'.root o = .word o → k' = .word := by
     intro k' h
@@ -810,7 +810,7 @@ theorem Sound.step {src : StepSource} (made : HandlesNotMade c env m) (lists : C
         have frames : x.frames = f :: callers := frames
         have run : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl := run
         have sources := rows.1 u x f callers store evs ctl taken mem mode hp frames run
-        have valid : ∀ e ∈ evs, RowEvent.validOrigin f.act e = true := List.all_eq_true.mp sources.2.1
+        have valid : ∀ e ∈ evs, RowEvent.validOrigin u.store f.act e = true := List.all_eq_true.mp sources.2.1
         have unique : Unique u.store := (Reachability.reached path).1.1
         have counts := (made.rows u x f callers store evs ctl taken mem mode hp frames run).1
         refine h.through path dead fun o => ?_

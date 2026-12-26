@@ -182,10 +182,13 @@ theorem rowAbove (h : Mover c env J T L m n os x) (hy : m.strand? x.id = some y)
     intro z same t ctx
     rw [← id]
     exact same t (b.context.mpr ctx)
+  have overAny : ∀ {z : StrandId} {p : Place}, Ordinary.Local m z p → Ordinary.Local n z p :=
+    fun loc act name root t ctx => loc act name root t (b.context.mpr ctx)
   have over : ∀ p, Ordinary.Local m y.id p → Ordinary.Local n x.id p :=
     fun p loc act name root => side (loc act name root)
   have named : Ordinary.RowLocal n x f evs ctl :=
-    ⟨side locM.frame, locM.valid, fun p hp => over p (locM.places p hp), fun p hp => over p (locM.control p hp),
+    ⟨side locM.frame, locM.valid.imp fun _ v => ⟨fun r h mem p hp => (v.1 r h mem p hp).imp fun _ => Exists.imp fun _ =>
+      And.imp id (fun loc => overAny loc), v.2⟩, fun p hp => over p (locM.places p hp), fun p hp => over p (locM.control p hp),
       fun v hv p hp => over p (locM.passing v hv p hp)⟩
   have away : ∀ a ∈ RowEvent.accesses evs, ∀ o ∈ os, ¬ o.region a.place.root := by
     intro a ha o ho

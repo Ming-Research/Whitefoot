@@ -450,6 +450,20 @@ def LocalTo (stores : List Store) (act : ActId) (redirect : List (Place × Place
       ∃ s ∈ stores, ∃ (name : String) (h : Held), s.root? (.binding act name) = some h ∧
         ∃ t ∈ h.places, t.covers p = true
 
+/-- Whether place `p` is one a frame of activation `act` may name, its
+references read in `stores` (`LocalTo`): a binding's place of the
+activation, one under a member's copy, or one under a place that what a
+binding of the activation holds selects. -/
+def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Bool :=
+  match p.root with
+  | .binding a _ =>
+    a == act || redirect.any (fun x => x.2.covers p) ||
+      stores.any fun s => s.roots.any fun (r, _) =>
+        match r with
+        | .binding a' _ => a' == act && (s.root? r).any fun h => h.places.any (·.covers p)
+        | _ => false
+  | _ => true
+
 /-- A host supplies values, both as its outcome and through its arguments
 [HOST-3, REF-3]. Only the entries paired with actual destinations reach the
 store, as in `applyControl` and `produceStep`. -/
@@ -466,11 +480,15 @@ def Control.receivesValue {P : Type} (env : Env) (m : Machine P) (o : StrandId) 
   | .create .word _ v _ _ => v.handles.isEmpty
   | _ => true
 
-/-- A reference binding belongs to this activation [REF-3]. A claim can
-leave the word alone or update its verdict. It cannot publish a reference
-or handle for a later claim to recover [SHARE-3]. -/
-def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
-  | .refBind (.binding a _) _ _ => a == act
+/-- A row puts a reference in a binding of its activation, or, as a member of
+an overlap site does with a reference variable of the statement around it, in
+one of another activation `a`, where every place the reference names is one
+`a` could name in the store `s` before the row: so it names nothing that ends
+before `a` does [REF-3, PAR-1]. A claim can leave the word alone or update its
+verdict. It cannot publish a reference or handle for a later claim to recover
+[SHARE-3]. -/
+def RowEvent.validOrigin (s : Store) (act : ActId) : RowEvent → Bool
+  | .refBind (.binding a _) ts b => a == act || (ts ++ b.places).all (localB [s] a [])
   | .refBind _ _ _ => false
   | .access a value => !a.claim || match a.place.root, value with
     | .word _, none => true
@@ -572,7 +590,7 @@ reference forwarded within the row still names a place under an original
 selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
 def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Prop :=
-  ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
+  ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin m.store f.act) = true ∧
   HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
   ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs))) ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++

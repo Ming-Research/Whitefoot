@@ -162,8 +162,21 @@ def Kind (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) : EvKind �
 /-- Every child. -/
 def Any : StrandId → Prop := fun _ => True
 
+/-- Event `e` puts a reference in a binding of an activation of an origin above
+`o`, which an access among the events `es` writes: a member hands a reference
+to a variable of the statement around it. -/
+def Handed (o : StrandId) (es : List Event) (e : Event) : Prop :=
+  ∃ (a : ActId) (name : String) (ts : List Place) (b : RefSupport),
+    e.kind = .refBind (.binding a name) ts b ∧ a.1 <+: o ∧
+      ∃ d ∈ es, ∃ acc, d.kind = .access acc ∧ acc.place.root = .binding a name
+
+theorem Handed.mono {es fs : List Event} {e : Event} (h : Handed o es e) (sub : ∀ d ∈ es, d ∈ fs) :
+    Handed o fs e := by
+  obtain ⟨a, name, ts, b, kind, pre, d, mem, acc⟩ := h
+  exact ⟨a, name, ts, b, kind, pre, d, sub d mem, acc⟩
+
 def Trace (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop :=
-  ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, Kind N o ids e.kind
+  ∃ es, n.trace.toList = m.trace.toList ++ es ∧ ∀ e ∈ es, Kind N o ids e.kind ∨ Handed o es e
 
 theorem Trace.same (eq : n.trace = m.trace) : Trace N o ids m n :=
   ⟨[], by simp [eq], by simp⟩
@@ -173,15 +186,23 @@ theorem Trace.trans (h : Trace N o ids m n) (k : Trace N o ids n u) : Trace N o 
   obtain ⟨fs, hf, lf⟩ := k
   refine ⟨es ++ fs, by rw [hf, he, List.append_assoc], ?_⟩
   intro e mem
-  exact (List.mem_append.mp mem).elim (le e) (lf e)
+  exact (List.mem_append.mp mem).elim
+    (fun h => (le e h).imp id fun h => h.mono fun _ => List.mem_append_left _)
+    (fun h => (lf e h).imp id fun h => h.mono fun _ => List.mem_append_right _)
 
 theorem Trace.events (h : Trace N o ids m n) {e : Event} (mem : e ∈ stepEvents m n) :
-    Kind N o ids e.kind := by
+    Kind N o ids e.kind ∨ Handed o (stepEvents m n) e := by
   obtain ⟨es, eq, ok⟩ := h
-  apply ok
-  unfold stepEvents at mem
-  rw [eq, ← Array.length_toList (xs := m.trace), List.drop_left] at mem
-  exact mem
+  have same : stepEvents m n = es := by
+    unfold stepEvents
+    rw [eq, ← Array.length_toList (xs := m.trace), List.drop_left]
+  rw [same] at mem ⊢
+  exact ok e mem
+
+/-- An event that puts a reference nowhere is of its kind. -/
+theorem Trace.kind (h : Trace N o ids m n) {e : Event} (mem : e ∈ stepEvents m n)
+    (plain : ∀ r ts b, e.kind ≠ .refBind r ts b) : Kind N o ids e.kind :=
+  (h.events mem).elim id fun ⟨_, _, _, _, kind, _⟩ => absurd kind (plain _ _ _)
 
 /-- The non-structural part of a step, before updating the strand or
 allocating or dropping activations. -/
@@ -213,7 +234,25 @@ theorem Quiet.emit (m : Machine P) (s : StrandId) (ks : List EvKind)
     · simp only [Array.toList_append]
     · intro e mem
       obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-      exact ok k hk
+      exact .inl (ok k hk)
+  · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
+
+/-- As `Quiet.emit`, for events among which an access writes each binding of an
+origin above that takes a reference. -/
+theorem Quiet.emitRow (m : Machine P) (s : StrandId) (ks : List EvKind)
+    (ok : ∀ k ∈ ks, Kind N o ids k ∨ ∃ (a : ActId) (name : String) (ts : List Place) (b : RefSupport),
+      k = .refBind (.binding a name) ts b ∧ a.1 <+: o ∧ ∃ acc, EvKind.access acc ∈ ks ∧ acc.place.root = .binding a name) :
+    Quiet N o ids m (m.emit s ks) := by
+  unfold Machine.emit
+  split
+  · refine ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩,
+      ⟨ks.map (fun k => (⟨s, k, m.originOf s, false⟩ : Event)), ?_, ?_⟩⟩
+    · simp only [Array.toList_append]
+    · intro e mem
+      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+      refine (ok k hk).imp id ?_
+      rintro ⟨a, name, ts, b, eq, pre, acc, there, root⟩
+      exact ⟨a, name, ts, b, eq, pre, _, List.mem_map.mpr ⟨_, there, rfl⟩, acc, rfl, root⟩
   · exact ⟨rfl, rfl, rfl, fun h => ⟨h, rfl⟩, .same rfl⟩
 
 theorem Quiet.mark (h : Quiet N o ids m n) : Quiet N o ids m (n.markHost m.trace.size) := by
@@ -221,7 +260,9 @@ theorem Quiet.mark (h : Quiet N o ids m n) : Quiet N o ids m (n.markHost m.trace
   refine ⟨h.strands, h.origins, h.members, h.store, ⟨_, Machine.markHost_append trace, ?_⟩⟩
   intro e he
   obtain ⟨v, hv, rfl⟩ := List.mem_map.mp he
-  exact localEvents v hv
+  refine (localEvents v hv).imp id ?_
+  rintro ⟨a, name, ts, b, kind, pre, d, mem, acc, access, root⟩
+  exact ⟨a, name, ts, b, kind, pre, _, List.mem_map.mpr ⟨d, mem, rfl⟩, acc, access, root⟩
 
 theorem Quiet.claims (m : Machine P) (as : List Access) :
     Quiet N o ids m (m.noteClaims as) := by
@@ -243,8 +284,8 @@ theorem Quiet.lookup (h : Quiet N o ids m n) (s : StrandId) : n.strand? s = m.st
 theorem Quiet.count (h : Quiet N o ids m n) (s : StrandId) : n.counts s = m.counts s := by
   simp only [Machine.counts, h.origins]
 
-private theorem writeEntry {v : Held} {acc : Access} {evs : List RowEvent}
-    (valid : evs.all (RowEvent.validOrigin a) = true)
+private theorem writeEntry {s₀ : Store} {v : Held} {acc : Access} {evs : List RowEvent}
+    (valid : evs.all (RowEvent.validOrigin s₀ a) = true) (roots : Roots s₀)
     (places : ∀ q ∈ RowEvent.places evs, Local a.1 q)
     (whole : p.path = []) (mem : ∀ e ∈ RowEvent.ofWrite acc p v, e ∈ evs) :
     Entry p.root v := by
@@ -253,17 +294,79 @@ private theorem writeEntry {v : Held} {acc : Access} {evs : List RowEvent}
   | some ts =>
     have bind := mem (.refBind p.root ts v.support) (by simp [RowEvent.ofWrite, whole, ht])
     have origin := List.all_eq_true.mp valid _ bind
-    cases r : p.root <;> simp [RowEvent.validOrigin, r] at origin
-    subst_vars
-    apply Entry.binding
-    intro q hq
-    apply places
-    apply List.mem_flatMap.mpr
-    exact ⟨_, bind, by simpa [Held.places, ht] using hq⟩
+    cases r : p.root with
+    | binding b name =>
+      rw [r] at origin
+      apply Entry.binding
+      intro q hq
+      have named : q ∈ ts ++ v.support.places := by simpa [Held.places, ht] using hq
+      rcases RowEvent.validOrigin_bind origin with rfl | all
+      · exact places q (List.mem_flatMap.mpr ⟨_, bind, named⟩)
+      · exact roots.localTo (r := []) (fun _ he => nomatch he) (all q named)
+    | _ => simp [RowEvent.validOrigin, r] at origin
 
-private theorem rowStore {r : StrandReach} {row : Row P} {evs : List RowEvent}
+/-- An access of the row writes each binding the row puts a reference in. -/
+theorem rowBinds {r : StrandReach} {row : Row P} {evs : List RowEvent} {ctl : Control P} {acc : List RowEvent}
+    (run : execRow r row s acc = .ok t evs ctl)
+    (before : ∀ x ts b, RowEvent.refBind x ts b ∈ acc → ∃ d v, RowEvent.access d v ∈ acc ∧ d.place.root = x) :
+    ∀ x ts b, RowEvent.refBind x ts b ∈ evs → ∃ d v, RowEvent.access d v ∈ evs ∧ d.place.root = x := by
+  have more : ∀ {l : List RowEvent} {d : Access} {v : Option Held},
+      (∀ x ts b, RowEvent.refBind x ts b ∈ l → ∃ d v, RowEvent.access d v ∈ l ∧ d.place.root = x) →
+      ∀ x ts b, RowEvent.refBind x ts b ∈ l ++ [.access d v] →
+        ∃ d' v', RowEvent.access d' v' ∈ l ++ [.access d v] ∧ d'.place.root = x := by
+    intro l d v old x ts b mem
+    rcases List.mem_append.mp mem with h | h
+    · obtain ⟨d', v', there, root⟩ := old x ts b h
+      exact ⟨d', v', List.mem_append_left _ there, root⟩
+    · cases List.mem_singleton.mp h
+  induction row generalizing s acc with
+  | read p k ih =>
+    simp only [execRow] at run
+    split at run
+    · exact ih _ run (more before)
+    · cases run
+  | consume p k mark ih =>
+    simp only [execRow] at run
+    split at run
+    · exact ih _ run (more before)
+    · cases run
+  | write p v next ih =>
+    simp only [execRow] at run
+    split at run
+    · refine ih run ?_
+      intro x ts b mem
+      rcases List.mem_append.mp mem with h | h
+      · obtain ⟨d', v', there, root⟩ := before x ts b h
+        exact ⟨d', v', List.mem_append_left _ there, root⟩
+      · refine ⟨{ kind := .write, place := p.redirectBy r.redirect }, none, List.mem_append_right _ ?_, ?_⟩
+        · unfold RowEvent.ofWrite
+          split <;> exact List.mem_cons_self
+        · unfold RowEvent.ofWrite at h
+          split at h
+          · rcases List.mem_cons.mp h with e | e
+            · cases e
+            · cases List.mem_singleton.mp e
+              rfl
+          · cases List.mem_singleton.mp h
+    · cases run
+  | claim p update k ih =>
+    simp only [execRow] at run
+    split at run
+    · split at run
+      · exact ih _ run (more before)
+      · split at run
+        · exact ih _ run (more before)
+        · cases run
+    · cases run
+  | outside => cases run
+  | finish =>
+    simp only [execRow, RowResult.ok.injEq] at run
+    obtain ⟨rfl, rfl, rfl⟩ := run
+    exact before
+
+private theorem rowStore {s₀ : Store} {r : StrandReach} {row : Row P} {evs : List RowEvent}
     {ctl : Control P} {acc : List RowEvent}
-    (valid : evs.all (RowEvent.validOrigin a) = true)
+    (valid : evs.all (RowEvent.validOrigin s₀ a) = true) (roots : Roots s₀)
     (places : ∀ q ∈ RowEvent.places evs, Local a.1 q)
     (run : execRow r row s acc = .ok t evs ctl) :
     (∀ e ∈ acc, e ∈ evs) ∧ (Roots s → Roots t ∧ t.acts = s.acts) := by
@@ -291,7 +394,7 @@ private theorem rowStore {r : StrandReach} {row : Row P} {evs : List RowEvent}
       refine ⟨fun e he => mem e (List.mem_append_left _ he), fun h => ?_⟩
       have ok : Entry (p.redirectBy r.redirect).root v := by
         cases path : (p.redirectBy r.redirect).path with
-        | nil => exact writeEntry valid places path (fun e he => mem e (List.mem_append_right _ he))
+        | nil => exact writeEntry valid roots places path (fun e he => mem e (List.mem_append_right _ he))
         | cons =>
           cases v with
           | owned => exact .owned _ _
@@ -376,18 +479,22 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
       exact roots.passed (a := f.act) (reads := ctl.argumentReads m f evs) (v := v) safe
         (fun q hq => localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))) hp
   · have first : Quiet N f.origin [] m { m with store := t } :=
-      ⟨rfl, rfl, rfl, (rowStore valid atEvents run).2, .same rfl⟩
-    refine first.trans ((Quiet.emit _ _ _ ?_).trans (Quiet.claims _ _))
+      ⟨rfl, rfl, rfl, (rowStore valid roots atEvents run).2, .same rfl⟩
+    refine first.trans ((Quiet.emitRow _ _ _ ?_).trans (Quiet.claims _ _))
     intro k hk
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
     cases e with
     | refBind r ts b =>
-      intro a name eq
       have origin := List.all_eq_true.mp valid _ he
-      subst eq
-      have same : a = f.act := by simpa [RowEvent.validOrigin] using origin
-      exact .inl (by rw [same, frame])
+      obtain ⟨a, name, rfl⟩ : ∃ a name, r = .binding a name := by
+        cases r <;> first | exact ⟨_, _, rfl⟩ | simp [RowEvent.validOrigin] at origin
+      right
+      obtain ⟨d, v, there, root⟩ := rowBinds run (fun _ _ _ h => nomatch h) _ _ _ he
+      refine ⟨a, name, ts, b, rfl, ?_, d, List.mem_map.mpr ⟨_, there, rfl⟩, root⟩
+      rw [← frame]
+      exact atEvents _ (List.mem_flatMap.mpr ⟨_, there, List.mem_cons_self⟩) a name root
     | access a v =>
+      left
       left
       rw [← frame]
       exact atEvents _ (List.mem_flatMap.mpr ⟨_, he, List.mem_cons_self⟩)

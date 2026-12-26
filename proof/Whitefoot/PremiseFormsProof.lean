@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyLemmas
 import Whitefoot.PremiseForms
 import Whitefoot.OpenOrders
 
@@ -11,7 +12,7 @@ proposition there, for any code and any views:
 - `siteChecks_site` and `siteChecks_waits`: the two clauses of
   `SitesFaithfulIn` at one machine; a view accumulates no cell its uses do
   not name (`SiteView.acc_none`);
-- `localTo_of_localB`, `readHandles_sound`, `handleSource_of_handleSourceB`
+- `readHandles_sound`, `handleSource_of_handleSourceB`
   and `rowSources_of_rowSourcesB`: `LocalTo`, the handles' sources and
   `RowSources`; `rowsStayLocalAt_row`, `rowsStayLocalAt_host`,
   `rowsStayLocalAt_word` and `rowsStayLocalAt_test`: the four clauses of
@@ -260,28 +261,6 @@ theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : first
   simpa [hact] using hk
 
 /-! ## The places a step names -/
-
-theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}
-    (h : localB stores act redirect p = true) : LocalTo stores act redirect p := by
-  intro a n hroot
-  unfold localB at h
-  rw [hroot] at h
-  simp only [Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
-  rcases h with (ha | ⟨x, hx, hcov⟩) | ⟨s, hs, ⟨r, hv⟩, hr, hrb⟩
-  · exact Or.inl ha
-  · exact Or.inr (Or.inl ⟨x, hx, hcov⟩)
-  · cases r with
-    | binding a' name =>
-      cases hh : s.root? (.binding a' name) with
-      | none => simp [hh] at hrb
-      | some h' =>
-        simp only [hh, Option.any, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hrb
-        obtain ⟨ha', t, ht, hcov⟩ := hrb
-        exact Or.inr (Or.inr ⟨s, hs, name, h', by rw [← ha']; exact hh, t, ht, hcov⟩)
-    | state _ => simp at hrb
-    | constant _ => simp at hrb
-    | frozen _ => simp at hrb
-    | word _ => simp at hrb
 
 theorem SelectsHandle.mono {s : Store} {st : Strand P} {f : Frame P} {src src' : Place → Prop}
     (hs : ∀ p, src p → src' p) {o : ObjId} (h : SelectsHandle s st f src o) :

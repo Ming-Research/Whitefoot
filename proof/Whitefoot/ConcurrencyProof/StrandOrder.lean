@@ -326,7 +326,7 @@ theorem near_of_trace {src : StepSource} {ids : List StrandId}
     (step : stepAt c env u src = some n) (made : Trace Any (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
-  have reached := made.events he
+  have reached := made.kind he fun _ _ _ h => by rw [kind] at h; cases h
   rcases StepEvents.source step he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
   · rw [kind] at reached
     rw [origin]

@@ -171,7 +171,8 @@ theorem origin : u.originOf t = m.originOf t := by
   rw [S.same]
 
 /-- What the step's events name, in the terms of `m`. -/
-theorem kinds : ∃ ids, (∀ e ∈ stepEvents u v, Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind) ∧
+theorem kinds : ∃ ids, (∀ e ∈ stepEvents u v, Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind ∨
+      Handed (m.originOf t) (stepEvents u v) e) ∧
     ∀ i ∈ ids, i ∈ joined y.mode ∧ CompletedIn m i ∧ ∃ q, i = m.originOf t ++ [q] := by
   obtain ⟨ids, made, edges⟩ := PlacesAbove.named S.reachU S.step S.rows
   rw [S.concerns, S.origin] at made
@@ -181,7 +182,7 @@ theorem kinds : ∃ ids, (∀ e ∈ stepEvents u v, Kind (fun z => ¬ Present m 
       rintro z no ⟨st, look⟩
       obtain ⟨st', look', _⟩ := S.keeps.records _ _ look
       exact no ⟨st', look'⟩
-    exact kind_mono more fine
+    exact fine.imp (kind_mono more) id
   · obtain ⟨y', look, mem, owes, q, _⟩ := edges i hi
     rw [S.concerns, S.same, S.look] at look
     cases look
@@ -211,7 +212,7 @@ theorem compared (h : act ∈ u.stepActs v src.concerns) : Mine m t act.1 := by
 theorem scope (he : e ∈ stepEvents u v) {rs : List Root} (kind : e.kind = .scopeEnd rs) {r : Root}
     (hr : r ∈ rs) : ∃ (act : ActId) (name : String), r = .binding act name ∧ Mine m t act.1 := by
   obtain ⟨ids, made, edges⟩ := S.kinds
-  have fine := made e he
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
   rw [kind] at fine
   obtain ⟨act, name, eq, home⟩ := fine r hr
   refine ⟨act, name, eq, ?_⟩
@@ -224,14 +225,14 @@ theorem scope (he : e ∈ stepEvents u v) {rs : List Root} (kind : e.kind = .sco
 /-- A strand the step starts was not there. -/
 theorem starts (he : e ∈ stepEvents u v) {z : StrandId} (kind : e.kind = .start z) : ¬ Present m z := by
   obtain ⟨ids, made, _⟩ := S.kinds
-  have fine := made e he
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
   rw [kind] at fine
   exact fine.2
 
 /-- A strand the step joins had completed. -/
 theorem ends (he : e ∈ stepEvents u v) {z : StrandId} (kind : e.kind = .join z) : CompletedIn m z := by
   obtain ⟨ids, made, edges⟩ := S.kinds
-  have fine := made e he
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
   rw [kind] at fine
   exact (edges z fine).2.1
 
@@ -241,7 +242,22 @@ theorem foreign (T : Two c env m s t x y) (values : StartArgsAreValues c) (he : 
     (a : Mine m s act.1) : ¬ e.names (.binding act name) := by
   intro names
   obtain ⟨ids, made, edges⟩ := S.kinds
-  have fine := made e he
+  -- A binding above that takes a reference is one an access of the step names.
+  suffices ∀ e ∈ stepEvents u v, e.names (.binding act name) → (∀ r ts b, e.kind ≠ .refBind r ts b) ∨
+      Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind → False by
+    rcases made e he with fine | ⟨a', n', _, _, kind, _, d, there, acc, access, root⟩
+    · exact this e he names (.inr fine)
+    · unfold Event.names at names
+      rw [kind] at names
+      cases names
+      refine this d there ?_ (.inl fun _ _ _ h => by rw [access] at h; cases h)
+      unfold Event.names
+      rw [access]
+      exact root
+  clear names he e
+  intro e he names plain
+  have fine : Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind :=
+    plain.elim (fun plain => (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => plain _ _ _ bind) id
   have own := ownerOf S.reach S.look
   have child : act.1 ∈ ids → False := fun h =>
     T.apart a (.inr ⟨⟨y, S.look, (edges _ h).1⟩, (edges _ h).2.1⟩)

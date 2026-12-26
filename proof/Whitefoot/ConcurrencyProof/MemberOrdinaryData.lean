@@ -252,7 +252,7 @@ even for a reference that the row overwrites later. -/
 structure RowLocal (m : Machine P) (st : Strand P) (f : Frame P) (es : List RowEvent)
     (ctl : Control P) : Prop where
   frame : Same m st.id f.act.1
-  valid : ∀ e ∈ es, e.validOrigin f.act = true
+  valid : ∃ s, Refs m s ∧ ∀ e ∈ es, e.validOrigin s f.act = true
   places : ∀ p ∈ RowEvent.places es, Local m st.id p
   control : ∀ p ∈ ctl.places, Local m st.id p
   passing : ∀ v ∈ ctl.passes, ∀ p ∈ v.places, Local m st.id p
@@ -262,7 +262,7 @@ theorem RowLocal.ofSources {env : Env} {es : List RowEvent} {ctl : Control P}
     (frame : Same m st.id f.act.1) (copies : Copies m st.id st.reach) :
     RowLocal m st f es ctl := by
   obtain ⟨_, valid, _, _, loc⟩ := src
-  refine ⟨frame, List.all_eq_true.mp valid, ?_, ?_, ?_⟩
+  refine ⟨frame, ⟨u.store, refs, List.all_eq_true.mp valid⟩, ?_, ?_, ?_⟩
   · exact fun p hp => refs.selected frame copies (loc p
       (List.mem_append_left _ (List.mem_append_left _ hp)))
   · exact fun p hp => refs.selected frame copies (loc p
@@ -280,13 +280,19 @@ theorem RowLocal.reference (loc : RowLocal m st f es ctl) {p : Place} {v : Held}
   | some ts =>
     have h : RowEvent.refBind p.root ts v.support ∈ es := mem _ (by
       simp [RowEvent.ofWrite, empty, hv])
-    have origin := loc.valid _ h
-    obtain ⟨name, root⟩ : ∃ name, p.root = .binding f.act name := by
-      cases eq : p.root <;> simp [RowEvent.validOrigin, eq] at origin
-      exact ⟨_, by rw [origin]⟩
+    obtain ⟨s, refs, valid⟩ := loc.valid
+    have origin := valid _ h
+    obtain ⟨b, name, root⟩ : ∃ b name, p.root = .binding b name := by
+      cases eq : p.root <;> first | exact ⟨_, _, rfl⟩ | simp [RowEvent.validOrigin, eq] at origin
+    rw [root] at origin
     intro q hq
-    refine ⟨_, _, root, Local.change (loc.places q ?_) loc.frame.symm⟩
-    exact List.mem_flatMap.mpr ⟨_, h, by simpa [Held.places, hv] using hq⟩
+    refine ⟨b, name, root, ?_⟩
+    rcases RowEvent.validOrigin_bind origin with own | all
+    · rw [own]
+      refine Local.change (loc.places q ?_) loc.frame.symm
+      exact List.mem_flatMap.mpr ⟨_, h, by simpa [Held.places, hv] using hq⟩
+    · exact refs.selected (reach := { st.reach with redirect := [] }) .refl (fun _ he => nomatch he)
+        (all q (by simpa [Held.places, hv] using hq))
 
 theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
     (refs : Refs m s) (run : execRow st.reach row s [] = .ok t es ctl) :
@@ -316,7 +322,8 @@ theorem RowLocal.run (loc : RowLocal m st f es ctl) {s t : Store} {row : Row P}
         cases value with
         | none => cases put; exact ⟨prior, rfl⟩
         | some v =>
-          have valid := loc.valid _ (mem _ List.mem_cons_self)
+          obtain ⟨_, _, valid⟩ := loc.valid
+          have valid := valid _ (mem _ List.mem_cons_self)
           have claim : a.claim = true := by rw [ha]
           apply prior.put put
           intro _ h eq

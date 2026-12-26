@@ -347,13 +347,15 @@ theorem ofResults {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
 
 end Quiet
 
-/-- A row puts a reference only in a binding of its own activation, and
-records every place the reference names. -/
-theorem row_refs {r : StrandReach} {row : Row P} {s t : Store} {acc evs : List RowEvent}
-    {ctl : Control P} {a : ActId} (valid : evs.all (RowEvent.validOrigin a) = true)
+/-- A row puts a reference only in a binding of its own activation or of one
+that could name, before the row, every place the reference names, and records
+each of those places. -/
+theorem row_refs {r : StrandReach} {row : Row P} {s t s₀ : Store} {acc evs : List RowEvent}
+    {ctl : Control P} {a : ActId} (valid : evs.all (RowEvent.validOrigin s₀ a) = true)
     (run : execRow r row s acc = .ok t evs ctl) :
     (∀ e ∈ acc, e ∈ evs) ∧ ∀ q h, t.root? q = some h → h.places ≠ [] →
-      s.root? q = some h ∨ ∃ n, q = .binding a n ∧ ∀ p ∈ h.places, p ∈ RowEvent.places evs := by
+      s.root? q = some h ∨ ∃ b n, q = .binding b n ∧ (b = a ∨ ∀ p ∈ h.places, LocalTo [s₀] b [] p) ∧
+        ∀ p ∈ h.places, p ∈ RowEvent.places evs := by
   induction row generalizing s acc with
   | read p k ih =>
     simp only [execRow] at run
@@ -392,9 +394,8 @@ theorem row_refs {r : StrandReach} {row : Row P} {s t : Store} {acc evs : List R
             rw [← root] at bind origin
             cases q with
             | binding b n =>
-              simp only [RowEvent.validOrigin, beq_iff_eq] at origin
-              subst origin
-              refine .inr ⟨n, rfl, fun z hz => ?_⟩
+              refine .inr ⟨b, n, rfl, (RowEvent.validOrigin_bind origin).imp id fun all z hz =>
+                all z (by simpa [Held.places, ht] using hz), fun z hz => ?_⟩
               apply List.mem_flatMap.mpr
               exact ⟨_, bind, by simpa [Held.places, ht] using hz⟩
             | _ => simp [RowEvent.validOrigin] at origin
@@ -600,12 +601,12 @@ def Named (m : Machine P) (x : Strand P) (a : ActId) (h : Held) : Prop :=
     ∃ q b n, LocalTo [m.store] a x.redirect q ∧ q.root = .binding b n ∧ m.store.root? q.root = some h
 
 /-- Each reference in `t` was in the store before, or the step put it in a
-binding of its frame or of an activation it began, and it is one the frame
-may pass on. -/
+binding of its frame, of an activation it began, or of one that could already
+name what it names, and it is one the frame may pass on. -/
 def Feeds (m : Machine P) (t : Store) (x : Strand P) : Prop :=
   ∀ r h, t.root? r = some h → h.places ≠ [] → m.store.root? r = some h ∨
     ∃ a ks A b n, keys x = (a, ks) :: A ∧ x.pending = [] ∧ r = .binding b n ∧
-      (b = a ∨ ¬ Allocated m b) ∧ Named m x a h
+      (b = a ∨ ¬ Allocated m b ∨ ∀ p ∈ h.places, LocalTo [m.store] b [] p) ∧ Named m x a h
 
 /-- The outcome the host produced for a strand's call names no place. -/
 def HostValue (x : Strand P) : Prop :=
@@ -1830,12 +1831,12 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
               exact value
           rcases refs value' r h found ne with old | ⟨⟨v, hv, same⟩, b, n'', er, new'⟩
           · rw [ReplaySteps.rowMachine_store] at old
-            rcases (row_refs valid run).2 r h old ne with was | ⟨n'', er, places⟩
+            rcases (row_refs valid run).2 r h old ne with was | ⟨b'', n'', er, home, places⟩
             · exact .inl was
-            · refine .inr ⟨f.act, f.children, fs.map key, f.act, n'', ready.keyed, hp, er, .inl rfl, .inl ?_⟩
+            · refine .inr ⟨f.act, f.children, fs.map key, b'', n'', ready.keyed, hp, er, home.imp id .inr, .inl ?_⟩
               exact fun p hq => localAt p (by simp [places p hq])
           · subst same
-            refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr new', ?_⟩
+            refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr (.inl new'), ?_⟩
             exact named_of_sources fun q hq =>
               localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))
 
@@ -2820,7 +2821,7 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
       have hy : y ∈ m.strands := List.mem_of_find?_eq_some found
       have owns : b ∈ owned y :=
         List.mem_append_left _ (List.mem_map.mpr ⟨_, suf.subset List.mem_cons_self, rfl⟩)
-      rcases own with rfl | fresh
+      rcases own with rfl | fresh | handed
       · have e : y.id = x.id := (w.apart y hy x mem b owns).1 b
           (List.mem_append_left _ (by rw [top]; exact List.mem_cons_self)) rfl
         cases found_unique w.nd hy mem e
@@ -2831,6 +2832,12 @@ theorem Refs.step (refs : Refs c env m) (reach : Reaches c env (Machine.start c)
         cases e'
         exact refs.named reach look (by rw [idle]; rfl) top named p hp d j hd
       · exact absurd (w.allocated hy owns) fresh
+      · rcases handed p hp d j hd with own | ⟨_, he, _⟩ | ⟨s, hs, name, h', found', q, hq, cov⟩
+        · exact .inr (.inl own)
+        · cases he
+        · cases List.mem_singleton.mp hs
+          simp only [Place.covers, Bool.and_eq_true, beq_iff_eq] at cov
+          exact refs.bind u y b ks A name h' found suf found' q hq d j (cov.1.symm.trans hd)
   -- A reference in an activation the step begins.
   have newBind : ∀ b i h, ¬ Allocated m b → n.store.root? (.binding b i) = some h → ∀ p ∈ h.places,
       ∃ a ks A, keys x = (a, ks) :: A ∧ x.pending = [] ∧ Sees c env m src.concerns A.length a p := by

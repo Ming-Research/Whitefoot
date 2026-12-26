@@ -190,20 +190,6 @@ def firstFrameChecks (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
 
 /-! ## The places a step names -/
 
-/-- Whether place `p` is one a frame of activation `act` may name, its
-references read in `stores` (`LocalTo`): a binding's place of the
-activation, one under a member's copy, or one under a place that what a
-binding of the activation holds selects. -/
-def localB (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Bool :=
-  match p.root with
-  | .binding a _ =>
-    a == act || redirect.any (fun x => x.2.covers p) ||
-      stores.any fun s => s.roots.any fun (r, _) =>
-        match r with
-        | .binding a' _ => a' == act && (s.root? r).any fun h => h.places.any (·.covers p)
-        | _ => false
-  | _ => true
-
 /-- Whether a frozen value's or a word's place is reached through a handle
 read before it (`seen`) and its object lives (`HandleSource`). -/
 def handleSourceB (m : Machine P) (seen : List ObjId) (p : Place) : Bool :=
@@ -239,7 +225,7 @@ def readHandles? (m : Machine P) (holding : List ObjId) :
 /-- The frame's selections in the store before the row (`RowSources`). -/
 def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
+  ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin m.store f.act) &&
     ((readHandles? m st.reach.holding (RowEvent.accesses evs) []).any fun seen =>
       ctl.guardWords.all (handleSourceB m seen) &&
         match ctl with

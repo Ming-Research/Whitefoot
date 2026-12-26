@@ -45,6 +45,36 @@ class of rows. Each constructor of `Control`, `Pending` or `Mode` needs a class.
 
 namespace Kernel
 
+theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}
+    (h : localB stores act redirect p = true) : LocalTo stores act redirect p := by
+  intro a n hroot
+  unfold localB at h
+  rw [hroot] at h
+  simp only [Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+  rcases h with (ha | ⟨x, hx, hcov⟩) | ⟨s, hs, ⟨r, hv⟩, hr, hrb⟩
+  · exact Or.inl ha
+  · exact Or.inr (Or.inl ⟨x, hx, hcov⟩)
+  · cases r with
+    | binding a' name =>
+      cases hh : s.root? (.binding a' name) with
+      | none => simp [hh] at hrb
+      | some h' =>
+        simp only [hh, Option.any, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hrb
+        obtain ⟨ha', t, ht, hcov⟩ := hrb
+        exact Or.inr (Or.inr ⟨s, hs, name, h', by rw [← ha']; exact hh, t, ht, hcov⟩)
+    | state _ => simp at hrb
+    | constant _ => simp at hrb
+    | frozen _ => simp at hrb
+    | word _ => simp at hrb
+
+/-- A reference a row binds goes to its own activation, or to one that could
+name every place of it. -/
+theorem RowEvent.validOrigin_bind {s : Store} {act a : ActId} {n : String} {ts : List Place} {b : RefSupport}
+    (h : RowEvent.validOrigin s act (.refBind (.binding a n) ts b) = true) :
+    a = act ∨ ∀ p ∈ ts ++ b.places, LocalTo [s] a [] p := by
+  simp only [RowEvent.validOrigin, Bool.or_eq_true, beq_iff_eq] at h
+  exact h.imp id fun all p hp => localTo_of_localB (List.all_eq_true.mp all p hp)
+
 variable {C P : Type}
 
 /-! ## The class of a step -/
