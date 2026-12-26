@@ -85,7 +85,8 @@ def Starting (prm : RowParams) (src : Source) (s : Tree) (callee : String) : Pro
 
 /-- What an edge of the statement `s` says of a call: only the statement's own
 row has a call or a start, but for the join that binds a start's result. -/
-def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (phase : Nat) (ed : SymEdge σ) : Prop :=
+def Sited (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (phase : Nat)
+    (ed : SymEdge σ) : Prop :=
   (∀ c, ed.call = some c → phase = 5 ∨ phase = 0 ∧ Given sp ed.acts c.info ∧
     (s.prod = "return_stmt" → ∃ e, s.kids.filter (·.prod == "expr") = [e])) ∧
   ∀ acts info, ed.start = some (acts, info) → phase = 0 ∧ Given sp acts info ∧ Starting prm src s info.callee
@@ -324,7 +325,8 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       · exact quiet_nil
     · exact quiet_nil
   have hStart : ∀ q e, pt.phase = 0 → RowStart s e → (s.prod = "let_stmt" → valueForm? s = none ∧
-      propagated? s = none ∧ (formOf s).any (·.2 == "tuple") = false) → ∀ ed ∈ startEdge q e, Sited prm sp src s pt.phase ed := by
+      propagated? s = none ∧ (formOf s).any (·.2 == "tuple") = false) →
+        ∀ ed ∈ startEdge q e, Sited prm sp src s pt.phase ed := by
     intro q e zero at_ form
     simp only [startEdge]
     split
