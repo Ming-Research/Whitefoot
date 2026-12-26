@@ -560,6 +560,11 @@ inductive LayoutQuery where
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
 
+/-- The query of a subscript at an offset, or of a measure. -/
+def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
+  | none => .slot z
+  | some m => .measure m
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -620,6 +625,11 @@ structure StateSetting extends RelSetting where
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/
   layoutSupport : Ty → Owned → LayoutQuery → List Path := fun _ _ _ => []
+  /-- Whether finding the slot of a subscript (`none`) or the value of a
+  measure (its name) may read the word that stores a measure, in any value of
+  a type [TYPE-12] (L3). A change of a word it does not read keeps what it
+  finds. A setting that says nothing says that every word may be read. -/
+  lookupReads : Ty → Option String → String → Bool := fun _ _ _ => true
   /-- The entries a function's effect row writes, including their
   selectors and terminal operations [EFF-1] (L6). -/
   rowWrites : String → List (String × RowRegion)

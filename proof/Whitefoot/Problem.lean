@@ -295,12 +295,37 @@ inductive WVal where
   | own
   deriving DecidableEq
 
-/-- How a version is defined [STATE-3, STATE-4]: written from `old` at
-`place`, or joined by the join `join` from the version each of its cases
-passes (`none` for a case that bypasses it). -/
+/-- What a path selects, its subscripts' values left out: a label for each
+label's step, and none for each subscript's. -/
+abbrev Shape := List (Option Nat)
+
+/-- Whether a path selects some path `p` from one of its steps on. -/
+def startsWithin (p : Shape) : Shape → Bool
+  | [] => p.isPrefixOf []
+  | s :: q => p.isPrefixOf (s :: q) || startsWithin p q
+
+/-- Places a loop may change below a version's root [STATE-5]: those at or
+below `path` from the root, or, with `above`, from any value at or below that
+path. A subscript stands for any offset, so a place is a shape. -/
+structure ChangedShape where
+  above : Option Shape := none
+  path : Shape
+  deriving DecidableEq
+
+/-- Whether a path of the shape `q` leads to or below such a place. -/
+def ChangedShape.covers (c : ChangedShape) (q : Shape) : Bool :=
+  match c.above with
+  | none => c.path.isPrefixOf q
+  | some r => r.isPrefixOf q && startsWithin c.path (q.drop r.length)
+
+/-- How a version is defined [STATE-3, STATE-4, STATE-5]: written from `old`
+at `place`; joined by the join `join` from the version each of its cases
+passes (`none` for a case that bypasses it); or, for a loop header's, kept
+from `old` but at the places `changed`, of which it says nothing. -/
 inductive VerDef where
   | write (old : Nat) (place : List Step) (val : WVal)
   | joined (join : Nat) (vers : List (Option Nat))
+  | kept (old : Nat) (changed : List ChangedShape)
 
 /-- A join [STATE-4]. Its selector `sel` equals the number of the case the
 execution took: case `i` holds the conditions `cases[i]`, a taken input's or a
@@ -395,6 +420,14 @@ def Step.val (v : Atom → Int) : Step → PathVal
   | .sel l => .sel l
   | .sub e => .sub (e.eval v)
 
+def Step.shape : Step → Option Nat
+  | .sel l => some l
+  | .sub _ => none
+
+def PathVal.shape : PathVal → Option Nat
+  | .sel l => some l
+  | .sub _ => none
+
 /-- The truth of a literal. -/
 def Lit.holds (I : Interp) : Lit → Prop
   | .le e => e.eval I.val ≤ 0
@@ -463,10 +496,12 @@ def isPrefix : List PathVal → List PathVal → Bool
   | _ :: _, [] => false
   | a :: as, b :: bs => a == b && isPrefix as bs
 
-/-- What a version's definition says of its content [STATE-3, STATE-4]:
-along a path disjoint from the written place, the old version's content; at
-the place, the written value; below it, the written aggregate's content; and
-a joined version's content is that of the version the taken case passes. -/
+/-- What a version's definition says of its content [STATE-3, STATE-4,
+STATE-5]: along a path disjoint from the written place, the old version's
+content; at the place, the written value; below it, the written aggregate's
+content; a joined version's content is that of the version the taken case
+passes; and a header version's is the old version's along each path that no
+changed place covers. -/
 def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
   | .write old place w =>
     ∀ q : List PathVal,
@@ -478,6 +513,8 @@ def VerDef.holds (I : Interp) (v : Nat) (joins : List Join) : VerDef → Prop
   | .joined j vers =>
     ∀ jn ∈ joins, jn.id = j → ∀ (i : Nat) (v' : Nat), I.val jn.sel = (i : Int) →
       vers[i]? = some (some v') → ∀ q, I.mem v q = I.mem v' q
+  | .kept old changed =>
+    ∀ q : List PathVal, changed.any (·.covers (q.map PathVal.shape)) = false → I.mem v q = I.mem old q
 
 /-- A join took one of its cases: its selector is that case's number, that
 case's conditions hold, and each joined value is the one that case passes. -/
@@ -525,6 +562,7 @@ def VerDef.atoms : VerDef → List Atom
       | .read _ path => pathAtoms path
       | .own => [])
   | .joined _ _ => []
+  | .kept _ _ => []
 
 /-- The atoms the problem names as values: everything it names but the
 conditions of its facts, of its range facts and of its joins' cases, its range
