@@ -94,6 +94,8 @@ import Fixtures.KeptFactsTesting
 import Fixtures.KeptFactsCornersTesting
 import Fixtures.RangeFactsTesting
 import Fixtures.GrownFactsTesting
+import Fixtures.SuccessiveRowsTesting
+import Fixtures.ReachedSlotsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
