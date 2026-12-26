@@ -884,7 +884,7 @@ private theorem host_dests (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at holds
   obtain ⟨⟨⟨nd, _⟩, plain⟩, _⟩ := holds
   rw [through, Bool.false_or] at plain
-  rcases place_root names entries ht nd (fun z hz => under_reached one z (root.trans hz))
+  rcases place_root names entries ht nd (fun z hz => under_reached (underRow_of_entry one) z (root.trans hz))
       (List.all_eq_true.mp plain x mem) (fun _ _ => rfl) with ok | ⟨z, hz, eq⟩
   · exact ok
   · intro act y hy
