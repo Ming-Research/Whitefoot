@@ -141,7 +141,8 @@ theorem writesListed_at {σ : StateSetting} {Ty : Type} {evs : List (Ev Ty)} {wr
     ∀ {before : List (Act σ)} {st : State σ}, writesListed evs written st (before ++ act :: after) = true →
       act.writeListed (st.applyAll before) evs written = true
   | [], _, h => (Bool.and_eq_true_iff.1 h).1
-  | _ :: _, _, h => writesListed_at (Bool.and_eq_true_iff.1 h).2
+  | first :: before, st, h =>
+    writesListed_at (before := before) (st := st.perform first) (Bool.and_eq_true_iff.1 h).2
 
 /-- The paths chapter 9 has for what node `j` of chapter 7's body `fn` writes
 itself. -/
@@ -160,8 +161,8 @@ member stands at the points of its function too, so this is of every point that
 Positions are compared by kind. That one names the same value in the act and in
 the views is a statement about a run, and no part of this one.
 
-Part L2 gives the two bodies this form, once #762 reads them and the symbolic
-code from one source. -/
+#2081 gives it, which reads the two bodies and the symbolic code from one
+source. -/
 def WriteActsListed {σ : StateSetting} {Ty : Type}
     (transfers : List (SPt × Option (State σ) × List (Act σ))) (nodeOf : SourcePt → Option (Nat × Nat))
     (bodies : OwnProgram Ty) (written : Nat → Nat → List CodePath) : Prop :=
