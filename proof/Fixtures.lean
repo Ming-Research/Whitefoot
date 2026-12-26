@@ -363,6 +363,7 @@ import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
 import Fixtures.TakenParts
+import Fixtures.JoinHistories
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
