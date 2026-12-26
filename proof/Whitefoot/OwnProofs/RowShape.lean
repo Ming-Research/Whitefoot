@@ -97,7 +97,7 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
       obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
       have eq : l = q := Classical.byContradiction fun ne => qual (.inr ⟨l, hl, cov, ne⟩)
       subst eq
-      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+      have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
       rcases List.mem_append.mp hl' with hE | hO
       · obtain ⟨_, fit, _⟩ := RowFormedStep.entry_at H.before hE
         exact fit_value fit
@@ -929,7 +929,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
       rcases base with ⟨m, _, rfl⟩ | hz
       · exact (FitEdit.same_of_cover cqz (Nat.zero_le _)).symm
       · rcases List.mem_append.mp (show Z ∈ rowHoles d.m.store d.b d.f.act [] ++
-            (d.b.openState d.j d.m.store d.f.act).toList from hz) with hE | hO
+            d.b.openState d.j d.m.store d.f.act from hz) with hE | hO
         · obtain ⟨hr, ⟨l, hl⟩⟩ := ov_covers_iff.mp cqz
           have eq : Z = q.below l := EntryOccupancy.place_below hr hl.symm
           by_cases nil : l = []

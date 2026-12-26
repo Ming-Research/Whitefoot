@@ -715,7 +715,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
       have binder := placed.2 y kroot
       have start : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
         binder_before S binder ((binders y (binder_ref d binder)).symm.trans bound)
-      by_cases opened : (⟨.state o, []⟩ : Place) ∈ (d.b.openState d.j d.m.store d.f.act).toList
+      by_cases opened : (⟨.state o, []⟩ : Place) ∈ d.b.openState d.j d.m.store d.f.act
       · have no := off _ (List.mem_append_right _ opened)
         rw [ov_covers_iff.mpr ⟨qr, List.nil_prefix⟩] at no
         cases no

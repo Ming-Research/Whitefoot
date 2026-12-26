@@ -643,7 +643,7 @@ def Lands (At Wait : Store → History → List ObjId → Frame P → List (Fram
   | .input _ n | .host _ _ _ _ _ n =>
     At u t h { f with point := n } callers
   | .join n | .joinOne _ n => At u t h { f with point := n } callers ∧ Wait u t h f callers
-  | .atomicBegin o _ n => At u t [o] { f with point := n } callers ∧ Wait u t [] f callers
+  | .atomicBegin o hd n => At u t (hd.held o) { f with point := n } callers ∧ Wait u t [] f callers
   | .atomicEnd n => At u t [] { f with point := n } callers
   | .ret _ | .endExecution .. => True
   | _ => False
@@ -744,8 +744,8 @@ def Ready (u : Store) (t : History) (st : Strand P) : Prop :=
   | .run => Stack T u t st.holding st.id st.frames
   | .joining _ _ p =>
     st.pending = [] ∧ Stack T u t st.holding st.id (resume p st.frames) ∧ WaitTop T u t st.holding st.frames
-  | .atomic o _ _ p =>
-    st.pending = [] ∧ Stack T u t [o] st.id (resume p st.frames) ∧ WaitTop T u t [] st.frames
+  | .atomic o hd _ p =>
+    st.pending = [] ∧ Stack T u t (hd.held o) st.id (resume p st.frames) ∧ WaitTop T u t [] st.frames
   | .host .. => st.pending = [] ∧ Stack T u t st.holding st.id st.frames
 
 def All (u : Store) (t : History) (xs : List (Strand P)) :=
@@ -1139,7 +1139,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         simp only [Ready, stack, resume, WaitTop]
         refine ⟨empty, ⟨⟨id, origin, T.keep (fun x _ => (k x.act).1) (.inl (k f.act).2) land.1⟩, ?_⟩,
           T.keepWait (fun x _ => (k x.act).1) land.2⟩
-        exact (below.kept fun x _ _ => k x.act).reheld [o] fun g hg => closed g (below_of g hg)
+        exact (below.kept fun x _ _ => k x.act).reheld (hd.held o) fun g hg => closed g (below_of g hg)
       · cases hc
   case atomicEnd p =>
     simp only [applyControl] at hc

@@ -1431,8 +1431,8 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
     · exact .inl h
     · exact .inr (List.mem_append_right _ h)
   have hR : ∀ y, y ∈ referentHoles (d.ctl.waitingBinder d.node) name
-      (d.b.openState d.j d.m.store d.f.act).toList →
-      y ∈ endHoles d name ∨ y ∈ (d.b.openState d.j d.m.store d.f.act).toList := by
+      d.b.openState d.j d.m.store d.f.act →
+      y ∈ endHoles d name ∨ y ∈ d.b.openState d.j d.m.store d.f.act := by
     intro y hy
     unfold endHoles
     cases hw : d.ctl.waitingBinder d.node with
@@ -1586,7 +1586,7 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
 /-- The state the statement open on entry holds fits, at the row's end, the
 statement binding's declared type, which the stack gives its object. -/
 theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : Place}
-    (hx : x ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+    (hx : x ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ tx o, x = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store x.root = some tx ∧
       holdsFitExcept d.R.tc d.store tx x d.ctl.pendingDest = true := by
   unfold Body.openState at hx
@@ -1761,7 +1761,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       by_cases inE : q ∈ rowHoles d.m.store d.b d.f.act []
       · obtain ⟨tx, fx, _⟩ := entry_target d typed inE
         exact .inl (holds_of_fit fx noD)
-      by_cases inO : q ∈ (d.b.openState d.j d.m.store d.f.act).toList
+      by_cases inO : q ∈ d.b.openState d.j d.m.store d.f.act
       · obtain ⟨tx, o, _, _, fx⟩ := open_target d openTyped inO
         exact .inl (holds_of_fit fx noD)
       have notIn : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j := by
@@ -1803,7 +1803,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
       have eq : u = tx := Option.some.inj (tq.symm.trans tax)
       rw [eq]
       exact toH fx
-    by_cases inO : q ∈ (d.b.openState d.j d.m.store d.f.act).toList
+    by_cases inO : q ∈ d.b.openState d.j d.m.store d.f.act
     · -- the open statement's whole state
       obtain ⟨tx, o, hqo, hT, fx⟩ := open_target d openTyped inO
       subst hqo

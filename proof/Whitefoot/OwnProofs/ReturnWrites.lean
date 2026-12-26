@@ -334,38 +334,33 @@ theorem state_fit (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
       ∀ p ∈ L, q.overlaps p = false := by
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have hq : q ∈ d.f.dests := by rw [saved]; exact List.mem_singleton_self _
-  obtain ⟨k, hk, fnk, jk, bk, x, point, body, label, writable⟩ :=
-    WritableStates.dest_writable readOnly d.reached d.running stack hq root
+  obtain ⟨k, hk, at_⟩ := WritableStates.dest_writable readOnly d.reached d.running stack hq root
+  have here : k ∈ d.st.frames := by rw [stack]; exact List.mem_cons_of_mem _ hk
+  have head := at_.first d.reached d.running.2.1 d.running.2.2.1 here
+  obtain ⟨fnk, jk, bk, x, point, body, label, writable, _⟩ := at_
   have binder : x ∈ bk.atomicBinders := BinderSet.label_binder jk (Pr.label_lt label) x label
   have atomic : bk.hasAtomic = true := StateLanding.atomic_of_binder binder
-  obtain ⟨T, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 body binder
-  have opened : d.R.OpenAs k T := ⟨fnk, jk, bk, x, point, body, atomic, label, decl⟩
+  have opened : ∃ b x, d.R.OpenIn k b x := ⟨bk, x, fnk, jk, point, body, atomic, label⟩
   have held : o ∈ d.st.holding :=
     ReturnPlaces.dest_held d.reached d.running.2.1 mem (k := d.f) (by rw [stack]; exact List.mem_cons_self) hq root
   have free : d.st.readOnly = false := by
     cases ro : d.st.readOnly with
     | false => rfl
     | true =>
-      have no := OpenStates.openReadOnly headers d.history mem ro (g := k)
-        (by rw [stack]; exact List.mem_cons_of_mem _ hk) ⟨fnk, jk, point, body, atomic, label⟩
+      have no := OpenStates.openReadOnly headers d.history mem ro (g := k) here ⟨fnk, jk, point, body, atomic, label⟩
       rw [writable] at no
       cases no
   constructor
-  · have some_ : d.st.holding.isEmpty = false := by
-      cases h : d.st.holding with
-      | nil => rw [h] at held; cases held
-      | cons => rfl
-    simp only [Strand.writes, Strand.reach, some_, StrandReach.writeHolding, free, Bool.false_eq_true, ↓reduceIte]
-    exact List.contains_iff_mem.mpr held
+  · exact List.contains_iff_mem.mpr (WritableStates.first_written head free)
   obtain ⟨younger, older, split⟩ := List.append_of_mem hk
   have whole : d.st.frames = (d.f :: younger) ++ k :: older := by rw [stack, split]; rfl
+  obtain ⟨T, named, fit⟩ := OpenStates.row_fit d.reached d.history d.history.fits d.running stack
+    d.ran (d.f :: younger) k older whole opened o held
   refine ⟨T, younger.flatMap (·.dests), ?_, ?_, ?_⟩
   · rw [drop_types stack fun _ hx => hx, row_types stack fun _ hx => hx, root]
     exact OpenStates.state_type d.reached mem ((Hold.hold_inv d.reached).sh d.st mem)
-      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held
-  · have fit := OpenStates.row_fit d.reached d.history d.history.fits d.running stack
-      d.ran (d.f :: younger) k older whole T opened o held
-    rw [ctl] at fit
+      (fun z hz => by rw [stack]; exact List.mem_cons_of_mem _ hz) hk whole opened held named
+  · rw [ctl] at fit
     have fit : holdsFitExcept d.R.tc d.store T ⟨.state o, []⟩ (d.f.dests ++ younger.flatMap (·.dests)) = true := fit
     rw [saved] at fit
     rw [root]

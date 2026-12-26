@@ -17,7 +17,8 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (OpenAs StackStatesFit HeaderFit OpenFit)
+open Realized (StackStatesFit HeaderFit)
+open OpenStates (FitsAs)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -165,8 +166,9 @@ end Now
 /-- The states the strand holds fit the calling frame where it goes on as they
 fit it at the call, and the strand is read-only as it was. -/
 theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host name args waits dest writes n) {u : Store}
-    {holes : List Place} (fits : StackStatesFit d.R u (d.f :: callers) d.st.holding holes) :
-    StackStatesFit d.R u ({ d.f with point := n } :: callers) d.st.holding holes ∧
+    {types : ObjId → Ty → Prop} {holes : List Place}
+    (fits : StackStatesFit d.R types u (d.f :: callers) d.st.holding holes) :
+    StackStatesFit d.R types u ({ d.f with point := n } :: callers) d.st.holding holes ∧
       HeaderFit d.R ({ d.f with point := n } :: callers) d.st.readOnly := by
   obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.ran
   have goes := facts.edge
@@ -201,7 +203,7 @@ theorem others_fit (from_ : d.R.StepFrom d.m d.strand d.st m') : ∀ y ∈ d.m.s
 
 theorem now_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (ctl : d.ctl = .host name args false dest writes n) :
-    OpenFit d.R m' := by
+    FitsAs d.R (d.R.StateNamed d.m) m' := by
   obtain ⟨N, e, level, strands, eq⟩ := now_level from_ stack below ctl
   have stored : m'.store = N.store := by rw [eq]; rfl
   have replaced : m'.strands = Strands.setL d.m.strands (wentOn d callers n) := by
@@ -213,7 +215,7 @@ theorem now_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frame
   exact moved_fit stack ctl level.fits
 
 theorem waiting_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
-    (ctl : d.ctl = .host name args true dest writes n) : OpenFit d.R m' := by
+    (ctl : d.ctl = .host name args true dest writes n) : FitsAs d.R (d.R.StateNamed d.m) m' := by
   have res := d.ran
   rw [ctl] at res
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom from_ d.running.2.2.2.1 d.running.2.2.2.2.1 stack res
@@ -240,8 +242,9 @@ theorem waiting_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.f
 theorem call_fits {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} (from_ : R.StepFrom m s st m')
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
-    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) : OpenFit R m' := by
-  refine of_row (Goal := fun R => OpenFit R m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
+    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
+    FitsAs R (R.StateNamed m) m' := by
+  refine of_row (Goal := fun R => FitsAs R (R.StateNamed m) m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
     fun d h frames below ctl => ?_
   cases waits with
   | true => exact waiting_fits h frames ctl

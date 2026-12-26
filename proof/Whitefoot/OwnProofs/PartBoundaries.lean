@@ -662,7 +662,7 @@ theorem entry_at {l : Place}
 include h in
 /-- The state of the statement open on entry has at the cut the type its fit
 there is of. -/
-theorem open_at {l : Place} (mem : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+theorem open_at {l : Place} (mem : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames d.store l.root = some t ∧
       holdsFitExcept d.R.tc d.store t l [] = true := by
   have lasting := outside_lasting (RowHeldFit.entry_outside h.row (List.mem_append_right _ mem))

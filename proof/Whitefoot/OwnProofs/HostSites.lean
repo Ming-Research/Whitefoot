@@ -106,6 +106,7 @@ abbrev rowFrames (d : RowDone C P Ty) (callers : List (Frame P)) : Frames P Ty w
   a := d.output
   v := d.R.val d.m
   objects := d.st.holding
+  types := d.R.StateNamed d.m
 
 variable {d : RowDone C P Ty} {callers : List (Frame P)} {dest q : Place} {writes : List Place}
 
@@ -273,7 +274,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
   have types' := all_types stack h
   have paths := StepShares.output_paths d (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)
   refine { ranges := kept.ranges, nd := nodup d, facts := ?_, names := ?_, shares := ?_, keeps := fun g hg => ?_
-           roots := fun above g rest suf p hp => ?_, opened := fun g hg t opened o ho => ?_ }
+           roots := fun above g rest suf p hp => ?_, opened := fun g hg opened o ho t named => ?_ }
   · rintro g b a (⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point, body, state⟩)
     · obtain ⟨G, shared⟩ := kept.frame (quiet h)
       rw [stack] at shared
@@ -306,7 +307,7 @@ theorem rests_row : Rests d.R (rowFrames d callers) d.store := by
     obtain ⟨younger, older, split⟩ := List.append_of_mem hg
     rw [types']
     exact OpenStates.state_type d.reached (strand d) ((Hold.hold_inv d.reached).sh d.st (strand d))
-      (fun _ hk => hk) hg split opened ho
+      (fun _ hk => hk) hg split opened ho named
 
 theorem pending (h : HostCall d dest writes) : d.ctl.pendingDest = [dest] := by
   obtain ⟨_, _, _, _, ctl⟩ := h.control

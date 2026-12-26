@@ -394,7 +394,7 @@ theorem entry_at (F : Before d pre s) {l : Place} (hl : l ∈ rowHoles d.m.store
 gives its object there: a row that begins no statement keeps that type to its
 end, where `openStateRootTyped` gives it. -/
 theorem open_at (F : Before d pre s) {l : Place}
-    (hl : l ∈ (d.b.openState d.j d.m.store d.f.act).toList) :
+    (hl : l ∈ d.b.openState d.j d.m.store d.f.act) :
     ∃ t o, l = ⟨.state o, []⟩ ∧ d.R.rootTy d.st.frames s l.root = some t ∧
       holdsFitExcept d.R.tc s t l [] = true := by
   cases hopen : d.b.openState d.j d.m.store d.f.act with
@@ -449,7 +449,7 @@ theorem restart_outside (F : Before d pre s) (r : Root) :
       simp [RowEdit.addressTy, hT, RowEdit.route]
     exact project law (constant_fit_of d F.consts hT) ta tq
       (ov_covers_iff.mpr ⟨hcq, List.nil_prefix⟩) (ancestors pq) held
-  have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+  have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
   rcases List.mem_append.mp hl' with hE | hO
   · obtain ⟨tl, fl, tyl⟩ := entry_at F hE
     have nc : ∀ c, l.root ≠ .constant c := fun c eq => hc ⟨c, (ov_covers_iff.mp cov).1.trans eq⟩
@@ -729,7 +729,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
             obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
             by_cases same : l = z
             · subst same
-              have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hl
+              have hl' : l ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hl
               rcases List.mem_append.mp hl' with hE | hO
               · obtain ⟨_, fl, _⟩ := entry_at F hE
                 exact .inl (holds_of_fit fl (by simp [exemptUnder]))
@@ -1120,7 +1120,7 @@ theorem rowFormedStep : RowFormedStep := by
   refine ⟨present, apart, fun outs => heldFits_mono (fun z hz => ?_) (fits (Bool.and_eq_true_iff.mp outs).1)⟩
   unfold selectionHoles
   rw [waiting_none d.toRowRun noBegin]
-  have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ (d.b.openState d.j d.m.store d.f.act).toList := hz
+  have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hz
   rcases List.mem_append.mp hz' with h | h
   · refine List.mem_append_left _ ?_
     unfold rowHoles at h ⊢
