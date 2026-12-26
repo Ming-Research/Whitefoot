@@ -205,6 +205,12 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OverlapFacts
+import Fixtures.OverlapFacts.Early
+import Fixtures.OverlapFacts.InOrder
+import Fixtures.OverlapFacts.Program
+import Fixtures.OverlapFacts.Recorded
+import Fixtures.OverlapFacts.Site
 import Fixtures.ReturnedOperations
 import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
@@ -309,8 +315,8 @@ import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
-import Fixtures.RangeElements
 import Fixtures.MovedMeasures
+import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.CountedEndpoints

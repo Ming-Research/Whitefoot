@@ -578,7 +578,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
   refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, opens, rs.map fun r => Act.write r [] .consumed (ver r),
     slots ++ scope, [], [], [], b, out, {
     acts := (List.append_nil _).symm
-    last := fun root is => ?_
+    early := fun root mem => ?_
     bound := fun _ h => by cases h
     leads := .inr ⟨rel, congrArg (fun l => Control.scopeExit l rel ({ fn := name, pos, phase := 4 } : SourcePt))
       (List.append_nil _).symm⟩
@@ -586,7 +586,7 @@ theorem releasing_takes {s0 : Tree} {slots : List String}
     along := along
     places := fun r => by rw [placed, begun.along.begins]
     left := left }⟩
-  · obtain ⟨r, _, eq⟩ := List.mem_map.1 (List.mem_of_getLast? is)
+  · obtain ⟨r, _, eq⟩ := List.mem_map.1 mem
     cases eq
   · by_cases there : HasRoot st0 x
     · refine .inr ⟨(consumes_roots ver x rs st0).2 there, ?_⟩

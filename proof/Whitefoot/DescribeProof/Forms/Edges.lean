@@ -213,13 +213,13 @@ roots its inputs share.
 
 A root can leave among `made`: a failed propagation ends the root that holds its
 outcome before it constructs what it returns, and the completion of an atomic
-statement ends the root at the object's state. Only the second is the last of
-them (`last`), and no root after them is at an object's state (`bound`). -/
+statement ends the root at the object's state. Neither is in scope before any
+statement (`early`), and no root after them is at an object's state (`bound`). -/
 structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (events : List RowEvent)
     (c : Control SourcePt) (made : List (Act (R.setting src))) (own extra roots aside : List String)
     (a : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   acts : e.acts = made ++ (extra ++ roots).map Act.leave
-  last : ∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }
+  early : ∀ root, .leave root ∈ made → ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ pos, root ∉ rootsBefore fn pos
   bound : ∀ root ∈ extra ++ roots, referentBinding root = none
   leads : Leads own roots e.dst c
   hidden : ∀ x ∈ own, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) ∨
@@ -326,7 +326,7 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
       intro c leads same
       refine ⟨e, mem, by rw [he], by rw [he], within.opens acts, done, mine, extra, gone, aside, a, held, {
         acts, along, places
-        last := fun root is => (within.last is).elim
+        early := fun _ mem => (within.leaves mem).elim
         bound := fun root mem => ?_
         leads := ?_
         hidden := fun x mem => .inl (absent x mem)
@@ -375,7 +375,7 @@ theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt}
       simp only [empty, List.append_nil]
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, done, [], [], [], [], a, held, {
       acts, along, places
-      last := fun root is => (within.last is).elim
+      early := fun _ mem => (within.leaves mem).elim
       bound := fun _ h => by simp at h
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h

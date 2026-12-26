@@ -44,6 +44,7 @@ import Whitefoot.Prelude.ReadTokens
 import Whitefoot.Prelude.ReadItems
 import Whitefoot.Prelude.ReadProof
 import Whitefoot.Prelude.Linked
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.SyntaxProof.Lowered
 import Whitefoot.SyntaxProof.Embedded
 import Whitefoot.SyntaxProof.FloatInterval
@@ -520,8 +521,8 @@ import Whitefoot.ConcurrencyProof.AlikeProof
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
-import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.StepReasons
+import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
@@ -1338,6 +1339,9 @@ import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Forms.Params
 import Whitefoot.DescribeProof.Forms.Arms
+import Whitefoot.DescribeProof.Forms.Following
+import Whitefoot.DescribeProof.Forms.Leaving
+import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Returning.Points
 import Whitefoot.DescribeProof.Forms.Returning.Quiet
@@ -1349,6 +1353,7 @@ import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
