@@ -579,6 +579,7 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
       have read : y ∈ n.reads := by
         rw [reads]
         exact List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 input)
+      dsimp only at found
       rw [own y read] at found
       exact ⟨y, input, found⟩
     have taken : ∀ t, (st.targetsOf st.nodes.length n.name).filter (RefTarget.selected v memo) = [t] →
@@ -612,7 +613,7 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
     have step : originStep st n acc =
         if (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).isEmpty then acc else
           ((n.name, { source := n.name,
-              conditions := liveConditions j (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))) }) :: acc.1,
+                      conditions := liveConditions j (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))) }) :: acc.1,
             (n.name, { choice := j,
                        inputs := (liveInputs st j ins (fun x => acc.1.lookup (st.canon x))).map
                          fun (i, input) => (i, input.source) }) :: acc.2) := by

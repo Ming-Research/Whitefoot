@@ -86,6 +86,7 @@ theorem resolvesB_sound {st : State σ} {v : SValuation} {s : Store} {ref : Stri
   generalize one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = l at h
   match l, one, h with
   | [t], one, h =>
+    have h : (targetAt σ st v s t x ty && decide (InputsKept st t.cond)) = true := h
     rw [Bool.and_eq_true, decide_eq_true_eq] at h
     refine ⟨⟨t, one, h.1⟩, fun u other => ?_⟩
     rw [one] at other
