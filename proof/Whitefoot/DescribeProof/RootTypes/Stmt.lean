@@ -238,7 +238,7 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
       · cases hp.symm.trans hp'
         have more : ∃ more, pre = as ++ more := by
           have stillAct := reading_still read'
-          rcases how with ⟨_, e⟩ | ⟨_, _, e⟩
+          rcases how with ⟨_, e⟩ | ⟨w, _, e⟩
           · refine ⟨[act], ?_⟩
             have none_ : after = [] := by
               rw [last, e]
@@ -249,10 +249,10 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
             · rw [none_, List.append_nil] at whole
               exact ⟨_, whole.symm.trans e⟩
             · refine ⟨[act], ?_⟩
-              have e1 : pre ++ [a] = as ++ [act, .write _ [] .consumed (v ++ " consumed")] := by
+              have e1 : pre ++ [a] = as ++ [act, .write w [] .consumed (v ++ " consumed")] := by
                 rw [← e, whole, e'']
-              rw [show as ++ [act, .write _ [] .consumed (v ++ " consumed")] =
-                (as ++ [act]) ++ [.write _ [] .consumed (v ++ " consumed")] from List.append_cons _ _ _] at e1
+              rw [show as ++ [act, .write w [] .consumed (v ++ " consumed")] =
+                (as ++ [act]) ++ [.write w [] .consumed (v ++ " consumed")] from List.append_cons _ _ _] at e1
               exact (List.append_inj' e1 rfl).1
         obtain ⟨more, rfl⟩ := more
         have quietMore : Rootless more := fun a mem => quietPre a (List.mem_append_right _ mem)
