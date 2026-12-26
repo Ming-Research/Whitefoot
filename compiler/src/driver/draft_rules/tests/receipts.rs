@@ -232,8 +232,11 @@ fn an_edit_of_anything_a_proof_reads_judges_it_again() {
         let records = Kept::default();
         let (first, _) = records.check(&accepted);
         assert!(first.is_ok(), "{name}: {first:?}\n{accepted}");
+        records.missed.lock().expect("misses").clear();
         let (warm, reused) = records.check(&accepted);
         assert!(warm.is_ok() && reused > 0, "{name}: {warm:?}, {reused} reused");
+        // A function with no key would be judged again whatever the edit.
+        assert!(records.missed.lock().expect("misses").is_empty(), "{name}: a function of it was judged again");
         let alone = judge(&rejected, RuleSet::Draft).expect_err(name).to_string();
         let (again, _) = records.check(&rejected);
         assert_eq!(again.expect_err(name).to_string(), alone, "{name}");

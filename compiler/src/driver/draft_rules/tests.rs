@@ -759,9 +759,9 @@ fn update(state: Shared<Ordered>) -> result: unit pure waits {
     }
 }
 
-/// [MOD-8] a check under the draft's rules reads and writes no cache: the
-/// active verdict a cache holds stands before and after the draft's
-/// rejection of the same source.
+/// [MOD-8] a check under the draft's rules that is given no cache leaves an
+/// active check's alone: the verdict it holds stands before and after the
+/// draft's rejection of the same source.
 #[test]
 fn a_draft_check_leaves_the_active_cache_alone() {
     let directory = super::super::tests::CacheDirectory::new("draft-rules");
