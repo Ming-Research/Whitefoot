@@ -134,7 +134,7 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
     // The steps inside the former come before those after it under the active
     // rules too, and a run read whole there is still refused.
     for (name, clause, rule) in [
-        ("a length", "entry(xs^).len == entry(xs)^.len", None),
+        ("a length", "xs^.len == entry(xs^).len", None),
         ("an element", "forall kept(j in 1_u64..4_u64): xs^[j] == entry(xs^)[j]", None),
         ("a run", "m <= entry(xs^)", Some("TYPE-7")),
     ] {
