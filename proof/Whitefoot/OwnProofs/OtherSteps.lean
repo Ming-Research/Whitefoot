@@ -426,9 +426,11 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
   have before := hfrom.2.1.2 live s st hs
   rw [hp] at before
   rcases kind with ⟨_, stack, _, still⟩ | ⟨holding, _, stack⟩
-  · refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun ended => ?_,
-      fun _ => .inr ⟨X, g, rest, own, by obtain ⟨_, mode⟩ := still; rw [mode]; exact fun no => by cases no,
-        stack.trans hfr, rfl, rfl⟩⟩
+  · have waiting : X.mode ≠ .run := by
+      rw [still]
+      exact nofun
+    refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_,
+      fun _ => .inr ⟨X, g, rest, own, waiting, stack.trans hfr, rfl, rfl⟩⟩
     obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
     have ranges : rangesWellFormed m.store = true := by
       rw [hfr] at before

@@ -75,29 +75,29 @@ theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
   case create kind' walk value dest n =>
     cases kind'
     case shared =>
-      exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres (fun _ no => by cases no)
+      exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
         fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
     all_goals simp [Control.realizable, Control.concurrent] at kind
   case share =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres (fun _ no => by cases no)
+    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
       fun d h frames below ctl =>
         (RowControl.share_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case start =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres (fun _ no => by cases no)
+    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
       fun d h frames below ctl =>
         (RowControl.start_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case atomicEnd =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres (fun _ no => by cases no)
+    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
       fun d h frames below ctl =>
         (RowControl.atomicEnd_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case join =>
-    exact .inr ⟨_, _, _, found (join_strands control) sid, fun no => by cases no, rfl, rfl, rfl⟩
+    exact .inr ⟨_, _, _, found (join_strands control) sid, nofun, rfl, rfl, rfl⟩
   case joinOne =>
     obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
-    exact .inr ⟨_, _, _, found strands sid, fun no => by cases no, rfl, rfl, rfl⟩
+    exact .inr ⟨_, _, _, found strands sid, nofun, rfl, rfl, rfl⟩
   case atomicBegin =>
     obtain ⟨_, strands⟩ := ctlAtomicBegin_strands control
-    exact .inr ⟨_, _, _, found strands sid, fun no => by cases no, rfl, rfl, rfl⟩
+    exact .inr ⟨_, _, _, found strands sid, nofun, rfl, rfl, rfl⟩
   all_goals simp [Control.realizable, Control.concurrent] at kind
 
 /-- After a step of a strand that waits at a node, it has left the node or

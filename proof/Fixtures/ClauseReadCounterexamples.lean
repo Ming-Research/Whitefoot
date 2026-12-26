@@ -586,7 +586,7 @@ theorem fails_before_both :
     obtain rfl := Option.some.inj hb
     obtain rfl := Option.some.inj hn
     obtain rfl := List.mem_singleton.1 mem
-    rcases judged with ⟨none_, -⟩ | ⟨scopes, hs, still, -⟩
+    rcases judged with ⟨-, none_, -⟩ | ⟨scopes, hs, still, -⟩
     · exact none_ [["t"], ["k"]] (List.mem_singleton.2 rfl)
     · have same : scopes = [["t"], ["k"]] := by
         have e := Option.some.inj hs
