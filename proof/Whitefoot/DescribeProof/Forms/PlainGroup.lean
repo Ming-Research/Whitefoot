@@ -78,10 +78,11 @@ theorem plainFormsReachEdges : PlainFormsReachEdges := by
       have away : Formed.prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0 := fun kind first => by
         have is : Formed.prodAt fn.body f.point.pos = some s0.stmt.prod := by simp [Formed.prodAt, h.stands]
         exact (first_plain h.caller h.fn_ h.stands group first).2.1 (Option.some.inj (is.symm.trans kind))
-      exact went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row step h.fn_ edge_ noCall noExit
+      have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row step h.fn_ edge_ noCall noExit
         noState h.started going
         (edge_closes h premises free reach others writes row edge_ noCall noExit away slots going)
         (((SourcePt.reading_plain caller).1 _).trans h.own.symm) found on
+      cases c <;> exact took
     ends := fun described s f st ready group at_ _ _ store events rs row => by
       obtain ⟨_, _, _, _, _, does⟩ := takes described s f ready group st at_
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, going⟩ := does.1 _ _ _ row

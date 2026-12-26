@@ -325,17 +325,17 @@ theorem bound_payloads {m : Matched σ} {nm : String → String} {blk : SPos} {a
       cases fields
     · obtain ⟨⟨g, x⟩, act, decl⟩ := z
       obtain ⟨take, pay, eq⟩ := Option.bind_eq_some_iff.1 (each _ mem)
-      cases eq
-      exact ⟨pay, rfl⟩
+      have eq := Prod.mk.inj (Option.some.inj eq)
+      exact ⟨pay.trans (congrArg some eq.1), eq.2.symm⟩
 
 /-- Each edge of a match is an arm's, and each arm has one. -/
 theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List (Act σ)} {v : String}
     {m : Option (Matched σ)} (self : s.stmt = s) (loops : s.prod ≠ "for_stmt") (holds : s.prod ≠ "atomic_stmt")
     (some_ : armedSteps prm src s pos nm after v m ≠ []) :
     ∃ pats, (armsOf s).mapM (patternOf prm src) = some pats ∧
-      (∀ k a, (armsOf s)[k]? = some a → ∃ x, (armedSteps prm src s pos nm after v m)[k]? = some x) ∧
-      ∀ k x, (armedSteps prm src s pos nm after v m)[k]? = some x → ∃ a hold drop zs, (armsOf s)[k]? = some a ∧
-        ArmAdds s pos nm after v m pats a k hold drop zs x := by
+      (∀ (k : Nat) (a : Tree), (armsOf s)[k]? = some a → ∃ x, (armedSteps prm src s pos nm after v m)[k]? = some x) ∧
+      ∀ (k : Nat) x, (armedSteps prm src s pos nm after v m)[k]? = some x → ∃ (a : Tree) hold drop zs,
+        (armsOf s)[k]? = some a ∧ ArmAdds s pos nm after v m pats a k hold drop zs x := by
   generalize is : armedSteps prm src s pos nm after v m = l at some_ ⊢
   unfold armedSteps at is
   cases patterns : (armsOf s).mapM (patternOf prm src) with
@@ -435,7 +435,7 @@ theorem armWrites_bare {prm : RowParams} {src : Source} {act : ActId} {pos : SPo
     {through : Option Place} {v : Owned} (none_ : armBinders a = []) :
     armWrites prm src act pos k (some a) through v = [] := by
   simp only [armWrites, Option.bind_some]
-  cases firstLeaf? a.kids <;> cases prm.arm src a <;> simp [none_]
+  cases firstLeaf? a.kids <;> simp [none_] <;> split <;> rfl
 
 /-- An arm of a value the row holds has each payload written to its binder. -/
 theorem armWrites_held {prm : RowParams} {src : Source} {act : ActId} {pos : SPos} {k : Nat} {a : Tree} {t : Tok}

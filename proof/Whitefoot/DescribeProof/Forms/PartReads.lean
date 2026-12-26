@@ -41,6 +41,28 @@ theorem partRead_rootless {q : PlaceAt} {name : String} {step : SStep} {act : Ac
     (h : q.partRead name step = some act) : rooting act = false :=
   Formed.reading_rootless _ _ _ h
 
+/-- The acts give no root a new version and name nothing again, so that what a
+place held before them it holds after them. -/
+def Steady (acts : List (Act σ)) : Prop := ∀ act ∈ acts, (act.quiet && naming act) = true
+
+theorem steady_nil : Steady ([] : List (Act σ)) := fun _ mem => nomatch mem
+
+theorem steady_append {xs ys : List (Act σ)} (h : Steady xs) (h' : Steady ys) : Steady (xs ++ ys) :=
+  fun act mem => (List.mem_append.1 mem).elim (h act) (h' act)
+
+theorem steady_one {act : Act σ} (h : (act.quiet && naming act) = true) : Steady [act] := fun a mem => by
+  rw [List.mem_singleton.1 mem]
+  exact h
+
+theorem reading_steady {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) :
+    (act.quiet && naming act) = true := by
+  unfold PlaceAt.reading at h
+  split at h
+  · cases h
+    rfl
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
+    rfl
+
 /-- Forming the read of a place asks that the root it reads is in the state, so
 the place is in use, and the read names the place as its walk does. -/
 theorem reading_inUse {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) {st : State σ}
@@ -100,8 +122,8 @@ structure Found (p : Tree) (tag : String) (acts : List (Act (R.setting src))) (q
   is : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) b w → q.Is (st0.applyAll done) b w place
 
 variable (R src m prior s f st0 inputs strand fn rd fuel written) in
-/-- A read at a found place is taken, after other acts that place no root and
-change no store, and names what the store has there: the whole value, or the
+/-- A read at a found place is taken, after other acts that place no root, give
+none a new version and change no store, and names what the store has there: the whole value, or the
 part a step leads to, which the value has. The value is one of the type the
 reading gives the place. -/
 structure PlaceReads : Prop where
@@ -111,7 +133,7 @@ structure PlaceReads : Prop where
       (R.setting src).typed v t = true
   whole : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
-    ∀ {mid out}, Rootless mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
+    ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
     ∀ {v}, b.store.get? place = some (.owned v) → ∀ {name act}, q.reading name = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
     ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ mid)) [act] b b out last ∧
@@ -120,7 +142,7 @@ structure PlaceReads : Prop where
           ((st0.applyAll (done ++ mid ++ [act])).canon name) = some (.owned v)
   part : ∀ {p tag acts q place done b held acc},
     Found R src m prior s f st0 inputs strand fn rd fuel written p tag acts q place done b held acc →
-    ∀ {mid out}, Rootless mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
+    ∀ {mid out}, Steady mid → ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
     ∀ {t}, rd.exprTy (placeExpr p) = some t → ∀ {v}, b.store.get? place = some (.owned v) →
     ∀ {step i}, StepsTo (R.setting src) t v step i → ∀ {name act}, q.partRead name step = some act →
     OnEdge R src f st0 (done ++ mid ++ [act]) →
@@ -147,7 +169,7 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
     {t : (R.setting src).Ty} (type : rd.exprTy (placeExpr p) = some t) {v : Owned}
     (got : b.store.get? place = some (.owned v)) :
     ∀ (xs : List (PartTaken (R.setting src))) (mid : List (Act (R.setting src))) {out : SValuation → Prop},
-      Rootless mid →
+      Steady mid →
       ActsTaken (R.setting src) (st0.applyAll done) mid b b held out →
       (∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index ∧ q.partRead y.name y.step = some y.act) →
       OnEdge R src f st0 (done ++ mid ++ xs.map PartTaken.act) →
@@ -157,17 +179,15 @@ theorem parts_taken (row : AtReads R src env m prior s f st0 strand fn stmt rd f
             contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ mid ++ xs.map PartTaken.act)))
               ((st0.applyAll (done ++ mid ++ xs.map PartTaken.act)).canon y.name) = some (.owned u)
   | [], _, out, _, _, _, _ => ⟨out, .nil _ _ _, fun _ mem => nomatch mem⟩
-  | y :: xs, mid, out, rootless, taken, each, edge => by
+  | y :: xs, mid, out, steady, taken, each, edge => by
     obtain ⟨steps, reading⟩ := each y List.mem_cons_self
     have one_ : done ++ mid ++ [y.act] = done ++ (mid ++ [y.act]) := List.append_assoc _ _ _
     have all_ : done ++ mid ++ (y :: xs).map PartTaken.act = done ++ (mid ++ [y.act]) ++ xs.map PartTaken.act := by simp
     rw [all_] at edge
     have first := edge.before
-    obtain ⟨u, at_, l1, one, value⟩ := reads.part found rootless taken type got steps reading
+    obtain ⟨u, at_, l1, one, value⟩ := reads.part found steady taken type got steps reading
       (by rw [one_]; exact first)
-    have still : Rootless (mid ++ [y.act]) := rootless_append rootless fun act mem => by
-      rw [List.mem_singleton.1 mem]
-      exact partRead_rootless reading
+    have still : Steady (mid ++ [y.act]) := steady_append steady (steady_one (reading_steady reading))
     have after : ActsTaken (R.setting src) (st0.applyAll done) (mid ++ [y.act]) b b held l1 := by
       refine taken.append ?_
       rw [State.applyAll_append] at one

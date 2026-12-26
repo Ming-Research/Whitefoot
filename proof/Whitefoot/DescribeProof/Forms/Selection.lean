@@ -51,7 +51,7 @@ theorem says_holds {f : RelFrame σ.toRelSetting} {x : String} {e : RootEntry σ
     simp only [evalRel, variantOperand, holdsVariant, Term.isRow, readAt, none_, found, variants, held, Cursor.value?,
       Owned.tag?, index, Bool.false_eq_true, ↓reduceIte, Option.bind_some, Option.map_some]
     rcases Decidable.em (tag = i) with same | other
-    · simp [beq_iff_eq.2 same, bne]
+    · simp [beq_iff_eq.2 same]
     · simp [beq_eq_false_iff_ne.2 other, bne]
   | literal t =>
     obtain ⟨bits, signed, a, b, rfl, value, is⟩ := says

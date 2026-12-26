@@ -224,7 +224,7 @@ theorem place_match_takes
   rw [isArmed] at some_
   obtain ⟨pats, patterns, has, adds⟩ := armed_at self loops holds some_
   rw [← isArmed] at has adds
-  have shape : ∀ k x, armed[k]? = some x → ∃ (b : Tree)
+  have shape : ∀ (k : Nat) x, armed[k]? = some x → ∃ (b : Tree)
       (zs : List ((String × String) × Act (R.setting src) × Act (R.setting src))),
       (armsOf pi.stmt)[k]? = some b ∧
       x.1 = .arm tag pats k s!"{pos}.{0} {s!"arm {k}"}" :: (zs.map (·.2.1) ++ ends ++ zs.map (·.2.2)) ∧
@@ -246,7 +246,7 @@ theorem place_match_takes
       refine ⟨b, zs, there, ?_, add.binders, add.established, fun z mem => ⟨t, rest, kids, ?_, (each z mem).2⟩⟩
       · rw [add.steps, hold, drop, List.nil_append, List.append_nil]
       · exact read _ _ _ _ (each z mem).1
-  have member : ∀ k x, armed[k]? = some x → ∀ e ∈ mkEdge fn ⟨name, pos, 0, caller⟩ x.2 k
+  have member : ∀ (k : Nat) x, armed[k]? = some x → ∀ e ∈ mkEdge fn ⟨name, pos, 0, caller⟩ x.2 k
       (testTarget posInfo fn pos 0 (x.2 ++ []) pi.stmt k (testEdge fn.body pos pi.stmt (followingWith fn.body pos) k))
       (as ++ [value] ++ x.1) none [],
       e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
@@ -260,7 +260,7 @@ theorem place_match_takes
     rcases ended with ⟨_, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩
     · exact ⟨within_nil, plain_nil⟩
     · exact ⟨within_one rfl, plain_cons rfl plain_nil⟩
-  have crossA : ∀ k x, armed[k]? = some x → Within x.1 ∧ Plain x.1 := by
+  have crossA : ∀ (k : Nat) x, armed[k]? = some x → Within x.1 ∧ Plain x.1 := by
     intro k x at_
     obtain ⟨b, zs, _, eq, _, _, each⟩ := shape k x at_
     have takes : Rootless (zs.map (·.2.1)) := fun act mem => by
@@ -278,7 +278,7 @@ theorem place_match_takes
     rw [eq]
     exact ⟨within_append (xs := [_]) (within_one rfl) (within_append (within_append takes.within crossE.1) decls.1),
       plain_cons rfl (plain_append (plain_append takes.plain crossE.2) decls.2)⟩
-  have edgeOf : ∀ k x, armed[k]? = some x → mkEdge (σ := R.setting src) fn ⟨name, pos, 0, caller⟩ x.2 k
+  have edgeOf : ∀ (k : Nat) x, armed[k]? = some x → mkEdge (σ := R.setting src) fn ⟨name, pos, 0, caller⟩ x.2 k
       (testTarget posInfo fn pos 0 (x.2 ++ []) pi.stmt k (testEdge fn.body pos pi.stmt (followingWith fn.body pos) k))
       (as ++ [value] ++ x.1) none [] ≠ [] → OnEdge R src f st0 (as ++ [value] ++ x.1) := fun k x at_ ne =>
     onEdge_of_made (fun e mem => row.listed e (member k x at_ e mem)) ne

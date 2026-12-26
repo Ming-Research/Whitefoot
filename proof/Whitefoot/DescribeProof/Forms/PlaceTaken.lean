@@ -194,7 +194,8 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
       (∀ w, first w → CoversUnder (R.setting src) (st0.applyAll (done ++ [value])) b w →
         contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [value])))
           ((st0.applyAll (done ++ [value])).canon name) = some (.owned v)) →
-      ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) mid b b first last) {xs : List (PartTaken (R.setting src))}
+      ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) mid b b first last)
+    {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
     (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
@@ -202,7 +203,8 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
     (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place k) acc done b)
-    (rest : ∀ c out acc, Along R src m prior s f st0 inputs (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c out →
+    (rest : ∀ c out acc,
+      Along R src m prior s f st0 inputs (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c out →
       Stood R src m s f st0 strand (k (.owned v)) acc (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends) c →
       c.place = b.place →
       (∀ w, out w →
@@ -233,13 +235,18 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
   have edgeV : OnEdge R src f st0 (done ++ [value] ++ (mid ++ xs.map PartTaken.act)) := by
     rw [← first_]
     exact edgeR
-  have rootlessV : Rootless (value :: mid) := rootless_cons (reading_rootless _ _ _ whole) rootlessM
+  have steadyV : Steady (value :: mid) := by
+    refine steady_append (xs := [value]) (steady_one (reading_steady whole)) fun act mem => ?_
+    have rootless := rootlessM act mem
+    rw [quietM act mem, Bool.true_and]
+    revert rootless
+    cases act <;> simp [DescribeProof.Formed.rooting, naming]
   have rootlessX : Rootless (xs.map PartTaken.act) := fun act mem => by
     obtain ⟨y, inside, eq⟩ := List.mem_map.1 mem
     rw [← eq]
     exact partRead_rootless (each y inside)
   -- The place is read whole.
-  obtain ⟨first, taken0, value0⟩ := reads.whole found rootless_nil (.nil _ _ _) got whole
+  obtain ⟨first, taken0, value0⟩ := reads.whole found steady_nil (.nil _ _ _) got whole
     (by rw [List.append_nil]; exact edgeV.before)
   rw [List.append_nil] at taken0 value0
   obtain ⟨middle, takenM⟩ := between first (found.along.step taken0) value0
@@ -258,13 +265,15 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
     · subst none_
       exact ⟨middle, .nil _ _ _, fun _ mem => nomatch mem⟩
     · obtain ⟨t, typed, steps⟩ := type none_
-      exact parts_taken row reads found typed got xs (value :: mid) rootlessV takenV
+      exact parts_taken row reads found typed got xs (value :: mid) steadyV takenV
         (fun y mem => ⟨steps y mem, each y mem⟩) edgeX
-  have after0 : ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) (mid ++ xs.map PartTaken.act) b b first last := by
+  have after0 : ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) (mid ++ xs.map PartTaken.act) b b
+      first last := by
     refine takenM.append ?_
     rw [← State.applyAll_append, List.append_assoc]
     exact taken1
-  have value1 := rootless_kept row.laws after0 (along_ edgeV).1 (along_ edgeV).2 (rootless_append rootlessM rootlessX) value0
+  have value1 := rootless_kept row.laws after0 (along_ edgeV).1 (along_ edgeV).2
+    (rootless_append rootlessM rootlessX) value0
   rw [← State.applyAll_append, ← first_] at value1
   rw [← split_] at values1
   have all_ : ActsTaken (R.setting src) (st0.applyAll done) (value :: (mid ++ xs.map PartTaken.act)) b b held last := by
@@ -283,7 +292,8 @@ theorem does_parts_between (row : AtReads R src env m prior s f st0 strand fn st
         rw [← eq]
         exact reading_quiet (each y inside)
   rw [← State.applyAll_append] at quiet
-  have stood1 : Stood R src m s f st0 strand (taking moved place k) acc (done ++ value :: (mid ++ xs.map PartTaken.act)) b :=
+  have stood1 : Stood R src m s f st0 strand (taking moved place k) acc
+      (done ++ value :: (mid ++ xs.map PartTaken.act)) b :=
     ⟨stood.path, fun r mem => stood.valid r (by rw [← quiet.roots]; exact mem)⟩
   rcases ended with ⟨rfl, rfl⟩ | ⟨rfl, root, ver, atRoot, direct, empty, rfl⟩
   · simp only [List.append_nil] at rest
