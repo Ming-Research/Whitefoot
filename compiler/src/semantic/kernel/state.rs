@@ -115,6 +115,11 @@ impl Point {
     }
 }
 
+/// Where a relation's read of a measure states its bound [STATE-2]: the
+/// point, the measure and the one that bounds it, and the variant some value
+/// holds where the bound is stated.
+type BoundedAt = (Point, ValueId, ValueId, Option<(ValueId, u32)>);
+
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
 #[derive(Clone)]
@@ -215,7 +220,7 @@ pub(crate) struct State<'f> {
     /// The measures relations read, each with the point and the measure that
     /// bounds it there, and the variant some value holds where the bound is
     /// stated [`State::first_bounded`].
-    bounded: HashSet<(Point, ValueId, ValueId, Option<(ValueId, u32)>)>,
+    bounded: HashSet<BoundedAt>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.

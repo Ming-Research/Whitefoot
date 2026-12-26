@@ -38,7 +38,7 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded_optional};
+use super::relation_shadow::{RelationSite, VALUE_ROLES, recorded_optional};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -399,7 +399,7 @@ impl Checker<'_, '_> {
             let usage =
                 self.types
                     .declarations
-                    .use_at(check_context, pbase, LexicalUseRole::PlaceBase)?;
+                    .use_at_roles(check_context, pbase, &VALUE_ROLES)?;
             if let ResolvedTarget::Source { declaration, .. } = usage.target()
                 && let Some(local) = bindings.get(&declaration)
             {

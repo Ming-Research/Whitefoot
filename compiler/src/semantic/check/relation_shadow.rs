@@ -685,7 +685,7 @@ struct Environment<'env, 'unit> {
 }
 
 /// The roles a place base's name is used in, by the site it is written at.
-const VALUE_ROLES: [LexicalUseRole; 3] = [
+pub(super) const VALUE_ROLES: [LexicalUseRole; 3] = [
     LexicalUseRole::PlaceBase,
     LexicalUseRole::InvariantValue,
     LexicalUseRole::ProofValue,
