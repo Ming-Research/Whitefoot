@@ -271,11 +271,12 @@ theorem node_of_prod {n : Tree} {p : String} (named : p ≠ "") (h : n.prod = p)
   | leaf t => exact absurd h.symm named
   | node q ks => exact ⟨ks, by rw [show q = p from h]⟩
 
-/-- No parameter of a function of a source read truly has a name the machine
-or the states keep for something else. -/
-theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+/-- A function of a source read truly is read from a declaration the grammar
+derives, whose tokens the lexer formed. -/
+theorem fn_derived {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
-    ∀ p ∈ f.params, OwnName p := by
+    ∃ dks, readFn (.node "fn_decl" dks) = f ∧ Shapes (.ref "fn_decl") [.node "fn_decl" dks] ∧
+      ∀ t ∈ (Tree.node "fn_decl" dks).tokens, t.shaped = true := by
   obtain ⟨d, hd, prod, rfl⟩ := reads.functions f hf
   obtain ⟨kind, bs, tree, toks, derived, item, hi, hk⟩ := reads.derived d hd
   obtain ⟨hall, hflat, hder⟩ := RenderInv.judgeRecord_derived derived
@@ -287,7 +288,15 @@ theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   obtain ⟨ip, iks, rfl, hk⟩ := kid_of_kids hk
   obtain ⟨dks, rfl⟩ := node_of_prod (by decide) prod
   have itemShapes := shapes_node shapes start items (List.mem_singleton.2 rfl)
-  have declShapes := shapes_kid (shapes_kid itemShapes hi) hk
+  exact ⟨dks, rfl, shapes_kid (shapes_kid itemShapes hi) hk,
+    fun t mem => shaped t (tokens_kid hi (tokens_kid hk mem))⟩
+
+/-- No parameter of a function of a source read truly has a name the machine
+or the states keep for something else. -/
+theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
+    ∀ p ∈ f.params, OwnName p := by
+  obtain ⟨dks, rfl, declShapes, shaped⟩ := fn_derived reads hf
   intro p hp
   have hp : p ∈ List.filterMap (fun p : Tree => (firstLeaf? p.kids).map Tok.text)
       (match dks.find? (fun k : Tree => k.prod == "param_list") with
@@ -307,8 +316,8 @@ theorem params_own {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
     obtain ⟨t, rest, rfl, ident⟩ := param_ident (shapes_kid (shapes_kid declShapes inside) mem)
     have eq : t.text = p := Option.some.inj eq
     rw [← eq]
-    exact ident_own (shaped t (tokens_kid hi (tokens_kid hk (tokens_kid inside (tokens_kid mem
-      (tokens_kid List.mem_cons_self (List.mem_singleton.2 rfl))))))) ident
+    exact ident_own (shaped t (tokens_kid inside (tokens_kid mem
+      (tokens_kid List.mem_cons_self (List.mem_singleton.2 rfl))))) ident
 
 end FormsProof
 
