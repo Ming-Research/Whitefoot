@@ -16,6 +16,10 @@ different reference parameters, one a write, select storage apart in the
 present store. `RowApartOn` is what the answer of a node of its function
 (`rowApart`) says of it.
 
+Where members of a parallel run overlap, both speak only of the parameters the
+function's row names (`ParamKept`). PAR-1 compares the members by the rows of
+their calls, so a member may move or end what only another's contract reads.
+
 The caller may have gone on, or ended, since the call. Its references are read
 as they were at the call and every other root in the present store
 (`Store.recall`).
@@ -181,6 +185,29 @@ inductive ComparedAs [ContractReads K] (callee : Boundary T K) (args : List Call
           steps := (ch rd.param).steps ++
             rd.stepsAt false callee args ((rd.param, ch rd.param) :: callee.chosenPaths args ch rd.others) }
 
+/-! ## The parameters whose arguments are kept -/
+
+/-- An entry of the function's row, a read or a write, starts at parameter
+`x`. -/
+def Boundary.RowNames (b : Boundary T K) (x : String) : Prop := ∃ e ∈ b.row, e.root = x
+
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
+
+/-- The parameters of a function whose arguments keep what they were passed up
+to machine `m`: every one where no group's permission was taken, and those its
+row names otherwise. Members are compared by the rows of their calls [PAR-1],
+which leave out what only a contract reads, so another member may take that
+away once the call's requirements were proved [EFF-5]. -/
+def ParamKept (m : Machine P) (b : Boundary T K) (x : String) : Prop := b.RowNames x ∨ NoneTaken m
+
+/-- Where two places both start at reference parameters, `ok` holds of the
+two. -/
+def RootsKept (ok : String → Prop) (a b : SRoot) : Prop := ∀ x y, a = .refParam x → b = .refParam y → ok x ∧ ok y
+
 /-! ## What holds of an activation -/
 
 /-- A cover of the function's own paths at parameter `x`, with the steps it
@@ -191,7 +218,8 @@ def OverlapAt.CoverAt [ContractReads K] (o : OverlapAt T) (self : Boundary T K) 
 
 /-- The covers a caller of `bnd` compares keep apart in a store, for
 activation `act`, as they resolve at a point (`o`): the caller compared
-exactly these across two arguments [EFF-5].
+exactly these across two arguments [EFF-5]. The first three speak of the
+parameters `ok` holds of.
 
 - `apart`: two covers at different reference parameters, one a write, that
   meet their bounds and shapes select storage apart, bases of ranges and the
@@ -203,16 +231,17 @@ exactly these across two arguments [EFF-5].
   elements, an empty one included (`Sel.Outside`), and the whole of it is apart
   from the window.
 - `constant`: a parameter the row writes refers to no named constant. -/
-structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
+structure CoversApart [DecidableEq T] [ContractReads K] (ok : String → Prop) (bnd : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop where
-  apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ X Y,
+  apart : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → ok x → ok y → (v || w) = true → ∀ X Y,
     (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → X.Apart Y
-  around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → (v || w) = true → ∀ k Z Y,
+  around : ∀ v w x y xs ys, o.CoverAt bnd v x xs → o.CoverAt bnd w y ys → x ≠ y → ok x → ok y → (v || w) = true →
+    ∀ k Z Y,
     (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z →
     (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act Y → Y.clears Z
   removed : ∀ v w x y xs ys t a, o.CoverAt bnd v x xs → o.CoverAt bnd w y (ys ++ [.part t a]) → x ≠ y →
-    (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
+    ok x → ok y → (v || w) = true → a.holdsLast = true → ∀ W, (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val now act (.one W) →
     (∀ k Z, PlainSteps (xs.take k) → (⟨.refParam x, xs.take k⟩ : RPlace T).Stands o.tc val now act Z → Z.Outside W) ∧
       ∀ X, PlainSteps xs → (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X → X.Apart (.one W)
   constant : ∀ e ∈ bnd.row, e.cat = .writes → ∀ u, rootSel now act (.refParam e.root) = some u →
@@ -221,12 +250,23 @@ structure CoversApart [DecidableEq T] [ContractReads K] (bnd : Boundary T K) (o 
 /-- What a node's answer that two places of different roots are apart
 (`rowApart`) says of a store: a place that meets its bounds and shapes is
 apart from the other where that one does too (`Sel.Apart`), and clears the storage of every
-part of the other's path that does. -/
-def RowApartOn [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
+part of the other's path that does. Of two places at reference parameters it
+speaks where `ok` holds of both. -/
+def RowApartOn [DecidableEq T] [ContractReads K] (ok : String → Prop) (self : Boundary T K) (o : OverlapAt T) (val : Valuation)
     (now : Store) (act : ActId) : Prop :=
-  ∀ (p q : RPlace T) (y : Sel), (rowApart self o p q = true ∨ rowApart self o q p = true) →
+  ∀ (p q : RPlace T) (y : Sel), RootsKept ok p.root q.root → (rowApart self o p q = true ∨ rowApart self o q p = true) →
     q.Stands o.tc val now act y →
     (∀ x, p.Stands o.tc val now act x → x.Apart y) ∧ ∀ k z, (p.take k).Stands o.tc val now act z → y.clears z
+
+/-- Answers that `pr` gives and that are true of store `st`, those whether two
+places are apart left aside, from which OWN-7's judgment separates two
+locations. A verdict stands on the answers it uses, so it stands where another
+answer given with them is no longer true. -/
+def SeparatedByTrue [DecidableEq T] (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (st : Store)
+    (act : ActId) (l l' : Loc T) : Prop :=
+  ∃ given : Query T → Bool,
+    (∀ q, given q = true → pr q = true ∧ (q.isApart = false → q.holds tc val st act = true)) ∧
+      judgeLoc tc given l l' = .disjoint
 
 /-! ## The premises -/
 
@@ -236,6 +276,27 @@ structure AtNode (prog : Prog T K) (r : Realization T P) (pt : P) (gn : String) 
   site : r.site pt = some (gn, k)
   fn : prog.fn? gn = some g
   body : g.body = some b
+
+/-- Where a running frame of machine `m` stands at a call node, each pair of
+paths EFF-5 compares there and separates, by the state's answers and those of
+the function's row, is separated by answers of theirs that are true at `m`
+(`SeparatedByTrue`). `CallProof.callsJudgedTruly` derives it where every
+answer of the state is true (`AnswersHoldAt`). Where members of a run overlap,
+one of them may end an answer another's state still gives [PAR-1], and only
+the answers that separate the arguments are asked for. #1967 owes it of a
+machine at which no permission was taken (`NoneTaken`), and #2118 of every
+machine of an execution that took one, after the members' join too. -/
+def CallsJudgedTrulyAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
+    (site : CallSite) (callee : Boundary T K) (x y : CallEffect) (l l' : Loc T),
+    RunningFrame c env m s st fr → AtNode prog r fr.point fn i f b → (b.node i).callSite? = some site →
+    boundaryOf prog site.callee = some callee →
+    (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
+    (x.access.write || y.access.write) = true →
+    (r.states fn i).resolve x.access.path = some l → (r.states fn i).resolve y.access.path = some l' →
+    judgeLoc (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr l l' = .disjoint →
+    SeparatedByTrue (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act l l'
 
 /-- The step of strand `s` at machine `m₀` runs a row of frame `g` and gives
 machine `m₁`, in which activation `act` has begun: no frame of `m₀` is of it
@@ -340,8 +401,10 @@ activation at a call node, each reference passed was formed from a path of its
 argument's set (`PassedPaths`) that selects it in the store the step leaves,
 within its bounds and shapes (`Realization.StillSelects`). A reference is
 formed within its bounds and ends when an operation takes its storage away, the
-call's other arguments among them, and chapter 9 judges neither. Only a
-reference argument gives a parameter a referent. -/
+call's other arguments among them, and chapter 9 judges neither. Where a member
+overlaps the caller, the path selects it there for each parameter the callee's
+row names (`ParamKept`). Only a reference argument gives a parameter a
+referent. -/
 def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (s : StrandId) (st : Strand P) (g : Frame P) (m₁ : Machine P) (act : ActId) (gn : String)
@@ -350,7 +413,8 @@ def PassedPathsStandAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Pr
     (gb.node k).callSite? = some site → boundaryOf prog site.callee = some callee →
     (∃ ch, PassedPaths r m₀ g gn k callee site.args m₁ act ch ∧
       ∀ x paths, callee.argument site.args x = some (.ref paths) →
-        ∃ u, rootSel m₁.store act (.refParam x) = some u ∧ r.StillSelects m₀ g gn k m₁.store (ch x) u) ∧
+        ∃ u, rootSel m₁.store act (.refParam x) = some u ∧
+          (ParamKept m₁ callee x → r.StillSelects m₀ g gn k m₁.store (ch x) u)) ∧
     ∀ x u, rootSel m₁.store act (.refParam x) = some u → ∃ paths, callee.argument site.args x = some (.ref paths)
 
 /-- Owed by part L4's frame invariant (#814): at each frame of machine `m`, one
@@ -433,7 +497,8 @@ they are what the paths that named them still select in that store.
 Where a step at a call node began the activation, the path of each argument
 that a cover names selects, under the caller's values at the step and with its
 references as they were then, a selection the parameter's referent begins,
-within its bounds and shapes (`Realization.StillSelects`). The
+within its bounds and shapes (`Realization.StillSelects`), for each parameter
+whose argument is kept (`ParamKept`). The
 references of that store are well formed for the caller. An overlapped run's
 member has its starter's referents [WAIT-2], and the entry's first activation
 those it began with. -/
@@ -451,7 +516,7 @@ def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C
           (∃ paths, f.boundary.argument site.args x = some (.ref paths)) ∧
           (u.RootsIn fun R => (ms q).store.recalls (ms p).store fr.act R = false ∧
             (ms j).store.recalls (ms p).store g.act R = false) ∧
-          r.StillSelects (ms j) g gn k (ms p).store (ch x) u) ∧
+          (ParamKept (ms p) f.boundary x → r.StillSelects (ms j) g gn k (ms p).store (ch x) u)) ∧
     (∀ j s₀ st₀ g k, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) fr.act → j < q →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none →
       SameReferents f.boundary (ms p).store (ms q).store fr.act (ms j).store g.act) ∧
@@ -460,7 +525,8 @@ def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C
 
 /-- The paths a call passed for activation `act` select in the store of turn
 `p` what each parameter a cover names was passed when the activation began
-(`Realization.StillSelects`). It speaks of an activation a call node began,
+(`Realization.StillSelects`), where the parameter's argument is kept
+(`ParamKept`). It speaks of an activation a call node began,
 whether or not one of its frames has run. -/
 def ActivationPathsKept [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) (act : ActId) : Prop :=
@@ -469,7 +535,8 @@ def ActivationPathsKept [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     f.body = some b →
     ∃ ch, PassedPaths r (ms j) g gn k f.boundary site.args (ms (j + 1)) act ch ∧
       ∀ w cv x u, (w, cv) ∈ comparedCovers f.boundary → cv.root = .refParam x →
-        rootSel (ms (j + 1)).store act (.refParam x) = some u → r.StillSelects (ms j) g gn k (ms p).store (ch x) u
+        rootSel (ms (j + 1)).store act (.refParam x) = some u → ParamKept (ms p) f.boundary x →
+        r.StillSelects (ms j) g gn k (ms p).store (ch x) u
 
 /-! ## The call that starts an execution [PROG-3] -/
 
@@ -492,18 +559,18 @@ structure EntryCall (T : Type) where
 /-- What a call that passed the referents of activation `act` in store `start`
 still selects in store `now`, read as `ActivationKeepsArguments` reads a call
 of the program: the path of each argument a cover names selects, within its
-bounds and shapes, what the parameter's referent begins, and the caller's
-references are well formed. -/
-def EntryCall.Selects [DecidableEq T] [ContractReads K] (e : EntryCall T) (callee : Boundary T K) (start : Store)
-    (act : ActId) (now : Store) : Prop :=
+bounds and shapes, what the parameter's referent begins, for the parameters
+`ok` holds of, and the caller's references are well formed. -/
+def EntryCall.Selects [DecidableEq T] [ContractReads K] (e : EntryCall T) (ok : String → Prop) (callee : Boundary T K)
+    (start : Store) (act : ActId) (now : Store) : Prop :=
   heldWellFormed (start.recall now e.act) e.act = true ∧
   ∀ w cv x u, (w, cv) ∈ comparedCovers callee → cv.root = .refParam x → rootSel start act (.refParam x) = some u →
     (∃ paths, callee.argument e.site.args x = some (.ref paths)) ∧
     (u.RootsIn fun R => start.recalls now act R = false ∧ start.recalls now e.act R = false) ∧
-    ∃ l u', e.state.resolve (e.passed x) = some l ∧
+    (ok x → ∃ l u', e.state.resolve (e.passed x) = some l ∧
       l.heldAt e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = true ∧
       l.targetHeld e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = true ∧
-      l.select e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = some u' ∧ u.IsPrefix u'
+      l.select e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = some u' ∧ u.IsPrefix u')
 
 /-- The start is the ordinary call `e` of a function with boundary `callee`,
 which reads its paths as `o` and its positions as `v` at its entry node, and
@@ -528,7 +595,7 @@ structure EntryCall.Made [DecidableEq T] [ContractReads K] (e : EntryCall T) (ca
   judged : eff5Check (e.state.withRow (Boundary.outside : Boundary T K)) callee e.site = none
   answers : ∀ q, e.state.pr q = true → q.holds e.state.tc e.val start e.act = true
   chosen : ∀ y paths, callee.argument e.site.args y = some (.ref paths) → e.passed y ∈ paths
-  selects : e.Selects callee start act start
+  selects : e.Selects (fun _ => True) callee start act start
   owned : ∀ y, (∃ x, (e.passed y).root = .binding x) ∨
     (∃ k, (e.passed y).root = .constant k) ∧ ∀ w ∈ callee.row, w.root = y → w.cat ≠ .writes
   plain : ∀ y l, e.state.resolve (e.passed y) = some l → PlainSteps l.allSteps
@@ -550,14 +617,16 @@ def EntryCallMade [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : P
 
 /-- What the entry was passed is still what the paths of the call `e` select in
 the store of turn `p` of an execution, while the entry's activation is in use
-there: what `ActivationKeepsArguments` says of a call of the program. No step
+there: what `ActivationKeepsArguments` says of a call of the program, of the
+same parameters (`ParamKept`). No step
 takes that storage away, for the reason it takes none of another call's
 arguments: the call judged the entry's row against them. -/
 def EntryCallKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
   InUse c env ms p (startFrame (P := P) c).act →
     ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
-      e.Selects f.boundary (Machine.start c : Machine P).store (startFrame (P := P) c).act (ms p).store
+      e.Selects (ParamKept (ms p) f.boundary) f.boundary (Machine.start c : Machine P).store (startFrame (P := P) c).act
+        (ms p).store
 
 /-- What `ArgumentsStillSelect` says of the store of one turn `p` of an
 execution that call `e` starts: each activation in use there (`InUse`) keeps

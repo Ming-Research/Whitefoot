@@ -928,6 +928,7 @@ import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
 import Whitefoot.CallProof.Standing
+import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart

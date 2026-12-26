@@ -169,6 +169,11 @@ def inUse (bs : List Beginning) (p : Nat) (m : Machine Pt) (act : ActId) : Bool 
 
 /-! ## The conclusion -/
 
+/-- Whether the argument of parameter `y` is kept up to machine `m`
+(`ParamKept`). -/
+def paramKept (m : Machine Pt) (f : Fn T Clause) (y : String) : Bool :=
+  f.boundary.row.any (·.root == y) || m.members.all fun z => !z.2.taken
+
 def rootsIn (x : Sel) (ok : Root → Bool) : Bool :=
   x.places.all (fun p => ok p.root) && x.base?.all fun b => ok b.root
 
@@ -197,12 +202,10 @@ def Case.keeps (x : Case) (later : Sel → Sel → Bool) (b : Beginning) (f : Fn
       let st := b.before.store.recall m.store act
       let o := x.states gn k
       let selects := fun (y : String) (a : CodePath) =>
-        match rootSel n.store b.act (.refParam y), o.resolve a with
-        | none, _ => true
-        | some _, none => false
-        | some w, some l => clear w && l.heldAt o.tc values st act (fun _ => none) &&
+        (rootSel n.store b.act (.refParam y)).all fun w => clear w && (!paramKept m f y ||
+          (o.resolve a).any fun l => l.heldAt o.tc values st act (fun _ => none) &&
             l.targetHeld o.tc values st act (fun _ => none) &&
-            (l.select o.tc values st act (fun _ => none)).any (later w)
+            (l.select o.tc values st act (fun _ => none)).any (later w))
       let passed := fun (y : String) (a : CodePath) =>
         match x.real.selectedAt b.before b.frame gn k a, rootSel b.after.store b.act (.refParam y) with
         | some w, some w' => prefixSel w' w
@@ -384,8 +387,9 @@ def Case.pathsPlain (x : Case) : Bool :=
             | _ => true
       | _ => true
 
-/-- `ActivationPathsKept` of an activation begun as `b`, in the store of `m`. -/
-def Case.pathsKept (x : Case) (b : Beginning) (m : Machine Pt) : Bool :=
+/-- `ActivationPathsKept` of an activation begun as `b`, in the store of `m`;
+with `all`, of every parameter a cover names, whether kept or not. -/
+def Case.pathsKept (x : Case) (b : Beginning) (m : Machine Pt) (all : Bool := false) : Bool :=
   (x.nodeAt b.frame.point).all fun (gn, k, _, gb) => (gb.node k).callSite?.all fun site =>
     (x.prog.fn? site.callee).all fun f => f.body.isNone || f.boundary.refParams.all fun y =>
       !(comparedCovers f.boundary).any (fun (_, c) => c.root == .refParam y) ||
@@ -395,9 +399,10 @@ def Case.pathsKept (x : Case) (b : Beginning) (m : Machine Pt) : Bool :=
           let st := b.before.store.recall m.store act
           match f.boundary.argument site.args y with
           | some (.ref paths) => paths.any fun a =>
-              (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) && (o.resolve a).any fun l =>
-                l.heldAt o.tc values st act (fun _ => none) && l.targetHeld o.tc values st act (fun _ => none) &&
-                  (l.select o.tc values st act (fun _ => none)).any (prefixSel u)
+              (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) && ((!all && !paramKept m f y) ||
+                (o.resolve a).any fun l => l.heldAt o.tc values st act (fun _ => none) &&
+                  l.targetHeld o.tc values st act (fun _ => none) &&
+                  (l.select o.tc values st act (fun _ => none)).any (prefixSel u))
           | _ => false
 
 /-- `SiblingsKeepArguments` of the `p`-th step: it keeps the argument paths of
@@ -448,7 +453,21 @@ def Case.startsPassValues (x : Case) (t : Taken) : Bool :=
   | some (.start _ args _ _ _) => args.all fun (_, h) => h.targets.isNone
   | _ => true
 
-/-- `AnswersHoldAt`. -/
+/-- `CallsJudgedTrulyAt`: at a call node, the verdicts EFF-5 takes stand on
+those of the state's answers that are true at the machine, all of them given. -/
+def Case.judgedTruly (x : Case) (m : Machine Pt) : Bool :=
+  (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, f, b) => (b.node i).callSite?.all fun site =>
+    (x.prog.fn? site.callee).all fun g =>
+      let o := (x.states fn i).withRow f.boundary
+      let given := fun q => o.pr q && (q.isApart || q.holds cells values m.store fr.act)
+      (comparedPairs (callAccesses g.boundary site.args) (footprint g.boundary site.args) (keySetReads site)).all
+        fun (a, b) => !(a.access.write || b.access.write) ||
+          match o.resolve a.access.path, o.resolve b.access.path with
+          | some l, some l' => judgeLoc o.tc o.pr l l' != .disjoint || judgeLoc o.tc given l l' == .disjoint
+          | _, _ => true
+
+/-- `AnswersHoldAt`, which no premise asks for: a member that overlaps may end
+an answer another's state still gives. -/
 def Case.answersHold (x : Case) (m : Machine Pt) : Bool :=
   (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, _, _) =>
     x.facts.all fun (pt, q) => pt != (x.number fn, i) || q.holds cells values m.store fr.act
@@ -466,11 +485,11 @@ def Case.passedStand (x : Case) (b : Beginning) : Bool :=
           let o := x.states gn k
           let act := b.frame.act
           let st := b.before.store.recall b.after.store act
-          match rootSel b.after.store b.act (.refParam y), o.resolve a with
-          | some u, some l => (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) &&
-              l.heldAt o.tc values st act (fun _ => none) && l.targetHeld o.tc values st act (fun _ => none) &&
-              (l.select o.tc values st act (fun _ => none)).any (prefixSel u)
-          | _, _ => false
+          (rootSel b.after.store b.act (.refParam y)).any fun u =>
+            (x.real.selectedAt b.before b.frame gn k a).any (prefixSel u) && (!paramKept b.after f y ||
+              (o.resolve a).any fun l => l.heldAt o.tc values st act (fun _ => none) &&
+                l.targetHeld o.tc values st act (fun _ => none) &&
+                (l.select o.tc values st act (fun _ => none)).any (prefixSel u))
       | _ => (rootSel b.after.store b.act (.refParam y)).isNone
 
 /-- The premises an execution does not meet, by name. An execution that stops
@@ -490,7 +509,7 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("ReferencesKept", x.referencesKept ms bs),
     ("PassedStatesHeldAt", ms.zipIdx.all fun (m, p) => x.statesHeld ms bs p m),
     ("SiblingsKeepArguments", steps.all fun (t, p) => x.siblingsKeep bs t p),
-    ("AnswersHoldAt", ms.all x.answersHold),
+    ("CallsJudgedTrulyAt", ms.all x.judgedTruly),
     ("FramesHoldReferencesAt", ms.all referencesHeld),
     ("PassedPathsStandAt", bs.all x.passedStand)]
   (checks.filter fun c => !c.2).map (·.1)
@@ -843,11 +862,11 @@ meets every premise. -/
 #eval expectEq "a removal after the return" (takenAfter.failures, takenAfter.lost false) ([], true)
 
 /- An interleaving where the member takes the element before the other member
-makes its call is refused by the bound that call was accepted under, and by
-the path it passes, which no longer stands. -/
+makes its call is refused by the path that call passes, which no longer
+stands. -/
 #eval expectEq "a removal by a nested member"
   (memberTakes.refusals.contains ["SiblingsKeepArguments"],
-    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["AnswersHoldAt", "PassedPathsStandAt"])
+    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["PassedPathsStandAt"])
   (true, [])
 
 /-! ## A removal beside an element [EFF-5] -/

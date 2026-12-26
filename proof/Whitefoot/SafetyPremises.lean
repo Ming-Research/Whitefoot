@@ -246,14 +246,8 @@ structure CallPremises : Prop where
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- No parallel group's permission was taken in the execution up to the
-machine: each member ran in order on the strand that reached its group, or no
-group was reached [PAR-1]. A machine keeps every member its execution began,
-so this says it of the whole execution so far, as does the kind below. -/
-def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
-
 /-- An execution up to the machine took a group's permission, whose members
-are strands of their own. -/
+are strands of their own: the other kind beside `NoneTaken`. -/
 def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
 
 /-- Each machine is of one of the two kinds. -/

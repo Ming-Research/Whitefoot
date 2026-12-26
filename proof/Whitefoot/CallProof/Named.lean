@@ -11,7 +11,8 @@ reference parameter is under an entry of the function's row
 (`cover_of_write`), and the call that began the activation shows a write that
 names the storage in turn (`Linked.names`). At the activation whose argument
 steps through the storage, no written cover names it: what the parameter
-refers to lies strictly inside (`Inside`), so a cover of another parameter
+refers to lies strictly inside (`Inside`), so a cover of another parameter,
+which the row names since it is written,
 would meet the argument (`CoversApart.spares`).
 -/
 
@@ -169,10 +170,16 @@ variable {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {st : Store} 
 
 /-- No written cover names a storage that what a parameter refers to lies
 strictly inside. -/
-theorem _root_.Kernel.CoversApart.spares (H : CoversApart self o val st act) {k : Bool} {x : String}
-    {xs : List (StepR T)} {u : Sel} {w : Place} (cx : o.CoverAt self k x xs) (hu : rootSel st act (.refParam x) = some u) (inside : Inside u w) :
+theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart ok self o val st act)
+    (named : ∀ e ∈ self.row, ok e.root) {k : Bool} {x : String} (kx : ok x) {xs : List (StepR T)} {u : Sel} {w : Place}
+    (cx : o.CoverAt self k x xs) (hu : rootSel st act (.refParam x) = some u) (inside : Inside u w) :
     ¬ CoverNames self o val st act w := by
   rintro ⟨y, ts, cy, names⟩
+  have ky : ok y := by
+    obtain ⟨_, mem, root, _⟩ := cy
+    obtain ⟨en, he, _, start⟩ := cover_write mem
+    rw [SRoot.refParam.inj (root.symm.trans start)]
+    exact named en he
   have start : (⟨.refParam x, xs.take 0⟩ : RPlace T).Stands o.tc val st act u := by
     rw [List.take_zero]
     exact stands_of_steps List.not_mem_nil hu rfl
@@ -194,10 +201,10 @@ theorem _root_.Kernel.CoversApart.spares (H : CoversApart self o val st act) {k 
   · have write : (k || true) = true := Bool.or_true _
     rcases names with ⟨X, hX, under⟩ | ⟨ts', t, p, rfl, last, hW⟩
     · obtain ⟨q, hq, cov⟩ := ov_holds_iff.mp under
-      have clear := clears_iff.mp (H.around k true x y xs ts cx cy same write 0 u X start hX) q hq
+      have clear := clears_iff.mp (H.around k true x y xs ts cx cy same kx ky write 0 u X start hX) q hq
       rw [ov_covers_trans cov inside.2] at clear
       cases clear
-    · refine inside.within ((H.removed k true x y xs ts' t p cx cy same write last w hW).1 0 u ?_ start)
+    · refine inside.within ((H.removed k true x y xs ts' t p cx cy same kx ky write last w hW).1 0 u ?_ start)
       rw [List.take_zero]
       exact fun b hb => absurd hb List.not_mem_nil
 
@@ -240,41 +247,12 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
     (own : ∀ c l, (true, c) ∈ comparedCovers self → c.root = .refParam y → o.resolve c = some l →
       ∃ ts, l = .path ⟨.refParam y, ts⟩)
     (reaches : o.ReachesStorage val st act targets x.path w) : CoverNames self o val st act w := by
-  obtain ⟨A, hA⟩ : ∃ A : PathAccess, A = { x with
-      path := { root := .refParam y, steps := staticPrefix self.valueParams x.path.steps } } := ⟨_, rfl⟩
-  have shown : A ∈ exhibited prog self b := by
-    unfold exhibited
-    refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr lt, List.mem_filterMap.mpr ⟨x, mem, ?_⟩⟩
-    rw [hA]
-    simp only [project, root]
-  have row : ∃ e ∈ self.row, e.states A = true := by
-    unfold eff2Check at exact_
-    dsimp only at exact_
-    split at exact_
-    · cases exact_
-    · rename_i none_
-      have states := List.find?_eq_none.mp none_ A shown
-      cases any : self.row.any (·.states A) with
-      | false =>
-        have fails : (!self.row.any (·.states A)) = true := by
-          rw [any]
-          rfl
-        exact absurd fails states
-      | true => exact List.any_eq_true.mp any
-  obtain ⟨e, he, says⟩ := row
-  unfold Entry.states at says
-  obtain ⟨says, kind⟩ := Bool.and_eq_true_iff.mp says
-  obtain ⟨name, steps⟩ := Bool.and_eq_true_iff.mp says
-  have name : y = e.root := by
-    rw [hA] at name
-    exact SRoot.refParam.inj (eq_of_beq name)
+  obtain ⟨e, he, name, steps, wrote⟩ := stated_by_row exact_ lt mem root
   subst name
   have writes : (e.cat == .writes) = true := by
-    rw [hA] at kind
-    simpa [write] using kind
-  have pre : e.steps <+: x.path.steps := by
-    rw [hA] at steps
-    exact (List.isPrefixOf_iff_prefix.mp steps).trans (ViewsProof.staticPrefix_prefix _ _)
+    rw [wrote write]
+    rfl
+  have pre : e.steps <+: x.path.steps := steps.trans (ViewsProof.staticPrefix_prefix _ _)
   have cover : (true, ({ root := .refParam e.root, steps := e.steps } : CodePath)) ∈ comparedCovers self := by
     rw [← writes]
     exact row_cover he
@@ -330,12 +308,13 @@ end
 
 section
 variable {og o : OverlapAt T} {vg v : Valuation} {S s : Store} {ga a : ActId} {tg : Nat × String → Option Sel}
-  {callee : Boundary T K} {ch : String → CodePath} {args : List CallArg}
+  {callee : Boundary T K} {ch : String → CodePath} {args : List CallArg} {ok : String → Prop}
 
 /-- Where a written cover of the callee names a storage, a write the call
 shows at the caller's node names it too, under the argument passed for the
 cover's parameter. -/
-theorem Linked.names (L : Linked og vg S ga tg callee args o v s a ch) {w : Place}
+theorem Linked.names (L : Linked ok og vg S ga tg callee args o v s a ch) (named : ∀ e ∈ callee.row, ok e.root)
+    {w : Place}
     (called : ∀ en ∈ callee.row, ∀ l l', o.resolve ⟨.refParam en.root, en.steps⟩ = some l →
       og.resolve (ch en.root) = some l' → ∃ l'', og.resolve { ch en.root with
         steps := (ch en.root).steps ++ en.steps.map (substStep callee args) } = some l'')
@@ -350,7 +329,12 @@ theorem Linked.names (L : Linked og vg S ga tg callee args o v s a ch) {w : Plac
       exact ⟨u, hu⟩
     · obtain ⟨_, u, hu, _⟩ := steps_of_stands hW
       exact ⟨u, hu⟩
-  obtain ⟨e, l, u', write, _, in_, start, ⟨paths, arg⟩, entry, hl, _, _, _, _, go⟩ := L.lands cy hu
+  have ky : ok y := by
+    obtain ⟨_, mem, root, _⟩ := cy
+    obtain ⟨en, he, _, start⟩ := cover_write mem
+    rw [SRoot.refParam.inj (root.symm.trans start)]
+    exact named en he
+  obtain ⟨e, l, u', write, _, in_, start, ⟨paths, arg⟩, entry, hl, _, _, _, _, go⟩ := L.lands ky cy hu
   obtain ⟨en, he, name, res, path⟩ := entry rfl
   subst name
   obtain ⟨l', hl'⟩ := called en he _ _ res hl

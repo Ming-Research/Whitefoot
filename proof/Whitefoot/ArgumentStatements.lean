@@ -183,7 +183,8 @@ def PassedStatesHeldAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms 
 paths passed for each activation in use under another member of it
 (`ActivationPathsKept`), at every turn of the execution before turn `p`. The
 members' accesses are disjoint where they may overlap, and no row of either
-says so. -/
+says so. Two members were taken, so it speaks of the parameters the rows name
+(`ParamKept`): PAR-1 leaves a read of a contract out of what it compares. -/
 def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (q : Nat) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
@@ -196,9 +197,10 @@ def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (
 /-- In an execution of code that realizes an accepted program, the paths passed
 for an activation's reference arguments select, while the activation is in use
 at turn `p`, what they selected when it began (`ArgumentsStillSelectAt`), those
-of the call that starts the execution among them:
-nothing the activation or one beside it writes takes the storage they name away
-or moves it. A callee writes only under the paths its row substitutes, which
+of the call that starts the execution among them. It says this of every
+parameter where no parallel group's permission was taken, and of those the
+callee's row names otherwise (`ParamKept`). Nothing the activation or one
+beside it writes takes the storage they name away or moves it. A callee writes only under the paths its row substitutes, which
 the call proved apart from the other arguments; a started activation was passed
 values alone [WAIT-3], so its starter may write what it goes on with; the
 members of an overlapped run keep to themselves; a row names only places its
@@ -207,13 +209,15 @@ names them. `CallProof.argumentsStillSelect` proves it, and `CallProof.Given.nex
 is one step of the execution.
 
 The premises are chapter 9's, those of `RowApartSound` among them, and speak of
-the machines up to turn `p` of the execution `ms`. Of chapter 7's judgments it
-takes two facts, that the
-paths stand as the call begins (`PassedPathsStandAt`) and that the references each
-frame holds are well formed (`FramesHoldReferencesAt`), and not that chapter 7
-accepts the calls: its rows end before a window part, so it holds `a[3]` and
-the append slot of `a` to overlap, and a call that passes `&a[3]` and `&a` to a
-callee that appends to the second is one this statement speaks of. -/
+the machines up to turn `p` of the execution `ms`. Of the states' answers it
+takes, at each call, the truth of those that separate the call's arguments
+(`CallsJudgedTrulyAt`). Of chapter 7's judgments it takes two facts, that the
+paths stand as the call begins (`PassedPathsStandAt`) and that the references
+each frame holds are well formed (`FramesHoldReferencesAt`), and not that
+chapter 7 accepts the calls: its rows end before a window part, so it holds
+`a[3]` and the append slot of `a` to overlap, and a call that passes `&a[3]`
+and `&a` to a callee that appends to the second is one this statement speaks
+of. -/
 def ArgumentsStillSelect : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
@@ -227,7 +231,7 @@ def ArgumentsStillSelect : Prop :=
     (∀ q, q ≤ p → FramesHoldReferencesAt (ms q)) →
     (∀ n, Reaches c env n (ms p) →
       CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n) →
-    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n) →
+    (∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n) →
     ArgumentsStillSelectAt c env prog r e ms p
 
 end Kernel

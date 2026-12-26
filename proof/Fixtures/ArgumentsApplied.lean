@@ -586,6 +586,11 @@ theorem references (twice : Bool) : ReferencesKept (code twice) {} prog real (ms
 theorem no_members (twice : Bool) : ∀ q < 4, (ms twice q).members.isEmpty = true := by
   cases twice <;> decide +kernel
 
+theorem in_order (twice : Bool) : NoneTaken (ms twice 3) := by
+  intro y hy
+  rw [List.isEmpty_iff.mp (no_members twice 3 (by decide))] at hy
+  cases hy
+
 theorem siblings (twice : Bool) : SiblingsKeepArguments (code twice) {} prog real (ms twice) 3 := by
   intro q src y z key key' act lt _ hv
   rw [List.isEmpty_iff.mp (no_members twice (q + 1) (by omega))] at hv
@@ -660,7 +665,7 @@ theorem passed_stand (twice : Bool) : PassedPathsStandAt (code twice) {} prog re
     obtain ⟨u, sel, root, _⟩ := formed twice hx
     exact ⟨List.mem_singleton.mpr rfl, u, u, sel, root, Sel.IsPrefix.refl _⟩
   · obtain ⟨_, _, root, still⟩ := formed twice (argument_at arg).1
-    exact ⟨_, root, still⟩
+    exact ⟨_, root, fun _ => still⟩
   · obtain ⟨held, root, _⟩ := CallProof.referent_held hu
     have one : ((([], 1) : ActId) != ([], 1) || !isEntryName (entryName x) || entryName x == entryName "v" ||
         entryName x == entryName "w") = true :=
@@ -833,7 +838,8 @@ theorem kept (twice : Bool) :
     (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
     (siblings twice) (passed_stand twice) (states_held twice) (changes twice)
     (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
-    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩) (fun n _ _ _ _ => answers twice n)
+    (fun n _ => ⟨positions_kept twice n, states_missed twice n⟩) 
+    (fun n _ _ _ _ => CallProof.callsJudgedTruly (answers twice n))
 
 /-- Whether the head frame of the one strand runs a row. -/
 def live (m : Machine Pt) : Bool := m.ended.isNone && match m.strand? [] with
@@ -899,6 +905,6 @@ theorem element_kept (twice : Bool) : ∃ ch,
     (Nat.le_refl _) run rfl at_).1 1 [] st₁ (head (ms twice 1)) "main" 1 mainFn mainBody callsDirect begins
       (by decide) at₀ rfl rfl
   rw [act] at named still
-  exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2⟩
+  exact ⟨ch, named, refers, (still false (par "v") "v" _ (by decide +kernel) rfl refers).2.2 (.inr (in_order twice))⟩
 
 end ArgumentPathCases.Applied

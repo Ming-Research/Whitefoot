@@ -227,7 +227,14 @@ structure Given (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e :
   formed : ∀ q, q ≤ p → FramesHoldReferencesAt (ms q)
   nodes : ∀ n, Reaches c env n (ms p) →
     CoverPositionsKeptAt c env prog r n ∧ ParametersMissOpenedStatesAt c env prog r n
-  answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → AnswersHoldAt c env r n
+  answers : ∀ n src n', stepAt c env n src = some n' → Reaches c env n' (ms p) → CallsJudgedTrulyAt c env prog r n
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- A parameter whose argument is kept up to a turn has it kept up to an
+earlier one, since a machine keeps the members the one before it had. -/
+theorem _root_.Kernel.ParamKept.before {m n : Machine P} (start : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m n) {b : Boundary T K} {x : String} (h : ParamKept n b x) : ParamKept m b x :=
+  h.imp_right fun inOrder y mem => inOrder y (members_of_reaches start path mem)
 
 /-- What the induction proves of a turn: the paths passed for each activation
 in use select what was passed. -/
@@ -263,13 +270,6 @@ theorem Given.before (G : Given prog c r env e ms p) {q : Nat} (le : q ≤ p) : 
     formed := fun i upto => G.formed i (Nat.le_trans upto le)
     nodes := fun n on => G.nodes n (reaches_append on path)
     answers := fun n src n' step on => G.answers n src n' step (reaches_append on path) }
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem boundary_of {callee : String} {f : Fn T K} (h : prog.fn? callee = some f) :
-    boundaryOf prog callee = some f.boundary := by
-  unfold boundaryOf
-  rw [h]
-  rfl
 
 /-- What a parameter of an activation refers to holds no reference of its
 caller or of itself, at any turn. -/
@@ -575,11 +575,11 @@ theorem Given.step {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : PathsK
   by_cases now : j = n
   · -- The step began the activation.
     subst now
-    refine ⟨ch, named, fun w cv x u mem root hu => ?_⟩
+    refine ⟨ch, named, fun w cv x u mem root hu kept => ?_⟩
     obtain ⟨paths, arg⟩ := args x u hu
     obtain ⟨u', hu', still⟩ := stands x paths arg
     obtain rfl := Option.some.inj (hu.symm.trans hu')
-    exact still
+    exact still kept
   have lt' : j < n := Nat.lt_of_le_of_ne (Nat.le_of_lt_succ lt) now
   have al : FrameStep.Allocated (ms n) act := by
     obtain ⟨y, hy, h, hh, e'⟩ := begins.begun
@@ -587,8 +587,10 @@ theorem Given.step {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : PathsK
       (frame_allocated (G.run.started lt) hy (mem_framed.mpr ⟨h, hh, e'⟩))
   have usedn := used_back G.run used al
   obtain ⟨ch, named, still⟩ := old act usedn j s st g gn k gf gb site f b begins lt' at₀ node hf hb
-  refine ⟨ch, named, fun w₀ cv x u cover root hu => ?_⟩
-  obtain ⟨l, u', res, held, target, sel, pre⟩ := still w₀ cv x u cover root hu
+  refine ⟨ch, named, fun w₀ cv x u cover root hu kept => ?_⟩
+  have kept₀ : ParamKept (ms n) f.boundary x := kept.before (G'.run.started (Nat.le_refl _))
+    (G.run.reaches less (Nat.le_refl _))
+  obtain ⟨l, u', res, held, target, sel, pre⟩ := still w₀ cv x u cover root hu kept₀
   obtain ⟨paths, arg⟩ := args x u hu
   have reached : k ∈ reachableVertices gb := by
     obtain ⟨_, _, _, at', reached⟩ :=
@@ -630,7 +632,7 @@ theorem Given.step {n : Nat} (G : Given prog c r env e ms (n + 1)) (old : PathsK
   · exact keeps gn k
   exfalso
   have P' : Passing prog r c env ms n j act f x u w := by
-    refine ⟨⟨s, st, g, gn, k, gf, gb, site, begins, at₀, node, hf⟩, lt', ⟨w₀, cv, cover, root⟩, hu, inside, ?_, ?_⟩
+    refine ⟨⟨s, st, g, gn, k, gf, gb, site, begins, at₀, node, hf⟩, lt', ⟨w₀, cv, cover, root⟩, kept₀, hu, inside, ?_, ?_⟩
     · obtain ⟨v, hv, roots⟩ := select_roots held target sel
       rw [rootSel_recall] at hv
       have old_ := inside_root inside' (roots _ (start_old reach₀
