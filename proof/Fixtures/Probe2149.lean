@@ -574,20 +574,17 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
             for f in st.facts do IO.println s!"    fact {f.id}"
       for a in v.accesses do IO.println s!"  {reprStr (a.use, a.place.map fun p => (p.place, p.offsets, p.current), a.own)}"
 
-#eval showSite "selection"
-    (programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, "  let r = if c == 0_u64 {",
-      "    give &a;", "  } else {", "    give &b;", "  }"] ++ times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]))
-    "pick" [] (.iteration [3])
-#eval showSite "parts" (parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]))
-    "pick" [] (.statement [3, 0, 0] [3, 0, 0])
-#eval showSite "rounds" (turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"])) "main" [] (.iteration [3, 0, 0, 0, 0])
-#eval showSite "parts, one way" (programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 6, "  let r = &a[0_u64..2_u64];", "  set r = &a[4_u64..6_u64];", "  if 1_u64 <= r^.len {", "    set r^[0_u64] = 1_u64;", "    set a[2_u64] = 2_u64;", "  }", "  return unit;", "}"]))
-    "pick" [] (.statement [3, 0, 0] [3, 0, 0])
-#eval showSite "rounds, straight" (turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }", "    set r = &a[3_u64..6_u64];"])) "main" [] (.iteration [3, 0, 0])
-#eval showSite "unlike" (unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"])) "main" [] (.iteration [4, 0, 0, 0, 0])
-#eval showSite "unlike, first" (unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set b[0_u64] = 2_u64;", "    }",
-      "    set r = &p^[1_u64..5_u64];"]) "main" [] (.statement [4, 0, 0, 0, 0] [4, 0, 0, 0, 0])
+def cutBy (r q k set : String) : Source :=
+  six ["  let k = 1_u64;", r, q, k, set, "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]
 
-
-#eval showSite "share" (parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"]))) "pick" [] (.iteration [3, 0, 0])
-#eval showSite "share none" (parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"]))) "pick" [] (.iteration [3, 0, 0])
+#eval do
+  let r := "  let r = &a[k..5_u64];"
+  let q := "  let q = &r^[k..3_u64];"
+  let k := "  set k = 2_u64;"
+  let set := "  set r = &a[3_u64..6_u64];"
+  let n := "  let z = 1_u64;"
+  for (what, src) in [("now", cutBy r q k set), ("no k", cutBy r q n set), ("no set", cutBy r q k n), ("neither", cutBy r q n n),
+      ("q by 1", cutBy r "  let q = &r^[1_u64..3_u64];" k set), ("r by 1", cutBy "  let r = &a[1_u64..5_u64];" q k set)] do
+    IO.println s!"{what}: {reprStr (derived src)}"
+    showSite "part" src "main" [] (.statement [6] [6])
+    showSite "element" src "main" [] (.statement [7] [7])

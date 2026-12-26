@@ -46,7 +46,7 @@ theorem Control.LeadsTo.mono {now now' fresh fresh' member member' : P → Prop}
 
 namespace StandingFrames
 
-open FrameStep StepWalk FrameReach
+open FrameStep StepWalk FrameReach EndOf
 
 variable {K K' : ActId → P → Prop} {m n : Machine P} {s : StrandId} {x y : Strand P} {f : Frame P} {fs : List (Frame P)}
 
