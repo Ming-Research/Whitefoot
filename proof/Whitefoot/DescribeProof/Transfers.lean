@@ -105,7 +105,7 @@ theorem transfers_formed (R : Reader) (src : SourceProgram) (accepts : R.Accepts
         rw [lookup_entry c.nexts (nexts.nodup nodup) hx]
         rfl
       rw [found, Bool.and_eq_true] at here
-      have one := List.all_eq_true.1 here.1 _ hi
+      have one := List.all_eq_true.1 (Bool.and_eq_true_iff.1 here.1).1 _ hi
       have hs' : stateAt c derives p0 = some st := hs
       simpa only [hs', Option.all_some] using one
   · obtain ⟨⟨p0, before, info⟩, hx, e⟩ := List.mem_map.1 h

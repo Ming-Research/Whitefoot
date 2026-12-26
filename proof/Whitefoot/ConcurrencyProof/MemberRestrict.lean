@@ -725,6 +725,7 @@ through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
     StepsFaithful c env J V den u where
   covered := covered path h.covered
+  positions := h.positions
   sites := ⟨fun n x f fs t evs entries cells pt hp =>
       h.sites.1 n x f fs t evs entries cells pt (through path.2 hp),
     fun n x f fs t evs ctl y k hp =>

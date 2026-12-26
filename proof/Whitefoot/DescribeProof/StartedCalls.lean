@@ -194,7 +194,7 @@ theorem formed_into {c : SrcCode σ} {derives : State σ → Obligation → Bool
   have here := formed.2 q (DescribeProof.Formed.states_fed c derives q T state).1
   simp only [SymCode.formedAt, Bool.and_eq_true] at here
   refine ⟨fun p acts mem st at_ => ?_, _, here.2⟩
-  have one := List.all_eq_true.1 here.1 (p, acts) mem
+  have one := List.all_eq_true.1 here.1.1 (p, acts) mem
   change (stateAt c derives p).all (·.actsFormed acts) = true at one
   rw [at_] at one
   exact one

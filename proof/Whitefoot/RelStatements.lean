@@ -87,12 +87,6 @@ meaning. -/
 def RangeDecided : Prop :=
   ∀ (σ : RelSetting) (f : RelFrame σ) (c : RangeClause), decideRange σ f c = true ↔ holdsRange σ f c
 
-/-- Each read `keeps` names is an integer read whose value at the point is its
-value at entry: what an actual whose row writes nothing overlapping the read
-gives its callers, which part L6's effect-cover lemma states. -/
-def KeepsUnwritten (σ : RelSetting) (f : RelFrame σ) (keeps : Term → Bool) : Prop :=
-  ∀ t, keeps t = true → ∃ z, evalVal σ f t = some (.int z) ∧ evalVal σ f (.entry t) = some (.int z)
-
 /-- What a postcondition, as a clause over the result binder `result` with
 the variant its route selects (`Ensures.atResult`), says of an exit's frame:
 an unrouted one holds; a routed one holds where the result holds its
@@ -101,24 +95,51 @@ def ExitHolds (σ : RelSetting) (f : RelFrame σ) (result : String) : Stated × 
   | (s, none) => Holds σ f s
   | (s, some v) => evalRel σ f (.isV (.name result) false v) = some true → Holds σ f s
 
-/-- REL-6, third bullet: when what a binding owes is derived by a sound
-derivation, a call through the formal that meets the formal's requirements
-meets the actual's, and an exit at which the actual's postconditions and its
-unwritten reads hold, named by the formal's parameters and result binder,
-meets the formal's postconditions. -/
+/-- The state before a binding's call describes this frame: the formal's
+requirements hold, and nothing else is known. -/
+def EntersBinding (σ : RelSetting) (formal : Contract) (f : RelFrame σ) : Prop :=
+  ∀ r ∈ formal.requires, Holds σ f r
+
+/-- What a call of the actual entered at the frame `g` gives at its exit
+`f`, both named by the formal's parameters and result binder: the entry
+version is the store before the call, each of the actual's postconditions
+holds where its route selects it, and each read of `unwritten`, which the
+actual's own row writes nothing overlapping, has the contents it had. -/
+def LeavesBinding (σ : RelSetting) (formal actual : Contract) (unwritten : List Term)
+    (g f : RelFrame σ) : Prop :=
+  f.entry = g.now ∧
+    (∀ e ∈ actual.ensures, ExitHolds σ f formal.result
+      ((e.atResult actual.result).1.substMany
+          ((actual.result, Term.name formal.result) :: actual.params.zip (formal.params.map Term.name)),
+        (e.atResult actual.result).2)) ∧
+      ∀ t ∈ unwritten, evalRel σ f (.unchanged t) = some true
+
+/-- REL-6, third bullet: a binding is judged as one call. Where a sound
+derivation derives what the call owes in a state that assumes no more than
+the formal's requirements, and what each of the formal's postconditions owes
+in a state that assumes no more than those requirements before the call, what
+the call gives, and the variant the postcondition's route selects, then every
+call through the formal that meets its requirements meets the actual's, and at
+every exit such a call has, each of the formal's postconditions holds where
+its route selects it, with its reads defined. -/
 def FormalBindingRefines : Prop :=
-  ∀ (σ : RelSetting) (D : Derivation σ) (st : D.State) (formal actual : Contract)
-    (keeps : Term → Bool) (f : RelFrame σ),
-    DerivationSound σ D → (∀ o ∈ bindingOwed formal actual keeps, D.derives st o = true) →
-    D.models st f →
-    let rename := actual.params.zip (formal.params.map Term.name)
-    let renameExit := (actual.result, Term.name formal.result) :: rename
-    ((∀ r ∈ formal.requires, Holds σ f r) → ∀ r ∈ actual.requires, Holds σ f (r.substMany rename)) ∧
-      ((∀ e ∈ actual.ensures,
-          let (s, v) := e.atResult actual.result
-          ExitHolds σ f formal.result (s.substMany renameExit, v)) →
-        KeepsUnwritten σ f keeps →
-        ∀ e ∈ formal.ensures, ExitHolds σ f formal.result (e.atResult formal.result))
+  ∀ (σ : RelSetting) (D : Derivation σ) (before : D.State) (after : Option String → D.State)
+    (formal actual : Contract) (unwritten : List Term),
+    DerivationSound σ D →
+    (∀ o ∈ (bindingOwed formal actual).1, D.derives before o = true) →
+    (∀ p ∈ (bindingOwed formal actual).2, ∀ o ∈ p.2, D.derives (after p.1) o = true) →
+    (∀ g, EntersBinding σ formal g → D.models before g) →
+    (∀ v g f, EntersBinding σ formal g → LeavesBinding σ formal actual unwritten g f →
+      (∀ w, v = some w → evalRel σ f (.isV (.name formal.result) false w) = some true) →
+      D.models (after v) f) →
+    ∀ g, EntersBinding σ formal g →
+      (∀ r ∈ actual.requires,
+        Holds σ g (r.substMany (actual.params.zip (formal.params.map Term.name)))) ∧
+        ∀ f, LeavesBinding σ formal actual unwritten g f → ∀ e ∈ formal.ensures,
+          (∀ w, (e.atResult formal.result).2 = some w →
+            evalRel σ f (.isV (.name formal.result) false w) = some true) →
+          Holds σ f (e.atResult formal.result).1 ∧
+            ∀ r ∈ (e.atResult formal.result).1.owedSelections, definedFrom σ r.term f r.binders
 
 /-- How a callee's entry frame takes its parameters from a call: each
 argument is a read of the caller, a parameter passed by value holds the

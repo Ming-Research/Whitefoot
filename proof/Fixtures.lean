@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
@@ -311,6 +312,7 @@ import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
+import Fixtures.LaunchCover
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.UntypedInvariantReadings
@@ -351,17 +353,21 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RootTypes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
+import Fixtures.JoinHistories
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.FormedElements
 import Fixtures.ViewsCases
+import Fixtures.SeveralResults
+import Fixtures.SeveralResultsTesting
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
@@ -379,3 +385,9 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.ReferentTypes
+import Fixtures.WordReferents
+import Fixtures.StoreWays
+import Fixtures.EndedTemporaries
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays

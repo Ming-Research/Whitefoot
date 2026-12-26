@@ -52,7 +52,7 @@ node launches a run whose permission is taken, the view of its point is that
 of a run of statements, one for each member launched, that accumulate no cell,
 and the state the views are judged in is the node's, with the answers of the
 function's row. -/
-def RunsViewedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def RunsViewedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (g : Frame P) (members : List (P × List (String × Held))) (cells : List Cell)
     (next : P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
@@ -69,7 +69,7 @@ true at the machine (`SeparatedByTrue`). It is `CallsJudgedTrulyAt` for the
 judgment of a site: #1967 owes it of a machine at which no permission was
 taken (`NoneTaken`), and #2118 of every machine of an execution that took
 one. -/
-def LaunchesJudgedTrulyAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def LaunchesJudgedTrulyAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (g : Frame P) (members : List (P × List (String × Held))) (cells : List Cell)
     (next : P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (l l' : Loc T),
@@ -84,7 +84,7 @@ a member's own frame contributes under a reference parameter is one the view
 of the run lists for the member, outside the storage the member creates, a
 write as a write, at a place whose location at the launch reads as the
 access's path does at the node (`Loc.ReadsAs`). -/
-def MembersListedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def MembersListedAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (R : LaunchReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
     (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (x : PathAccess) (z : String) (l : Loc T),
@@ -105,7 +105,7 @@ def MembersCallAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
     MemberBegins c env ms n j s₀ st₀ g y key → t < n → BeginsAt c env (ms t) s st fr (ms (t + 1)) act →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b → (b.node i).callSite? ≠ none
 
-/-- Owed by #1920 [SHARE-2, WAIT-1, PAR-1]: no activation under a member of a
+/-- Owed by #2158 [SHARE-2, WAIT-1, PAR-1]: no activation under a member of a
 run whose permission was taken runs a node at which its function has a state
 open. An atomic statement is a waiting step [WAIT-1], and a member that
 contains one has no permission, whatever the others do [PAR-1]
@@ -121,7 +121,7 @@ def MembersOpenNoStateAt [Code C P] (c : C) (env : Env) (r : Realization T P) (m
 turn `n`, for judges `J`: each launch of a run whose permission is taken was
 judged on grounds that hold there, and the view of the run lists what its
 members do. -/
-structure RunsRead [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+structure RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (J : Judges Q) (R : LaunchReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop where
   viewed : ∀ j, j < n → RunsViewedAt c env prog r J R (ms j)
   separates : ∀ j s st g members cells next, j < n → RunningFrame c env (ms j) s st g →

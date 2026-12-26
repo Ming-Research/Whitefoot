@@ -466,6 +466,7 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
       exact coveredIn_of_coveredInB hcov
     · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm
       exact ht.coveredIn_of (coveredIn_of_coveredInB hcov)
+  positions := S.positionsApart J
   sites := hw.sitesFaithful m
   stayLocal := hw.rowsStayLocal m
   counted := fun m₀ hp => by

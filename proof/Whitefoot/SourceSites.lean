@@ -586,9 +586,11 @@ def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
   else .run []
 
 /-- The place a view's place stands for at a site the root context's first
-activation reaches: the binding of that activation it names. -/
-def siteDenotes : Denotes SitePlace := fun o _ _ q x =>
-  o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r
+activation reaches: the binding of that activation it names. A binding is
+found through no word. -/
+def siteDenotes : Denotes SitePlace := fun o _ =>
+  { place := fun _ q x => o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r
+    words := fun _ _ _ => False }
 
 /-- `siteDenotes` as a function: the place a view's place stands for, if
 any (`sitePlace_eq_some_iff`). -/

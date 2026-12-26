@@ -144,7 +144,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
-  do not overlap, and #1891 that both select and neither covers the other's
+  do not overlap, and #2018 that both select and neither covers the other's
   range base. The relation admits no overlapped run (#1890) or self-tail transfer
   (#1889), and no closing of a shared handle and no creation of a frozen
   object or a one-word cell (#1899), so it is false of a program that reaches
@@ -223,7 +223,8 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
 structure OwnershipPremises : Prop where
-  views : ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  views : letI := R.bodyTypes src; ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src)
+    (R.nodeStates src) w.views
   realizes : RaceFreeRuns (R.code src) env →
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
@@ -339,8 +340,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
   state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
-  exit's clauses read through (`ExitSources`, #2063); that each write leaves a
-  value (`WriteGives`, #2153, #2154 and #2025 for a row's writes, #2063 and #1995
+  exit's clauses read through (`ExitSources`, #2180); that each write leaves a
+  value (`WriteGives`, #2153, #2154 and #2025 for a row's writes, #2180 and #1995
   about a call); and that each value whose measure a relation of the state reads has
   its type (`MeasuresTyped`, #1967).
 - `overlapped`: of an execution that takes a permission, only that no strand is
@@ -374,8 +375,14 @@ structure StatePremises : Prop where
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
   what the judges separate is apart.
-- `covered`: the views list what their members access (#1920), each view's
-  place read by `launchDenotes`, as in `launchesSeparate`.
+- `spared`: no place a view writes is a word that says where a place of the
+  view is, a `head`, `cap` or boundary, which no program writes [TYPE-2]
+  (`WritesSpareWords`, #762). `launchWordsApart` proves from it and the three
+  above that no member writes what another reads to find a place.
+- `covered`: the views cover what their members access: an access lies under a
+  listed place, or reads a word that says where one is (`FootAccess.Covers`),
+  both read by `launchDenotes`, as in `launchesSeparate`. It is unproved here;
+  `S5-PREMISES/1920.md` has what remains.
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
   view says so (#1922).
@@ -411,6 +418,7 @@ structure ContextPremises : Prop where
   own7 : SeparatesAsOwn7 (R.code src) (R.judges src) (w.launchReading src)
   facts : LaunchFactsHold (R.code src) env (R.judges src) (w.launchReading src)
   apart : WidenedApartHolds (R.code src) env (R.judges src) (w.launchReading src)
+  spared : WritesSpareWords (R.code src) env (w.launchReading src)
   covered : MemberAccessesCovered (R.code src) env (R.views src) (launchDenotes (w.launchReading src))
   places : RowsNameTheirPlaces (P := SourcePt) (R.code src) env
   waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)

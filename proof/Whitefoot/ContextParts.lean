@@ -36,15 +36,21 @@ def AfterRaceFree (K : Machine P → Prop) : Prop :=
   ∀ (m m' : Machine P) (src : StepSource), Reaches c env (Machine.start c) m → ¬ Race m.trace →
     stepAt c env m src = some m' → K m'
 
-variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → PlaceReading Q)
 
 /-- What the judges separate at a site is apart in the places its view stands
 for at the site's launch. -/
 def LaunchesSeparate : Prop :=
   AfterRaceFree c env fun m => SeparationSound J (viewsAt c views m) (denotesAt c env den m)
 
-/-- Each access a taken member makes is one its view lists, or of storage the
-member owns. -/
+/-- No place a view writes overlaps a word another member's reads of the site
+find their places through, both read at the site's launch. -/
+def LaunchWordsApart : Prop :=
+  AfterRaceFree c env fun m => PositionReadsApart J (viewsAt c views m) (denotesAt c env den m)
+
+/-- Each access a taken member makes is one its view covers
+(`FootAccess.Covers`), a read of a word that says where a place of the view is
+among them, or of storage the member owns. -/
 def MemberAccessesCovered : Prop :=
   AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
 
@@ -80,14 +86,16 @@ def CopiesAreUnnamed : Prop :=
 /-- The parts give what chapter 12's race statement takes of an execution's
 steps. -/
 theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
-    {den : Machine P → Frame P → Nat → Q → Place → Prop}
-    (covered : MemberAccessesCovered c env views den) (launches : LaunchesFitTheirViews c env J views den)
+    {den : Machine P → Frame P → PlaceReading Q}
+    (covered : MemberAccessesCovered c env views den) (positions : LaunchWordsApart c env J views den)
+    (launches : LaunchesFitTheirViews c env J views den)
     (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
     (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
     (names : CopiesAreUnnamed (P := P) c env) :
     AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
   fun m m' src reach free step =>
     { covered := covered m m' src reach free step
+      positions := positions m m' src reach free step
       sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
       stayLocal := places m m' src reach free step
       counted := counted m m' src reach free step
