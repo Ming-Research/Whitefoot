@@ -291,7 +291,7 @@ theorem runSteps_hit (laws : StateLaws σ) {g : String → Mem} {idx : String �
         · cases h
   | .payload u f :: rest, ty, q, _ => by
     simp only [runSteps]
-    exact ⟨fun o w => .here o w ty q, fun _ => rfl⟩
+    exact ⟨fun o w => .here o w ty q, fun _ => trivial⟩
   | .index x :: rest, ty, q, h => by
     cases he : σ.element ty with
     | none => simp only [afterPath, he, reduceCtorEq] at h
@@ -507,7 +507,7 @@ theorem element_at {src : RangeSource} {idx : String → Option Int} {base : Opt
                     have h' : some (p0, q0) = some (p, q) := by
                       simpa [RangeSource.elementAddress, hz, h0, guard, hd, hr, he, hg] using h
                     cases h'
-                    refine ⟨z, p0, q0, el, [], rfl, h0, hd, hr, rfl, (List.append_nil _).symm, fun t e ht => ?_⟩
+                    refine ⟨z, _, _, el, [], rfl, h0, hd, hr, rfl, (List.append_nil _).symm, fun t e ht => ?_⟩
                     cases ht
                     exact List.nil_prefix
                 | cons s' rest =>
@@ -535,12 +535,12 @@ theorem projected_index {idx : String → Option Int} {rest : ObservationPath} {
     cases hs
   | some el =>
     by_cases hc : 0 ≤ n ∧ n.toNat < a.partCount
-    · simp only [observePath, he, ↓reduceIte, if_pos hc, List.nil_append, List.mem_cons] at hx
+    · simp only [observePath, he, ↓reduceIte, ite_eq_left hc, List.nil_append, List.mem_cons] at hx
       rcases hx with hx | hx
       · rw [hx] at hs
         cases hs
       · exact ⟨el, _, rfl, hc.1, hx⟩
-    · simp only [observePath, he, ↓reduceIte, if_neg hc, List.nil_append, List.mem_singleton] at hx
+    · simp only [observePath, he, ↓reduceIte, ite_eq_right hc, List.nil_append, List.mem_singleton] at hx
       rw [hx] at hs
       cases hs
 

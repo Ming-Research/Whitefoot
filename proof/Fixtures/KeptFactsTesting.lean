@@ -368,40 +368,98 @@ end Parameter
 
 /-! ## A reference to a run of elements
 
-What the elements of the run are is said neither by the state nor by what
-`DerivesSound` takes, so nothing outside the run is known to be kept, and
-nothing in it to hold a value (#2074). -/
+The elements a range reference leads to lie where its endpoints say, so a write
+or a call through it leaves the elements at every other offset and the length. -/
 
 namespace Run
 
+/-- The arrays' cells, by which the slot of an offset is that offset. -/
+def cells : TypeCells T where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem := tElement
+  window _ := false
+  subscript _ := { injective := true, reads := false, slot := fun _ _ i => i }
+  rangeKind t := (tElement t).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := u64
+abbrev runs : StateSetting := { stSetting with rangeCells := some cells }
+
+def entered (params : List (String × T × Bool)) (reqs : List Stated) : State runs := stateAtEntry runs
+  { fn := "f", params, contract := { params := params.map (·.1), result := "result", requires := reqs, ensures := [] },
+    ctx := {} }
 /-- `let s = &xs[2..5];`, each element of `xs` at most 5. -/
-def cut : St := (stateAtEntry stSetting (sig [("xs", .arr u64, false), ("k", u64, false)]
-    [.rel (eq (len (n "xs")) (lit 9)), all "a" (len (n "xs")) (le (at_ "xs" "a") (lit 5)), .rel (lt (n "k") (lit 2))])).applyAll
+def cut : State runs := (entered [("xs", .arr u64, false), ("k", u64, false)]
+    [.rel (eq (len (n "xs")) (lit 9)), all "a" (len (n "xs")) (le (at_ "xs" "a") (lit 5)), .rel (lt (n "k") (lit 2))]).applyAll
   [.read "vk" "k" [], .lit "one" (u 1) u64, .lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64,
    .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) (.interval .contiguous "lo2" "hi5" none) (lit 3), .declare "s" "s" "rs" "s0"]
 def element (z : Int) : Term := .index (n "xs") (lit z)
 #guard derived cut (.rel (le (element 1) (lit 5)))
 
-/-- `set s^[k] = 1;`. -/
-def written : St := cut.applyAll [.through "rs" [.index "vk"] (.value "one") "xs1"]
-#guard derived written (.rel (le (element 1) (lit 5)))
-#guard limit written (.rel (le (element 3) (lit 5)))
-#guard derived written (.rel (eq (len (n "xs")) (lit 9)))
-#guard !derived written (.rel (le (element 3) (lit 1)))
+/-- What stays known where the elements `inside` may have changed: the bound of
+each other element, and the length. -/
+def outside (st : State runs) (inside : List Int) : Bool :=
+  derived st (.rel (eq (len (n "xs")) (lit 9))) &&
+    (List.range 9).all fun (i : Nat) => derived st (.rel (le (element i) (lit 5))) == !inside.contains (i : Int)
 
-/-- `setSecond(q: s);`. -/
-def called : St := callContinuation stSetting cut (call "setSecond" "q" "rs" (.arr u64))
-#guard derived called (.rel (le (element 1) (lit 5)))
-#guard derived called (.rel (le (element 6) (lit 5)))
-#guard derived called (.rel (eq (len (n "xs")) (lit 9)))
-#guard !derived called (.rel (le (element 3) (lit 5)))
+/-- `set s^[k] = 1;`. The element written is the third or the fourth, and 1. -/
+def written : State runs := cut.applyAll [.through "rs" [.index "vk"] (.value "one") "xs1"]
+#guard outside written []
+#guard !derived written (.rel (le (element 3) (lit 1)))
+#guard derived written (.rel (le (.index (n "xs") (.add (lit 2) (n "k"))) (lit 1)))
+
+/-- A call through the reference value `ref`. -/
+def through (st : State runs) (callee p ref : String) (values : List (String × String) := []) : State runs :=
+  callContinuation runs st
+    { callee, values, refs := [(p, ref)], ctx := { params := [(p, .ref (.arr u64))], written := [p] },
+      contract := { params := p :: values.map (·.1), result := "result", requires := [], ensures := [] },
+      result := "got", resultTy := u64, site := "call" }
+
+/-- `setSecond(q: s);`, which may write each element of `s`. -/
+def called : State runs := through cut "setSecond" "q" "rs"
+#guard outside called [2, 3, 4]
+def below2 : Stated := .range { name := "all", binders := [{ var := "a", lo := lit 0, hi := lit 2 }], guards := [],
+  concl := [le (at_ "xs" "a") (lit 5)] }
+#guard derived called below2
+#guard !derived called (all "a" (lit 3) (le (at_ "xs" "a") (lit 5)))
+
+/-- `setAt(p: s, i: 1);`, whose row names the element at `i`. -/
+def named : State runs := through cut "setAt" "p" "rs" [("i", "one")]
+#guard outside named [3]
+
+/-- `let t = &s[1..3]; setSecond(q: t);`, elements 3 and 4 of `xs`. -/
+def sliced : State runs := through (cut.applyAll [.lit "three" (u 3) u64,
+  .slice "rt" "tn" "rs" .contiguous "one" "three" (.ref (.arr u64)) (lit 2)]) "setSecond" "q" "rt"
+#guard outside sliced [3, 4]
+
+/-- `let s = &rows[i][2..5]; setSecond(q: s);`. -/
+def row (x : String) (z : Int) : Term := .index (at_ "rows" x) (lit z)
+def nestedRows : State runs := through ((entered [("rows", .arr (.arr u64), false), ("i", u64, false), ("j", u64, false)]
+    [.rel (lt (n "i") (len (n "rows"))), .rel (lt (n "j") (len (n "rows"))), .rel (.cmp .ne (n "i") (n "j")),
+     .rel (eq (len (at_ "rows" "i")) (lit 9)), .rel (eq (len (at_ "rows" "j")) (lit 9)),
+     .rel (eq (row "i" 1) (lit 5)), .rel (eq (row "i" 3) (lit 5)), .rel (eq (row "j" 3) (lit 5))]).applyAll
+  [.read "vi" "i" [], .lit "lo2" (u 2) u64, .lit "hi5" (u 5) u64,
+   .formRange "rs" "rn" "rows" [.index "vi"] (.ref (.arr u64)) (.interval .contiguous "lo2" "hi5" none) (lit 3)])
+  "setSecond" "q" "rs"
+#guard derived nestedRows (.rel (eq (row "i" 1) (lit 5)))
+#guard derived nestedRows (.rel (eq (row "j" 3) (lit 5)))
+#guard derived nestedRows (.rel (eq (len (at_ "rows" "i")) (lit 9)))
+#guard !derived nestedRows (.rel (eq (row "i" 3) (lit 5)))
 
 /-- `v: &[u64]`, `requires i < v^.len`. -/
-def parameter : St := Parameter.on (.arr u64) [.rel (lt (n "i") (len (deref "v")))] true
+def parameter (reqs : List Rel := [lt (n "i") (len (deref "v"))]) : State runs := stateAtEntry runs
+  { fn := "f", params := [("v", .ref (.arr u64), true), ("i", u64, false)], ctx := {}, ranges := [("v", .contiguous)],
+    contract := { params := ["v", "i"], result := "result", requires := reqs.map .rel, ensures := [] } }
 def item : Term := .index (deref "v") (n "i")
 #guard parameter.WellFormed && !defined parameter item
-#guard !defined (Parameter.on (.arr u64) [] true) item
-#guard defined (Parameter.on (.arr u64) [.rel (lt (n "i") (len (deref "v")))]) item
+#guard !defined (parameter []) item
 
 end Run
 
