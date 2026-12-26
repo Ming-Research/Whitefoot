@@ -24,7 +24,7 @@ namespace CallProof
 
 open Joins RowComparison
 
-variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val w : Valuation} {st : Store} {act : ActId}
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val w : Valuation} {entry st : Store} {act : ActId}
   {targets : Nat × String → Option Sel}
 
 /-! ## Locations that stand -/
@@ -275,17 +275,18 @@ theorem range_element {z x : Sel} {t : T} {lo hi : Nat} {p : Place} (h : z.range
 /-! ## The answers that are true of a store -/
 
 /-- What the store and the values answer, but for whether two places are
-apart. -/
+apart. The answers may be those of an earlier store (`entry` below) than the
+one the locations are read in. -/
 def truth (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) : Query T → Bool :=
   noApart fun q => q.holds tc val st act
 
 omit [DecidableEq T] in
 theorem truth_facts (cells : LawfulCells tc) (held : heldWellFormed st act = true) :
-    RowFacts tc (truth tc val st act) val st st act :=
+    RowFacts tc (truth tc val entry act) val entry st act :=
   ⟨cells, held, fun _ _ yes => (Bool.and_eq_true_iff.mp yes).2, fun _ _ _ _ yes => (Bool.false_ne_true yes).elim⟩
 
 omit [DecidableEq T] in
-theorem truth_clear : RowsClear tc (truth tc val st act) val st act := by
+theorem truth_clear : RowsClear tc (truth tc val entry act) val st act := by
   intro p q k z y says
   exact says.elim (fun says => (Bool.false_ne_true says).elim) fun says => (Bool.false_ne_true says).elim
 
@@ -373,13 +374,13 @@ the length has each element below it as a location that stands, under values
 that differ from the present ones only at a symbol of neither, and the
 judgment separates that location from the other. -/
 theorem element {l r : Loc T} {x : Sel} {p : Place}
-    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val st act = true)
+    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true)
     (silent : ∀ p q, pr (.apart p q) = false)
     (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
     (below : l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
     ∃ (w : Valuation) (l' : Loc T), (∀ i ∈ l.syms ++ r.syms, val i = w i) ∧
       LocStands tc w st act targets l' (.one p) ∧
-      (judgeLoc tc (truth tc w st act) l' r = .disjoint ∨ judgeLoc tc (truth tc w st act) r l' = .disjoint) := by
+      (judgeLoc tc (truth tc w entry act) l' r = .disjoint ∨ judgeLoc tc (truth tc w entry act) r l' = .disjoint) := by
   obtain ⟨t, lo, hi, z, eq, stands, cut⟩ := below_parts below
   obtain ⟨j, ge, lt, formed⟩ := range_element cut mem
   obtain ⟨k, new⟩ := fresh_exists (l.syms ++ r.syms)
@@ -598,7 +599,7 @@ range of the first location has below the length is apart from what the second
 selects, a range below the length too, and covers no storage a part of the
 second ends at. -/
 theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = true)
-    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val st act = true) (R : RowSays tc pr val st act)
+    (yes : ∀ q, q.isApart = false → pr q = true → q.holds tc val entry act = true) (R : RowSays tc pr val st act)
     {l r : Loc T} {x : Sel} {p : Place}
     (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
     (below : l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
@@ -613,7 +614,7 @@ theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = tru
     · exact (judgeLoc_says h).imp .inl id
     · exact (judgeLoc_says h).imp .inr fun ⟨n, m, h⟩ => ⟨m, n, h.symm⟩
   rcases split with judged | says
-  · have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val st act = true :=
+  · have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val entry act = true :=
       fun q no h => yes q no (Bool.and_eq_true_iff.mp h).2
     obtain ⟨w, l', same, stands, judged⟩ := element yes' (silent pr) judged below mem
     have sameR : ∀ i ∈ r.syms, val i = w i := fun i h => same i (List.mem_append_right _ h)
@@ -621,17 +622,17 @@ theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = tru
     · intro y hy q hq
       rcases hy with hy | hy
       · have hy := hy.same sameR
-        have facts := truth_facts (val := w) cells held
+        have facts := truth_facts (val := w) (entry := entry) cells held
         have apart : (Sel.one p).Apart y := by
           rcases judged with h | h
           · exact ViewsProof.locationsApart facts h stands.held hy.held stands.target hy.target stands.select hy.select
           · exact (ViewsProof.locationsApart facts h hy.held stands.held hy.target stands.target hy.select
               stands.select).swap
         exact apart.beside.1 p List.mem_cons_self q hq
-      · obtain ⟨w', r', same', other, judged⟩ := element (val := w) (pr := truth tc w st act)
+      · obtain ⟨w', r', same', other, judged⟩ := element (val := w) (pr := truth tc w entry act)
           (fun q _ h => (Bool.and_eq_true_iff.mp h).2) (fun _ _ => rfl) judged.symm (below_same hy sameR) hq
         have stands := stands.same fun i h => same' i (List.mem_append_right _ h)
-        have facts := truth_facts (val := w') cells held
+        have facts := truth_facts (val := w') (entry := entry) cells held
         have apart : (Sel.one p).Apart (.one q) := by
           rcases judged with h | h
           · exact (ViewsProof.locationsApart facts h other.held stands.held other.target stands.target other.select
@@ -641,7 +642,7 @@ theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = tru
         exact apart.beside.1 p List.mem_cons_self q List.mem_cons_self
     · intro c z cut resolved target hz
       have hz := hz.same fun i h => sameR i (cut_syms cut i h)
-      exact clears_places (ViewsProof.cutClears (truth_facts (val := w) cells held) truth_clear judged.symm cut resolved
+      exact clears_places (ViewsProof.cutClears (truth_facts (val := w) (entry := entry) cells held) truth_clear judged.symm cut resolved
         (targetHeld_same sameR target) hz.held hz.target stands.held stands.target hz.select stands.select) p
         List.mem_cons_self
   · obtain ⟨others, parts⟩ := byRow_apart (targets := targets) R says (around_below below mem)

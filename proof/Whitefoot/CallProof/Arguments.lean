@@ -125,7 +125,7 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     unfold Realization.belowAt at ha
     rw [res] at ha
     exact ha
-  obtain ⟨others, parts⟩ := below_apart (cells fn i) (held s st fr run)
+  obtain ⟨others, parts⟩ := below_apart (entry := m.store) (cells fn i) (held s st fr run)
     (fun q no yes => answers s st fr fn i q run at_ (own_answer no yes)) says j (short hx below) mem
   refine ⟨fun Y hY q hq => others Y (hY.imp (fun h => here hy h.1 h.2) (short hy)) q hq, fun n z sz hz => ?_⟩
   cases res : (r.states fn i).resolve (y.access.path.upTo n) with
