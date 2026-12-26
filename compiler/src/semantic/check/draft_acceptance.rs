@@ -232,7 +232,7 @@ impl TypeContext<'_> {
                 // Nothing the active checker found of the function counts
                 // beside such a clause, whose facts it never had.
                 if let Some(stop) = unjudged_clause(function, functions) {
-                    return Some(Err(unselected.unwrap_or_else(|| CheckStop::Unsupported(stop))));
+                    return Some(Err(unselected.unwrap_or(CheckStop::Unsupported(stop))));
                 }
                 if let Some(stop) = self.unadmitted_return(function) {
                     return Some(Err(stop));

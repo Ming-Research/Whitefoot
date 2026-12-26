@@ -1,4 +1,5 @@
 import Whitefoot.Contract
+import Whitefoot.Products
 import Whitefoot.StateSetting
 
 /-!

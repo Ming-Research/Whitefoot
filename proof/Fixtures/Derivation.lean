@@ -925,11 +925,11 @@ def ints (n : Nat) : EqShape := .array (some n) .int
 #guard equal (.field 0 .int (.field 1 (ints 4097) .empty)) 0 100000 ==
   .band (.eq (v 11 - v 100011)) (.dom 7 [v 12, v 100012] true)
 -- 4096 listed parts are under the ceiling, and one more over it.
-def nested : Nat → EqShape
+def nestedShape : Nat → EqShape
   | 0 => .field 0 .int (.field 1 .int .empty)
-  | n + 1 => .field 0 (nested n) (.field 1 (nested n) .empty)
-#guard (nested 11).listed == 4096 && !(nested 11).overCeiling
-#guard (EqShape.field 2 .int (nested 11)).overCeiling
+  | n + 1 => .field 0 (nestedShape n) (.field 1 (nestedShape n) .empty)
+#guard (nestedShape 11).listed == 4096 && !(nestedShape 11).overCeiling
+#guard (EqShape.field 2 .int (nestedShape 11)).overCeiling
 -- A payload's part is compared where the value holds the variant.
 #guard equal (.field 0 .int (.payload 0 1 (.field 1 .int .empty) .empty)) 0 100000 ==
   .band (.eq (v 11 - v 100011)) (.bor (.ne (v 11 - k 1)) (.eq (v 12 - v 100012)))

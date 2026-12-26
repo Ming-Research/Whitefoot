@@ -40,7 +40,7 @@ fn a_product_by_a_const_generic_is_one_value_for_its_factors() {
 fn a_length_that_is_a_product_bounds_a_subscript() {
     let program = |bound: &str| {
         format!(
-            "fn read<const n: u64, const m: u64>(a: Array<u8, n * m>, i: u64) -> r: u8 pure contract {{\n  requires {bound};\n}} {{\n  return a[i];\n}}\n"
+            "fn probe<const n: u64, const m: u64>(a: Array<u8, n * m>, i: u64) -> r: u8 pure contract {{\n  requires {bound};\n}} {{\n  return a[i];\n}}\n"
         )
     };
     assert_verdicts(&[
@@ -58,7 +58,7 @@ fn a_length_that_is_a_product_bounds_a_subscript() {
 fn a_product_of_the_body_is_the_product_a_contract_names() {
     let program = |requires: &str, ensures: &str| {
         format!(
-            "fn scaled<const n: u64>(x: u64) -> r: u64 pure contract {{\n{requires}{ensures}}} {{\n  let product = n * x;\n  return product;\n}}\n"
+            "fn probe<const n: u64>(x: u64) -> r: u64 pure contract {{\n{requires}{ensures}}} {{\n  let product = n * x;\n  return product;\n}}\n"
         )
     };
     let (left, right) = ("  requires n <= 100_u64;\n", "  requires x <= 100_u64;\n");
