@@ -125,7 +125,8 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
           storeTyped σ (st.perform (.write root place w ver))
             (changed history a (.write root place w ver) p (written st v w) s) &&
           historyAfter st a (changed history a (.write root place w ver) p (written st v w) s) p
-            (written st v w) (w.event p)
+            (written st v w) (w.event p) &&
+          leadsAlike σ st v a root place
         then some (changed history a (.write root place w ver) p (written st v w) s) else none
   | .through ref place w ver =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
@@ -182,7 +183,11 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         independentRead σ st v a (st.formationTarget name) root path)
     then some a else none
   | .refPart name ref path ty =>
-    if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref then some a else none
+    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
+    | [t] =>
+      if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref &&
+        (throughPlace σ st v a.store ref t path).isSome then some a else none
+    | _ => none
   | .atomic root ver ty site =>
     (later.place root).bind fun p =>
       if storeRootApart st a p.root &&
@@ -225,8 +230,8 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      obtain ⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩ := c
-      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5⟩
+      obtain ⟨⟨⟨⟨⟨⟨c0, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := c
+      exact ⟨p, written st v w, c1, hp, written_gives c0, hs, ⟨rfl, rfl, rfl, kept _ _⟩, c2, c3, c4, c5, c6⟩
     · cases h
   | through ref place w ver =>
     simp only [takeAct] at h
@@ -307,10 +312,14 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
   | refPart name ref path ty =>
     simp only [takeAct] at h
     split at h
-    · rename_i e
-      cases h
-      simp only [Bool.and_eq_true] at e
-      exact ⟨rfl, newNodesB_sound e.1, e.2⟩
+    · rename_i t ht
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true, Option.isSome_iff_exists] at e
+        obtain ⟨p, hp⟩ := e.2
+        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, t, p, ht, hp⟩
+      · cases h
     · cases h
   | atomic root ver ty site =>
     simp only [takeAct, Option.bind_eq_some_iff] at h

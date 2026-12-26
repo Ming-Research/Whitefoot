@@ -391,12 +391,20 @@ def formalPlace (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arriva
   let h ← a.capture d
   selectedPlace σ a.store (contentIndex (evalAll σ v st)) ty h (path.canonical st.canon)
 
-/-- Formation reads the selected object once. The supplied extent must
-denote its measured length before the history or the storage can change. -/
+/-- A path of a root names one place in the root's version and in the store.
+Where they differ in a part the state observes nothing of, as after a write
+through another parameter, a subscript can lead to another slot, or to none. -/
+def leadsAlike (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (root : String) (path : SPath) : Bool :=
+  (st.formal? root).isNone || placeUnder σ st v root path == formalPlace σ st v a root path
+
+/-- Formation names the place the store has at the path, whether or not the
+reference has an extent. It reads the selected object once. The supplied extent
+must denote its measured length before the history or the storage can change. -/
 def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (root : String) (path : SPath) (ty : σ.Ty) (extent : Option Term) : Bool :=
   match extent with
-  | none => true
+  | none => leadsAlike σ st v a root path
   | some e =>
     let f := frameOf σ st (evalAll σ v st) a.entry a.store a.history
     let p := placeUnder σ st v root path
@@ -550,10 +558,13 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
   | _, _ => false
 
 /-- Direct accesses below a private formal root use the validity of
-its parameter at this arrival, independently of version reuse. -/
+its parameter at this arrival, independently of version reuse. The parameter's
+binding holds what the activation was passed there: where the body assigns the
+parameter another reference, no path names the root (`referentAt`), and the
+binding's validity is the other reference's. -/
 def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : String) : Bool :=
   (st.formal? root).all fun d =>
-    (a.place d.parameter).any fun p => σ.refValid a.history p.root
+    (a.place d.parameter).any fun p => σ.refValid a.history p.root && sameHeld (a.store.get? p) (a.entry.get? p)
 
 /-- Where a root's place holds a reference, whether its binding is valid at
 this arrival [REF-2]. A read of the root copies that reference. Without this the
@@ -629,7 +640,9 @@ binding's coming to exist puts its value at its root's new place; each
 write respects other bindings and the protected observations of other
 formals. The resulting store has typed observations, and the history after it
 counts as valid the references this change of the store leaves valid
-(`historyAfter`). A branch edge is taken where the
+(`historyAfter`). A write and the formation of a reference name the place the
+store has at their path, as an access through a reference does (`leadsAlike`,
+`throughPlace`). A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -653,7 +666,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a root p true = true ∧ PlaceApart st a root p ∧
-      StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true
+      StoreTyped σ (st.perform (.write root place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
+      leadsAlike σ st v a root place = true
   | .through ref place w ver =>
     ∃ t p h, t ∈ st.targetsOf st.nodes.length ref ∧ t.selected v (evalAll σ v st) = true ∧
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
@@ -715,7 +729,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         independentRead σ st v a (st.formationTarget name) root path) = true
   | .refPart name ref path ty =>
     a' = a ∧ NewNodesTaken σ st v (.refPart name ref path ty) ∧
-      referenceValid st a v ref = true
+      referenceValid st a v ref = true ∧
+      ∃ t p, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        throughPlace σ st v a.store ref t path = some p
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true

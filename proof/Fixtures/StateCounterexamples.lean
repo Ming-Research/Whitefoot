@@ -10077,7 +10077,7 @@ def formed {σ : StateSetting} (st : State σ) (root : String) (place : SPath) (
 `written` gives, and `sameBut` by its construction. -/
 def taken {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation) (root : String) (place : SPath)
     (x ver : String) : Bool :=
-  formalValid st a root && (written st a v root place x).any fun (p, a') =>
+  formalValid st a root && leadsAlike σ st v a root place && (written st a v root place x).any fun (p, a') =>
     constantsKept σ.toRelSetting a.store a'.store && attributedWrite st a root p true && placeApart st a root p &&
       storeTyped σ (st.perform (.write root place (.value x) ver)) a'
 
