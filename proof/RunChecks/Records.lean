@@ -88,12 +88,11 @@ def item : ItemView → ItemView
   | .aliasItem a => .aliasItem { a with pathSite := a.pathSite.map s, site := s a.site }
   | .decl d => .decl (decl s d)
 
-/-- A record without its sites: every site is one, and the parts that hold
+/-- A record with `s` applied to every site it must hold: the parts that hold
 sites alone, or only the names of an interface's clients, are empty. -/
-def siteless (r : RecordView) : RecordView :=
-  let none' : Site := default
+def required (r : RecordView) : RecordView :=
   { r with
-    items := r.items.map fun i => match item (fun _ => none') i with
+    items := r.items.map fun i => match item s i with
       | .aliasItem a => .aliasItem { a with pathSite := none }
       | .decl d =>
         .decl { d with
@@ -115,5 +114,8 @@ def siteless (r : RecordView) : RecordView :=
             | k => k } }
       | i => i
     uses := [] }
+
+/-- A record without its sites. -/
+def siteless (r : RecordView) : RecordView := required (fun _ => default) r
 
 end Kernel.Modules.Records

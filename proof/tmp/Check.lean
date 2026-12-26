@@ -24,6 +24,11 @@ def diffAt (a b : String) : String := Id.run do
 
 def flat (s : String) : String := String.ofList (s.toList.foldr (fun c acc => if (c == ' ' || c == '\n') && acc.head? == some ' ' then acc else (if c == '\n' then ' ' else c) :: acc) [])
 
+def sitesOf (s : String) : List String :=
+  (s.splitOn "«").drop 1 |>.map fun x => (x.splitOn "»").headD ""
+
+def mark (s : Site) : Site := { s with file := ([], s!"«{s.start} {s.stop}»") }
+
 def main : IO UInt32 := do
   let mut n := 0
   let mut nitems := 0
@@ -48,16 +53,6 @@ def main : IO UInt32 := do
             unless L3.SourceRecord.paths f r d do IO.println s!"PATHS {p} {d.name}"
           if let .aliasItem a := v then
             unless L3.SourceRecord.aliasClass a do IO.println s!"ALIAS {p} {a.name}"
-      if p.extension == some "wfg" then
-        if let some t := treeOf .graph (← bytes p) then
-          let f : FileId := ([], "modules.wfg")
-          let g := readGraph f t
-          unless (unreadGraph f t).isEmpty do IO.println s!"GRAPH-UNREAD {p}"
-          match Reader.parseGraph f (← IO.FS.readFile p) with
-          | .ok h =>
-            unless Reader.graphShape g == Reader.graphShape h do IO.println s!"GRAPH {p}"
-            unless g.rows.map (·.site) == h.rows.map (·.site) do IO.println s!"GRAPH-SITES {p}"
-          | .error e => IO.println s!"GRAPH-OLD {p} {e}"
   IO.println s!"{n} records {nitems} items; unread {forms}"
   let mut ok := 0
   for pr in Fixtures.probes do
@@ -78,7 +73,11 @@ def main : IO UInt32 := do
         let got : RecordView := L3.SourceRecord.assemble (t.kids.map (readItem f))
         let a := Records.siteless { r with frontiers := [] }
         let b := Records.siteless got
-        if a == b then ok := ok + 1
+        if a == b then
+          ok := ok + 1
+          let x := sitesOf (reprStr (Records.required mark { r with frontiers := [] }))
+          let y := sitesOf (reprStr (Records.required mark got))
+          IO.println s!"SITES {path} {x.length} {y.length} {(x.zip y).filter fun (u, v) => u != v}"
         else
           IO.println s!"PROBE {pr.id} {f.2} items {a.items.length} {b.items.length}"
           for (x, y) in a.items.zip b.items do
