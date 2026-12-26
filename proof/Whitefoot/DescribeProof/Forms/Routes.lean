@@ -7,9 +7,9 @@ import Whitefoot.DescribeProof.VersionsKept
 An edge of a machine's point that makes no call has its acts at one transfer
 of the code or spread over several: an invariant statement on the way takes
 the acts before it, and leaves the roots still in its scope to the transfers
-after it. `Route` is such a way with the acts still to take, and `edge_route`
-says that the code has one from the source of each edge that leaves a point
-with a state (`edge_live`) to where the edge goes.
+after it (`Spread`). `Route` is such a way with the acts still to take, and
+`edge_route` says that the code has one from the source of each edge that leaves
+a point with a state (`edge_live`) to where the edge goes.
 -/
 
 namespace Kernel
@@ -31,21 +31,23 @@ inductive Enters (c : SrcCode σ) (p : SPt) (acts : List (Act σ)) (q : SPt) : P
   | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
       Enters c p acts q
 
-/-- Of the acts `all`, a transfer takes `now` and leaves `later`, which are
-roots that leave scope, chosen by their names. -/
-def Spread (all now later : List (Act σ)) : Prop :=
-  ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧ now = all.filter (fun a => !keep a) ∧
-    later = all.filter keep
+/-- Of the acts `all`, a transfer takes `now` and leaves `later`: the leaving of
+roots in scope before a statement of `f`. -/
+def Spread (f : SourceFn) (all now later : List (Act σ)) : Prop :=
+  ∃ keep : Act σ → Bool, (∀ a, keep a = true → ∃ r pos, a = .leave r ∧ r ∈ rootsBefore f pos) ∧
+    now = all.filter (fun a => !keep a) ∧ later = all.filter keep
 
-theorem spread_all (all : List (Act σ)) : Spread all all [] :=
-  ⟨fun _ => false, fun _ _ => rfl, by simp, by simp⟩
+theorem spread_all (f : SourceFn) (all : List (Act σ)) : Spread f all all [] :=
+  ⟨fun _ => false, fun _ h => absurd h Bool.false_ne_true, by simp, by simp⟩
 
 /-- The code's way from `p` to the point `d`, the acts from `p` on being
-`acts`. It passes no point of the machine between the two. -/
-inductive Route (c : SrcCode σ) : SPt → List (Act σ) → SPt → Prop
-  | last (p : SPt) (acts : List (Act σ)) (d : SPt) : Enters c p acts d → Route c p acts d
-  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q → q.tag ≠ "" → Spread all now later →
-      Route c q later d → Route c p all d
+`acts`. It passes no point of the machine between the two, and acts are left to
+later transfers by an invariant statement alone. -/
+inductive Route (c : SrcCode σ) (f : SourceFn) : SPt → List (Act σ) → SPt → Prop
+  | last (p : SPt) (acts : List (Act σ)) (d : SPt) : Enters c p acts d → Route c f p acts d
+  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q → q.tag ≠ "" → Spread f all now later →
+      (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p now inv site) →
+      Route c f q later d → Route c f p all d
 
 /-! ## A walk -/
 
@@ -56,8 +58,8 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
     (tagged : ∀ j : Nat, s!"{label} invariant {j}" ≠ "") (d : SPt) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
       (∀ x ∈ (passChain f inv base label start passed j pts).1, SymCode.into c x.1 = x.2) →
-      Route c (passChain f inv base label start passed j pts).2.1.1
-        (passChain f inv base label start passed j pts).2.1.2 d → Route c start.1 start.2 d := by
+      Route c f (passChain f inv base label start passed j pts).2.1.1
+        (passChain f inv base label start passed j pts).2.1.2 d → Route c f start.1 start.2 d := by
   intro passed
   induction passed with
   | nil => intro start j pts _ h; simpa [passChain] using h
@@ -74,14 +76,15 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
         rw [step] at whole h
         exact ih start (j + 1) pts whole h
       | some i =>
-        obtain ⟨keep, plain, step⟩ : ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧
+        obtain ⟨keep, plain, step⟩ : ∃ keep : Act σ → Bool,
+            (∀ a, keep a = true → ∃ r pos, a = .leave r ∧ r ∈ rootsBefore f pos) ∧
             passChain f inv base label start (.invariant ipos :: rest) j pts =
               passChain f inv base label
                 ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) rest (j + 1)
                 (pts ++ [({ base with tag := s!"{label} invariant {j}" },
                   .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")]) := by
           refine ⟨fun | .leave r => (rootsBefore f ipos).contains r | _ => false, fun a h => ?_, ?_⟩
-          · cases a <;> first | rfl | exact absurd h (by simp [lets])
+          · cases a <;> first | exact ⟨_, ipos, rfl, List.contains_iff_mem.1 h⟩ | exact absurd h Bool.false_ne_true
           · rw [passChain]
             simp only [found]
             rfl
@@ -93,7 +96,8 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
         have rest := ih _ _ _ whole h
         have here := whole ({ base with tag := s!"{label} invariant {j}" },
           .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp)
-        refine .via _ _ _ _ _ _ (.invariant i _ here) (tagged j) ⟨keep, plain, ?_, ?_⟩ rest
+        refine .via _ _ _ _ _ _ (.invariant i _ here) (tagged j) ⟨keep, plain, ?_, ?_⟩
+          (.inr ⟨i, _, here⟩) rest
         · rw [List.partition_eq_filter_filter]
           rfl
         · rw [List.partition_eq_filter_filter]
@@ -306,7 +310,7 @@ theorem nextInputs_listed (reads : R.Reads src) {H : SPt} {ins : List (SPt × Li
 a function reaches. -/
 theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
-    (called : e.call = none) : Route (R.symbolic src) (SPt.of e.src) e.acts (SPt.of e.dst) := by
+    (called : e.call = none) : Route (R.symbolic src) f (SPt.of e.src) e.acts (SPt.of e.dst) := by
   obtain ⟨settled, table, _, nexts⟩ := part_nexts R src f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   have whole : ∀ x ∈ (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table,
@@ -328,7 +332,7 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         e.passed 0 []) := by
     unfold chainOf
     rw [called]
-  suffices rest : Route (R.symbolic src) (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
+  suffices rest : Route (R.symbolic src) f (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
       (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 (SPt.of e.dst) by
     rw [shape] at chainIn rest
     refine chain_route (R.symbolic src) f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
@@ -359,7 +363,7 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         (List.mem_flatMap.2 ⟨part, hp, hx⟩)))
     obtain ⟨e0, he0, passes0, after, info, points, at', _, _⟩ := headerPart_whole found
     have goal : SPt.of e.dst = SPt.of e0.dst := congrArg SPt.of (header_dst he he0 passes passes0)
-    have onward : Route (R.symbolic src) (headerPt f q) [] (SPt.of e.dst) := by
+    have onward : Route (R.symbolic src) f (headerPt f q) [] (SPt.of e.dst) := by
       rw [points] at partIn
       refine chain_route (R.symbolic src) f ((R.stateParams src).localInvariant f) (headerPt f q) "header"
         (fun j same => ?_) (SPt.of e.dst) after (headerPt f q, []) 0 [] (fun x hx => ?_) ?_
@@ -370,7 +374,7 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       · exact partIn x (List.mem_append_left _ (List.mem_cons_of_mem _ hx))
       · rw [goal]
         exact .last _ _ _ (.step (partIn _ (List.mem_append_right _ (List.mem_singleton.2 rfl))))
-    refine .via _ _ _ _ (headerPt f q) _ ?_ (by decide) (spread_all _) onward
+    refine .via _ _ _ _ (headerPt f q) _ ?_ (by decide) (spread_all f _) (.inl rfl) onward
     rcases headerPart_takes _ _ _ f settled found he passes with ⟨info', ht⟩ | taken
     · exact .headerEnter info' (partIn _ ht)
     · refine .headerNext _ _ info (partIn _ (by rw [points]; exact List.mem_append_left _ List.mem_cons_self)) ?_
