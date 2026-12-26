@@ -214,6 +214,95 @@ theorem whole_place {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers 
   rw [projection]
   rfl
 
+/-- A path that is not the root's own leads below it. -/
+theorem walk_inner {idx : String → Option Int} {w : Owned} {ty ty' : σ.Ty} {path : SPath} {q : Path}
+    (walk : walkPath σ idx w ty path = some (q, ty')) (steps : path ≠ []) : q ≠ [] := by
+  cases path with
+  | nil => exact (steps rfl).elim
+  | cons step rest =>
+    cases step with
+    | field f =>
+      simp only [walkPath] at walk
+      split at walk
+      · split at walk
+        · obtain ⟨⟨_, _⟩, _, same⟩ := Option.map_eq_some_iff.1 walk
+          cases same
+          exact List.cons_ne_nil _ _
+        · split at walk
+          · cases walk
+            exact List.cons_ne_nil _ _
+          · cases walk
+      · cases walk
+    | payload vn f =>
+      simp only [walkPath] at walk
+      split at walk
+      · split at walk
+        · split at walk
+          · obtain ⟨⟨_, _⟩, _, same⟩ := Option.map_eq_some_iff.1 walk
+            cases same
+            exact List.cons_ne_nil _ _
+          · split at walk
+            · cases walk
+              exact List.cons_ne_nil _ _
+            · cases walk
+        · cases walk
+      · cases walk
+    | index x =>
+      simp only [walkPath] at walk
+      split at walk
+      · split at walk
+        · split at walk
+          · obtain ⟨⟨_, _⟩, _, same⟩ := Option.map_eq_some_iff.1 walk
+            cases same
+            simp [RelSetting.slotPath]
+          · split at walk
+            · cases walk
+              simp [RelSetting.slotPath]
+            · cases walk
+        · cases walk
+      · cases walk
+
+/-- The place of a proper part of a root that is no formal is not a whole
+binding. -/
+theorem part_inner {st : State σ} {v : SValuation} {root : String} {path : SPath} {q : Place}
+    (plain : st.formal? root = none) (steps : path ≠ []) (place : placeUnder σ st v root path = some q) :
+    q.path ≠ [] := by
+  have some_ : (path.canonical st.canon).isEmpty = false := by
+    cases path with
+    | nil => exact (steps rfl).elim
+    | cons t rest => cases t <;> rfl
+  have projection : st.projectionOf root = none := by
+    unfold State.projectionOf
+    rw [plain]
+    rfl
+  rw [placeUnder_eq] at place
+  cases here : v.place root with
+  | none =>
+    rw [here] at place
+    cases place
+  | some p =>
+    cases at_ : st.rootVer root with
+    | none =>
+      rw [here, at_] at place
+      cases place
+    | some ver =>
+      rw [here, at_] at place
+      dsimp only at place
+      rw [projection] at place
+      dsimp only at place
+      rw [ite_eq_right (by rw [some_]; exact Bool.false_ne_true)] at place
+      split at place
+      · obtain ⟨⟨r, tr⟩, walk, place⟩ := Option.bind_eq_some_iff.1 place
+        dsimp only at place
+        split at place
+        · cases place
+          have inner : path.canonical st.canon ≠ [] := fun none_ => by
+            rw [none_] at some_
+            cases some_
+          exact fun none_ => walk_inner walk inner (List.append_eq_nil_iff.1 none_).2
+        · cases place
+      · cases place
+
 /-- What a store holds at a proper part of a root that is no formal is an owned
 value, in the binding of a root of the state. -/
 theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}

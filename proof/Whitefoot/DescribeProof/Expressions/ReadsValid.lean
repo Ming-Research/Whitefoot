@@ -172,7 +172,7 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
   resolves := fun _ U reads mem =>
     (U.reads_named R T mem).imp_right fun valid => bare_valid I eq count reads valid.1
   takes := by
-    rintro p kind mark _ U rfl
+    rintro p kind mark _ U _ rfl
     exact .inl (U.reads_owned R (by rw [eq]; simp) T (by simp))
 
 /-- Each reference that the target of an assignment goes through is valid in the
@@ -364,9 +364,11 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
     · exact all s hs
   rcases l' with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, l'⟩⟩⟩⟩ <;>
     simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
-  · exact H.takes p .read false (by simp) (bare_usable I eq count (quiet (by simp)) readyp partsp namedp) rest.1.symm
+  · exact H.takes p .read false (by simp) (bare_usable I eq count (quiet (by simp)) readyp partsp namedp)
+      (quiet (by simp)) rest.1.symm
   · obtain ⟨rfl, here, _⟩ := rest
-    exact H.takes q .read false (by simp) (bare_usable I eq count (quiet (by simp)) readyq partsq namedq) here.symm
+    exact H.takes q .read false (by simp) (bare_usable I eq count (quiet (by simp)) readyq partsq namedq)
+      (quiet (by simp)) here.symm
   · obtain ⟨_, _, rfl, _⟩ := rest
     exact absurd rfl kind
   · obtain ⟨_, _, _, rfl, _⟩ := rest

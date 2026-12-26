@@ -140,8 +140,8 @@ theorem Ahead.walk (row : AtReads R src env m prior s f st0 strand fn stmt rd fu
   path := prefix_after h.path to
   holed := holed
   eaten := fun q mem => by
-    obtain ⟨x, v, inside, kind, eq⟩ := h.eaten q mem
-    exact ⟨x, v, List.mem_append_left _ inside, kind, eq⟩
+    obtain ⟨part, x, v, inside, kind, eq⟩ := h.eaten q mem
+    exact ⟨part, x, v, List.mem_append_left _ inside, kind, eq⟩
   owned := fun q mem => by
     rw [eats.kept q mem]
     exact h.owned q mem
@@ -389,8 +389,8 @@ theorem does_ahead_declare (row : AtReads R src env m prior s f st0 strand fn st
       { path := .step ahead.path move
         holed := holed
         eaten := fun q mem => by
-          obtain ⟨x, v, inside, kind, eq⟩ := ahead.eaten q mem
-          exact ⟨x, v, List.mem_append_left _ inside, kind, eq⟩
+          obtain ⟨part, x, v, inside, kind, eq⟩ := ahead.eaten q mem
+          exact ⟨part, x, v, List.mem_append_left _ inside, kind, eq⟩
         owned := fun q mem => by
           rw [kept q (apart q mem)]
           exact ahead.owned q mem
@@ -578,7 +578,8 @@ theorem does_ahead_moved (row : AtReads R src env m prior s f st0 strand fn stmt
           (act := .read name' root q.path) (a := b) (b := b) (prior := out) fun w holds covers =>
             ⟨[], fun _ _ => rfl, (read_taken row.laws well one covers plain (placedAt w holds covers) got).1⟩
         have ahead' := ahead.take recording apart (by rw [same]; exact hd) (by rw [same]; exact hg)
-          (by rw [same]; exact hp) (by rw [same]; exact ⟨r, mem, at_⟩)
+          (by rw [same]; exact hp) (by rw [same]; exact part_inner plain steps (placedAt v holds covers))
+          (by rw [same]; exact ⟨r, mem, at_⟩)
         have still := ahead'.still (more := [.read name' root q.path]) (by
           rw [State.applyAll_append]
           exact (Extend.perform_quietWF row.laws (Extend.wellFormed_iff.1 well) _ one rfl).1.roots)

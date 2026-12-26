@@ -64,7 +64,7 @@ structure Handles (I : Inside d pre post e) (left : List (SAccess Ty)) (sa : SAc
     xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right → Q
   resolves : ∀ p, Usable I (d.after pre) [] [] [] p → (∀ s ∈ left, s.kind = .read) →
     sa ∈ resolveAccesses d.widths d.context (d.after pre) p → Q
-  takes : ∀ p kind mark, kind ≠ .write → Usable I (d.after pre) [] [] [] p →
+  takes : ∀ p kind mark, kind ≠ .write → Usable I (d.after pre) [] [] [] p → (∀ s ∈ left, s.kind = .read) →
     sa = ⟨kind, resolve (d.after pre) p, mark, some p, none⟩ → Q
 
 /-- An access that the row attempts goes on in each of these places. -/
@@ -77,7 +77,7 @@ theorem Tries.handles (T : Tries d acc value sa) (I : Inside d pre post e) (eq :
   operands := fun _ _ _ made clean places inside => operands_go I made clean places eq count inside T
   resolves := fun _ U _ mem => U.resolves mem (by rw [eq]; simp) T (fun _ => by simp) (by simp)
   takes := by
-    rintro p kind mark nw U rfl
+    rintro p kind mark nw U _ rfl
     exact U.takes nw (by rw [eq]; simp) T (by simp)
 
 /-- What is left of an event writes whole bindings only. -/
@@ -166,7 +166,7 @@ theorem take_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEvent
       rcases List.mem_append.mp hs with hs | hs
       · exact reads s hs
       · exact resolveAccesses_read hs
-    exact .inl (H.takes p kind mark nw (bare_usable I eq count quiet ready parts named) rfl)
+    exact .inl (H.takes p kind mark nw (bare_usable I eq count quiet ready parts named) quiet rfl)
   | cons x l =>
     simp only [List.cons_append, List.cons.injEq] at after
     obtain ⟨rfl, after⟩ := after

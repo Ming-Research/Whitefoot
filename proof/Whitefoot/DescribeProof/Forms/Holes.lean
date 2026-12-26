@@ -411,14 +411,14 @@ end Walk
 
 /-! ## Part of the way, with places taken -/
 
-/-- No read or consumption of the row `start` overlaps a place an earlier
-consumption of it took. An owner a part moves out of is not live after it
-[OWN-17], so no later operand of an accepted program names it. The rules here
-take it as a premise: #2033 proves it of the operands of one event, and #2122 of
-those of different events of a row. -/
+/-- No read or consumption of the row `start` overlaps a part of a binding that
+an earlier consumption of it took. An owner a part moves out of is not live
+after it [OWN-17], so no later operand of an accepted program names it
+(`operands_apart_row`). -/
 def OperandsApart {P : Type} (r : StrandReach) (start : Row P) (initial : Store) : Prop :=
   ∀ row s acc c added next t, RowPrefix r start initial row s acc → RowAdvance r row s c added next t →
-    c.kind ≠ .write → ∀ x v, RowEvent.access x v ∈ acc → x.kind = .consume → x.place.overlaps c.place = false
+    c.kind ≠ .write → ∀ x v, RowEvent.access x v ∈ acc → x.kind = .consume → x.place.path ≠ [] →
+      x.place.overlaps c.place = false
 
 /-- The trace after the records `acc` of a row of strand `s`. -/
 abbrev tracedBy {P : Type} (m : Machine P) (s : StrandId) (acc : List RowEvent) : History :=
@@ -531,7 +531,7 @@ structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowE
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (taken : List Place) (s0 : Store) : Prop
     extends Lagging R src m s f st0 acc done a taken s0 where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
-  eaten : ∀ q ∈ taken, ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
+  eaten : ∀ q ∈ taken, q.path ≠ [] ∧ ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
 
 /-- A row that stands where its acts do has taken nothing. -/
 theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand row acc done a)
@@ -559,8 +559,8 @@ theorem clear {row : Row SourcePt} (h : Ahead R src m s f st0 strand row acc don
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store) :
     Clear strand.reach row s0 taken := by
   intro row' s' more c added next u to move reads q mem
-  obtain ⟨x, v, inside, kind, rfl⟩ := h.eaten q mem
-  exact apart _ _ _ _ _ _ _ (prefix_after h.path to) move reads x v (List.mem_append_left _ inside) kind
+  obtain ⟨part, x, v, inside, kind, rfl⟩ := h.eaten q mem
+  exact apart _ _ _ _ _ _ _ (prefix_after h.path to) move reads x v (List.mem_append_left _ inside) kind part
 
 /-- The row consumes a place its acts read. -/
 theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
@@ -570,6 +570,7 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
       strand.reach.writeHolding = true)
     (hg : s0.get? (p.redirectBy strand.reach.redirect) = some (.owned v))
     (hp : s0.put (p.redirectBy strand.reach.redirect) none = some s1)
+    (part : (p.redirectBy strand.reach.redirect).path ≠ [])
     (named : ∃ r ∈ (st0.applyAll done).roots, ∃ q, a.place r.1 = some q ∧
       q.root = (p.redirectBy strand.reach.redirect).root) :
     Ahead R src m s f st0 strand (k (.owned v))
@@ -587,9 +588,9 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   case eaten =>
     intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
-    · exact ⟨_, _, List.mem_append_right _ List.mem_cons_self, rfl, rfl⟩
-    · obtain ⟨x, w, inside, kind, eq⟩ := h.eaten q mem
-      exact ⟨x, w, List.mem_append_left _ inside, kind, eq⟩
+    · exact ⟨part, _, _, List.mem_append_right _ List.mem_cons_self, rfl, rfl⟩
+    · obtain ⟨proper, x, w, inside, kind, eq⟩ := h.eaten q mem
+      exact ⟨proper, x, w, List.mem_append_left _ inside, kind, eq⟩
   case owned =>
     intro q mem
     rcases List.mem_cons.1 mem with rfl | mem

@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Holding
+import Whitefoot.DescribeProof.Forms.PartsTaken
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.SyntaxProof.Select
 import Whitefoot.SyntaxProof.DeliveryTrees
@@ -359,7 +360,8 @@ theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
 has. -/
 theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (recording : m.record = true) {pi : PosInfo} {stmt : Tree} {second : Nat}
+    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
+    (so : DescribedSoFar (R := R) src env m prior) {pi : PosInfo} {stmt : Tree} {second : Nat}
     (scope : pi.scope = scopeAt fn f.point.pos) (fuels : pi.fuel = s0.stmt.tokens.length * 4 + 8)
     (holds : Code.rowAt (R.code src) f.point f.act =
       holdRow (fun q _ => q) (R.params src) (R.source src) f.point f.readAct pi move second)
@@ -371,16 +373,29 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       (s0.stmt.tokens.length * 4 + 8) f.point.pos move nm = some acts)
     (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point =
       [{ src := f.point, k := 0, dst := { f.point with phase := second }, passed := [], acts }])
-    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  have reach := newest_reached so.execution
+  have good := (row_runs premises free reach h.ready h.at_).1
+  have recording : m.record = true := ExitHistory.recording good
+  have logged : ExitHistory.Logged m.store (tracedBy m s []) := by
+    have same : tracedBy m s [] = m.trace := by
+      unfold tracedBy Machine.emit
+      rw [ite_eq_left recording]
+      exact Creation.append_nil _ _ _
+    rw [same]
+    exact ExitHistory.recordedAt good
+  have apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store := by
+    refine operands_apart_row premises free reach h.ready h.at_ fun row u acc path => ?_
+    refine (WholeWrites.upto h.reach_plain ?_ path).2
+    rw [holds]
+    exact WholeWrites.hold
   rw [edges] at coded ⊢
   have edge : OnEdge R src f st0 acts := by
     obtain ⟨acts', begins, mem⟩ := coded _ (List.mem_singleton.2 rfl)
@@ -409,21 +424,23 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
 edge. -/
 theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (recording : m.record = true)
-    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
+    (so : DescribedSoFar (R := R) src env m prior)
     (first : f.point.phase = 0)
     (listed : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
-    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rcases h.row with row | row
+  rotate_left
+  · rw [row]
+    exact does_outside fun owner => absurd owner normalExit_apart
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
     (match_arms premises.reads h.mem h.stands)
@@ -448,8 +465,8 @@ theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes recording scope fuels holds moves
-        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ apart held plain placed logged
+      refine hold_point h premises expressions writes free so scope fuels holds moves
+        (update_rows (statement_grown premises.reads h.mem h.stands)) coded gives ?_ held plain placed
       unfold actReads at gives
       unfold symEdgesOf
       simp only [h.stands, ← h.named, listed, moves, zero, remains, gives, ↓reduceIte]
@@ -544,21 +561,23 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
 part goes on by the point's edge. -/
 theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
     (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior) (recording : m.record = true)
-    (row : Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
+    (writes : WritesTake R src env m prior) (free : RaceFreeRuns (R.code src) env)
+    (so : DescribedSoFar (R := R) src env m prior)
     {es : List Tree} {i : Nat} {e : Tree}
     (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, i, false))
     (at_ : es[i]? = some e) (moves : partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = some move)
-    (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (held : HeldRead fn f.point.pos (scopeAt fn f.point.pos) move)
     (plain : ∀ c ∈ move.ended, st0.formal? c = none)
     (placed : ∀ r ∈ st0.roots, ∀ q, (R.reading src m prior s f).place r.1 = some q → ∀ held,
-      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1)
-    (logged : ExitHistory.Logged m.store (tracedBy m s [])) :
+      m.store.get? q = some held → held.targets.isNone = false → q.root = .binding f.readAct r.1) :
     Does strand.reach
       (Went R src m prior s f st0 inputs strand.reach
         (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point))
       (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rcases h.row with row | row
+  rotate_left
+  · rw [row]
+    exact does_outside fun owner => absurd owner normalExit_apart
   obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info h.stands
   obtain ⟨some_, coded, _⟩ := h.listed premises.accepts premises.reads
     (match_arms premises.reads h.mem h.stands)
@@ -597,8 +616,8 @@ theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wi
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
     | some acts =>
-      refine hold_point h premises expressions writes recording scope fuels holds moves one coded gives ?_ apart
-        held plain placed logged
+      refine hold_point h premises expressions writes free so scope fuels holds moves one coded gives ?_
+        held plain placed
       rw [stages]
       unfold listEdges
       simp only [at_, names, moves, remains, gives, Bool.false_eq_true, ↓reduceIte]
