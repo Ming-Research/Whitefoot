@@ -146,7 +146,8 @@ def DeclKind.domain : DeclKind → Domain
 
 /-- A token of a written signature as MOD-15 compares it: a written path, a
 binder or local name (a parameter, a generic parameter, a contract-local
-binder or a contract definition), or any other token as written. -/
+binder or a contract definition), or any other token as written. A generic
+literal is its text through the `_` and then the type its suffix names. -/
 inductive STok where
   | path (p : Path)
   | binder (name : String)

@@ -154,11 +154,24 @@ def tokensCovered (f : FileId) (r : RecordView) (w : TyW) : Bool :=
     | .fnArg q .. => roleCovered f r (fnArgNameUse q none default)
     | _ => true
 
+/-- The domain a path of a clause is looked up in by the spelling of its last
+name [TYPE-6]. -/
+def pathDomain (q : Modules.Path) : Modules.Domain :=
+  if isTypeSpelling (q.comps.getLast?.getD "") then .typeName else .callable
+
+/-- Whether each path of a clause's tokens has its use, `prev` being the token
+before them. A path right after `fn` is a function argument's, so without a
+member it is looked up as a function whatever its spelling [FN-3]. -/
+def clausePaths (f : FileId) (r : RecordView) : Option Modules.STok → List Modules.STok → Bool
+  | _, [] => true
+  | prev, t :: ts =>
+    (match t with
+      | .path q => covered f r (pathDomain q) q || (prev == some (.lit "fn") && covered f r .callable q)
+      | _ => true) && clausePaths f r (some t) ts
+
 def signaturePaths (f : FileId) (r : RecordView) (row : List Modules.STok)
     (clauses : List Modules.Clause) : Bool :=
-  (row ++ clauses.flatMap Modules.Clause.toks).all fun
-    | .path q => covered f r (if isTypeSpelling (q.comps.getLast?.getD "") then .typeName else .callable) q
-    | _ => true
+  clausePaths f r none (row ++ clauses.flatMap Modules.Clause.toks)
 
 /-- rawItems includes the ordinary signature, fields, function formals,
 interface members, initializer constructions and every argument stream.

@@ -259,7 +259,7 @@ theorem readSignature_ok {cls : RootClass} {w : Where} {outer : Binders} {n : Tr
     rcases List.mem_append.mp hx with hx | hx
     · exact ps.2.2 r ha x hx
     · exact rs.2.2 r hb x hx
-  · exact signature_paths (fun q hq => absurd hq (row.paths q)) (cs.paths r (within_append.mp hr).2)
+  · exact signature_paths (paths_free _ _ row.paths) (cs.paths r (within_append.mp hr).2)
 
 /-! ## Generic lists -/
 
