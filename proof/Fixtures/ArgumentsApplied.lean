@@ -62,13 +62,17 @@ def layout : List (Pt × String × Nat) :=
 
 def entries : List (String × Pt) := [("main", (0, 0)), ("f", (1, 0))]
 
+/-- The fixture's cells, whose types own nothing: each is primitive, as a
+descriptor word's has to be (`LawfulCells`). -/
+def cells : TypeCells FTy := { callCells with primitive := fun _ => true }
+
 /-- The reading: `i` is 3, and `main` has proved it below the length of `a` at
 its call. -/
 def real : Realization FTy Pt where
   site := siteIn layout
   entry := entryIn entries
   states fn i :=
-    { tc := callCells
+    { tc := cells
       pr := fun q => fn == "main" && i == 1 && q == .ltLen (symIx "i") ⟨.binding "a", []⟩
       resolve := exact
       opened := [] }
@@ -196,7 +200,15 @@ theorem head_act (twice : Bool) : (head (ms twice 1)).act = ([], 0) := by
 
 theorem new_only (twice : Bool) : ∀ k < 9, ∀ y ∈ (ms twice (k + 1)).strands, ∀ f ∈ y.frames,
     f.act ∈ acts (ms twice k) ∨ k = 1 ∧ f.act = ([], 1) := by
-  cases twice <;> decide +kernel
+  have all : ((List.range 9).all fun k => (ms twice (k + 1)).strands.all fun y => y.frames.all fun f =>
+      (acts (ms twice k)).contains f.act || (k == 1 && f.act == ([], 1))) = true := by
+    cases twice <;> decide +kernel
+  intro k lt y hy f hf
+  have one := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp all k (List.mem_range.mpr lt)) y hy) f hf
+  rcases Bool.or_eq_true_iff.mp one with old | new
+  · exact .inl (List.contains_iff_mem.mp old)
+  · obtain ⟨second, begun⟩ := Bool.and_eq_true_iff.mp new
+    exact .inr ⟨eq_of_beq second, eq_of_beq begun⟩
 
 /-- The call begins the one activation that begins. -/
 theorem begins_at {twice : Bool} {m₀ m₁ : Machine Pt} {s : StrandId} {st : Strand Pt} {g : Frame Pt} {act : ActId}
@@ -334,7 +346,7 @@ theorem destinations (twice : Bool) : DestinationsRealized (code twice) {} prog 
     obtain rfl := exec_finish hx
     show ResultsTo _ _ [] [] ∧ RefArgsRealized _ _ callsDirect (args (head (ms twice 1)).act)
     rw [head_act]
-    exact ⟨resultsTo_nil fun _ h => by cases h, passes twice⟩
+    exact ⟨resultsTo_nil (fun _ h => by cases h), passes twice⟩
   · exact dest_site main_fn rfl (dest_rows fun act places =>
       row_ends trivial trivial (x := ((0, 2), "main", 2)) (by decide +kernel) act (by exact trivial))
   · exact dest_site f_fn rfl (dest_rows fun act places =>
@@ -403,7 +415,7 @@ theorem resolved : PathsResolveByStep prog real := by
   exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.appended, h.cut, h.covers, h.own, h.call, h.called, h.passed,
     h.opened, h.selfTail⟩
 
-theorem lawful : LawfulCells callCells := by
+theorem lawful : LawfulCells cells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩⟩
   · intro t _ h c n _ i k _ _ he
     exact he
@@ -411,6 +423,9 @@ theorem lawful : LawfulCells callCells := by
     exact ⟨fun _ hi => hi, fun _ _ _ _ he => he⟩
   · intro t h
     cases h
+
+theorem consts : ConstArgsUnwritten prog :=
+  show constArgsUnwritten prog = true by decide +kernel
 
 theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
@@ -458,11 +473,11 @@ theorem made (twice : Bool) : EntryCallMade (code twice) prog real entryCall := 
       selects := ⟨by cases twice <;> decide +kernel, fun _ _ _ _ mem => (none_ mem).elim⟩
       owned := fun _ => .inl ⟨"a", rfl⟩
       plain := fun y l h => by
-        rw [(exact_some h).2]
-        exact fun t mem => by cases mem
+        rw [(exact_some (p := loc "a") h).2]
+        exact fun t mem => by cases (show t ∈ ([] : List (StepR FTy)) from mem)
       cells := rfl
       rooted := fun a l h => by
-        rw [(exact_some h).2]
+        rw [(exact_some (p := a) h).2]
         rfl
       steps := fun _ _ _ _ _ _ _ mem => (none_ mem).elim }
   · exact absurd (e.symm.trans (first _ mem rfl)) (by decide +kernel)
@@ -656,7 +671,7 @@ theorem passed_stand (twice : Bool) : PassedPathsStandAt (code twice) {} prog re
 
 /-! ### The appends keep what the paths step through -/
 
-/-- `Store.KeepsStorage`, decided: `callCells` has no segments. -/
+/-- `Store.KeepsStorage`, decided: `cells` has no segments. -/
 def keepsStorage (st st' : Store) (w : Place) : Bool :=
   (match descriptor st w, descriptor st' w with
     | some (n, h, c), some (n', h', c') =>
@@ -669,7 +684,7 @@ def keepsStorage (st st' : Store) (w : Place) : Bool :=
     | _, _ => true
 
 theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true) :
-    Store.KeepsStorage callCells st st' w := by
+    Store.KeepsStorage cells st st' w := by
   unfold keepsStorage at h
   rw [Bool.and_eq_true] at h
   obtain ⟨words, parts⟩ := h
@@ -787,7 +802,7 @@ theorem states_missed (twice : Bool) (n : Machine Pt) :
   intro s st fr fn i f x a u v _ _ _ _ opened
   cases (show false = true from opened)
 
-theorem answered (twice : Bool) : (Query.ltLen (symIx "i") ⟨.binding "a", []⟩).holds callCells (fun _ => 3)
+theorem answered (twice : Bool) : (Query.ltLen (symIx "i") ⟨.binding "a", []⟩).holds cells (fun _ => 3)
     (ms twice 1).store (head (ms twice 1)).act = true := by
   cases twice <;> decide +kernel
 
@@ -814,7 +829,7 @@ one node: no premise is left. -/
 theorem kept (twice : Bool) :
     ArgumentsStillSelectAt (code twice) {} prog real entryCall (ms twice) 3 :=
   CallProof.argumentsStillSelect FTy Clause Rows Pt prog (code twice) real {} entryCall (ms twice) 3 accepted
-    (realizes twice) (structural twice) (members twice) (supplied twice) (by decide +kernel) resolved
+    (realizes twice) (structural twice) (members twice) (supplied twice) consts resolved
     (fun _ _ => lawful) no_summary (values twice) (made twice) (run_to twice) (stay_local twice) (references twice)
     (siblings twice) (passed_stand twice) (states_held twice) (changes twice)
     (fun q le => frames_held twice q (Nat.lt_succ_of_le le))
