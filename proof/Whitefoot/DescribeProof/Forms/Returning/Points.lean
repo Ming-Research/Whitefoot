@@ -1,0 +1,115 @@
+import Whitefoot.DescribeProof.Forms.Plain
+
+/-!
+# The rows of the returning group (part L8, #2124)
+
+At a point of the returning group (`pointGroup`) one statement gives the row
+and the edges, or the point is the first stage of a returned list or the second
+row of a return or propagation that moves a part (`returning_row`).
+`returning_phase` gives the phases of such a statement, and `returning_opening`
+what its phase 0 evaluates.
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
+  {pt : SourcePt} {s0 : Tree}
+
+theorem returning_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (group : pointGroup prm sp src pt = .returning) :
+    (∃ pi rd fuel written, ReadAt prm sp src fn pt s0 .returning pi rd fuel written) ∨
+      (∃ x, listStage? prm src pt.fn s0.stmt pt.phase = some x ∧ pt.phase = 0 ∧ ∀ e, x.1.head? = some e →
+        partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) = none ∧ objectOf prm src e = none) ∨
+      ∃ m, listStage? prm src pt.fn s0.stmt pt.phase = none ∧ partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧
+        pt.phase = afterPartMove ∧ openingGroup prm sp src m.stmt = .returning := by
+  obtain ⟨pi, info, stmt, scope, _⟩ := info_of_stands stands
+  have given := group
+  unfold pointGroup at group
+  simp only [fn_, Option.bind_some, info, stmt, scope] at group
+  cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
+  | some x =>
+    obtain ⟨es, i, second⟩ := x
+    simp only [listed] at group
+    refine .inr (.inl ⟨_, rfl, ?_⟩)
+    by_cases first : pt.phase = 0
+    · refine ⟨first, fun e head => ?_⟩
+      have head : es.head? = some e := head
+      rw [ite_eq_left first, head] at group
+      dsimp only at group
+      cases moved : partMove? (scopeAt fn pt.pos) (.node "return_stmt" [e]) with
+      | some m => simp [moved] at group
+      | none =>
+        cases made : objectOf prm src e with
+        | some o => simp [moved, made] at group
+        | none => exact ⟨rfl, rfl⟩
+    · rw [ite_eq_right first] at group
+      cases group
+  | none =>
+    simp only [listed] at group
+    by_cases second : ∃ m, partMove? (scopeAt fn pt.pos) s0.stmt = some m ∧ pt.phase = afterPartMove
+    · obtain ⟨m, moved, second⟩ := second
+      refine .inr (.inr ⟨m, rfl, moved, second, ?_⟩)
+      have first : ¬pt.phase = 0 := by
+        rw [second]
+        decide
+      simp only [moved] at group
+      rw [ite_eq_right first, ite_eq_left second] at group
+      cases opening : openingGroup prm sp src m.stmt <;> simp [opening] at group ⊢
+    · left
+      rw [← given]
+      refine statement_row caller fn_ stands listed fun m moved => ⟨fun first => ?_, fun at_ => second ⟨m, moved, at_⟩⟩
+      simp only [moved] at group
+      rw [ite_eq_left first] at group
+      cases group
+
+/-- The phases of the returning group. -/
+theorem returning_phase {s : Tree} {phase : Nat} (group : stmtGroup prm sp src s phase = .returning) :
+    (phase = 0 ∧ openingGroup prm sp src s = .returning) ∨ (phase = 4 ∨ phase = 9 ∨ phase = 14 ∨ phase = 17) ∨
+      (phase = 13 ∧ (s.prod = "return_stmt" ∨ s.prod = "let_stmt")) ∨
+      (phase = 1 ∧ (s.prod = "return_stmt" ∨ (propagated? s).isSome = true)) := by
+  unfold stmtGroup at group
+  split at group
+  · cases group
+  · split at group
+    all_goals first
+      | (cases group; done)
+      | exact .inl ⟨rfl, group⟩
+      | exact .inr (.inl (by decide))
+      | skip
+    · split at group
+      · rename_i is
+        exact .inr (.inr (.inl ⟨rfl, by simpa using is⟩))
+      · cases group
+    · split at group
+      · cases group
+      · split at group
+        · rename_i is
+          exact .inr (.inr (.inr ⟨rfl, by simpa using is⟩))
+        · cases group
+
+/-- Phase 0 of the returning group makes no object and starts no context, and
+the statement is a return or a propagation. -/
+theorem returning_opening {s : Tree} (group : openingGroup prm sp src s = .returning) :
+    (∀ e ∈ rowExprs s, objectOf prm src e = none ∧ spawnOf prm src e = none) ∧
+      (s.prod = "return_stmt" ∨ (propagated? s).isSome = true) := by
+  unfold openingGroup at group
+  dsimp only at group
+  split at group
+  · cases group
+  · next made =>
+    refine ⟨fun e mem => ?_, ?_⟩
+    · have one := List.any_eq_false.1 (by simpa using made) e mem
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none]
+        at one
+      exact one
+    · split at group
+      · next returns => simpa using returns
+      · exfalso
+        repeat' split at group
+        all_goals cases group
+
+end FormsProof
+
+end Kernel
