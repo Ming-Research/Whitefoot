@@ -181,7 +181,7 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
         ⟨site, x, e, args, rel, node, rfl, entry⟩ | ⟨vs, rfl, _⟩ | ⟨other, _⟩
     · rw [node] at ok
       rcases calls with ⟨host, calls⟩ | ⟨host, e, args, entry, calls⟩
-      · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, rfl⟩
+      · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, _, rfl⟩
         · refine ⟨on, member, ?_, ?_, ?_, ?_⟩
           · intros; contradiction
           · intros; contradiction
@@ -241,10 +241,13 @@ theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mod
   | next ends mem =>
     obtain ⟨fn, at_, _, _, rest⟩ := old
     exact ⟨fn, (h.goes at_ ends).on _ mem, fun _ e => (by cases e), fun e => (by cases e), rest⟩
-  | enter ends mem next host =>
+  | enter ends mem next host place =>
     obtain ⟨fn, at_, _, _, rest⟩ := old
     have goes := h.goes at_ ends
-    refine ⟨fn, at_, fun n e => ?_, fun e => ?_, rest⟩
+    refine ⟨fn, ?_, fun n e => ?_, fun e => ?_, rest⟩
+    · rcases place with rfl | rfl
+      · exact at_
+      · exact goes.on _ mem
     · obtain rfl := Option.some.inj (next.symm.trans e)
       exact goes.on _ mem
     · obtain ⟨g, args, dest, writes, n, eq⟩ := host e
