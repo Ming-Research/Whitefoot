@@ -224,7 +224,7 @@ theorem part_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled,
       dsimp only
       cases found : settled.lookup ({ fn := f.name, pos := q, tag := "header" } : SPt) with
       | none => exact next
-      | some info => exact own _ (StateProof.mem_of_lookup _ found)
+      | some info => exact own _ (Formed.mem_of_lookup _ _ _ found)
   · cases h
 
 theorem built_next {settled : List (SPt × HeaderInfo)} (own : ∀ x ∈ settled, OwnNext x.2) :
@@ -296,7 +296,7 @@ theorem settle_next {c : FnCode σ} {s : Nat} {hs : List (SPt × HeaderInfo)} (h
     dsimp only
     split
     · rename_i o found
-      exact own _ (StateProof.mem_of_lookup _ found)
+      exact own _ (Formed.mem_of_lookup _ _ _ found)
     · exact each (H, info) hy
 
 end Function
