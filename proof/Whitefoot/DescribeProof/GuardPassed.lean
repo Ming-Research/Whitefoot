@@ -13,7 +13,7 @@ writes nothing.
 namespace Kernel
 namespace DescribeProof.Arrivals
 
-open ReadyArrivalsProof StrandLocal Others StateProof
+open ReadyArrivalsProof StrandLocal Others StateProof CallProof
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {s : StrandId} {st : Strand P}
 
@@ -52,7 +52,8 @@ theorem guard_entered (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
         fun n r sub' => none_ n r (sub'.trans (List.suffix_cons _ _))
     rcases which with ⟨holds, frames1, seen1, mode1⟩ | ⟨run, stack⟩
     rotate_left
-    · exact absurd ⟨live0, stz, found, going, pend1, run, _, stack⟩ (none_ z rest (List.suffix_refl _) far _ rfl)
+    · exact absurd ⟨live0, stz, found, going, pend1, run, _, stack⟩
+        (none_ z rest (List.suffix_refl _) far { g with point := next } rfl)
     by_cases mine : from_ = .strand s
     · subst mine
       have own : stepBy R.code R.env z s = some y := step
@@ -63,7 +64,8 @@ theorem guard_entered (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
         show Strands.strandAt N.strands s = some X
         rw [strands]
         exact Strands.strandAt_setL_self found id_.symm
-      have kept : (commit N es).store = z.store := StackOrder.atomic_store live0 found going room pend1 mode1 raw
+      have unchanged : N.store = z.store := StackOrder.atomic_store live0 found going room pend1 mode1 raw
+      have kept : (commit N es).store = z.store := unchanged
       rcases which with ⟨_, _, _, waits, _⟩ | ⟨held, run, stack, _⟩
       · obtain rfl := Option.some.inj (hw.symm.trans there)
         cases waits.symm.trans runs

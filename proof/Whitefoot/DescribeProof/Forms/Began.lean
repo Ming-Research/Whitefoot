@@ -182,7 +182,8 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
       omega
     rcases which with ⟨holds, frames1, seen1, mode1⟩ | ⟨run, stack⟩
     rotate_left
-    · exact absurd ⟨live0, st1, found, going, pend1, run, _, stack⟩ (none_ y0 before (List.suffix_refl _) far _ rfl)
+    · exact absurd ⟨live0, st1, found, going, pend1, run, _, stack⟩
+        (none_ y0 before (List.suffix_refl _) far { g with point := next } rfl)
     obtain ⟨owned, run⟩ := good y0 (newest_reached earlier)
     have after := (good y (newest_reached ex)).1
     by_cases mine : from_ = .strand s
@@ -201,7 +202,8 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
         rw [strands']
         exact Strands.strandAt_setL_self found id'.symm
       obtain rfl := Option.some.inj (there.symm.trans there')
-      have kept : (commit N es).store = y0.store := StackOrder.atomic_store live0 found going room pend1 mode1 raw
+      have unchanged : N.store = y0.store := StackOrder.atomic_store live0 found going room pend1 mode1 raw
+      have kept : (commit N es).store = y0.store := unchanged
       refine ⟨⟨X, there, open_, pend'.trans pend1, ?_⟩, by rw [kept]; exact same⟩
       rcases which with ⟨holds', frames', seen', mode'⟩ | ⟨_, mode', frames'⟩
       · exact .inl ⟨holds'.trans holds, frames'.trans frames1, seen', mode'⟩

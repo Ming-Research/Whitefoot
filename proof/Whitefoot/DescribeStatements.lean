@@ -903,9 +903,11 @@ there.
   reading of the machine that ran it, the row `Moment` names.
 - `guarded`: after the wait of an atomic statement, at the point of its row, which
   is the one `Moment` names, and the reading of the machine that tested the guard,
-  the last before the newest. What the statement's edge reads is what holds when
-  the strand comes into the block: while it waited, other strands may have written
-  the object's state and what it refers to.
+  the last before the newest: the way ends at the arrival itself, the machine the
+  strand's step into the block made (`Arrives`), and not at a later one that finds
+  the strand ready still. What the statement's edge reads is what holds when the
+  strand comes into the block: while it waited, other strands may have written the
+  object's state and what it refers to.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
   which that call ended gives the arrival after it (`CallEnds`, `CallLeaves`).
