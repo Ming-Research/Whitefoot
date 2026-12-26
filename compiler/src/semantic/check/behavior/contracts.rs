@@ -330,11 +330,17 @@ impl<'unit> Checker<'_, 'unit> {
     /// formal at one actual, under an id no function of the unit has, and
     /// gives with its result the clauses the relation formation kept: the
     /// table keeps an actual's own clauses alone under the actual's id.
+    /// Where the formation keeps no clause, `form` reads `signature` itself:
+    /// what it forms names the formal's id, and a proof receipt has no
+    /// spelling for the id of no function [MOD-8].
     pub(in crate::semantic::check) fn formed_apart<T>(
         &mut self,
         signature: &FunctionSignature,
         form: impl FnOnce(&mut Self, &FunctionSignature) -> Result<T, CheckStop>,
     ) -> Result<(T, DeclaredContract), CheckStop> {
+        if !self.keeps_contracts() {
+            return Ok((form(self, signature)?, DeclaredContract::default()));
+        }
         let apart = FunctionSignature {
             id: FunctionId(u32::MAX),
             ..signature.clone()
