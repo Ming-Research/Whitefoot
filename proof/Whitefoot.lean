@@ -1310,6 +1310,8 @@ import Whitefoot.DescribeProof.SitePlaces
 import Whitefoot.DescribeProof.SiteLaunch
 import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.DescribeProof.AlikeContents
+import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later
