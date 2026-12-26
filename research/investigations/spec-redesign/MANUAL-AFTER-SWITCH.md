@@ -58,6 +58,7 @@ brings them to the new rules with this list, which is deleted with
 | A constant's values satisfy every invariant its struct states, a range clause and one that relates several fields included | INV-2, REL-6 | the types chapter shows such a constant accepted, and one whose values break the invariant rejected at REL-6 |
 | A range step in a relation selects from a run; on an integer or a struct it is rejected | REF-4, REL-5 | nothing: the manual shows no range step in a relation |
 | After a call that ensures `cell^[k] unchanged`, the caller keeps what it knew of the element's fields | DER-1, MSR-3 | nothing if the manual shows such a caller already, since the active rules accept it too |
+| A row that names a part or a page of a window also names the window's length, or the window, and a write entry names no measure but a window's `len`; a page's count read, `reads(w.pages.len)`, names the length too | EFF-1 | the effect row entries of `08-functions.md` show a function parameter over `w: &Slots<u64, 4>` with `writes(w.filled), writes(w.len)`, accepted, and with `writes(w.filled)` alone, rejected at EFF-1; and over `w: &Ring<u64, 4>` with `writes(w)`, accepted, and with `writes(w.head)`, rejected at EFF-1 |
 | `swap` owes no type invariant, so a generic function exchanges two elements of a type that carries one | REL-3, OP-11 | the functions chapter shows `turn<T>(part: &Slots<T, 4>, left: u64, right: u64)` used at `Sealed`, accepted, which the active rules reject at FN-8 |
 
 The refusals of a `Bool` written alone, a float comparison's result included,
