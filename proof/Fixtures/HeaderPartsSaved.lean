@@ -102,6 +102,63 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
 -- asked holds, and the header's version does not follow the store.
 #guard follows (kid (kid root)) (content 1 2 9) == (true, false)
 
+/-! ## A run known by a prefix
+
+Where the entering reference and the loop's have different shapes below one
+root, the header says only that the holder lies at or below a known prefix. A
+write to an element of a run then lists the slots of every value there. The
+state asks of a run's element that it lie in a slot of the prefix's storage
+where that has elements, and nothing more where it has none, so a valuation
+may give the run the prefix's own place, which is no slot. -/
+
+namespace Prefix
+
+def run : HeaderLoc := { root := "w^", steps := [], cover := true, mode := some .contiguous }
+def written : RowRegion := { path := [.index "i0", .field "f"] }
+
+def entering : State nodes := (stateAtEntry nodes sig).applyAll
+  [.lit "i0" (u 0) u64, .lit "i1" (u 1) u64, .lit "nine" (u 9) u64,
+   .formRange "run" "size" "w^" [.field "kids"] (T.ref (T.arr T.pair)) (.interval .contiguous "i0" "i1" none) (lit 1),
+   .declare "p" "p" "run" "p0"]
+def loop : HeaderInfo :=
+  { name := "H", writes := [("p", { path := [] })] ++ (run.changed written).toList, summaries := [("p", [run])] }
+def atHeader : State nodes := header nodes (fun _ _ => false) entering loop
+def body : List (Act nodes) := [.through "H p summary" [.index "i0", .field "f"] (.value "nine") "put"]
+def input : State nodes := atHeader.applyAll body
+
+def held (at_ : Place) : Held := .range (root.below [1]).run [at_]
+
+def arrival (at_ : Place) (now : Owned) : ArrivalAt nodes :=
+  { HeaderPartsSaved.arrival at_ now with
+    store := storeOf [("cell", .owned now), ("w", .ref root), ("p", held at_)] }
+
+def valued (at_ : Place) (head : Owned) : SValuation :=
+  { HeaderPartsSaved.valued at_ head with
+    own := fun x =>
+      if x == "H w^" then some (.owned head)
+      else if x == "size" then some (.owned (u 1))
+      else if x == "run" then some (.range (root.below [1]).run [kid root])
+      else some (held at_) }
+
+def problems (st : State nodes) (at_ : Place) (now : Owned) (v : SValuation) : List String :=
+  (checkCovers nodes st (arrival at_ now) v fun _ => "").problems
+
+def follows (at_ : Place) (now : Owned) : Bool × Bool :=
+  let v := valued at_ before
+  let w := valued at_ now
+  ((problems input at_ now v).isEmpty && versionsFollow nodes input v (arrival at_ now) &&
+      (problems atHeader at_ now w).isEmpty &&
+      sameHeld (w.own "H w^") (rootContent entering (arrival at_ now) "w^"),
+    versionsFollow nodes atHeader w (arrival at_ now))
+
+#guard entering.WellFormed && loop.formedIn entering [input] && atHeader.actsFormed body && input.WellFormed
+#guard follows (kid root) (content 1 9 3) == (true, true)
+#guard follows (kid (kid root)) (content 1 2 9) == (true, true)
+-- The run's one element is the prefix's own place.
+#guard follows root (content 9 2 3) == (true, false)
+
+end Prefix
+
 end HeaderPartsSaved
 
 end StateCounter
