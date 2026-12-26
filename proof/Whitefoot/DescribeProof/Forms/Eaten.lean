@@ -156,15 +156,14 @@ theorem constRead_formal? {st : State σ} {name c r : String} : (st.constRead na
     · rw [addFact_known, addFact_known, addFact_names, addFact_names]
       exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
     · exact ⟨(Bounds.grown_readInto _ _ _ _).known, (Bounds.grown_readInto _ _ _ _).names⟩
-  unfold State.formal?
-  rw [same.1, same.2]
-  unfold State.constRoot
-  dsimp only
-  split
-  · unfold State.setRoot
+  have root : (st.constRoot c).known = st.known ∧ (st.constRoot c).names = st.names := by
+    unfold State.constRoot
     dsimp only
-    rw [Extend.addNode_known, Extend.addNode_names]
-  · rfl
+    split
+    · exact ⟨Extend.addNode_known _ _ _ _, Extend.addNode_names _ _ _ _⟩
+    · exact ⟨rfl, rfl⟩
+  unfold State.formal?
+  rw [same.1, same.2, root.1, root.2]
 
 theorem none_of_more {α : Type} {a b d : Bool} {x : Option α} (h : (if a || b then none else x) = none) :
     (if a || (d || b) then none else x) = none := by

@@ -23,7 +23,8 @@ the arrival has of the row's store and records there, and `Ahead` is `Stood` wit
 such places: the row stands at a store of its own. A walk of
 operands gives the same value from both stores (`beside`) where it makes no
 access that overlaps a place taken. That no later operand of an accepted program
-does is `OperandsApart`, a premise here, which #2033 proves.
+does is `OperandsApart`, a premise here: #2033 proves it of the operands of one
+event, and #2122 of those of different events of a row.
 -/
 
 namespace Kernel
@@ -409,8 +410,9 @@ end Walk
 
 /-- No read or consumption of the row `start` overlaps a place an earlier
 consumption of it took. An owner a part moves out of is not live after it
-[OWN-17], so no later operand of an accepted program names it. #2033 proves it;
-the rules here take it as a premise. -/
+[OWN-17], so no later operand of an accepted program names it. The rules here
+take it as a premise: #2033 proves it of the operands of one event, and #2122 of
+those of different events of a row. -/
 def OperandsApart {P : Type} (r : StrandReach) (start : Row P) (initial : Store) : Prop :=
   ∀ row s acc c added next t, RowPrefix r start initial row s acc → RowAdvance r row s c added next t →
     c.kind ≠ .write → ∀ x v, RowEvent.access x v ∈ acc → x.kind = .consume → x.place.overlaps c.place = false
