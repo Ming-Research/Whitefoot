@@ -26,14 +26,13 @@ jobs:
           cat > "$RUNNER_TEMP/seg.awk" <<'AWK'
           # First file: the script, to name each line by the comment block above it.
           FNR == NR { if ($0 ~ /^# / && prev !~ /^#/) head = FNR ": " substr($0, 3, 90); part[FNR] = head; prev = $0; next }
-          /^\++ [0-9]+\.[0-9]+ [0-9]+ / { if (p != "") { d = $2 - p; sum[part[l]] += d; if (d > 0.45) big[NR] = sprintf("%.2f s top line %s: %s", d, l, text) }
-              p = $2; l = $3; text = substr($0, 1, 170) }
+          /^\++ [0-9]+\.[0-9]+ [0-9]+ [0-9]+ / { if (p != "") { d = $2 - p; sum[part[l]] += d; if (d > 0.45) big[NR] = sprintf("%.2f s top line %s: %s", d, l, text) }
+              p = $2; l = ($3 > 0 ? $3 : $4); text = substr($0, 1, 170) }
           END { for (s in sum) if (sum[s] > 0.3) printf "part %s %.2f s | %s\n", tree, sum[s], s; for (b in big) print "wait " tree " " big[b] }
           AWK
           for tree in before now; do
             dir=$GITHUB_WORKSPACE; [ $tree = now ] || dir=$RUNNER_TEMP/before
-            (cd "$dir" && PS4='+ ${EPOCHREALTIME} ${BASH_LINENO[@]: -2:1} ${LINENO} ' BASH_XTRACEFD=9 bash -c '
-              PS4="+ \${EPOCHREALTIME} \$(( \${#BASH_LINENO[@]} > 1 ? \${BASH_LINENO[\${#BASH_LINENO[@]}-2]} : LINENO )) "; set -x; . .github/test-proof-check.sh' .github/test-proof-check.sh 9> "$RUNNER_TEMP/trace" > "$RUNNER_TEMP/t.log" 2>&1) || { echo "exit $?"; tail -5 "$RUNNER_TEMP/t.log"; }
+            (cd "$dir" && PS4='+ ${EPOCHREALTIME} ${BASH_LINENO[${#BASH_LINENO[@]}>1?${#BASH_LINENO[@]}-2:0]} ${LINENO} ' BASH_XTRACEFD=9 bash -x .github/test-proof-check.sh 9> "$RUNNER_TEMP/trace" > "$RUNNER_TEMP/t.log" 2>&1) || { echo "exit $?"; tail -5 "$RUNNER_TEMP/t.log"; }
             awk -v tree=$tree -f "$RUNNER_TEMP/seg.awk" "$dir/.github/test-proof-check.sh" "$RUNNER_TEMP/trace" | sort -k3 -rn
           done
       - name: The recipe now and with the change, alternating
