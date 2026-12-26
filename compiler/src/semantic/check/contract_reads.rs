@@ -190,7 +190,9 @@ impl Checker<'_, '_> {
                 );
             }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
-            for postcondition in self.check_range_postconditions(context, &selectors, &bindings)? {
+            for postcondition in
+                self.check_range_postconditions(context, &selectors, &bindings, true)?
+            {
                 collect_range_clause(
                     &postcondition.clause,
                     signature,

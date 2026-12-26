@@ -2,9 +2,9 @@
 mod repairs;
 
 use crate::diagnostic_repairs::{
-    FLAT_CONTRACT_OPERATION_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX, FORM3_LABEL_FIX,
-    FORM3_TYPEID_FIX, GRAM2_CONTRACT_ORDER_FIX, GRAM9_BODY_FIX, GRAM9_CONTRACT_FIX,
-    RANGE1_BARE_BOOL_FIX,
+    DRAFT_CONTRACT_OPERAND_FIX, FLAT_CONTRACT_OPERATION_FIX, FLAT_OPERATION_FIX, FORM3_IDENT_FIX,
+    FORM3_LABEL_FIX, FORM3_TYPEID_FIX, GRAM2_CONTRACT_ORDER_FIX, GRAM9_BODY_FIX,
+    GRAM9_CONTRACT_FIX, RANGE1_BARE_BOOL_FIX,
 };
 use crate::lexer::TokenKind;
 use crate::syntax::grammar::{
@@ -425,9 +425,15 @@ fn dotted_override(
 /// GRAM-9 does not require a repair [DIAG-1]. A clause cannot introduce a
 /// local definition, and lifting its expressions can lose result/payload/range
 /// scope or facts from earlier requirements. Offer no unverified hoist there.
-fn atom_repair(context: ProbeContext, nested_infix: bool) -> Option<&'static str> {
+fn atom_repair(
+    rules: crate::RuleSet,
+    context: ProbeContext,
+    nested_infix: bool,
+) -> Option<&'static str> {
     if context.in_contract_define {
-        Some(if nested_infix {
+        Some(if rules == crate::RuleSet::Draft {
+            DRAFT_CONTRACT_OPERAND_FIX
+        } else if nested_infix {
             FLAT_CONTRACT_OPERATION_FIX
         } else {
             GRAM9_CONTRACT_FIX
@@ -501,6 +507,7 @@ pub(crate) fn qualified_value_path(
 }
 
 fn forbidden_atom_override(
+    rules: crate::RuleSet,
     source: SourceId,
     tokens: &[ClassifiedToken],
     cursor: usize,
@@ -524,7 +531,7 @@ fn forbidden_atom_override(
                 second.token().id().end(),
             ),
             expected,
-            mechanical_fix: atom_repair(context, true).map(SyntaxRepair::Fixed),
+            mechanical_fix: atom_repair(rules, context, true).map(SyntaxRepair::Fixed),
         }));
     }
     if !context.atom_only {
@@ -591,7 +598,7 @@ fn forbidden_atom_override(
         // inadmissible in definitions [FN-8], so that route also fails.
         None
     } else {
-        atom_repair(context, nested_infix).map(SyntaxRepair::Fixed)
+        atom_repair(rules, context, nested_infix).map(SyntaxRepair::Fixed)
     };
     Ok(Some(SyntaxIssue {
         rule: SyntaxRule::Gram9,
@@ -1045,6 +1052,7 @@ fn override_issue(
         site.cursor
     };
     if let Some(issue) = forbidden_atom_override(
+        site.bundle.rule_set(),
         site.source,
         site.tokens,
         atom_cursor,
@@ -1252,6 +1260,7 @@ fn direct_mismatch_inner(
         Err(failure) => return DiagnosticResult::Resource(failure),
     }
     match forbidden_atom_override(
+        site.bundle.rule_set(),
         site.source,
         site.tokens,
         site.cursor,

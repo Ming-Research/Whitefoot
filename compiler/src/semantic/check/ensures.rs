@@ -252,54 +252,16 @@ pub(super) fn normalized_relation(
 }
 
 impl<'unit> Checker<'_, 'unit> {
-    /// The result datums one [FN-9] clause admits, by written spelling
-    /// [CALL-4].
-    ///
-    /// An unrouted clause admits every declared result ordinal's binder at
-    /// that ordinal's own type. A routed clause admits its fresh payload
-    /// datum for the ordinal the route names, and every other ordinal's
-    /// binder unchanged; the routed ordinal's own whole-result binder stays
-    /// unavailable [FN-9].
-    pub(super) fn postcondition_result_datums(
-        record: &PostconditionResolutionRecord,
-        signature: &FunctionSignature,
-        selector: &CheckedPostconditionSelector,
-    ) -> Vec<(String, u32, CheckedType)> {
-        let routed = selector.is_routed();
-        let mut datums = Vec::with_capacity(record.result_binders.len() + 1);
-        for (ordinal, binder) in record.result_binders.iter().enumerate() {
-            let Ok(ordinal) = u32::try_from(ordinal) else {
-                continue;
-            };
-            if routed && ordinal == selector.ordinal {
-                continue;
-            }
-            let Some(declared) = signature.results.get(ordinal as usize) else {
-                continue;
-            };
-            datums.push((binder.spelling.clone(), ordinal, declared.ty));
-        }
-        if routed && let Some(field) = record.fields.first() {
-            datums.push((
-                field.candidate.spelling.clone(),
-                selector.ordinal,
-                selector.result_type,
-            ));
-        }
-        datums
-    }
-
     /// The result ordinal and datum type one written selector spelling names
     /// in the clause being checked, when it names one.
-    pub(super) fn active_result_datum(
-        check_context: &CheckContext<'_>,
+    pub(super) fn active_result_datum<'datums>(
+        check_context: &CheckContext<'datums>,
         spelling: &str,
-    ) -> Option<(u32, CheckedType)> {
+    ) -> Option<&'datums ResultDatum> {
         check_context
             .active_result_datums
             .iter()
-            .find(|(candidate, _, _)| candidate == spelling)
-            .map(|(_, ordinal, ty)| (*ordinal, *ty))
+            .find(|datum| datum.spelling == spelling)
     }
 
     /// Performs the one semantic subjudgment that DIAG-1 interleaves into
@@ -1017,7 +979,17 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(function.node, Production::ContractBlock)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let datums = Checker::postcondition_result_datums(record, function, selector);
+        // The active formation names one field of a route [FN-9]: a clause of
+        // several is the new formation's alone.
+        if record.fields.len() > 1 {
+            return self.types.declarations.unsupported(
+                crate::semantic::UnsupportedSemanticFeature::RelationForm,
+                clause,
+            );
+        }
+        let datums = self
+            .types
+            .postcondition_result_datums(record, function, selector)?;
         let record_index = self
             .types
             .declarations
@@ -1737,7 +1709,7 @@ impl<'unit> DeclarationInventory<'unit> {
         // [CALL-4] the spelling names a result ordinal, and its datum type is
         // that ordinal's.
         let ty = Checker::active_result_datum(check_context, &usage.spelling)
-            .map_or(context.result_type, |(_, ty)| ty);
+            .map_or(context.result_type, |datum| datum.ty);
         Ok(Some((usage.origin.clone(), ty)))
     }
     /// [MSR-3] entry state belongs only to a callable's postconditions,
@@ -2128,7 +2100,8 @@ impl<'unit> DeclarationInventory<'unit> {
     ) -> Result<Option<(u32, CheckedType)>, CheckStop> {
         Ok(self
             .postcondition_selector_spelling(check_context, place)?
-            .and_then(|spelling| Checker::active_result_datum(check_context, &spelling)))
+            .and_then(|spelling| Checker::active_result_datum(check_context, &spelling))
+            .map(|datum| (datum.ordinal, datum.ty)))
     }
 
     /// The selector spelling a bare place base writes in the postcondition
@@ -2196,31 +2169,39 @@ impl<'unit> DeclarationInventory<'unit> {
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );
                 }
-                let Some(field) = record.fields.first() else {
-                    return self.issue_selector(
-                        record,
-                        SemanticIssueKind::InvalidPostconditionFields {
-                            required_fields: required_fields.to_vec(),
-                        },
-                    );
+                let invalid = || SemanticIssueKind::InvalidPostconditionFields {
+                    required_fields: required_fields.to_vec(),
                 };
-                if !required_fields.contains(&field.spelling) {
-                    return self.issue_origin_node(
-                        &field.origin,
-                        SemanticIssueKind::InvalidPostconditionFields {
-                            required_fields: required_fields.to_vec(),
-                        },
-                    );
+                if record.fields.is_empty() {
+                    return self.issue_selector(record, invalid());
                 }
-                if let Some(extra) = record.fields.get(1) {
-                    return self.issue_origin_node(
-                        &extra.origin,
-                        SemanticIssueKind::InvalidPostconditionFields {
-                            required_fields: required_fields.to_vec(),
-                        },
-                    );
+                for (position, field) in record.fields.iter().enumerate() {
+                    let earlier = &record.fields[..position];
+                    // The active FN-9 binds one field; the draft's REL-5
+                    // condition 3 binds distinct declared ones.
+                    if !required_fields.contains(&field.spelling)
+                        || earlier.iter().any(|bound| bound.spelling == field.spelling)
+                        || position > 0 && self.rule_set() == crate::RuleSet::Active
+                    {
+                        return self.issue_origin_node(&field.origin, invalid());
+                    }
+                    if let Some(bound) = earlier
+                        .iter()
+                        .find(|bound| bound.candidate.spelling == field.candidate.spelling)
+                    {
+                        return Checker::issue_origin(
+                            SemanticRule::Fn9,
+                            &field.candidate.origin,
+                            SemanticIssueKind::PostconditionCandidateNotFresh {
+                                spelling: field.candidate.spelling.clone(),
+                                conflicts: vec![bound.candidate.origin.clone()],
+                            },
+                        );
+                    }
                 }
-                (&field.candidate, SemanticRule::Fn9)
+                return record.fields.iter().try_for_each(|field| {
+                    Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9)
+                });
             }
         };
         Checker::check_postcondition_candidate(candidate, rule)
@@ -2275,7 +2256,104 @@ impl<'unit> DeclarationInventory<'unit> {
     }
 }
 
+/// One name a postcondition binds [FN-9].
+#[derive(Clone, Debug)]
+pub(super) struct ResultDatum {
+    spelling: String,
+    /// The result it names, or names a field of.
+    pub(super) ordinal: u32,
+    /// The payload field of that result a route binds it to.
+    pub(super) route: Option<PayloadRoute>,
+    pub(super) ty: CheckedType,
+}
+
+/// The payload field `spelling` of `variant`, the variant at `index` of its
+/// enum, with its type.
+fn routed_field(
+    index: usize,
+    variant: &super::super::model::CheckedVariant,
+    spelling: &str,
+) -> Result<Option<(PayloadRoute, CheckedType)>, SemanticCompilerFailure> {
+    let Some(field) = variant
+        .fields
+        .iter()
+        .position(|field| field.name == spelling)
+    else {
+        return Ok(None);
+    };
+    let overflow = |_| SemanticCompilerFailure::CounterOverflow;
+    Ok(Some((
+        PayloadRoute {
+            variant: u32::try_from(index).map_err(overflow)?,
+            field: u32::try_from(field).map_err(overflow)?,
+            tag: variant.tag,
+        },
+        variant.fields[field].ty,
+    )))
+}
+
 impl<'unit> TypeContext<'unit> {
+    /// The result datums one [FN-9] clause admits, by written spelling
+    /// [CALL-4].
+    ///
+    /// An unrouted clause admits every declared result ordinal's binder at
+    /// that ordinal's own type. A routed clause admits its fresh payload
+    /// datums for the ordinal the route names, and every other ordinal's
+    /// binder unchanged; the routed ordinal's own whole-result binder stays
+    /// unavailable [FN-9].
+    pub(super) fn postcondition_result_datums(
+        &self,
+        record: &PostconditionResolutionRecord,
+        signature: &FunctionSignature,
+        selector: &CheckedPostconditionSelector,
+    ) -> Result<Vec<ResultDatum>, CheckStop> {
+        let routed = selector.is_routed();
+        let mut datums = Vec::with_capacity(record.result_binders.len() + record.fields.len());
+        for (ordinal, binder) in record.result_binders.iter().enumerate() {
+            let Ok(ordinal) = u32::try_from(ordinal) else {
+                continue;
+            };
+            if routed && ordinal == selector.ordinal {
+                continue;
+            }
+            let Some(declared) = signature.results.get(ordinal as usize) else {
+                continue;
+            };
+            datums.push(ResultDatum {
+                spelling: binder.spelling.clone(),
+                ordinal,
+                route: None,
+                ty: declared.ty,
+            });
+        }
+        if routed {
+            let declared = signature
+                .results
+                .get(selector.ordinal as usize)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let variant = self.postcondition_route_variant(declared.ty, record.variant_target)?;
+            for field in &record.fields {
+                // A type parameter's result has no variant until its
+                // instance.
+                let (route, ty) = match variant {
+                    Some((index, variant)) => {
+                        let (route, ty) = routed_field(index, variant, &field.spelling)?
+                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                        (Some(route), ty)
+                    }
+                    None => (None, selector.result_type),
+                };
+                datums.push(ResultDatum {
+                    spelling: field.candidate.spelling.clone(),
+                    ordinal: selector.ordinal,
+                    route,
+                    ty,
+                });
+            }
+        }
+        Ok(datums)
+    }
+
     /// Supplies a value-only placeholder to the ordinary expression typer.
     /// The placeholder is discarded immediately after typing; relation
     /// identity is rebuilt from the resolver-owned selector-use record and
@@ -3659,18 +3737,15 @@ impl<'unit> TypeContext<'unit> {
         } else {
             Vec::new()
         };
-        let selected_field = selected_variant.and_then(|(variant_index, variant)| {
-            let written = record.fields.first()?;
-            variant
-                .fields
-                .iter()
-                .enumerate()
-                .find(|(_, field)| field.name == written.spelling)
-                .map(|(field_index, field)| (variant_index, variant.tag, field_index, field.ty))
-        });
+        let selected_field = match (selected_variant, record.fields.first()) {
+            (Some((index, variant)), Some(written)) => {
+                routed_field(index, variant, &written.spelling)?
+            }
+            _ => None,
+        };
         let (admission, result_type) = if routed {
             match selected_field {
-                Some((_, _, _, ty)) if self.type_supplies_data(ty, symbolic)? => {
+                Some((_, ty)) if self.type_supplies_data(ty, symbolic)? => {
                     (SelectorAdmissionType::Payload, ty)
                 }
                 // Retain the field-specific diagnostic for a missing or
@@ -3703,17 +3778,7 @@ impl<'unit> TypeContext<'unit> {
             ordinal,
             &required_fields,
         )?;
-        let route = selected_field
-            .map(|(variant, tag, field, _)| {
-                Ok::<_, SemanticCompilerFailure>(PayloadRoute {
-                    variant: u32::try_from(variant)
-                        .map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-                    field: u32::try_from(field)
-                        .map_err(|_| SemanticCompilerFailure::CounterOverflow)?,
-                    tag,
-                })
-            })
-            .transpose()?;
+        let route = selected_field.map(|(route, _)| route);
         let (candidate, variant, field) = if routed {
             let field = record
                 .fields

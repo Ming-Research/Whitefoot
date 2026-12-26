@@ -1028,8 +1028,14 @@ fn draft_rules_refuse_a_bare_truth_value_in_a_contract() {
         let (failure, cited) = rejected(&source, RuleSet::Draft);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{contract}{failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: BareTruth\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{contract}{text}");
     }
     for contract in [
@@ -1057,7 +1063,10 @@ fn draft_rules_refuse_a_bare_truth_value_read_through_a_path() {
         assert_eq!(failure.rule_id(), Some("REL-5"), "{items}{failure}");
         let text = format!("{failure}\n");
         assert!(text.contains("\n  reason: BareTruth\n"), "{text}");
-        assert!(!text.contains("mechanical_fix"), "{text}");
+        assert!(
+            text.contains("\n  mechanical_fix: name the truth value the relation states: "),
+            "{text}"
+        );
         assert_eq!(cited, form, "{text}");
     }
 }

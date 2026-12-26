@@ -48,7 +48,7 @@ use super::super::model::{
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
-use super::super::postcondition::CheckedPostconditionSelector;
+use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -390,7 +390,7 @@ impl Checker<'_, '_> {
         }
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
-            route: selector.and_then(|selector| selector.route),
+            route: selector.and_then(|selector| selector.route).map(|route| route.tag),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
@@ -704,7 +704,10 @@ impl Checker<'_, '_> {
         let index = records
             .iter()
             .position(|record| record.block == selector.block)?;
-        let datums = Checker::postcondition_result_datums(&records[index], context.function, selector);
+        let datums = self
+            .types
+            .postcondition_result_datums(&records[index], context.function, selector)
+            .ok()?;
         let check_context = CheckContext {
             active_postcondition: Some(super::PostconditionCheckContext {
                 record: index,
@@ -1180,7 +1183,7 @@ impl Env for Environment<'_, '_> {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
-            (Site::Ensures, Root::Result(_)) => (!entry).then_some(Version::Exit),
+            (Site::Ensures, Root::Result(_) | Root::Routed { .. }) => (!entry).then_some(Version::Exit),
             // [MSR-3] a postcondition reads a reference parameter whose row
             // writes it at two versions, and every other parameter at its
             // one version at entry; the entry former names the first kind.
@@ -1233,11 +1236,18 @@ impl Env for Environment<'_, '_> {
             if self.site.site != Site::Ensures {
                 return Err(unbound);
             }
-            let (ordinal, ty) = Checker::active_result_datum(self.site.check_context, &spelling)
+            let datum = Checker::active_result_datum(self.site.check_context, &spelling)
                 .ok_or(unbound)?;
             return Ok(Name::Value {
-                root: Root::Result(ordinal),
-                selected: Selected::Value(ty),
+                root: match datum.route {
+                    Some(PayloadRoute { tag, field, .. }) => Root::Routed {
+                        ordinal: datum.ordinal,
+                        variant: tag,
+                        field,
+                    },
+                    None => Root::Result(datum.ordinal),
+                },
+                selected: Selected::Value(datum.ty),
             });
         }
         let (declaration, class) = self.used(pbase, &VALUE_ROLES).ok_or(unbound)?;
@@ -1520,7 +1530,7 @@ impl Env for Environment<'_, '_> {
     // The switch to the draft's rules (#480) makes this always false: it
     // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // repairs of the three refusals (`repairs::relation_not_formed`).
+    // repair of a relation of too many nodes (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
     }

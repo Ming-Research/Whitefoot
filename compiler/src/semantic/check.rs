@@ -147,7 +147,7 @@ struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
-    active_result_datums: &'scope [(String, u32, CheckedType)],
+    active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
@@ -2154,6 +2154,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             },
             &postcondition_selectors,
             &parameter_bindings,
+            false,
         )?;
         self.append_range_type_invariant_contracts(signature, &parameters)?;
         postcondition_selectors = self

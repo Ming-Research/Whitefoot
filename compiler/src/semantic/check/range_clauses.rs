@@ -38,6 +38,7 @@ use super::super::range_facts::{
     RangeComparison,
 };
 use super::super::kernel::relation::recording::Site;
+use super::ensures::ResultDatum;
 use super::relation_shadow::{RelationSite, recorded_optional};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
@@ -205,11 +206,17 @@ impl Checker<'_, '_> {
     /// function's postconditions, in source order: each range postcondition,
     /// which the range judgment owes at the function's exits, and each
     /// [FN-9] relation whose two sides are range terms.
+    ///
+    /// The active formation names one field of a route, so a clause of
+    /// several is the new formation's alone and gives no range fact here.
+    /// `for_reads` forms its range clause all the same, whose bound fields
+    /// then share one root: only its reads of parameters are of use.
     pub(super) fn check_range_postconditions(
         &mut self,
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
+        for_reads: bool,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -228,7 +235,10 @@ impl Checker<'_, '_> {
                 .iter()
                 .position(|record| record.block == selector.block)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let datums = Checker::postcondition_result_datums(&records[index], function, selector);
+            let several_fields = records[index].fields.len() > 1;
+            let datums =
+                self.types
+                    .postcondition_result_datums(&records[index], function, selector)?;
             let check_context = &CheckContext {
                 active_postcondition: Some(super::PostconditionCheckContext {
                     record: index,
@@ -276,7 +286,21 @@ impl Checker<'_, '_> {
                     range,
                     Some(selector),
                 );
-                let formed = self.check_range_clause(context, range, bindings);
+                let formed = if several_fields && !for_reads {
+                    if shadow
+                        .as_ref()
+                        .is_some_and(super::relation_shadow::Shadow::formed)
+                    {
+                        Ok(None)
+                    } else {
+                        self.types.declarations.unsupported(
+                            crate::semantic::UnsupportedSemanticFeature::RelationForm,
+                            range,
+                        )
+                    }
+                } else {
+                    self.check_range_clause(context, range, bindings)
+                };
                 if let Some(clause) = recorded_optional(shadow, formed)? {
                     out.push(CheckedRangePostcondition {
                         clause,
@@ -285,7 +309,8 @@ impl Checker<'_, '_> {
                         owed: true,
                     });
                 }
-            } else if let Some(expression) = self.types.declarations.tree.relation(clause)?
+            } else if !several_fields
+                && let Some(expression) = self.types.declarations.tree.relation(clause)?
                 && let Some(clause) = self.range_relation_clause(context, expression, bindings)?
             {
                 out.push(CheckedRangePostcondition {
@@ -1166,7 +1191,9 @@ impl Checker<'_, '_> {
         {
             // [FN-9] the routed ordinal's whole-value binder supplies no
             // datum in its own clause.
-            let Some((ordinal, ty)) = Checker::active_result_datum(check_context, &spelling) else {
+            let Some(&ResultDatum { ordinal, ty, .. }) =
+                Checker::active_result_datum(check_context, &spelling)
+            else {
                 return self
                     .types
                     .declarations

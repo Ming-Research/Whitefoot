@@ -1,5 +1,5 @@
-//! The programs over the standard library's containers whose operations carry
-//! written certificates, under both rule sets.
+//! The programs over the standard library's containers whose operations prove
+//! a local invariant from another, under both rule sets.
 
 use super::check_under;
 use crate::{CompilerLimits, RuleSet, SourceInput};
@@ -13,8 +13,7 @@ fn accepted_under_both(name: &str, source: &[u8]) {
     }
 }
 
-/// Truncation proves with written steps that a removed pair lies in the
-/// removed suffix.
+/// Truncation proves that a removed pair lies in the removed suffix.
 #[test]
 fn the_vector_program_is_accepted_under_both_rule_sets() {
     accepted_under_both(
@@ -23,8 +22,7 @@ fn the_vector_program_is_accepted_under_both_rule_sets() {
     );
 }
 
-/// Sifting proves with written steps that a parent's two children lie below
-/// the count.
+/// Sifting proves that a parent's two children lie below the count.
 #[test]
 fn the_priority_queue_program_is_accepted_under_both_rule_sets() {
     accepted_under_both(

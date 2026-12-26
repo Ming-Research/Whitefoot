@@ -4,9 +4,9 @@ use super::{DiagnosticResult, DiagnosticSite, ProbeContext, SyntaxRepair, Syntax
 use crate::ClassifiedToken;
 use crate::diagnostic_repairs::{
     ALIAS_FIX, ARRAY_FIX, ARRAY_TYPE_FIX, BOOLEAN_OPERATION_FIX, BORROW_MUT_FIX,
-    CONDITIONAL_OPERAND_FIX, CONST_ARGUMENT_FIX, EFFECT_ROW_FIX, ENTRY_FIX, FLAT_OPERATION_FIX,
-    GIVE_CONDITIONAL_FIX, GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX, LOOP_FIX,
-    MATCH_BINDER_FIX, RANGE1_BOOLEAN_AND_FIX, VALUE_MATCH_FIX,
+    CONDITIONAL_OPERAND_FIX, CONST_ARGUMENT_FIX, DRAFT_CONJUNCTION_FIX, EFFECT_ROW_FIX, ENTRY_FIX,
+    FLAT_OPERATION_FIX, GIVE_CONDITIONAL_FIX, GRAPH_FIX, INVARIANT_FIX, LET_MUT_FIX, LET_TYPE_FIX,
+    LOOP_FIX, MATCH_BINDER_FIX, RANGE1_BOOLEAN_AND_FIX, VALUE_MATCH_FIX,
 };
 use crate::syntax::grammar::{LookaheadPredicate, Production};
 use crate::syntax::terminal::{FixedTerminal as F, TerminalPredicate as T};
@@ -229,7 +229,9 @@ pub(super) fn attach(
         } else if at(boundary, F::Ampersand)
             && (at(boundary + 1, F::Ampersand) || previous(1, F::Ampersand))
         {
-            if context.in_range {
+            if site.bundle.rule_set() == crate::RuleSet::Draft {
+                Some(DRAFT_CONJUNCTION_FIX)
+            } else if context.in_range {
                 Some(RANGE1_BOOLEAN_AND_FIX)
             } else if !context.in_contract || context.in_contract_define {
                 Some(BOOLEAN_OPERATION_FIX)
