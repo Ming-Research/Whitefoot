@@ -54,9 +54,10 @@ def overlapStallCode : SiteCode := ‚ü®overlapStallPlainCode, overlapStallSites‚ü
 
 /-! ## Statements -/
 
-/-- The judgment of [PAR-1] derives exactly the site used for these runs. -/
+/-- The judgment of [PAR-1] derives the site used for these runs and, besides
+it, only the run of the two `let` statements, as of the returning case. -/
 def OverlapStallSites : Prop :=
-  sitesOf overlapCaseParams overlapStallSource = overlapStallSites
+  sitesOf overlapCaseParams overlapStallSource = overlapCaseLets :: overlapStallSites
 
 /-- The two declarations and the point of the run of calls in `main`. -/
 def overlapStallEntryPoints : List SourcePt :=

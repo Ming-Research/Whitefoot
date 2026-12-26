@@ -582,6 +582,8 @@ import Whitefoot.FirstCaseProof.DivisionClosure
 import Whitefoot.FirstCaseWhole
 import Whitefoot.MemberRows
 import Whitefoot.MemberRowsProof
+import Whitefoot.SiteJudges
+import Whitefoot.SiteReading
 import Whitefoot.SiteStates
 import Whitefoot.SourceSites
 import Whitefoot.OverlapCase

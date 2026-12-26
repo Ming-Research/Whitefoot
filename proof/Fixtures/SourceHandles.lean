@@ -189,7 +189,7 @@ cell, since no type here has one. -/
 def readingOf (c : SiteCode) (views : SourcePt → SiteView SitePlace) (types : List (String × String)) :
     Reading SourcePt SitePlace :=
   let typeOf : SitePlace → Option String := fun q =>
-    match q with
+    match q.place with
     | ⟨.binding n, []⟩ => types.lookup n
     | _ => none
   let outside := types.map (·.2)
@@ -197,7 +197,7 @@ def readingOf (c : SiteCode) (views : SourcePt → SiteView SitePlace) (types : 
     sites := fun m =>
       { view := viewsAt c views m
         place := fun _ _ _ q =>
-          match q with
+          match q.place with
           | ⟨.binding n, []⟩ => some (Place.binding ([], 0) n)
           | _ => none }
     typeOf
@@ -208,7 +208,7 @@ def readingOf (c : SiteCode) (views : SourcePt → SiteView SitePlace) (types : 
 
 /-- `main` holds a shared handle while two calls each write a word of their
 own. -/
-def besideWrites : SiteCode := siteCodeOf <| baseOf (storeLines ++ [
+def besideWrites : SiteCode := (⟨·, [{ fn := "main", first := [3], count := 2 }]⟩) <| baseOf (storeLines ++ [
   "fn main() -> status: std::process::ExitStatus pure waits {",
   "  let s = shared_new::<u64>(value: 0_u64);",
   "  let a = 0_u64;",
@@ -223,8 +223,8 @@ def besideTypes : List (String × String) :=
 
 def besideReading : Reading SourcePt SitePlace := readingOf besideWrites (pointViews besideWrites) besideTypes
 
--- The judgment derives the site, and permits it with answers by type.
-#guard besideWrites.sites == [{ fn := "main", first := [3], count := 2 }]
+-- The judgment permits the site, with answers by type too.
+#guard besideWrites.sites.all (sitePermitted besideWrites.base.params besideWrites.base.source)
 #guard everyMachine besideWrites taken fun e m =>
   choicePermitted besideWrites e besideReading.judges (pointViews besideWrites) m
 #guard witnesses besideWrites taken > 0

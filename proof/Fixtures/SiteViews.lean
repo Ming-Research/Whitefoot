@@ -113,7 +113,7 @@ end Launches
 /-- The view of the site launched at each point of a source's code. -/
 def pointViews (c : SiteCode) (pt : SourcePt) : SiteView SitePlace :=
   match c.siteAt pt with
-  | some s => .run (((s.members c.base.params c.base.source).getD []).map (·.1))
+  | some s => (s.view c.base.source (((s.members c.base.params c.base.source).getD []).map (·.1))).getD (.run [])
   | none => .run []
 
 /-- `launchesFit` with the view of the point each launch is recorded at. -/
@@ -148,7 +148,12 @@ def calledSite : Source :=
     "  return unit;",
     "}"])))
 
-def calledSiteCode : SiteCode := siteCodeOf { source := calledSite, params := overlapCaseParams }
+/-- Its code with the two runs of calls as its sites, each a permitted one. -/
+def calledSiteCode : SiteCode :=
+  ⟨{ source := calledSite, params := overlapCaseParams },
+    [{ fn := "main", first := [5], count := 3 }, { fn := "helper", first := [2], count := 2 }]⟩
+
+#guard calledSiteCode.sites.all (sitePermitted overlapCaseParams calledSite)
 
 /-- How many members the view of the root's `n`-th site has. -/
 def viewCount (n : Nat) : Option Nat :=
@@ -203,7 +208,7 @@ def inputViews : Pt → SiteView Path'
   launchesFit inputSite { inputOf n with overlap := fun _ _ => taken } pathJudges (viewsAt inputSite inputViews)
 
 /-- A site in a loop's body, launched once in each of two iterations. -/
-def loopSiteCode : SiteCode := siteCodeOf {
+def loopSiteBase : SourceCodeK := {
   params := overlapCaseParams
   source := readSource (.node "program" (judgedItems (linesBytes [
     "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {",
@@ -221,7 +226,12 @@ def loopSiteCode : SiteCode := siteCodeOf {
     "  return std::process::exit_status(code: 0_u8);",
     "}"]))) }
 
-#guard loopSiteCode.sites.length == 1
+def loopSiteCode : SiteCode := ⟨loopSiteBase, [{ fn := "main", first := [2, 0, 0], count := 2 }]⟩
+
+-- The run is permitted, and the loop, whose iterations write the same two
+-- bindings, is no site.
+#guard loopSiteCode.sites.all (sitePermitted overlapCaseParams loopSiteBase.source)
+#guard (sitesOf overlapCaseParams loopSiteBase.source).all (·.form == .run)
 #guard launches loopSiteCode {} 200 (Machine.start loopSiteCode) == [(0, 2), (1, 2)]
 #guard pointsFit loopSiteCode {}
 #guard pointsFit loopSiteCode takeAll

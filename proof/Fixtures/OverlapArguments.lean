@@ -69,9 +69,10 @@ def eitherOrder (ids : List StrandId) : Bool := ids == [[0], [1]] || ids == [[1]
 
 -- The site is in a second activation. Its parameter selects a place in
 -- the first activation that no name in the second one's scope denotes.
-def nested : SiteCode := siteCodeOf {
-  params := overlapCaseParams
-  source := readSource (.node "program" (judgedItems (linesBytes [
+def nested : SiteCode := {
+  sites := [{ fn := "relay", first := [0], count := 2 }]
+  base.params := overlapCaseParams
+  base.source := readSource (.node "program" (judgedItems (linesBytes [
     "fn stay(actual_slot: &u64) -> result: unit pure {",
     "  return unit;",
     "}",
@@ -89,7 +90,7 @@ def nested : SiteCode := siteCodeOf {
 
 def parameter := Place.binding ([], 1) "p"
 
-#guard nested.sites == [{ fn := "relay", first := [0], count := 2 }]
+#guard nested.sites.all (sitePermitted overlapCaseParams nested.base.source)
 #guard checkCalls nested.base {} parameter (· == [[], []])
 #guard checkCalls nested {} parameter (fun _ => true)
 #guard checkCalls nested overlapTaken parameter (fun _ => true)
@@ -98,9 +99,10 @@ def parameter := Place.binding ([], 1) "p"
 
 -- At launch the repeated operand refers only to the inner binding.
 -- The second statement's literals need no binding at all.
-def repeated : SiteCode := siteCodeOf {
-  params := overlapCaseParams
-  source := readSource (.node "program" (judgedItems (linesBytes [
+def repeated : SiteCode := {
+  sites := [{ fn := "main", first := [1, 0, 1], count := 2 }]
+  base.params := overlapCaseParams
+  base.source := readSource (.node "program" (judgedItems (linesBytes [
     "fn pair(a: u64, b: u64) -> result: unit pure { return unit; }",
     "fn main() -> status: std::process::ExitStatus pure {",
     "  let x = 0_u64;",
@@ -113,7 +115,7 @@ def repeated : SiteCode := siteCodeOf {
     "}"
   ]))) }
 
-#guard repeated.sites == [{ fn := "main", first := [1, 0, 1], count := 2 }]
+#guard repeated.sites.all (sitePermitted overlapCaseParams repeated.base.source)
 #guard
   let pt : SourcePt := { fn := "main", pos := [1, 0, 1] }
   let act : ActId := ([3], 2)
@@ -124,9 +126,10 @@ def repeated : SiteCode := siteCodeOf {
 
 -- The later call reads an independent binding. Its absence in the trace
 -- is meaningful even when the first member never returns.
-def delayed : SiteCode := siteCodeOf {
-  params := overlapCaseParams
-  source := readSource (.node "program" (judgedItems (linesBytes (overlapStallLines.flatMap fun l =>
+def delayed : SiteCode := {
+  sites := [{ fn := "main", first := [3], count := 2 }]
+  base.params := overlapCaseParams
+  base.source := readSource (.node "program" (judgedItems (linesBytes (overlapStallLines.flatMap fun l =>
     if l == "  let right = 0_u64;" then [l, "  let value = 5_u64;"]
     else if l == "  store(slot: &right, value: 5_u64);" then ["  store(slot: &right, value: value);"]
     else [l])))) }
@@ -139,7 +142,7 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
     m.store.get? overlapCaseLeft == some (.owned (.int 64 false 3)) &&
     m.store.get? later == some (.owned (.int 64 false 5)) && reads later m == expected
 
-#guard delayed.sites == [{ fn := "main", first := [3], count := 2 }]
+#guard delayed.sites.all (sitePermitted overlapCaseParams delayed.base.source)
 #guard whileSpinning delayed.base {} (List.replicate 8 []) []
 #guard whileSpinning delayed {} (List.replicate 8 []) []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
@@ -177,7 +180,7 @@ def consumption {C P : Type} [Code C P] (c : C) (e : Env) (ss : List StrandId)
       else (m.store.get? token).isNone &&
         m.store.get? (Place.binding ([1], 1) "item") == some value
 
-#guard (siteCodeOf movingBase).sites.isEmpty
+#guard !moving.sites.any (sitePermitted movingBase.params movingBase.source)
 #guard consumption movingBase {} [[], [], [], []] []
 #guard consumption moving {} [[], [], [], []] []
 #guard consumption moving overlapTaken [[], []] []
