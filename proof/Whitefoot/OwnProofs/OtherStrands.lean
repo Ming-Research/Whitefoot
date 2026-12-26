@@ -841,7 +841,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
 /-- A strand's step at a join, where `Z` names no source binding of the activation
 that joins and no binding of the first activation of a strand joined. -/
 theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
-    {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)} {n : Machine P} {e : List Effect}
+    {ids : List StrandId} {next : P} {g : Frame P} {n : Machine P} {e : List Effect}
     (mode : st.mode = .joining ids [] next) (pending : st.pending = [])
     (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) {Z : Root → Prop}
     (own : ∀ x, machineName x = false → ¬ Z (.binding g.act x)) (ended : ∀ i ∈ ids, ∀ x, ¬ Z (.binding (i, 0) x))
