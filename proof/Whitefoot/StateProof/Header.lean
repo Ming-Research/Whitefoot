@@ -309,7 +309,7 @@ end Keeps
 
 /-! ## What every arrival keeps of the first
 
-Each arrival at the header keeps the places, the entry store, the constants,
+Each arrival at the header keeps the places of its roots, the entry store, the constants,
 the entering state's values and the inputs of the joins it names from the
 arrival on entering the loop, which the entering state covers. -/
 
@@ -320,14 +320,15 @@ theorem constantsKept_trans {τ : RelSetting} {s t u : Store} (h1 : ConstantsKep
 theorem headerArrival_first {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
     ∃ a0 v0, CoversUnder σ entering a0 v0 ∧ CarriedHold σ entering v0 a0.entry a0.store a0.history ∧
-      KeepsInputs entering v0 v ∧ a.place = a0.place ∧ a.entry = a0.entry ∧
+      KeepsInputs entering v0 v ∧ (∀ r, h.hasRoot entering r → a.place r = a0.place r) ∧ a.entry = a0.entry ∧
       ConstantsKept σ.toRelSetting a0.store a.store ∧ TookKept entering a0 a := by
   induction ha with
   | base a v hc hf _ _ _ _ _ _ =>
-    exact ⟨a, v, hc, hf, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
+    exact ⟨a, v, hc, hf, fun _ _ => rfl, fun _ _ => rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
   | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ _ _ ih =>
     obtain ⟨a0, v0, h1, h2, h3, h4, h5, h6, h7⟩ := ih
-    exact ⟨a0, v0, h1, h2, fun n hn => (h3 n hn).trans (hk n hn), hun.1.trans h4, hun.2.1.trans h5,
+    exact ⟨a0, v0, h1, h2, fun n hn => (h3 n hn).trans (hk n hn), fun r hr => (hun.1 r hr).trans (h4 r hr),
+      hun.2.1.trans h5,
       constantsKept_trans h6 hun.2.2.1, fun j hj => (ht j hj).trans (h7 j hj)⟩
 
 theorem headerArrival_folds {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}

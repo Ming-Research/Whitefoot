@@ -1402,10 +1402,17 @@ root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
   h.writes.any (fun w => w.1 == r && w.2.whole) || h.summaries.any (·.1 == r)
 
+/-- Whether a loop's header has a root: one of the entering state, or its
+counted binder's. -/
+def HeaderInfo.hasRoot {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (r : String) : Prop :=
+  (∃ ver, (r, ver) ∈ entering.roots) ∨ ∃ b, h.counted = some b ∧ b.root = r
+
 -- spec STATE-5 3d121cdac1098a25
-/-- An arrival at a loop's header in a later iteration agrees with an earlier
-one at every place of a root of the entering state but those the header
-lists as changed: its content is the earlier content with the changed
+/-- An arrival at a loop's header in a later iteration has each root of the
+header (`HeaderInfo.hasRoot`) where an earlier one has it: a root the body
+opens may be elsewhere in each iteration, as the state of an atomic statement
+is. It agrees with the earlier one at every place of a root of the entering
+state but those the header lists as changed: its content is the earlier content with the changed
 places, each subscript standing for any value, taken from the later.
 A summarized reference can be rebound as witnessed by `SummaryHolds`.
 Every content the earlier one agrees with so, the later one agrees with
@@ -1415,7 +1422,8 @@ content's presence, so agreement with one earlier content says nothing by
 itself of another. A root's content changes from or to no value only where the loop replaces its
 binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
-  a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
+  (∀ r, h.hasRoot entering r → a'.place r = a.place r) ∧ a'.entry = a.entry ∧
+  ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
     match entering.formal? r.1 with
     | some d =>

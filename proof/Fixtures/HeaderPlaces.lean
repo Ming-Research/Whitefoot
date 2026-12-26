@@ -43,11 +43,17 @@ def passages (prm : RowParams) (text : String) :
 #eval expectRun "passages" (fun l => l.length == 3 && l.all fun (_, has, roots) => !has && !roots.isEmpty)
   (passages atomicParams opening)
 
--- Each root of the state stays where it was.
+-- The counter has a root of the state.
+#eval expectRun "the counter's root" (fun l => l.all fun (_, _, roots) => roots.any (·.1 == binderName "i" [3, 0]))
+  (passages atomicParams opening)
+
+-- Each root of the state stays where it was, the roots of the state on entering
+-- the loop and its counter's among them: what `UnwrittenKept` asks of places.
 #eval expectRun "roots of the state" (fun l => (l.zip (l.drop 1)).all fun ((_, _, x), (_, _, y)) => x == y)
   (passages atomicParams opening)
 
--- The root the body opens does not: it is a binding at the first passage alone.
+-- The root the body opens does not, so the same asked of every name would be
+-- false from the first passage to the second: it is a binding at the first alone.
 #eval expectRun "the opened root" (fun l => match l.map (·.1) with
     | [some x, some y, some z] => x == Place.binding ([], 0) opened && x != y && y == z
     | _ => false)

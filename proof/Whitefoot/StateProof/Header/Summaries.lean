@@ -763,7 +763,7 @@ theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State
   obtain ⟨a0, v0, hc0, _, hk0, hplace, hentry, _⟩ := headerArrival_first harr
   obtain ⟨p', hp', hag⟩ := hc0.2.2.2.1 (r, ver) (mem_of_lookup _ hr)
   dsimp only at hp' hag
-  rw [← hplace, hpl] at hp'
+  rw [← hplace r (Or.inl ⟨ver, mem_of_lookup _ hr⟩), hpl] at hp'
   cases hp'
   simp only [RootAgreement, hnone] at hag
   obtain ⟨h1, h2⟩ := hag.2.2 he
