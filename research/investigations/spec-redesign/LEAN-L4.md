@@ -2148,8 +2148,9 @@ no place one side selects covers the base of a range the other selects
 (proved, `rowApartSound`) concludes that stronger meaning. Part L6 answers `.apart` at a node of a function
 by `rowApart` (item 494's `Whitefoot/Calls.lean`), and `ProvesHolds`' `.apart`
 case is true by `RowApartSound`. That statement's premise
-`EntryReferentsApartAt` asks that the start be an ordinary call whose
-arguments EFF-5 accepts and whose paths still select what was passed. The
+`EntryCallMade` asks that the start be an ordinary call whose arguments EFF-5
+accepts, and `ArgumentsStillSelectAt` that its paths, as those of any other
+call, still select what was passed. The
 entry takes no parameter here (`entryTakesNothing`), so that call passes
 nothing and has no pair to compare. The fixtures' `pr` answers `.apart` from a
 finite list per function, and `apartOffRow` checks each listed pair names

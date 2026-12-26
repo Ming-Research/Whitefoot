@@ -27,6 +27,7 @@ import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
+import Fixtures.ArgumentsApplied
 import Fixtures.ArgumentPathsTesting
 import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
@@ -340,6 +341,7 @@ import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
+import Fixtures.ArgumentRuns
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
