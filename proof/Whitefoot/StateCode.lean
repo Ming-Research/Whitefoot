@@ -408,44 +408,53 @@ def offsetIn (get : String → Option Held) (x : String) : Option Nat :=
   | some (.owned (.int _ _ z)) => if 0 ≤ z then some z.toNat else none
   | _ => none
 
-/-- The captured indices of a single selector are local to that
-formation. Use the same slot map and stored descriptors as L4. -/
-def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
-    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held := do
-  let one := fun (k : Nat) => selStep tc (fun _ => k) s (.one base)
-  let sel ← match selector with
-    | .interval mode lo hi parent => do
-      let l ← offsetIn get lo
-      let h ← offsetIn get hi
-      let (src, n) ← match parent with
-        | none => do
-          guard (tc.rangeKind ty == some mode)
-          let (n, _, _) ← descriptor s base
-          pure (Sel.one base, n)
-        | some x => do
-          let some (.range b es _) := get x | none
-          guard (b == base)
-          pure (Sel.elems b es, es.length)
-      guard (l ≤ h ∧ h ≤ n)
-      selStep tc (fun i => if i == 0 then l else h) s src (.range ty 0 1)
-    | .page i => do
-      let k ← offsetIn get i
-      let (n, _, _) ← descriptor s base
-      guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < n)
-      one k (.page ty 0)
-    | .segment i => do
-      guard (tc.segmented ty)
-      let k ← offsetIn get i
-      one k (.segment ty 0)
-    | .all => do
-      guard (tc.segmented ty)
-      one 0 (.segAll ty)
+/-- What an interval selects from, with the number of its elements: the storage
+at the place, or the run another reference holds there. -/
+def intervalSource {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (ty : Ty)
+    (get : String → Option Held) (mode : RangeMode) : Option String → Option (Sel × Nat)
+  | none => do
+    guard (tc.rangeKind ty == some mode)
+    let (n, _, _) ← descriptor s base
+    pure (Sel.one base, n)
+  | some x =>
+    match get x with
+    | some (.range b es _) => if b = base then some (Sel.elems b es, es.length) else none
     | _ => none
-  let .elems b es := sel | none
-  let ks := match selector with
-    | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
-    | _ => []
-  return .range b es ks
+
+/-- What a selector selects at a place, by the slot map and the stored
+descriptors L4 reads. -/
+def selectorPlaces {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place) (ty : Ty)
+    (get : String → Option Held) : Capture → Option Sel
+  | .interval mode lo hi parent => do
+    let l ← offsetIn get lo
+    let h ← offsetIn get hi
+    let src ← intervalSource tc s base ty get mode parent
+    guard (l ≤ h ∧ h ≤ src.2)
+    selStep tc (fun i => if i == 0 then l else h) s src.1 (.range ty 0 1)
+  | .page i => do
+    let k ← offsetIn get i
+    let d ← descriptor s base
+    guard (0 < tc.pageSize ty ∧ k * tc.pageSize ty < d.1)
+    selStep tc (fun _ => k) s (.one base) (.page ty 0)
+  | .segment i => do
+    guard (tc.segmented ty)
+    let k ← offsetIn get i
+    selStep tc (fun _ => k) s (.one base) (.segment ty 0)
+  | .all => do
+    guard (tc.segmented ty)
+    selStep tc (fun _ => 0) s (.one base) (.segAll ty)
+  | _ => none
+
+/-- The run a single selector captures. Its indices are local to that
+formation. -/
+def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
+    (ty : Ty) (get : String → Option Held) (selector : Capture) : Option Held :=
+  match selectorPlaces tc s base ty get selector with
+  | some (.elems b es) =>
+    some (.range b es (match selector with
+      | .interval _ _ _ (some parent) => ((get parent).map Held.selectors).getD []
+      | _ => []))
+  | _ => none
 
 /-- The run of the elements from the offset `lo` up to `hi` of the run the
 reference value `parent` refers to [REF-4]. -/

@@ -1,3 +1,4 @@
+import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Selections
 
 /-!
@@ -306,25 +307,24 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
     ∃ b' es ks, g = .range b' es ks ∧ SelectedRun σ memo b ty c b' es := by
   have laws := hl.run_slots tc ty hcells
   unfold selectionAt at h
-  dsimp only at h
-  obtain ⟨sel, hsel, h⟩ := Option.bind_eq_some_iff.1 h
-  cases sel with
-  | one _ => cases h
-  | elems b' es =>
+  split at h
+  case h_2 => cases h
+  next b' es hsel =>
   refine ⟨b', es, _, (Option.some.inj h).symm, ?_⟩
+  clear h
   cases c with
   | interval mode lo hi parent =>
-    dsimp only at hsel
+    simp only [selectorPlaces] at hsel
     obtain ⟨l, hlo, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨u, hhi, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨⟨src, n⟩, hsrc, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨z1, hz1, h1, rfl⟩ := offsetIn_index hlo
     obtain ⟨z2, hz2, h2, rfl⟩ := offsetIn_index hhi
-    have hle := of_guard_some hg
+    have hle : z1.toNat ≤ z2.toNat ∧ z2.toNat ≤ n := of_guard_some hg
     cases parent with
     | none =>
-      dsimp only at hsrc
+      simp only [intervalSource] at hsrc
       obtain ⟨_, hk, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
       obtain ⟨⟨n', hd, cp⟩, hdes, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
       have he : (Sel.one b, n') = (src, n) := Option.some.inj hsrc
@@ -347,7 +347,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           congrArg (fun k => b.below (Layout.slotPath k)) ((laws.2 hkind).2 hd cp j)⟩
       exact hres
     | some ref =>
-      dsimp only at hsrc
+      simp only [intervalSource] at hsrc
       cases hr : contentIn memo ref with
       | none => rw [hr] at hsrc; cases hsrc
       | some g1 =>
@@ -356,7 +356,9 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
         | owned _ => cases hsrc
         | ref _ _ => cases hsrc
         | range b1 es1 ks1 =>
-          obtain ⟨_, hb, hsrc⟩ := Option.bind_eq_some_iff.1 hsrc
+          dsimp only at hsrc
+          split at hsrc
+          case isFalse => cases hsrc
           have he : (Sel.elems b1 es1, es1.length) = (src, n) := Option.some.inj hsrc
           cases he
           have he : Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)) = .elems b' es :=
@@ -372,7 +374,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
               omega, rfl⟩
           exact hres
   | page i =>
-    dsimp only at hsel
+    simp only [selectorPlaces] at hsel
     obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨⟨n, hd, cp⟩, hdes, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
@@ -385,7 +387,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       exact slotPlaces_slots
     exact hres
   | segment i =>
-    dsimp only at hsel
+    simp only [selectorPlaces] at hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     obtain ⟨k, _, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
@@ -399,7 +401,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
       · cases hsel
     exact hres
   | all =>
-    dsimp only at hsel
+    simp only [selectorPlaces] at hsel
     obtain ⟨_, hg, hsel⟩ := Option.bind_eq_some_iff.1 hsel
     have hres : σ.slotsPath ty = [Layout.slots] ∧ ∀ p ∈ es, ∃ k, p = b.below [Layout.slots, k] := by
       refine ⟨laws.1 (Or.inr (Or.inr (of_guard_some hg))), ?_⟩
@@ -739,7 +741,7 @@ theorem versionPath_range {src : RangeSource} {c : String} (hs : src.projection 
       dsimp only at h
       rw [hf] at h
       cases h
-    | some x => exact List.any_eq_true.2 ⟨x, List.mem_of_find?_eq_some hf, List.find?_some hf⟩
+    | some x => exact List.any_eq_true.2 ⟨x, List.mem_of_find?_eq_some hf, List.find?_some (p := fun x => x.covers q) hf⟩
 
 theorem relative_range {src : RangeSource} {c : String} (hs : src.projection = some c) {base : Option Place}
     {parent : Held} {q : Place} (h : (src.relative base (some parent) q).isSome = true) :
