@@ -1,9 +1,7 @@
 //! A contract of `define`s that each use the one before it twice. Written out
 //! as a tree the last one doubles with every step; every count here grows
-//! with the number of `define`s. The sizes stay small because the active
-//! checker, which judges beside the new one under the draft's rules, expands
-//! the chain as a tree, and because the draft forms no relation of more than
-//! 4096 nodes [REL-2].
+//! with the number of `define`s. The sizes stay small because the
+//! draft forms no relation of more than 4096 nodes [REL-2].
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};

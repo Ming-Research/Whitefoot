@@ -31,11 +31,19 @@ theorem keyed_empty {s : Store} {q : Place} {m : Sparse} (get : s.get? q = some 
   cases h : m.find? Layout.len with
   | none =>
     cases kind : m.numbers with
-    | false => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
-    | true =>
-      simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
-      exact word.symm
-  | some ps => cases ps <;> simp [Owned.at?, Sparse.get, Sparse.unpack, h] at word
+    | map b =>
+      cases b with
+      | false => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+      | true =>
+        simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+        exact word.symm
+    | filled w => simp [Owned.at?, Sparse.get, Sparse.unpack, Sparse.absent, h, kind] at word
+  | some ps =>
+    by_cases empty : ps = .nil
+    · subst empty
+      simp [Owned.at?, Sparse.get, Sparse.unpack, h] at word
+    rcases Sparse.present_cases m.numbers ps with eq | ⟨eq, _⟩ <;>
+      simp [Owned.at?, Sparse.get, Sparse.unpack_present empty, eq, h] at word
 
 end Static
 

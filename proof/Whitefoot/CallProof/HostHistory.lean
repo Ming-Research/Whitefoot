@@ -153,8 +153,8 @@ theorem close (h : Calm m n) {hs : List ObjId} {a d : Place} {ps : List Pending}
   · cases ok
   · cases ok
 
-theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell n y r acts i cl = .ok u) : Calm m u := by
+theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell n y r acts cl = .ok u) : Calm m u := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -162,21 +162,9 @@ theorem reduceOne (h : Calm m n) {r : StrandReach} {acts : List ActId} {i : Nat}
     | exact Calm.write (h.emit _ _) ok
     | (cases ok; exact h.emit _ _)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} : ∀ {n : Machine P} {i : Nat},
-    Calm m n → reduceCells n y r acts i cells = .ok u → Calm m u := by
-  induction cells with
-  | nil =>
-    intro n i h ok
-    simp only [reduceCells] at ok
-    cases ok
-    exact h
-  | cons cl cs ih =>
-    intro n i h ok
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i first
-      exact ih (h.reduceOne first) ok
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {n : Machine P} {i : Nat}
+    (h : Calm m n) (ok : reduceCells n y r acts i cells = .ok u) : Calm m u :=
+  reduceCells_keeps (R := Calm m) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem results {r : StrandReach} {ids : List StrandId} : ∀ {n : Machine P}, Calm m n →
     joinResults n y r ids = .ok u → Calm m u := by
