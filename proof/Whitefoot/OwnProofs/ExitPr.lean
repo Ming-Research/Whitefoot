@@ -5,11 +5,11 @@ import Whitefoot.OwnProofs.ExitGuards
 /-!
 # The roots of atomic statements' bindings that hold references (#1584)
 
-A frame is *open at* a binding `x` when the label of its node names `x` as the
-statement open on entry; a strand waits *at the begin of* the statement
+A frame is *open at* a binding `x` when the label of its node names a statement open
+on entry that `x` is a binding of; a strand waits *at the begin of* the statement
 that binds `x` while its frame is at a node whose last event begins it and its
 mode is atomic. In both cases the binding of the frame's activation holds a
-reference to the statement's object (`Pr`). This file defines these and the
+reference to an object of the statement (`Pr`). This file defines these and the
 combinators over `stackHolding` the proof reads: the label a frame has is what
 `stackHolding` reads, and a frame moved along an edge with the same label, a
 frame pushed at the entry of a function, a frame popped and the beginning
@@ -26,13 +26,18 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-! ## Where a frame is -/
 
 /-- The frame is at a node of a body with atomic events whose label names the open
-statement. -/
+statement, which has the binding `x`. -/
 def OpenAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
-    (b.opensOnEntry[j]?).bind id = some (some x)
+    ∃ t, (b.opensOnEntry[j]?).bind id = some (some t) ∧ x ∈ b.statementBinders t
 
 /-- The frame is at a node whose last event begins the statement that binds `x`. -/
 def BeginAt (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+  ∃ fn j b node, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+    ∃ e, node.evs.getLast? = some e ∧ x ∈ e.begun
+
+/-- The frame is at a node whose last event begins the statement whose target `x` binds. -/
+def BeginTarget (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b node, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
     ∃ (h : RPlace Ty) (gd : AtomicHead Ty), node.evs.getLast? = some (Ev.atomicBegin x h gd)
 
@@ -64,20 +69,23 @@ theorem hasAtomic_pos {b : Body Ty} (h : b.hasAtomic = true) : 0 < b.nodes.lengt
   exact List.length_pos_of_mem hn
 
 omit [Code C P] [DecidableEq Ty] in
+theorem BeginTarget.begins {g : Frame P} {x : String} (h : BeginTarget R g x) : BeginAt R g x := by
+  obtain ⟨fn, j, b, node, h1, h2, h3, p, gd, last⟩ := h
+  exact ⟨fn, j, b, node, h1, h2, h3, _, last, Ev.target_begun x p gd⟩
+
+omit [Code C P] [DecidableEq Ty] in
 /-- The binding a frame is open at is a binder of its body. -/
 theorem OpenAt.binder {g : Frame P} {x : String} (h : OpenAt R g x) :
     ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
-  obtain ⟨fn, j, b, h1, h2, _, h4⟩ := h
-  exact ⟨fn, j, b, h1, h2, label_binder j (label_lt h4) x h4⟩
+  obtain ⟨fn, j, b, h1, h2, _, t, h4, mem⟩ := h
+  exact ⟨fn, j, b, h1, h2, Body.statementBinders_atomic (label_binder j (label_lt h4) t h4) mem⟩
 
 omit [Code C P] [DecidableEq Ty] in
 theorem BeginAt.binder {g : Frame P} {x : String} (h : BeginAt R g x) :
     ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
-  obtain ⟨fn, j, b, node, h1, h2, h3, hh, gd, hl⟩ := h
-  refine ⟨fn, j, b, h1, h2, ?_⟩
-  unfold Body.atomicBinders
-  exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? h3,
-    List.mem_filterMap.mpr ⟨Ev.atomicBegin x hh gd, Ev.mem_of_getLast? hl, rfl⟩⟩
+  obtain ⟨fn, j, b, node, h1, h2, h3, e, hl, mem⟩ := h
+  exact ⟨fn, j, b, h1, h2, Body.mem_atomicBinders.mpr
+    ⟨node, List.mem_of_getElem? h3, e, Ev.mem_of_getLast? hl, mem⟩⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A protected binding's root is the root of an atomic statement's binding. -/
@@ -140,13 +148,13 @@ theorem sh_cons_closed {store : Store} {f : Frame P} {rest : List (Frame P)} {ob
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame in a body with atomic events at a node a statement is open at holds the
-statement's object, which its binding references. -/
+statement's objects, which its bindings reference. -/
 theorem sh_cons_open {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn j : Nat} {b : Body Ty} {x : String} (h1 : R.nodeOf f.point = some (fn, j))
     (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
     (hl : (b.opensOnEntry[j]?).bind id = some (some x)) :
-    stackHolding R store (f :: rest) objs ↔ ∃ o, objs = [o] ∧
-      store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧ stackHolding R store rest [] := by
+    stackHolding R store (f :: rest) objs ↔
+      NamesAll store f.act (b.statementBinders x) objs ∧ stackHolding R store rest [] := by
   simp only [stackHolding]
   constructor
   · rintro ⟨fn', j', b', h1', h2', h3⟩
@@ -177,6 +185,17 @@ theorem sh_cons_unlabelled {store : Store} {f : Frame P} {rest : List (Frame P)}
   rw [ite_eq_left ha, hl] at h3
   exact h3
 
+/-- Bindings that hold what they held name what they named. -/
+theorem NamesAll.congr {store store' : Store} {act : ActId} {ys : List String} {objs : List ObjId}
+    (h : NamesAll store act ys objs)
+    (same : ∀ y ∈ ys, store'.root? (.binding act y) = store.root? (.binding act y)) :
+    NamesAll store' act ys objs := by
+  refine ⟨fun y hy => ?_, fun o ho => ?_⟩
+  · obtain ⟨o, ho, root⟩ := h.1 y hy
+    exact ⟨o, ho, (same y hy).trans root⟩
+  · obtain ⟨y, hy, root⟩ := h.2 o ho
+    exact ⟨y, hy, (same y hy).trans root⟩
+
 omit [Code C P] [DecidableEq Ty] in
 /-- The root a statement's binding holds does not matter to the frames below. -/
 theorem sh_congr {store store' : Store} :
@@ -204,10 +223,8 @@ theorem sh_congr {store store' : Store} :
           exact sh_congr rest objs hrest h
         | some x =>
           rw [sh_cons_open h1 h2 ha hl] at h ⊢
-          obtain ⟨o, hobj, hroot, hrest'⟩ := h
-          refine ⟨o, hobj, ?_, sh_congr rest [] hrest hrest'⟩
-          rw [hs f List.mem_cons_self x ⟨fn, j, b, h1, h2, ha, hl⟩]
-          exact hroot
+          exact ⟨h.1.congr fun y hy => hs f List.mem_cons_self y ⟨fn, j, b, h1, h2, ha, x, hl, hy⟩,
+            sh_congr rest [] hrest h.2⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame moved along an edge to a node with the same label keeps its
@@ -252,7 +269,7 @@ theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : Lis
     | some l =>
       cases l with
       | none => exact (sh_cons_closed h1 h2 ha hl).mp h
-      | some x => exact absurd ⟨fn, j, b, h1, h2, ha, hl⟩ (hno x)
+      | some x => exact absurd ⟨fn, j, b, h1, h2, ha, x, hl, b.target_binder x⟩ (hno x)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame pushed at the first node of a function closes no statement and holds none. -/
@@ -269,29 +286,25 @@ theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : 
 omit [Code C P] [DecidableEq Ty] in
 /-- The end of a statement leaves the strand holding nothing and the frame at
 a node that is open at none. -/
-theorem sh_end {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : ObjId} {x : String}
+theorem sh_end {store : Store} {f f' : Frame P} {rest : List (Frame P)} {objs : List ObjId} {x : String}
     {fn j k : Nat} {b : Body Ty} (h1 : R.nodeOf f.point = some (fn, j))
     (h1' : R.nodeOf f'.point = some (fn, k)) (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
     (hlab : (b.opensOnEntry[j]?).bind id = some (some x))
     (hlab' : (b.opensOnEntry[k]?).bind id = some none)
-    (h : stackHolding R store (f :: rest) [o]) : stackHolding R store (f' :: rest) [] := by
-  obtain ⟨o', _, _, hrest⟩ := (sh_cons_open h1 h2 ha hlab).mp h
-  exact (sh_cons_closed h1' h2 ha hlab').mpr hrest
+    (h : stackHolding R store (f :: rest) objs) : stackHolding R store (f' :: rest) [] :=
+  (sh_cons_closed h1' h2 ha hlab').mpr ((sh_cons_open h1 h2 ha hlab).mp h).2
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The statement takes effect: the frame moves to a node open at the statement and the
-strand holds its object. -/
-theorem sh_take {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : ObjId} {x : String}
+strand holds its objects. -/
+theorem sh_take {store : Store} {f f' : Frame P} {rest : List (Frame P)} {objs : List ObjId} {x : String}
     {fn j k : Nat} {b : Body Ty} (h1 : R.nodeOf f.point = some (fn, j))
     (h1' : R.nodeOf f'.point = some (fn, k)) (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
     (hlab : (b.opensOnEntry[j]?).bind id = some none)
     (hlab' : (b.opensOnEntry[k]?).bind id = some (some x)) (hact : f'.act = f.act)
-    (hroot : store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩))
-    (h : stackHolding R store (f :: rest) []) : stackHolding R store (f' :: rest) [o] := by
-  have h' := (sh_cons_closed h1 h2 ha hlab).mp h
-  refine (sh_cons_open h1' h2 ha hlab').mpr ⟨o, rfl, ?_, h'⟩
-  rw [hact]
-  exact hroot
+    (named : NamesAll store f.act (b.statementBinders x) objs)
+    (h : stackHolding R store (f :: rest) []) : stackHolding R store (f' :: rest) objs :=
+  (sh_cons_open h1' h2 ha hlab').mpr ⟨by rw [hact]; exact named, (sh_cons_closed h1 h2 ha hlab).mp h⟩
 
 end Pr
 end Kernel

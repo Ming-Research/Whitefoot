@@ -77,6 +77,70 @@ theorem Body.mem_atomicBinders {Ty : Type} {b : Body Ty} {y : String} :
   unfold Body.atomicBinders
   simp only [List.mem_flatMap]
 
+theorem mem_freshObjects {o : ObjId} : ∀ {os seen : List ObjId}, o ∈ freshObjects seen os ↔ o ∈ os ∧ o ∉ seen
+  | [], seen => by simp [freshObjects]
+  | p :: os, seen => by
+    simp only [freshObjects]
+    by_cases old : seen.contains p = true
+    · rw [if_pos old, mem_freshObjects, List.mem_cons]
+      refine ⟨fun h => ⟨.inr h.1, h.2⟩, fun h => ⟨h.1.resolve_left fun eq => h.2 ?_, h.2⟩⟩
+      rw [eq]
+      exact List.contains_iff_mem.mp old
+    · have new : p ∉ seen := fun mem => old (List.contains_iff_mem.mpr mem)
+      rw [if_neg old, List.mem_cons, mem_freshObjects, List.mem_cons, List.mem_cons]
+      constructor
+      · rintro (rfl | ⟨mem, out⟩)
+        · exact ⟨.inl rfl, new⟩
+        · exact ⟨.inr mem, fun h => out (.inr h)⟩
+      · rintro ⟨here, out⟩
+        by_cases eq : o = p
+        · exact .inl eq
+        · exact .inr ⟨here.resolve_left eq, fun h => h.elim eq out⟩
+
+/-- The objects a statement holds are its target and those beside it. -/
+theorem Atomic.mem_held {h : Atomic} {o i : ObjId} : i ∈ h.held o ↔ i = o ∨ i ∈ h.beside := by
+  unfold Atomic.held
+  rw [List.mem_cons, mem_freshObjects, List.mem_singleton]
+  constructor
+  · rintro (eq | ⟨mem, _⟩)
+    · exact .inl eq
+    · exact .inr mem
+  · rintro (eq | mem)
+    · exact .inl eq
+    · by_cases eq : i = o
+      · exact .inl eq
+      · exact .inr ⟨mem, eq⟩
+
+/-- Each member of a list has its fellow in a list of the same length. -/
+theorem zip_of_left {α β : Type} {as : List α} {bs : List β} (len : as.length = bs.length) {a : α} (mem : a ∈ as) :
+    ∃ b ∈ bs, (a, b) ∈ as.zip bs := by
+  induction as generalizing bs with
+  | nil => cases mem
+  | cons a' as ih =>
+    cases bs with
+    | nil => cases len
+    | cons b bs =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨b, List.mem_cons_self, List.mem_cons_self⟩
+      · obtain ⟨c, hc, both⟩ := ih (Nat.succ.inj len) mem
+        exact ⟨c, List.mem_cons_of_mem _ hc, List.mem_cons_of_mem _ both⟩
+
+theorem zip_of_right {α β : Type} {as : List α} {bs : List β} (len : as.length = bs.length) {b : β} (mem : b ∈ bs) :
+    ∃ a ∈ as, (a, b) ∈ as.zip bs := by
+  induction as generalizing bs with
+  | nil =>
+    cases bs with
+    | nil => cases mem
+    | cons _ _ => cases len
+  | cons a as ih =>
+    cases bs with
+    | nil => cases mem
+    | cons b' bs =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨a, List.mem_cons_self, List.mem_cons_self⟩
+      · obtain ⟨c, hc, both⟩ := ih (Nat.succ.inj len) mem
+        exact ⟨c, List.mem_cons_of_mem _ hc, List.mem_cons_of_mem _ both⟩
+
 theorem Ev.mem_begun {Ty : Type} {x : String} {h : RPlace Ty} {g : AtomicHead Ty} {y : String} :
     y ∈ (Ev.atomicBegin x h g).begun ↔ y = x ∨ ∃ q, (y, q) ∈ g.beside := by
   constructor

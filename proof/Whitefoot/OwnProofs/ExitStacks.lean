@@ -32,9 +32,15 @@ theorem Body.openAfter_backedge {Ty : Type} {b : Body Ty} {j k : Nat} {node : No
 
 namespace ExitFacts
 
+/-- The bindings `ys` of activation `act` reference the states of `objects`,
+and each of `objects` is one of theirs: two bindings may name one object. -/
+def NamesAll (store : Store) (act : ActId) (ys : List String) (objects : List ObjId) : Prop :=
+  (∀ y ∈ ys, ∃ o ∈ objects, store.root? (.binding act y) = some (.ref ⟨.state o, []⟩)) ∧
+  ∀ o ∈ objects, ∃ y ∈ ys, store.root? (.binding act y) = some (.ref ⟨.state o, []⟩)
+
 /-- Read the label at each frame's current point, including a caller's
-resume point. A frame with an open statement accounts for the strand's
-one holding and leaves none for older frames. A closed frame or a body
+resume point. A frame with an open statement accounts for all the strand
+holds, the objects the statement's bindings name, and leaves none for older frames. A closed frame or a body
 without atomic events passes the holding down to its callers. -/
 def stackHolding {C P Ty : Type} (R : Realized C P Ty) (store : Store) :
     List (Frame P) → List ObjId → Prop
@@ -46,8 +52,7 @@ def stackHolding {C P Ty : Type} (R : Realized C P Ty) (store : Store) :
         | none => False
         | some none => stackHolding R store rest objects
         | some (some x) =>
-          ∃ o, objects = [o] ∧ store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧
-            stackHolding R store rest []
+          NamesAll store f.act (b.statementBinders x) objects ∧ stackHolding R store rest []
       else stackHolding R store rest objects
 
 /-- The origin of a state selection is a held object. Binding origins

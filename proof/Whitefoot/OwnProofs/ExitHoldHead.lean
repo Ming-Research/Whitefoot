@@ -119,16 +119,16 @@ theorem head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {caller
     · rw [hfr'] at hg
       rcases List.mem_cons.mp hg with he | hr
       · rw [he] at ho hact'
-        obtain ⟨fn', j', b', hn', hb', ha', hl'⟩ := ho
+        obtain ⟨fn', j', b', hn', hb', ha', t, hl', bound⟩ := ho
         have e1 : (fn, k) = (fn', j') := Option.some.inj (h1'.symm.trans hn')
         have efn : fn = fn' := (Prod.mk.inj e1).1
         have ek : k = j' := (Prod.mk.inj e1).2
         rw [← efn] at hb'
         have eb : b = b' := Option.some.inj (hb.symm.trans hb')
-        rw [← eb] at ha'
+        rw [← eb] at ha' bound
         rw [← ek, ← eb] at hl'
         exact ⟨st, hmem, f, hfm, hact.symm.trans hact',
-          Or.inl ⟨fn, j, b, h1, hb, ha', (hlab ha').symm.trans hl'⟩⟩
+          Or.inl ⟨fn, j, b, h1, hb, ha', t, (hlab ha').symm.trans hl', bound⟩⟩
       · exact ⟨st, hmem, g, by rw [hfr]; exact List.mem_cons_of_mem _ hr, hact', Or.inl ho⟩
     · exact absurd hm' (hna o hd seen next)
   have sh' : stackHolding R m₂.store st'.frames st'.holding := by
