@@ -773,6 +773,19 @@ def ReferencesHeldAt [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P), RunningFrame c env m s st fr →
     heldWellFormed m.store fr.act = true
 
+/-- A range's element count is a `u64` [REF-4, MSR-1]. -/
+def Held.counted : Held → Prop
+  | .range _ es _ => es.length < 2 ^ 64
+  | _ => True
+
+/-- Owed by part L4 (#814): every range that a machine of the code's executions
+holds has a count that is a `u64`. It is of every machine reached, one that has
+ended and one where every strand waits or owes releases among them, at which
+`ReferencesHeldAt` says nothing. A range takes its count from the words of a
+storage, so it rests on those being values of `u64` (#1879). -/
+def RangesCounted [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
+
 /-- Owed by part L4's frame invariant (#814): at machine `m`, each loop-header summary that a
 running frame's node names (`BodyView.pathsAt`) has its current target under
 its known prefix (`Loc.targetHeld`), as part L4's `targetsShared` says of the
