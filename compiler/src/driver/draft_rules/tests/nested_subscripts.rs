@@ -15,7 +15,7 @@ use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::kernel::permission::recording::Recording;
 use crate::semantic::kernel::permission::report::lines;
 use crate::semantic::kernel::permission::{Resting, Verdict};
-use crate::{CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
