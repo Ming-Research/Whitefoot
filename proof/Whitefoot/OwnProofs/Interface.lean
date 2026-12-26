@@ -320,7 +320,7 @@ of `releasing`, whose release the strand owes; and whether no place of
 `holes` in the activation, which a control writes later, holds one. A binding
 the analysis holds dead thus owns nothing: the program's form keeps that
 across edges (`scopesClosed`) and where a control's result lands
-(`resultsLandDead`), and the owner chose to state it here, for the blocks
+(`resultsLandDead`; for a copied update target, `pendingFit`), and the owner chose to state it here, for the blocks
 that prove the invariant to keep it step by step. -/
 def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty) :
     Bool :=

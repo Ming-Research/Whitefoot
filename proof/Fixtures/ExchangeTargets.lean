@@ -64,7 +64,7 @@ private def Operand.atom (o : Operand) (s : Site) : AtomW :=
   if o.steps.isEmpty then rd o.param s else
     .borrow (place o.param s (.referent :: o.steps.map fun
       | .field i => .field (fieldName i)
-      | .slot x => .index (.name x s)))
+      | .slot x => .index (.read { base := x, site := s })))
 
 /-- The exchange as the source writes it. -/
 def Description.call (d : Description) : CallW :=

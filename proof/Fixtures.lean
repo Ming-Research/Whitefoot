@@ -267,6 +267,7 @@ import Fixtures.OwnershipStopsTesting
 import Fixtures.OwnershipHostTesting
 import Fixtures.OwnershipHostCornersTesting
 import Fixtures.HostCallRealizes
+import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.SiteViews
