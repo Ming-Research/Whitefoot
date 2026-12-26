@@ -19,8 +19,10 @@ The paths of the two are compared by the tokens that write them, as `RowsRead`
 compares the rows.
 
 `LookupLengthsRead` is a limit and no condition of a reading: it leaves out
-the functions of which `PlaceApart` is false though EFF-5 accepts their calls,
-until the item that corrects `PlaceApart` removes it (#1997).
+the functions of which `PlaceApart` is false though EFF-5 accepts their calls:
+those that read a window part, a page or a segment beside a measure another
+parameter writes, or an element beside such a measure that is no length. #2070
+removes it.
 -/
 
 namespace Kernel
@@ -356,22 +358,26 @@ end Agree
 
 end Reading
 
-/-! ## The limit on lookups beside a length -/
+/-! ## The limit on lookups beside a measure -/
 
 section Limit
 
 variable {T K : Type}
 
-/-- Whether a step selects by a place's length: an element, a run, a page or a
-part of a window [REF-4, WIN-2]. -/
-def RStep.looksUp : RStep → Bool
-  | .part _ => true
-  | s => s.isPosition
+/-- Whether a step's lookup is compared by the value of the measure `m`: a
+window part's and a page's by every measure, an element's and a run's by each
+but the length, of which only whether it admits the position is taken
+(`lookupOf`) [REF-4, WIN-1, WIN-2]. -/
+def RStep.looksUp (m : String) : RStep → Bool
+  | .part _ | .page _ => true
+  | .index _ | .range _ _ => m != "len"
+  | .field _ | .payload _ _ | .measure _ | .below _ _ => false
 
-/-- The places a path looks something up in, each by the steps to it. -/
-def lookupBases : List RStep → List (List RStep)
+/-- The places a path looks something up in by the measure `m`, each by the
+steps to it. -/
+def lookupBases (m : String) : List RStep → List (List RStep)
   | [] => []
-  | s :: rest => (if s.looksUp then [[]] else []) ++ (lookupBases rest).map (s :: ·)
+  | s :: rest => (if s.looksUp m then [[]] else []) ++ (lookupBases m rest).map (s :: ·)
 
 /-- The measures a row writes through the parameter `y` [MSR-1]. -/
 def Boundary.measuresWritten (b : Boundary T K) (y : String) : List String :=
@@ -383,19 +389,20 @@ def Boundary.measuresWritten (b : Boundary T K) (y : String) : List String :=
     else none
 
 /-- Whether each lookup through one reference parameter reads openly the
-measures another one's row may write: for each place `p` a path of `x` that
-EFF-5 compares looks something up in, and each measure `m` written through
-another parameter, `x` has a compared path that is `p.m`, or `p` or a place
+measures another one's row may write: for each measure `m` written through
+another parameter, and each place `p` a path of `x` that EFF-5 compares looks
+something up in by `m`, `x` has a compared path that is `p.m`, or `p` or a place
 around it as a whole. A call that passes one window for both is then refused
 by EFF-5 [EFF-5]. -/
 def Boundary.lengthsRead [ContractReads K] (b : Boundary T K) : Bool :=
   b.refParams.all fun x => b.refParams.all fun y => x == y || (b.measuresWritten y).all fun m =>
     let paths := (b.row.filter (·.root == x)).map (·.steps) ++ b.contractSteps x
-    (paths.flatMap lookupBases).all fun p => paths.any fun q => q.isPrefixOf p || q == p ++ [.measure m]
+    (paths.flatMap (lookupBases m)).all fun p => paths.any fun q => q.isPrefixOf p || q == p ++ [.measure m]
 
-/-- The limit until #1997: every function of the source reads openly the
-length its lookups use where another parameter's row may write it. `PlaceApart`
-refuses a write of a length beside an element another root shows, though the
+/-- The limit until #2070: every function of the source reads openly the
+measure its lookups are compared by where another parameter's row may write it.
+`PlaceApart` refuses a write of a measure beside a window part or a page another
+root shows, and of a measure but the length beside an element, though the
 two overlap nowhere [WIN-2], so of a function outside the limit the store after
 a call is not described. Only the proof of `CallWritesApart` (#1993) may use
 it. -/
