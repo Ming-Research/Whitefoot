@@ -61,7 +61,7 @@ ending before the first position EFF-5 widens and spelled in its own names
 [EFF-5]. -/
 def contractSteps [TypeSys T] [ContractReads K] (b : Boundary T K) (x : String) : List (List RStep) :=
   b.contractReads.filterMap fun r =>
-    if r.param == x then some (keepOrWiden KeyPart.own r.steps) else none
+    if r.read.param == x then some (keepOrWiden r.read.steps) else none
 
 /-- The same paths by their tokens. -/
 def contractPaths [TypeSys T] [ContractReads K] (b : Boundary T K) (x : String) : List (List String) :=
@@ -99,7 +99,7 @@ theorem formalReads_postconditions (sig : EntrySig σ) (x : String) :
 /-- What EFF-5 reads of a position of a contract read, as the states' view
 decides whether to keep it (`ReadUse.keepPosition`). -/
 def ReadUse.position (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) (t : Term) : PosFacts :=
-  { values := [termParts t], boundOrResult := t.names.any fun x => x == d.result || u.scope.any (·.var == x),
+  { values := [t], boundOrResult := t.names.any fun x => x == d.result || u.scope.any (·.var == x),
     inRequirement := req, closedArithmetic := t.positionArithmetic σ d.byValue }
 
 /-- A position is kept in one view exactly where it is in the other. -/
@@ -110,7 +110,7 @@ theorem ReadUse.position_kept (d : FormalReads) (req : Bool) (u : ReadUse) (t : 
 /-- The tokens of a contract read's path, ending before its first widened
 position. -/
 def ReadUse.tokens (σ : StateSetting) (d : FormalReads) (req : Bool) (u : ReadUse) : List String :=
-  stepTokens (keepOrWiden KeyPart.own (u.term.footSteps (u.position σ d req)))
+  stepTokens (keepOrWiden (u.term.footSteps (u.position σ d req)))
 
 /-- The paths below a reference parameter that the states compare as contract
 reads (`FormalReads.regions`), by their tokens. -/

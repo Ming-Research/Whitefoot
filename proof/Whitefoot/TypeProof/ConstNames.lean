@@ -200,7 +200,7 @@ private theorem nodup_suffix {α : Type} : ∀ (A : List α) {B : List α}, (A +
   | _ :: A, _, h => nodup_suffix A (List.nodup_cons.mp h).2
 
 /-- A list of distinct entries of another list is no longer than it. -/
-private theorem nodup_length {α : Type} [DecidableEq α] :
+theorem nodup_length {α : Type} [DecidableEq α] :
     ∀ {l m : List α}, l.Nodup → (∀ a ∈ l, a ∈ m) → l.length ≤ m.length
   | [], _, _, _ => Nat.zero_le _
   | a :: l, m, nd, sub => by

@@ -188,7 +188,7 @@ resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
     "c", "i", "j", "k", "marker", "len", "lo", "hi", "at", "c^.at", "x.at", "y.at", "0u64",
-    "(k + 1u64)", "limit"]
+    "(k + 1u64)", "limit", "(i + 1u64)", "(j + 1u64)"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -508,11 +508,11 @@ private def writesOwn (set : CodePath) : Option Eff5Fail :=
   { callee := "h", args := [.ref [loc "m"], .ref [loc "ks"]], selectors := [(0, loc "ks")] }).isNone
 -- EFF-5: eff5-neg-contract-bound-index-alias, a clause-bound position widens
 -- to its run.
-#guard keepOrWiden KeyPart.own [.plain (.field "items"),
-    .position (.index "k") ⟨[[.value "k"]], true, false, false⟩] == [.field "items"]
+#guard keepOrWiden [.plain (.field "items"),
+    .position (.index "k") ⟨[.name "k"], true, false, false⟩] == [.field "items"]
 -- EFF-5: eff5-pos-contract-requires-field-position-kept.
-#guard keepOrWiden KeyPart.own [.plain (.field "items"),
-    .position (.index "i") ⟨[[.value "c"]], false, true, false⟩] == [.field "items", .index "c"]
+#guard keepOrWiden [.plain (.field "items"),
+    .position (.index "i") ⟨[.name "c"], false, true, false⟩] == [.field "items", .index "c"]
 
 /-! ### Two places of different roots, judged by the caller's row and contract
 
@@ -579,7 +579,7 @@ def outerCall (r e : Bool) : Option (L6Fail FTy) :=
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "a", refP "b"] [ent .reads "a" [], ent .reads "b" []]) (overlapAt []) 0
   { callee := "helper", args := [par "a", par "b"] }).isSome
--- `RowApartSound`'s base, at the entry node (`EntryReferentsApart`): each
+-- `RowApartSound`'s base, at the entry node (`EntryReferentsApartAt`): each
 -- cover covers itself, OWN-7's judgment finding its resolution one place with
 -- itself, so `rowApart` holds of the bare paths of a `writes` entry and of a
 -- read at another parameter.
@@ -702,7 +702,7 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- a requirement is a footprint read through `b`, its position kept and
 -- standing for the value `k` the call supplies for `i`.
 #guard relReq.reads ==
-  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[[.value "i"]], false, true, true⟩]⟩, ⟨"i", []⟩]
+  [⟨"b", [.plain (.field "items"), .position (.index "i") ⟨[.name "i"], false, true, true⟩]⟩, ⟨"i", []⟩]
 #guard (footprint (relCallee [relReq] []) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items", .index "k"]]
 -- EFF-5: eff5-neg-contract-field-alias and eff5-pos-contract-field-separate
@@ -806,10 +806,10 @@ private def cursorWrites : EffRow := [ent .writes "part" [.field "at"], ent .wri
 -- What the reads of a carried invariant are: the element's subscript is a
 -- bound variable, and the field's a value read through the parameter.
 #guard FTy.marks.invariants.flatMap (Lifted.reads [] "part" true) ==
-  [⟨"part", [.position (.index "#0") ⟨[[.text "#0"]], true, true, false⟩, .plain (.field "value")]⟩]
+  [⟨"part", [.position (.index "#0") ⟨[.name "#0"], true, true, false⟩, .plain (.field "value")]⟩]
 #guard FTy.cursor.invariants.flatMap (Lifted.reads [] "part" false) ==
   [⟨"part", [.plain (.field "items"),
-      .position (.index "part^.at") ⟨[[.referent "part", .text ".at"]], false, false, false⟩,
+      .position (.index "part^.at") ⟨[.field (.deref (.name "part")) "at"], false, false, false⟩,
       .plain (.field "value")]⟩,
     ⟨"part", [.plain (.field "at")]⟩]
 
