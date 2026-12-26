@@ -213,12 +213,17 @@ def recurs(lines):
 # message.
 LEAN_LOCATED = re.compile(r"^(?:error|warning): ([^:\s]+\.lean):(\d+):(\d+):? ?(.*)$")
 LEAN_NEXT = re.compile(r"^(?:(?:error|warning|info|trace): |[✔✖⚠ℹ] |Some required |== |proof-check: )")
-# A command at the start of a line, which ends the declaration above it, and the
-# name it declares where it has one.
+# A word at the start of a line, after attributes and modifiers: a command,
+# which ends the declaration above it, and the name it declares where it has one.
+# Any word counts, the project's own commands among them, so that a command not
+# foreseen here gives no name and never the name above it.
 LEAN_COMMAND = re.compile(
     r"^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|partial|unsafe|nonrec|scoped|local)\s+)*"
-    r"(theorem|lemma|def|abbrev|instance|example|structure|inductive|class|mutual|namespace|section|end|#\w+)"
-    r"(?![\w'])(?:\s+([^\s:({\[⦃]+))?")
+    r"(#?[A-Za-z_]\w*)(?![\w'])(?:\s+([^\s:({\[⦃]+))?")
+# The words at the start of a line that go on with the declaration above.
+LEAN_CONTINUING = ("where", "termination_by", "decreasing_by")
+# How a line begins that belongs to the declaration below it.
+LEAN_AHEAD = ("@[", "/--", "/-!")
 LEAN_NAMING = ("theorem", "lemma", "def", "abbrev", "instance")
 # The most lines kept of one Lean message.
 LEAN_MESSAGE_LINES = 40
@@ -234,9 +239,11 @@ def lean_declaration(path, line):
         return None
     for text in reversed(source[:line]):
         command = LEAN_COMMAND.match(text)
-        if command:
+        if command and command.group(1) not in LEAN_CONTINUING:
             if command.group(1) in LEAN_NAMING and command.group(2):
                 return command.group(2).rstrip(".")
+            return None
+        if not command and text.startswith(LEAN_AHEAD):
             return None
     return None
 
