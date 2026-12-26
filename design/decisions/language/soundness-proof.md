@@ -590,6 +590,15 @@ L4's frame invariant holds, beside `heldFits`, that a reference selects a place 
 - rejected: an agent proposed a frame invariant conjunct typing each reached entry target by its physical address; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove a second typing kept.
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
 
+### decision l4-fit-judges-the-exact-type
+Chapter 7's fit judges that a value is of its exact type, a scalar's width, sign and range included, and chapter 9 reads the same judgment.
+- replaced: a fit that asked of a scalar only that its type be primitive was on main; the architect changed it for the owner, because machine steps stop on a width or a sign the fit did not tell apart.
+- rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
+
+### decision lean-source-rows-are-typed-by-a-walk-over-types
+Whether a source's rows are typed is judged by a walk that follows the machine's order of reads over the types alone, beside the acceptance judgment.
+- rejected: an agent proposed adding the missing requirements to the fact chapter's type table; the architect rejected it for the owner, because the order of a row's reads would still have to be written apart and the finished composition proved again.
+
 ### decision l4-creation-keeps-waiting-frames-by-a-statement-of-its-own
 Part L4's `CreateStepAgrees` takes `CreateKeepsSuspended` as a premise for the waiting frames after both creation writes, separate from the row's preservation obligation.
 - rejected: an agent proposed that the creation's item prove the waiting frames' part itself, adding two clauses to the shared frame invariant; the architect rejected it for the owner, because every block keeping the invariant would prove them, and the waiting frames' item likely needs them too.
@@ -916,10 +925,14 @@ The Lean build of the proof check fails on any warning, a module not rebuilt inc
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
 
 ### decision lean-callee-paths-are-judged-in-the-present-store
-The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, through the argument paths, which still select what was passed.
+The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, where argument paths still select what was passed; after an overlap, those the row names do.
 - rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
 - rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
 - replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
+
+### decision lean-overlapped-arguments-follow-the-row
+Where an execution overlapped members, the Lean statements on arguments speak only of parameters the callee's row names; in any other execution, of every parameter.
+- rejected: an agent proposed still proving, where members overlap, that a parameter only a contract reads stays apart from the others; the architect rejected it for the owner, because the owner had decided that the facts a state records need not hold while members overlap.
 
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
