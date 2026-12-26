@@ -49,7 +49,7 @@ use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_l
 use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, BackendFailure, CanonicalLimits, CanonicalOutcome,
+    BackendFailure, CanonicalLimits, CanonicalOutcome,
     CanonicalSyntaxUnit, CheckedProgram, EntryRejection, EntryRequest, FinalizeLimits,
     FinalizeOutcome, LexLimits, LexOutcome, LoweringFailure, ParseLimits, ParseOutcome,
     RenderOutcome, RenderedSource, ResolutionOutcome, ResolvedSyntaxUnit, SemanticOutcome,

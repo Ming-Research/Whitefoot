@@ -771,7 +771,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .first_child_with(clause, Production::ClauseExpr)?
+            .relation(clause)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let relation = self
             .types
@@ -932,8 +932,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .first_child_with(definition, Production::Expr)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            .definition(definition)?;
         self.types
             .check_range_referent_places(check_context, expression, bindings)?;
         self.types
@@ -1097,7 +1096,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .declarations
                 .tree
-                .first_child_with(clause, Production::ClauseExpr)?
+                .relation(clause)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             if let Some(stop) = stopped.reached(self.types, check_context, expression)? {
                 return Err(CheckStop::Unsupported(stop));

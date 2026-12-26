@@ -21,6 +21,7 @@ use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
 use super::super::super::kernel::relation::recording::Site;
+use super::super::super::RelationPlace;
 use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
 use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
@@ -919,14 +920,23 @@ impl<'unit> Checker<'_, 'unit> {
                 "give every invariant in this loop a distinct name",
             );
         }
-        let relation = self.check_ordered_affine_relation(
+        let formed = self.check_ordered_affine_relation(
             context,
             node,
             bindings,
             allowed_values,
             loop_depth,
             AffineProofOwner::InvariantTarget,
-        )?;
+        );
+        let relation = match self.types.declarations.wider_relation(formed)? {
+            Ok(relation) => relation,
+            Err(stop) => {
+                let node_path = self.types.declarations.tree.path(node)?.clone();
+                self.move_invariant(context.function.id, RelationPlace::LoopHeaderInvariant, &node_path, stop)?;
+                self.body.computed_invariants.insert(declaration.id());
+                self.types.declarations.vacuous_relation(node)?
+            }
+        };
         if relation.reads_a_computed_place() {
             // Only the draft's checker has a value for such a measure.
             if self.types.declarations.rule_set() == crate::RuleSet::Active {

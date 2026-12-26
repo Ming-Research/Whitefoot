@@ -1631,8 +1631,12 @@ fn diagnose_decision_inner(
         Ok(coordinate) => coordinate,
         Err(failure) => return DiagnosticResult::Compiler(failure),
     };
+    let rule = match owning_rule(decision.production(), site) {
+        Ok(rule) => rule,
+        Err(result) => return result,
+    };
     DiagnosticResult::Issue(SyntaxIssue {
-        rule: owning_rule(decision.production(), site)?,
+        rule,
         coordinate,
         expected: value.expected,
         mechanical_fix: production_fix(decision.production()).map(SyntaxRepair::Fixed),

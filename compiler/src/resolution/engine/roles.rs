@@ -318,9 +318,10 @@ fn classify_node(
             roles,
             complete_counts,
         )?,
-        // [RANGE-1] a variant relation's TYPEID names a variant of the tested
-        // value's enum type, which only the checker knows.
-        Production::RangeVariant => add_single(
+        // [RANGE-1, REL-1] a variant relation's TYPEID names a variant of the
+        // tested value's enum type, which only the checker knows.
+        Production::Relation if names.is_empty() => {}
+        Production::RangeVariant | Production::Relation => add_single(
             classified,
             owner,
             &names,
@@ -364,16 +365,20 @@ fn classify_node(
                 complete_counts,
             )?;
         }
-        // The premise of a `proof_use` is a `use_premise` node, so the two
-        // productions each own at most one direct IDENT and they mean
-        // different things: on the `proof_use` it is a term multiplicity,
-        // `use n times X;`, which reads a runtime value in the proof domain;
-        // on the `use_premise` it is the invariant the premise cites. A
-        // bare-decimal multiplicity is not a name, and a relation premise has
-        // no direct IDENT because its values sit inside the affine
+        // A step owns at most one direct IDENT. Before `times` it is a term
+        // multiplicity, `use n times (a <= b);`, which reads a runtime value
+        // in the proof domain; elsewhere it is the invariant the premise
+        // cites, which the active rules write in a `use_premise` node of its
+        // own. A bare-decimal multiplicity is not a name, and a relation
+        // premise has no direct IDENT because its values sit inside the affine
         // expressions and take the `ProofValue` role below.
         Production::ProofUse | Production::UsePremise => {
-            let role = if production == Production::ProofUse {
+            let multiplied = direct.iter().any(|terminal| {
+                classified.tokens().get(*terminal).is_some_and(|token| {
+                    token.terminals().contains(TerminalPredicate::Fixed(FixedTerminal::Times))
+                })
+            });
+            let role = if multiplied {
                 LexicalUseRole::ProofValue
             } else {
                 LexicalUseRole::InvariantFact

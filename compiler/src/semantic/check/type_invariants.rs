@@ -182,6 +182,8 @@ impl<'unit> Checker<'_, 'unit> {
                     && shadow.as_ref().is_some_and(Shadow::formed);
                 match recorded(shadow, template_invariant) {
                     Err(CheckStop::Issue(issue)) if wider && issue.rule == SemanticRule::Type11 => {}
+                    Err(CheckStop::Unsupported(stop))
+                        if wider && stop.feature == UnsupportedSemanticFeature::RelationForm => {}
                     template => formed.push(template?),
                 }
             }
@@ -362,7 +364,7 @@ impl<'unit> Checker<'_, 'unit> {
             .types
             .declarations
             .tree
-            .first_child_with(invariant, Production::ClauseExpr)?
+            .relation(invariant)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         self.types.declarations.validate_clause_condition(
             ClauseKind::Requires,
@@ -929,7 +931,7 @@ impl Checker<'_, '_> {
                         .node_with_path(&invariant.clause)
                         .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                     let expression = tree
-                        .first_child_with(clause, Production::ClauseExpr)?
+                        .relation(clause)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
                     tree.source_spelling(expression)?
                 }

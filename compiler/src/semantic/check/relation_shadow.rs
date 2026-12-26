@@ -23,7 +23,7 @@ use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, is_generic_numeric_literal};
-use crate::syntax::views::{PlaceSuffix, SyntaxView};
+use crate::syntax::views::{PlaceSuffix, SyntaxView, TruthOperation};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
 };
@@ -36,13 +36,13 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
-    CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
+    CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
     ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, NominalId, WindowShape,
 };
@@ -601,6 +601,7 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
             tree.production(*child),
             Ok(Production::RangeClause
                 | Production::ClauseExpr
+                | Production::Relation
                 | Production::AffineExpr
                 | Production::CompareOp)
         )
@@ -714,7 +715,7 @@ impl Checker<'_, '_> {
         };
         let tree = &self.types.declarations.tree;
         let clause = tree.node_with_path(&selector.block)?;
-        let expression = tree.first_child_with(clause, Production::ClauseExpr).ok()??;
+        let expression = tree.relation(clause).ok()??;
         // A postcondition is keyed by its block and carries its route.
         self.shadow_contract(
             RelationSite {
@@ -771,7 +772,7 @@ impl Environment<'_, '_> {
         if tree.production(node).ok()? != Production::ContractDefine {
             return None;
         }
-        tree.first_child_with(node, Production::Expr).ok()?
+        tree.definition(node).ok()
     }
 
     fn parameter_root(&self, declaration: DeclarationId) -> Option<Root> {
@@ -1585,21 +1586,11 @@ impl Env for Environment<'_, '_> {
             return Err(Unanswered::Refused(Refusal::NotAValue));
         };
         let spelling = crate::operation_family_spelling(operation).ok_or(Unanswered::Malformed)?;
-        let boolean = [
-            CheckedBooleanOperation::And,
-            CheckedBooleanOperation::Or,
-            CheckedBooleanOperation::ExclusiveOr,
-            CheckedBooleanOperation::Not,
-        ]
-        .into_iter()
-        .find(|operation| operation.spelling() == spelling);
-        if let Some(operation) = boolean {
-            return Ok(CallForm::Connective(match operation {
-                CheckedBooleanOperation::And => Connective::And,
-                CheckedBooleanOperation::Or => Connective::Or,
-                CheckedBooleanOperation::ExclusiveOr => Connective::Xor,
-                CheckedBooleanOperation::Not => Connective::Not,
-            }));
+        if let Some(operation) = TruthOperation::ALL
+            .into_iter()
+        .find(|operation| operation.spelling() == spelling)
+        {
+            return Ok(CallForm::Connective(operation));
         }
         // A type argument the formation reads no numeric type from selects
         // no row whose result is a value of a relation.

@@ -149,6 +149,7 @@ pub(super) fn attach(
                     | Production::Pbase
                     | Production::Psuffix
                     | Production::InfixTail
+                    | Production::TruthApply
                     | Production::OrdinaryLetRhs
                     | Production::PropagateLetRhs
                     | Production::Fieldinit
