@@ -202,7 +202,7 @@ def stepWidth : StepR String → Nat
 
 /-- Where a reference variable formed for a place of these steps keeps the
 place's offset `n`. -/
-def heldPart (n : Nat) (steps : List (StepR String)) : Option HeldPart :=
+def capturedPart (n : Nat) (steps : List (StepR String)) : Option HeldPart :=
   (steps.findIdx? (·.syms.contains (.at n))).bind fun k =>
     let after := steps.drop (k + 1)
     match steps[k]? with
@@ -213,10 +213,11 @@ def heldPart (n : Nat) (steps : List (StepR String)) : Option HeldPart :=
 keeps it: each offset the borrow evaluated is one the variable captured. The
 offsets of a reference the borrow goes through stay that variable's. -/
 def ResolvedPlace.heldBy (q : ResolvedPlace) (holder : String) (formed : SPos) : Option ResolvedPlace :=
-  (q.offsets.zipIdx.mapM fun (o, n) =>
+  let kept : SiteOffset × Nat → Option SiteOffset := fun (o, n) =>
     match o with
-    | .value root _ => (heldPart n q.place.steps).map (SiteOffset.captured root formed holder)
-    | _ => some o).map fun offsets => { q with offsets }
+    | .value root _ => (capturedPart n q.place.steps).map (SiteOffset.captured root formed holder)
+    | _ => some o
+  (q.offsets.zipIdx.mapM kept).map fun offsets => { q with offsets }
 
 /-- Whether a call in the statement at a position may change a binding before
 the statement's offsets are evaluated: any call but one of an operation or a
