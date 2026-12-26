@@ -115,11 +115,6 @@ private theorem orElse {o : Option Tree} {k : Tree} (hk : k.Every Q) (ho : ∀ y
   | none => exact hk
   | some y => exact ho y rfl
 
-private theorem headOr {l : List Tree} {k : Tree} (hk : k.Every Q) (hl : ∀ y ∈ l, y.Every Q) : (l.headD k).Every Q := by
-  cases l with
-  | nil => exact hk
-  | cons y ys => exact hl y List.mem_cons_self
-
 theorem filtered {n k : Tree} {q : Tree → Bool} {r : List Tree} (h : n.Every Q) (e : n.kids.filter q = k :: r) :
     k.Every Q :=
   kid h (List.mem_filter.mp (show k ∈ n.kids.filter q by rw [e]; exact List.mem_cons_self)).1
@@ -764,7 +759,7 @@ private theorem withRowExprs {s : Tree} {es : List Tree} (h : s.Clean) (hes : �
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
     have kc := kid h hk
     split
-    · exact headOr kc (flattened hes)
+    · exact orElse kc fun y e => flattened hes y (List.mem_of_find?_eq_some e)
     · split
       · exact node (refilled _ _ (fun z hz => kid kc hz) hes)
       · split
