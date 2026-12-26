@@ -68,19 +68,24 @@ def passChain {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInv
     | none => passChain f inv base label start rest (j + 1) pts
 
 /-- A state in which a relation is read before it enters a state: the point
-before it with the acts that reach it, and the relations read. The machine
+before it with the acts that reach it, the relations read, and the steps of a
+local invariant's certificate, which are judged in the same state [PRF-1]. A
+step's reads are made for chapter 7 alone (`InvariantReadsListed`): no state
+keeps what a step states. The machine
 passes an invariant statement or a loop's header without stopping, so the
 reads are made in the state at the end of the edge that reaches it. -/
 structure ReadSite (σ : StateSetting) where
   input : SPt × List (Act σ)
   clauses : List Stated
+  steps : List ProofUse := []
 
 /-- The local invariants among a chain's points, each read in the state
 before it. -/
 def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (ReadSite σ) :=
   pts.filterMap fun (_, into) =>
     match into with
-    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
+    | .invariant p acts inv _ =>
+      some { input := (p, acts), clauses := [.rel inv.rel], steps := inv.certificate.getD [] }
     | _ => none
 
 /-- A header supplies a version for each written root whose binding it does
