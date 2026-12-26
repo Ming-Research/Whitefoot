@@ -105,7 +105,7 @@ budget_input = "budget_seconds"
 # (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
 # up to four jobs one after another, of at most 10, 60, 90 and 5 minutes: the
 # choice of the start, the parts of a divided Lean build, the job that judges it
-# and the results. `proof-room.sh` counts the jobs of runs over the same time.
+# and the results. `proof-room.sh` counts divided checks over the same time.
 too_long = "170m"
 
 [ci.full]

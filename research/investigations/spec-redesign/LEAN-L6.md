@@ -445,13 +445,14 @@ against the host's production of an outcome:
     of its serial execution), so they say what
     they said before the machine had the termination;
     `Fixtures/ConcurrencyCounterexamples.lean` shows both instances, and
-    `LEAN-L12-PROOF.md` lists them. L12's `TerminatedFollowsInOrder` says
-    what overlap permission promises of an execution the host terminates
-    ([2091.md](LEAN-L12/2091.md)). What the
-    execution observed before the termination is no prefix of what an
-    execution in order observes (`terminatedHosts`), so the statement first
-    sets aside the host effects of members after one that has not completed;
-    `Fixtures/HostTermination.lean` checks both instances against it.
+    `LEAN-L12-PROOF.md` lists them. No statement yet says what overlap
+    permission promises of an execution the host terminates, so a program
+    the host may terminate inside an overlapped run is outside these three
+    statements, as the limits of `CoversSelectCallPlaces` and of a member's
+    end leave programs outside this part's. An observation asks part L12's
+    owner for that statement, for instance that what the execution observed
+    before the termination is a prefix of what some execution in order
+    observes, with `terminatedLocal` and `terminatedHosts` as its witnesses.
 - L4's `ReleasedExactlyOnce` requires each handle to have ended, or to be in
   the state of an object with a handle left, only when the root returns a
   status holding no handle. Its end clause (`HandlesEndedOrKept`) and `Report.releasedOnce` both exclude traces with a
