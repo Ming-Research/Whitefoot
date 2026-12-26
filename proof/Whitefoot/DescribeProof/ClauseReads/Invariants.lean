@@ -110,7 +110,7 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept⟩, stay⟩ := formed
+  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept, _⟩, stay⟩ := formed
   refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept, stay⟩
   intro p acts st hm hs
   refine List.mem_filterMap.2 ⟨(p, acts), hm, ?_⟩

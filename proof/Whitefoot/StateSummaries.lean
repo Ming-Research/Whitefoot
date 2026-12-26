@@ -14,13 +14,6 @@ that settle the locations of a function's headers are in
 
 namespace Kernel
 
-/-- A storage path's steps in a shape, each subscript standing for any
-value. -/
-def SPath.shape (p : SPath) : List ShapeStep :=
-  p.map fun
-    | .index _ => .place (.index "*")
-    | s => .place s
-
 /-- The longest common prefix of two shapes. -/
 def commonShape : List ShapeStep → List ShapeStep → List ShapeStep
   | a :: as, b :: bs => if a == b then a :: commonShape as bs else []
