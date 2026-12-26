@@ -37,7 +37,7 @@ def found (prm : RowParams) (text : String) (change : Held → Held) : List Foun
       { src := readSource tree, sym := c, derives := srcDerives, hist := fun _ => (), referent := referentBinding }
     (RowActsInstances.Destructuring.carried code F).filterMap fun k => do
       let f ← StatementInstances.atPoint k.prev
-      let slots := hiddenSlots prm (readSource tree) c (Code.rowAt code f.point f.act) f.point f.act
+      let slots := hiddenSlots prm (declaredParams tree none) (readSource tree) c (Code.rowAt code f.point f.act) f.point f.act
       guard (!slots.isEmpty)
       let st ← stateAt c srcDerives (SPt.of f.point)
       let a := arrivalRead (sourceStateSettingOf (typeDeclsOf tree)) F.hist F.referent (some k.records) [] f k.prev

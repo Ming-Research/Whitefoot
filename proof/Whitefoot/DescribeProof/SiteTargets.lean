@@ -137,7 +137,7 @@ structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame S
     Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
   apart : joinPoint p f.point = PointReading.statement f.point
   closed : (R.symbolic src).opens (PointReading.statement p) = []
-  slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+  slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
 
 /-- The row of a site's launch, like any row that evaluates nothing, begins at

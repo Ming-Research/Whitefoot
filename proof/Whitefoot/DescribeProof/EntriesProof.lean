@@ -164,11 +164,11 @@ theorem entriesDescribed : EntriesDescribed := by
   cases prior with
   | nil => exact start_described h free so.execution
   | cons made earlier =>
-    intro s f ready _ arrives first
+    intro s f ready source arrives first
     have before := soFar_before so (List.suffix_refl _)
     have calls := (rows covered formed typed others R w permits src env h free made earlier before).calls
     obtain ⟨caller, g, st0, store, events, c, fn, args, st, acts, info, inputs, a1, values, point, bound, passed⟩ :=
-      entered h covered free so calls ready first
+      entered h covered free so calls ready source first
     have gives := passes covered formed typed others rows R w permits src env h free made earlier before
       (so.before _ (List.suffix_refl _)) caller g st0 passed.ready passed.found st acts info inputs passed.state
       passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken

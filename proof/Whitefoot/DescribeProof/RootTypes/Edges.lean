@@ -150,9 +150,9 @@ theorem named_good (laws : StateLaws σ) (w : WF s) {rd : ActReads σ} {fuel : N
   rw [r, ty] at val
   exact good _ w' val
 
-theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {u : UpdateCall} {nm : String → String}
-    {result site ver : String} {info : CallInfo σ} {put : Act σ}
-    (h : updateActs rd fuel dc u nm result site ver = some (acts, info, put)) :
+theorem update_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
+    {nm : String → String} {result site ver : String} {info : CallInfo σ} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) :
     Rootless acts ∧ Formed.rooting put = false := by
   unfold updateActs at h
   dsimp only at h

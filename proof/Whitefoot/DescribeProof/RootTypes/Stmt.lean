@@ -25,14 +25,17 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 /-- The name phase 0 of a statement gives the result of its call. -/
 def takenName (pos : SPos) : String := (fun tag : String => s!"{pos}.0 {tag}") "result"
 
-/-- What a statement that enters a call and goes on with its result has when
-the call returns. -/
-structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (pos : SPos) (st : State σ) :
-    Prop where
-  outcome : (testKind? s).getD s.prod = "let_stmt" → ∀ e, propagated? s = some e → ∃ dc, declaredCall? prm sp src e = some dc ∧
-    valueTy st (takenName pos) = some dc.decl.resultTy
+/-- What a statement of the function `caller` that makes a call and goes on with
+its result has when the call returns. -/
+structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (s : Tree) (pos : SPos)
+    (st : State σ) : Prop where
+  outcome : (testKind? s).getD s.prod = "let_stmt" → ∀ e, propagated? s = some e →
+    ∃ dc, declaredCall? prm sp src caller e = some dc ∧ valueTy st (takenName pos) = some dc.decl.resultTy
   scrutinee : (testKind? s).getD s.prod = "match_stmt" → ∃ c dc, (matched s).kids.find? (·.prod == "expr") = some c ∧
-    declaredCall? prm sp src c = some dc ∧ valueTy st (takenName pos) = some dc.decl.resultTy
+    declaredCall? prm sp src caller c = some dc ∧ valueTy st (takenName pos) = some dc.decl.resultTy
+  listed : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ dc,
+    ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])) = some dc →
+    ∀ t, dc.way = .target t → valueTy st (takenName pos) = some dc.decl.resultTy
 
 /-- What the row of a statement's tree `s` works from, at a state with the
 types `W` allows: `B` gives the types of the names it reads where it evaluates
@@ -47,14 +50,14 @@ structure RowAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   typed : Typed W st
   sub : ∀ r ty, Clean prm sp src f r ty → W r ty
   self : s.stmt = s
-  returned : pt.phase = 1 → Returned prm sp src s pt.pos st
+  returned : pt.phase = 1 → Returned prm sp src f.name s pt.pos st
 
-theorem Evals.decl {e : Tree} {ty : σ.Ty} (ev : Evals prm sp src P rd B e ty) {dc : DeclaredCall σ}
-    (h : declaredCall? prm sp src e = some dc) : dc.decl.resultTy = ty := by
+theorem Evals.decl {e : Tree} {ty : σ.Ty} (ev : Evals prm sp src f.name P rd B e ty) {dc : DeclaredCall σ}
+    (h : declaredCall? prm sp src f.name e = some dc) : dc.decl.resultTy = ty := by
   obtain ⟨ck, hk, called⟩ := declared_decl h
   exact ev.called ck _ hk called
 
-theorem Evals.value (laws : StateLaws σ) {e : Tree} {ty : σ.Ty} (ev : Evals prm sp src P rd B e ty) (now : P)
+theorem Evals.value (laws : StateLaws σ) {e : Tree} {ty : σ.Ty} (ev : Evals prm sp src f.name P rd B e ty) (now : P)
     {fuel : Nat} {name v : String} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, v)) (w : WF st) (rooted : Rooted rd B st)
     (hf : st.actsFormed acts = true) : valueTy (st.applyAll acts) v = some ty := by
@@ -132,7 +135,7 @@ include laws
 theorem result_arm (types : RowTypes prm sp src f pt.pos P rd B s)
     (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {dc : DeclaredCall σ}
-    (called : declaredCall? prm sp src c = some dc) {v : String} {t : State σ} (w : WF t)
+    (called : declaredCall? prm sp src f.name c = some dc) {v : String} {t : State σ} (w : WF t)
     (val : valueTy t v = some dc.decl.resultTy) {steps : List (Act σ)}
     (made : ArmStep s pt.pos v (some (.value (binderName "%scrutinee" pt.pos) v)) steps) {p : Prop} :
     Good p (Clean prm sp src f) t steps := by

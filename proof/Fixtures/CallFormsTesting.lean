@@ -490,10 +490,11 @@ private def missing (text : String) (picks : List Pick) : Option (List String) :
 -- In an atomic block, in a loop, as a scrutinee, discarded and started, each
 -- such call is reported, so none is accepted unchecked.
 #guard missing inAtomic [("shared_new", [u8], []), ("box_new", [u8], []), ("box_new", [u8], []),
-  ("shared_close", [u8], [])] == some ["shared_new", "box_new", "box_new", "shared_close", "std::process::exit_status"]
+  ("shared_close", [u8], [])] == some
+  ["shared_new#0", "box_new#1", "box_new#2", "shared_close#3", "std::process::exit_status"]
 #guard missing inLoop [("box_new", [u8], []), ("box_new", [u8], []), ("shared_new", [u8], [])] ==
-  some ["box_new", "box_new", "shared_new", "std::process::exit_status"]
+  some ["box_new#0", "box_new#1", "shared_new#2", "std::process::exit_status"]
 #guard missing (nestedClose "spawn ") nestedPicks ==
-  some ["shared_new", "shared_new", "shared_close", "std::process::exit_status"]
+  some ["shared_new#0", "shared_new#1", "shared_close#2", "std::process::exit_status"]
 
 end CallFormsTesting

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.Formed.Released
 import Whitefoot.DescribeProof.SiteWays
 
@@ -394,13 +395,10 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     (he : e ∈ stmtEdges prm sp src f { fn := name, pos := pos } s0.stmt rd fuel) (calls : e.call.isSome = true) :
     Continued f { fn := name, pos := pos } target e ∧ ∃ info, e.call = some { info, after := [] } := by
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  cases declared : declaredCall? prm sp src (.node "expr" [c]) with
+  cases declared : declaredCall? prm sp src f.name (.node "expr" [c]) with
   | some dc =>
-    have enters : dc.enters = true := by
-      simp only [declaredCall?, call] at declared
-      obtain ⟨d, _, eq⟩ := Option.map_eq_some_iff.1 declared
-      rw [← eq]
-    simp only [stmtEdges, early0, test, kind, kids, declared, enters, call, kept, next, Option.getD_none,
+    obtain ⟨_, way, ends⟩ := _root_.Kernel.DescribeProof.declared_body call declared
+    simp only [stmtEdges, early0, test, kind, kids, declared, way, ends, call, kept, next, Option.getD_none,
       Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _
@@ -410,7 +408,7 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
     · cases he
   | none =>
     exfalso
-    cases spawn : spawnOf prm src (.node "expr" [c]) with
+    cases spawn : startedCall? prm src f.name (.node "expr" [c]) with
     | some _ =>
       simp only [stmtEdges, early0, test, kind, kids, declared, spawn, Option.getD_none, ↓reduceIte] at he
       split at he

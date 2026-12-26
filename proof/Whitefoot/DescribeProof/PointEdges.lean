@@ -13,6 +13,38 @@ namespace Kernel.DescribeProof.CallEdges
 
 open _root_.Kernel.DescribeProof.Formed
 
+section Chain
+
+variable {σ : StateSetting}
+
+theorem passChain_keeps (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
+    (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt))
+    {x : SPt × Into σ SPt} (h : x ∈ pts) : x ∈ (passChain f inv base label start passed j pts).1 := by
+  obtain ⟨new, list, _⟩ := passChain_facts f inv base label passed start j pts
+  rw [list]
+  exact List.mem_append_left _ h
+
+/-- An edge with a call begins its chain at the call's continuation. -/
+theorem chainOf_continues (f : SourceFn) (inv : SPos → Option LocalInvariant) {e : SymEdge σ} {c : SymCall σ}
+    (called : e.call = some c) :
+    ∃ after, (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈ (chainOf f inv e).2.1 := by
+  unfold chainOf
+  rw [called]
+  exact ⟨_, passChain_keeps _ _ _ _ _ _ _ _ List.mem_cons_self⟩
+
+/-- So does one that ends its activation. -/
+theorem exitPoints_continues {e : SymEdge σ} {c : SymCall σ} (called : e.call = some c) (ends : e.exit.isSome = true) :
+    ∃ y, e.exitPoints = some y ∧
+      (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info []) ∈ y.1 := by
+  obtain ⟨x, exit⟩ := Option.isSome_iff_exists.1 ends
+  unfold SymEdge.exitPoints
+  rw [exit]
+  refine ⟨_, rfl, ?_⟩
+  simp only [called]
+  exact List.mem_cons_self
+
+end Chain
+
 section Built
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
@@ -92,6 +124,40 @@ theorem edge_from {f : SourceFn} {e : SymEdge (R.setting src)}
       rw [fnEdges_eq] at mem
       obtain ⟨here, named, caller, _⟩ := edge_at _ _ _ f (List.mem_filter.1 mem).1
       exact ⟨here, named, caller⟩
+
+/-- A reached edge with a call has the call's continuation in the code. -/
+theorem edge_into (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {e : SymEdge (R.setting src)}
+    (h : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
+      e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) {c : SymCall (R.setting src)}
+    (called : e.call = some c) :
+    ∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of e.src) e.acts c.info after ∧
+      (SPt.of e.src, e.acts, c.info) ∈ (R.symbolic src).continuations := by
+  obtain ⟨settled, sig, entry, table, _⟩ := part_built R src reads f hf
+  suffices listed : ∃ after, (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈
+      (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table by
+    obtain ⟨after, listed⟩ := listed
+    have there : (e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info after) ∈ (R.symbolic src).table := by
+      rw [symbolic_table]
+      exact List.mem_flatMap.2 ⟨f, hf, table ▸ listed⟩
+    have into := into_entry (table_nodup R src reads) there
+    refine ⟨e.callPoint, after, into, ?_⟩
+    unfold SrcCode.continuations
+    refine List.mem_filterMap.2 ⟨e.callPoint, ?_, ?_⟩
+    · show e.callPoint ∈ topo (R.symbolic src).table
+      exact (topo_spec _ (table_nodup R src reads)).2.2.2 _ there fun d hd => table_fed R src accepts reads _ there d hd
+    · rw [show SymCode.into (R.symbolic src) e.callPoint = _ from into]
+  rw [buildFn_table _ _ _ f settled entry]
+  rcases h with h | h
+  · obtain ⟨after, mem⟩ := chainOf_continues f ((R.stateParams src).localInvariant f) called
+    exact ⟨after, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.2 ⟨_, List.mem_map.2 ⟨e, h, rfl⟩, mem⟩))))⟩
+  · have ends : e.exit.isSome = true := by
+      have mem := (List.mem_filter.1 h).1
+      rw [fnEdges_eq] at mem
+      exact (List.mem_filter.1 mem).2
+    obtain ⟨y, points, mem⟩ := exitPoints_continues called ends
+    exact ⟨[], List.mem_append_right _ (List.mem_flatMap.2 ⟨y, List.mem_filterMap.2 ⟨e, h, points⟩, mem⟩)⟩
 
 /-- The code goes on from each point the program reaches, or ends there. -/
 theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)

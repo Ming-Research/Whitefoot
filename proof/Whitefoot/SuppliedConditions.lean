@@ -45,8 +45,10 @@ contract. The caller's contract has beside it only the type invariants of the
 state a close hands back (`Prelude.closedInvariants`), which no definition
 promises (`ClosedStatesHold`).
 
+- `result`: a declaration of one result gives it the type `ty`, and `ty` has a
+  field for each of several, in their order [FN-1].
 - `entered`: a call of a library function enters it at the point the layout
-  gives it.
+  gives it, which is in no function of the source.
 - `rows`: the setting's row of the function writes through its reference
   parameters.
 - `host`: the row calls the host by the instance's name, and writes what the
@@ -59,14 +61,16 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
   modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)
   ranges : ∀ p ∈ t.params, (sig.ranges.lookup p.1).isSome = (p.2 == .rangeRef)
-  result : d.resultTy = ty ∧ d.ctx.results.map (·.2) = [ty]
+  result : d.resultTy = ty ∧
+    (d.ctx.results.map (·.2) = [ty] ∨ ∀ i r, d.ctx.results[i]? = some r → (R.setting src).field ty r.1 = some (i, r.2))
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
   contract : d.contract =
     sig.contract.promising (if t.closes then Prelude.closedInvariants (R.setting src) ty else [])
   entered : ∀ e, t.kind = .supplied e →
-    (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name
+    (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name ∧
+      (R.source src).fn? e.fn = none
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
   host : ∀ fn writes ends, t.kind = .host fn writes ends →
     fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧

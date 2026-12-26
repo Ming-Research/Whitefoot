@@ -557,7 +557,7 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
       Untouched (R.setting src) (st0.applyAll e.acts) v b b1 ∧
         versionsFollow (R.setting src) (st0.applyAll e.acts) v b1 = true ∧
         slotsAgree (R.setting src) (st0.applyAll e.acts) v b1 g.readAct
-          (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
+          (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true
 
 /-- What one step of a strand is of the edges of its point, but for a call. It

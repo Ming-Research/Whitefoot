@@ -266,11 +266,14 @@ def borrowedOutright (e : Tree) : Option Tree :=
   | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
   | _ => none
 
-/-- The function a call names, as a call reads it: of the source or one a
-declaration names. -/
-def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (call : Tree) : Option (DeclaredFn σ) :=
+/-- The function a call in the function `caller` names, as a call reads it: of
+the source, one a declaration names, or the instance of a library or host
+function. -/
+def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
+    Option (DeclaredFn σ) :=
   match resolveCall prm src call with
   | .function g | .operation g => sp.declared g
+  | .external _ => (instanceAt prm caller call).bind fun t => sp.declared t.name
   | _ => none
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
@@ -296,7 +299,7 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
     | .exchange => some (sp.litTy .unit)
-    | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy
+    | _ => (calledDecl prm sp src f.name (.node "call" ck)).map fun d => some d.resultTy
   | [.node "atom" [.leaf t]] =>
     match literalValue t with
     | .ok v => some (sp.litTy v)
@@ -315,7 +318,7 @@ or a reference to it where the match selects through one [OWN-13]. A type
 that is none here is one the reading does not give, which `TypesRead`
 refuses. The statements left out bind nothing here: a `let` whose initializer
 is a conditional or a `match` has its type from each delivery, and a result
-list of no function of the source has no edge. -/
+list whose callee gives no names for its results has no edge (`listResults`). -/
 def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (s0 : Tree) :
     List (String × Option σ.Ty) :=
   let s := s0.stmt
@@ -331,8 +334,8 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
       | none, none =>
         match s.kids.find? (·.prod == "call"), s.kids.find? (·.prod == "place") with
         | some call, _ =>
-          match callOf prm src (atomExpr call) with
-          | some (g, _) => (g.results.zip names).map fun (r, x) =>
+          match listResults prm sp src f.name (atomExpr call) with
+          | some rs => (rs.zip names).map fun (r, x) =>
               (binderName x pos, fieldTyOf (sp.exprTy f pos (atomExpr call)) r)
           | none => []
         | none, some p =>
@@ -386,7 +389,8 @@ def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
 
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
-an argument's the parameter's [CALL-6]; an assigned value's its target's
+an argument's the parameter's, by its name, or by its place where the callee is a
+library or host function [CALL-6]; an assigned value's its target's
 [TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
 [GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
@@ -416,8 +420,12 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   (typedExprs f).flatMap fun (pos, e) =>
     match e.kids with
     | [.node "call" ck] =>
-      match calledDecl prm sp src (.node "call" ck) with
-      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) => (d.ctx.params.lookup (n.getD p), operandTy sp f pos a)
+      match calledDecl prm sp src f.name (.node "call" ck) with
+      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) =>
+          let x := match resolveCall prm src (.node "call" ck) with
+            | .external _ => p
+            | _ => n.getD p
+          (d.ctx.params.lookup x, operandTy sp f pos a)
       | none => []
     | _ => []
 

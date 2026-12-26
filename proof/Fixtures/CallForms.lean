@@ -650,7 +650,7 @@ private def noStates : SourceTyping :=
   match link text [("slots_into_array", [u8], [.lit 1])] with
   | some l =>
     let none_ : SrcCode secondCaseStateSetting := { table := [], nexts := [], order := [], arrivals := [] }
-    (missingCalls l.prm (secondCaseStateParams l.src) l.src none_).map (·.2) == ["slots_into_array"]
+    (missingCalls l.prm (secondCaseStateParams l.src) l.src none_).map (·.2) == ["slots_into_array#0"]
   | none => false
 
 end CallForms

@@ -265,8 +265,8 @@ point's. A function of several results has a slot for each, and the end names
 all of them by one value (`SrcCode.exits`), so such a slot comes with its
 ordinal: it holds that part of the value. No state has a hidden slot as a root,
 so covering an arrival says nothing of one. -/
-def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ) (row : Row SourcePt)
-    (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
+def hiddenSlots {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+    (row : Row SourcePt) (pt : SourcePt) (act : ActId) : List (String × String × Option Nat) :=
   let taken := fun (p : Place) =>
     let slot := hiddenName "result" pt.pos
     if p = Place.binding act slot then [(slot, s!"{pt.pos}.0 result", none)] else []
@@ -284,7 +284,7 @@ def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCod
   let listed := match (src.fn? pt.fn).bind fun f => (stmtAt f.body pt.pos).map fun s => (f, s.stmt) with
     | some (f, s) =>
       if s.prod == "return_stmt" then
-        let names := listedValues prm src pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
+        let names := listedValues prm sp src f.name pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
         let made := if pt.phase = 17 then names.length else (pt.phase - 20) / 2
         (names.take made).zipIdx.map fun (x, i) => (s!"#list{i}", x, none)
       else []
@@ -718,7 +718,7 @@ def SlotsHold (src : SourceProgram) (f : Frame SourcePt) (a : ArrivalAt (R.setti
     (inputs : SValuation → Prop) : Prop :=
   ∀ st, R.stateAt src (SPt.of f.point) = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v →
     slotsAgree (R.setting src) st v a f.readAct
-      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
         f.readAct) = true
 
 /-- An object of the execution was made by the row at a point: before the
