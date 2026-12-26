@@ -31,6 +31,7 @@
 
 mod format;
 
+use crate::semantic::RelationPlace;
 use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -497,6 +498,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         routed_requirements,
         postconditions,
         moved_clauses,
+        stopped_definition,
         range_facts,
         body,
         reference_origins,
@@ -517,7 +519,7 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
          {function_actuals:?}\n{region_parameters:?}\n{parameters:?}\n{result_mode:?}\n\
          {result:?}\n{declared_state_writes:?}\n{declared_state_reads:?}\n{requirements:?}\n\
          {requirement_places:?}\n{held_parameters:?}\n{held_calls:?}\n{routed_requirements:?}\n\
-         {postconditions:?}\n{moved_clauses:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
+         {postconditions:?}\n{moved_clauses:?}\n{stopped_definition:?}\n{range_facts:?}\n{body:?}\n{reference_origins:?}\n\
          {reference_key_sets:?}\n\
          {body_disposition:?}\n{call_separations:?}\n{separations:?}\n{permission_separation_queries:?}\n\
          {waiting:?}"
@@ -561,7 +563,12 @@ fn claims_rendering(function: &CheckedFunction) -> String {
         function.function_actuals,
         function.range_facts.requirements,
         function.range_facts.postconditions,
-        function.moved_clauses,
+        // A moved local invariant is the callee's own proof.
+        function
+            .moved_clauses
+            .iter()
+            .filter(|clause| clause.place != RelationPlace::LocalInvariant)
+            .collect::<Vec<_>>(),
     )
 }
 

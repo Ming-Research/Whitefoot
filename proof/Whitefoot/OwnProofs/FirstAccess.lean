@@ -427,6 +427,7 @@ structure Named (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
   direct : DirectSlots c p
   root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x
   syms : ∀ s ∈ p.steps, ∀ i ∈ s.syms, ∀ x, c.body.syms.find? (·.1 == i) = some x → a.readable x.2 = true
+  keyed : ∀ i, .key i ∈ p.steps → ∀ x, c.body.keyVar? i = some x → KeyTyped c x
 
 theorem Named.fit (n : Named c a p) (ready : placeReady c a p) (parts : namesPart p = false) : Fit c a p :=
   ⟨ready, parts, n.direct, n.root, n.syms⟩
@@ -995,7 +996,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
     rw [hx] at this
     simp only [Option.all_some] at this
     exact this
-  refine ⟨fun p hp => ⟨no_deref (c := d.context) (typed.2.1 p hp), ?_, ?_⟩, held⟩
+  refine ⟨fun p hp => ⟨no_deref (c := d.context) (typed.2.1 p hp), ?_, ?_, ?_⟩, held⟩
   · have := roots p (List.mem_append_left _ hp)
     split at this
     · rename_i x hx
@@ -1006,6 +1007,16 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
   · intro q hq i hi
     exact held i (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨q, hq, hi⟩⟩))
+  · intro i hi x var
+    have keys := keysTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem (List.mem_append_left _ hp)
+    unfold keysTyped at keys
+    have key := List.all_eq_true.mp keys _ hi
+    have var : d.b.keyVar? i = some x := var
+    simp only [var, Option.bind_some] at key
+    split at key
+    · rename_i t decl
+      exact ⟨t, decl, key⟩
+    · cases key
 
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/

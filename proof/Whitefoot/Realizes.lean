@@ -1375,6 +1375,19 @@ theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
   have hx := h node hn e he
   exact ⟨hx.1.1.1, hx.1.1.2, hx.1.2⟩
 
+/-- Each key step an event names takes a reference to bytes. -/
+theorem keysTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} {node : Node Ty} {e : Ev Ty}
+    (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    (hn : node ∈ b.nodes) (he : e ∈ node.evs) {p : RPlace Ty} (hp : p ∈ e.places ++ e.guardPlaces) :
+    keysTyped tc b p = true := by
+  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
+  unfold callsTyped at ht
+  have h := List.all_eq_true.mp ht fn (List.mem_range.mpr hfn)
+  simp only [hb] at h
+  have hx := List.all_eq_true.mp (List.all_eq_true.mp h node hn) e he
+  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp hx).2 p hp
+
 /-- Whether a location names a place under a reference parameter's target. -/
 def Loc.fromRefParam : Loc Ty → Bool
   | .path ⟨.refParam _, _⟩ => true
@@ -2439,17 +2452,20 @@ def Held.qualified (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
 whose entry the step selects. The reference then names a range of exactly as
 many places as the key of the symbol's value has bytes; its binding's read
 checks this once for each key step, of a key without bytes too, whose row
-makes no other read. The read of byte `n` is at place `n` of the range and
-finds byte `n` of that key. -/
+makes no other read. The read of byte `n` is at place `n` of the range, and a
+value that place holds is byte `n` of that key. Whether it holds one is not
+asked here, as it is of no other access. -/
 def keyHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
     (prior : List RowEvent) (a : Access) (r : KeyRead) : Bool :=
   let key := Sparse.bytes (val r.sym)
   match RowEdit.fresh c val entry now rt act (boundSoFar act prior) (keyPlace r.var), r.byte with
   | some (.elems _ ps), none => ps.length == key.length
   | some (.elems _ ps), some n =>
-    match now.get? a.place, key[n]? with
-    | some (.owned v), some byte => ps[n]? == some a.place && Prelude.KeySet.byte (some v) == some byte
-    | _, _ => false
+    key[n]?.any fun byte => ps[n]? == some a.place &&
+      match now.get? a.place with
+      | none => true
+      | some (.owned v) => Prelude.KeySet.byte (some v) == some byte
+      | some _ => false
   | _, _ => false
 
 /-- Whether an access a step makes after the records `prior` of its row is

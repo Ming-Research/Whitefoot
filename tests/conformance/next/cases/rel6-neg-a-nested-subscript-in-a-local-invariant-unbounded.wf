@@ -1,0 +1,11 @@
+fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  requires i < b^.len;
+} {
+  doc "The inner subscript is bounded and nothing bounds the length it selects by the length of a.";
+  invariant low: 0_u64 <= a^[b^[i].len].len;
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

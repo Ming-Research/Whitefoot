@@ -15,7 +15,9 @@ place resolved now resolved alike before the take (`Emptied.reaches`), since a
 step through a missing value forms nothing. So the judgment, which compares the
 places in the state before the event, says that the place taken is above no
 later one (`place_beside`), nor above a descriptor word read on the way to one
-(`word_beside`).
+(`word_beside`). A reference the judgment leaves valid after the take selects no
+place at or under the one taken (`prefix_beside`), so the bytes of a map's key
+are still there.
 -/
 
 namespace Kernel
@@ -345,6 +347,41 @@ variable {p : RPlace Ty} {y : Sel} (target : Reaches I p y) (hT : T ∈ y.places
   (validp : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
 include target hT validp
 
+/-- Where the place taken is at or above a place `W` selected now, locations of
+the state before the event select both. -/
+theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
+    (valid : ∀ x, holderOf d.context q = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
+    (off : T.covers W = true → Off d gone W.root) (cover : T.covers W = true) :
+    ∃ G, ∃ l ∈ resolve (d.after pre) p, ∃ r ∈ resolve (d.after pre) q,
+      RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l y ∧
+        RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r x := by
+  obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act
+    G d.input = true := I.S.row.shares
+  obtain ⟨t, top⟩ := E.rooted
+  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
+  have hy := (E.reaches root valid fresh hW (off cover)).chosen entry valid hW
+    (Option.isSome_iff_exists.mpr ⟨t, by rw [(ov_covers_iff.mp cover).1]; exact top⟩)
+  obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
+  obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
+  exact ⟨G, l, hl, r, hr, sx, sy⟩
+
+/-- The place taken is not at or above a place that the judgment says it is no
+prefix of. -/
+theorem prefix_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
+    (valid : ∀ x, holderOf d.context q = some x → FirstEvent.Valid (d.after pre).holders x)
+    (apart : ∀ l ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) q,
+      mayPrefixOrSelf d.R.tc d.context.proves l r = false) {x : Sel}
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
+      (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
+    (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
+  refine Bool.eq_false_iff.mpr fun cover => ?_
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
+  have no := (chosen_compared I sx sy).2.1 (apart l hl r hr)
+  rw [no.1 T hT W hW] at cover
+  cases cover
+
 /-- The place taken is not at or above a place judged apart from it. -/
 theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
     (valid : ∀ x, holderOf d.context q = some x → FirstEvent.Valid (d.after pre).holders x)
@@ -354,14 +391,7 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
       (boundSoFar d.f.act d.events) q = some x) {W : Place} (hW : W ∈ x.places)
     (off : T.covers W = true → Off d gone W.root) : T.covers W = false := by
   refine Bool.eq_false_iff.mpr fun cover => ?_
-  obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act
-    G d.input = true := I.S.row.shares
-  obtain ⟨t, top⟩ := E.rooted
-  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨t, top⟩)
-  have hy := (E.reaches root valid fresh hW (off cover)).chosen entry valid hW
-    (Option.isSome_iff_exists.mpr ⟨t, by rw [(ov_covers_iff.mp cover).1]; exact top⟩)
-  obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
-  obtain ⟨⟨r, hr, sy⟩, _⟩ := hy
+  obtain ⟨G, l, hl, r, hr, sx, sy⟩ := E.both_selected target hT validp root valid fresh hW off cover
   have no := (chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW
   simp [Place.overlaps, cover] at no
 
