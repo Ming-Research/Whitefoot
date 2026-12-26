@@ -794,8 +794,8 @@ types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
 permission.
-`lengths` is the limit on lookups beside a length (`LookupLengthsRead`), which
-#1997 removes; only the proof of `CallWritesApart` may use it. -/
+`lengths` is the limit on lookups beside a measure (`LookupLengthsRead`), which
+#2070 removes; only the proof of `CallWritesApart` may use it. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -810,7 +810,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
-  lengths : LookupLengthsRead (R.source src) (R.functions src) = true
+  lengths : LookupLengthsRead (R.setting src) (R.source src) (R.functions src) = true
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

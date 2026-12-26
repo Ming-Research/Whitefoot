@@ -394,6 +394,43 @@ pub(crate) struct CapturedRange {
 }
 
 impl CapturedRange {
+    /// The step of one formation of `s.all` [REF-4], written at `carrier` with
+    /// the selector `suffix`. The formation captured its two bounds, so the
+    /// step is the same step wherever that reference is used [OWN-7]. No
+    /// relation names the bounds, so nothing separates the run from another
+    /// formation, a range or a segment.
+    pub(crate) fn every_element(
+        carrier: NodeId,
+        suffix: NodeId,
+    ) -> Result<Self, crate::SemanticCompilerFailure> {
+        let bound = |node: NodeId| {
+            u32::try_from(node.index())
+                .map(|node| CapturedValue::new(CaptureId::source(node), CapturedTerm::Opaque))
+                .map_err(|_| crate::SemanticCompilerFailure::CounterOverflow)
+        };
+        Ok(Self {
+            start: bound(suffix)?,
+            end: bound(carrier)?,
+            all: true,
+        })
+    }
+
+    /// The identity this range carries inside a goal datum [ENT-2]. A range
+    /// keeps its formation captures, under which its endpoint images are
+    /// filed. `s.all` files none and names one run while `s` is not written,
+    /// so its formation is no part of a term.
+    pub(crate) const fn goal_identity(self) -> Self {
+        if self.all {
+            Self {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all: true,
+            }
+        } else {
+            self
+        }
+    }
+
     /// The range's one [MSR-1] measure as a mathematical value, where both
     /// endpoints are value-determined [REF-4]: `hi - lo`.
     ///
@@ -601,6 +638,7 @@ impl PlaceStep {
         match self {
             Self::Index(offset) => Self::Index(offset.goal_identity()),
             Self::Page(offset) if !terminal => Self::Page(offset.goal_identity()),
+            Self::Range(range) => Self::Range(range.goal_identity()),
             other => other,
         }
     }
@@ -1058,7 +1096,10 @@ impl ResolvedPlace {
                             | CapturedTerm::Opaque
                     )
             }
-            PlaceStep::Range(range) => identified(&range.start) && identified(&range.end),
+            // No relation names the bounds of `s.all` [REF-4].
+            PlaceStep::Range(range) => {
+                !range.all && identified(&range.start) && identified(&range.end)
+            }
             PlaceStep::Field(_)
             | PlaceStep::Deref
             | PlaceStep::Payload { .. }
@@ -2008,9 +2049,10 @@ mod tests {
     use super::{
         CaptureId, CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions,
         PlaceMap, PlaceRoot, PlaceStep, ResolvedPlace, SeparationOracle, UnprovedSeparations,
-        WindowPart, overlaps_at_every_position,
+        WindowPart, overlaps_at_every_position, places_overlap,
     };
     use crate::semantic::model::{BindingId, CheckedLoopId, CheckedMeasure, CheckedType};
+    use crate::syntax::NodeId;
 
     #[test]
     fn diagnostic_source_does_not_change_capture_identity() {
@@ -2944,6 +2986,37 @@ mod tests {
             assert!(element.may_be_prefix_of(&DENIED, &same, true));
             assert!(!below.may_be_prefix_of(&DENIED, &element, true));
         }
+    }
+
+    /// [REF-4, OWN-7] one formation of `s.all` is one step wherever its
+    /// reference is used, so the steps below it still tell two places apart.
+    /// Another formation, a range and a segment stay unseparated from it, and
+    /// a term spells the run without its formation.
+    #[test]
+    fn one_formation_of_all_is_one_step() {
+        let node = |index| NodeId::from_index(index).expect("a small node");
+        let formed = |carrier, suffix| {
+            PlaceStep::Range(
+                CapturedRange::every_element(node(carrier), node(suffix)).expect("small nodes"),
+            )
+        };
+        let (one, other) = (formed(1, 2), formed(3, 4));
+        let at = |step, index| place(0, &[step, PlaceStep::Index(literal(9, index))]);
+        let window = at(one, 0);
+        let part = |step| place(0, &[&window.path[..], &[step]].concat());
+        let last = part(PlaceStep::Part(WindowPart::Last));
+        let length = part(PlaceStep::Measure(CheckedMeasure::Length));
+        assert!(!places_overlap(&DENIED, &last, &length));
+        assert!(places_overlap(&DENIED, &last, &window));
+        assert!(!places_overlap(&DENIED, &at(one, 0), &at(one, 1)));
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(places_overlap(
+            &DENIED,
+            &at(one, 0),
+            &at(PlaceStep::Index(literal(8, 0)), 1),
+        ));
+        assert_eq!(at(one, 0).term_identity(), at(other, 0).term_identity());
+        assert!(!window.is_exact_path());
     }
 
     /// [REF-1, ENT-2] after its binding is written, an index a path captured
