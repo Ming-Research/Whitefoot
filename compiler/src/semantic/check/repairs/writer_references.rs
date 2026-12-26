@@ -16,6 +16,36 @@ pub(in crate::semantic::check) fn array_range_argument(place: &str) -> String {
     )
 }
 
+/// [TYPE-7] the reference variable `name` stands where its referent is read.
+pub(in crate::semantic::check) fn dereference(name: &str) -> String {
+    format!("write `{name}^`")
+}
+
+/// [TYPE-7] `move name` stands where a copy of the referent is required.
+pub(in crate::semantic::check) fn consumed_copy_reference(name: &str) -> String {
+    format!("write `{name}^` in place of `move {name}`")
+}
+
+/// [TYPE-7] `move name` stands where an owned value of the non-copy type `ty`
+/// is required.
+pub(in crate::semantic::check) fn consumed_reference(name: &str, ty: &str) -> String {
+    format!(
+        "`{name}` is a reference and owns nothing to consume; write an owned value of type `{ty}` in place of `move {name}`"
+    )
+}
+
+/// [TYPE-7] a destructuring names a reference; `referent` spells the place it
+/// names, and `copy` says whether that place's type has copy.
+pub(in crate::semantic::check) fn destructured_referent(referent: &str, copy: bool) -> String {
+    if copy {
+        format!("write `{referent}`")
+    } else {
+        format!(
+            "read the fields the program needs through `{referent}`, each as `{referent}.field`, in place of this statement"
+        )
+    }
+}
+
 impl Checker<'_, '_> {
     /// A payload bound by a reference match has the scrutinee's reference
     /// mode [OWN-13]. This formatter reads that existing classification and

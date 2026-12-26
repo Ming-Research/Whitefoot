@@ -218,8 +218,15 @@ impl<'unit> Checker<'_, 'unit> {
         if offset.expression.ty() != CheckedType::Integer(IntegerType::U64)
             || offset.mode != CheckedMode::Own
         {
+            self.types.declarations.reject_reference_operand(
+                node,
+                offset,
+                CheckedType::Integer(IntegerType::U64),
+            )?;
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types
+                    .declarations
+                    .cited(SemanticRule::Type5, SemanticRule::Op4),
                 node,
                 SemanticIssueKind::type_mismatch(
                     "own u64",
@@ -591,7 +598,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if options.explicit_move && Checker::judges_class_spelling(check_context) {
                 return self.types.declarations.issue_node(
-                    SemanticRule::Own1,
+                    self.misspelled_use_rule(place, options.consumes)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -684,7 +691,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 if options.explicit_move && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
+                        self.misspelled_use_rule(place, options.consumes)?,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -801,7 +808,7 @@ impl<'unit> Checker<'_, 'unit> {
         // measured value nor an affine use of it.
         if options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.misspelled_use_rule(place, options.consumes)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -962,7 +969,7 @@ impl<'unit> Checker<'_, 'unit> {
         let inspected = self.inspects_referent(source_place, options)?;
         if !copy && !read_out && !inspected {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 node,
                 self.ownership_issue(
                     check_context,
@@ -976,7 +983,7 @@ impl<'unit> Checker<'_, 'unit> {
         }
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 node,
                 self.ownership_issue(
                     check_context,
@@ -1172,7 +1179,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -1189,7 +1196,7 @@ impl<'unit> Checker<'_, 'unit> {
             && Checker::judges_class_spelling(check_context)
         {
             return self.types.declarations.issue_node(
-                SemanticRule::Own1,
+                self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
                 use_node,
                 self.ownership_issue(
                     check_context,
