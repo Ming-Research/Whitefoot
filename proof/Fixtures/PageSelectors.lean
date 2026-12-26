@@ -207,6 +207,7 @@ def readingWith (field : MT → String → Option (Nat × MT)) (place borrow : O
   stateOf := fun _ => none
   headerInvariants := fun _ _ => []
   localInvariant := fun _ _ => none
+  separation := fun _ _ => none
   rowReading := fun _ _ _ => none
 
 /-- The reading. -/
