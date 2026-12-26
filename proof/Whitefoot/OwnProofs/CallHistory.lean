@@ -1102,7 +1102,7 @@ The state has the type the statement bindings that name the object declare but a
 frames above that statement's frame save (`Realized.OpenFit`), and each
 frame between keeps its written place apart from those. A strand's first
 frame writes no state (`StackBelow.first`). -/
-private theorem stateRoot (h : R.Reached m) {frames : List (Frame P)} {objects : List ObjId}
+private theorem stateRoot {frames : List (Frame P)} {objects : List ObjId}
     {z : Place} {o : ObjId} (root : z.root = .state o) (ho : o ∈ objects)
     (fits : R.StackStatesFit (R.StateNamed m) m.store frames objects [])
     (typed : ∀ younger g older, frames = younger ++ g :: older → (∃ b x, R.OpenIn g b x) →
@@ -1299,7 +1299,7 @@ theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b
       fun younger g older split opened o ho t named => OpenStates.state_type h mem
         ((Hold.hold_inv h).sh st mem) (fun _ hk => hk)
         (by rw [split]; exact List.mem_append_right _ List.mem_cons_self) split opened ho named
-    exact stateRoot h root (holds o root) fits typed callers [] f _ frames suspended stack
+    exact stateRoot root (holds o root) fits typed callers [] f _ frames suspended stack
       (fun _ hd => by cases hd) fn j b point body q write cover
   | constant c =>
     exact (writesNotConstant callers [] f _ suspended stack fn j b point body q write c

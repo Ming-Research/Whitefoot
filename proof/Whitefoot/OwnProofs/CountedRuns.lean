@@ -93,8 +93,8 @@ private theorem alike (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHan
     rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
   obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
-  have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) trail
-    passed running.2.1
+  have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) bare
+    trail passed running.2.1
   exact HandleTypes.names_alike rows bare count.registry (trail.once bare.1) (count.typed _ rfl) running point
 
 private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
