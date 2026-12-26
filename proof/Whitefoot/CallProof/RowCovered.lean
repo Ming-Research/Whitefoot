@@ -200,7 +200,7 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
       · obtain rfl : x = b := Option.some.inj (act.symm.trans act')
         exact (passed.not_own rfl .self).elim
     | emptied owes found =>
-      exact (F.named (.inr ⟨rfl, ⟨_, _, rfl⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
+      exact (F.named (.inr ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)).elim
     | given owes =>
       obtain ⟨b, act', named⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
@@ -282,13 +282,21 @@ theorem Reading.rise (F : Reading prog c r env ms p t n s x a) {q : Nat} {s₁ :
   obtain ⟨gn, k, gf, gb, at_, _⟩ := beginner R.run R.laid R.paths begins lt
   have no := not_supplied R.run R.laid R.paths begins₀ lt₀ qp begins.running rfl at_
   left
-  rcases h q s₁ st₁ g begins lt with (⟨z, res, cov⟩ | row) | ⟨_, gn', k', gf', gb', X, at', bound, mem, write, root, cov⟩
+  have before : j < q := begun_later R.run begins₀ lt₀ .self qp (running_allocated begins.running)
+  rcases h q s₁ st₁ g begins lt with (⟨z, res, cov⟩ | ⟨e, le', first, row⟩) | ⟨_, gn', k', gf', gb', X, at', bound, mem, write, root, cov⟩
   · rcases result_named R.run lt begins res with ⟨ctl, row, d, mem, rfl⟩ | ⟨d, mem, rfl⟩
     · exact F.written begins₀ lt₀ no from_ passed (Nat.le_of_lt less) row mem cov
     · obtain ⟨hy, hh⟩ := running_mem begins.running
-      have before : j < q := begun_later R.run begins₀ lt₀ .self qp (running_allocated begins.running)
       exact .inl ⟨_, (kept R.run q qp st₁ hy).dests g hh d mem j s₀ st₀ g₀ before begins₀, cov⟩
-  · cases node : (gb.node k).callSite? with
+  · have tp := F.lt
+    have after := first.after
+    by_cases touched : Touched ms (q + 1) e 0 a.place
+    · obtain ⟨e₀, le₀, first₀⟩ := first_exists before begins.running rfl
+      have refers := R.refers_up begins lt le less (by omega) first.has at_ passed row
+      exact F.answer begins₀ lt₀ no from_ passed first₀
+        (R.refers_same qp (by omega) (running_has begins.running) first₀.has refers) (by omega) (touched.sooner (by omega))
+    have row := R.earlier (by omega) (by omega) le begins.begun first.has row touched
+    cases node : (gb.node k).callSite? with
     | some site => exact F.rise_call begins₀ lt₀ from_ passed begins less at_ node row
     | none => exact F.rise_member begins₀ lt₀ from_ passed begins less at_ node row
   · obtain ⟨y, root⟩ := root passed

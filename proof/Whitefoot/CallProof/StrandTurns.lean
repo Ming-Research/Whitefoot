@@ -36,7 +36,7 @@ inductive RowFrames (new : ActId → Prop) (f : Frame P) (fs : List (Frame P)) (
       (none_ : g.children = []) : RowFrames new f fs ctl n (g :: { f with point := pt } :: fs)
   | members (gs : List (Frame P)) (pt : P) (each : ∀ g ∈ gs, new g.act ∧ g.dests = [] ∧ g.children = []) :
       RowFrames new f fs ctl n (gs ++ { f with point := pt } :: fs)
-  | returned : RowFrames new f fs ctl n fs
+  | returned (none_ : ctl.ownPlaces = []) : RowFrames new f fs ctl n fs
   | replaced (g : Frame P) (act : new g.act) (dests : g.dests = f.dests) (none_ : g.children = []) :
       RowFrames new f fs ctl n (g :: fs)
 
@@ -51,8 +51,9 @@ inductive Owed (x : Strand P) (f : Frame P) (ctl : Control P) : Pending → Prop
   | discarded (walk : Owned → List ObjId) : Owed x f ctl (.release (discardedResultPlace f.act) walk)
   | drop : Owed x f ctl (.drop f.act)
 
-/-- What such a row makes of the strand's record. -/
-structure RowTurn (new : ActId → Prop) (x : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
+/-- What such a row makes of the strand's record, `took` being that it took the
+permission to overlap the members of the site it is at. -/
+structure RowTurn (new : ActId → Prop) (took : Prop) (x : Strand P) (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
     (n : Machine P) (X : Strand P) : Prop where
   frames : RowFrames new f fs ctl n X.frames
   joins : ∀ ids cells k, X.mode = .joining ids cells k → (∃ g, X.frames = g :: fs ∧ g.act = f.act) ∧
@@ -62,17 +63,19 @@ structure RowTurn (new : ActId → Prop) (x : Strand P) (f : Frame P) (fs : List
   owed : ∀ p ∈ X.pending, Owed x f ctl p
   actor : X.pending ≠ [] → X.actor = some f.act
   drops : ∀ pre a post, X.pending = pre ++ .drop a :: post → post = []
+  cells : ∀ ids cells k, X.mode = .joining ids cells k → cells = [] ∨ took
 
 /-- What a step that runs no row makes of the strand's record: the frames keep
 their activations, the places to write are those there were, and so are those to
-release but for what an object that ends holds. -/
+release but for what an object whose end the strand owed holds. -/
 structure LateTurn (x X : Strand P) : Prop where
   frames : X.frames = x.frames ∨ ∃ f fs pt, x.frames = f :: fs ∧ X.frames = { f with point := pt } :: fs
   joins : ∀ ids cells k, X.mode = .joining ids cells k → x.mode = .joining ids cells k ∧ X.frames = x.frames
   hosts : ∀ k d ts next v, X.mode = .host k d ts next v →
     (∃ v', x.mode = .host k d ts next v') ∧ X.frames = x.frames
   owed : ∀ p ∈ X.pending, p ∈ x.pending ∨ (∃ o, p = .endOfLife o none) ∨
-    ∃ (k : ObjKind) (o : ObjId) (walk : Owned → List ObjId), p = .release ⟨k.root o, []⟩ walk
+    ∃ (k : ObjKind) (o : ObjId) (walk : Owned → List ObjId), p = .release ⟨k.root o, []⟩ walk ∧
+      .endOfLife o none ∈ x.pending
   drops : (∀ pre a post, x.pending = pre ++ .drop a :: post → post = []) →
     ∀ pre a post, X.pending = pre ++ .drop a :: post → post = []
   actor : (∀ pre a post, x.pending = pre ++ .drop a :: post → post = []) → X.pending = [] ∨ X.actor = x.actor
@@ -217,7 +220,9 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
     (here : st ∈ m.strands ∨ Lineage.Reserved m st.id)
     (known : ∀ y ∈ m.strands, Lineage.Reserved m y.id)
     (fresh : ∀ act, ¬ FrameStep.Allocated m act → new act)
-    (ok : applyControl env m st f fs ctl accs eff = .next n es) : Turns new m n st (RowTurn new st f fs ctl n) := by
+    {took : Prop} (choose : env.overlap f.origin (m.counts f.origin).sites = true → took)
+    (ok : applyControl env m st f fs ctl accs eff = .next n es) :
+    Turns new m n st (RowTurn new took st f fs ctl n) := by
   have mine : Lineage.Reserved m st.id := here.elim (known st) id
   have next : new (f.origin, (m.counts f.origin).acts) := fresh _ fun al => Nat.lt_irrefl _ al.1
   have child : ∀ {g : ActId}, ¬ Lineage.Reserved m g.1 → new g := fun no => fresh _ fun al => no al.2
@@ -232,7 +237,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       exact Nat.le_refl _
     · exact Nat.le_refl _
   have one : ∀ {X : Strand P}, n.strands = Strands.setL m.strands X → X.id = st.id → X.redirect = st.redirect →
-      X.resultTo = st.resultTo → RowTurn new st f fs ctl n X → Turns new m n st (RowTurn new st f fs ctl n) := by
+      X.resultTo = st.resultTo → RowTurn new took st f fs ctl n X →
+      Turns new m n st (RowTurn new took st f fs ctl n) := by
     intro X e i r t turn
     refine .inr ⟨X, i, r, t, turn, fun y hy => ?_⟩
     rw [e] at hy
@@ -241,9 +247,10 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
     · exact .inr (.inl ⟨old, by rwa [i] at ne⟩)
   -- A record that runs and owes nothing.
   have plain : ∀ {X : Strand P}, RowFrames new f fs ctl n X.frames → X.mode = .run → X.pending = [] →
-      RowTurn new st f fs ctl n X := by
+      RowTurn new took st f fs ctl n X := by
     intro X hf hm hp
-    refine ⟨hf, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p hp' => ?_, fun no => absurd hp no, fun pre a post e => ?_⟩
+    refine ⟨hf, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p hp' => ?_, fun no => absurd hp no, fun pre a post e => ?_,
+      fun _ _ _ e => ?_⟩
     · rw [hm] at e
       cases e
     · rw [hm] at e
@@ -252,15 +259,17 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       cases hp'
     · rw [hp] at e
       simp at e
+    · rw [hm] at e
+      cases e
   have stays : ∀ {pt : P}, RowFrames new f fs ctl n ({ f with point := pt } :: fs) := fun {pt} =>
     .goes pt f.children fun _ mem => .inl mem
   -- One that owes steps, none of them a drop.
   have owing : ∀ {X : Strand P} {pt : P}, X.frames = { f with point := pt } :: fs → X.mode = .run →
-      (∀ p ∈ X.pending, Owed st f ctl p ∧ ∀ a, p ≠ .drop a) → RowTurn new st f fs ctl n X := by
+      (∀ p ∈ X.pending, Owed st f ctl p ∧ ∀ a, p ≠ .drop a) → RowTurn new took st f fs ctl n X := by
     intro X pt hf hm hp
     obtain ⟨none_, last⟩ := no_drop fun p mem => (hp p mem).2
     refine ⟨by rw [hf]; exact stays, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p mem => (hp p mem).1, fun _ => ?_,
-      last⟩
+      last, fun _ _ _ e => ?_⟩
     · rw [hm] at e
       cases e
     · rw [hm] at e
@@ -268,11 +277,15 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
     · unfold Strand.actor
       rw [none_, hf]
       rfl
+    · rw [hm] at e
+      cases e
   have joining : ∀ {X : Strand P} {ids : List StrandId} {cells : List Cell} {k : P} {kids : List StrandId},
       X.frames = { f with children := kids } :: fs → X.mode = .joining ids cells k → X.pending = [] →
-      (∀ i ∈ kids, i ∈ f.children) → (∀ i ∈ ids, i ∈ f.children ∨ Kid ctl n i) → RowTurn new st f fs ctl n X := by
-    intro X ids cells k kids hf hm hp sub each
-    refine ⟨?_, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p hp' => ?_, fun no => absurd hp no, fun pre a post e => ?_⟩
+      (∀ i ∈ kids, i ∈ f.children) → (∀ i ∈ ids, i ∈ f.children ∨ Kid ctl n i) →
+      cells = [] ∨ took → RowTurn new took st f fs ctl n X := by
+    intro X ids cells k kids hf hm hp sub each chose
+    refine ⟨?_, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun p hp' => ?_, fun no => absurd hp no, fun pre a post e => ?_,
+      fun _ _ _ e => ?_⟩
     · rw [hf]
       exact .goes f.point kids fun i mem => .inl (sub i mem)
     · rw [hm] at e
@@ -284,6 +297,9 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       cases hp'
     · rw [hp] at e
       simp at e
+    · rw [hm] at e
+      cases e
+      exact chose
   cases ctl with
   | goto p => exact one (Strands.goto_strands ok) rfl rfl rfl (plain stays run owes)
   | call entry args dests resume =>
@@ -292,8 +308,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
     · exact .inl fun y hy => by rwa [same] at hy
-    · exact one e rfl rfl rfl (plain .returned run owes)
-    · refine one e rfl rfl rfl ⟨.returned, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => rfl, ?_⟩
+    · exact one e rfl rfl rfl (plain (.returned rfl) run owes)
+    · refine one e rfl rfl rfl ⟨.returned rfl, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => rfl, ?_, fun _ _ _ e => ?_⟩
       · rw [show _ = Mode.run from run] at e
         cases e
       · rw [show _ = Mode.run from run] at e
@@ -306,7 +322,9 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       · exact (last_drop (ps := [.release (discardedResultPlace f.act) _]) (a := f.act) fun p hp a e => by
           rw [List.mem_singleton.mp hp] at e
           cases e).2
-    · exact one e rfl rfl rfl (plain .returned run owes)
+      · rw [show _ = Mode.run from run] at e
+        cases e
+    · exact one e rfl rfl rfl (plain (.returned rfl) run owes)
   | tail entry args rel =>
     have each : ∀ p ∈ st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2),
         Owed st f (.tail entry args rel) p ∧ ∀ a, p ≠ .drop a := by
@@ -317,7 +335,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       exact ⟨.release z.1 z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩), fun _ e => by cases e⟩
     obtain ⟨first, last⟩ := last_drop (a := f.act) fun p mem => (each p mem).2
     refine one (ReplaySteps.tail_strands ok) rfl rfl rfl
-      ⟨.replaced _ next rfl rfl, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => ?_, last⟩
+      ⟨.replaced _ next rfl rfl, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => ?_, last,
+        fun _ _ _ e => ?_⟩
     · rw [show _ = Mode.run from run] at e
       cases e
     · rw [show _ = Mode.run from run] at e
@@ -330,6 +349,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
     · unfold Strand.actor
       rw [show List.findSome? Pending.retires _ = some f.act from first]
       rfl
+    · rw [show _ = Mode.run from run] at e
+      cases e
   | start entry args dest next' walk =>
     obtain ⟨S, e, id, hf, to, mode, _⟩ := Strands.start_strands ok
     have no : ¬ Lineage.Reserved m S.id := by
@@ -382,10 +403,11 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       · exact .inr (.inr ⟨no, mode, owesS, _, hf, rfl, rfl, child no⟩)
   | join k =>
     exact one (Strands.join_strands ok) rfl rfl rfl
-      (joining rfl rfl owes (fun _ mem => by cases mem) fun _ mem => .inl mem)
+      (joining rfl rfl owes (fun _ mem => by cases mem) (fun _ mem => .inl mem) (.inl rfl))
   | joinOne dest k =>
     obtain ⟨i, _, mem, _, _, e⟩ := Strands.joinOne_strands ok
-    refine one e rfl rfl rfl (joining rfl rfl owes (fun _ mem => (List.mem_filter.mp mem).1) fun j hj => .inl ?_)
+    refine one e rfl rfl rfl (joining rfl rfl owes (fun _ mem => (List.mem_filter.mp mem).1) (fun j hj => .inl ?_)
+      (.inl rfl))
     rw [List.mem_singleton.mp hj]
     exact mem
   | overlap members cells k =>
@@ -402,8 +424,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       refine .inr ⟨{ st with
           mode := .joining (startMembers (m.setCounts f.origin
             { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) st.id f.origin (m.counts f.origin).sites
-            cells st.reach 0 members).2 cells k }, rfl, rfl, rfl, joining (kids := f.children) frames rfl owes (fun _ mem => mem) fun i hi =>
-        .inr fun z hz same d to => ?_, fun y hy => ?_⟩
+            cells st.reach 0 members).2 cells k }, rfl, rfl, rfl, joining (kids := f.children) frames rfl owes (fun _ mem => mem)
+          (fun i hi => .inr fun z hz same d to => ?_) (.inr (choose choice)), fun y hy => ?_⟩
       · have no := all.2 i hi
         rcases CleanupReached.mem_set hz with rfl | ⟨old, _⟩
         · exact absurd (site (same ▸ mine)) no
@@ -451,7 +473,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
   | atomicBegin target header k =>
     obtain ⟨_, e⟩ := Strands.ctlAtomicBegin_strands ok
     refine one e rfl rfl rfl ⟨?_, fun _ _ _ e => (by cases e), fun _ _ _ _ _ e => (by cases e), fun p hp => ?_,
-      fun no => absurd owes no, fun pre a post e => ?_⟩
+      fun no => absurd owes no, fun pre a post e => ?_, fun _ _ _ e => (by cases e)⟩
     · show RowFrames _ _ _ _ _ st.frames
       rw [frames]
       exact .goes f.point f.children fun _ mem => .inl mem
@@ -488,7 +510,8 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
         refine .inr ⟨{ st with
             frames := { f with point := p } :: fs
             mode := .host (m.counts f.origin).hostCalls dest writes p none }, rfl, rfl, rfl, ⟨.goes p f.children fun _ mem => .inl mem, fun _ _ _ e => (by cases e),
-          fun _ _ _ _ _ e => ?_, fun q hq => ?_, fun no => absurd owes no, fun pre a post e => ?_⟩, fun y hy => ?_⟩
+          fun _ _ _ _ _ e => ?_, fun q hq => ?_, fun no => absurd owes no, fun pre a post e => ?_,
+          fun _ _ _ e => (by cases e)⟩, fun y hy => ?_⟩
         · cases e
           exact ⟨⟨_, rfl, rfl⟩, fun _ mem => mem⟩
         · rw [show _ = [] from owes] at hq
@@ -545,7 +568,7 @@ theorem goto_same (st : Strand P) (k : P) :
 
 theorem life_owed {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
     (ok : endOfLife m s o r = .ok (n, ps)) : n.strands = m.strands ∧
-      ∀ p ∈ ps, ∃ (k : ObjKind) (o : ObjId) (walk : Owned → List ObjId), p = .release ⟨k.root o, []⟩ walk := by
+      ∀ p ∈ ps, r = none ∧ ∃ (k : ObjKind) (walk : Owned → List ObjId), p = .release ⟨k.root o, []⟩ walk := by
   simp only [endOfLife] at ok
   split at ok <;> try contradiction
   rename_i ob _
@@ -557,7 +580,7 @@ theorem life_owed {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pendi
     cases ok
     refine ⟨by rw [Machine.emit_strands]; rfl, fun p hp => ?_⟩
     rw [List.mem_singleton.mp hp]
-    exact ⟨ob.kind, o, _, rfl⟩
+    exact ⟨rfl, ob.kind, _, rfl⟩
   | some r =>
     simp only at ok
     split at ok <;> try contradiction
@@ -578,13 +601,14 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
   -- The steps that take the place of `p`, none of them a drop.
   have goes : ∀ {u : Machine P} {pend : List Pending}, u.strands = m.strands → (∀ a, p ≠ .drop a) →
       (∀ q ∈ pend, (∃ o, q = .endOfLife o none) ∨
-        ∃ (k : ObjKind) (o : ObjId) (walk : Owned → List ObjId), q = .release ⟨k.root o, []⟩ walk) →
+        ∃ (k : ObjKind) (o : ObjId) (walk : Owned → List ObjId), q = .release ⟨k.root o, []⟩ walk ∧
+          .endOfLife o none ∈ x.pending) →
       n = u.setStrand { st with pending := pend ++ st.pending } → Turns new m n x (LateTurn x) := by
     intro u pend same no each e
     subst e
     have none_ : ∀ q ∈ pend, ∀ a, q ≠ .drop a := by
       rintro q hq a rfl
-      rcases each _ hq with ⟨_, e⟩ | ⟨_, _, _, e⟩ <;> cases e
+      rcases each _ hq with ⟨_, e⟩ | ⟨_, _, _, e, _⟩ <;> cases e
     refine .inr ⟨{ st with pending := pend ++ st.pending }, id, redirect, to,
       ⟨.inl frames, fun _ _ _ e => ⟨mode ▸ e, frames⟩, fun _ _ _ _ v e => ⟨⟨v, mode ▸ e⟩, frames⟩, fun q hq => ?_,
         fun last pre a post e => ?_, fun _ => .inr ?_⟩, fun y hy => ?_⟩
@@ -631,7 +655,9 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
     rename_i done
     cases raw
     obtain ⟨same, each⟩ := life_owed done
-    exact goes same (fun _ e => by cases e) (fun q hq => .inr (each q hq)) rfl
+    refine goes same (fun _ e => by cases e) (fun q hq => ?_) rfl
+    obtain ⟨rfl, k, walk, e⟩ := each q hq
+    exact .inr ⟨k, o, walk, e, by rw [owes]; exact List.mem_cons_self⟩
   | drop act =>
     simp only [pendingStep] at raw
     split at raw
@@ -660,11 +686,15 @@ theorem owed_turn {x st : Strand P} {p : Pending} {rest : List Pending} {es : Li
 
 /-- What a step of the strand of record `x` at `m` makes of its record: a row's
 control says it, or the step runs no row. -/
-def StrandTurn (c : C) (new : ActId → Prop) (m : Machine P) (x : Strand P) (n : Machine P) (X : Strand P) : Prop :=
-  (∃ f fs store evs ctl, StepUses.Ran c m x f fs store evs ctl ∧ RowTurn new x f fs ctl n X) ∨ LateTurn x X
+def StrandTurn (c : C) (new : ActId → Prop) (took : Frame P → Prop) (m : Machine P) (x : Strand P) (n : Machine P) (X : Strand P) : Prop :=
+  (∃ f fs store evs ctl, StepUses.Ran c m x f fs store evs ctl ∧ RowTurn new (took f) x f fs ctl n X) ∨ LateTurn x X
 
-theorem RowTurn.same {u : Machine P} {x X : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
-    (h : RowTurn new x f fs ctl u X) (e : n.strands = u.strands) : RowTurn new x f fs ctl n X := by
+/-- The execution takes the permission to overlap the members of the site that
+frame `f` reaches next. -/
+def Took (env : Env) (m : Machine P) (f : Frame P) : Prop := env.overlap f.origin (m.counts f.origin).sites = true
+
+theorem RowTurn.same {took : Prop} {u : Machine P} {x X : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
+    (h : RowTurn new took x f fs ctl u X) (e : n.strands = u.strands) : RowTurn new took x f fs ctl n X := by
   have kid : ∀ {i}, Kid ctl u i → Kid ctl n i := fun k z hz => k z (e ▸ hz)
   have moved : ∀ {L}, RowFrames new f fs ctl u L → RowFrames new f fs ctl n L := by
     intro L h
@@ -672,13 +702,14 @@ theorem RowTurn.same {u : Machine P} {x X : Strand P} {f : Frame P} {fs : List (
     | goes pt kids sub => exact .goes pt kids fun i mem => (sub i mem).imp id kid
     | called g pt act dests none_ => exact .called g pt act dests none_
     | members gs pt each => exact .members gs pt each
-    | returned => exact .returned
+    | returned none_ => exact .returned none_
     | replaced g act dests none_ => exact .replaced g act dests none_
   exact ⟨moved h.frames, fun ids cells k mode => ⟨(h.joins ids cells k mode).1, fun i mem => ((h.joins ids cells k mode).2 i mem).imp id kid⟩,
-    h.hosts, h.owed, h.actor, h.drops⟩
+    h.hosts, h.owed, h.actor, h.drops, h.cells⟩
 
-theorem StrandTurn.same {m u : Machine P} {x X : Strand P} (h : StrandTurn c new m x u X)
-    (e : n.strands = u.strands) : StrandTurn c new m x n X :=
+theorem StrandTurn.same {took : Frame P → Prop} {m u : Machine P} {x X : Strand P}
+    (h : StrandTurn c new took m x u X)
+    (e : n.strands = u.strands) : StrandTurn c new took m x n X :=
   h.imp (fun ⟨f, fs, store, evs, ctl, ran, turn⟩ => ⟨f, fs, store, evs, ctl, ran, turn.same e⟩) id
 
 theorem Turns.mono {x : Strand P} {A B : Strand P → Prop} (h : Turns new m n x A) (imp : ∀ X, A X → B X) :
@@ -698,7 +729,8 @@ theorem set_turn {x X : Strand P} {turn : Strand P → Prop} (e : n.strands = St
 
 theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : FrameStep.Inv m) (here : m.strand? s = some x)
     (ok : stepStrand c env m s = .next n es) :
-    Turns (fun a => ¬ FrameStep.Allocated m a) m n x (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) m x n) := by
+    Turns (fun a => ¬ FrameStep.Allocated m a) m n x
+        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
   obtain ⟨going, ⟨x', here', live⟩, room⟩ := stepStrand_next_shape ok
   obtain rfl := Option.some.inj (here.symm.trans here')
   cases owes : x.pending with
@@ -731,11 +763,12 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
       have mem := List.mem_of_find?_eq_some here
       have base := control_turn (new := fun a => ¬ FrameStep.Allocated m a)
         (st := { x with steps := x.steps + 1 }) frames mode owes (.inr (same.mpr (inv.ids x mem)))
-        (fun y hy => same.mpr (inv.ids y (strands ▸ hy))) (fun act no al => no ⟨by rw [counts]; exact al.1, same.mpr al.2⟩) ok
+        (fun y hy => same.mpr (inv.ids y (strands ▸ hy))) (fun act no al => no ⟨by rw [counts]; exact al.1, same.mpr al.2⟩)
+        (took := Took env m f) (fun took => show env.overlap f.origin (m.counts f.origin).sites = true by rwa [counts] at took) ok
       rcases base with keep | ⟨X, i, r, t, turn, all⟩
       · exact .inl fun y hy => strands ▸ keep y hy
       · refine .inr ⟨X, i, r, t, .inl ⟨f, fs, store, evs, ctl, ran, ?_⟩, fun y hy => ?_⟩
-        · refine ⟨turn.frames, turn.joins, turn.hosts, fun p hp => ?_, turn.actor, turn.drops⟩
+        · refine ⟨turn.frames, turn.joins, turn.hosts, fun p hp => ?_, turn.actor, turn.drops, turn.cells⟩
           cases turn.owed p hp with
           | life o => exact .life o
           | given o q mem => exact .given o q mem
@@ -764,7 +797,8 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
             completed := false
             pending := []
             mode := .atomic o h seen' next } →
-          Turns (fun a => ¬ FrameStep.Allocated m a) m n x (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) m x n) := by
+          Turns (fun a => ¬ FrameStep.Allocated m a) m n x
+        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
         intro u seen' same e
         subst e
         refine set_turn (X := { x with
@@ -793,7 +827,8 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
 of the strand it concerns and begins strands. -/
 theorem step_turn {src : StepSource} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) :
     (∀ y ∈ n.strands, y ∈ m.strands) ∨ ∃ x, m.strand? src.concerns = some x ∧
-      Turns (fun a => ¬ FrameStep.Allocated m a) m n x (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) m x n) := by
+      Turns (fun a => ¬ FrameStep.Allocated m a) m n x
+        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
   cases src with
   | strand s =>
     obtain ⟨u, es, raw⟩ := stepBy_next (step : stepBy c env m s = some n)

@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.StrandTurns
 import Whitefoot.CallProof.Standing
 import Whitefoot.ConcurrencyProof.LateSteps
+import Whitefoot.ConcurrencyProof.MemberStands
 
 /-! # Where a strand's later steps write and release was named by an earlier control (#2158)
 
@@ -43,10 +44,22 @@ def KidNamed (c : C) (env : Env) (ms : Nat → Machine P) (t : Nat) (y : Strand 
 
 /-- Where an owed step releases or writes. -/
 def OwedNamed (c : C) (env : Env) (ms : Nat → Machine P) (t : Nat) (y : Strand P) : Pending → Prop
-  | .release d _ => ObjectWhole d ∨ ∃ a, y.actor = some a ∧
+  | .release d _ => EndedWhole (ms t) d ∨ ∃ a, y.actor = some a ∧
       (NamedAt Control.ownPlaces c env ms t a d ∨ d = discardedResultPlace a)
   | .endOfLife _ (some d) => ∃ a, y.actor = some a ∧ NamedAt Control.ownPlaces c env ms t a d
   | _ => True
+
+/-- An object with no handle left has none after a step. -/
+theorem _root_.Kernel.EndedWhole.next {m n : Machine P} {src : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) {q : Place} (h : EndedWhole m q) : EndedWhole n q := by
+  obtain ⟨k, o, eq, zero⟩ := h
+  exact ⟨k, o, eq, MemberStands.zeroStep reach step zero⟩
+
+/-- An object whose end of life a strand owes next has no handle. -/
+theorem ended_soon {m : Machine P} (reach : Reaches c env (Machine.start c) m) {y : Strand P} (hy : y ∈ m.strands)
+    {o : ObjId} {q : Option Place} {rest : List Pending} (owes : y.pending = .endOfLife o q :: rest) :
+    ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 :=
+  (MemberObjects.inv reach).owes y hy (.endOfLife o q) (by rw [owes]; exact List.mem_cons_self)
 
 /-- What the steps before turn `t` make of the places a strand of the machine
 there has still to write, join or release. -/
@@ -124,7 +137,7 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
       intro z u o same h
       cases o with
       | release d walk =>
-        refine h.imp id fun ⟨a, act, how⟩ => ⟨a, same.trans act, how.imp (fun n => n.mono (Nat.le_succ t)) id⟩
+        refine h.imp (fun w => w.next reach step) fun ⟨a, act, how⟩ => ⟨a, same.trans act, how.imp (fun n => n.mono (Nat.le_succ t)) id⟩
       | endOfLife o r =>
         cases r with
         | none => trivial
@@ -219,7 +232,7 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
             · rcases List.mem_cons.mp hh with rfl | hh
               · exact .inl ⟨f, top, rfl, rfl, fun i hi => kid i (.inl hi)⟩
               · exact .inl (base h hh)
-          | returned => exact .inl (base h hh)
+          | returned _ => exact .inl (base h hh)
           | replaced g act _ none_ =>
             rcases List.mem_cons.mp hh with rfl | hh
             · exact .inr ⟨act, none_⟩
@@ -270,11 +283,11 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
           refine ⟨f, rest, frames.trans was, fun q hq => ?_⟩
           rw [reached_same ered]
           exact (each q hq).mono (Nat.le_succ t)
-        · rcases turn.owed o ho with was | ⟨i, rfl⟩ | ⟨kind, i, walk, rfl⟩
+        · rcases turn.owed o ho with was | ⟨i, rfl⟩ | ⟨kind, i, walk, rfl, owed⟩
           · refine owes ?_ (K.owed o was)
             exact (turn.actor K.drops).resolve_left (List.ne_nil_of_mem ho)
           · trivial
-          · exact .inl ⟨kind, i, rfl⟩
+          · exact .inl ⟨kind, i, rfl, MemberStands.zeroStep reach step ((MemberObjects.inv reach).owes x hx _ owed)⟩
     · exact stays was
     · refine ⟨fun h hh q hq => ?_, fun h hh i hi => ?_, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, fun o ho => ?_,
         fun pre a post e => ?_⟩
@@ -342,7 +355,7 @@ theorem result_named (run : RunTo c env ms p) {j : Nat} (lt : j < p) {s : Strand
         · rcases List.mem_cons.mp hh with rfl | hh
           · exact (gone f top rfl).elim
           · exact (gone h (below h hh) rfl).elim
-      | returned => exact (gone h (below h hh) rfl).elim
+      | returned _ => exact (gone h (below h hh) rfl).elim
       | replaced g act dests none_ =>
         rcases List.mem_cons.mp hh with rfl | hh
         · exact .inr ⟨q, dests ▸ hq, rfl⟩

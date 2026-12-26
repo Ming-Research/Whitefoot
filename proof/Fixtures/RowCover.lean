@@ -13,7 +13,8 @@ whose code does not fails a statement and names the premise that refuses it.
 
 `CrossingSlotsTouched` compares the store of every access with every earlier one
 its activation had a frame in. It is evaluated of the first of those, in which
-the activation began, and of the one in which it ran the node.
+the activation began, of the one in which the activation first ran a row, and of
+the one in which it ran the node.
 -/
 
 namespace ArgumentRuns
@@ -51,6 +52,11 @@ def Run.of (h : List Taken) : Run where
 
 /-- The activations begun from `A` in the execution. -/
 def Run.under (h : Run) (A : ActId) : List ActId := begunFrom h.begun h.steps.length A
+
+/-- `FirstRuns`: the turn at which the begun activation first runs a row. -/
+def Run.first (h : Run) (b : Beginning) : Option Nat :=
+  (List.range h.machines.length).find? fun e => decide (b.index ≤ e) &&
+    (h.machines[e]?).any fun m => (running m).any (·.2.act == b.act)
 
 def precedes (x y : Made) : Bool := decide (x.turn < y.turn) || x.turn == y.turn && decide (x.index < y.index)
 
@@ -106,14 +112,15 @@ def Run.passed (h : Run) (x : Case) (A : ActId) (t : Nat) (q : Place) : Bool :=
   | .state o => !(h.opened x A t).contains o && !(h.created A t).contains o
   | _ => false
 
-def objectWhole (q : Place) : Bool :=
+/-- `EndedWhole`. -/
+def endedWhole (m : Machine Pt) (q : Place) : Bool :=
   q.path.isEmpty && match q.root with
-  | .state _ | .frozen _ | .word _ => true
+  | .state o | .frozen o | .word o => (m.obj? o).any (·.handles == 0)
   | _ => false
 
 /-- `OwnRelease`. -/
 def ownRelease (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
-  a.kind == .consume && objectWhole a.place && (m.strand? s).any fun st => !st.pending.isEmpty
+  a.kind == .consume && endedWhole m a.place && (m.strand? s).any fun st => !st.pending.isEmpty
 
 /-- `UnnamedAccess`. -/
 def unnamed (m : Machine Pt) (s : StrandId) (a : Access) : Bool :=
@@ -154,8 +161,8 @@ def Case.rowCovers (x : Case) (h : Run) (t : Nat) (A : ActId) (S : Store) (write
 
 /-- `RowCoveredFromStart` of one access. -/
 def Case.covered (x : Case) (h : Run) (b : Beginning) (y : Made) : Bool :=
-  inResult b y.access.place ||
-    x.rowCovers h y.turn b.act b.after.store y.access.writes y.access.place
+  inResult b y.access.place || (h.first b).any fun e => decide (e ≤ y.turn) &&
+    (h.machines[e]?).any fun m => x.rowCovers h y.turn b.act m.store y.access.writes y.access.place
 
 /-- `RunsFor`: the activation `A`, and the members of the runs it launched. -/
 def Case.runsFor (x : Case) (h : Run) (A : ActId) : List ActId :=
@@ -297,12 +304,13 @@ def alike (E S : Store) (touched : Place → Bool) (q : Place) (step : StepR T) 
 def Case.crossings (x : Case) (h : Run) : Bool :=
   let stores := h.stores x
   (h.atNodes x).all fun (q, m, _, fr, fn, i, f, b) =>
-    let first := ((h.begun.find? (·.act == fr.act)).map (·.index)).getD 0
+    let began := h.begun.find? (·.act == fr.act)
+    let earlier := [(began.map (·.index)).getD 0, (began.bind h.first).getD 0, q].eraseDups
     let paths := (x.named fn i f b).eraseDups
-    stores.all fun (t, n, S) => decide (t < q) || paths.all fun p =>
+    stores.all fun (t, n, S) => paths.all fun p =>
       let R := rootStore m.store S fr.act ⟨p.root, []⟩
       (List.range p.steps.length).all fun k => match p.steps[k]?, concretize cells values R fr.act (p.take k) with
-        | some step, some (.one w) => [first, q].all fun e => h.touched e t n w ||
+        | some step, some (.one w) => (earlier.filter (· ≤ t)).all fun e => h.touched e t n w ||
             (h.machines[e]?).any fun E => alike E.store R (h.touched e t n) w step
         | _, _ => true
 
@@ -316,13 +324,25 @@ def Case.argumentsStored (x : Case) (h : Run) : Bool :=
             l.targetStored cells values (b.before.store.recall b.after.store b.frame.act) b.frame.act (fun _ => none)
         | _ => true
 
+/-- `RefersTo` of a running frame's activation: a parameter of its function
+refers to storage of the root. -/
+def Case.refersTo (x : Case) (m : Machine Pt) (fr : Frame Pt) (R : Root) : Bool :=
+  (x.nodeAt fr.point).any fun (_, _, f, _) => f.boundary.refParams.any fun p =>
+    match rootSel m.store fr.act (.refParam p) with
+    | some (.one q) => q.root == R
+    | some (.elems b _) => b.root == R
+    | none => false
+
 /-- `RowUntouchedFromOutside`. -/
 def Case.untouched (x : Case) (h : Run) : Bool :=
   h.begun.all fun b =>
     let under := h.under b.act
-    (h.made.filter fun y => under.contains y.actor && h.passed x b.act y.turn y.access.place && !h.unnamed y).all
-      fun y => h.made.all fun z => !(decide (b.index ≤ z.turn) && precedes z y && z.access.writes &&
-        z.access.place.covers y.access.place) || under.contains z.actor && !h.unnamed z
+    (h.first b).all fun e => (h.machines[e]?).all fun m =>
+      ((running m).filter (·.2.act == b.act)).all fun (_, fr) =>
+        (h.made.filter fun y => under.contains y.actor && h.passed x b.act y.turn y.access.place && !h.unnamed y &&
+          x.refersTo m fr y.access.place.root).all
+          fun y => h.made.all fun z => !(decide (e ≤ z.turn) && precedes z y && z.access.writes &&
+            z.access.place.covers y.access.place) || under.contains z.actor && !h.unnamed z
 
 /-- What an execution does not meet of the statements, and of the premises. -/
 def Case.fails (x : Case) (steps : List Taken) : List String :=

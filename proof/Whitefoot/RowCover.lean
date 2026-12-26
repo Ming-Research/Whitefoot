@@ -9,7 +9,7 @@ put in, in the store the call begins in. `RowCoveredFromStart` says that this
 is enough: each access made for the activation, or for one begun from it, at a
 place the activation was passed (`PassedTo`), lies under a path of its
 function's row, a write under one of a `writes` entry, where the row is read in
-the store the activation began in with a last `next` as `free` and a last
+the store the activation first runs in with a last `next` as `free` and a last
 `last` as `filled` (`Loc.duringCall`). It is apart from the accesses only at the
 destinations of the activation's results, which its caller chose.
 `OtherAccesses` says where every other access is, and `NodesCoverAccesses` gives
@@ -113,13 +113,15 @@ def JoinReduces (m : Machine P) (s : StrandId) (q : Place) : Prop :=
   ∃ st ids cells next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .joining ids cells next ∧
     ∃ cl ∈ cells, q = st.reached cl.cell
 
-/-- The whole of what an object holds. -/
-def ObjectWhole (q : Place) : Prop := ∃ (k : ObjKind) (o : ObjId), q = ⟨k.root o, []⟩
+/-- The whole of what an object of machine `m` with no handle left holds. -/
+def EndedWhole (m : Machine P) (q : Place) : Prop :=
+  ∃ (k : ObjKind) (o : ObjId), q = ⟨k.root o, []⟩ ∧ ∃ ob, m.obj? o = some ob ∧ ob.handles = 0
 
-/-- Strand `s` consumes the whole of what an object holds as a step it owes: the
-object's own release, or its state's move to the close that ended it. -/
+/-- Strand `s` consumes, as a step it owes, the whole of what an object with no
+handle left holds: the object's own release, or its state's move to the close
+that ended it. -/
 def OwnRelease (m : Machine P) (s : StrandId) (a : Access) : Prop :=
-  a.kind = .consume ∧ ObjectWhole a.place ∧ ∃ st, m.strand? s = some st ∧ st.pending ≠ []
+  a.kind = .consume ∧ EndedWhole m a.place ∧ ∃ st, m.strand? s = some st ∧ st.pending ≠ []
 
 /-- The access is one of the two that no row names. -/
 def UnnamedAccess (m : Machine P) (s : StrandId) (a : Access) : Prop :=
@@ -151,6 +153,21 @@ def RowCovers [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (
     ∃ e ∈ f.boundary.row, (write = true → e.cat = .writes) ∧
       (r.states fn i).CoversDuring (r.val (ms q) fr) S A (r.targets (ms q) fr) write
         ⟨.refParam e.root, e.steps⟩ d
+
+/-- Activation `A`, which the step from turn `j` begins, first runs a row at turn
+`e`. A call or a start leaves it running, so `e` is the turn after `j`
+(`CallProof.first_run`). A member of a run in order waits for the members before
+it, and the activation a self-tail transfer begins for the releases that the one
+it replaces owes [WAIT-2, EXEC-2]. -/
+structure FirstRuns [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (j : Nat) (A : ActId) (e : Nat) : Prop where
+  after : j < e
+  runs : ∃ s st fr, RunningFrame c env (ms e) s st fr ∧ fr.act = A
+  first : ∀ i s st fr, j < i → i < e → RunningFrame c env (ms i) s st fr → fr.act ≠ A
+
+/-- A reference parameter of activation `A` refers, in store `S`, to storage of
+root `R`. -/
+def RefersTo (S : Store) (A : ActId) (R : Root) : Prop :=
+  ∃ x u, rootSel S A (.refParam x) = some u ∧ ∀ ok : Root → Prop, u.RootsIn ok → ok R
 
 /-- Place `d` is a destination of `A`'s own results, which the frame that began
 `A` in the step to machine `m` named. -/
@@ -291,7 +308,7 @@ def CrossingSlotsTouched [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (e q t n : Nat) (S : Store) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (a : CodePath) (l l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
-    e ≤ t → q ≤ t → t < p → (ms e).hasFrame fr.act → StoreAt c env ms t n S → RunningFrame c env (ms q) s st fr →
+    e ≤ t → q ≤ p → t < p → (ms e).hasFrame fr.act → StoreAt c env ms t n S → RunningFrame c env (ms q) s st fr →
     AtNode prog r fr.point fn i f b → NamedPath prog f b i a → (r.states fn i).resolve a = some l →
     ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) →
     l'.select (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act a) fr.act (r.targets (ms q) fr) =
@@ -314,17 +331,19 @@ def WrittenArgumentsStoredAt [DecidableEq T] [ContractReads K] [Code C P] (c : C
     l.targetHeld (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true →
     l.targetStored (r.states gn k).tc (r.val m₀ g) (m₀.store.recall m₁.store g.act) g.act (r.targets m₀ g) = true
 
-/-- After activation `A` begins in the step from turn `j`, each write that covers
-a place, before an access for `A` or for one begun from it at that place, is
-made for one begun from it, and is not one that no row names
-(`UnnamedAccess`), where the place is one `A` was passed. `CallProof.untouched`
-proves it of an execution that took no permission. Where one was taken the
+/-- After activation `A`, begun in the step from turn `j`, first runs a row, each
+write that covers a place, before an access for `A` or for one begun from it at
+that place, is made for one begun from it, and is not one that no row names
+(`UnnamedAccess`), where the place is one `A` was passed and in storage a
+parameter of `A` refers to. `CallProof.untouched` proves it of an execution that
+took no permission. Where one was taken the
 judgment of the run keeps the members' writes apart, and the item on where a
 called member reads and writes owes it. -/
 def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (p j : Nat)
     (A : ActId) : Prop :=
-  ∀ t n s x a t' n' s' x' a', t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
-    PassedTo c env r ms p A t a.place → ¬ UnnamedAccess (ms t) s a → j < t' → Precedes t' n' t n →
+  ∀ e t n s x a t' n' s' x' a', FirstRuns c env ms j A e → t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x →
+    PassedTo c env r ms p A t a.place → RefersTo (ms e).store A a.place.root → ¬ UnnamedAccess (ms t) s a → e ≤ t' →
+    Precedes t' n' t n →
     MadeAt ms t' n' s' x' a' → a'.writes = true → a'.place.covers a.place = true →
     BegunFrom c env ms p A x' ∧ ¬ UnnamedAccess (ms t') s' a'
 
@@ -334,14 +353,16 @@ def RowUntouchedFromOutside [Code C P] (c : C) (env : Env) (r : Realization T P)
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads and a host's production included, is in a destination
 of `A`'s own results, or lies under an entry of its function's row read in the
-store it began in (`RowCovers`) [EFF-2, EFF-5]. -/
+store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
+leaves where a call began it [EFF-2, EFF-5]. -/
 def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ UnnamedAccess (ms t) s a →
-    InResult (ms (j + 1)) A a.place ∨ RowCovers c env prog r ms t A (ms (j + 1)).store a.writes a.place
+    InResult (ms (j + 1)) A a.place ∨
+      ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store a.writes a.place
 
 /-- Where an access made for `A` or one begun from it is, when it is not at a
 place `A` was passed: in storage of an activation begun from `A`, in a member's

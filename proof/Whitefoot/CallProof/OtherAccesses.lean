@@ -97,7 +97,7 @@ theorem otherAccesses (run : RunTo c env ms p) (controls : ∀ q, q < p → Cont
       · exact .released ⟨rfl, whole, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
       · exact named h
       · exact storage_other no (.inl ⟨b, _, congrArg Place.root eq⟩)
-    | emptied owes found => exact .released ⟨rfl, ⟨_, _, rfl⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
+    | emptied owes found => exact .released ⟨rfl, ⟨_, _, rfl, ended_soon reach hy owes⟩, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩
     | given owes =>
       obtain ⟨b, _, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact named h
