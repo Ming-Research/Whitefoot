@@ -263,7 +263,7 @@ theorem only_place (reach : Reaches c env (Machine.start c) m) (counted : Handle
     (one : ob.handles = 1) (here : In m.store p o) (held : m.heldAt o h = true) : h = .place p := by
   have total := counted o ob found live
   rw [one, HandleSteps.held_parts] at total
-  have first := HandleSteps.in_pos here
+  have first := HandleCells.count_pos here (o := o) (by simp [Held.handleList, Owned.handles])
   have countable := HandleSteps.countable reach
   have strands (y : Strand P) (mem : y ∈ m.strands)
       (pos : 0 < HandleSteps.ofResult m y o + StrandCount.mark y o) : False := by
@@ -288,8 +288,9 @@ theorem only_place (reach : Reaches c env (Machine.start c) m) (counted : Handle
         simp [HandleCount.heldCount, Held.handleList, Owned.handles]
       have zero : HandleCount.heldCount o none = 0 := rfl
       rw [g, unit, zero] at count
-      have rest := HandleSteps.in_pos
+      have rest := HandleCells.count_pos (o := o)
         ((HandleSteps.Edit.apart put fun c => eq (HandleSteps.in_leaf here there c)).mpr there)
+        (by simp [Held.handleList, Owned.handles])
       omega
   | result t =>
     exfalso
@@ -322,7 +323,7 @@ theorem sole_holder (reach : Reaches c env (Machine.start c) m) (step : stepAt c
   obtain ⟨d, hd, kind⟩ : ∃ d ∈ es, d.kind = .access { kind := .write, place := p } := by
     refine List.mem_map.mp ?_
     rw [kinds]
-    exact List.mem_append_right _ (List.mem_append_right _ (HandleSteps.ofWrite_has _ _ _))
+    exact List.mem_append_right _ (List.mem_append_right _ (FrameStep.access_mem_ofWrite _ _ _))
   obtain ⟨l, lowl, hl⟩ := step_index (m := m) (m' := n) (by rw [StepCounts.stepEvents_append tr]; exact hd)
   exact ⟨p, l, d, eq, h'.admitted, lowl, hl, kind⟩
 
@@ -735,7 +736,7 @@ theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
       have source := sources.1 _ _ _ split
       simp only [HandleSource, root'] at source
       exact (claimed_word reach step look ran valid (live_of_root source.2) root h)
-    | made kind' after ran =>
+    | made kind' after _ ran =>
       obtain ⟨given, _⟩ := rows.1 m x _ _ _ _ _ ⟨reach, n, step', .refl _⟩
         (List.mem_of_find?_eq_some look) ran.mode ran.owes ran.frames ran.row
       obtain ⟨o', dest, t, creation⟩ := creation_of_row reach step look ran

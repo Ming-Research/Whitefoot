@@ -90,7 +90,7 @@ theorem joins_of (t : Turn c env J V den m m' src) (join : ∃ e ∈ stepEvents 
     rw [active] at done
     cases done
   refine ⟨l, low, ⟨d, hl, strand, kd⟩, first, ⟨x, look⟩, ⟨o, j, eq, own⟩,
-    ⟨y, HandleSteps.others_stay t.reach t.step ne there, done⟩, ?_⟩
+    ⟨y, StrandSteps.otherKeeps t.reach t.step there ne, done⟩, ?_⟩
   intro i e hi es
   by_cases old : i < m.trace.size
   · omega
