@@ -124,11 +124,15 @@ fn owed_of_parameter(
     owed_of(walk, state, taken.owner, &subject, position, &[])
 }
 
-/// The invariants the referents `row` writes carry at their exit versions, in
+/// The invariants the referents `written` carry at their exit versions, in
 /// parameter order.
-fn owed_of_written(walk: &Walk<'_>, state: &State<'_>, row: &EntailmentCallee) -> Result<Vec<Owed>, StateFailure> {
+fn owed_of_written(
+    walk: &Walk<'_>,
+    state: &State<'_>,
+    written: impl Iterator<Item = positions::Taken>,
+) -> Result<Vec<Owed>, StateFailure> {
     let mut owed = Vec::new();
-    for taken in positions::written(row) {
+    for taken in written {
         owed.extend(owed_of_parameter(walk, state, taken, Version::Exit, Position::Parameter(taken.ordinal))?);
     }
     Ok(owed)
@@ -582,7 +586,7 @@ fn call_postconditions(
         None => positions::results(state.types(), type_at(state, result)?),
     };
     let mut owed = owed_of_results(walk, state, handed)?;
-    owed.extend(owed_of_written(walk, state, row_of(state, call.callee)?)?);
+    owed.extend(owed_of_written(walk, state, positions::written_by(row_of(state, call.callee)?, call))?);
     Ok(owed)
 }
 
@@ -748,7 +752,7 @@ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Result<Vec<Owed>, 
         return Ok(Vec::new());
     }
     let mut owed = owed_of_results(walk, state, positions::own_results(state.types(), function))?;
-    owed.extend(owed_of_written(walk, state, row_of(state, function.id)?)?);
+    owed.extend(owed_of_written(walk, state, positions::written(row_of(state, function.id)?))?);
     Ok(owed)
 }
 

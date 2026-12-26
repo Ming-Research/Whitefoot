@@ -71,7 +71,7 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
-use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
+use crate::semantic::kernel::sources::contracts::{Contract, ContractOf, is_local, length_text, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
 use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
@@ -448,12 +448,25 @@ impl TypeContext<'_> {
             return Err(Kept::Unposed);
         }
         let mut owed = 0;
-        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _| {
+        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _, bound| {
+            // [FN-5] a call through a function parameter owes the formal's.
+            if let Some(bound) = bound {
+                owed += bound.formal.map_or(0, |formal| {
+                    contracts
+                        .requirements(ContractOf::Formal(formal))
+                        .iter()
+                        .filter(|contract| !contract.recorded())
+                        .count()
+                });
+                return;
+            }
             owed += functions.get(callee.0 as usize).map_or(0, |callee| {
                 callee.range_facts.requirements.iter().filter(|clause| !clause.carried).count()
                     + moved(callee, RelationPlace::Requirement)
             });
         });
+        drop(contracts);
         let posed = sources
             .draft_only
             .iter()
@@ -871,7 +884,7 @@ impl TypeContext<'_> {
 
     /// The whole `requires` clause the relation at `path` is written in,
     /// which a requirement's record names too.
-    fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
+    pub(super) fn requires_clause(&self, path: &NodePath) -> Result<NodePath, CheckStop> {
         let tree = &self.declarations.tree;
         let mut node = tree.node_with_path(path).ok_or(SemanticCompilerFailure::InvalidResolution)?;
         while tree.production(node)? != Production::RequiresClause {
@@ -913,7 +926,12 @@ fn unjudged_clause<'f>(function: &'f CheckedFunction, functions: &[&'f CheckedFu
         return Some(stop);
     }
     let mut called: Option<(NodePath, &SemanticUnsupported)> = None;
-    for_each_call(body, &mut |callee, site| {
+    for_each_call(body, &mut |callee, site, bound| {
+        // [FN-5] a call through a function parameter rests on the formal's
+        // contract, whose clauses the binding's judgment compares.
+        if bound.is_some() {
+            return;
+        }
         if let Some(stop) = functions.get(callee.0 as usize).and_then(|callee| first(callee, of_contract))
             && called.as_ref().is_none_or(|(at, _)| site.components() < at.components())
         {
@@ -988,7 +1006,7 @@ const fn undrafted(kind: RecordKind) -> bool {
 }
 
 /// The disposition a payload states.
-const fn derived(payload: &Payload) -> DerivedDisposition {
+pub(super) const fn derived(payload: &Payload) -> DerivedDisposition {
     match payload.disposition {
         Disposition::Refuted => DerivedDisposition::Refuted,
         Disposition::Unproved => DerivedDisposition::Unproved,

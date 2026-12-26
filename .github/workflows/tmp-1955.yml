@@ -1,0 +1,26 @@
+name: tmp-1955
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Probe
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2400
+        run: |
+          export TMP_GRAPH="$PWD/lib/std/modules.wfg"
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe1955 -- --ignored --nocapture --test-threads 1 > "$RUNNER_TEMP/out.txt" 2>&1 || true
+          grep -E '^(error|warning: unused)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true
+          grep -E 'panicked|test result' -A3 "$RUNNER_TEMP/out.txt" | head -60 || true
+          grep -oE 'PROBE .*' "$RUNNER_TEMP/out.txt" | cut -c1-1000 || true

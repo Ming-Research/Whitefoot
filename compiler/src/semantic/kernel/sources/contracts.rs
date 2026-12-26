@@ -101,6 +101,45 @@ pub(crate) enum ClauseKind {
     LocalInvariant,
 }
 
+/// A function parameter's or an interface member's contract at one actual
+/// [FN-5], by its place in [`ContractTable::formals`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct FormalContractId(u32);
+
+/// Whose contract is asked for: a declaration's own, or the formal's that a
+/// call through a function parameter is judged by.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ContractOf {
+    Function(FunctionId),
+    Formal(FormalContractId),
+}
+
+impl From<FunctionId> for ContractOf {
+    fn from(function: FunctionId) -> Self {
+        Self::Function(function)
+    }
+}
+
+impl IrAnalysisCall {
+    /// Whose contract the call is judged by [FN-5]: the formal's at a call
+    /// through one, and else the callee's. `None` where no table was to hold
+    /// the formal's.
+    pub(crate) fn judged_by(&self) -> Option<ContractOf> {
+        match &self.formal_contract {
+            None => Some(self.callee.into()),
+            Some(contract) => contract.formal.map(ContractOf::Formal),
+        }
+    }
+}
+
+/// The clauses of one declaration, taken out of the table under the id its
+/// formation kept them by.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DeclaredContract {
+    pub(crate) requires: Vec<Contract>,
+    pub(crate) ensures: Vec<Contract>,
+}
+
 /// Every function's formed requirements, postconditions and loop header and
 /// local invariants, and every type's declared invariants, each in source
 /// order, with the certificate written after each local invariant and each
@@ -111,6 +150,8 @@ pub(crate) enum ClauseKind {
 pub(crate) struct ContractTable {
     requires: HashMap<FunctionId, Vec<Contract>>,
     ensures: HashMap<FunctionId, Vec<Contract>>,
+    /// Each formal's contract at each of its actuals, by [`FormalContractId`].
+    formals: Vec<DeclaredContract>,
     headers: HashMap<FunctionId, Vec<Contract>>,
     locals: HashMap<FunctionId, Vec<Contract>>,
     /// The node of each range clause inactive at the function's concrete
@@ -145,17 +186,40 @@ impl ContractTable {
         keep(contracts, contract);
     }
 
-    /// The contract of the declaration `from`, taken out of the table into
-    /// one of its own as `to`'s, for a declaration whose id is no function's
-    /// of the unit. `None` where it has no postcondition.
-    pub(crate) fn take_declaration(&mut self, from: FunctionId, to: FunctionId) -> Option<Self> {
-        let requires = self.requires.remove(&from).unwrap_or_default();
-        let ensures = self.ensures.remove(&from)?;
-        Some(Self {
-            requires: HashMap::from([(to, requires)]),
-            ensures: HashMap::from([(to, ensures)]),
-            ..Self::default()
-        })
+    /// The contract of the declaration `from`, taken out of the table, for a
+    /// declaration whose id is no function's of the unit.
+    pub(crate) fn take_declaration(&mut self, from: FunctionId) -> DeclaredContract {
+        self.inactive.remove(&from);
+        DeclaredContract {
+            requires: self.requires.remove(&from).unwrap_or_default(),
+            ensures: self.ensures.remove(&from).unwrap_or_default(),
+        }
+    }
+
+    /// A copy of the contract of `of`.
+    pub(crate) fn declared(&self, of: impl Into<ContractOf>) -> DeclaredContract {
+        let of = of.into();
+        DeclaredContract {
+            requires: self.requirements(of).to_vec(),
+            ensures: self.postconditions(of).to_vec(),
+        }
+    }
+
+    /// Keeps a formal's contract at one actual.
+    pub(crate) fn add_formal(&mut self, contract: DeclaredContract) -> Option<FormalContractId> {
+        let id = u32::try_from(self.formals.len()).ok()?;
+        self.formals.push(contract);
+        Some(FormalContractId(id))
+    }
+
+    /// A table that holds the contracts of `declarations` alone.
+    pub(crate) fn of_declarations(declarations: impl IntoIterator<Item = (FunctionId, DeclaredContract)>) -> Self {
+        let mut table = Self::default();
+        for (function, contract) in declarations {
+            table.requires.insert(function, contract.requires);
+            table.ensures.insert(function, contract.ensures);
+        }
+        table
     }
 
     /// The clauses of this table beside the invariants the types of `unit`
@@ -309,19 +373,25 @@ impl ContractTable {
         at_site(self.locals.get(&function)?, site)
     }
 
-    /// The requirements of `function`, in source order.
-    pub(crate) fn requirements(&self, function: FunctionId) -> &[Contract] {
-        self.requires.get(&function).map_or(&[], Vec::as_slice)
+    /// The requirements of `of`, in source order.
+    pub(crate) fn requirements(&self, of: impl Into<ContractOf>) -> &[Contract] {
+        match of.into() {
+            ContractOf::Function(function) => self.requires.get(&function).map_or(&[], Vec::as_slice),
+            ContractOf::Formal(formal) => self.formals.get(formal.0 as usize).map_or(&[], |formal| formal.requires.as_slice()),
+        }
     }
 
-    /// The postconditions of `function`, in source order.
-    pub(crate) fn postconditions(&self, function: FunctionId) -> &[Contract] {
-        self.ensures.get(&function).map_or(&[], Vec::as_slice)
+    /// The postconditions of `of`, in source order.
+    pub(crate) fn postconditions(&self, of: impl Into<ContractOf>) -> &[Contract] {
+        match of.into() {
+            ContractOf::Function(function) => self.ensures.get(&function).map_or(&[], Vec::as_slice),
+            ContractOf::Formal(formal) => self.formals.get(formal.0 as usize).map_or(&[], |formal| formal.ensures.as_slice()),
+        }
     }
 
-    /// The requirement of `function` its `requires` clause `clause` writes.
-    pub(crate) fn requirement(&self, function: FunctionId, clause: &NodePath) -> Option<&Contract> {
-        self.requirements(function)
+    /// The requirement of `of` its `requires` clause `clause` writes.
+    pub(crate) fn requirement(&self, of: impl Into<ContractOf>, clause: &NodePath) -> Option<&Contract> {
+        self.requirements(of)
             .iter()
             .find(|contract| contract.node.components().starts_with(clause.components()))
     }
@@ -883,18 +953,14 @@ pub(crate) fn requirement_goal(
     point: Point,
     record: &ObligationRecord,
 ) -> Result<Result<Formed, Unsupported>, StateFailure> {
-    let ObligationSubject::CallRequirement {
-        callee,
-        requires_clause,
-        ..
-    } = &record.subject
+    let ObligationSubject::CallRequirement { requires_clause, .. } = &record.subject
     else {
         return Ok(Err(Unsupported::NoInstruction));
     };
     let Some((index, _, call)) = next_call(state, point) else {
         return Ok(Err(Unsupported::NoInstruction));
     };
-    let Some(contract) = walk.context.contracts.requirement(*callee, requires_clause) else {
+    let Some(contract) = call.judged_by().and_then(|of| walk.context.contracts.requirement(of, requires_clause)) else {
         return Ok(Err(Unsupported::NoContract));
     };
     let binder = Binder::Call {
@@ -1273,13 +1339,11 @@ pub(crate) fn launch(
     point: Point,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
-    if call.formal_effects.is_some() {
-        // A function-kind formal's contract is the formal's, which the
-        // contract table does not hold.
-        walk.open(point, Unsupported::FormalContract);
-        crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::FormalContract);
+    let Some(of) = call.judged_by() else {
+        walk.open(point, Unsupported::NoContract);
+        crate::semantic::kernel::invariant::boundary::unjudged(walk, point, &Unsupported::NoContract);
         return Ok(());
-    }
+    };
     let after = Point {
         block: point.block,
         index: point.index + 1,
@@ -1296,7 +1360,7 @@ pub(crate) fn launch(
     // known, so it is listed as unformed.
     let recorded = !walk.guarded(point, RecordKind::CallRequirement).is_empty();
     let listed = walk.sources.unformed.len();
-    for contract in contracts.requirements(call.callee) {
+    for contract in contracts.requirements(of) {
         let range = matches!(contract.formed, Ok(FormedRelation::Forall(_)));
         if recorded && !contract.moved && matches!(contract.formed, Ok(FormedRelation::Plain(_))) {
             continue;
@@ -1352,7 +1416,10 @@ fn requirements_derived(
         results: None,
     };
     let (mut goals, mut unjudged) = (Vec::new(), None);
-    for contract in walk.context.contracts.requirements(call.callee) {
+    let Some(of) = call.judged_by() else {
+        return Ok(Err(Unsupported::NoContract));
+    };
+    for contract in walk.context.contracts.requirements(of) {
         let listed = walk.sources.unformed.len();
         match call_requirement(walk, state, &binder, contract, None)? {
             Ok(formed) => {
@@ -1399,11 +1466,12 @@ pub(crate) fn deliver(
     result: IrValueId,
     call: &IrAnalysisCall,
 ) -> Result<(), StateFailure> {
-    if call.formal_effects.is_some() {
+    // Its launch lists such a call as not judged.
+    let Some(of) = call.judged_by() else {
         return Ok(());
-    }
+    };
     if walk.context.judged_alone(state, point)
-        && (!walk.context.contracts.postconditions(call.callee).is_empty()
+        && (!walk.context.contracts.postconditions(of).is_empty()
             || crate::semantic::kernel::invariant::boundary::guarantees(walk, state, call, result)?)
     {
         match requirements_derived(walk, state, derivation, before, call)? {
@@ -1420,7 +1488,7 @@ pub(crate) fn deliver(
     let contracts = walk.context.contracts;
     let value = state.class(result)?;
     let mut facts = super::measures::stored(state, call, (before, after))?;
-    for contract in contracts.postconditions(call.callee) {
+    for contract in contracts.postconditions(of) {
         let results = Results::of(contract, value);
         let binder = binder_at(Some(results));
         let fact = match &contract.formed {

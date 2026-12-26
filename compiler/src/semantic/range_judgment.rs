@@ -133,26 +133,24 @@ pub(crate) fn takes_part(
     let mut calls = false;
     for_each_call(
         function.body.as_deref().unwrap_or_default(),
-        &mut |callee, _| {
+        &mut |callee, _, _| {
             calls |= boundary(callee);
         },
     );
     calls
 }
 
-/// Visits every ordinary call in `statements` with its callee and its call
-/// node.
-pub(crate) fn for_each_call(
-    statements: &[super::model::CheckedStatement],
-    visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-) {
+/// What [`for_each_call`] visits a call with: its callee, its call node and,
+/// at a call through a function parameter, the formal's contract [FN-5].
+pub(crate) type CallVisitor<'v> =
+    dyn FnMut(super::model::FunctionId, &crate::NodePath, Option<&super::model::CheckedCallContract>) + 'v;
+
+/// Visits every ordinary call in `statements`.
+pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit: &mut CallVisitor<'_>) {
     use super::model::{CheckedStatement, expression_children};
-    fn expression(
-        value: &super::model::CheckedExpression,
-        visit: &mut dyn FnMut(super::model::FunctionId, &crate::NodePath),
-    ) {
-        if let super::model::CheckedExpression::UserCall { function, call, .. } = value {
-            visit(*function, call);
+    fn expression(value: &super::model::CheckedExpression, visit: &mut CallVisitor<'_>) {
+        if let super::model::CheckedExpression::UserCall { function, call, formal_contract, .. } = value {
+            visit(*function, call, formal_contract.as_deref());
         }
         for child in expression_children(value) {
             expression(child, visit);
@@ -359,7 +357,7 @@ pub(crate) fn ensures_something<'program>(
     callee: impl Fn(super::model::FunctionId) -> Option<&'program CheckedFunction>,
 ) -> bool {
     let mut found = false;
-    for_each_call(std::slice::from_ref(statement), &mut |function, _| {
+    for_each_call(std::slice::from_ref(statement), &mut |function, _, _| {
         found |= callee(function).is_none_or(|callee| {
             !callee.postconditions.is_empty() || !callee.range_facts.postconditions.is_empty()
         });

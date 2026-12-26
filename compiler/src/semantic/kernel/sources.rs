@@ -210,9 +210,6 @@ pub(crate) enum Unsupported {
     Unformed(String),
     /// No reachable block holds the record's instruction.
     Unreached,
-    /// A call through a function-kind formal, whose contract is the
-    /// formal's, which the contract table does not hold.
-    FormalContract,
     /// A computed value equality whose parts are not listed.
     EqualityParts,
     /// A range goal or fact the derivation cannot express.

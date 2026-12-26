@@ -664,7 +664,7 @@ impl<'unit> TypeContext<'unit> {
         let mut callees = std::collections::HashMap::new();
         crate::semantic::range_judgment::for_each_call(
             function.body.as_deref().unwrap_or_default(),
-            &mut |callee, call| {
+            &mut |callee, call, _| {
                 callees.insert(call.clone(), callee);
             },
         );

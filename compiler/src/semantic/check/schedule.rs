@@ -83,12 +83,7 @@ impl Checker<'_, '_> {
                 .collect::<Vec<_>>(),
         };
         let const_parameter_types: HashMap<_, _> = self.types.const_generic_types().collect();
-        let const_generics = ConstGenericNames::new(
-            const_parameter_types
-                .keys()
-                .filter_map(|id| Some((*id, self.types.declarations.declaration_spelling(*id).ok()?)))
-                .collect(),
-        );
+        let const_generics = self.types.const_generic_names();
         let type_spellings = self.types.diagnostic_constant_type_spellings();
         let copy_type_parameters = self.types.copy_type_parameters();
         #[cfg(test)]
@@ -705,9 +700,20 @@ const fn records_states() -> bool {
     false
 }
 
+impl super::TypeContext<'_> {
+    /// The name each const generic of the unit is declared with.
+    pub(super) fn const_generic_names(&self) -> ConstGenericNames {
+        ConstGenericNames::new(
+            self.const_generic_types()
+                .filter_map(|(id, _)| Some((id, self.declarations.declaration_spelling(id).ok()?)))
+                .collect(),
+        )
+    }
+}
+
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
-struct CheckerNames<'t> {
+pub(super) struct CheckerNames<'t> {
     tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
@@ -724,7 +730,7 @@ struct CheckerNames<'t> {
 }
 
 impl<'t> CheckerNames<'t> {
-    fn new(
+    pub(super) fn new(
         types: &'t super::TypeContext<'_>,
         functions: &'t [CheckedFunctionInventory],
         supplied: &'t [bool],
@@ -744,7 +750,7 @@ impl<'t> CheckerNames<'t> {
         }
     }
 
-    fn node(&self, path: &crate::NodePath) -> Option<String> {
+    pub(super) fn node(&self, path: &crate::NodePath) -> Option<String> {
         self.tree.source_spelling(self.tree.node_with_path(path)?).ok()
     }
 
@@ -763,7 +769,7 @@ impl<'t> CheckerNames<'t> {
             .map(|checked| checked.function.name.clone())
     }
 
-    fn module(&self, module: crate::ModuleId) -> Option<String> {
+    pub(super) fn module(&self, module: crate::ModuleId) -> Option<String> {
         let record = self.bundle.module(module)?;
         Some(format!("{}{}", record.record_prefix(), record.path().join("/")))
     }

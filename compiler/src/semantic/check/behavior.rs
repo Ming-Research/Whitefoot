@@ -2,6 +2,7 @@
 //! These identities exist only during checking and monomorphization.
 
 mod contracts;
+pub(super) mod supplied;
 
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};

@@ -27,9 +27,9 @@ use super::identity::{self, CarriedIdentity, Position};
 pub(crate) use super::limit::Owner;
 use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
-use crate::ir::{IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
+use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::entailment::{EntailmentCallee, Entries};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::{GivenResult, StorageRow, Types};
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};
@@ -90,6 +90,18 @@ pub(crate) fn written(row: &EntailmentCallee) -> impl Iterator<Item = Taken> + '
             && row
                 .parameter_writes
                 .get(taken.ordinal as usize)
+                .is_some_and(|writes| !writes.is_empty())
+    })
+}
+
+/// The reference arguments `call`, of the callee of `row`, may write that are
+/// positions: at a call through a function parameter those the formal's row
+/// writes [FN-5, EFF-5].
+pub(crate) fn written_by(row: &EntailmentCallee, call: &IrAnalysisCall) -> impl Iterator<Item = Taken> {
+    row_parameters(row).filter(move |taken| {
+        taken.referent()
+            && call
+                .row(row, taken.ordinal as usize, Entries::Writes)
                 .is_some_and(|writes| !writes.is_empty())
     })
 }

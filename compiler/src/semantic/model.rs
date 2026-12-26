@@ -3799,6 +3799,9 @@ pub(crate) struct CheckedContractFrame {
 /// The authoritative contract surface of one bound call [FN-5].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedCallContract {
+    /// The formal's contract at this actual in the unit's contract table,
+    /// where the unit keeps one.
+    pub(crate) formal: Option<super::kernel::sources::contracts::FormalContractId>,
     pub(crate) requirements: Vec<super::goal::CheckedRequirement>,
     pub(crate) held_parameters: Vec<u32>,
     /// One accepted formal-requires => actual-requires implication for every

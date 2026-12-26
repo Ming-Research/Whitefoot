@@ -2026,6 +2026,10 @@ pub enum UnsupportedSemanticFeature {
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.
     UnjudgedSeparationCertificate,
+    /// Under the draft's rules, a function supplied for a formal whose
+    /// contract, or the formal's, has a clause the new checker cannot form or
+    /// judge [FN-4, REL-6].
+    UnjudgedBinding,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

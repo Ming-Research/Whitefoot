@@ -1941,6 +1941,31 @@ pub(super) fn linear_scope_exit_repair(kind: LinearValueKind, name: &str) -> Str
 /// name.
 pub(super) const UNNAMED_SUPPLIED_READ: &str = "state the clause that reads this place in the formal's contract, or remove it from the supplied function's contract";
 
+/// [REL-6] a supplied function requires what the formal's requirements do not
+/// give. `written` is its clause, quoted; `instance` is it over the formal's
+/// parameters.
+pub(super) fn unmet_supplied_requirement(instance: &str, formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "add `requires {instance}` to the contract of the formal `{formal}`, which each call through it then establishes; or weaken or remove {written} in the contract of the supplied `{supplied}`"
+    )
+}
+
+/// [REL-6] a formal promises what the supplied function's contract and row do
+/// not give.
+pub(super) fn unmet_formal_promise(instance: &str, formal: &str, supplied: &str, written: &str) -> String {
+    format!(
+        "state in the contract of the supplied `{supplied}` a postcondition that gives `{instance}`, and make its body establish it; or weaken or remove {written} in the contract of the formal `{formal}`"
+    )
+}
+
+/// [REL-4, REL-6] a formal's postcondition reads an element that need not be
+/// there once the supplied function has returned.
+pub(super) fn unbounded_bound_read(bound: &str, formal: &str, written: &str) -> String {
+    format!(
+        "add `requires {bound}` to the contract of the formal `{formal}` where the supplied function leaves both sides as they were; or state it as a postcondition of both functions, before {written}"
+    )
+}
+
 /// [EFF-5] a call reads, in a contract, a place below one reference parameter
 /// of the enclosing function that this function does not name, beside a write
 /// through another.

@@ -92,7 +92,20 @@ impl Checker<'_, '_> {
         // range clauses). Give it a separate frame, restoring the caller's
         // scratch on every result, including a source or capability failure.
         let saved = std::mem::take(self.body);
-        let result = self.form_contract_read_footprint(check_context, signature);
+        let own = self
+            .types
+            .signatures
+            .get(signature.id.0 as usize)
+            .is_some_and(|own| own.node == signature.node);
+        let result = if own {
+            self.form_contract_read_footprint(check_context, signature)
+        } else {
+            // The contract of a formal, which a call through it judges by.
+            self.formed_apart(signature, |checker, signature| {
+                checker.form_contract_read_footprint(check_context, signature)
+            })
+            .map(|(reads, _)| reads)
+        };
         *self.body = saved;
         result
     }
