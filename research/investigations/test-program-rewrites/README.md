@@ -43,6 +43,9 @@ The scan cannot parse rows inside replacement tables, diagnostic strings and
 - `driver::pinned_repairs::unavailable_summaries::reference_summary_must_be_unavailable_and_sufficient`,
   its `reference-summary-contradicts-a-branch.wf` program: the branch contradicts
   the summary.
+- `driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs`,
+  its pairs `op5-neg-redundant-proved.wf` and `op5-neg-redundant-refuted.wf`:
+  the decided condition is what they reject.
 - `driver::tests::decided_conditions` (four tests): they assert what the new
   checker decides.
 - `semantic::tests::references::an_entry_another_entry_covers_is_refused_at_the_row`:
@@ -91,6 +94,8 @@ it; the active rules accept each one.
 
 `semantic::tests`:
 
+- `entailment::origin_transport_retains_definitions_and_signed_parents`:
+  `ent4-pos-origin-named-conversion` (OP-5).
 - `counted_ranges::continue_cleanup_retains_target_and_reverse_scope_release_order`:
   `continue-pos-cleanup` (OP-5).
 - `loop_permission::indexed_marks_and_record_fields_retain_their_family_contracts`:
