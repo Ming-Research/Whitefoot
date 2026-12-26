@@ -109,4 +109,158 @@ theorem viewNames_injective (xs : List (ActId × MemberAt)) (a b : Root) (h : vi
   | nil => exact h
   | cons x xs ih => exact swapOwner_injective _ _ (ih _ _ h)
 
+/-! ## A machine whose frames are the source's
+
+`Machine.asSource` leaves the strands as they are. What reads an arrival names
+its activation by the running frame and tells one arrival from the next by the
+strands, so an execution is read through `Machine.asStatements`: each frame of a
+member is one of the activation whose statements it runs. -/
+
+/-- A member as its statements read themselves: they name the activation that
+reached the site, whose every binding is its own. -/
+def MemberAt.whole (w : MemberAt) : MemberAt := { w with outer := [], given := [] }
+
+/-- A point of a member as the source's statements have it. -/
+def SourcePt.asStatement (names : Root → Root) (pt : SourcePt) : SourcePt :=
+  match pt.caller with
+  | some (.member w) => { pt with caller := some (.member w.whole) }
+  | some (.launch range refs inside) =>
+    { pt with caller := some (.launch range (refs.map fun x => (x.1, x.2.renamed names)) (inside.map MemberAt.whole)) }
+  | _ => pt
+
+/-- A frame of a member as one of the activation whose statements it runs. -/
+def Frame.asStatement (names : Root → Root) (f : Frame SourcePt) : Frame SourcePt :=
+  { f with
+    point := f.point.asStatement names
+    act := (f.point.inside.map (·.base)).getD f.act
+    dests := f.dests.map (Place.renamed names) }
+
+/-- Whether a point stands between two statements of the source, where no row
+of the source does: at the end of a member that is no call, where the machine
+takes a member off its strand; at the edge out of a run; and where the starting
+strand goes on after the iterations of a counted loop. -/
+def SiteCode.between (c : SiteCode) (pt : SourcePt) : Bool :=
+  let after := (pt.phase == runLeavePhase && c.inRun pt.fn pt.pos) ||
+    (pt.phase == loopLaunchPhase && c.isLoop pt.fn pt.pos)
+  match pt.caller with
+  | none => after
+  | some (.member _) => pt.phase == memberReturnPhase || after
+  | _ => false
+
+/-- Whether a member is an iteration of a counted loop of the code. -/
+def SiteCode.iteration (c : SiteCode) (w : MemberAt) : Bool :=
+  w.region.getLast? == some 0 && c.isLoop w.fn w.region.dropLast
+
+/-- Whether the row at a point is one of the launch of a run: it begins the
+run's members, or reads what they are given. -/
+def SiteCode.launchesRun (c : SiteCode) (pt : SourcePt) : Bool := (c.siteAt pt).any fun s => s.form == .run
+
+/-- Whether the row at a point is one of a counted loop that is a site, but for
+its body's own: the loop's header, the launch of its iterations, the end of an
+iteration, and the point its starting strand goes on at when they have ended. -/
+def SiteCode.loopStep (c : SiteCode) (pt : SourcePt) : Bool :=
+  (c.siteAt pt).any (fun s => s.form != .run) ||
+    ((pt.phase == 2 || pt.phase == loopLaunchPhase) && c.isLoop pt.fn pt.pos) ||
+    match pt.caller with
+    | some (.member w) => pt.phase == memberReturnPhase && c.iteration w
+    | _ => false
+
+/-- A strand as the source's statements have it. One that stands between two of
+them waits: it executes no row of the source there. -/
+def Strand.asStatements (c : SiteCode) (names : Root → Root) (st : Strand SourcePt) : Strand SourcePt :=
+  { st with
+    frames := st.frames.map (Frame.asStatement names)
+    mode := match st.frames with
+      | f :: _ => if c.between f.point then .joining [] [] f.point else st.mode
+      | [] => st.mode }
+
+/-- A machine as an execution of the source's statements has it: `asSource`,
+with each frame of a member the reaching activation's. A code with no site has
+no member. -/
+def Machine.asStatements (c : SiteCode) (m : Machine SourcePt) : Machine SourcePt :=
+  if c.sites.isEmpty then m
+  else { m.asSource with strands := m.strands.map (Strand.asStatements c (viewNames m.running)) }
+
+/-- Whether every frame of a machine is outside any member but a call, and none
+stands between two statements. -/
+def Machine.CallsOnly (c : SiteCode) (m : Machine SourcePt) : Prop :=
+  ∀ st ∈ m.strands, ∀ f ∈ st.frames,
+    (f.point.caller = none ∨ ∃ act, f.point.caller = some (.call act)) ∧ c.between f.point = false
+
+/-- A machine of calls alone is read as it is. -/
+theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) :
+    m.asStatements c = m := by
+  have inside : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none := by
+    intro st hst f hf
+    rcases (h st hst f hf).1 with plain | ⟨act, call⟩
+    · simp only [SourcePt.inside, plain]
+    · simp only [SourcePt.inside, call]
+  have frames : ∀ fs : List (Frame SourcePt), (∀ f ∈ fs, f.point.inside = none) → runningMembers fs = [] := by
+    intro fs
+    induction fs with
+    | nil => exact fun _ => rfl
+    | cons f fs ih =>
+      intro h
+      simp only [runningMembers, h f List.mem_cons_self]
+      exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
+  have none_ : m.running = [] :=
+    List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (inside st hst)
+  have frame : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.asStatement (viewNames []) = f := by
+    intro st hst f hf
+    have point : f.point.asStatement (viewNames []) = f.point := by
+      rcases (h st hst f hf).1 with plain | ⟨act, call⟩
+      · simp only [SourcePt.asStatement, plain]
+      · simp only [SourcePt.asStatement, call]
+    have act : (f.point.inside.map (·.base)).getD f.act = f.act := by
+      simp only [inside st hst f hf, Option.map_none, Option.getD_none]
+    have dests : f.dests.map (Place.renamed (viewNames [])) = f.dests := List.map_id f.dests
+    simp only [Frame.asStatement, point, act, dests]
+  have strand : ∀ st ∈ m.strands, st.asStatements c (viewNames []) = st := by
+    intro st hst
+    have same : st.frames.map (Frame.asStatement (viewNames [])) = st.frames :=
+      (List.map_congr_left (frame st hst)).trans (List.map_id _)
+    have mode : (match st.frames with
+        | f :: _ => if c.between f.point then .joining [] [] f.point else st.mode
+        | [] => st.mode) = st.mode := by
+      split
+      · rename_i f rest eq
+        have out : c.between f.point = false := (h st hst f (by rw [eq]; exact List.mem_cons_self)).2
+        simp only [out, Bool.false_eq_true, ↓reduceIte]
+      · rfl
+    simp only [Strand.asStatements, same, mode]
+  have strands : m.strands.map (Strand.asStatements c (viewNames [])) = m.strands :=
+    (List.map_congr_left strand).trans (List.map_id _)
+  unfold Machine.asStatements
+  split
+  · rfl
+  · rw [Machine.asSource_plain inside, none_, strands]
+
+/-- The strands of a machine keep their identities where the source's
+statements read it. -/
+theorem Machine.asStatements_ids (c : SiteCode) (m : Machine SourcePt) :
+    (m.asStatements c).strands.map (·.id) = m.strands.map (·.id) := by
+  unfold Machine.asStatements
+  split
+  · rfl
+  · show (m.strands.map (Strand.asStatements c (viewNames m.running))).map (·.id) = _
+    rw [List.map_map]
+    rfl
+
+/-- An execution starts outside any member. -/
+theorem Machine.start_callsOnly (c : SiteCode) : (Machine.start c : Machine SourcePt).CallsOnly c := by
+  have entry : (Code.entry c : SourcePt).caller = none ∧ (Code.entry c : SourcePt).phase = 0 := by
+    show c.base.source.entryPt.caller = none ∧ c.base.source.entryPt.phase = 0
+    unfold Source.entryPt
+    split
+    · unfold entryOf entryWith
+      split <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  intro st hst f hf
+  obtain rfl := List.mem_singleton.mp hst
+  obtain rfl := List.mem_singleton.mp hf
+  refine ⟨.inl entry.1, ?_⟩
+  show c.between (Code.entry c) = false
+  simp only [SiteCode.between, entry.1, entry.2]
+  rfl
+
 end Kernel

@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.MemberView
 import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
@@ -474,11 +475,14 @@ root's version is what the store holds and each fact whose condition holds is
 true (`Covers`). A member that overlaps an earlier one may arrive before the
 earlier one has written, so nothing is said of an execution once it overlaps
 members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
-says what every place holds at the end of the members. -/
+says what every place holds at the end of the members. The states are of the
+source's statements, so the arrivals are read as those have them
+(`Machine.asStatements`): a member run in order is a statement of the activation
+that reached its site [PAR-1, PAR-2]. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        referentBinding (fromStart ms),
+        referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))),
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 
 /-- No machine the program's execution reaches from `start` under `env` has a

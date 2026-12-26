@@ -105,10 +105,11 @@ theorem coveredInOrder (covered : StepStaysCovered) (accepts : R.Accepts src) (h
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) :
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) :=
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      ((m :: prior).map (Machine.asStatements (R.code src))) :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
-    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (m :: prior)
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) _
     (h.inOrder.describes free m prior ex none_)
 
 /-- No strand is stuck for a reason of an operation's, a subscript's or a
@@ -243,6 +244,32 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
+/-- Where every ready strand of an execution is covered, as the source's
+statements read it, so is every arrival. -/
+theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
+    (cov : ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      (ms.map (Machine.asStatements (R.code src)))) :
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+        (R.symbolic src).opens referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))),
+      ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2 := by
+  refine covered_arrivals_of (R.setting src) ?_ ?_ cov
+  · intro n hn
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hn
+    rw [Machine.asStatements_ids]
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
+    exact strandIds_nodup (execution_reaches ex i m hi)
+  · intro n hn a ha
+    have first : (fromStart (ms.map (Machine.asStatements (R.code src))))[0]? =
+        some ((Machine.start (R.code src) : Machine SourcePt).asStatements (R.code src)) := by
+      show (ms.map (Machine.asStatements (R.code src))).reverse[0]? = _
+      rw [← List.map_reverse, List.getElem?_map]
+      show ((fromStart ms)[0]?).map _ = _
+      rw [(execution_steps ex).1, Option.map_some]
+    rw [first, Machine.asStatements_callsOnly (Machine.start_callsOnly _)] at hn
+    cases hn
+    exact ready_start (R.code src) env ha
+
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
@@ -254,7 +281,6 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
-      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
+    exact arrivalsAsStatements ex (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
 
 end Kernel

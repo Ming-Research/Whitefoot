@@ -241,16 +241,21 @@ def reader : Reader :=
     hostArguments := fun _ _ _ _ => []
     inputTy := fun _ _ => none }
 
+/-- What SAFE-2 reads of an execution of the code: its arrivals, as the
+source's statements have them. -/
+def readArrivals (ms : List (Machine SourcePt)) : List (SourcePt × ArrivalAt setting) :=
+  arrivals (ms.map (Machine.asStatements storedCode))
+
 /-- SAFE-2 asks of exactly the executions that overlap no members. -/
 theorem factsHoldAt_iff (p : SourceProgram) (env : Env) :
     reader.FactsHoldAt p env {} ↔
-      ∀ ms, Execution storedCode env ms → (∀ m ∈ ms, NoneTaken m) → ∀ x ∈ arrivals ms, Covered x :=
+      ∀ ms, Execution storedCode env ms → (∀ m ∈ ms, NoneTaken m) → ∀ x ∈ readArrivals ms, Covered x :=
   ⟨fun h ms ex => h ms ((executionFrom_start ms).mpr ex), fun h ms ex => h ms ((executionFrom_start ms).mp ex)⟩
 
 /-- SAFE-2 asks nothing of the overlapped execution: it holds of the program
 wherever every other execution's arrivals are covered. -/
 theorem asks_nothing_of_overlapped (p : SourceProgram)
-    (h : ∀ ms, Execution storedCode overlapTaken ms → ms ≠ overlapped → ∀ x ∈ arrivals ms, Covered x) :
+    (h : ∀ ms, Execution storedCode overlapTaken ms → ms ≠ overlapped → ∀ x ∈ readArrivals ms, Covered x) :
     reader.FactsHoldAt p overlapTaken {} :=
   (factsHoldAt_iff p overlapTaken).mpr fun ms ex takes =>
     h ms ex fun e => overlapped_takes (e ▸ takes)
@@ -258,7 +263,7 @@ theorem asks_nothing_of_overlapped (p : SourceProgram)
 /-- Of an environment that overlaps nothing SAFE-2 asks every execution. -/
 theorem asks_in_order (p : SourceProgram) (env : Env) :
     reader.FactsHoldAt p env.inOrder {} ↔
-      ∀ ms, Execution storedCode env.inOrder ms → ∀ x ∈ arrivals ms, Covered x :=
+      ∀ ms, Execution storedCode env.inOrder ms → ∀ x ∈ readArrivals ms, Covered x :=
   (factsHoldAt_iff p env.inOrder).trans
     ⟨fun h ms ex => h ms ex (untaken ex), fun h ms ex _ => h ms ex⟩
 

@@ -287,7 +287,8 @@ theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapp
 newest machine is `NoneTaken`.
 
 - `describes`: every strand that executes a row next is reached by a symbolic
-  run of its activation (`ArrivalsDescribedIn`).
+  run of its activation (`ArrivalsDescribedIn`), as the source's statements read
+  the execution (`Machine.asStatements`).
 - `stops`: where the states cover those strands, no strand of the newest
   machine is stuck for a reason of an operation's, a subscript's or a run's,
   since acceptance derived its obligation. A strand that waits at a guard is
@@ -296,11 +297,13 @@ structure DescribedInOrder : Prop where
   describes : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → NoneTaken m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      ((m :: prior).map (Machine.asStatements (R.code src)))
   stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) →
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+      ((m :: prior).map (Machine.asStatements (R.code src))) →
     ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
       stuckOwner why ≠ some .operations
 
