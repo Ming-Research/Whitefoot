@@ -296,7 +296,7 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
           exact True.intro
         · rw [root]
           exact True.intro
-        · have near := (StackOrder.destsBelow reach mem above habove q hq).1
+        · have near := (StackOrder.destsBelow reach mem above habove q (List.mem_of_getElem? hq)).1
           have top : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
           have ids := ExitHistory.frame_ids reach run.2.1 mem
           rw [root] at near ⊢
