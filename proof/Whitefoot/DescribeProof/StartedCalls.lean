@@ -115,8 +115,8 @@ theorem transfer_congr {derives : State σ → Obligation → Bool} {l l' : SPt 
   | step p acts => simp only [transferRule, same p List.mem_cons_self]
   | join j f ins =>
     have looks : ∀ (ins : List (SPt × List (Act σ))), (∀ x ∈ ins, l x.1 = l' x.1) →
-        ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l p).map fun st => st.applyAll acts) =
-          ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l' p).map fun st => st.applyAll acts) := by
+        ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l p).map fun (st : State σ) => st.applyAll acts) =
+          ins.mapM (fun ((p, acts) : SPt × List (Act σ)) => (l' p).map fun (st : State σ) => st.applyAll acts) := by
       intro ins
       induction ins with
       | nil => intro _; rfl

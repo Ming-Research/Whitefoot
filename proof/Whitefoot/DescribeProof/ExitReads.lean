@@ -138,7 +138,7 @@ theorem payloadFrame_made (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {
     ∃ g, payloadFrame σ f c.result rt = some g ∧ True := by
   unfold payloadFrame
   simp only [Option.bind_eq_bind]
-  refine bind_made (P := fun e => e = result) ⟨result, look, rfl⟩ ?_
+  refine bind_made (P := fun e => result = e) ⟨result, look, rfl⟩ ?_
   rintro _ rfl
   refine bind_made (P := fun fields => fields.map (·.name) = rt.binds.map (·.bound)) (mapM_made _ fun b mem => ?_)
     fun fields names => ?_
@@ -149,7 +149,7 @@ theorem payloadFrame_made (laws : StateLaws σ) {f : RelFrame σ.toRelSetting} {
       simp [stepPayload, held, variants, index, tag, declared, Cursor.value?, Cursor.part, here]
     refine bind_made (P := fun r => r = (.value w', el, false)) ⟨_, stepped, rfl⟩ ?_
     rintro _ rfl
-    refine bind_made (P := fun v => v = w') ⟨w', rfl, rfl⟩ ?_
+    refine bind_made (P := fun v => w' = v) ⟨w', rfl, rfl⟩ ?_
     rintro _ rfl
     have whole : typedHeld σ (.owned w') el = true := by
       unfold typedHeld
