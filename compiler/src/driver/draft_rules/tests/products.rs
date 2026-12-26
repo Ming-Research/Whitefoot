@@ -94,6 +94,8 @@ fn a_product_by_a_constant_length_is_the_product_a_contract_names() {
     };
     let product = "  requires (n * m) * x <= 100_u64;\n";
     let sum = "  requires (n + 1_u64) * x <= 100_u64;\n";
+    // `x <= 2^63` follows, too much for the intervals of `more` and `x`.
+    let large = "  requires (n + 1_u64) * x <= 9223372036854775808_u64;\n";
     assert_programs(vec![
         ("a product", by_length("n * m", product, ""), Accepted),
         ("a product, no bound", by_length("n * m", "", ""), Rejected("OP-17", "a.len * x")),
@@ -101,7 +103,8 @@ fn a_product_by_a_constant_length_is_the_product_a_contract_names() {
         ("a product, another result", by_length("n * m", product, "  ensures r == n * x;\n"), Rejected("REL-6", "")),
         ("a sum", by_length("n + 1", sum, ""), Accepted),
         ("a sum, no bound", by_length("n + 1", "", ""), Rejected("OP-17", "a.len * x")),
-        ("a value of the body", computed(sum), Rejected("OP-17", "more * x")),
+        ("a sum, a large bound", by_length("n + 1", large, ""), Accepted),
+        ("a value of the body, a large bound", computed(large), Rejected("OP-17", "more * x")),
         ("a value of the body, by intervals", computed("  requires x <= 100_u64;\n"), Accepted),
     ]);
 }
