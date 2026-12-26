@@ -118,8 +118,4 @@ def run (L : Lowered) : String :=
 -- A firing through a watch writes a state its handle may only read.
 #eval expectEq "a firing through a watch" (missed (waits (fire := cancelFire "CancelWatch"))).isEmpty false
 
--- What each control misses, for the plan of #1896.
-#eval IO.println s!"close: {missed (waits (closeWatch := close "CancelWatch" false))}"
-#eval IO.println s!"fire: {missed (waits (fire := cancelFire "CancelWatch"))}"
-
 end OwnCancel
