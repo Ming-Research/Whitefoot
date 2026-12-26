@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
 import Whitefoot.RowReasons
@@ -144,6 +145,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads; #1880 owes its premises).
+- `counted`: each range a machine holds has a count that is a `u64`, whether
+  or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
   type (part L3, #762) [CONST-2].
 - `attempts`: each access a row attempts, whether or not it completes, is its
@@ -165,6 +168,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
+- `invariantReads`: the bodies list what the loops' invariants and the local
+  invariants read, their certificates' steps included, which chapter 7 judges
+  there (`InvariantReadsListed`; #762).
 - `copies`: what a return leaves in a binding of a copied type owns nothing
   (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
   live at a return, since a returned copy is read and not moved.
@@ -192,12 +198,14 @@ structure OwnershipPremises : Prop where
     RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
+  counted : RaceFreeRuns (R.code src) env → RangesCounted (P := SourcePt) (R.code src) env
   constants : constantsHeld (R.cells src) (R.bodies src)
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
   headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
   transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
+  invariantReads : InvariantReadsListed (R.symbolic src) (R.stateAt src) (R.source src).fns w.nodeOf (R.bodies src)
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
@@ -301,7 +309,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   reached them (`PointReading`; #1881, from the same statements). What a sound
   derivation asks of an arrival is among them: that each reference the clauses
   of a loop's header or of an invariant statement read through points where the
-  state records (`ReadSources`, `ClauseReadsAvailable`, #2001), and each that an
+  state records (`ReadSources`, `ClauseReadsAvailable`, #2029), and each that an
   exit's clauses read through (`ExitSources`, #2063); that each write leaves a
   value (`WriteGives`, #2033 and #2025 for a row's writes, #2063 and #1995 about
   a call); and that each value whose measure a relation of the state reads has

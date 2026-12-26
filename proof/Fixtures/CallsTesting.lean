@@ -183,6 +183,28 @@ def windowCall : CallSite := { callee := "g", args := [.ref [loc "o"], .byValue 
 #guard (eff5Check (overlapAt []) (onWindow [ent .reads "w" [.index "i"], ent .writes "w" [.part .next]])
   windowCall).isSome
 
+/-! ## EFF-1 and OP-15: a page count is compared as the length
+
+EFF-1: "A measure path names the descriptor word that supports it", which for
+the page count is the length's. So `reads(a.pages.len)` beside `writes(b.len)`
+is refused where one window is passed twice. -/
+
+/-- `g(a, b)` reads the page count of `a` and writes the measure `m` of `b`. -/
+def countBeside (m : String) : Boundary FTy Clause :=
+  bnd [refP "a", refP "b"] [pageCountOf .reads "a", ent .writes "b" [.measure m]]
+
+/-- It called with the caller's `o` as both arguments. -/
+def oneTwice : CallSite := { callee := "g", args := [.ref [loc "o"], .ref [loc "o"]] }
+
+#guard (eff5Check (overlapAt []) (countBeside "len") oneTwice).isSome
+-- Beside another word of the descriptor it is not, so the refusal is the
+-- length's.
+#guard (eff5Check (overlapAt []) (countBeside "cap") oneTwice).isNone
+-- EFF-2: a body that reads the count exhibits a read of the length [OP-15],
+-- which the entry states.
+#guard eff2Check [] (bnd [refP "p"] [pageCountOf .reads "p"])
+  (oneNode [⟨false, ⟨.refParam "p", [.measure "len"]⟩⟩]) == none
+
 /-! ## EFF-5 clause 1 and STATE-6: two reference parameters of the caller
 
 STATE-6: "the referent of each reference parameter is a root of its own whose
