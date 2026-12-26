@@ -18,7 +18,7 @@ namespace ViewsProof
 
 open Joins RowComparison
 
-variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
+variable {T : Type} {tc : TypeCells T} {val : Valuation} {st : Store} {act : ActId}
   {targets : Nat × String → Option Sel}
 
 /-- Where a word `w` lies that a location selecting `x` is found through: it
@@ -65,7 +65,6 @@ theorem slot_beside {q z : Place} {i d : Nat} {rest : Path} (ne : i ≠ d)
       exact ne (List.cons_prefix_cons.mp h).1.symm
   exact ov_apart_of_covers apart h (ov_covers_refl _)
 
-omit [DecidableEq T] in
 theorem word_index {s : StepR T} {d : Nat} {last : Bool} (hd : d ∈ s.positionWords tc last) :
     d ≠ Layout.slots ∧ d ≠ Layout.len := by
   have named : d = Layout.head ∨ d = Layout.cap ∨ d = Layout.bounds := by
@@ -182,6 +181,8 @@ theorem word_of_walk {ss : List (StepR T)} {o : Option Sel} {x sel : Sel} {k d :
       cases List.mem_singleton.mp hw
       have after : Encloses (selStep tc val st (.one q) s) x.places x.base? := after
       exact ⟨⟨q, d, rfl, storage_covers here⟩, step_beside hd after⟩
+
+variable [DecidableEq T]
 
 /-- Each word a location that meets its conditions reads lies beside what the
 location selects, in a storage that holds all of it. -/
