@@ -105,7 +105,7 @@ theorem atomActs_place (kids : n.kids = [.node "place" ps]) (measure : rd.measur
   cases found : placeActs rd name fuel (.node "place" ps) with
   | none => simp [found] at gives
   | some made =>
-    cases read : made.2.reading name with
+    cases read : (made.2.reading name : Option (Act (R.setting src))) with
     | none => simp [found, read] at gives
     | some act =>
       simp only [found, read, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
@@ -246,7 +246,7 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rfl
   rcases walks_consume (P := SourcePt) strand.reach a.store (Place.binding f.readAct r) with
     ⟨z, t', here, gone, walk⟩ | ⟨why, owner, walk⟩
-  swap
+  rotate_left
   · refine .stops why walk fun operation => ?_
     rw [owner] at operation
     cases operation
