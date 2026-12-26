@@ -99,13 +99,16 @@ end Parts
 /-! ## The reader's sites and their views -/
 
 /-- Each site of a code is of statements of a function of the source: a run
-has two statements or more, and the launch makes an entry of each; a counted
-loop is one, with a body to enter. -/
+has two statements or more, the launch makes an entry of each, and the last has
+a normal successor, where the starter goes on; a counted loop is one, with a
+body to enter. -/
 def SitesFormed (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
     match s.form with
-    | .run => 2 ≤ s.count ∧ ∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
-        ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e
+    | .run => 2 ≤ s.count ∧
+        (∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
+          ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e) ∧
+        (s.positions.getLast?.bind (followingWith f.body)).isSome = true
     | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
         (enterWith f.body s.first 0).isSome = true
 
