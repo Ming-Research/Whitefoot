@@ -6,7 +6,10 @@ Each program holds one loop with a separation certificate. Its verdict
 (`CertifiedAt.verdict`) is compared with the one listed: that it holds, the rule
 a rejection cites, or none where this reading does not form what [PAR-3]
 judges. A holding certificate makes its loop a site unless another of [PAR-1]'s
-conditions refuses it.
+conditions refuses it. An entry marked #2138 is a limit of the model: the draft
+judges its certificate, and this reading gives no verdict. Its loop is a site
+nevertheless, since what separates its iterations is proved without the
+invariant, which can only add facts.
 
 `rowSites_separate` is the race statement's part on what the judges separate,
 of the program whose pair only its step separates. Of its conditions this
@@ -62,7 +65,7 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("an iteration that returns",
     fill [] (guarded "i" ++ ["if i == 9_u64 {", "  return unit;", "}"]), [("holds", false)]),
   ("the binder's element after an invariant of the function, a limit of the model (#2138)",
-    fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", false)]),
+    fill [] (guarded "i") (first := ["  invariant known: 1_u64 <= words;"]), [("none", true)]),
   ("an element no fact bounds", fill [] ["set a^[i] = i;"], [("none", false)])]
 
 /-- The code of the loop that needs its step, with its derived sites. -/

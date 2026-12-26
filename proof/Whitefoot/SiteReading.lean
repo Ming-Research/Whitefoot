@@ -614,13 +614,14 @@ def boundaries : List BNode :=
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation, no subscript or payload, no proof, and no call but of a function of
-the source whose declaration has no contract. -/
+the source whose declaration has no requirement: a postcondition is the callee's
+to prove and no obligation of the call [CALL-6]. -/
 def owesNothing : Bool :=
   c.nodes.all fun (_, n) =>
     !(isProofNode n.prod || ["psuffix", "infix_tail", "truth_apply", "propagate_let_rhs"].contains n.prod) &&
       (n.prod != "call" ||
         match resolveCall c.prm c.src n with
-        | .function g => (c.src.fnDecl? g).any fun d => !hasNode d.kids "contract_block"
+        | .function g => (c.src.fnDecl? g).any fun d => !hasNode d.kids "requires_clause"
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one
