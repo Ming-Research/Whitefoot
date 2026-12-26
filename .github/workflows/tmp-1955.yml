@@ -14,7 +14,9 @@ jobs:
       matrix:
         include:
           - name: rules
-            args: --lib draft_rules
+            args: '--lib -- draft_rules --skip products:: --skip range_disequalities:: --skip value_equality:: --nocapture'
+          - name: new
+            args: '--lib -- draft_rules::tests::products draft_rules::tests::range_disequalities draft_rules::tests::value_equality --nocapture'
           - name: sources
             args: '--lib -- semantic:: driver::tests::relation_formation'
           - name: pinned
@@ -30,14 +32,16 @@ jobs:
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
       - name: Tests
         env:
-          WHITEFOOT_CHECK_TIMEOUT: 2400
+          WHITEFOOT_CHECK_TIMEOUT: 1500
         run: |
           status=0
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out.txt" 2>&1 || status=$?
           if [ "${{ matrix.name }}" = rules ]; then grep -E '^(error|warning)' -A14 "$RUNNER_TEMP/out.txt" | head -400 || true; fi
-          grep -E '^test .*FAILED|test result' "$RUNNER_TEMP/out.txt" || true
-          grep 'TMP1955' "$RUNNER_TEMP/out.txt" | grep -v 'Proved$' | grep -v 'unformed \[\]' | sort | uniq -c | head -80 || true
-          if [ "${{ matrix.name }}" = ledger ]; then grep -v TMP1955 "$RUNNER_TEMP/out.txt" | grep -vE '^(ok|test) ' | cut -c1-1200 | tail -400; fi
-          sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | head -700
+          grep -E '^test .*FAILED|test result|has been running' "$RUNNER_TEMP/out.txt" || true
+          case "${{ matrix.name }}" in
+            ledger) grep -vE '^(ok|test) ' "$RUNNER_TEMP/out.txt" | cut -c1-1200 | tail -400 ;;
+            rules|new) grep -vE '^test .* ok$|^ *(Compiling|Finished)' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | tail -900 ;;
+            *) sed -n '/^failures:/,$p' "$RUNNER_TEMP/out.txt" | cut -c1-1500 | head -700 ;;
+          esac
           tail -5 "$RUNNER_TEMP/out.txt"
           exit $status
