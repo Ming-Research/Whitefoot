@@ -403,7 +403,7 @@ impl TypeContext<'_> {
 
     /// [REL-5] the rejection at `node` of a postcondition no exit selects.
     fn unselected_at(&self, node: &NodePath) -> CheckStop {
-        match self.no_selected_exit(SemanticRule::Rel5, node) {
+        match self.no_selected_exit(node) {
             Ok(issue) => CheckStop::source_issue(issue),
             Err(stop) => stop,
         }
@@ -483,6 +483,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -544,6 +545,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -647,6 +649,7 @@ impl TypeContext<'_> {
             location: self.declarations.node_location(&record.site)?,
             kind,
             request: None,
+            unformed: None,
         })
     }
 
@@ -778,6 +781,7 @@ impl TypeContext<'_> {
                 mechanical_fix: repair,
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -814,6 +818,7 @@ impl TypeContext<'_> {
                     .join("; or "),
             },
             request: None,
+            unformed: None,
         })
     }
 
@@ -868,6 +873,7 @@ impl TypeContext<'_> {
                 mechanical_fix,
             },
             request: None,
+            unformed: None,
         })
     }
 

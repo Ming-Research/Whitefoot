@@ -2135,6 +2135,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 ),
                 kind: SemanticIssueKind::FunctionFallthrough,
                 request: None,
+                unformed: None,
             }));
         }
         let exhibited = self

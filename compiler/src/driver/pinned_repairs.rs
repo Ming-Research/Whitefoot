@@ -43,6 +43,7 @@ mod draft_equalities;
 mod draft_expansion;
 mod draft_loop_headers;
 mod draft_lost_facts;
+mod draft_oversized;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;

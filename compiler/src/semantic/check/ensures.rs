@@ -1597,6 +1597,7 @@ impl<'unit> Checker<'_, 'unit> {
             location: SemanticLocation::SourceNode(origin.node().clone(), origin.coordinate()),
             kind,
             request: None,
+            unformed: None,
         }))
     }
 }
@@ -2084,11 +2085,12 @@ impl<'unit> DeclarationInventory<'unit> {
         &self,
         expression: NodeId,
     ) -> Result<T, CheckStop> {
-        self.issue_node(
+        let refused = self.issue_node(
             SemanticRule::Fn9,
             expression,
             SemanticIssueKind::InvalidPostconditionRelation,
-        )
+        );
+        self.formed(refused, 1)
     }
     fn postcondition_return_constant_origin(
         &self,
@@ -2275,7 +2277,7 @@ impl<'unit> DeclarationInventory<'unit> {
                         .chain(earlier.iter().map(|bound| &bound.candidate))
                         .find(|bound| bound.spelling == field.candidate.spelling)
                     {
-                        return Checker::issue_origin(
+                        let refused = Checker::issue_origin(
                             SemanticRule::Fn9,
                             &field.candidate.origin,
                             SemanticIssueKind::PostconditionCandidateNotFresh {
@@ -2283,10 +2285,11 @@ impl<'unit> DeclarationInventory<'unit> {
                                 conflicts: vec![bound.origin.clone()],
                             },
                         );
+                        return self.formed(refused, 3);
                     }
                 }
                 return record.fields.iter().try_for_each(|field| {
-                    Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9)
+                    self.formed(Checker::check_postcondition_candidate(&field.candidate, SemanticRule::Fn9), 3)
                 });
             }
         };
@@ -2327,8 +2330,14 @@ impl<'unit> DeclarationInventory<'unit> {
             .tree
             .node_with_path(&record.selector)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.issue_node(rule, node, kind)
+        // A selector without a route names a result as the clause's root.
+        let condition = match record.class {
+            PostconditionSelectorClass::Plain => 1,
+            PostconditionSelectorClass::Variant => 3,
+        };
+        self.formed(self.issue_node(rule, node, kind), condition)
     }
+    /// Refuses a route's field, written at `origin`.
     fn issue_origin_node<T>(
         &self,
         origin: &SourceOrigin,
@@ -2338,7 +2347,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .tree
             .node_with_path(origin.node())
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.issue_node(SemanticRule::Fn9, node, kind)
+        self.formed(self.issue_node(SemanticRule::Fn9, node, kind), 3)
     }
 }
 
@@ -2468,11 +2477,12 @@ impl<'unit> TypeContext<'unit> {
                     one: false,
                 },
                 _ => {
-                    return Checker::issue_origin(
+                    let refused = Checker::issue_origin(
                         SemanticRule::Fn9,
                         &origin,
                         SemanticIssueKind::invalid_postcondition_selector(),
                     );
+                    return self.declarations.formed(refused, 1);
                 }
             },
         }))

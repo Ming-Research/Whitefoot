@@ -36,7 +36,8 @@ resolves it.
 | 1 | a ready line, `range2-neg-ordinary-variable-product` | the work its line names |
 
 No case differs without a line. Every ledger entry judged in the walk has its
-verdict, and 27 rejections meet their target only through the rule map.
+verdict, and 27 rejections meet their target only through the rule map. At
+the commit measured, that is: with #2146's citations none does any more.
 
 ## Tests
 
@@ -78,6 +79,16 @@ verdict. #2155 gives each of these an outcome of the draft's own.
 | an unanswered record: a subscript's bound, a call's requirement, an atomic exit's invariant, a local invariant | `probe` and `kept` of the draft's own tests, whose type invariant concludes a domain query |
 | a fact source that did not form | one `main` of the conformance cases |
 | a state that did not form | `hand`, one function of a library test |
+
+## A certificate step over the node limit
+
+A step's relation is formed over at most 4096 nodes [REL-2]. The active checker
+refuses a step of 2050 terms or more first, both sides counted together, and
+that rejection, "exceeds the fixed formation capacity", still stands under the
+draft's rules. A step of 2049 terms is the one size the draft refuses itself:
+its rejection says how to write the sum as one product. When #480 deletes the
+active checker, a longer step must print that repair too
+(`driver/pinned_repairs/draft_oversized.rs`).
 
 ## What lowering reads from code the switch deletes
 

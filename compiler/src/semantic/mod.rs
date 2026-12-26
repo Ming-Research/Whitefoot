@@ -1303,8 +1303,9 @@ pub enum SemanticIssueKind {
     },
     /// [TYPE-7] a range referent was used without an admitted projection.
     RangeReferentUse {
-        /// [DIAG-1] alias the reference, borrow an element or borrow a subrange.
-        mechanical_fix: &'static str,
+        /// [DIAG-1] alias the reference, borrow an element or borrow a
+        /// subrange; in a relation, read an element or the length.
+        mechanical_fix: String,
     },
     /// [OWN-11] a loop body left a binding declared outside it in a
     /// different live-or-dead status than the entering edge did, so one
@@ -1530,10 +1531,9 @@ pub enum SemanticIssueKind {
         binding: Option<String>,
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
-        /// The repair [DIAG-5]; none for a bare truth value
-        /// ([`RelationRefusal::BareTruth`]), a relation compared as a value
-        /// ([`RelationRefusal::RelationAsValue`]) or a relation of too many
-        /// nodes ([`RelationRefusal::TooManyNodes`]).
+        /// The repair [DIAG-5]; none for an invariant of too many nodes
+        /// ([`RelationRefusal::TooManyNodes`]) that is a truth combination
+        /// other than a conjunction.
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
@@ -2021,6 +2021,33 @@ impl SemanticIssueKind {
     }
 }
 
+/// What the draft's [REL-5] rejection says of a relation that is not formed:
+/// its place and the condition it fails. The form is the source the rejection
+/// is located at.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Unformed {
+    /// The relation's place; none for a contract block that holds no relation.
+    pub place: Option<RelationPlace>,
+    /// The ordinal of [REL-5]'s condition.
+    pub condition: u32,
+}
+
+impl Unformed {
+    /// The place of a relation whose node, or a node containing it, has this
+    /// production [REL-3]: a definition reads the roots a requirement reads.
+    pub(crate) const fn place(production: crate::Production) -> Option<RelationPlace> {
+        use crate::Production;
+        Some(match production {
+            Production::RequiresClause | Production::ContractDefine => RelationPlace::Requirement,
+            Production::EnsuresClause => RelationPlace::Postcondition,
+            Production::HeaderInvariant => RelationPlace::LoopHeaderInvariant,
+            Production::InvariantStmt => RelationPlace::LocalInvariant,
+            Production::TypeInvariant | Production::StructDecl => RelationPlace::TypeInvariant,
+            _ => return None,
+        })
+    }
+}
+
 /// One deterministic post-resolution source-language rejection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SemanticIssue {
@@ -2032,6 +2059,9 @@ pub struct SemanticIssue {
     /// template's source, which owns the failure, and this names the
     /// requester [FN-2, MOD-8].
     pub(crate) request: Option<crate::SyntaxCoordinate>,
+    /// What [REL-5] says of the relation beside the kind, where the draft
+    /// cites it for a kind that does not say so itself.
+    pub(crate) unformed: Option<Unformed>,
 }
 
 impl SemanticIssue {
