@@ -193,7 +193,7 @@ def Description.answers (d : Description) (q : Query Ty) : Bool :=
   let boundary : Boundary Ty Unit := {
     params := d.params.map (fun (x, t) => ⟨x, .ref, d.typeOf t⟩) ++ d.indices.map fun x => ⟨x, .owned, d.indexTy⟩
     results := [.unit]
-    row := d.row.map fun (x, path) => ⟨.writes, x, path.map fun i => .field (fieldName i)⟩
+    row := d.row.map fun (x, path) => { cat := .writes, root := x, steps := path.map fun i => .field (fieldName i) }
     waits := false, requires := [], ensures := [], supplied := false }
   let step : RStep → Option (StepR Ty) := fun s =>
     ((List.range 8).find? fun i => s == .field (fieldName i)).map .field

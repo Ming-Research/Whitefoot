@@ -40,6 +40,10 @@ In the draft `spec/next/`, a row's read entries come before its write entries, a
 - rejected: an agent proposed no order within a category; the overseer rejected it for the owner, because one set of entries would have several spellings, against principle one-meaning-one-spelling.
 - rejected: an agent proposed parameter order alone, with one parameter's entries in any order; the overseer rejected it for the owner, because those entries would still have several spellings.
 
+### decision rows-name-the-length-with-a-part
+In the draft `spec/next/`, a row that names a part or a page of a window also names its length or the window, and a write entry names no measure but a window's `len`.
+- rejected: an agent proposed still accepting such entries and proving in Lean that they never happen; the owner rejected it, because Lean would need a notion of entries that can be performed, checked again for each new operation, and writers would get no hint.
+
 ### decision proofs-add-no-effects
 Contracts and invariants are erased proof syntax and add no effect to a row.
 - rejected: an agent proposed letting proof statements contribute effects; the owner rejected it, because a proof-only statement that changed a row would be observable.

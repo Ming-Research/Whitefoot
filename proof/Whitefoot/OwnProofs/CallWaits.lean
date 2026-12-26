@@ -396,7 +396,8 @@ theorem Realized.ReachedWith.attributedWrites {K : Machine P → Prop} (h : R.Re
     refine List.contains_iff_mem.mp (hm p ?_)
     exact List.mem_filterMap.mpr ⟨(i, .writes, p), hp, by simp⟩
   · have hu := List.all_eq_true.mp cover (i, .writes, p) hp
-    exact List.all_eq_true.mp hu l hl
+    have entry := List.all_eq_true.mp hu l hl
+    exact underRow_of_entry entry
 
 /-- The caller's structural entries cover each structural substituted write
 (`structuralWritesCovered`). -/
@@ -3052,7 +3053,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
       simp only [sub, Bool.and_eq_true] at check
       have under : underRow d.context.tc d.context.proves d.b.row true
           (l'.extend (r.path.steps.map RowStep.toStepR)) = true :=
-        List.all_eq_true.mp (List.all_eq_true.mp check.1.2 _ written') _ loc'
+        underRow_of_entry (List.all_eq_true.mp (List.all_eq_true.mp check.1.2 _ written') _ loc')
       have named := writes_of_rows recorded (List.mem_of_getElem? d.body) (List.mem_of_getElem? d.atNode)
         (Ev.mem_of_getLast? last) sub written'
       exact KeySetCalls.entry_missed shared.2.2 (RowDone.callNoBegin (d := d) last callee) under

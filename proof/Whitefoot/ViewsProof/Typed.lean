@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Storage
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsTyped
 
@@ -9,105 +10,16 @@ import Whitefoot.ViewsTyped
 Where each call of chapter 7's program is a written one that [GRAM-8],
 [TYPE-5], [OP-12] and [WAIT-3] accept (`CallsRead`), and chapter 9 accepts the
 program, its returns [FN-1] and its marked transfers [FN-10] included,
-`callsTyped` holds as far as it speaks of calls and returns.
+`callsTyped` holds as far as it speaks of calls and returns. Where each
+formation and each selection through a reference is a written one that
+[TYPE-8] and [OWN-13] type (`FormationsRead`), it holds as far as it speaks of
+the types of the references they bind.
 -/
 
 namespace Kernel
 namespace ViewsProof
 
 variable {T K : Type} [DecidableEq T] {tc : TypeCells T}
-
-/-! ## One argument -/
-
-/-- Whether an argument has a parameter's mode and a type it takes. -/
-def ArgFits (tc : TypeCells T) (b : Body T) (a : Arg T) (t : T) (mode : BindMode) : Prop :=
-  match a, mode with
-  | .ref p, .ref => ∃ u, b.placeTy tc p = some u ∧ tyAgrees tc p u t = true
-  | .own l, .own => ∀ p sp u, l = .use p sp → b.placeTy tc p = some u → u = t
-  | _, _ => False
-
-theorem agreed_fits {ty : Ty → T} (cells : RunCells tc ty) {b : Body T} {m n : MT} (same : m.agrees n = true) {t : T}
-    {mode : BindMode} (formal : m.declares ty t mode) {a : Arg T} (actual : n.passes ty tc b a) :
-    ArgFits tc b a t mode := by
-  obtain ⟨readM, formal⟩ := formal
-  obtain ⟨readN, actual⟩ := actual
-  unfold MT.agrees at same
-  rw [readM, readN] at same
-  simp only [Bool.not_true, Bool.false_or] at same
-  cases m with
-  | unread _ => cases mode <;> exact formal.elim
-  | owned u =>
-    cases n with
-    | unread _ => cases same
-    | ref _ => cases same
-    | owned v =>
-      have e : u = v := (Ty.beq_iff u v).mp same
-      subst e
-      cases mode with
-      | ref => exact formal.elim
-      | own =>
-        cases a with
-        | ref _ => exact actual.elim
-        | own l =>
-          have formal : t = ty u := formal
-          intro p sp w use place
-          exact (actual p sp w use place).trans formal.symm
-  | ref k =>
-    cases n with
-    | unread _ => cases same
-    | owned _ => cases same
-    | ref k' =>
-      cases mode with
-      | own => cases k <;> exact formal.elim
-      | ref =>
-        cases k with
-        | one u =>
-          cases k' with
-          | run _ _ => cases same
-          | one v =>
-            have e : u = v := (Ty.beq_iff u v).mp same
-            subst e
-            cases a with
-            | own _ => exact actual.elim
-            | ref p =>
-              have formal : t = ty u := formal
-              obtain ⟨whole, place⟩ := actual
-              refine ⟨ty u, place, ?_⟩
-              unfold tyAgrees
-              rw [whole, formal]
-              simp
-        | run paged u =>
-          cases k' with
-          | one _ => cases same
-          | run paged' v =>
-            have both : (paged == paged' && u == v) = true := same
-            obtain ⟨e₁, e₂⟩ := Bool.and_eq_true_iff.mp both
-            have e₁ : paged = paged' := beq_iff_eq.mp e₁
-            have e₂ : u = v := (Ty.beq_iff u v).mp e₂
-            subst e₁
-            subst e₂
-            cases a with
-            | own _ => exact actual.elim
-            | ref p =>
-              have formal : t = ty (.run paged u) := formal
-              have actual : if p.formsRange then ∃ t, b.placeTy tc p = some t ∧ tc.elem t = some (ty u)
-                else b.placeTy tc p = some (ty (.run paged u)) := actual
-              cases range : p.formsRange with
-              | false =>
-                rw [range] at actual
-                have actual : b.placeTy tc p = some (ty (.run paged u)) := actual
-                refine ⟨_, actual, ?_⟩
-                unfold tyAgrees
-                rw [range, formal]
-                simp
-              | true =>
-                rw [range] at actual
-                have actual : ∃ t, b.placeTy tc p = some t ∧ tc.elem t = some (ty u) := actual
-                obtain ⟨w, place, elem⟩ := actual
-                refine ⟨w, place, ?_⟩
-                unfold tyAgrees
-                rw [range, formal, cells.entry, cells.element, elem]
-                simp
 
 /-! ## A call's arguments -/
 
@@ -285,14 +197,17 @@ theorem view_exists (functions : functionsAgree bodies prog vm = true)
 
 /-- The conditions of `evTyped` on a call and a return, from the judgments of
 the written calls [GRAM-8, TYPE-5, OP-12, WAIT-3] and chapter 9's of returns
-[FN-1] and marked transfers [FN-10]. -/
+[FN-1] and marked transfers [FN-10], and those on a formation and a selection
+through a reference from their typing [TYPE-8, OWN-13]. -/
 theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accepts : Accepted prog states)
-    (read : CallsRead tc bodies) (other : otherEventsTyped tc bodies = true) : callsTyped tc bodies = true := by
+    (read : CallsRead tc bodies)
+    (formations : FormationsRead tc bodies) (other : otherEventsTyped tc bodies = true) : callsTyped tc bodies = true := by
   have views := va.program
   unfold viewsAgree at views
   simp only [Bool.and_eq_true] at views
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨functions, signatures⟩, numbered⟩, _⟩, nodes⟩, _⟩, _⟩, _⟩, _⟩ := views
   obtain ⟨ty, cells, read⟩ := read
+  obtain ⟨ty', cells', formations⟩ := formations
   unfold callsTyped
   refine List.all_eq_true.mpr fun fn hfn => ?_
   have other := List.all_eq_true.mp other fn hfn
@@ -318,6 +233,7 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
     obtain ⟨listed, name⟩ := fn_name hf
     have judged := (accepted_function accepts listed hv).1 _ bound
     have reads := read b (List.mem_of_getElem? hb) node hnode e he
+    have formation := formations b (List.mem_of_getElem? hb) node hnode e he
     have self : ∀ g site facts, v.node (vm.node fn j) = .tail site facts → site.callee = vm.name g →
         g < bodies.length → (!facts.directSelf || site.callee == vm.name fn) = true → g = fn := by
       intro g site facts tail to hg direct
@@ -481,6 +397,9 @@ theorem callsTyped_of_views (va : ViewsAgree tc pr bodies prog states vm) (accep
         have same : (ss.length == 1) = true := same
         rw [one, same, Bool.or_true]
       | _ => rw [hx] at same; cases same
+    | formRef r p => exact formation_typed cells' formation typed
+    | formRange r base lo hi => exact range_typed cells' formation typed
+    | selectRef p w bs => exact selection_typed formation typed
     | _ => exact typed
 
 end ViewsProof
