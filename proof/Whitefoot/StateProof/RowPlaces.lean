@@ -297,8 +297,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨bound, shaped⟩ := stands_first stands
     obtain ⟨y, hy, next⟩ := stands_step stands
     have shaped' : ((Sel.one p).lenShaped tc st b && decide (val l ≤ val h)) = true := shaped
-    obtain ⟨shape, order⟩ := Bool.and_eq_true_iff.1 shaped'
-    have order := of_decide_eq_true order
+    have shape := (Bool.and_eq_true_iff.1 shaped').1
     obtain ⟨n, d, c, hd⟩ := shaped_words shape
     have sel : selStep tc val st (.one p) (.range b l h) =
         some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (val h)))) := by
@@ -315,7 +314,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
       rw [wordAt_eq ha, wn] at bound'
       exact of_decide_eq_true bound'
     have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
-      (fun _ _ e => e) hl hh order
+      (fun _ _ e => e) hl hh
     rw [ha, observe_interval, offs]
     refine ⟨fun x hx => ?_, ?_⟩
     · rcases List.mem_cons.1 hx with hx | hx
@@ -520,9 +519,6 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
     subst none_
     obtain ⟨bound, shaped⟩ := stands_first stands
     obtain ⟨y, hy, next⟩ := stands_step stands
-    have order : val l ≤ val h := by
-      have shaped' : ((Sel.elems b es).lenShaped tc st c && decide (val l ≤ val h)) = true := shaped
-      exact of_decide_eq_true (Bool.and_eq_true_iff.1 shaped').2
     have top : val h ≤ es.length := of_decide_eq_true (show decide (val h ≤ es.length) = true from bound)
     have hy' : (if b.keyed then none else some (Sel.elems b ((es.drop (val l)).take (val h - val l)))) = some y := hy
     cases keyed : b.keyed with
@@ -534,7 +530,7 @@ theorem run_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       cases hy'
       cases stands_end next
       have offs := interval_offsets (idx := idx) (val := val) (pos := fun x s => idx x = some ((val s : Nat) : Int))
-        (fun _ _ e => e) hl hh order
+        (fun _ _ e => e) hl hh
       rw [observe_interval, offs]
       have each : ∀ i, i < es.length → observePath σ idx [.index (Int.ofNat i)] [] t (some (projectRange st es)) true =
           { absentPart [] with number := some (Int.ofNat i) } ::

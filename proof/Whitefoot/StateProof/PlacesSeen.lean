@@ -376,19 +376,12 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
               omega
             subst e
             have inside : val l ≤ i ∧ i < val h := by
-              have e : intervalOffsets idx lo hi =
-                  if 0 ≤ ((val l : Nat) : Int) ∧ ((val l : Nat) : Int) ≤ ((val h : Nat) : Int) then
-                    some (List.range' ((val l : Nat) : Int).toNat (((val h : Nat) : Int) - ((val l : Nat) : Int)).toNat)
-                  else none := by
-                unfold intervalOffsets
-                rw [hl, hh]
-                rfl
+              have e := interval_offsets (idx := idx) (val := val)
+                (pos := fun x s => idx x = some ((val s : Nat) : Int)) (fun _ _ e => e) hl hh
               rw [e] at hoff
-              split at hoff
-              · cases hoff
-                have := List.mem_range'_1.1 hj
-                omega
-              · cases hoff
+              cases hoff
+              have := List.mem_range'_1.1 hj
+              omega
             rw [slot_at he] at hr
             have cut : (Sel.one p).rangeBelow tc st b (val l) (val h) =
                 some (.elems p.run (slotPlaces (tc.subscript b) p d c (offsets (val l) (min (val h) n)))) := by
@@ -587,19 +580,12 @@ theorem run_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alike
             omega
           subst e
           have inside : val l ≤ i ∧ i < val h := by
-            have e : intervalOffsets idx lo hi =
-                if 0 ≤ ((val l : Nat) : Int) ∧ ((val l : Nat) : Int) ≤ ((val h : Nat) : Int) then
-                  some (List.range' ((val l : Nat) : Int).toNat (((val h : Nat) : Int) - ((val l : Nat) : Int)).toNat)
-                else none := by
-              unfold intervalOffsets
-              rw [hl, hh]
-              rfl
+            have e := interval_offsets (idx := idx) (val := val)
+              (pos := fun x s => idx x = some ((val s : Nat) : Int)) (fun _ _ e => e) hl hh
             rw [e] at hoff
-            split at hoff
-            · cases hoff
-              have := List.mem_range'_1.1 hi'
-              omega
-            · cases hoff
+            cases hoff
+            have := List.mem_range'_1.1 hi'
+            omega
           obtain ⟨r, hr⟩ := observe_prefix idx o _ _ _ x hx
           have cut : (Sel.elems b es).rangeBelow tc st c (val l) (val h) =
               some (.elems b ((es.drop (val l)).take (val h - val l))) := by

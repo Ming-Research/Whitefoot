@@ -412,13 +412,13 @@ theorem slots_chosen (laws : StateLaws σ) {b : T} {t u : σ.Ty} (he : ElementsA
       (lists_whole laws idx _ u _ fun x hx => he.filled a x k ht hx)
 
 theorem interval_offsets (named : ∀ x s, pos x s → idx x = some ((val s : Nat) : Int)) {lo hi : String} {l h : Sym}
-    (hl : pos lo l) (hh : pos hi h) (order : val l ≤ val h) :
+    (hl : pos lo l) (hh : pos hi h) :
     intervalOffsets idx lo hi = some (List.range' (val l) (val h - val l)) := by
   have t1 : ((val l : Nat) : Int).toNat = val l := by omega
   have t2 : (((val h : Nat) : Int) - ((val l : Nat) : Int)).toNat = val h - val l := by omega
   unfold intervalOffsets
   rw [named lo l hl, named hi h hh]
-  show (if 0 ≤ ((val l : Nat) : Int) ∧ ((val l : Nat) : Int) ≤ ((val h : Nat) : Int) then
+  show (if 0 ≤ ((val l : Nat) : Int) ∧ 0 ≤ ((val h : Nat) : Int) then
     some (List.range' ((val l : Nat) : Int).toNat (((val h : Nat) : Int) - ((val l : Nat) : Int)).toNat) else none) = _
   rw [ite_eq_left ⟨by omega, by omega⟩, t1, t2]
 
@@ -483,8 +483,7 @@ theorem end_places [DecidableEq T] (laws : StateLaws σ)
   | @interval lo hi b u l h hl hh plain he =>
     obtain ⟨bound, shaped, hx⟩ := first rfl
     have shaped' : ((Sel.one p).lenShaped tc st b && decide (val l ≤ val h)) = true := shaped
-    obtain ⟨shape, order⟩ := Bool.and_eq_true_iff.1 shaped'
-    have order := of_decide_eq_true order
+    have shape := (Bool.and_eq_true_iff.1 shaped').1
     obtain ⟨n, k, c, hd, wn, wh, wc⟩ := words_shaped ha shape
     have inside : val h ≤ n := by
       have bound' : (wordAt st p Layout.len).any (fun n => decide (val h ≤ n)) = true := bound
@@ -497,7 +496,7 @@ theorem end_places [DecidableEq T] (laws : StateLaws σ)
     refine ⟨(offsets (val l) (val h)).map fun j => Layout.slotPath ((tc.subscript b).slot k c j), ?_, fun base => ?_⟩
     · simp only [Sel.places, slotPlaces, List.map_map, Function.comp_def]
     · show ListsParts (observePath σ idx [.group (.interval lo hi)] base t (some a) false) _
-      rw [observe_interval, interval_offsets named hl hh order, List.map_map, offsets_range]
+      rw [observe_interval, interval_offsets named hl hh, List.map_map, offsets_range]
       refine ListsParts.cons (supports_absent base) (ListsParts.flatMap fun j hj => ?_)
       have below : j < n := by
         have := List.mem_range'_1.1 hj
@@ -774,7 +773,7 @@ theorem run_places [DecidableEq T] (laws : StateLaws σ)
       have listed : ListsParts
           (observePath σ idx [.group (.interval lo hi)] [] t (some (projectRange st es)) true)
           ((List.range' (val l) (val h - val l)).map fun k => [k]) := by
-        rw [observe_interval, interval_offsets named hl hh order]
+        rw [observe_interval, interval_offsets named hl hh]
         refine ListsParts.cons (supports_absent []) (ListsParts.flatMap fun k hk => ?_)
         have below : k < es.length := by
           have := List.mem_range'_1.1 hk
