@@ -131,7 +131,7 @@ def Gone (o : Option (ReadSoFar σ.toRelSetting)) : Prop :=
 
 /-- A range's elements in two stores, which the rest of the read lists alike. -/
 def Thr (rest : ObservationPath) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s s' : Store) (b : Place) (es ks : List Place) (ty el : σ.Ty) (e1 e2 : Bool),
+  ∃ (s s' : Store) (b : RunBase) (es ks : List Place) (ty el : σ.Ty) (e1 e2 : Bool),
     o1 = some (.through s (.range b es ks), ty, e1) ∧ o2 = some (.through s' (.range b es ks), ty, e2) ∧
     σ.element ty = some el ∧ (∀ p ∈ es, (ownedAt s' p).isSome = true) ∧
     observePath σ (fun _ => none) rest [] ty (some (projectRange s es)) true =
@@ -139,7 +139,7 @@ def Thr (rest : ObservationPath) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : 
 
 /-- A range's elements in one store. -/
 def ThrSame (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
-  ∃ (s : Store) (b : Place) (es ks : List Place) (ty : σ.Ty) (e1 e2 : Bool),
+  ∃ (s : Store) (b : RunBase) (es ks : List Place) (ty : σ.Ty) (e1 e2 : Bool),
     o1 = some (.through s (.range b es ks), ty, e1) ∧ o2 = some (.through s (.range b es ks), ty, e2)
 
 /-- The read at the point and the read in the frame of the arguments, with
@@ -204,7 +204,7 @@ theorem rl_payload {v f : String} {rest : ObservationPath} {o1 o2 : Option (Read
   exact rl_part h hobs
 
 /-- A subscript of a range's referent reads the place the capture lists. -/
-theorem stepIndex_range {z : Int} (s : Store) (b : Place) (es ks : List Place) {ty el : σ.Ty}
+theorem stepIndex_range {z : Int} (s : Store) (b : RunBase) (es ks : List Place) {ty el : σ.Ty}
     (he : σ.element ty = some el) (e : Bool) :
     stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e) =
       (es[z.toNat]?).bind fun q =>
@@ -212,7 +212,7 @@ theorem stepIndex_range {z : Int} (s : Store) (b : Place) (es ks : List Place) {
   simp only [stepIndex, he, derefStep]
   cases es[z.toNat]? <;> rfl
 
-theorem stepIndex_range_none {z : Int} (s : Store) (b : Place) (es ks : List Place) {ty : σ.Ty}
+theorem stepIndex_range_none {z : Int} (s : Store) (b : RunBase) (es ks : List Place) {ty : σ.Ty}
     (he : σ.element ty = none) (e : Bool) :
     stepIndex σ.toRelSetting z (.through s (.range b es ks), ty, e) = none := by
   simp only [stepIndex, he]

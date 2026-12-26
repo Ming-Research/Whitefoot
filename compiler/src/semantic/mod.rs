@@ -47,7 +47,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work};
+pub(crate) use check::{DraftKept, contract_questions, draft_decisions, take_expansion_work, take_reads_met};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -1184,6 +1184,14 @@ pub enum SemanticIssueKind {
         /// Exact restructuring required by REF-4.
         mechanical_fix: &'static str,
     },
+    /// [REF-4] a relation writes a range step over a base whose type gives no
+    /// range kind.
+    RangeStepOverNoRun {
+        /// The base's type.
+        base: String,
+        /// Exact restructuring required by REF-4.
+        mechanical_fix: &'static str,
+    },
     /// [WIN-3] a move out of a window slot or an array element.
     MoveOutOfSlot {
         /// Exact restructuring required by WIN-3.
@@ -2014,10 +2022,10 @@ pub enum UnsupportedSemanticFeature {
     /// that neither checker judges: the new checker leaves the function to the
     /// active one, which has no record of it.
     UnjudgedTypeInvariant,
-    /// Under the draft's rules, a constant whose type declares an invariant the
-    /// active checker has no form of: one of a generic struct, or of a relation
-    /// wider than TYPE-11's comparison. The new checker judges no constant.
-    UnjudgedConstantInvariant,
+    /// Under the draft's rules, a contract clause, a definition or an
+    /// invariant that only the new checker judges, where that checker has no
+    /// form of it yet or does not decide the function that rests on it.
+    UnjudgedClause,
     /// Under the draft's rules, a loop's separation certificate [PAR-3] that
     /// the new checker neither holds nor rejects: a fact or a form of it is one
     /// the checker cannot judge yet.

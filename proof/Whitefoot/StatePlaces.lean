@@ -29,13 +29,13 @@ variable {σ : StateSetting}
 /-! ## A step -/
 
 /-- The setting reads a measure of a type as the rows do: a constant, or the
-word stored at a path. The length of a run is a value of the reference to it,
-and no part of a place. -/
+word stored at a path. The length of a run or of selected entries is a value
+of the reference to it, and no part of a place. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
   | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
-  | .elements => True
+  | .elements | .entries => True
 
 /-- The setting selects the slot of each offset below the length that a
 subscript cell does, by the head and the capacity the value stores where the
