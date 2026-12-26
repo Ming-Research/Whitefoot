@@ -379,9 +379,15 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 }
 
 /// Why the `define` expression at `node` has no value a relation can name;
-/// `None` where it has one.
+/// `None` where it has one, or is a reference or a run, below which a relation
+/// that names the definition reads [REL-1].
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
-    Former::new(env).define(node, &[]).err().map(|failure| failure.at(env.tree(), node))
+    let mut former = Former::new(env);
+    let failure = former.define(node, &[], false).err()?;
+    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
+        return None;
+    }
+    Some(failure.at(env.tree(), node))
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -564,14 +570,14 @@ struct Former<'env> {
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
     /// The value of each `define` formed so far with the suffixes its use
-    /// wrote, and whether that use is in a row's operand, whose value is
-    /// another than the relation's: so each is formed at most twice however
-    /// often it is named. What forming one records, the reads, names and
+    /// wrote, whether that use is in a row's operand, whose value is
+    /// another than the relation's, and whether it is at entry: so each is
+    /// formed at most four times however often it is named. What forming one records, the reads, names and
     /// subscripts it meets, is recorded once by the first use. Emptied where
     /// a range endpoint or a range relation begins, which record their own.
     /// Beside each value are the nodes it stands for, which every use outside
     /// an operand counts [REL-2].
-    defined: HashMap<(NodeId, Vec<NodeId>, bool), (Value, usize)>,
+    defined: HashMap<(NodeId, Vec<NodeId>, bool, bool), (Value, usize)>,
     /// Whether a row's operand is being formed: the value the program has
     /// where it computes what is written, each `+`, `-`, `*` and conversion a
     /// row of its own and each subscript below it such a value too, since two
@@ -838,7 +844,7 @@ impl Former<'_> {
             return Err(Failure::refused(node, Refusal::NoTwoVersions));
         };
         self.count(node)?;
-        let exit = match self.place(place, &[])? {
+        let exit = match self.place(place, &[], false)? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
                 Some(read) => read,
@@ -1315,7 +1321,7 @@ impl Former<'_> {
         let Some(place) = self.tree().first_child_with(node, Production::Place)? else {
             return Err(Failure::refused(node, Refusal::NotAValue));
         };
-        self.place(place, &[])
+        self.place(place, &[], false)
     }
 
     /// A call: its operands, formed first, select the row it applies.
@@ -1471,12 +1477,12 @@ impl Former<'_> {
 
     /// A `place`, followed by `following` suffixes a `define` written with
     /// suffixes adds after its own expression.
-    fn place(&mut self, place: NodeId, following: &[NodeId]) -> Formation<Value> {
+    fn place(&mut self, place: NodeId, following: &[NodeId], at_entry: bool) -> Formation<Value> {
         let pbase = self
             .tree()
             .first_child_with(place, Production::Pbase)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
-        let entry = self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
+        let entry = at_entry || self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
         if entry {
@@ -1559,7 +1565,7 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
-                let named = (expression, suffixes, self.in_operand);
+                let named = (expression, suffixes, self.in_operand, entry);
                 if let Some((value, nodes)) = self.defined.get(&named) {
                     let (value, nodes) = (value.clone(), *nodes);
                     self.count_all(place, nodes)?;
@@ -1569,13 +1575,17 @@ impl Former<'_> {
                 self.defines.push(expression);
                 #[cfg(test)]
                 tallies::add(Tally::Define);
-                let value = self.define(expression, &named.1);
+                let value = self.define(expression, &named.1, entry);
                 self.defines.pop();
                 // The nodes a definition stands for are past the count where
                 // the relation names it.
                 let value = value.map_err(|mut failure| {
                     if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
                         failure.node = Some(place);
+                    }
+                    // What has no value at entry is refused at the former.
+                    if entry && matches!(failure.kind, FailureKind::Refused(Refusal::NoTwoVersions)) {
+                        failure.node = Some(pbase);
                     }
                     failure
                 })?;
@@ -1652,15 +1662,29 @@ impl Former<'_> {
     }
 
     /// A `define`'s expression, substituted where it is named. Steps written
-    /// after a definition apply only to one that is a read [REL-2].
-    fn define(&mut self, expression: NodeId, suffixes: &[NodeId]) -> Formation<Value> {
+    /// after a definition apply only to one that is a read [REL-2],
+    /// and so does `entry`, an entry former written around the name [REL-1]:
+    /// `entry(t)` is `entry(n)` where `t` is `n`.
+    fn define(&mut self, expression: NodeId, suffixes: &[NodeId], entry: bool) -> Formation<Value> {
+        if entry {
+            let place = self.defined_place(expression)?;
+            // Only a place, and one no former reads at entry already, stands
+            // inside a former.
+            let place = place.ok_or_else(|| Failure::refused(expression, Refusal::NoTwoVersions))?;
+            if self.tree().first_child_with(place, Production::Pbase)?.is_none_or(|pbase| {
+                self.tree().has_fixed(pbase, FixedTerminal::Entry).unwrap_or(true)
+            }) {
+                return Err(Failure::refused(expression, Refusal::NoTwoVersions));
+            }
+            return self.place(place, suffixes, true);
+        }
         match self.tree().production(expression)? {
             Production::AffineExpr => {
                 if suffixes.is_empty() {
                     return self.expression(expression);
                 }
                 match self.sole_place(expression)? {
-                    Some(place) => self.place(place, suffixes),
+                    Some(place) => self.place(place, suffixes, false),
                     None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                 }
             }
@@ -1681,7 +1705,7 @@ impl Former<'_> {
                             return Err(Failure::refused(expression, Refusal::NotAValue));
                         }
                         match self.tree().first_child_with(child, Production::Place)? {
-                            Some(place) => self.place(place, suffixes),
+                            Some(place) => self.place(place, suffixes, false),
                             None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                         }
                     }
@@ -1692,6 +1716,38 @@ impl Former<'_> {
             }
             _ => Err(Failure::refused(expression, Refusal::NotAValue)),
         }
+    }
+
+    /// The place a `define`'s expression is, where it is a single place.
+    fn defined_place(&self, expression: NodeId) -> Formation<Option<NodeId>> {
+        if self.tree().production(expression)? == Production::AffineExpr {
+            return self.sole_place(expression);
+        }
+        let [atom] = self.tree().children(expression)? else {
+            return Ok(None);
+        };
+        if self.tree().production(*atom)? != Production::Atom || self.tree().has_fixed(*atom, FixedTerminal::Move)? {
+            return Ok(None);
+        }
+        Ok(self.tree().first_child_with(*atom, Production::Place)?)
+    }
+
+    /// Whether the `define` expression `expression` is the place `at`, or
+    /// names, through other definitions, the one that is.
+    fn stands_for(&self, mut expression: NodeId, at: Option<NodeId>) -> Formation<bool> {
+        while let Some(place) = self.defined_place(expression)? {
+            if Some(place) == at {
+                return Ok(true);
+            }
+            let Some(pbase) = self.tree().first_child_with(place, Production::Pbase)? else {
+                break;
+            };
+            let Ok(Name::Define(named)) = self.env.name(place, pbase) else {
+                break;
+            };
+            expression = named;
+        }
+        Ok(false)
     }
 
     /// `atom op atom` in a `define`'s expression.

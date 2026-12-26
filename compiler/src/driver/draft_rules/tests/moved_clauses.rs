@@ -436,25 +436,26 @@ fn a_requirement_s_unproved_read_is_rejected_at_its_declaration() {
 #[test]
 fn a_payload_a_relation_reads_owes_its_variant() {
     let pick = |items: String| format!("enum Pick {{\n  Low(v: u64);\n  High(v: u64);\n}}\n\n{items}");
-    let need = |clauses: &str| pick(unit_fn("need", "s: Pick", clauses, ""));
     let returned = |variant: &str| {
         pick(format!("fn probe(n: u64) -> r: Pick pure contract {{\n  ensures r.Low.v >= 0_u64;\n}} {{\n  return Pick::{variant}(v: n);\n}}\n"))
     };
-    let held = "  requires s is Low;\n";
-    let body = |clauses: &str, body: &str| pick(unit_fn("probe", "s: Pick", clauses, body));
+    // `body` in the arm of one variant, whose value `s` holds there.
+    let arm = |variant: &str, body: &str| {
+        let other = if variant == "Low" { "High" } else { "Low" };
+        let body = body.lines().map(|line| format!("    {line}\n")).collect::<String>();
+        pick(unit_fn("probe", "s: Pick", "", &format!("  match s {{\n    {variant}(v: x) => {{\n{body}    }}\n    {other}(v: y) => {{\n    }}\n  }}\n")))
+    };
     let local = "  invariant any: s.Low.v >= 0_u64;\n";
-    let header = "  let x = 0_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant any: s.Low.v >= 0_u64\n  ) {\n    set x = i;\n  }\n";
+    let header = "  let at = 0_u64;\n  for (\n    i in 0_u64..3_u64,\n    invariant any: s.Low.v >= 0_u64\n  ) {\n    set at = i;\n  }\n";
     let read = Some(("REL-6", ".Low.v"));
     hold(&[
-        ("requirement of a held variant", need(&format!("{held}  requires s.Low.v >= 0_u64;\n")), None),
-        ("requirement", need("  requires s.Low.v >= 0_u64;\n"), read),
-        ("requirement of the other variant", need("  requires s is High;\n  requires s.Low.v >= 0_u64;\n"), read),
+        ("requirement", pick(unit_fn("need", "s: Pick", "  requires s.Low.v >= 0_u64;\n", "")), read),
         ("postcondition of a held variant", returned("Low"), None),
         ("postcondition", returned("High"), read),
-        ("local invariant of a held variant", body(held, local), None),
-        ("local invariant", body("", local), read),
-        ("header invariant of a held variant", body(held, header), None),
-        ("header invariant", body("", header), read),
+        ("local invariant of a held variant", arm("Low", local), None),
+        ("local invariant of the other variant", arm("High", local), read),
+        ("header invariant of a held variant", arm("Low", header), None),
+        ("header invariant of the other variant", arm("High", header), read),
     ]);
     // A certificate's step owes the same [PRF-1]; the multiplied step keeps
     // the certificate from being redundant.
@@ -465,6 +466,55 @@ fn a_payload_a_relation_reads_owes_its_variant() {
     let (failure, at) = rejected(&source, RuleSet::Draft);
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
     assert!(step.contains(at) && failure.to_string().contains("s is Low"), "{at}: {failure}");
+}
+
+/// [REL-1, MSR-3] an entry former around a definition's name reads at entry
+/// what the definition stands for, a reference or a place; one around the name
+/// of anything else is refused at the former.
+#[test]
+fn an_entry_former_reads_what_a_definition_stands_for_at_entry() {
+    let bump = |defined: &str, relation: &str| {
+        format!("fn bump(n: &u64, m: &u64) -> r: unit writes(n) contract {{\n{defined}  requires n^ < 9_u64;\n  ensures {relation};\n}} {{\n  set n^ = n^ + 1_u64;\n  return unit;\n}}\n")
+    };
+    let reference = "  define t = n;\n";
+    let chained = "  define s = n;\n  define t = s;\n";
+    let content = "  define t = n^;\n";
+    let missed = Some(("REL-6", "return unit;"));
+    let refused = Some(("REL-5", "entry(t)"));
+    hold(&[
+        ("a reference", bump(reference, "n^ == entry(t)^ + 1_u64"), None),
+        ("a reference, false", bump(reference, "n^ == entry(t)^"), missed),
+        ("a reference through another name", bump(chained, "n^ == entry(t)^ + 1_u64"), None),
+        ("a reference through another name, false", bump(chained, "n^ == entry(t)^"), missed),
+        ("a content", bump(content, "t == entry(t) + 1_u64"), None),
+        ("a content, false", bump(content, "t == entry(t)"), missed),
+        ("a sum", bump("  define t = n^ + 1_u64;\n", "n^ == entry(t)"), refused),
+        ("a read at entry", bump("  define t = entry(n)^;\n", "n^ == entry(t) + 1_u64"), refused),
+        ("a parameter with one version", bump("  define t = m;\n", "n^ == entry(t)^"), refused),
+    ]);
+}
+
+/// [REL-1, MSR-3] `unchanged` outside a range clause says that the place
+/// holds at the exit the value it held at entry, whatever its type, and its
+/// caller has that fact.
+#[test]
+fn an_unchanged_place_of_an_ordinary_postcondition_holds_its_entry_value() {
+    let cells = |ty: &str, value: &str, at: u8| {
+        format!("struct Two {{\n  low: u64;\n  high: u64;\n}}\n\nfn keep(cells: &Array<{ty}, 2>) -> r: unit writes(cells) contract {{\n  ensures cells^[0_u64] unchanged;\n}} {{\n  set cells^[{at}_u64] = {value};\n  return unit;\n}}\n")
+    };
+    let two = "Two(low: 1_u64, high: 2_u64)";
+    let called = |at: u8| {
+        format!("{}\n{}", cells("u64", "9_u64", 1), unit_fn("probe", "", "", &format!("  let row = array_filled::<u64, 2>(value: 5_u64);\n  keep(cells: &row);\n  invariant same: row[{at}_u64] == 5_u64;\n")))
+    };
+    let missed = Some(("REL-6", "return unit;"));
+    hold(&[
+        ("an integer", cells("u64", "9_u64", 1), None),
+        ("an integer, written", cells("u64", "9_u64", 0), missed),
+        ("a struct", cells("Two", two, 1), None),
+        ("a struct, written", cells("Two", two, 0), missed),
+        ("its caller", called(0), None),
+        ("its caller, of the other element", called(1), Some(("REL-6", "invariant same: row[1_u64] == 5_u64;"))),
+    ]);
 }
 
 /// [PRF-1] the step over a box's content, which the active formation refuses,
