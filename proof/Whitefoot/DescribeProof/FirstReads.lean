@@ -265,7 +265,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       · repeat' first
           | exact begins_outside _
           | exact place _ _ fun q hq => hk _ (owned_at _)
-          | exact place _ _ fun q hq => at_ref hq
+          | exact place _ _ fun q hq => show N q.place.root from at_ref hq
           | exact runOf _ _ fun h _ => begins_count hk h
           | split
       · exact begins_outside _
@@ -283,10 +283,12 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
         exact hk p hp
       | cons s rest =>
         simp only [withSteps, withSlot]
+        have base : N p.place.root := at_ref hp
+        have keys : ∀ r ∈ p.keys, N r.root := keys_at hp
         repeat' first
           | exact begins_outside _
-          | exact at_ref hp
-          | exact steps _ _ _ (keyed_at (at_ref hp) (keys_at hp)) hk
+          | exact base
+          | exact steps _ _ _ (keyed_at base keys) hk
           | exact range _ _ _ _ hp hk
           | (apply atom; intro _ _)
           | split

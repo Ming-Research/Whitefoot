@@ -298,9 +298,10 @@ theorem SameOff.exists_ {q p : Place} {t u : Store} {x : Held} (same : SameOff q
       unfold Store.get? at there
       dsimp only at there
       split at there
-      · next none_ _ => cases none_
-      · exact absurd (by assumption) (List.cons_ne_nil i rest)
-      · cases there
+      all_goals first
+        | exact List.cons_ne_nil i rest (by assumption)
+        | (obtain ⟨_, _, no⟩ := Option.map_eq_some_iff.1 there; cases no; done)
+        | (cases there; done)
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
 the other. -/

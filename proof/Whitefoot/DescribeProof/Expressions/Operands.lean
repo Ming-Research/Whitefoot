@@ -176,10 +176,10 @@ theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
 theorem operands_taken (places : PlacesStep) (atoms : AtomsStep)
     (given : OperandPremises env start received m prior s f K fn rd q written) :
     ∀ n, PlacesTo K fn rd q written n ∧ AtomsTo K fn rd q written n
-  | 0 => ⟨placesTo_zero, atoms _ _ _ _ _ _ _ _ _ _ _ _ _ _ given 0 placesTo_zero⟩
+  | 0 => ⟨placesTo_zero, atoms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given 0 placesTo_zero⟩
   | n + 1 =>
-    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n (operands_taken places atoms given n).2
-    ⟨here, atoms _ _ _ _ _ _ _ _ _ _ _ _ _ _ given (n + 1) here⟩
+    have here := places _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given n (operands_taken places atoms given n).2
+    ⟨here, atoms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given (n + 1) here⟩
 
 end DescribeProof
 end Kernel
