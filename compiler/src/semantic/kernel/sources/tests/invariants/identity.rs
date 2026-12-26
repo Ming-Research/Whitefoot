@@ -9,7 +9,8 @@ use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::One;
 use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
-use crate::semantic::kernel::sources::{CarriedAt, Goal, Sources};
+use crate::semantic::kernel::sources::own::OwnSlot;
+use crate::semantic::kernel::sources::{CarriedAt, Drafted, Goal, Sources};
 use crate::semantic::kernel::state::values::Step;
 use crate::semantic::model::{CheckedExpression, CheckedStatement};
 
@@ -34,14 +35,13 @@ const SETTLE: &str = "fn settle(first: Shared<u64>, capped: Shared<Capped>, earl
 const MEND_PART: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn mend(cell: &Held, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(cell.leaf.v) {\n  set cell^.leaf.v = 99_u64;\n  let inner = propagate outcome;\n  set cell^.leaf.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n";
 
 fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
-    sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
+    sources.drafted().filter_map(|goal| goal.carried.as_ref()).collect()
 }
 
 /// The identities of the goals that are open.
 fn open(sources: &Sources) -> Vec<&CarriedAt> {
     sources
-        .draft_only
-        .iter()
+        .drafted()
         .filter(|goal| goal.answer.outcome != Outcome::Proved)
         .filter_map(|goal| goal.carried.as_ref())
         .collect()
@@ -304,9 +304,17 @@ fn each_leaving_edge_of_an_atomic_statement_has_its_own_answer() {
     assert_ne!(sites[0], sites[2], "two edges");
     let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
     assert_eq!(defects(&sources), Vec::<String>::new());
-    sources.draft_only.remove(0);
+    sources.own_answers[0] = OwnSlot::Missing;
     let found = defects(&sources);
     assert!(found.iter().any(|defect| defect.contains("no goal of its identity")), "{found:?}");
+}
+
+/// The answers to the checker's own records, to change.
+fn drafted_mut(sources: &mut Sources) -> impl Iterator<Item = &mut Drafted> {
+    sources.own_answers.iter_mut().filter_map(|slot| match slot {
+        OwnSlot::Judged(drafted) => Some(drafted.as_mut()),
+        _ => None,
+    })
 }
 
 /// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
@@ -382,13 +390,13 @@ fn the_audit_reports_a_key_two_obligations_share() {
     };
     let drafted = |sources: &mut Sources| {
         let first = key(sources, 0);
-        let goal = sources.draft_only.iter_mut().filter_map(|goal| goal.carried.as_mut()).nth(1);
+        let goal = drafted_mut(sources).filter_map(|goal| goal.carried.as_mut()).nth(1);
         goal.expect("a second goal").key = first;
     };
     assert!(shared(found(&drafted, &form.function)), "two goals");
     let mixed = |sources: &mut Sources| {
         let record = sources.keys[first].clone();
-        let goal = sources.draft_only.iter_mut().rev().find_map(|goal| goal.carried.as_mut());
+        let goal = drafted_mut(sources).filter_map(|goal| goal.carried.as_mut()).last();
         goal.expect("a goal").key = record;
     };
     assert!(shared(found(&mixed, &form.function)), "a record's own goal and another");

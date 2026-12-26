@@ -9,6 +9,7 @@ use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::sources::Sources;
 use crate::semantic::kernel::sources::derivation::One;
 use crate::semantic::kernel::sources::obligations::RecordKind;
+use crate::semantic::kernel::sources::own::OwnSlot;
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::obligations::ObligationSubject;
 
@@ -76,8 +77,7 @@ const POSITIONS: [(&str, &str); 5] = [
 /// The roles of the goals of `sources` at the position `role` names.
 fn owed(sources: &Sources, role: &str) -> Vec<String> {
     sources
-        .draft_only
-        .iter()
+        .drafted()
         .filter_map(|goal| goal.carried.as_ref())
         .map(|carried| carried.key.role.clone())
         .filter(|found| found.starts_with(role))
@@ -99,11 +99,14 @@ fn every_position_owes_the_invariant_of_every_path() {
         assert_eq!(sources.unformed, [], "{function}: every obligation has a goal");
         let listed = PATHS.map(|path| format!("{role}:{path}"));
         assert_eq!(owed(&sources, role), listed, "{function}");
-        for dropped in 0..sources.draft_only.len() {
-            let goal = sources.draft_only.remove(dropped);
+        for dropped in 0..sources.own_answers.len() {
+            let answer = std::mem::take(&mut sources.own_answers[dropped]);
+            let OwnSlot::Judged(goal) = &answer else {
+                panic!("{function}: the record {dropped} is judged: {answer:?}");
+            };
             let here = goal.carried.as_ref().is_some_and(|carried| carried.key.role.starts_with(role));
             assert_eq!(owed(&sources, role) != listed, here, "{function} without goal {dropped}");
-            sources.draft_only.insert(dropped, goal);
+            sources.own_answers[dropped] = answer;
         }
     }
 }
@@ -117,7 +120,7 @@ fn a_write_beside_every_path_leaves_each_obligation_derived() {
     for (function, role) in [POSITIONS[2], POSITIONS[4]] {
         with_sources_of(&items, function, &mut One::new(Shortcuts::On), |_, _, sources| {
             assert_eq!(owed(sources, role).len(), PATHS.len(), "{function}");
-            for goal in &sources.draft_only {
+            for goal in sources.drafted() {
                 assert_eq!(goal.answer.outcome, Outcome::Proved, "{function}: {:?}", goal.carried);
             }
         });

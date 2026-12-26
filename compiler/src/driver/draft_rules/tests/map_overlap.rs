@@ -334,6 +334,37 @@ fn splitting(source: &str, rules: RuleSet) -> Vec<String> {
     names
 }
 
+/// Every iteration reads the element at `last`, which no iteration writes: the
+/// new checker proves `at` and `last` apart, and the active one does not relate
+/// them.
+const READS_PAST_THE_RANGE: &str = "fn spread(cells: &[u64], last: u64) -> result: unit writes(cells) contract {
+  requires last < cells^.len;
+} {
+  for (at in 0_u64..last) {
+    set cells^[at] = cells^[last];
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let numbers = array_filled::<u64, 64>(value: 3_u64);
+  spread(cells: &numbers[0_u64..64_u64], last: 63_u64);
+  if numbers[0_u64] != 3_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// [PAR-2] a build under the draft's rules is lowered by the new checker's
+/// permissions and one under the active rules by the active checker's: they
+/// split different loops of one program.
+#[test]
+fn each_rule_set_lowers_by_its_own_permissions() {
+    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Draft), ["spread"]);
+    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Active), Vec::<String>::new());
+}
+
 /// [PAR-2] the runtime makes a map's entries with no lock, and under a whole
 /// hold notes them in the statement's own record, so the iterations of a loop
 /// may do it at the same time only in maps of their own. A loop whose
