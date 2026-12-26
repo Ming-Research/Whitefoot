@@ -20,8 +20,6 @@
 //! A check of one module lowers nothing and reads and writes only the proof
 //! records.
 
-use std::collections::HashMap;
-
 use sha2::{Digest, Sha256};
 
 use super::permissions::{KeptPermissions, RecordNames, decoded, encoded};
@@ -32,7 +30,7 @@ use crate::semantic::check::analysis_inputs::Shared;
 use crate::semantic::check::{CheckStop, CheckedFunctionInventory, Checker, TypeContext};
 use crate::semantic::kernel::permission::Boundary;
 use crate::semantic::kernel::permission::accumulate::{AnswerRecords, KeptAnswer, Question};
-use crate::semantic::model::{CheckedNominal, CheckedType, FunctionId, IntegerType, NominalId};
+use crate::semantic::model::{CheckedNominal, CheckedType, FunctionId, NominalId};
 use crate::semantic::overlap::storage::CalleeBoundary;
 
 /// What the permissions read of a lowered inventory beside its judgment.
@@ -77,7 +75,6 @@ struct Tables<'k> {
     shared: &'k Shared,
     reach: Option<&'k Reach<'k>>,
     items: &'k ItemSpellings,
-    const_parameter_types: HashMap<DeclarationId, IntegerType>,
 }
 
 const PROOF: &[u8] = b"draft proof 1\n";
@@ -95,7 +92,8 @@ fn record_key(kind: &str, of: &[u8; 32]) -> Vec<u8> {
 }
 
 /// The text of a call's view of `callee`. The writes its body exhibits shape
-/// only the words of a rejection's repair [DIAG-1].
+/// only the words of a rejection's repair [DIAG-1], and the transports, which
+/// follow from the modes and the writes, are read by the active checker alone.
 fn row_text(callee: &EntailmentCallee) -> String {
     let EntailmentCallee {
         range_boundary,
@@ -108,11 +106,11 @@ fn row_text(callee: &EntailmentCallee) -> String {
         parameter_writes,
         parameter_reads,
         parameter_exhibited_writes: _,
-        parameter_transports,
+        parameter_transports: _,
     } = callee;
     format!(
         "{range_boundary:?} {range_requirements:?} {storage_row:?} {given_result:?}\n{parameter_declarations:?}\n\
-         {parameter_modes:?}\n{parameter_types:?}\n{parameter_writes:?}\n{parameter_reads:?}\n{parameter_transports:?}"
+         {parameter_modes:?}\n{parameter_types:?}\n{parameter_writes:?}\n{parameter_reads:?}"
     )
 }
 
@@ -140,7 +138,6 @@ impl Checker<'_, '_> {
             shared,
             reach,
             items: &items,
-            const_parameter_types: self.types.const_generic_types().collect(),
         };
         let mut keys = Vec::with_capacity(functions.len());
         let mut settled = vec![None; functions.len()];
@@ -207,7 +204,6 @@ impl Checker<'_, '_> {
             expanded += 1;
             self.expand_draft(tables, index, (kind, usize::try_from(value).ok()?), text)?;
         }
-        text.const_parameters(&tables.const_parameter_types);
         Some(())
     }
 
@@ -234,7 +230,6 @@ impl Checker<'_, '_> {
                 self.push_reach(tables, reach, kind, position, text)?;
             }
         }
-        text.const_parameters(&tables.const_parameter_types);
         Some(())
     }
 
