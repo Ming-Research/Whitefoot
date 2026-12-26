@@ -176,7 +176,7 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
     StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.statementStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free) (own.walks free)
     (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
@@ -186,7 +186,7 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.guardStops_never (R := w.realized src env)
     (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free) (own.walks free)
     (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free) own.transfers
     own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
