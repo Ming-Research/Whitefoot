@@ -198,7 +198,7 @@ theorem move_two {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode 
   | @inOrder f fs members cells n gs ends points =>
     obtain ⟨g, hg, rfl⟩ := ha
     rcases List.mem_append.mp hg with new_ | old
-    · obtain ⟨mem, _, opened⟩ := points g new_
+    · obtain ⟨mem, _, opened, _⟩ := points g new_
       exact ⟨opened, f, fs, members, cells, n, _, rfl, ends, mem⟩
     · exact (none_new ⟨g, old, rfl⟩ na (same_head rfl)).elim
   | ret => exact (none_new ha na fun g hg => ⟨g, List.mem_cons_of_mem _ hg, rfl⟩).elim

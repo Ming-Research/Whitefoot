@@ -38,11 +38,15 @@ def Strand.facing (st : Strand P) : List (Frame P) := facingOf st.mode.onward st
 
 /-- What a code's points owe: the starts a point owes a join, each by a key;
 whether the activation at a point may have contexts whose results no binding
-receives; and the place that receives the result of the start with a key. -/
+receives; the place that receives the result of the start with a key; which
+start the row at a point can make; and what the points of one activation
+share. -/
 structure Owing (P K : Type) where
   owes : P → K → Prop
   whole : P → Prop
   place : ActId → K → Place
+  starts : P → K → Prop
+  stays : P → P → Prop
 
 namespace Owing
 
@@ -51,8 +55,8 @@ variable (w : Owing P K)
 /-- The point owes no start a join. -/
 def Clear (p : P) : Prop := ∀ k, ¬ w.owes p k
 
-/-- Point `n` owes what `p` does. -/
-def Same (p n : P) : Prop := (∀ k, w.owes n k ↔ w.owes p k) ∧ (w.whole p → w.whole n)
+/-- Point `n` of the activation at `p` owes what `p` does. -/
+def Same (p n : P) : Prop := (∀ k, w.owes n k ↔ w.owes p k) ∧ (w.whole p → w.whole n) ∧ w.stays p n
 
 /-- A control of the row at `p` changes what is owed as it changes which
 contexts the activation has started and not joined. -/
@@ -62,11 +66,11 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .ret _ => w.Clear p ∧ ¬ w.whole p
   | .tail e _ _ => w.Clear e ∧ w.Clear p ∧ ¬ w.whole p
   | .start e _ (some d) n _ => w.Clear e ∧ ∃ k, d = w.place act k ∧ ¬ w.owes p k ∧
-      (∀ k', w.owes n k' ↔ w.owes p k' ∨ k' = k) ∧ (w.whole p → w.whole n)
+      (∀ k', w.owes n k' ↔ w.owes p k' ∨ k' = k) ∧ (w.whole p → w.whole n) ∧ w.starts p k ∧ w.stays p n
   | .start e _ none n _ => w.Clear e ∧ w.Same p n ∧ w.whole n
-  | .join n => w.Clear n
+  | .join n => w.Clear n ∧ w.stays p n
   | .joinOne d n => ∃ k, d = w.place act k ∧ w.owes p k ∧
-      (∀ k', w.owes n k' ↔ w.owes p k' ∧ k' ≠ k) ∧ (w.whole p → w.whole n)
+      (∀ k', w.owes n k' ↔ w.owes p k' ∧ k' ≠ k) ∧ (w.whole p → w.whole n) ∧ w.stays p n
   | .overlap ms _ n => (∀ e ∈ ms, w.Clear e.1) ∧ w.Same p n
   | .create _ _ _ _ n => w.Same p n
   | .share _ _ n => w.Same p n
@@ -77,6 +81,34 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .host _ _ _ _ _ n => w.Same p n
   | .input _ _ => False
   | .endExecution .. => True
+
+/-- An activation's row goes on at points of the activation. -/
+theorem Keeps.on {w : Owing P K} {p : P} {act : ActId} {ctl : Control P} (h : w.Keeps p act ctl) :
+    ∀ n ∈ ctl.continuations, w.stays p n := by
+  intro n mem
+  cases ctl with
+  | goto _ | create _ _ _ _ _ | share _ _ _ | scopeExit _ _ _ | atomicBegin _ _ _ | atomicEnd _ | host _ _ _ _ _ _ =>
+    obtain rfl := List.mem_singleton.1 mem
+    exact h.2.2
+  | call _ _ _ _ | overlap _ _ _ =>
+    obtain rfl := List.mem_singleton.1 mem
+    exact h.2.2.2
+  | start _ _ dest _ _ =>
+    obtain rfl := List.mem_singleton.1 mem
+    cases dest with
+    | none => exact h.2.1.2.2
+    | some _ =>
+      obtain ⟨_, _, _, _, _, _, _, on⟩ := h
+      exact on
+  | join _ =>
+    obtain rfl := List.mem_singleton.1 mem
+    exact h.2
+  | joinOne _ _ =>
+    obtain rfl := List.mem_singleton.1 mem
+    obtain ⟨_, _, _, _, _, on⟩ := h
+    exact on
+  | close _ _ _ | input _ _ => exact h.elim
+  | ret _ | tail _ _ _ | endExecution _ _ _ _ => exact absurd mem List.not_mem_nil
 
 /-- The rows of a code at the points of `G` keep what its points owe. -/
 structure Kept {C : Type} [Code C P] (c : C) (G : P → Prop) : Prop where
@@ -100,7 +132,7 @@ theorem At.clear (clear : w.Clear f.point) (none_ : f.children = []) : w.At D f 
 
 theorem At.same (h : w.At D f) (next : w.Same f.point n) : w.At D { f with point := n } := by
   obtain ⟨O, rest, nodup, all, perm, none_, some_, kids⟩ := h
-  exact ⟨O, rest, nodup, fun k => (all k).trans (next.1 k).symm, perm, none_, fun ne => next.2 (some_ ne), kids⟩
+  exact ⟨O, rest, nodup, fun k => (all k).trans (next.1 k).symm, perm, none_, fun ne => next.2.1 (some_ ne), kids⟩
 
 theorem At.congr (h : w.At D f) (same : ∀ i ∈ f.children, D' i = D i) : w.At D' f := by
   obtain ⟨O, rest, nodup, all, perm, none_, some_, kids⟩ := h
@@ -426,18 +458,18 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · cases dest with
       | none => exact hf.addWhole fresh to hk.2.1 hk.2.2
       | some d =>
-        obtain ⟨_, k, rfl, notYet, owed, whole⟩ := hk
+        obtain ⟨_, k, rfl, notYet, owed, whole, _⟩ := hk
         exact hf.add fresh to notYet owed whole
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm (.waiting rfl rfl active (At.clear hk rfl) hc)
+    exact set hm (.waiting rfl rfl active (At.clear hk.1 rfl) hc)
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · rename_i i found
       cases h
-      obtain ⟨k, rfl, owed, rest, whole⟩ := hk
+      obtain ⟨k, rfl, owed, rest, whole, _⟩ := hk
       have mem := List.mem_of_find?_eq_some found
       have to : D i = some (w.place f.act k) := by
         have named := List.find?_some found
@@ -761,7 +793,7 @@ private theorem step_to {s : StrandId} {e : List Effect} {st y : Strand P}
            exact (congrArg Strand.resultTo (ReadyArrivalsProof.setStrand_found hy (goto_id.trans id))).trans goto_to)
 
 /-- A step keeps the place each strand's result goes to. -/
-private theorem dest_kept {src : StepSource} (reach : Reaches c env (Machine.start c) m)
+theorem dest_kept {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some m') {i : StrandId} {z : Strand P} (hz : m.strand? i = some z) :
     dest m' i = z.resultTo := by
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start c)

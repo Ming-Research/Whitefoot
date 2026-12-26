@@ -30,13 +30,17 @@ def BindsStart (body : List Tree) (k : SPos × String) : Prop :=
 started before the point and joined past it. A return joins the calls that
 stand as whole statements at phase 14 or before phase 9, and a self-tail
 transfer before phase 16, so no context of one is left at the phases 9 and 4
-and at 16. -/
+and at 16. A binding statement's start is made at its first phase, or past the
+move of its part, and the points of an activation are of one function. -/
 def sourceOwing (src : Source) : Owing SourcePt (SPos × String) where
   owes pt k := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ ∃ f, src.fn? pt.fn = some f ∧
     Owed f.body pt.pos pt.phase k.1 ∧ BindsStart f.body k
   whole pt := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ pt.phase ≠ 4 ∧ pt.phase ≠ 9 ∧
     pt.phase ≠ 16 ∧ ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
   place act k := Place.binding act (binderName k.2 k.1)
+  starts pt k := k.1 = pt.pos ∧ (pt.phase = 0 ∨ pt.phase = afterPartMove) ∧ ∃ f, src.fn? pt.fn = some f ∧
+    BindsStart f.body k
+  stays p n := n.fn = p.fn
 
 /-- A point of the source's own rows, whose phase fits its statement. -/
 def Steady (src : Source) (pt : SourcePt) : Prop :=
@@ -262,8 +266,9 @@ theorem starts_whole (h : (sourceOwing src).whole pt0) : startsWhole f.body = tr
 theorem next (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (fn : src.fn? n.fn = some f) (plain : n.caller = none)
     (g : Goes f.body pt.pos (n.pos, n.phase)) : Next src pt0 n := by
   obtain ⟨owed, fits, runs⟩ := g
+  have named : f.name = n.fn := by simpa using List.find?_some fn
   refine ⟨⟨fun k => ?_, fun whole => ⟨plain, runs.2.2.1, runs.1, runs.2.1, runs.2.2.2, f, fn,
-    C.starts_whole whole⟩⟩, plain, runs.2.2.1, fun f' fn' => ?_⟩
+    C.starts_whole whole⟩, named.symm.trans (C.name.trans C.sameFn.symm)⟩, plain, runs.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point fn plain runs.2.2.1]
     exact and_congr_left fun _ => owed k.1
   · rw [fn] at fn'
@@ -299,7 +304,7 @@ theorem ended (five : pt.phase ≠ 5) (six : pt.phase ≠ 6) (other : spawnBindi
       · omega
       · exact h.2
     · omega
-  refine ⟨⟨fun k => ?_, fun whole => ?_⟩, C.plain, ten, fun f' fn' => ?_⟩
+  refine ⟨⟨fun k => ?_, fun whole => ?_, C.sameFn.symm⟩, C.plain, ten, fun f' fn' => ?_⟩
   · rw [C.owes five six, owes_point (n := { pt with phase := ph }) C.fn C.plain ten]
     refine and_congr_left fun _ => ?_
     exact owed_plain (phase := ph) (by omega) (by omega)
@@ -325,7 +330,7 @@ theorem joined (other : spawnBinding? t = none) (empty : ∀ x, ¬ Owed f.body p
   have ten : ph ≠ memberReturnPhase := by
     show ph ≠ 10
     omega
-  refine ⟨fun k owes => ?_, C.plain, ten, fun f' fn' => ?_⟩
+  refine ⟨⟨fun k owes => ?_, C.sameFn.symm⟩, C.plain, ten, fun f' fn' => ?_⟩
   · have owes := (owes_point (n := { pt with phase := ph }) C.fn C.plain ten).1 owes
     exact empty _ ((owed_plain (phase := ph) (by omega) (by omega)).1 owes.1)
   · have fn' : src.fn? pt.fn = some f' := fn'
@@ -865,8 +870,13 @@ theorem starts_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 p
   obtain ⟨a, next, rfl⟩ := Option.map_eq_some_iff.1 resume
   have lands := (following_lands C.at' next).fits
   have binds : BindsStart f.body (pt.pos, x) := ⟨t, ck, C.at', start⟩
+  have begins : pt0.phase = 0 ∨ pt0.phase = afterPartMove := by
+    rcases C.phase with eq | ⟨_, eq⟩ <;> rw [eq]
+    · exact zero
+    · exact .inr rfl
   refine ⟨⟨clear, (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
-    ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, C.fn, C.starts_whole whole⟩⟩, steady, rfl,
+    ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, C.fn, C.starts_whole whole⟩,
+    ⟨C.samePos.symm, begins, f, C.fn0, binds⟩, C.sameFn.symm⟩, steady, rfl,
       lands.2.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes (by omega) (by omega)]
     exact fun h => not_own C.at' h.1
@@ -894,6 +904,7 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
   have ten : n.phase ≠ memberReturnPhase := by
     show n.phase ≠ 10
     omega
+  have stays : n.fn = pt0.fn := fn.trans C.sameFn.symm
   have fn : src.fn? n.fn = some f := by
     rw [fn]
     exact C.fn
@@ -902,7 +913,7 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
   have owes0 : ∀ k, (sourceOwing src).owes pt0 k ↔ Owed f.body pt.pos 5 k.1 ∧ BindsStart f.body k := fun k => by
     rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, five0]
   refine ⟨⟨(pt.pos, x), rfl, (owes0 _).2 ⟨own_owed C.at' start, t, ck, C.at', start⟩, fun k => ?_, fun whole =>
-    ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩⟩, plain, ten, fun f' fn' => ?_⟩
+    ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩, stays⟩, plain, ten, fun f' fn' => ?_⟩
   · rw [owes0, owes_point fn plain ten, owed]
     constructor
     · rintro ⟨⟨owes, ne⟩, binds⟩
@@ -1036,7 +1047,8 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     have six0 : pt0.phase = 6 := by
       rcases C.phase with eq | ⟨zero, _⟩ <;> omega
     refine ⟨⟨fun k => ?_, fun whole =>
-      ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, fnName, C.starts_whole whole⟩⟩, rfl,
+      ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, fnName, C.starts_whole whole⟩,
+      C.name.trans C.sameFn.symm⟩, rfl,
         lands.2.2.2.1, fun f' fn' => ?_⟩
     · rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, six0,
         owes_point (n := { fn := f.name, pos := a.1.1, phase := a.1.2 }) fnName rfl lands.2.2.2.1]

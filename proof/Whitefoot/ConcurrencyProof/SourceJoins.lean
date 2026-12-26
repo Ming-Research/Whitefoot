@@ -143,8 +143,8 @@ theorem site_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Sourc
     have ten : pt.phase ≠ memberReturnPhase := by
       rw [zero]
       decide
-    refine .finish _ ⟨⟨fun e he => ?_, fun k => ?_, fun whole => ?_⟩, fun e he => ?_, .inl ⟨rfl, goes.runs.2.2.1,
-      fun f' found => ?_⟩⟩
+    refine .finish _ ⟨⟨fun e he => ?_, fun k => ?_, fun whole => ?_, fnEq⟩, fun e he => ?_, .inl ⟨rfl,
+      goes.runs.2.2.1, fun f' found => ?_⟩⟩
     · obtain ⟨p, _, ok⟩ := each e he
       rw [(siteMember_call ok).1]
       rintro k ⟨none_, _⟩
@@ -181,7 +181,7 @@ theorem member_onward (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.si
     rintro k ⟨plain, _⟩
     rw [called] at plain
     cases plain
-  refine ⟨⟨entry_clear (callOf_fn callee) entry, fun k => ⟨?_, fun h => absurd h (none_ k)⟩, ?_⟩,
+  refine ⟨⟨entry_clear (callOf_fn callee) entry, fun k => ⟨?_, fun h => absurd h (none_ k)⟩, ?_, rfl⟩,
     .inl (entry_steady entry), .inr ⟨?_, fun none_ => by cases none_⟩⟩
   · rintro ⟨plain, _⟩
     have plain : some caller = none := plain

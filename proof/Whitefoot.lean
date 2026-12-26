@@ -954,6 +954,7 @@ import Whitefoot.CallProof.MatchArms
 import Whitefoot.CallProof.Transfers
 import Whitefoot.CallProof.Graph
 import Whitefoot.CallProof.FrameMoves
+import Whitefoot.CallProof.Children
 import Whitefoot.CallProof.NodeEnds
 import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.Reasons
