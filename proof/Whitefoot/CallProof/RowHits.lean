@@ -180,6 +180,7 @@ theorem step_alike {many : Bool} {a b : StepR T} {z : Sel}
   · obtain ⟨q, es, rfl⟩ := elems many
     exact sel_slice both vals
 
+omit [DecidableEq T] in
 /-- Steps read alike (`SameFrom`) whose positions have the same values select
 the same from one selection in two stores that agree at its roots. -/
 theorem fold_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : SameFrom many ts us)
@@ -337,6 +338,7 @@ theorem word_none {a : StepR T} {last : Bool} {m : Nat} (h : m ∈ a.positionWor
   cases a <;> simp only [StepR.positionWords] at h <;> (try split at h) <;>
     simp [Layout.len, Layout.cap, Layout.head, Layout.bounds, Layout.slots] at h
 
+omit [DecidableEq T] in
 /-- A word that a step of the first list reads, where it is found, the step at
 its place in the second reads too. -/
 theorem word_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} {k m : Nat} {a : StepR T} {last : Bool}
