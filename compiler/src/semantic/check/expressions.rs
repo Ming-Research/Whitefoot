@@ -50,6 +50,9 @@ pub(in crate::semantic::check) enum PlaceUseContext {
 #[derive(Clone, Copy)]
 struct PlaceUseOptions {
     explicit_move: bool,
+    /// Whether the use is a consumption [EXEC-3]: a written one, or a
+    /// position that consumes its operand however it is written.
+    consumes: bool,
     context: PlaceUseContext,
     loop_depth: usize,
 }
@@ -827,17 +830,19 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
         {
+            let explicit_move = self
+                .types
+                .declarations
+                .tree
+                .has_fixed(node, FixedTerminal::Move)?;
             let value = self.check_place_use(
                 context,
                 node,
                 place,
                 bindings,
                 PlaceUseOptions {
-                    explicit_move: self
-                        .types
-                        .declarations
-                        .tree
-                        .has_fixed(node, FixedTerminal::Move)?,
+                    explicit_move,
+                    consumes: explicit_move,
                     context: place_context,
                     loop_depth,
                 },
@@ -1039,14 +1044,14 @@ impl<'unit> Checker<'_, 'unit> {
                 let copy = self.types.is_copy_type(check_context, ty)?;
                 if options.explicit_move && copy && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        self.misspelled_use_rule(node)?,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, true, None, None)?,
                     );
                 }
                 if !copy && !options.explicit_move {
                     return self.types.declarations.issue_node(
-                        self.misspelled_use_rule(node)?,
+                        self.misspelled_use_rule(node, options.consumes)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, false, None, None)?,
                     );
@@ -1467,6 +1472,7 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             PlaceUseOptions {
                 explicit_move,
+                consumes: true,
                 context: PlaceUseContext::Ordinary,
                 loop_depth,
             },

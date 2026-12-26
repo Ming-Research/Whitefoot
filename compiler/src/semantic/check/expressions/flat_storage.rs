@@ -618,7 +618,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if options.explicit_move && Checker::judges_class_spelling(check_context) {
                 return self.types.declarations.issue_node(
-                    self.misspelled_use_rule(place)?,
+                    self.misspelled_use_rule(place, options.consumes)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -711,7 +711,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 if options.explicit_move && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        self.misspelled_use_rule(place)?,
+                        self.misspelled_use_rule(place, options.consumes)?,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -828,7 +828,7 @@ impl<'unit> Checker<'_, 'unit> {
         // measured value nor an affine use of it.
         if options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                self.misspelled_use_rule(place)?,
+                self.misspelled_use_rule(place, options.consumes)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
