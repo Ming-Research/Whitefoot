@@ -237,7 +237,7 @@ theorem rooted_rel (hL : StateLaws σ)
     cases t with
     | row q tys args =>
       cases h0 : termsFailure σ.toRelSetting ctx k V args with
-      | some e => simp [relFailure, h0] at h
+      | some e => cases hq : σ.toRelSetting.rowQuery q <;> simp [relFailure, h0, hq] at h
       | none => exact rooted_terms hL hA args h0
     | _ => simp [relFailure] at h
 
