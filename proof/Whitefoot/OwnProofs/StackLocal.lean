@@ -307,23 +307,23 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames ol
       suspendedAgree_local hsub hT hW hP rest (holes ++ above.dests) g hg hrest' h4⟩
 
 omit [Code C P] in
-theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : List Place} :
+theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {holes releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →
         R.FrameAgreesAt m' frames g holes rel) →
       (∀ g ∈ frames, ∀ above ∈ frames, R.WaitsHeldAt m g above → R.WaitsHeldAt m' g above) →
       (∀ g ∈ frames, ∀ above ∈ frames, ∀ rest holes, (∀ x ∈ rest, x ∈ frames) →
         R.PendingHeld m g rest holes above → R.PendingHeld m' g rest holes above) →
-      R.StackAgrees m releasing frames → R.StackAgrees m' releasing frames
+      R.StackAgrees m holes releasing frames → R.StackAgrees m' holes releasing frames
   | [], _, _, _, _ => by simp [Realized.StackAgrees]
   | f :: rest, hT, hW, hP, hag => by
     simp only [Realized.StackAgrees] at hag ⊢
     obtain ⟨h1, h2⟩ := hag
-    exact ⟨hT f (List.mem_cons_self ..) [] releasing h1,
+    exact ⟨hT f (List.mem_cons_self ..) holes releasing h1,
       suspendedAgree_local (older := rest) (fun _ hg => List.mem_cons_of_mem _ hg)
         (fun g hg => hT g (List.mem_cons_of_mem _ hg)) (fun g hg => hW g (List.mem_cons_of_mem _ hg))
         (fun g hg above ha more holes hm => hP g (List.mem_cons_of_mem _ hg) above ha more holes
-          fun x hx => List.mem_cons_of_mem _ (hm x hx)) rest [] f (List.mem_cons_self ..)
+          fun x hx => List.mem_cons_of_mem _ (hm x hx)) rest holes f (List.mem_cons_self ..)
         (fun _ hg => hg) h2⟩
 
 /-! ## The valuation across a step -/
@@ -331,18 +331,19 @@ theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : 
 /-- A strand's frames after a step that leaves the strand's record as it was
 have, each, the valuation they had or one that carries it
 (`CapturesKept`). -/
-theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {t : StrandId}
+theorem val_of_kept {R : Realized C P Ty} {m m' : Machine P} {src : StepSource} {t : StrandId}
     {st st' : Strand P}
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hreach : Reaches R.code R.env (Machine.start R.code) m)
-    (hstep : stepBy R.code R.env m s = some m') (hst : m.strand? t = some st)
+    (goes : src ≠ .terminate)
+    (hstep : stepAt R.code R.env m src = some m') (hst : m.strand? t = some st)
     (hst' : m'.strand? t = some st') (hfr : st'.frames = st.frames) :
     ∀ g ∈ st.frames, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a →
       R.val m' g = R.val m g ∨
         CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g) m'.store g.act := by
   intro g hg fn j b a hn hb ha
-  have hk := capturesKept_of_realizes hreal m m' s t t st st' g g hreach hstep hst hg hst' rfl
+  have hk := capturesKept_of_realizes hreal m m' src t t st st' g g hreach goes hstep hst hg hst' rfl
   cases hfs : st.frames with
   | nil => rw [hfs] at hg; cases hg
   | cons g0 rest =>

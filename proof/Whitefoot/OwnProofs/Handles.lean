@@ -23,7 +23,7 @@ def FreesFollowConsumes (t : List Event) : Prop :=
 and the entry's caller lent no storage that holds a handle. -/
 def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
   m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
-    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ¬ EndsByHost m.trace →
     ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
 
 /-- Outstanding handles, including zero for an identity never created. -/
@@ -220,6 +220,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 private def quiet : EvKind → Prop
   | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. => True
   | .start _ | .join _ | .atomicEffect _ | .atomicEnd _ => True
+  | .hostCall .. | .hostProduce .. | .hostResume _ | .hostNow .. => True
   | _ => False
 
 private theorem emit_quiet (hm : ReleaseTrace m) (s : StrandId) (ks : List EvKind)
@@ -361,6 +362,45 @@ private theorem writes_ok (hm : ReleaseTrace m) {s : StrandId} {hs : List ObjId}
     | ok next =>
       simp only [writePairs, hw] at h
       exact ih (write_ok hm hw) h
+
+/-- Marking events as the host's gives, ends and frees nothing. -/
+private theorem mark_ok (hm : ReleaseTrace m) (n : Nat) : ReleaseTrace (m.markHost n) := by
+  have kinds := HostCalls.mark_kinds m n
+  have count : ∀ p : EvKind → Bool, ((m.markHost n).trace.toList.filter fun e => p e.kind).length =
+      (m.trace.toList.filter fun e => p e.kind).length := by
+    intro p
+    have h := congrArg (fun l : List EvKind => (l.filter p).length) kinds
+    simpa only [List.filter_map, List.length_map, Function.comp_def] using h
+  refine ⟨hm.1, fun o => ?_, ?_⟩
+  · have given : handlesGiven (m.markHost n).trace o = handlesGiven m.trace o := count fun k =>
+      match k with
+      | .create o' | .share o' | .atomicBegin o' => o' == o
+      | _ => false
+    have ended : handlesEnded (m.markHost n).trace o = handlesEnded m.trace o := count fun k =>
+      match k with
+      | .handleEnd o' => o' == o
+      | _ => false
+    rw [given, ended]
+    exact hm.2.1 o
+  · have both := HostCalls.mark_map (fun e : Event => (e.strand, e.kind)) (fun _ => rfl) m n
+    have at_ : ∀ i : Nat, ((m.markHost n).trace.toList[i]?).map (fun e : Event => (e.strand, e.kind)) =
+        (m.trace.toList[i]?).map (fun e : Event => (e.strand, e.kind)) := by
+      intro i
+      have h := congrArg (fun l : List (StrandId × EvKind) => l[i]?) both
+      simpa only [List.getElem?_map] using h
+    intro i k e he hf
+    have here := at_ i
+    rw [he] at here
+    obtain ⟨e', found, same⟩ := Option.map_eq_some_iff.mp here.symm
+    have same : (e'.strand, e'.kind) = (e.strand, e.kind) := same
+    obtain ⟨strand, kind⟩ := Prod.mk.inj same
+    obtain ⟨d, a, pos, before, by_, access, consume⟩ := hm.2.2 i k e' found (kind.trans hf)
+    have prev := at_ (i - 1)
+    rw [before] at prev
+    obtain ⟨d', found', same'⟩ := Option.map_eq_some_iff.mp prev
+    have same' : (d'.strand, d'.kind) = (d.strand, d.kind) := same'
+    obtain ⟨strand', kind'⟩ := Prod.mk.inj same'
+    exact ⟨d', a, pos, found', strand'.trans (by_.trans strand), kind'.trans access, consume⟩
 
 private theorem create_ok (hm : ReleaseTrace m) {o : ObjId} (hf : ∀ ob, (o, ob) ∉ m.objects)
     {s : StrandId} {hs : List ObjId} {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d : Place}
@@ -706,6 +746,43 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
       cases h
       exact complete_ok (m' := m2) _ hm hr
     · cases h
+  case input dest n =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i written
+      cases h
+      have next := write_ok hm written
+      exact next
+    · cases h
+  case host name args waits dest writes n =>
+    simp only [applyControl] at h
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at h
+      split at h
+      · cases h
+      · cases h
+        refine set_ok (emit_quiet ?_ _ _ (by simp [quiet])) _
+        exact hm
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · cases h
+      · rename_i first
+        split at h
+        · rename_i second
+          cases h
+          refine set_ok (write_ok (writes_ok (emit_quiet ?_ _ _ (by simp [quiet])) first) second) _
+          exact hm
+        · cases h
+  case endExecution name args status dest =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      have next := emit_quiet (m := { m with ended := some status }) hm st.id
+        [.hostCall name args (m.counts f.origin).hostCalls, .ended] (by simp [quiet])
+      exact next
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
 /-- The joining step of a strand emits the joins, writes the results and ends
@@ -787,7 +864,11 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
   · intro m m' src hrm hm hstep
     have shape := reached_strands hreal hrm
     cases src with
-    | host s => exact (Strands.StrandsShape.no_production shape hstep).elim
+    | host s =>
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, made, rfl⟩ := Strands.stepAt_host hstep
+      obtain ⟨_, written, rfl⟩ := HostCalls.produce_step made
+      have next := mark_ok (writes_ok (emit_quiet hm s _ (by simp [quiet])) written) m.trace.size
+      exact next
     | terminate =>
       obtain ⟨status, _, hrec, _, hobjs, _, _, ht⟩ := stepAt_terminate hstep
       refine ⟨hrec.trans hm.1, fun o => ?_, ?_⟩
@@ -817,7 +898,8 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
         rw [stepStrand_pending hend hs hcomp hexh hp] at hss
         exact pending_ok hm hss
       | nil =>
-        rcases hshape.mode with hxm | ⟨_, _, _, _, _, hmode, _⟩ | ⟨_, _, _, _, _, _, _, hmode, _, _⟩
+        rcases hshape.mode with hxm | ⟨_, _, _, _, _, hmode, _⟩ | ⟨_, _, _, _, _, _, _, hmode, _, _⟩ |
+            ⟨_, _, _, _, _, _, _, hmode⟩
         · rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
           have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
           unfold rowStep at hss
@@ -838,6 +920,8 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
         · exact joining_ok hm hend hs hcomp hexh hp hmode hss
         · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss
           exact atomic_ok hm hss
+        · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hcomp hexh hp hmode hss
+          exact set_ok (write_ok (emit_quiet hm s _ (by simp [quiet])) written) _
 
 /-- Clause 1 holds even before the release walk and pending work finish. -/
 theorem ended_le (h : ReleaseTrace m) (o : ObjId) : handlesEnded m.trace o ≤ handlesGiven m.trace o :=
@@ -869,12 +953,13 @@ def ScopeAndReturn : Prop :=
   ReturnedCopiesOwnNothing R →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
-/-- The independent count for `StepsFaithful.counted`. Part L2 owes both
-handle premises. The proof can use agreement at each passed machine via
+/-- The independent count for `StepsFaithful.counted`. Part L2 owes the
+handle premises of the rows and their walks; the one on the host's values is
+`HostValuesHoldNoHandle`. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
+  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
 /-- The terminal part can use the row result before a return and the count
@@ -882,7 +967,7 @@ throughout the run. The balance gives equality for an object no state holds a
 handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
   ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+  RowsKeepHandles R → HostValuesHoldNoHandle R → ExitsWalkTheirType R → StartsWalkTheirType R →
   programReleasesOwners R.tc R.pr R.prog = true → ReturnedCopiesOwnNothing R →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →

@@ -238,7 +238,7 @@ theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env 
   staticValidityIsRefValid_of_framesAgree framesAgree (Started SiteCode) SourcePt R.BodyTy
     (w.realized src env start received) m st f fn j
     ⟨premises_of_realizes (R := w.realized src env start received) (codeRealizes accepts h free) (h.holds free) h.constants
-      (h.handles free) (h.walks free) (h.starts free) h.waits (h.contents free)
+      (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.contents free)
       (h.types free) h.literals m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid
 
 /-! ## The roots an edge reads, against chapter 7's state at its node -/

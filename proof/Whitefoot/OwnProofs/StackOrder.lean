@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
@@ -1011,9 +1012,9 @@ private theorem entries {a : ActId} {b : Body Ty} {args : List (String × Held)}
     (he : entryArgsMatch b args = true)
     (hf : ∀ v ∈ (args.take b.params.length).map Prod.snd, Bounded a v) :
     ∀ z ∈ args, Bounded a z.2 := by
-  simp only [entryArgsMatch, Bool.and_eq_true, beq_iff_eq] at he
+  simp only [entryArgsMatch, entriesPaired, Bool.and_eq_true, beq_iff_eq] at he
   have tail : ∀ y ∈ (args.drop b.params.length).map Prod.snd, Bounded a y := by
-    apply copies he.1 he.2
+    apply copies he.2.1 he.2.2
     intro y hy
     obtain ⟨⟨p, x, v⟩, hp, hv⟩ := List.mem_filterMap.mp hy
     split at hv
@@ -1093,12 +1094,47 @@ private theorem owned_args {c : Ctx Ty} {val : Valuation} {store : Store} {act :
         · exact ih h.2 v hv
 
 /-- What a step's control passes a new activation: a call's arguments and
-the destinations it saves, bounded by the calling activation; a start's
-values, which hold no reference. -/
+the destinations it saves, bounded by the calling activation; the places a
+host call names, where its outcome goes and those the host may write, bounded
+alike; a start's values, which hold no reference. -/
 private def Push (a : ActId) : Control P → Prop
   | .call _ args dests _ => (∀ z ∈ args, Bounded a z.2) ∧ ∀ d ∈ dests, Before a d.root
+  | .host _ _ _ dest writes _ => ∀ q ∈ dest :: writes, Before a q.root
   | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
+
+omit [DecidableEq Ty] in
+/-- A place a host call lets the host write is one an entry of the host
+function's row selects of a value the call passes. -/
+theorem host_write_target {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held} {y : Place × Option Ty}
+    (h : y ∈ hostWriteTargets tc cb hs) : ∃ v ∈ hs, ∃ e ∈ cb.row, y.1 ∈ heldRowPlaces e.path (some v) := by
+  obtain ⟨e, he, h⟩ := List.mem_flatMap.mp h
+  dsimp only at h
+  split at h
+  · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+    cases held : (cb.params.findIdx? (·.1 == e.path.param)).bind (hs[·]?) with
+    | none =>
+      rw [held, heldRowPlaces_none] at hq
+      cases hq
+    | some v =>
+      rw [held] at hq
+      obtain ⟨i, _, at'⟩ := Option.bind_eq_some_iff.mp held
+      exact ⟨v, List.mem_of_getElem? at', e, he, hq⟩
+  · cases h
+
+omit [DecidableEq Ty] in
+private theorem written_of {a : ActId} {tc : TypeCells Ty} {cb : Body Ty} {hs : List Held}
+    {y : Place × Option Ty} (bounded : ∀ v ∈ hs, Bounded a v) (h : y ∈ hostWriteTargets tc cb hs) :
+    Before a y.1.root := by
+  obtain ⟨v, hv, e, _, hq⟩ := host_write_target h
+  obtain ⟨x, hx, eq⟩ := heldRowPlaces_target hq
+  rw [eq]
+  show Before a x.root
+  cases ht : v.targets with
+  | none => simp [ht] at hx
+  | some ts =>
+    rw [ht] at hx
+    exact ((selected_iff ht).mp (bounded v hv).1).1 x hx
 
 /-- An update may write through a reference, so its destination is read in
 the store after the row. -/
@@ -1108,6 +1144,21 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hm : callArgsMatch c prog val store act st0 evs rows ctl = true) : Push act ctl := by
   cases ctl <;> try exact True.intro
+  case host name args waits dest writes n =>
+    intro q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · obtain ⟨_, last⟩ := controlMatches_host hc
+      rcases last with ⟨_, _, _, x, _, _, rfl⟩ | ⟨p, _, _, _, _, _, target⟩
+      · exact Le.refl act
+      · obtain ⟨l, _, hq⟩ := List.any_eq_true.mp target
+        exact place_of (post.path (Le.refl act) l.known) (Bool.and_eq_true_iff.mp hq).1
+    · obtain ⟨_, _, _, _, _, _, _, _, _, places, _, passed⟩ := HostCalls.host_event hc hm
+      rw [places] at hq
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+      refine written_of (fun v hv => ?_) hy
+      rcases passed v hv with ⟨w, rfl⟩ | ⟨_, _, vs, mem, matched, _⟩
+      · exact Bounded.owned _
+      · exact args_of post keys (Le.refl act) matched v mem
   case call entry args dests resume =>
     unfold controlMatches at hc
     generalize nodeReleases c st0 evs = z at hc
@@ -1479,6 +1530,119 @@ private theorem Filled.pairs {sid : StrandId} {holding : List ObjId} :
       exact ih (fun q hq => hv q (List.mem_cons_of_mem _ hq))
         (h.lifecycle h1 (hv (p, v) List.mem_cons_self)) hw
 
+/-- The resume of a strand that waited on the host writes the outcome, which
+holds no reference. -/
+theorem Filled.resume [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId} {st : Strand P}
+    {e : List Effect} {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (h : Filled over initial m.store) (hend : m.ended = none) (hs : m.strand? sid = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .host k dest writes next produced) {o : StrandId}
+    (vals : env.inputs.hostValues o k writes = true)
+    (given : produced = none ∨ produced = some (env.inputs.hostOutcome o k))
+    (hu : stepStrand c env m sid = .next u e) : Filled over initial u.store := by
+  obtain ⟨v, m₁, out, hw, rfl⟩ := HostCalls.resume_step hend hs hc hx hp hm hu
+  rcases given with none' | some'
+  · rw [none'] at out
+    cases out
+  · rw [some'] at out
+    cases out
+    rw [setStrand_store]
+    exact Filled.lifecycle (by rw [Machine.emit_store]; exact h) hw (HostCalls.host_pairs (at' := id) vals).1
+
+/-- The host's production of an outcome writes values only. -/
+theorem Filled.production [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+    (h : Filled over initial m.store) (step : stepAt c env m (.host sid) = some u)
+    (vals : ∀ x k dest writes next, m.strand? sid = some x → x.mode = .host k dest writes next none →
+      env.inputs.hostValues x.origin k writes = true) : Filled over initial u.store := by
+  obtain ⟨st, k, dest, writes, next, n, _, hs, _, hm, hn, rfl⟩ := Strands.stepAt_host step
+  obtain ⟨w, hw, rfl⟩ := HostCalls.produce_step hn
+  show Filled over initial w.store
+  exact Filled.pairs (HostCalls.host_pairs (vals st k dest writes next hs hm)).2 (by rw [Machine.emit_store]; exact h) hw
+
+/-- The value of an input holds no reference. -/
+theorem Filled.input {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {accs : List Access} {eff e : List Effect} {dest : Place} {n : P} (h : Filled over initial m1.store)
+    (vals : HostCalls.supplied env m1 f.origin (.input dest n))
+    (hc : applyControl env m1 st f callers (.input dest n) accs eff = .next u e) : Filled over initial u.store := by
+  simp only [applyControl] at hc
+  split at hc
+  · rename_i m₃ hw
+    cases hc
+    simp only [setStrand_store, setCounts_store]
+    exact h.lifecycle hw vals
+  · cases hc
+
+/-- What a call to the host writes in its own step, where it does not wait,
+holds no reference. -/
+theorem Filled.host {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {accs : List Access} {eff e : List Effect} {name : String} {args : List Owned} {waits : Bool} {dest : Place}
+    {writes : List Place} {n : P} (h : Filled over initial m1.store)
+    (vals : HostCalls.supplied env m1 f.origin (.host name args waits dest writes n))
+    (hc : applyControl env m1 st f callers (.host name args waits dest writes n) accs eff = .next u e) :
+    Filled over initial u.store := by
+  simp only [applyControl] at hc
+  cases waits with
+  | true =>
+    simp only [↓reduceIte] at hc
+    split at hc
+    · cases hc
+    · cases hc
+      simp only [setStrand_store, Machine.emit_store, setCounts_store]
+      exact h
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at hc
+    split at hc
+    · cases hc
+    · rename_i m₃ hw
+      split at hc
+      · rename_i m₄ hw'
+        cases hc
+        simp only [setStrand_store]
+        exact Filled.lifecycle (Filled.pairs (HostCalls.host_pairs vals).2
+          (by simp only [Machine.emit_store, setCounts_store]; exact h) hw) hw' (HostCalls.host_pairs (at' := id) vals).1
+      · cases hc
+
+theorem Plain.resume [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId} {st : Strand P}
+    {e : List Effect} {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (h : Plain initial m.store) (hend : m.ended = none) (hs : m.strand? sid = some st)
+    (hc : st.completed = false) (hx : m.exhausted env = false) (hp : st.pending = [])
+    (hm : st.mode = .host k dest writes next produced) {o : StrandId}
+    (vals : env.inputs.hostValues o k writes = true)
+    (given : produced = none ∨ produced = some (env.inputs.hostOutcome o k))
+    (hu : stepStrand c env m sid = .next u e) : Plain initial u.store :=
+  h.trans (Filled.resume (over := []) .refl hend hs hc hx hp hm vals given hu).plain
+
+theorem Plain.production [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+    (h : Plain initial m.store) (step : stepAt c env m (.host sid) = some u)
+    (vals : ∀ x k dest writes next, m.strand? sid = some x → x.mode = .host k dest writes next none →
+      env.inputs.hostValues x.origin k writes = true) : Plain initial u.store :=
+  h.trans (Filled.production (over := []) .refl step vals).plain
+
+theorem Plain.input {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {accs : List Access} {eff e : List Effect} {dest : Place} {n : P} (h : Plain initial m1.store)
+    (vals : HostCalls.supplied env m1 f.origin (.input dest n))
+    (hc : applyControl env m1 st f callers (.input dest n) accs eff = .next u e) : Plain initial u.store :=
+  h.trans (Filled.input (over := []) .refl vals hc).plain
+
+theorem Plain.host {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {accs : List Access} {eff e : List Effect} {name : String} {args : List Owned} {waits : Bool} {dest : Place}
+    {writes : List Place} {n : P} (h : Plain initial m1.store)
+    (vals : HostCalls.supplied env m1 f.origin (.host name args waits dest writes n))
+    (hc : applyControl env m1 st f callers (.host name args waits dest writes n) accs eff = .next u e) :
+    Plain initial u.store :=
+  h.trans (Filled.host (over := []) .refl vals hc).plain
+
+/-- The end of the execution writes no place. -/
+theorem end_store {env : Env} {m1 u : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+    {accs : List Access} {eff e : List Effect} {name : String} {args : List Owned} {status : Held} {dest : Option Place}
+    (hc : applyControl env m1 st f callers (.endExecution name args status dest) accs eff = .next u e) :
+    u.store = m1.store := by
+  simp only [applyControl] at hc
+  split at hc
+  · cases hc
+  · cases hc
+    simp only [setCounts_store, Machine.emit_store]
+
 private theorem owned_pairs {xs : List Place} {ys : List Owned} :
     ∀ q ∈ xs.zip (ys.map Held.owned), q.2.targets = none := by
   intro q hq
@@ -1728,7 +1892,8 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
     (hM1s : M1.strands = m.strands) (hM1c : ∀ o, M1.counts o = m.counts o) (refs : Refs M1.store)
     (stacks : ∀ y ∈ m.strands, Stack low m.counts y) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts)
     (pos : ∀ y, 0 < (u.counts y).acts) (hx : x.frames = f :: callers) (sx : Stack low m.counts x)
-    (push : Push f.act ctl) (ok : (ctl.realizable || ctl.concurrent) = true) : Inv low u := by
+    (push : Push f.act ctl) (vals : HostCalls.supplied env m f.origin ctl)
+    (ok : (ctl.realizable || ctl.concurrent) = true) : Inv low u := by
   have old : ∀ y ∈ m.strands, Stack low u.counts y := fun y hy => (stacks y hy).grow grow
   have sx' := sx.grow grow
   have hF := sx.frames
@@ -1893,6 +2058,17 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
       rw [Strands.setStrand_strands, OwnStep.complete_strands _ he]
       exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
+  case input dest n =>
+    refine ⟨refs.after (Plain.input .refl (HostCalls.supplied_counts (funext hM1c) vals) hc), ?_⟩
+    rw [Strands.ctlInput_strands hc]
+    exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
+  case host name args waits dest writes n =>
+    obtain ⟨mode, h2, _⟩ := Strands.ctlHost_strands hc
+    refine ⟨refs.after (Plain.host .refl (HostCalls.supplied_counts (funext hM1c) vals) hc), ?_⟩
+    rw [h2]
+    exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
+  case endExecution name args status dest =>
+    exact ⟨by rw [end_store hc]; exact refs, by rw [Strands.ctlEnd_strands hc, hM1s]; exact old⟩
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 /-! ## Execution induction and the two observation points -/
@@ -1949,7 +2125,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
             (stk'.congr rfl rfl)
   | nil =>
     rcases (shape.2.2 st hmem).mode with hmode | ⟨g, rest, ids, next, hfr, hmode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, _⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hc hex hp hmode] at hu
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hu
@@ -1977,7 +2153,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
               fun o => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], by simp [hfr], by rfl, hu⟩
           exact control hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow pos (hxf.trans hfr)
-            (stk.congr hxf hxr) pushed (controlMatches_realizable hcm)
+            (stk.congr hxf hxr) pushed (HostCalls.supplied_at h.1 run hc res) (controlMatches_realizable hcm)
     · obtain ⟨st', h2, _, _, _, _, _, _, hres, _, hfr'⟩ :=
         Strands.joining_strands hend hs hc hex hp hmode hfr hu
       refine ⟨inv.1.after (joining_store hend hs hc hex hp hmode .refl (fun x hx => (inv.2 x hx).result) hu), ?_⟩
@@ -1990,6 +2166,12 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       rcases hcase with ⟨_, hf', _⟩ | ⟨_, _, hf'⟩
       · exact stacks_set rfl old (stk'.congr hf' hres)
       · exact stacks_set rfl old (stk'.top hfr hf' rfl rfl rfl hres)
+    · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting h.1 h.2.2.1 hmem hmode
+      refine ⟨inv.1.after (Plain.resume .refl hend hs hc hex hp hmode vals given hu), ?_⟩
+      rw [Strands.resume_strands hend hs hc hex hp hmode hu]
+      refine stacks_set rfl old (stk'.congr ?_ ?_)
+      · simp only [Strand.goto, hfr]
+      · simp only [Strand.goto, hfr]
 
 private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 m := by
@@ -2013,7 +2195,19 @@ private theorem reached {m : Machine P} {K : Machine P → Prop} (h : R.ReachedW
     have pos : ∀ y, 0 < (u.counts y).acts := rel.now.first
     change Inv _ u
     exact strandStep hr inv grow pos hu
-  | host s => exact (Strands.StrandsShape.no_production (reached_strands h.1 hrm) step).elim
+  | host s =>
+    obtain ⟨st, k, dest, writes, next, n, _, hs, _, _, hn, eq⟩ := Strands.stepAt_host step
+    have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+    refine ⟨inv.1.after (Plain.production .refl step fun x k d w n hx mode =>
+      (HostCalls.supplied_waiting h.1 hrm (List.mem_of_find?_eq_some hx) mode).1), ?_⟩
+    have old : ∀ x ∈ m.strands, Stack _ m'.counts x := fun x hx => (inv.2 x hx).grow fun y => (rel.grow y).1
+    have strands : m'.strands = Strands.setL m.strands { st with
+        mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) } := by
+      rw [eq]
+      show (n.setStrand _).strands = _
+      rw [Strands.setStrand_strands, Strands.produce_strands hn]
+    rw [strands]
+    exact stacks_set rfl old ((old st hmem).congr rfl rfl)
   | terminate =>
     obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
     refine ⟨by rw [hst]; exact inv.1, ?_⟩
@@ -2138,6 +2332,59 @@ theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWi
   refine ⟨fun q hq => ⟨roots.1 q hq, apart q (List.all_eq_true.mp places q hq)⟩, ?_⟩
   intro q hq
   exact ⟨roots.2 q hq, apart q (List.all_eq_true.mp sup q hq)⟩
+
+/-- What a row's control passes and saves, after the row. -/
+private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
+  have refs := rowRefs h run (reached h).1 res
+  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨c, st0, node, _, acts, leaves⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at acts
+  exact pushOf (refs.closed f.act) (refs.keys f.act) acts.2 (stepLeaves_parts leaves).callArgsMatch
+
+/-- The places a row's call to the host names are ones the running activation
+reaches. -/
+theorem hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {n : P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs (.host name args waits dest writes n)) :
+    ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := pushed_at h run res
+
+/-- The places the call a strand waits for the host at names are ones its
+first frame's activation reaches. -/
+theorem waitingPlaces {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (mem : st ∈ m.strands) {k : Nat}
+    {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : st.mode = .host k dest writes next produced) :
+    ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := by
+  obtain ⟨m₀, _, s, x, f, callers, store, evs, name, args, d, ws, n, out, made, step, path, eq, _⟩ :=
+    HostCalls.hostCall_made h.1 h.2.2.1 mem ⟨_, _, _, _, _, mode⟩
+  subst eq
+  have same : (Mode.host (m₀.counts f.origin).hostCalls d ws n out : Mode P) = .host k dest writes next produced :=
+    mode
+  cases same
+  exact ⟨_, _, rfl, hostPlaces (st := x) (f := f) (h.earlier made.running.1 (.step _ _ _ (.strand _) step path)) made.running made.row⟩
+
+/-- The place a strand waits for the host's outcome at is one its first
+frame's activation reaches. -/
+theorem awaitsReach {m : Machine P} {st : Strand P} {K : Machine P → Prop} (h : R.ReachedWith K m) (mem : st ∈ m.strands) :
+    ∀ q ∈ st.awaited, ∃ f ∈ st.frames, ExitFacts.accessible f.act q.root := by
+  intro q hq
+  cases mode : st.mode with
+  | host k dest writes next produced =>
+    unfold Strand.awaited at hq
+    rw [mode] at hq
+    obtain ⟨f, rest, frames, reach⟩ := waitingPlaces h mem mode
+    rw [List.mem_singleton.mp hq]
+    exact ⟨f, by rw [frames]; exact List.mem_cons_self, reach dest List.mem_cons_self⟩
+  | _ =>
+    unfold Strand.awaited at hq
+    rw [mode] at hq
+    cases hq
 
 /-- The same bound holds before the row's control runs. -/
 theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}

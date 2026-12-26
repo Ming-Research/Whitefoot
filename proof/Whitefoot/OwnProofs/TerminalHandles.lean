@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.ExitStoreSame
+import Whitefoot.OwnProofs.CountHost
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -254,7 +255,7 @@ appended when the counter is still to be advanced. -/
 
 private structure Clean (st : Strand P) : Prop where
   id : st.id = []
-  mode : st.mode = .run
+  mode : st.mode = .run ∨ st.atHost
   holding : st.holding = []
   within : st.within = []
 
@@ -292,6 +293,38 @@ private theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
     exact ⟨h.one, h.origins, older_put h.older (.inr (no_state hd)) hp,
       below_put h.below (fun _ he => by cases he; exact hv) hp⟩
   · cases hw
+
+private theorem Safe.mark (h : Safe m fs extra) (n : Nat) : Safe (m.markHost n) fs extra :=
+  h.same rfl rfl rfl
+
+private theorem below_bare {n : Nat} {v : Held} (h : v.handleList = []) : Below n v.handleList := by
+  intro o ho
+  rw [h] at ho
+  cases ho
+
+private theorem write_counts {s : StrandId} {hs : List ObjId} {d : Place} {v : Held}
+    (h : lifecycleWrite m s hs d v = .ok m') (o : StrandId) : m'.counts o = m.counts o := by
+  simp only [lifecycleWrite] at h
+  split at h
+  · cases h
+    unfold Machine.emit
+    split <;> rfl
+  · cases h
+
+/-- Writes of values without a handle keep the bounds. -/
+private theorem Safe.writes : ∀ (ws : List (Place × Held)) {m m' : Machine P}, Safe m fs extra →
+    (∀ w ∈ ws, w.2.handleList = []) → writePairs m [] [] ws = .ok m' → Safe m' fs extra
+  | [], _, _, h, _, wrote => by
+    simp only [writePairs] at wrote
+    cases wrote
+    exact h
+  | (d, v) :: ws, _, _, h, bare, wrote => by
+    simp only [writePairs] at wrote
+    split at wrote
+    · rename_i written
+      exact Safe.writes ws (h.write (below_bare (bare _ List.mem_cons_self)) written)
+        (fun w hw => bare w (List.mem_cons_of_mem _ hw)) wrote
+    · cases wrote
 
 private theorem Safe.set_counts (h : Safe m fs extra) (c : Counts)
     (he : c.creations = (m.counts []).creations + extra) : Safe (m.setCounts [] c) fs := by
@@ -500,6 +533,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
     {accs : List Access} {eff e : List Effect}
     (h : Safe m (f :: fs)) (hc : Clean st)
     (hr : ctl.realizable = true) (hb : Below (m.counts []).creations ctl.carriedHandles)
+    (bare : ctl.hostHandles env [] (m.counts []) m.store = [])
     (he : applyControl env m st f fs ctl accs eff = .next m' e) : Inv m' := by
   have origin := h.origins f List.mem_cons_self
   cases ctl
@@ -575,10 +609,68 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
           unfold Machine.emit; split <;> exact hb
         · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
       · cases he
+  case input dest next =>
+    simp only [applyControl, hc.id, hc.writes, origin] at he
+    split at he
+    · rename_i z hz
+      cases he
+      have h1 := (h.advance next).write (below_bare bare) hz
+      apply Safe.install
+      · have h2 := h1.set_counts { m.counts [] with inputs := (m.counts []).inputs + 1 }
+          (congrArg Counts.creations (write_counts hz [])).symm
+        simp only [origin] at h2
+        exact h2
+      · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
+    · cases he
+  case host name args waits dest writes next =>
+    obtain ⟨_, outcome, written, _⟩ := CountHost.host_bare bare
+    have h1 : ∀ (c : Counts) (ks : List EvKind), c.creations = (m.counts []).creations →
+        Safe ((m.setCounts [] c).emit [] ks) ({f with point := next} :: fs) :=
+      fun c ks eq => ((h.advance next).set_counts c eq).emit ks
+    simp only [applyControl, hc.id, hc.writes, origin] at he
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at he
+      split at he
+      · cases he
+      · cases he
+        apply Safe.install
+        · have h2 := h1 { m.counts [] with hostCalls := (m.counts []).hostCalls + 1 }
+            [.hostCall name args (m.counts []).hostCalls] rfl
+          simp only [origin] at h2
+          exact h2
+        · exact ⟨rfl, .inr ⟨_, _, _, _, _, rfl⟩, hc.holding, hc.within⟩
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at he
+      split at he
+      · cases he
+      · rename_i z hz
+        split at he
+        · rename_i z' hz'
+          cases he
+          have h2 := Safe.writes _ (h1 _ _ (by rfl))
+            (fun w hw => written _ (List.of_mem_zip (a := w.1) (b := w.2) hw).2) hz
+          have h3 := h2.write (below_bare outcome) hz'
+          apply Safe.install
+          · simp only [origin] at h3
+            exact h3
+          · exact ⟨rfl, hc.mode, hc.holding, hc.within⟩
+        · cases he
+  case endExecution name args status dest =>
+    refine ⟨by rw [StackOrder.end_store he]; exact h.older, ?_⟩
+    simp only [applyControl] at he
+    split at he
+    · cases he
+    · cases he
+      intro live
+      change (Machine.emit _ _ _).ended = none at live
+      unfold Machine.emit at live
+      split at live <;> contradiction
   all_goals cases hr
 
 private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (reach : R.Reached m) {s : StrandId}
+    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (reach : R.Reached m) {s : StrandId}
     {st : Strand P} {f : Frame P} (hc : Clean st) (hf : st.frames = f :: fs)
     (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs))
     {e : List Effect} (he : rowStep R.code R.env m {st with steps := st.steps + 1} = .next m' e) :
@@ -606,19 +698,30 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have cc : Clean ({st with id := [], frames := f :: fs, steps := st.steps + 1} : Strand P) :=
       ⟨rfl, hc.mode, hc.holding, hc.within⟩
     simp only [hc.id] at he
+    have none_ := bare m s st f store evs ctl run hx
+    rw [h.origins f List.mem_cons_self] at none_
+    have left : y.store = store := (Machine.noteClaims_store _ _).trans (Machine.emit_store _ _ _)
     exact control hy cc (stepRealizes_realizable hseq hrz)
-      (by rw [counts, emit_counts]; exact hb₂) he
+      (by rw [counts, emit_counts]; exact hb₂) (by rw [counts, emit_counts, left]; exact none_) he
 
 private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m eff) :=
   ⟨h.1, fun live => by
     obtain ⟨st, hs, hc, h⟩ := h.2 live
     exact ⟨st, hs, hc, h.one, h.origins, h.older, h.below⟩⟩
 
+private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)} (h : st.frames = g :: rest) (n : P) :
+    st.goto n = { st with frames := { g with point := n } :: rest } := by
+  cases st
+  dsimp only at h
+  subst h
+  rfl
+
 /-- At every machine a realized run of a sequential program reaches, each
 state holds handles only of objects with a smaller number, where the states
 its entry's call brings do. -/
 theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R)
+    (hseq : R.prog.sequential = true) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
+    (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (reach : R.Reached m) : StatesOlder m.store := by
   refine (reach.invariant Inv ?_ ?_).1
@@ -629,7 +732,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
         exact given i x get o ho
       · cases eq
     let st : Strand P := { id := [], frames := [StartState.frame R.code] }
-    have hc : Clean st := ⟨rfl, rfl, rfl, rfl⟩
+    have hc : Clean st := ⟨rfl, .inl rfl, rfl, rfl⟩
     refine ⟨older, fun _ => ⟨st, rfl, hc, ⟨st, rfl, hc⟩, ?_, older, ?_⟩⟩
     · intro f hf
       rw [List.mem_singleton.mp (show f ∈ [_] from hf)]
@@ -643,8 +746,22 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have pathx := here.2.2.1
     cases src
     case host s =>
-      obtain ⟨t, ht, mode, _⟩ := reached_shape hseq reach.1 pathx
-      exact (RunShape.no_production ht mode step).elim
+      obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
+      obtain ⟨t', ht, hc, h⟩ := inv.2 live
+      have eq : t = t' := by
+        rw [ht] at mem
+        exact List.mem_singleton.mp mem
+      subst eq sid
+      have reach : R.Reached x := here
+      obtain ⟨ks, u, wrote, rfl⟩ := OtherRoots.produced_writes reach mem mode step
+      obtain ⟨_, written, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+      rw [hc.id, hc.writes] at wrote
+      have done := Safe.writes _ (h.emit ks)
+        (fun w hw => written _ (List.of_mem_zip (a := w.1) (b := w.2) hw).2) wrote
+      apply Inv.commit_ok
+      apply Safe.install
+      · exact done.mark _
+      · exact ⟨hc.id, .inr ⟨_, _, _, _, _, rfl⟩, hc.holding, hc.within⟩
     case terminate =>
       obtain ⟨status, he, _, _, _, _, store, _⟩ := stepAt_terminate step
       exact ⟨by rw [store]; exact inv.1, fun live => by rw [he] at live; cases live⟩
@@ -670,12 +787,33 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       rintro o r rfl
       exact pendingHeadOrigin C P Ty R x s st _ rest here hend hst hp
     | nil =>
-      rw [stepStrand_row hend hst comp exh hp hc.mode] at hs
-      cases hf : st.frames with
-      | nil => simp [rowStep, hf] at hs
-      | cons f fs =>
-        rw [hf] at h
-        exact row hseq hr here hc hf ⟨pathx, hend, hst, hp, hc.mode, fs, hf⟩ h hs
+      rcases hc.mode with mode | ⟨k, dest, writes, next, produced, mode⟩
+      · rw [stepStrand_row hend hst comp exh hp mode] at hs
+        cases hf : st.frames with
+        | nil => simp [rowStep, hf] at hs
+        | cons f fs =>
+          rw [hf] at h
+          exact row hseq hr bare here hc hf ⟨pathx, hend, hst, hp, mode, fs, hf⟩ h hs
+      · have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
+        have reach : R.Reached x := here
+        obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode
+        obtain ⟨outcome, _, _⟩ := CountHost.waiting_bare bare reach (agreed x reach) mem mode
+        obtain ⟨v, m₁, given, wrote, rfl⟩ := HostCalls.resume_step hend hst comp exh hp mode hs
+        have none_ : v.handleList = [] := by
+          rcases (HostCalls.supplied_waiting reach.1 pathx mem mode).2 with none' | some'
+          · cases none'.symm.trans given
+          · rw [Option.some.inj (given.symm.trans some')]
+            exact outcome
+        obtain rfl : st.id = s := ExitOthers.strand_id hst
+        rw [hc.id, hc.writes] at wrote
+        have done := (h.emit [.hostResume k]).write (below_bare none_) wrote
+        rw [frames] at done
+        refine (congrArg (fun x => Inv (m₁.setStrand x)) (goto_frames (g := g) (rest := rest) ?_ next)).mpr ?_
+        · exact frames
+        change Inv _
+        apply Safe.install
+        · exact done.advance next
+        · exact ⟨hc.id, .inl rfl, hc.holding, hc.within⟩
 
 end Terminal
 end Kernel

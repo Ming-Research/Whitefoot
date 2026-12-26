@@ -130,12 +130,13 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   objects atomic statements hold live, and that a statement begins where its
   strand holds nothing and names no state, are no fields:
   `reached_of_realizes` proves them with the count of handles, from the
-  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks`,
-  `starts`, `waits`, `contents`, `types` and `literals`, and with it that a
-  begin names its object at the type it was created with. In `CutEntriesApart`, #814 owes that the compared paths' places do
-  not overlap, and #1891 that both select and neither covers the other's range
-  base. The relation admits no overlapped run, self-tail transfer, host call,
-  host input or end of the execution (#1888), and no closing of a shared
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`,
+  `walks`, `starts`, `waits`, `contents`, `types` and `literals`, and with it
+  that a begin names its object at the type it was created with. In
+  `CutEntriesApart`, #814 owes that the compared paths' places
+  do not overlap, and #1891 that both select and neither covers the other's
+  range base. The relation admits no overlapped run (#1890), self-tail transfer
+  (#1889) or start of a host function (#1896), and no closing of a shared
   handle and no creation of a frozen object or a one-word cell (#1899), so it
   is false of a program that reaches one. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
@@ -176,6 +177,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
+- `quiet`: no value that passes between the program and the host holds a
+  handle (`HostValuesHoldNoHandle`). It is false of a program that calls a
+  cancellation function of `std::time`, so the theorem says nothing yet of
+  one.
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps included, which chapter 7 judges
   there (`InvariantReadsListed`; #762).
@@ -220,6 +225,7 @@ structure OwnershipPremises : Prop where
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
   copies : RaceFreeRuns (R.started src start received) env → ReturnedCopiesOwnNothing (w.realized src env start received)
   handles : RaceFreeRuns (R.started src start received) env → RowsKeepHandles (w.realized src env start received)
+  quiet : RaceFreeRuns (R.started src start received) env → HostValuesHoldNoHandle (w.realized src env start received)
   walks : RaceFreeRuns (R.started src start received) env → ExitsWalkTheirType (w.realized src env start received)
   starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
   edges : RaceFreeRuns (R.started src start received) env → EdgeInputs (w.realized src env start received)

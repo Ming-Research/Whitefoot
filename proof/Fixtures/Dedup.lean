@@ -214,6 +214,15 @@ theorem dest_host {prog : Prog FTy Clause} {places : CodePath → List Place} {a
     [] = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
   exact ⟨resultsTo_nil fun _ hd => ⟨x, List.eq_of_mem_singleton hd⟩, fun g hg => hostWrites_nil (hrow _ g hg)⟩
 
+/-- An end of the execution by a host call, at a call node that contributes
+nothing, with no destination. -/
+theorem dest_end {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
+    {d : Nat} {fn : String} {args : List Owned} {status : Held} :
+    CallControlRealized prog places act (.call site d) []
+      (.endExecution fn args status : Control Pt) := by
+  show ResultsTo places act [] []
+  exact resultsTo_nil fun _ hd => nomatch hd
+
 /-- A call with no argument, at a call node that contributes nothing, its
 result to a binding. -/
 theorem dest_call {prog : Prog FTy Clause} {places : CodePath → List Place} {act : ActId} {site : CallSite}
@@ -356,7 +365,7 @@ theorem hostCallEnds_host (fn : String) (args : List Owned) (dest : Place) (writ
 /-- `exit_now` ends a call node of it whatever value it is given. -/
 theorem exitWith_ends (p : Place) :
     RowEnds (hostCallEnds exitFn) (fun why => ¬ L6Stuck why) (exitWith p) :=
-  RowEnds.read _ _ fun _ => RowEnds.finish _ (Or.inr ⟨rfl, _, _, rfl⟩)
+  RowEnds.read _ _ fun _ => RowEnds.finish _ (Or.inr ⟨rfl, _, _, _, rfl⟩)
 
 /-- A call of `g`'s entry with one destination for each of its results ends
 a call node of it that starts no strand. -/
@@ -1055,7 +1064,7 @@ example (env : Env) : RealizesCalls loopTwice env progL realL := by
   · exact dest_at fnL_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
   · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL)
   · exact dest_at fnL_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
-  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnL_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
 
 example (env : Env) : RealizesCalls loopDeduped env progL' realL := by
@@ -1081,7 +1090,7 @@ example (env : Env) : RealizesCalls loopDeduped env progL' realL := by
   · exact dest_at fnL'_main rfl fun act _ => rowEnds_copyRow (0, 3) (by exact trivial) [v act "r1"] [v act "r2"]
   · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL')
   · exact dest_at fnL'_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
-  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnL'_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
 
 example : ControlCellsStructural loopTwice progL realL := by
@@ -1347,7 +1356,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _
       (And.intro (resultsTo_nil fun _ hd => ⟨"c", List.eq_of_mem_singleton hd⟩) (refArgs_nil rfl))
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnO_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsO)
   · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
   · exact dest_at fnO_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)

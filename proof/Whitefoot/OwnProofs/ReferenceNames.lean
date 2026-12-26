@@ -280,6 +280,9 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
     obtain ⟨⟨k, hk, _⟩, _⟩ := stays
     exact ⟨go n ⟨k, hk⟩, trivial⟩
   case atomicEnd n => exact go n stays
+  case input n => exact go n stays
+  case host n => exact go n stays
+  case endExecution => exact True.intro
   all_goals exact stays.elim
 
 /-! ## The frames a step begins -/

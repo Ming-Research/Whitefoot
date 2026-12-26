@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.Determinism
 
@@ -43,7 +44,7 @@ theorem write_walks {s : StrandId} {holding : List ObjId} {dest : Place} {v : He
     exact emit_walks _ _ _
   · cases h
 
-private theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)}
+theorem writes_walks {s : StrandId} {holding : List ObjId} {pairs : List (Place × Held)}
     (h : writePairs m s holding pairs = .ok m') : m'.walks = m.walks := by
   induction pairs generalizing m with
   | nil =>
@@ -279,6 +280,38 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       cases h
       simp [Machine.setStrand, complete_walks _ hs]
     · cases h
+  case input =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i hw
+      cases h
+      simp [Machine.setStrand, Machine.setCounts, write_walks hw]
+    · cases h
+  case host name args waits dest writes n =>
+    simp only [applyControl] at h
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at h
+      split at h
+      · cases h
+      · cases h
+        simp [Machine.setStrand, Machine.setCounts, emit_walks]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · cases h
+      · rename_i hw
+        split at h
+        · rename_i hw'
+          cases h
+          simp [Machine.setStrand, Machine.setCounts, write_walks hw', writes_walks hw, emit_walks]
+        · cases h
+  case endExecution =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      simp [Machine.setCounts, emit_walks]
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
 /-- A strand's step adds the walk of the object its row creates to the walks
@@ -417,7 +450,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
   have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
-    exact h
+    exact h.1
   refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
     (by
@@ -431,7 +464,12 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     obtain ⟨t, made, eq⟩ := ih o w mem
     exact ⟨t, made.later hstep, eq⟩
   cases s
-  case host => exact (Strands.StrandsShape.no_production (reached_strands hreal hrm) hstep).elim
+  case host =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host hstep
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+    refine oldRecord ?_
+    rw [← emit_walks m _ _, ← writes_walks written]
+    exact hw
   case terminate =>
     rw [terminate_walks hstep] at hw
     exact oldRecord hw

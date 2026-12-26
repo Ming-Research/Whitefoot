@@ -44,7 +44,7 @@ theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := 
     | endOfLife o r => exact owedEndOfLifeAgrees pendingHeadOrigin C P Ty R m m' s st hfrom ⟨o, r, tail, hp⟩
     | release p walk =>
       rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩
-      · exact owedObjectReleaseAgrees exitStackOrigins hS C P Ty R m m' s st p walk tail hfrom hp hobj
+      · exact owedObjectReleaseAgrees exitStackOrigins hS awaitedStatesHeld C P Ty R m m' s st p walk tail hfrom hp hobj
       · obtain ⟨x, root, _⟩ := hbr
         exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
           p walk tail hfrom hp hfr ⟨f.act, x, root⟩
