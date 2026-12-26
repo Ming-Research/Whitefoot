@@ -106,21 +106,33 @@ def rangeReferent (st : State σ) (t : Term) : Bool :=
 The version of a parameter's referent agrees with the store at the parts the
 function's clauses read and at no other [STATE-6], so the state does not say
 that it holds a whole value of its type. The frame an obligation is asked in
-does: a valid reference to one place leads to a value of its type there. So a
-read below it has a value where its subscripts lie inside the lengths and each
+does: a valid reference to one place leads to a value of its type there, and
+each element of a range one leads to a value of the element type. So a read
+below it has a value where its subscripts lie inside the lengths and each
 variant it names is the one held. -/
 
 /-- The type of the referent of a reference that leads to one place in a
-parameter's referent, where some read of the clauses goes through it. -/
-def plainReferent (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
+parameter's referent, or where `run` to a range of elements there, where some
+read of the clauses goes through it. -/
+def heldReferent (run : Bool) (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
   if st.selectsFormal x && us.any (fun u => u.root == x && u.selection == some a) then
     match (st.names.lookup x).bind st.rootVer with
     | some ver =>
-      if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => !t.capture.isRun) then
+      if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => t.capture.isRun == run) then
         (st.tyOf ver).bind σ.referent
       else none
     | none => none
   else none
+
+/-- Whether a read of a range begins at an element of it or at its length. A
+range has neither fields nor payloads. -/
+def entersRun : Term → Bool
+  | .field t _ | .payload t _ _ =>
+    match t with
+    | .deref _ => false
+    | _ => entersRun t
+  | .index t _ | .measure t _ => entersRun t
+  | _ => true
 
 /-- Whether a read is one the clauses make, or goes through such a reference:
 the value that leads to has its type, and so has each part a read of it
@@ -128,7 +140,8 @@ reaches. -/
 def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
   us.any u.same ||
     match u.selection with
-    | some a => (plainReferent st us u.root a).isSome
+    | some a => (heldReferent false st us u.root a).isSome ||
+        (entersRun u.term && (heldReferent true st us u.root a).isSome)
     | none => false
 
 /-- A relation at the tuples of some binders at which guards hold: a relation
@@ -159,6 +172,19 @@ def lenBelow (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel × Term :=
   | some l => ([], l)
   | none => ([.paired (.measure t "len") (.measure t "len")], .measure t "len")
 
+/-- The type of a range a term reads the elements of. -/
+def runType (st : State σ) (us : List ReadUse) (bs : List Binder) : Term → Option σ.Ty
+  | .deref (.name x) => if bs.any (·.var == x) then none else heldReferent true st us x false
+  | .deref (.entry (.name x)) => if bs.any (·.var == x) then none else heldReferent true st us x true
+  | _ => none
+
+/-- Whether an index is shown to lie below a length, given with what is known
+of it, at the tuples of some binders at which guards hold. -/
+def insideLen (ask : List Stated → Stated → Bool) (bs : List Binder) (gs ks : List Rel) (len : List Rel × Term)
+    (i : Term) : Bool :=
+  ask (knownAt bs gs ks) (inScope bs gs (.cmp .le (.lit 64 false 0) i)) &&
+    ask (knownAt bs gs (len.1 ++ ks)) (inScope bs gs (.cmp .lt i len.2))
+
 /-- The type of a read below such a referent that has a value at the tuples of
 some binders at which guards hold. `ask` says whether a clause is derived, from
 others that hold with their reads defined. A bound variable has no referent. -/
@@ -166,19 +192,21 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated �
     (gs : List Rel) : Term → Option σ.Ty
   | .deref t =>
     match t with
-    | .name x => if bs.any (·.var == x) then none else plainReferent st us x false
-    | .entry (.name x) => if bs.any (·.var == x) then none else plainReferent st us x true
+    | .name x => if bs.any (·.var == x) then none else heldReferent false st us x false
+    | .entry (.name x) => if bs.any (·.var == x) then none else heldReferent false st us x true
     | _ => none
   | .field t f => (heldType st us ask bs gs t).bind fun ty => (σ.field ty f).map (·.2)
   | .payload t vn f =>
     (heldType st us ask bs gs t).bind fun ty =>
       if ask [] (inScope bs gs (.isV t false vn)) then (σ.payloadField ty vn f).map (·.2) else none
   | .index t i =>
-    (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
-      let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []
-      let len := lenBelow σ ty t
-      if ask (knownAt bs gs ks) (inScope bs gs (.cmp .le (.lit 64 false 0) i)) &&
-          ask (knownAt bs gs (len.1 ++ ks)) (inScope bs gs (.cmp .lt i len.2)) then some el else none
+    let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []
+    match runType st us bs t with
+    | some ty => (σ.element ty).bind fun el =>
+      let len := Term.measure t "len"
+      if insideLen ask bs gs ks ([.paired len len], len) i then some el else none
+    | none => (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
+      if insideLen ask bs gs ks (lenBelow σ ty t) i then some el else none
   | _ => none
 
 /-- Whether such a read, or a measure of one, has a value. -/
@@ -246,7 +274,8 @@ through a reference parameter. -/
 def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   derivesStated st [] ps g ||
     let us := (ps ++ [g]).flatMap Stated.readUses
-    us.any (fun u => u.selection.any fun a => (plainReferent st us u.root a).isSome) &&
+    us.any (fun u => u.selection.any fun a => (heldReferent false st us u.root a).isSome ||
+        (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
 /-- The one derivation of an obligation in a state. A read is defined where it

@@ -458,8 +458,18 @@ def parameter (reqs : List Rel := [lt (n "i") (len (deref "v"))]) : State runs :
   { fn := "f", params := [("v", .ref (.arr u64), true), ("i", u64, false)], ctx := {}, ranges := [("v", .contiguous)],
     contract := { params := ["v", "i"], result := "result", requires := reqs.map .rel, ensures := [] } }
 def item : Term := .index (deref "v") (n "i")
-#guard parameter.WellFormed && !defined parameter item
+#guard defined parameter item
 #guard !defined (parameter []) item
+-- Each element has a value under a binder of the length, and none past it.
+def each (hi : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := "a", lo := lit 0, hi }] (.index (deref "v") (n "a"))
+#guard ObligationProblem.derives parameter (each (len (deref "v")))
+#guard !ObligationProblem.derives parameter (each (.add (len (deref "v")) (lit 1)))
+/-- `setSecond(q: v);`: the element has a value, which is not the one it had. -/
+def after (reqs : List Rel) : State runs := through ((parameter reqs).applyAll [.read "rv" "v" []]) "setSecond" "q" "rv"
+def below : List Rel := [lt (n "i") (len (deref "v")), le item (lit 5)]
+#guard defined (after below) item
+#guard derived (parameter below) (.rel (le item (lit 5)))
+#guard !derived (after below) (.rel (le item (lit 5)))
 
 end Run
 
