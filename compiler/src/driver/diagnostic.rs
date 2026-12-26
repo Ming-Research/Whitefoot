@@ -983,7 +983,7 @@ impl FieldValue for SyntaxRepair {
             Some(source) => bundle.file(source)?.bytes(),
             None => &[],
         };
-        self.sentence(bytes).map(Value::Text)
+        self.sentence(bundle.rule_set(), bytes).map(Value::Text)
     }
 }
 
@@ -1209,7 +1209,7 @@ variant_names! {
     }
     StaticObligationDisposition { Refuted, Unproved }
     UnsupportedSemanticFeature {
-        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues,
+        Generics, PreludeNominalValues, ReferenceFormation, CompositeValues, RelationForm,
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,

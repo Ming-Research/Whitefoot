@@ -91,7 +91,7 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
   cases ev with
   | access a v =>
     simp only [RowEvent.toEvKind] at hk
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
     · intro q ts b h
       rw [hk] at h
       cases h
@@ -104,7 +104,7 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
       cases h
   | refBind r ts b =>
     simp only [RowEvent.toEvKind] at hk
-    refine ⟨?_, ?_, ?_⟩
+    refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
     · intro q ts' b' h
       rw [hk] at h
       cases h
@@ -118,7 +118,7 @@ theorem evApart_of_rowApart {Z : Root → Prop} {e : Event} {ev : RowEvent} (hr 
 
 theorem evApart_scopeEnd {Z : Root → Prop} {e : Event} {es : List Root} (hk : e.kind = .scopeEnd es)
     (hz : ∀ x ∈ es, ¬ Z x) : EvApart Z e := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, fun o h => by rw [hk] at h; cases h⟩
   · intro q ts b h
     rw [hk] at h
     cases h

@@ -515,6 +515,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -1312,6 +1313,7 @@ import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.AlikeContents
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later

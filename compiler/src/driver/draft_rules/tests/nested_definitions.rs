@@ -121,8 +121,8 @@ fn a_row_over_a_nested_definition_is_typed() {
         ("iand(width, 1_u8)", Some(("TYPE-5", "1_u8"))),
         ("width + 1_u64", None),
         // No infix operator of a relation, whatever its operands [REL-1].
-        ("width +wrap 1_u64", Some(("FN-8", "define bad = width +wrap 1_u64;"))),
-        ("width +sat 1_u8", Some(("FN-8", "define bad = width +sat 1_u8;"))),
+        ("width +wrap 1_u64", Some(("REL-1", "+wrap"))),
+        ("width +sat 1_u8", Some(("REL-1", "+sat"))),
         ("ishl.wrap(width, 1_u32)", None),
         ("ishl.wrap(width, 1_u64)", Some(("TYPE-5", "1_u64"))),
         ("cvt.wrap::<u64, u8>(width)", None),

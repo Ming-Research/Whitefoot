@@ -117,7 +117,8 @@ theorem start_plain {m : Machine SourcePt} (texts : ReaderTexts (R.code src).bas
 reached it where it was. -/
 theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (sites : SitesFormed (R.code src)) (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last)
-    (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true) {m : Machine SourcePt}
+    (formed : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
+    (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (launch : Reader.Launches (m :: prior) s f) :
     ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
@@ -125,6 +126,7 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
       ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
         Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
             (R.reading src m prior s f) ∧
+          R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
           (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
           (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
             VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs) ∧
@@ -198,7 +200,23 @@ theorem launches (reads : R.Reads src) (texts : ReaderTexts (R.code src).base.pa
       have near := placed_local (R := R) (src := src) (stores_local rows earlier) arr.strand f0 found
       rw [own, at_.home] at near
       exact near
-  refine ⟨settles, took, follow, fun _ => ?_, fun started => ?_⟩
+  -- The step puts references into bindings of the members alone.
+  have valid : R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before arr.strand f0)
+      (R.reading src m (m0 :: before) arr.strand arr.frame) := by
+    intro state _ x _ valid
+    obtain ⟨new, trace, begun⟩ := at_.trace
+    have valid : (R.setting src).refValid (R.history src m.trace) (.binding f0.readAct x.1) = true := valid
+    rw [(validity m.trace _).1, trace] at valid
+    show (R.setting src).refValid (R.history src m0.trace) (.binding f0.readAct x.1) = true
+    rw [(validity m0.trace _).1]
+    refine (valid_since new _ (fun e he q ts b kind other => ?_) valid).1
+    obtain ⟨d, k, y, eq⟩ := begun e he q ts b kind
+    rw [eq, own] at other
+    injection other with acts _
+    have len : (f0.origin ++ [d]).length = f0.act.1.length := congrArg (fun a : ActId => a.1.length) acts
+    rw [at_.home, List.length_append, List.length_singleton] at len
+    omega
+  refine ⟨settles, valid, took, follow, fun _ => ?_, fun started => ?_⟩
   · have empty : hiddenSlots (R.params src) (R.source src) (R.symbolic src)
         (Code.rowAt (R.code src) arr.frame.point arr.frame.act) arr.frame.point arr.frame.readAct = [] := by
       refine no_slots (by rw [point]; rfl) ?_ ?_

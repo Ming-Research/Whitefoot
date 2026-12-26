@@ -170,8 +170,29 @@ structure LaunchStep (c : SiteCode) (env : Env) (a n : Machine SourcePt) (s : St
   points : ms.map Prod.fst = site.positions.map (site.entry f0.act)
   fn_ : c.base.source.fn? site.fn = some fn
   store : SameOn (AboveOrigin f0.origin) a.store n.store
+  trace : ∃ new : List Event, n.trace = a.trace ++ new.toArray ∧
+    ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b → ∃ d k y, q = .binding (f0.origin ++ [d], k) y
   after : ∃ d, ∀ y, n.strand? s = some y →
     y.frames = ReplayEffects.orderedFrames f0.origin d ms ++ { f0 with point := next } :: callers
+
+/-- Beginning a site's members in order records no event. -/
+private theorem inOrder_trace (o : StrandId) (site : Nat) : ∀ (es : List (SourcePt × List (String × Held)))
+    (m : Machine SourcePt) (i : Nat), (inOrderMembers m o site i es).1.trace = m.trace
+  | [], _, _ => rfl
+  | (entry, args) :: rest, m, i => by
+    rw [inOrderMembers_cons]
+    exact (inOrder_trace o site rest _ (i + 1)).trans rfl
+
+/-- The members of a site run in order are in activations of the origins below
+the one that reached it. -/
+private theorem inOrder_acts (o : StrandId) (site : Nat) : ∀ (es : List (SourcePt × List (String × Held)))
+    (m : Machine SourcePt) (i : Nat), ∀ g ∈ (inOrderMembers m o site i es).2, ∃ d, g.act = (o ++ [d], 0)
+  | [], _, _, _, mem => by cases mem
+  | (entry, args) :: rest, m, i, g, mem => by
+    rw [inOrderMembers_cons] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨_, rfl⟩
+    · exact inOrder_acts o site rest _ (i + 1) g mem
 
 private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e : List Effect}
     (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n) (good : Good c a) (hs : a.strand? s = some x) :
@@ -218,12 +239,23 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
         · cases h
         · rename_i store evs ctl row
           replace h : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = store ∧
+              (evs = [] → M.trace = a.trace) ∧
               applyControl env M { x with steps := x.steps + 1, completed := false } f callers ctl
                 (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
                   .next n e :=
             ⟨_, by rw [Machine.noteClaims_strands, Machine.emit_strands],
-              by rw [Machine.noteClaims_store, Machine.emit_store], h⟩
-          obtain ⟨M, strands, stored, h⟩ := h
+              by rw [Machine.noteClaims_store, Machine.emit_store], fun silent => by
+                rw [ExitSeparate.noteClaims_trace]
+                obtain ⟨new, eq, among⟩ := OtherSteps.emit_appends ({ a with store := store } : Machine SourcePt) x.id
+                  (evs.map RowEvent.toEvKind)
+                have none_ : new = [] := List.eq_nil_iff_forall_not_mem.mpr fun e he => by
+                  have := among e he
+                  rw [silent] at this
+                  cases this
+                refine eq.trans ?_
+                rw [none_]
+                simp, h⟩
+          obtain ⟨M, strands, stored, quiet, h⟩ := h
           cases caller : f.point.caller with
           | some act =>
             left
@@ -261,11 +293,23 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
                 cases not
               · cases h
                 refine ⟨hs, fr, ⟨live, x, hs, active, owes, mode, callers, fr⟩, caller,
-                  stands.homed f (by rw [fr]; exact List.mem_cons_self), at_, row, gives.points, gives.fn, ?_, ?_⟩
+                  stands.homed f (by rw [fr]; exact List.mem_cons_self), at_, row, gives.points, gives.fn, ?_, ?_, ?_⟩
                 · rw [ReplayEffects.setStrand_store, Machine.noteLaunch_store, Machine.emit_store]
                   refine SameOn.trans ?_ (inOrder_same f.origin _ ms _ 0)
                   rw [ReplayEffects.setCounts_store, stored]
                   exact SameOn.refl _
+                · refine Exists.imp (fun new made => ⟨made.1.trans ?_, fun e he q ts b kind => ?_⟩)
+                    (OtherSteps.emit_appends _ _ _)
+                  · rw [inOrder_trace]
+                    exact congrArg (· ++ new.toArray) (quiet rfl)
+                  · have among := made.2 e he
+                    rw [kind] at among
+                    obtain ⟨⟨g, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp among
+                    obtain ⟨d, act⟩ := inOrder_acts _ _ _ _ _ g (List.of_mem_zip pair).1
+                    obtain ⟨⟨y, v⟩, _, made'⟩ := List.mem_filterMap.mp bound
+                    obtain ⟨us, _, eq⟩ := Option.map_eq_some_iff.mp made'
+                    cases eq
+                    exact ⟨d, 0, y, by rw [← act]⟩
                 · refine ⟨((M.setCounts f.origin { M.counts f.origin with
                       sites := (M.counts f.origin).sites + 1 }).counts f.origin).started, fun y hy => ?_⟩
                   have found : ∀ {b : Machine SourcePt} {z : Strand SourcePt}, (b.setStrand z).strand? s = some y →
@@ -420,7 +464,7 @@ theorem launched_at (texts : ReaderTexts c.base.params c.base.source) (reach : R
             rw [(List.cons.inj eq).1, plain] at called
             cases called
         · exact ⟨x, f0, callers, site, fn, ms, next', launch.running, launch.frames, launch.ready, launch.plain,
-            launch.home, launch.at_, launch.row, launch.points, launch.fn_, launch.store, launch.after⟩
+            launch.home, launch.at_, launch.row, launch.points, launch.fn_, launch.store, launch.trace, launch.after⟩
       · cases by_
     · exfalso
       have kept : n.strand? arr.strand = a.strand? arr.strand := by
