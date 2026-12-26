@@ -87,7 +87,7 @@ theorem noMember_plain (formed : SitesFormed (R.code src))
     have grow := members_of_reaches before ((Reaches.refl m).tail step)
     rw [none'] at grow
     exact SourceStops.settled_step (L := Control.Launches)
-      (fun pt act plain => SiteCode.rowAt_plain formed texts plain act)
+      (fun pt act plain => SiteCode.rowAt_noCaller formed texts plain act)
       (fun l h same => SourceStops.launched l h (same.trans none')) (kept (List.eq_nil_of_subset_nil grow)) step
 
 /-! ## The records of the execution's beginning -/

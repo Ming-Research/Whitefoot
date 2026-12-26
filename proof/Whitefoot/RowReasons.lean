@@ -772,7 +772,7 @@ def Control.Launches (k : Control P) : Prop := ∃ e ms cells next, k = .overlap
 
 /-- A row of a source's code at a point without a saved caller goes on at such
 points, but for a site's, which launches its members. -/
-theorem SiteCode.rowAt_plain {c : SiteCode} (formed : SitesFormed c)
+theorem SiteCode.rowAt_noCaller {c : SiteCode} (formed : SitesFormed c)
     (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (plain : pt.caller = none) (act : ActId) :
     RowEnds (fun k => k.Settled (fun q : SourcePt => q.caller = none) ∨ k.Launches) Fine (Code.rowAt c pt act) := by
   show RowEnds _ Fine (c.rowAt pt act)
