@@ -227,7 +227,7 @@ theorem joining_same {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st :
     split at h
     · rename_i m₄ h₄
       cases h
-      simp only [reduceCells] at h₃
+      simp only [reduceCells_nil] at h₃
       cases h₃
       have s1 := joinPhase_same (r := r) h₄
         (fun i hi x hx' hxi d hd => by

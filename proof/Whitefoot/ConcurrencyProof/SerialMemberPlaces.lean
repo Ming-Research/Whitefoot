@@ -18,10 +18,10 @@ variable {P : Type} {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : L
 
 /-! ## What the reductions leave below a place -/
 
-/-- A join's reductions leave each place apart from the cells the same in both
-stores. -/
-theorem agrees_cells {q : Place} {cells : List Cell} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n)
-    (away : ∀ cl ∈ cells, (cl.cell.redirectBy r.redirect).overlaps q = false) : PlaceAgrees m.store n.store q :=
+/-- A join's reductions leave each place apart from the parts they combine the
+same in both stores. -/
+theorem agrees_cells {q : Place} {cells : List Cell} (ok : reduceCells m y r acts 0 cells = .ok n)
+    (away : ∀ cl ∈ joinedParts m.store acts 0 cells, (cl.cell.redirectBy r.redirect).overlaps q = false) : PlaceAgrees m.store n.store q :=
   PlaceFrame.observe_agrees _ _ _ fun _ cover =>
     (kept_cells ok fun cl hc => SerialMemberStart.uncovered (away cl hc) cover).symm
 
@@ -111,7 +111,7 @@ theorem off_sites (h : Runner c env J T L n os o x st k) (b : Between c env J T 
 /-- Above and below agree at a place of another strand's that is in no sibling
 and keeps off the cells. -/
 theorem outer_agrees (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
-    (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site x.id p)
+    (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site (· ∈ o.parts) x.id p)
     (loc : Ordinary.Local n x.id p) (held : ∀ i, p.root = .state i → i ∈ x.reach.holding)
     (apart : ∀ a name, p.root = .binding a name → ∀ z ∈ o.ids, ¬ z <+: a.1) :
     PlaceAgrees m.store n.store p := by
@@ -121,17 +121,15 @@ theorem outer_agrees (h : Runner c env J T L n os o x st k) (b : Between c env J
       (own_free h fun _ _ root => apart _ _ root _ h.listed)
     have put : PlaceAgrees m.store (filled o x q.store) p := ReplayEdits.agrees_of_root root live
     have fill : PlaceAgrees q.store (filled o x q.store) p :=
-      fold_apart (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
-        (v := fun c : Nat × Cell => o.varied.store.get? (copyPlace (x.id, 0) c.1)) _ q.store fun c hc => by
-          obtain ⟨j, hj, eq⟩ := ReplayPlaces.mem_numbered.mp hc
-          rw [eq]
-          exact ReplayKeep.overlaps_symm (site.apart (List.getElem_mem hj))
+      fold_apart (to := fun X : CellPart => o.site.starter.reached X.cell)
+        (v := fun X : CellPart => o.varied.store.get? (X.copy (x.id, 0))) o.parts q.store fun X hX =>
+          ReplayKeep.overlaps_symm (site.apart (h.waiter.inside X hX))
     obtain ⟨st', q', look, cells, rfl⟩ := reduced_some.mp red
     cases Option.some.inj (h.known.look.symm.trans look)
     have joined : PlaceAgrees n.store q'.store p := by
       refine SerialJoins.agrees_cells cells fun cl hc => ?_
       rw [h.known.redirect]
-      exact ReplayKeep.overlaps_symm (site.apart hc)
+      exact ReplayKeep.overlaps_symm (site.apart (joinedParts_in hc))
     have dropped : PlaceAgrees q'.store (q'.dropActivations (ended o n)).store p := by
       refine ReplayEdits.agrees_of_root (SerialJoins.dropped_other fun a ha name root => ?_).symm
         (exists_like fun a name root => ?_)
@@ -152,7 +150,7 @@ theorem outer_agrees (h : Runner c env J T L n os o x st k) (b : Between c env J
 /-- The starter's store holds, at a place the member's step accesses, what the
 run `varied` holds there. -/
 theorem same_at (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
-    (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site x.id p)
+    (first : (o.split n).2 = x :: later) {p : Place} (site : ReplayKeep.OnSite o.site (· ∈ o.parts) x.id p)
     (copies : p.root.copyOf x.id → ∃ i, i < o.site.cells.length ∧ p.root = (copyPlace (x.id, 0) i).root)
     (live : ∀ a name, p.root = .binding a name → a ∈ o.varied.store.acts)
     (loc : Ordinary.Local n x.id p) (held : ∀ i, p.root = .state i → i ∈ x.reach.holding)
@@ -160,12 +158,12 @@ theorem same_at (h : Runner c env J T L n os o x st k) (b : Between c env J T L 
     (agree : (∀ a name, p.root = .binding a name → ¬ x.id <+: a.1) → PlaceAgrees n.store o.actual.store p) :
     PlaceProjects m.store (o.site.onStack x.id p) o.varied.store p := by
   have start := beside_start h b mem first
-  rcases ReplayKeep.placeCases site with ⟨i, cl, hi, eq, stack⟩ | ⟨notCopy, stack⟩
+  rcases ReplayKeep.placeCases h.waiter.inside site with ⟨X, rest, hX, eq, stack⟩ | ⟨notCopy, stack⟩
   · rw [stack]
     have cell : PlaceProjects m.store
-        ⟨(o.site.starter.reached cl.cell).root, (o.site.starter.reached cl.cell).path ++ p.path⟩
-        o.varied.store ⟨(copyPlace (x.id, 0) i).root, p.path⟩ :=
-      SerialBeside.projects_below (start.cells i cl hi) p.path
+        ⟨(o.site.starter.reached X.cell).root, (o.site.starter.reached X.cell).path ++ rest⟩
+        o.varied.store ⟨(X.copy (x.id, 0)).root, (X.copy (x.id, 0)).path ++ rest⟩ :=
+      SerialBeside.projects_below (start.cells X hX) rest
     rw [← eq] at cell
     exact cell
   rw [stack]

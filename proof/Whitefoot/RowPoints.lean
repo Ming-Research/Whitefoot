@@ -606,8 +606,8 @@ theorem life_other {o : ObjId} {r : Option Place} (h : endOfLife m s o r = .erro
     | (cases h; done)
     | (cases h; decide +kernel)
 
-theorem cell_other {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .error why) : OthersReason why := by
+theorem cell_other {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .error why) : OthersReason why := by
   simp only [reduceCell] at h
   repeat' split at h
   all_goals first
@@ -615,16 +615,20 @@ theorem cell_other {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     | (cases h; done)
     | (cases h; decide +kernel)
 
-theorem cells_other {r : StrandReach} {acts : List ActId} : ∀ {cells : List Cell} {m : Machine P} {i : Nat},
-    reduceCells m s r acts i cells = .error why → OthersReason why
-  | [], m, i, h => by cases h
-  | cl :: cs, m, i, h => by
-    rw [reduceCells] at h
+theorem parts_other {r : StrandReach} {acts : List ActId} : ∀ {parts : List CellPart} {m : Machine P},
+    reduceParts m s r acts parts = .error why → OthersReason why
+  | [], m, h => by cases h
+  | cl :: cs, m, h => by
+    rw [reduceParts] at h
     split at h
-    · exact cells_other h
+    · exact parts_other h
     · rename_i he
       cases h
       exact cell_other he
+
+theorem cells_other {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (h : reduceCells m s r acts i cells = .error why) : OthersReason why :=
+  parts_other h
 
 theorem results_other {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m s r ids = .error why → OthersReason why

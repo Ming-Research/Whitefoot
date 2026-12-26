@@ -154,25 +154,16 @@ theorem Less.beginOther {x : ObjId} (ok : beginStatement m y x = .ok n) (ne : o 
 
 theorem Less.reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
     (ok : reduceCells m y r acts i cells = .ok n) : Less o m n := by
-  induction cells generalizing m i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    refine Less.trans ?_ (ih ok)
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (Less.emit _ _ _).trans (.write first)
-    · split at first
-      · exact (Less.emit _ _ _).trans (.write first)
-      · cases first
-        exact .emit _ _ _
+  refine reduceCells_keeps (R := Less o m) ok (fun _ _ => .emit _ _ _) fun _ _ _ _ g first => g.trans ?_
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (Less.emit _ _ _).trans (.write first)
+  · split at first
+    · exact (Less.emit _ _ _).trans (.write first)
+    · cases first
+      exact .emit _ _ _
 
 theorem Less.results {r : StrandReach} {ids : List StrandId} (ok : joinResults m y r ids = .ok n) :
     Less o m n := by

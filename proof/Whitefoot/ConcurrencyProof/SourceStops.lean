@@ -779,7 +779,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
         rw [eq] at mode
         exact mode.1
       subst none
-      simp only [reduceCells] at h
+      simp only [reduceCells_nil] at h
       split at h
       · cases h
       · rename_i waits

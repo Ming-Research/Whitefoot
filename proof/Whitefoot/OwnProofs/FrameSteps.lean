@@ -487,7 +487,7 @@ private theorem join_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st 
     split at step
     · rename_i m₄ h₄
       cases step
-      simp only [reduceCells] at h₃
+      simp only [reduceCells_nil] at h₃
       cases h₃
       rw [installed_trace, drops_trace]
       refine ((emit_silent (by rfl) sid _ (by simp)).trans (joined_silent h₄ ?_)).trans ?_

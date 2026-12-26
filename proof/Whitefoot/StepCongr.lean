@@ -548,8 +548,8 @@ theorem Congr.inOrder (h : R a b) (o : StrandId) (site i : Nat)
     exact c.setCounts (c.key (c.withStore h (c.stores.bind (c.store h) _ _)) _) _ _
 
 theorem Congr.reduce (h : R a b) (r : StrandReach)
-    (acts : List ActId) (i : Nat) (cl : Cell) :
-    Write R (reduceCell a s r acts i cl) (reduceCell b s r acts i cl) := by
+    (acts : List ActId) (cl : CellPart) :
+    Write R (reduceCell a s r acts cl) (reduceCell b s r acts cl) := by
   simp only [reduceCell, (c.like h).get]
   split
   · split
@@ -561,17 +561,23 @@ theorem Congr.reduce (h : R a b) (r : StrandReach)
     · exact c.write (c.emit h _) _ _ _
     · exact .ok (c.emit h _)
 
-theorem Congr.reduceAll (h : R a b) (r : StrandReach)
-    (acts : List ActId) (i : Nat) (cs : List Cell) :
-    Write R (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
-  induction cs generalizing a b i with
+theorem Congr.reduceParts (h : R a b) (r : StrandReach) (acts : List ActId) (cs : List CellPart) :
+    Write R (reduceParts a s r acts cs) (reduceParts b s r acts cs) := by
+  induction cs generalizing a b with
   | nil => exact .ok h
   | cons cl cs ih =>
-    simp only [reduceCells]
-    rcases (c.reduce h r acts i cl).out with
+    simp only [Kernel.reduceParts]
+    rcases (c.reduce h r acts cl).out with
       ⟨_, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _
     · apply ih; exact he
+
+theorem Congr.reduceAll (h : R a b) (r : StrandReach)
+    (acts : List ActId) (i : Nat) (cs : List Cell) :
+    Write R (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
+  unfold reduceCells
+  rw [joinedParts_congr (fun act _ j => (c.like h).get (copyPlace act j)) cs i]
+  exact c.reduceParts (c.emit h _) r acts _
 
 theorem Congr.results (h : R a b) (r : StrandReach) (ids : List StrandId) :
     Write R (joinResults a s r ids) (joinResults b s r ids) := by

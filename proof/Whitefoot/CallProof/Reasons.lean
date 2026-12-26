@@ -126,8 +126,8 @@ theorem begins_other : ∀ {os : List ObjId} {m : Machine P}, beginStatements m 
       exact begin_other w
     · exact begins_other h
 
-theorem cell_other {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
-    (h : reduceCell m s r acts i c = .error why) : ¬ L6Stuck why := by
+theorem cell_other {r : StrandReach} {acts : List ActId} {c : CellPart}
+    (h : reduceCell m s r acts c = .error why) : ¬ L6Stuck why := by
   unfold reduceCell at h
   dsimp only at h
   repeat' split at h
@@ -135,16 +135,20 @@ theorem cell_other {r : StrandReach} {acts : List ActId} {i : Nat} {c : Cell}
     | exact write_other h
     | own_reason h
 
-theorem cells_other {r : StrandReach} {acts : List ActId} : ∀ {cs : List Cell} {i : Nat} {m : Machine P},
-    reduceCells m s r acts i cs = .error why → ¬ L6Stuck why
-  | [], _, _, h => by cases h
-  | _ :: _, _, _, h => by
-    simp only [reduceCells] at h
+theorem parts_other {r : StrandReach} {acts : List ActId} : ∀ {cs : List CellPart} {m : Machine P},
+    reduceParts m s r acts cs = .error why → ¬ L6Stuck why
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
+    simp only [reduceParts] at h
     split at h
-    · exact cells_other h
+    · exact parts_other h
     · rename_i w
       cases h
       exact cell_other w
+
+theorem cells_other {r : StrandReach} {acts : List ActId} {cs : List Cell} {i : Nat} {m : Machine P}
+    (h : reduceCells m s r acts i cs = .error why) : ¬ L6Stuck why :=
+  parts_other h
 
 theorem results_other {r : StrandReach} : ∀ {is : List StrandId} {m : Machine P},
     joinResults m s r is = .error why → ¬ L6Stuck why

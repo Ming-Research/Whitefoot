@@ -37,7 +37,7 @@ fn bounded_channel(ratio: f64) -> result: f32 pure {
 }
 
 fn main() -> status: ExitStatus pure {
-  doc "Rounding conversion is total for float destinations: an inexact quotient, ties to even, overflow to a signed infinity, subnormal and zero results with the input's sign, canonical NaN, exact agreement with cvt, integer rounding including u64 2^53+1 and a u64-to-f32 value that rounding through f64 would get wrong, symbolic endpoints and a contract definition.";
+  doc "Rounding conversion is total for float destinations: an inexact quotient, ties to even, overflow to a signed infinity, subnormal and zero results with the input's sign, the one NaN, exact agreement with cvt, integer rounding including u64 2^53+1 and a u64-to-f32 value that rounding through f64 would get wrong, symbolic endpoints and a contract definition.";
   let ratio = fdiv.strict(136.0_f64, 255.0_f64);
   let ratio_single = cvt.nearest::<f64, f32>(ratio);
   let ratio_bits = reinterpret::<f32, u32>(ratio_single);
@@ -153,7 +153,7 @@ fn main() -> status: ExitStatus pure {
   let signaling = reinterpret::<u32, f32>(2139095041_u32);
   let copied = to_single::<f32>(value: signaling);
   let copied_bits = reinterpret::<f32, u32>(copied);
-  if copied_bits != 2139095041_u32 {
+  if copied_bits != 2143289344_u32 {
     return exit_status(code: 26_u8);
   }
   let red = bounded_channel(ratio: ratio);

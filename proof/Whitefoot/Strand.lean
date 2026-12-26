@@ -130,7 +130,7 @@ structure Strand (P : Type) where
   /-- For a member, each cell it accumulates with the copy that stands for
   it [WAIT-2], then its starter's: a cell of an enclosing site that this
   site does not accumulate reaches the starter's copy. -/
-  redirect : List (Place × Place) := []
+  redirect : List (CellPlaces × Place) := []
   /-- For a member, the objects its starter's atomic statement holds, the
   target first, through which the member reaches their states as the
   statement's block does [SHARE-3]; the member does not hold them, so it keeps

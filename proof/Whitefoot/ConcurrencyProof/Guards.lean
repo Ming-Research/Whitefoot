@@ -487,14 +487,14 @@ theorem life {o : ObjId} {r : Option Place} {ps : List Pending} (ok : endOfLife 
               simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
               rcases hk with rfl | rfl <;> rfl
 
-theorem reads {acts : List ActId} {i : Nat} : ∀ k ∈ acts.map fun a =>
-    EvKind.access { kind := .read, place := copyPlace a i }, dull k = true := by
+theorem reads {acts : List ActId} {cl : CellPart} : ∀ k ∈ acts.map fun a =>
+    EvKind.access { kind := .read, place := cl.copy a }, dull k = true := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
 
-theorem reduceOne {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Log q m n := by
+theorem reduceOne {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Log q m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -510,17 +510,13 @@ theorem reduceOne {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
     · cases ok
       exact emit y _ reads
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Log q m n
-  | [], m, _, ok => by
-    cases ok
-    exact refl
-  | cl :: cs, m, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact (reduceOne first).trans (reduceAll ok)
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m : Machine P} {i : Nat}
+    (ok : reduceCells m y r acts i cells = .ok n) : Log q m n :=
+  reduceCells_keeps (R := Log q m) ok
+    (fun ks reads => emit y _ fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ _ _ g first => g.trans (reduceOne first))
 
 theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
     joinResults m y r ids = .ok n → Log q m n

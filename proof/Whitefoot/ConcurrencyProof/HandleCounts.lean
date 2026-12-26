@@ -321,8 +321,8 @@ private theorem inOrder (h : Re u d a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.withStore _).key _).setCounts _ _
 
-private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
-    (c : Cell) : Write u d (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
+private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (c : CellPart) : Write u d (reduceCell a s r acts c) (reduceCell b s r acts c) := by
   simp only [reduceCell, h.store]
   split
   · split
@@ -334,15 +334,21 @@ private theorem reduce (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts :
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
-private theorem reduceAll (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
-    (cs : List Cell) : Write u d (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
-  induction cs generalizing a b i with
+private theorem reduceEach (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (cs : List CellPart) : Write u d (reduceParts a s r acts cs) (reduceParts b s r acts cs) := by
+  induction cs generalizing a b with
   | nil => exact .ok h
   | cons c cs ih =>
-    simp only [reduceCells]
-    rcases (reduce h s r acts i c).out with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
+    simp only [reduceParts]
+    rcases (reduce h s r acts c).out with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
     · exact .error _ _
-    · exact ih he _
+    · exact ih he
+
+private theorem reduceAll (h : Re u d a b) (s : StrandId) (r : StrandReach) (acts : List ActId) (i : Nat)
+    (cs : List Cell) : Write u d (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
+  unfold reduceCells
+  rw [h.store]
+  exact reduceEach (h.emit _ _) s r acts _
 
 private theorem results (h : Re u d a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
     Write u d (joinResults a s r ids) (joinResults b s r ids) := by

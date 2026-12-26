@@ -249,6 +249,12 @@ pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
+/// `text`, a relation written in a loop's header, with `element` written
+/// wherever it reads the loop's binder.
+pub(crate) fn at_element(text: &str, binder: &str, element: &str) -> String {
+    at_call(text, &[], &[(binder, element)]).0
+}
+
 /// What `text`, a relation of a callee's contract, reads at a call that
 /// passes `arguments`: `meanings` are the names of the contract's own scope,
 /// each with what it stands for. A bound variable an argument also names
@@ -566,9 +572,40 @@ pub(super) fn conclusion(clause: &str, ordinal: usize, count: usize) -> Option<S
     (conclusions.len() == count).then(|| conclusions.get(ordinal).map(|text| (*text).to_owned())).flatten()
 }
 
+/// The place before `subscript` in the place `whole`, which writes `later`
+/// subscripts after it; `None` where `whole` is no one place, so that what
+/// stands before the subscript may be part of another expression.
+pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize) -> Option<&'t str> {
+    let whole = whole.strip_prefix('&').unwrap_or(whole);
+    // Where each outermost subscript starts and ends.
+    let (mut depth, mut start, mut subscripts) = (0_usize, 0, Vec::new());
+    for (at, symbol) in symbols(whole) {
+        match symbol {
+            "[" => {
+                if depth == 0 {
+                    start = at;
+                }
+                depth += 1;
+            }
+            "]" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    subscripts.push(start..at + 1);
+                }
+            }
+            _ if depth > 0 => {}
+            _ if symbol.chars().all(|part| part.is_alphanumeric() || matches!(part, '_' | '.' | '^')) => {}
+            _ => return None,
+        }
+    }
+    let own = subscripts.len().checked_sub(later + 1)?;
+    let own = subscripts[own].clone();
+    (whole[own.clone()] == *subscript && own.start > 0).then(|| &whole[..own.start])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
@@ -746,6 +783,25 @@ mod tests {
         assert_eq!(conclusion(clause, 0, 2).as_deref(), Some("x[a] < y[b]"));
         assert_eq!(conclusion(clause, 1, 2).as_deref(), Some("min::<u64>(left: a, right: b) == 0_u64"));
         assert_eq!(conclusion(clause, 0, 3), None);
+    }
+
+    /// [OP-4] the subscripted place is the text before its own subscript,
+    /// whatever the read writes after it.
+    #[test]
+    fn a_subscripted_place_is_read_before_its_own_subscript() {
+        for (whole, subscript, later, base) in [
+            ("a[i]", "[i]", 0, Some("a")),
+            ("c^.blocks.inner[at].y", "[at]", 0, Some("c^.blocks.inner")),
+            ("&rows^[i].cells[i]", "[i]", 1, Some("rows^")),
+            ("rows^[i].cells[i].x", "[i]", 0, Some("rows^[i].cells")),
+            ("rows[order[i]].x", "[order[i]]", 0, Some("rows")),
+            ("rows[order[i]].x", "[i]", 0, None),
+            ("x + a[i].len", "[i]", 0, None),
+            ("f(at: a[i].x)", "[i]", 0, None),
+            ("a[i].x", "[i]", 1, None),
+        ] {
+            assert_eq!(subscripted_base(whole, subscript, later), base, "{whole}");
+        }
     }
 
     /// [MSR-3] only the former goes: what it encloses, every other call and

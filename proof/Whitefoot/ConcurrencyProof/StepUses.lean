@@ -211,9 +211,9 @@ theorem endMany {xs : List ObjId} {ps : List Pending} (h : Adds R m n)
     have there := end_there first
     exact ih (endOne h (put y (keys y there.1)) first) (fun o mem => keys o (there.2 o mem)) rest
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : Adds R m n)
-    (idle : ∀ k, Kept r.writeHolding k → R k) (ok : reduceCell n s r acts i cl = .ok u) : Adds R m u := by
-  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, Kept r.writeHolding k := by
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart} (h : Adds R m n)
+    (idle : ∀ k, Kept r.writeHolding k → R k) (ok : reduceCell n s r acts cl = .ok u) : Adds R m u := by
+  have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, Kept r.writeHolding k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
     exact ⟨fun _ => rfl, (by rintro _ ⟨⟩ o root; cases root), fun _ e => nomatch e⟩
@@ -236,18 +236,14 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
     · cases ok
       exact h.emit fun k hk => idle k (reads k hk)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} (idle : ∀ k, Kept r.writeHolding k → R k) :
-    ∀ {cells : List Cell} {n u : Machine P} {i : Nat},
-    Adds R m n → reduceCells n s r acts i cells = .ok u → Adds R m u
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, n, u, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact reduceAll idle (reduce h idle first) ok
-    · cases ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} (idle : ∀ k, Kept r.writeHolding k → R k)
+    {cells : List Cell} {n u : Machine P} {i : Nat} (h : Adds R m n)
+    (ok : reduceCells n s r acts i cells = .ok u) : Adds R m u :=
+  reduceCells_keeps (R := Adds R m) ok
+    (fun ks reads => h.emit fun k hk => idle k (by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact ⟨fun _ => rfl, (by rintro _ ⟨⟩ o root; cases root), fun _ e => nomatch e⟩))
+    (fun _ _ _ _ g first => reduce g idle first)
 
 theorem results {r : StrandReach} (idle : ∀ k, Kept r.writeHolding k → R k) :
     ∀ {ids : List StrandId} {n u : Machine P},
