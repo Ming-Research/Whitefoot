@@ -16342,9 +16342,9 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
   proved (`rowStopsExcluded`).
 
-None of the statements assumes that the row completed. For the bytes of a map's
-key they rest on `RowsAttemptTheirNode`, which asks each such read to find its
-byte ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
+None of the statements assumes that the row completed, and none takes from a
+premise that an access is defined, a read of a byte of a map's key included
+([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 ## What the rows ask of part L4 for a measure (#1843)
 
@@ -16390,8 +16390,9 @@ code of the entry selected, and nothing else ties it to the bytes read.
 `keyHeld` does. At the read of `k`, the range `k` names has as many places as
 that key has bytes. This read is made for an empty key too, so a step that
 reads no byte of a key that has some, and selects the empty key's entry, is
-refused. The read of byte `n` is at place `n` of the range and finds byte `n`
-of the key.
+refused. The read of byte `n` is at place `n` of the range, and a value found
+there is byte `n` of the key. That the place holds a value follows from the
+analysis ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 **Two further conditions.** `keysTyped`, in the premise `callsTyped`, asks
 that a key step's symbol comes from a declared reference to a range of

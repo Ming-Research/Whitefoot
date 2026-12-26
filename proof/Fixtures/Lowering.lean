@@ -139,6 +139,7 @@ def rows : List TRow := [
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
   { name := "Shelf", fields := ["Slots<u64>"] },
   { name := "Shelves", fields := ["Slots<Box<u64>>", "Slots<Box<u64>>"] },
+  { name := "ByteShelves", fields := ["Slots<u8>", "Slots<u8>"] },
   { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
   { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },

@@ -875,6 +875,23 @@ theorem place_covered (hL : L.Nodup) {ty : σ.Ty} {c : ChangedPlace} {T : SPath}
     rw [List.drop_left, startsWithin_at, Bool.and_true]
     exact List.isPrefixOf_iff_prefix.2 (List.prefix_append _ _)
 
+/-- Without ranges a path leads to a changed place where the place covers its
+shape. -/
+theorem any_touches {cs : List ChangedShape} (h : ∀ c ∈ cs, c.ranges = []) (v : Nat → Int) (q : List PathVal) :
+    cs.any (·.touches v q) = cs.any (·.covers (q.map PathVal.shape)) := by
+  induction cs with
+  | nil => rfl
+  | cons c cs ih =>
+    rw [List.any_cons, List.any_cons, ih fun d hd => h d (List.mem_cons_of_mem _ hd)]
+    unfold ChangedShape.touches
+    rw [h c List.mem_cons_self, List.all_nil, Bool.and_true]
+
+/-- The shapes of a changed place have no ranges. -/
+theorem changedShapes_ranges {ty : σ.Ty} {p : ChangedPlace} : ∀ c ∈ changedShapes σ L ty p, c.ranges = [] := by
+  intro c hc
+  obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
+  rfl
+
 /-- A header's overlay holds the entering content's integers along each path
 that no changed place covers. -/
 theorem overlay_leaf (laws : StateLaws σ) (hL : L.Nodup) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned}

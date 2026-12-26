@@ -322,6 +322,41 @@ def headerKeeps (changed : List ChangedShape) (path : List Step) : Bool :=
   headerKeeps [{ above := some [some 0], path := [some 1] }] p
 #guard !headerKeeps [{ above := some [], path := [] }] []
 
+-- A version kept but at the subscripts in a range, as a write through a range
+-- leaves one, read where `facts` place the subscript, atom 2; atom 3 is a
+-- bound of the range.
+def rangeKeeps (changed : List ChangedShape) (facts : List Lit) (path : List Step := [.sub (v 2)]) : Bool :=
+  let p := headerRead changed path
+  outcome { p with facts := p.facts ++ facts.map ([], ·) } == some .proved
+def inRange (lo : Affine) (hi : Option Affine) : ChangedShape :=
+  { path := [none], ranges := [{ position := 0, lo := lo, hi := hi }] }
+
+-- Below the range, at its end and above; not at its first or its last.
+#guard rangeKeeps [inRange 2 (some 5)] [ofCmp .lt (v 2) 2]
+#guard rangeKeeps [inRange 2 (some 5)] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [inRange 2 (some 5)] [ofCmp .gt (v 2) 5]
+#guard !rangeKeeps [inRange 2 (some 5)] [ofCmp .eq (v 2) 2]
+#guard !rangeKeeps [inRange 2 (some 5)] [ofCmp .eq (v 2) 4]
+#guard !rangeKeeps [inRange 2 (some 5)] []
+-- An empty range changes nothing, wherever the subscript is.
+#guard rangeKeeps [inRange (v 3) (some (v 3))] []
+-- Two ranges: between them, and in the second.
+#guard rangeKeeps [inRange 0 (some 2), inRange 5 (some 7)] [ofCmp .ge (v 2) 2, ofCmp .lt (v 2) 5]
+#guard !rangeKeeps [inRange 0 (some 2), inRange 5 (some 7)] [ofCmp .eq (v 2) 6]
+-- From a bound up: below it, at it and past it.
+#guard rangeKeeps [inRange (v 3) none] [ofCmp .lt (v 2) (v 3)]
+#guard !rangeKeeps [inRange (v 3) none] [ofCmp .eq (v 2) (v 3)]
+#guard !rangeKeeps [inRange (v 3) none] [ofCmp .gt (v 2) (v 3)]
+-- A place no range bounds changes the read whatever else covers it, and a
+-- measure of the root is no element.
+#guard !rangeKeeps [inRange 2 (some 5), { path := [none] }] [ofCmp .eq (v 2) 5]
+#guard rangeKeeps [inRange 0 none] [] [.sel 0]
+-- A range below an outer subscript bounds the inner one alone.
+#guard rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 2) 2] [.sub (v 3), .sub (v 2)]
+#guard !rangeKeeps [{ path := [none, none], ranges := [{ position := 1, lo := 2, hi := some 5 }] }]
+  [ofCmp .lt (v 3) 2] [.sub (v 3), .sub (v 2)]
+
 /-! ## Computed truth values -/
 
 /-- The truth value with the tag `t` is `True`, whose number is 0. -/

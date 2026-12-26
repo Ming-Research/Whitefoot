@@ -64,6 +64,7 @@ import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
+import Fixtures.KeptFactsTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
@@ -264,6 +265,7 @@ import Fixtures.SafetyControls
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
+import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
 import Fixtures.StateReadings

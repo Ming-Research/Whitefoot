@@ -4478,11 +4478,12 @@ def alternativeStep (t : State σ) (ts : List RefTarget) (x ref : String) (ty : 
       !ts.all (fun u => (version u.root).any t.isVer) then acc
   else
     let name := s.unused ("observation " ++ ref)
-    let m := { m with inputs := ⟨name, x, atEntry⟩ :: m.inputs }
+    let m := { m with
+      inputs := if (t.alternativeReads ts version ty).isSome then m.inputs else ⟨name, x, atEntry⟩ :: m.inputs }
     let m := if atEntry then
         { m with entryDeref := fun y => if y == x then some name else m.entryDeref y }
       else { m with deref := fun y => if y == x then some name else m.deref y }
-    (s.addNode name (.val (.guarded ts none)) ty, m)
+    (s.addNode name (.val (t.alternativeVal ts version ty)) ty, m)
 
 end StateProof
 

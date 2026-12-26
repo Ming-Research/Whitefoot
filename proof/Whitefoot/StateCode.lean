@@ -1850,9 +1850,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   /-- A type a run is formed of has its slots at the part `Layout.slots`, where
   L4's selection steps find them. Only `Array`, `Slots` and `Paged` form ranges,
   and the subscript cell of each is `offset`: the slot of an offset is that
-  offset, in every value and in the cell L4 reads [TYPE-12, WIN-1, REF-4] (L3). -/
+  offset, in every value and in the cell L4 reads [TYPE-12, WIN-1, REF-4] (L3).
+  The first half speaks of a type that has a value: the type of the run a range
+  refers to forms ranges too, as a part of a run is one, and is no storage's
+  type; its elements are its parts (`projection_slots`). -/
   run_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
-    (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true → σ.slotsPath ty = [Layout.slots]) ∧
+    (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true →
+      (∃ a, σ.typed a ty = true) → σ.slotsPath ty = [Layout.slots]) ∧
     (tc.rangeKind ty ≠ none →
       (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
         ∀ h c j, (tc.subscript ty).slot h c j = j)

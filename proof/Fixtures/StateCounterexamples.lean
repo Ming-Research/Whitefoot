@@ -5991,9 +5991,11 @@ def reads := (callReadMap stSetting before info).2
 def answered := (v [("answer", o 0)]).supply (reads.batch stSetting frame)
 #guard (usesOf info).all fun u => u.selection == none || (u.mapped reads).isSome
 #guard after.facts.any (·.id == "look postcondition 0") && covered after a answered
--- The fact is of the value read: with 2 there it does not hold.
-#guard (reads.deref "q").any fun key =>
-  !covered after a (answered.supply [(key, some (.owned (pairV 2 0 0)))])
+-- The fact is of the value read, which is that of `s`: one that says 2 of it
+-- does not hold.
+#guard reads.inputs.isEmpty && !covered (callContinuation stSetting before
+  { info with contract := { info.contract with
+      ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 2)) }] } }) a answered
 
 end JoinedReference
 
@@ -8264,8 +8266,7 @@ def update : Act cx := .through "viaR" [] (.value "zero") "put"
   covers joined (visit i) w && joined.bindingsApart ["r"] && joined.readsTarget "J r" &&
     es.map (·.root) == [if i == 0 then "x" else "y"] &&
     es.all (fun t => targetAt cx joined w (visit i).store t (.ref (pl t.root)) u64) &&
-    frameReads cx f [deref "r"] && mapped.2.inputs.length == 1 &&
-    (mapped.2.deref "r").any fun key => sameHeld (w.own key) (some (o (if i == 0 then 3 else 7)))
+    frameReads cx f [deref "r"] && mapped.2.inputs.isEmpty
 def reads (i : Nat) : Bool :=
   let (st, m) := mapped
   let memo := evalAll cx (supplied i) st
