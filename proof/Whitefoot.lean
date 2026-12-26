@@ -1253,6 +1253,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later

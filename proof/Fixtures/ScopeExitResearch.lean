@@ -172,23 +172,29 @@ def beforeEnd (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.holding == [([], 0)] &&
     st.frames.head?.any fun f => f.point == (2, 1)
 
+/-- The callee's end completes the caller's statement: the strand holds the
+object no more, and the caller's reference into the state ends with it
+[SHARE-2]. -/
 def endDropsHolding (L : Lowered) : Bool :=
   (atStep L (List.replicate 8 [])).any fun m =>
     beforeEnd m && source statusCells L m && (stepBy L env m []).any fun n =>
       (n.strand? []).any fun st => st.holding.isEmpty && source statusCells L n &&
-        refValid n.trace parentRef
+        !refValid n.trace parentRef
 
+/-- The started call then writes the state, and the caller's frame agrees with
+the machine after it: its reference is no more valid, whether the write covers
+the place it refers to (`whole`) or is of that place alone. -/
 def otherStep (whole : Bool) : Bool :=
   let L := interference whole
   (atStep L (List.replicate 13 [] ++ [[0], [0]])).any fun m =>
-    source statusCells L m && exits L m [0] (1, 1) && refValid m.trace parentRef &&
+    source statusCells L m && exits L m [0] (1, 1) && !refValid m.trace parentRef &&
       ((m.strand? []).any fun st => st.holding.isEmpty) &&
       ((m.strand? [0]).any fun st => st.holding == [([], 0)]) &&
       (stepBy L env m [0]).any fun n =>
         n.record && n.ended.isNone && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
           ((n.strand? [0]).any (agrees statusCells L n)) &&
-          ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-          refValid n.trace parentRef == !whole
+          ((n.strand? []).any (agrees statusCells L n)) &&
+          !refValid n.trace parentRef
 
 #guard skippedEnd.opensOnEntry[1]? == some none
 #guard skippedEnd.opensOnEntry[3]? == some (some none)
@@ -238,8 +244,8 @@ def waitingCaller (whole : Bool) : Bool :=
       ((m.strand? []).any fun st =>
         st.holding.isEmpty && st.frames.map (·.point) == [(2, 2), (0, 7)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && refValid n.trace parentRef == !whole &&
-        ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
+        n.record && n.ended.isNone && !refValid n.trace parentRef &&
+        ((n.strand? []).any (agrees statusCells L n)) &&
         ((n.strand? [0]).any (agrees statusCells L n))
 
 #guard rejectedGraph (outsideBlock true skippedEnd)

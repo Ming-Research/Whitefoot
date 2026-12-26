@@ -5,35 +5,25 @@ import Fixtures.LeavingAtomic
 # The target each live reference selects, along real runs
 
 `ReferencesSelect` (`Whitefoot/DescribeStatements.lean`) says of each arrival a
-run's edges pass that a live reference has one selected target, which resolves
-to the place the reference holds (`SelectedSource`). Here the acts of every edge
-the runs of these programs take are taken one by one, and at each arrival the
-statement is decided of every reference node it speaks of.
+run's edges pass that a live reference, and the version a root with a valid
+binding has, selects one target, which resolves to the place the reference holds
+(`SelectedSource`). Here the acts of every edge the runs of these programs take
+are taken one by one, and at each arrival both clauses of the statement are
+decided of every reference node and root they speak of.
 
-The runs show two faults of the statement:
+A wider statement is decided beside it, which counts as live every reference no
+root holds at the edge's source, also one a later act of the edge has ended. A
+block whose last statement puts a reference to its own binding into an outer one
+forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
-- it counts as live every reference no root holds at the edge's source, also
-  one a later act of the edge has ended: a block whose last statement puts a
-  reference to its own binding into an outer one forms it and ends it on one
-  edge (`blockEnd`);
-- the end of an atomic statement ends no reference into the object's state in
-  the trace (`invEvOf`), while its root leaves the symbolic state [SHARE-2,
-  REF-2], so each such reference stays valid without a target (`stateOutlived`).
-
-Where an unheld reference counts as live only until an act after the one that
-formed it ends it, the first fault is gone.
+No run here has a reference to a run of slots: `takeAct` takes no act that makes
+one, so what `LiveReference` asks of the reference such an act starts from
+(`Act.parentRun?`) is not decided.
 -/
 
 namespace SelectedReferences
 
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments
-
-/-- As `recorded`, but the end of an atomic statement's state adds no event, as
-`ArrivalAt.leaving` reads it. -/
-def followed {d : TypeDecls} : HistoryOf (tracedOf d) := fun act place content t =>
-  match act, place with
-  | .leave _, some ⟨.state _, _⟩ => t
-  | _, _ => recorded act place content t
 
 /-- The references at an arrival of which the statement is false: the name,
 with whether a valid binding holds it (`true`) or none holds it at the edge's
@@ -55,31 +45,35 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     guard !selects
     return (ref, h, valid)
 
-/-- What an act taken from the arrival `a` ends of references: the event of the
-place it changes, or of the root that leaves scope. -/
-def endOf {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
-    Act σ → Option (InvEv Place Root)
-  | .write root path w _ => (placeUnder σ st v root path).map w.event
-  | .through ref path w _ =>
-    match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
-    | [t] => (throughPlace σ st v a.store ref t path).map w.event
-    | _ => none
-  | .leave root => some (.scopeEnd (a.leaving root))
-  | _ => none
+/-- The version each root with a valid binding has at an arrival, with whether
+it selects one target, which resolves to the place it holds. -/
+def versions {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+    List (String × String × Bool) :=
+  let memo := evalAll σ v st
+  st.roots.filterMap fun (root, ver) => do
+    let ty ← (st.tyOf ver).bind σ.referent
+    guard (st.readsTarget ver)
+    let p ← a.place root
+    guard (σ.refValid a.history p.root)
+    let h ← contentIn memo ver
+    let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
+      | [t] => targetAt σ st v a.store t h ty
+      | _ => false
+    return (root, ver, selects)
 
-/-- A reference of which the statement is false after some acts of an edge. -/
+/-- A reference that selects no target it holds after some acts of an edge. -/
 structure Failure where
   edge : String
   taken : Nat
   ref : String
-  /-- Whether a valid binding holds it; otherwise none held it before the edge. -/
-  valid : Bool
-  /-- Whether an act of the edge after the one that formed it ends it. -/
-  ended : Bool
+  /-- Whether the statement speaks of it: a valid binding holds it, an act of the
+  edge gave it its name and none since ended it (`LiveReference`), or it is the
+  version of a root and has a known place on every path. -/
+  live : Bool
   deriving BEq, Repr
 
 def Failure.text (f : Failure) : String :=
-  s!"{f.edge}, after {f.taken}: {f.ref}, {if f.valid then "valid" else "unheld"}{if f.ended then ", ended" else ""}"
+  s!"{f.edge}, after {f.taken}: {f.ref}, {if f.live then "live" else "ended"}"
 
 /-- The run of a program with what the check of facts carries at each machine. -/
 structure Followed where
@@ -125,7 +119,8 @@ def followRun (prm : RowParams) (text : String) : Except String Followed :=
     .ok { d := typeDeclsOf tree, prm, params := tracedParams tree, src, sym, carries := ks }
 
 /-- What fails along the run of a program's `main` in activation after
-activation: the edge, how many of its acts are taken, and the references. -/
+activation: the edge, how many of its acts are taken, and the references, those
+the wider statement alone speaks of among them. -/
 def failures (prm : RowParams) (text : String) : Except String (List Failure) := do
   let r ← followRun prm text
   let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
@@ -140,13 +135,21 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
     let found ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
       let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
       let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
-        match takeActsWith followed (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
+        match takeActsWith recorded (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
         | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
         | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
-      return passed.flatMap fun (n, now, b, w) => (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
-        let ended := ((passed.take n).zip e.acts).any fun ((_, before, c, u), act) =>
-          before.has ref && (endOf before c u act).any h.endedBy
-        ({ edge, taken := n, ref, valid, ended } : Failure)
+      let steps := passed.zip e.acts
+      return passed.flatMap fun (n, now, b, w) =>
+        let values := (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
+          let before := steps.take n
+          let given := (before.find? fun ((_, was, _, _), act) =>
+            !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference
+          let ended := before.any fun ((_, was, c, u), act) => was.has ref && (act.ends was u c).any h.endedBy
+          ({ edge, taken := n, ref, live := valid || (given && !ended) } : Failure)
+        let roots := (versions now b w).filterMap fun ((root, ver, selects) : String × String × Bool) =>
+          if now.placesKnown ver && !selects then
+            some ({ edge, taken := n, ref := s!"{ver} of {root}", live := true } : Failure) else none
+        values ++ roots
     return found.flatten
   return found.flatten
 
@@ -167,17 +170,8 @@ structure Bound where
 reads a target. -/
 def bound {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
     List Bound :=
-  let memo := evalAll σ v st
-  st.roots.filterMap fun (root, ver) => do
-    let ty ← (st.tyOf ver).bind σ.referent
-    guard (st.readsTarget ver)
-    let p ← a.place root
-    guard (σ.refValid a.history p.root)
-    let h ← contentIn memo ver
-    let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty
-      | _ => false
-    return { root, counted := referenceValid st a v ver, known := st.placesKnown ver, selects }
+  (versions st a v).map fun (root, ver, selects) =>
+    { root, counted := referenceValid st a v ver, known := st.placesKnown ver, selects }
 
 /-- `bound` at each point where the run's `main` executes a row next. -/
 def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) := do
@@ -191,10 +185,10 @@ def boundAlong (prm : RowParams) (text : String) : Except String (List Bound) :=
 /-! ## The end of another passage's call -/
 
 /-- At each arrival after a call that ran a body, for each such arrival at the
-same point: whether the history is the arrival's own, and how many references
-a valid binding holds have no selected target there, with the history of the
-other arrival put in place of its own. `CallEnded` admits the end of any call the
-activation made at the point, so also these histories. -/
+same point: whether the activation came to both calls with one history, as
+`CallEnded` asks of the call whose end the arrival after it takes, and how many
+references a valid binding holds have no selected target there, with the history
+of the other arrival put in place of its own. -/
 def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool × Nat)) := do
   let r ← followRun prm text
   let after := r.carries.zipIdx.filterMap fun ((k, i) : FactsCarry × Nat) => do
@@ -204,10 +198,11 @@ def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool ×
     guard (inner.act != f.act)
     (r.carries.drop (i + 1)).findSome? fun (k' : FactsCarry) =>
       (atPoint k'.prev).bind fun g => if g.act == f.act then some (i, f.point, k', g) else none
+  let came := fun (i : Nat) => (r.carries[i]?.bind fun k => (atPoint k.prev).map fun f => (r.read k f).history.size)
   let found ← after.mapM fun (i, call, k, g) => do
     let st ← r.stateOf g
     return (after.filter fun (_, call', _, _) => call' == call).map fun (j, _, k', g') =>
-      (i == j, (unselected st st { r.read k g with history := (r.read k' g').history } (r.value k g)).length)
+      (came j == came i, (unselected st st { r.read k g with history := (r.read k' g').history } (r.value k g)).length)
   return found.flatten
 
 /-- A block whose last statement puts a reference to a binding of the block
@@ -254,14 +249,40 @@ def reboundLater : String := program "fn four() -> made: u64 pure {\n  return 4_
   ["  let k = 1_u64;", "  let r = &k;", "  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {", "      let t = 3_u64;",
    "      set r = &t;", "    }", "    let c = four();", "  }", "  let e = k;"]
 
+/-- A copy of `p` after two arms that bind it: to parts of one binding that
+outlives them, and in one of them to a binding of that arm. -/
+def copied : String := program pairDecl ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let p = &k;",
+  "  if k == 7_u64 {", "    set p = &s.left;", "  } else {", "    set p = &s.right;", "  }", "  let q = p;", "  let e = q^;"]
+
+def copiedEnded : String := program "" ["  let a = 1_u64;", "  let p = &a;", "  if a == 1_u64 {",
+  "    let t = 3_u64;", "    set p = &t;", "  }", "  let q = p;", "  let e = a;"]
+
+/-- A copy of `r` in a loop, after a conditional that binds it again in the
+second passage alone, and after one that would and is not taken: there the
+state has the target of the arm not taken alone. -/
+def copiedLater : String := program "" ["  let k = 1_u64;", "  let j = 2_u64;", "  let r = &k;",
+  "  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {", "      set r = &j;", "    }", "    let q = r;", "    let c = q^;", "  }",
+  "  let e = k;"]
+
+def copiedUnknown : String := program "" ["  let k = 1_u64;", "  let r = &k;", "  for (i in 0_u64..1_u64) {",
+  "    if i == 1_u64 {", "      let t = 3_u64;", "      set r = &t;", "    }", "    let q = r;", "  }", "  let e = k;"]
+
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
   match found with
   | .error e => throw (IO.userError s!"{what}: {e}")
   | .ok fs => if ok fs then pure () else throw (IO.userError s!"{what}: {fs.map Failure.text}")
 
-/-- Only ended references the statement still counts as live, one at least. -/
-def endedOnly (fs : List Failure) : Bool := !fs.isEmpty && fs.all fun f => !f.valid && f.ended
+/-- Only ended references, which the wider statement alone speaks of, one at
+least. -/
+def endedOnly (fs : List Failure) : Bool := !fs.isEmpty && fs.all fun f => !f.live
+
+/-- Fails the build unless the run of a program comes to an edge one of whose
+acts is not taken. -/
+def expectStuck (what : String) (found : Except String (List Failure)) : IO Unit :=
+  match found with
+  | .error e => if e.endsWith "is not taken" then pure () else throw (IO.userError s!"{what}: {e}")
+  | .ok fs => throw (IO.userError s!"{what}: every act is taken, {fs.map Failure.text}")
 
 def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName "cell" [2])]
 
@@ -273,9 +294,12 @@ def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName 
 -- An argument moved after a reference into it is formed.
 #eval expect "argumentEnded s" endedOnly (failures DeclaredPlaces.params (argumentEnded "s"))
 
-/-! ## A reference into the state of an atomic statement that has completed -/
+/-! ## A reference into the state of an atomic statement that has completed
 
-#eval expect "stateOutlived" (fun fs => !fs.isEmpty && fs.all (·.valid)) (failures atomicParams stateOutlived)
+The completion ends it (`ArrivalAt.leaving`), so `p` is valid no more once the
+state's root has left. -/
+
+#eval expect "stateOutlived" (·.isEmpty) (failures atomicParams stateOutlived)
 
 /-! ## Runs in which every live reference selects its target -/
 
@@ -286,10 +310,21 @@ def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName 
 #eval expect "parted" (·.isEmpty) (failures DeclaredPlaces.params parted)
 #eval expect "propagated" (·.isEmpty) (failures (releasing ["b", "c"]) propagated)
 
+/-! ## A copy of a reference
+
+A read copies the reference the root's place holds, so it is taken where the
+root's binding is valid alone (`holderValid`). The copy of one that has ended
+would be valid in its own binding, and the state has no target it selects. -/
+
+#eval expect "copied" (·.isEmpty) (failures DeclaredPlaces.params copied)
+#eval expect "copiedLater" (·.isEmpty) (failures DeclaredPlaces.params copiedLater)
+#eval expect "copiedUnknown" (·.isEmpty) (failures DeclaredPlaces.params copiedUnknown)
+#eval expectStuck "copiedEnded" (failures DeclaredPlaces.params copiedEnded)
+
 /-! ## The version a reference variable holds now
 
-No binding holds the version itself, so `referenceValid` never counts it and the
-statement says nothing of a variable that two arms bind differently. Its version
+No binding holds the version itself, so `referenceValid` never counts it, and the
+statement speaks of it apart. A version
 selects its target where every path gives it a known place. In `reboundLater` it
 does not: the state after the conditional has only the target of the arm that
 binds `r` again, while in the first passage `r` is valid and refers to `k`. -/
@@ -308,7 +343,8 @@ def expectRun {α : Type} [Repr α] (what : String) (ok : α → Bool) (found : 
 /-! ## The end of another passage's call
 
 With the end of the first passage's call the second passage counts `r` as valid,
-which refers into a value that has moved away. With its own it does not. -/
+which refers into a value that has moved away. With its own it does not. The
+activation came to the two calls with different histories. -/
 
 #eval expectRun "across movedLater" (· == [(true, 0), (false, 0), (false, 1), (true, 0)])
   (acrossCalls DeclaredPlaces.params movedLater)
