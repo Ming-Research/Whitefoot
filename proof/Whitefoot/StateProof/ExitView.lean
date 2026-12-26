@@ -161,6 +161,7 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
     | summary ts =>
       have hf : ts.find? (RefTarget.selected (viewValuation st T v) memo) =
           ts.find? (RefTarget.selected v memo) := rfl
+      have ha : activeChoice (viewValuation st T v) memo ts = activeChoice v memo ts := rfl
       cases hfind : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hf, hfind] <;> rfl
       | some t =>
@@ -168,7 +169,7 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
           (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hP t.root (by
             simp only [SNode.placeRoots]
             exact List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hfind, rfl⟩)) rfl (fun _ _ => rfl) (fun _ _ => rfl)
-        simp only [nodeContent, hf, hfind, h] <;> rfl
+        simp only [nodeContent, hf, hfind, ha, h] <;> rfl
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
         (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)

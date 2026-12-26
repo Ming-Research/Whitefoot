@@ -831,10 +831,13 @@ theorem leadsTo_of (hl : StateLaws σ) {memo : List (String × Option Held)} {S 
       exact hbelow hsel (Or.inr ⟨c, b, es, ks, hproj, hcont, rfl⟩)
 
 /-- What a loop's holder refers to lies at or below the place its target's path
-names, each element of a run it holds among them. -/
+names, each element of a run it holds among them, where each element of such a
+run lies in a slot of its storage. -/
 theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : Store} {t : RefTarget} {g : Held}
     {ty : σ.Ty} (hsaved : t.capture.isSaved = true) (hproj : t.projection = st.projectionOf t.root)
     (hty : ∀ ver, st.rootVer t.root = some ver → st.tyOf t.ver = st.tyOf ver)
+    (hslot : ∀ b es ks, g = .range b es ks → ∀ q ∈ es, t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root)
+      (t.projection.bind (contentIn (evalAll σ v st))) (st.tyOf t.ver) q = true)
     (h : targetAt σ st v S t g ty = true) : t.fits σ v (evalAll σ v st) st.tyOf g = true := by
   obtain ⟨p, ver, baseTy, hp, hver, _, hbase, hs⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
     (tyOf := st.tyOf) h (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
@@ -845,6 +848,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     | saved m => exact ⟨m, rfl⟩
     | _ => rw [hc] at hsaved; cases hsaved
   obtain ⟨m, hcap⟩ := hcap
+  rw [hp, htv] at hslot
   unfold RefTarget.fits
   dsimp only
   rw [hcap, hp, htv]
@@ -862,6 +866,8 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     dsimp only
     obtain ⟨_, _, _, parent, hpar, ⟨q0, hk, hcov⟩, _, hall⟩ := hs
     refine List.all_eq_true.2 fun q hq => ?_
+    rw [Bool.and_eq_true]
+    refine ⟨?_, hslot b es ks rfl q hq⟩
     obtain ⟨h1, _, h3⟩ := hall q hq
     refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
     obtain ⟨r1, rfl⟩ := covers_split hcov

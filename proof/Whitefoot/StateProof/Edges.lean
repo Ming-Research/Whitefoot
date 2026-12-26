@@ -1038,13 +1038,14 @@ theorem nodeContent_place (v : SValuation) (g : String → Option Place) {root :
         simp only [nodeContent, hs, hf, h]
     | summary ts =>
       have hs : RefTarget.selected { v with place := g } memo = RefTarget.selected v memo := rfl
+      have ha : activeChoice { v with place := g } memo ts = activeChoice v memo ts := rfl
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => simp only [nodeContent, hs, hf]
       | some t =>
         have h := given_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
           (tyOf := tyOf) (tyOf' := tyOf) (name := nm) t (hg t.root (ne t.root (show t.root ∈ ts.map (·.root) from
             List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hf, rfl⟩))) rfl (fun _ _ => rfl) (fun _ _ => rfl)
-        simp only [nodeContent, hs, hf, h]
+        simp only [nodeContent, hs, hf, ha, h]
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := { v with place := g }) (v' := v) (memo := memo) (memo' := memo)
         (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)

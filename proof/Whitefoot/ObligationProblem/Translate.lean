@@ -1085,9 +1085,9 @@ def leadsPast : SPath → SPath → Bool
   | .index _ :: path, .index _ :: place => leadsPast path place
   | _ :: _, _ :: _ => false
 
-/-- The one target a reference has where the condition `c` holds. A reference
-bound again in a loop has two that no condition tells apart, and gets none
-(#2074). -/
+/-- The one target a reference has where the condition `c` holds. What a
+reference bound again in a loop has at the loop's head is chosen by an input,
+and no condition gives it (`Env.headTarget`). -/
 def Env.targetAt (E : Env σ) (c : Cond) : Nat → String → Option RefTarget
   | 0, _ => none
   | n + 1, x =>
@@ -1357,6 +1357,47 @@ def Env.runZones (E : Env σ) (n : SNode σ) : Option (String × List Zone) :=
         else none
     else none
 
+/-- The target the choice `ch` of a loop's head gives a reference the loop binds
+again, where the condition `c` holds. -/
+def Env.headTarget (E : Env σ) (c : Cond) (ch : TargetChoice) : Nat → String → Option RefTarget
+  | 0, _ => none
+  | n + 1, x =>
+    match E.st.node? (E.holder x) with
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      (c.find? (·.join == j)).bind fun t => (ins[t.input]?).bind fun y => E.headTarget c ch n y
+    | some ⟨_, .val (.summary ts), _⟩ =>
+      ts.find? fun t => t.choice == some ch && t.cond.isEmpty && t.projection.isNone &&
+        (t.capture == .plain || t.capture.isSaved)
+    | _ => none
+
+/-- Where what such a target gives lies, in a root of type `ty`: the fields
+`more` below the place its path names where that is the place of the reference,
+of type `r`, any element there for a run, and otherwise all at and below it. -/
+def _root_.Kernel.RefTarget.headZone (t : RefTarget) (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) :
+    Zone :=
+  { steps := runSteps σ (fun e =>
+      if t.capture == .plain then fieldsBelow σ e r more
+      else if t.capture.isRun && (σ.element e).isSome then [.any] else []) ty t.path }
+
+/-- The version a write or a call through a reference makes its own from, the
+reference, and the path below its place where a call's row names one. -/
+def headWrite (n : SNode σ) : Option (String × RangeSource × SPath) :=
+  match n.kind with
+  | .ver (.region old _ src row) => some (old, src, rowSteps row)
+  | .ver (.slots old src _ _) => some (old, src, [])
+  | _ => none
+
+/-- The place a write or a call changes in the version `other` through a
+reference bound again in a loop, where the choice `ch` of the loop's head
+selects the target whose new version is `chosen`. -/
+def Env.headKept (E : Env σ) (c : Cond) (ch : Option TargetChoice) (chosen other : String) : Option Zone :=
+  (E.st.node? chosen).bind fun m => (headWrite m).bind fun w => ch.bind fun k =>
+    (E.headTarget c k E.st.nodes.length w.2.1.ref).bind fun t =>
+      if w.1 == other && w.2.1.projection.isNone && t.root == w.2.1.root && (E.st.tyOf t.ver).any (σ.sameTy m.ty) &&
+          ((σ.element m.ty).isNone || !(σ.slotsPath m.ty).isEmpty) then
+        some (t.headZone σ m.ty ((E.st.tyOf w.2.1.ref).bind σ.referent) w.2.2)
+      else none
+
 /-- Whether a name's node is a value that has a content of its own. -/
 def Env.holdsValue (E : Env σ) (y : String) : Bool :=
   match E.st.node? y with
@@ -1466,7 +1507,7 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let a ← E.key (.join j)
       return [(self, .joined a ((← ins.mapM fun y => E.ver (.node y)).map some))]
     else .error .none
-  | .ver (.cond c _ chosen other) =>
+  | .ver (.cond c choice chosen other) =>
     if !(E.selectCases n.name).isEmpty &&
         [chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy n.ty) then do
       let a ← E.key (.select n.name)
@@ -1477,9 +1518,16 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
         let new ← E.ver (.taken n.name)
         let p ← pathTr E place
         return [(self, .joined a ((new :: os).map some)), (new, .write o p .own)]
-      | none => do
-        let new ← E.ver (.node chosen)
-        return [(self, .joined a ((new :: os).map some))]
+      | none =>
+        match E.headKept c choice chosen other with
+        | some z => do
+          let o ← E.ver (E.along c other)
+          let new ← E.ver (.taken n.name)
+          let cs ← zoneTr E n.ty z
+          return [(self, .joined a ((new :: os).map some)), (new, .kept o cs)]
+        | none => do
+          let new ← E.ver (.node chosen)
+          return [(self, .joined a ((new :: os).map some))]
     else .error .none
   | .val (.refRead reads _) =>
     if (E.selectCases n.name).isEmpty then return [] else do

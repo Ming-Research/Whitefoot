@@ -703,12 +703,23 @@ def RefTarget.leadsTo (t : RefTarget) (σ : StateSetting) (idx : String → Opti
     | _ => false
   else (t.past σ idx base parent ty p).isSome
 
+/-- Whether the place `p`, which the target's path leads to, lies in a slot of
+the storage that path names, where that has elements. The path a header gives a
+run ends at or above the storage of the run, so an element of the run lies in a
+slot there. -/
+def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Option Int) (base : Option Place)
+    (parent : Option Held) (ty : Option σ.Ty) (p : Place) : Bool :=
+  match t.past σ idx base parent ty p with
+  | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
+  | none => true
+
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
 the whole storage are slots there; and what a header saved lies at or below
-the place of the path. A formal's run is the one the entry gives, and the place
+the place of the path, an element of a run in a slot of that place where it has
+elements. A formal's run is the one the entry gives, and the place
 of a target with no capture, or of a part of a reference, is computed and so
 is not asked for here. -/
 def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
@@ -733,7 +744,8 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | _, _ => false
   | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
-  | .saved _, .range _ es _ => es.all (t.leadsTo σ idx base parent (tyOf t.ver))
+  | .saved _, .range _ es _ =>
+    es.all fun p => t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p
   | .saved _, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p
   | .plain, _ | .formal _, _ | .element .., _ => true
   | _, _ => false
@@ -1174,7 +1186,7 @@ a read the part of its version's content its path selects, the content
 itself along no path, a reference included, a measure the
 measure's value, a reference what the target whose condition holds gives
 (`RefTarget.given`), and a loop header's summary its own value where it is what
-its target gives, or where no target is chosen, as when the holder's use has
+the one target chosen gives, or where none is, as when the holder's use has
 ended.
 A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
@@ -1217,7 +1229,8 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
     | _, _ => none
   | .val (.summary ts) =>
     match ts.find? (RefTarget.selected v memo) with
-    | some t => if sameHeld (v.own n.name) (t.given σ v memo tyOf n.name) then v.own n.name else none
+    | some t =>
+      if activeChoice v memo ts && sameHeld (v.own n.name) (t.given σ v memo tyOf n.name) then v.own n.name else none
     | none => v.own n.name
   | .val (.guarded ts src) =>
     if activeChoice v memo ts then
