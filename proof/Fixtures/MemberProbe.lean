@@ -198,8 +198,12 @@ def check (name : String) (base : SourceCodeK) (site : Site) (array : Option (Li
 def twoSets := mainOf ["  let x = 0_u64;", "  let y = 0_u64;", "  set x = 1_u64;", "  set y = 2_u64;"]
 def twoLets := mainOf ["  let x = 1_u64;", "  let y = x;", "  let z = x;"]
 def twoIfs := mainOf ["  let x = 0_u64;", "  let y = 0_u64;",
-  "  if true {", "    let k = 5_u64;", "    set x = k;", "  }",
-  "  if true {", "    let k = 6_u64;", "    set y = k;", "  }"]
+  "  if 0_u64 == 0_u64 {", "    let k = 5_u64;", "    set x = k;", "  }",
+  "  if 0_u64 == 0_u64 {", "    let k = 6_u64;", "    set y = k;", "  }"]
+def twoLoops := mainOf ["  let x = 0_u64;", "  let y = 0_u64;",
+  "  for i in 0_u64..2_u64 {", "    set x = i;", "  }",
+  "  for i in 0_u64..2_u64 {", "    set y = i;", "  }"]
+def sameCell := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    set a[0_u64] = i;", "  }"]
 def sameSet := mainOf ["  let x = 0_u64;", "  set x = 1_u64;", "  set x = 2_u64;"]
 def fill := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    set a[i] = 7_u64;", "  }"]
 def computed := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    let k = i + 1_u64;",
@@ -210,6 +214,7 @@ def computed := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    le
     ← check "two sets" twoSets (.run [[2], [3]]) none 40 [main "x" [0], main "y" [1]] [u64V 1, u64V 2],
     ← check "two lets" twoLets (.run [[1], [2]]) none 40 [main "y" [1], main "z" [2]] [u64V 1, u64V 1],
     ← check "two conditionals" twoIfs (.run [[2], [3]]) none 60 [main "x" [0], main "y" [1]] [u64V 5, u64V 6],
+    ← check "two loops" twoLoops (.run [[2], [3]]) none 80 [main "x" [0], main "y" [1]] [u64V 1, u64V 1],
     ← check "a loop over the binder" fill (.loop [1]) (some [0, 0]) 60 [main "a" [0]] [cells [7, 7]],
     ← check "a loop over a computed offset" computed (.loop [1]) (some [0, 0, 0]) 60 [main "a" [0]]
       [cells [0, 0, 1]]]
@@ -217,7 +222,11 @@ def computed := mainOf ["  let a = 0_u64;", "  for i in 0_u64..2_u64 {", "    le
   -- Two members that write one place: some schedule ends with the first's.
   let apart := if runs c overlapTaken none 40 false [main "x" [0]] [u64V 2] then
       ["two sets of one binding end alike under every schedule"] else []
-  let problems := all.flatten ++ apart
+  let d : ProbeCode := ⟨sameCell, .loop [1]⟩
+  let ends (what : String) (env : Env) (vs : List Int) (expected : Bool) : List String :=
+    if runs d env (some [0, 0]) 60 false [main "a" [0]] [cells vs] == expected then []
+    else [s!"iterations that write one element, {what}: ended otherwise"]
+  let problems := all.flatten ++ apart ++ ends "in order" {} [1, 0] true ++ ends "taken" overlapTaken [1, 0] false
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end MemberProbe
