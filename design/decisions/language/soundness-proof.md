@@ -843,6 +843,10 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 In the Lean model a view's place stands for what it selects in the store of its site's launch, with a last `next` read as `free` and a last `last` as `filled`.
 - rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
 
+### decision view-answers-on-handles-take-two-typings-as-premises
+The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.
+- rejected: an agent proposed proving both premises in the same work; the architect rejected it for the owner, because the proofs of the views' cover and of what steps do to handles already make the same inductions.
+
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
