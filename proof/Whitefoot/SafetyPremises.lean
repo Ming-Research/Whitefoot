@@ -128,10 +128,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   that a begin names its object at the type it was created with. In
   `CutEntriesApart`, #814 owes that the compared paths' places
   do not overlap, and #1891 that both select and neither covers the other's
-  range base. The relation admits no overlapped run (#1890), self-tail transfer
-  (#1889) or start of a host function (#1896), and no closing of a shared
-  handle and no creation of a frozen object or a one-word cell (#1899), so it
-  is false of a program that reaches one. `RealizesProgram` follows from the
+  range base. The relation admits no overlapped run (#1890) or self-tail transfer
+  (#1889), and no closing of a shared handle and no creation of a frozen
+  object or a one-word cell (#1899), so it is false of a program that reaches
+  one. `RealizesProgram` follows from the
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
@@ -175,9 +175,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   bindings and releases only where its parameters give the releases
   (`RowParams.discarded`; #1872 for releases that do work).
 - `quiet`: no value that passes between the program and the host holds a
-  handle (`HostValuesHoldNoHandle`). It is false of a program that calls a
-  cancellation function of `std::time`, so the theorem says nothing yet of
-  one.
+  handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
+  host functions, none of which holds one).
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps included, which chapter 7 judges
   there (`InvariantReadsListed`; #762).
