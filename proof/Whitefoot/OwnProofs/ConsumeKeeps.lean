@@ -23,7 +23,8 @@ root is consumed (`frameAgrees_release`):
   reference selects and the walks (`concretize`) that locations make; the
   walks are the only reads that pass through places the frame does not name.
   A walk that ever stands under a root that holds no reference stays under
-  it (`selStep_sink`), so a walk that ends outside `d` never stood under
+  it (`selStep_sink`) but for a step into a frozen value, so a walk that ends
+  outside `d` and enters none from `d` never stood under
   `d`, and walks outside `d` read the same in both stores;
 * the events a release appends to the trace (a consumption at `d`, the free
   of the allocations, the end of each handle and of a life) end no reference
@@ -354,7 +355,16 @@ theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : RunBase} {es 
 theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} (sel : Sel) (a : StepR Ty) (hwf : SelWF sel) {sel' : Sel}
     (hs : selStep tc val s sel a = some sel') :
-    SelWF sel' ∧ (selRoot sel = d → selRoot sel' = d) := by
+    SelWF sel' ∧ (a ≠ .content → selRoot sel = d → selRoot sel' = d) := by
+  by_cases hc : a = .content
+  · subst hc
+    rcases ov_content_shape (tc := tc) (val := val) (st := s) sel with h0 | ⟨_, o, _, _, h0⟩
+    · rw [h0] at hs
+      cases hs
+    · rw [h0] at hs
+      cases hs
+      exact ⟨trivial, fun no => absurd rfl no⟩
+  refine (?_ : SelWF sel' ∧ (selRoot sel = d → selRoot sel' = d)).imp_right fun h _ => h
   by_cases hd : a = .deref
   · subst hd
     cases sel with
@@ -408,7 +418,7 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
           simp [Held.targets] at this
   · cases sel with
     | one q =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd hc with h0 | ⟨k, rest, h0⟩ | ⟨_, es, h0, hso⟩
       · rw [h0] at hs
         cases hs
       · rw [h0] at hs
@@ -479,7 +489,7 @@ theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {
 theorem selWalk_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} (ss : List (StepR Ty)) :
     ∀ (init : Option Sel), (∀ i0, init = some i0 → SelWF i0) → ∀ fin, selWalk tc val s ss init = some fin →
-      SelWF fin ∧ ∀ i0, init = some i0 → selRoot i0 = d → selRoot fin = d := by
+      SelWF fin := by
   induction ss with
   | nil =>
     intro init hi fin hw
@@ -487,10 +497,8 @@ theorem selWalk_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
     | none => cases hw
     | some i0 =>
       have e : i0 = fin := Option.some.inj hw
-      refine ⟨by rw [← e]; exact hi i0 rfl, fun j hj hr => ?_⟩
-      have ej : i0 = j := Option.some.inj hj
-      rw [← e, ej]
-      exact hr
+      rw [← e]
+      exact hi i0 rfl
   | cons a rest ih =>
     intro init hi fin hw
     cases init with
@@ -507,21 +515,21 @@ theorem selWalk_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
       | some i1 =>
         simp only [Option.bind_some, hst] at hw
         have hs1 := selStep_sink hnr hrw i0 a (hi i0 rfl) hst
-        obtain ⟨hwf', hroot'⟩ := ih (some i1) (fun j hj => by cases hj; exact hs1.1) fin hw
-        refine ⟨hwf', fun j hj hr => ?_⟩
-        cases hj
-        exact hroot' i1 rfl (hs1.2 hr)
+        exact ih (some i1) (fun j hj => by cases hj; exact hs1.1) fin hw
 
+/-- A walk that ends outside `d` never stood in it, where no step enters a frozen
+value from there. -/
 theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
     {tc : TypeCells Ty} {val : Valuation} (ss : List (StepR Ty)) :
-    ∀ (init : Option Sel), (∀ i0, init = some i0 → SelWF i0) → ∀ fin, selWalk tc val s ss init = some fin →
-      selRoot fin ≠ d →
+    ∀ (init : Option Sel), (∀ i0, init = some i0 → SelWF i0) →
+      (∀ n, ss[n]? = some .content → ∀ mid, selWalk tc val s (ss.take n) init = some mid → selRoot mid ≠ d) →
+      ∀ fin, selWalk tc val s ss init = some fin → selRoot fin ≠ d →
       (∃ i0, init = some i0 ∧ selRoot i0 ≠ d) ∧
       ∀ n, ∃ mid, selWalk tc val s (ss.take n) init = some mid ∧ selRoot mid ≠ d ∧
         selWalk tc val s' (ss.take n) init = some mid := by
   induction ss with
   | nil =>
-    intro init hi fin hw hz
+    intro init hi cross fin hw hz
     cases init with
     | none => cases hw
     | some i0 =>
@@ -533,7 +541,7 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
       · rw [List.take_nil]
         rfl
   | cons a rest ih =>
-    intro init hi fin hw hz
+    intro init hi cross fin hw hz
     cases init with
     | none =>
       rw [selWalk_none] at hw
@@ -549,9 +557,15 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
         simp only [Option.bind_some, hst] at hw
         have hs1 := selStep_sink hnr hrw i0 a (hi i0 rfl) hst
         obtain ⟨⟨j1, hj1, hz1⟩, hpre⟩ :=
-          ih (some i1) (fun j hj => by cases hj; exact hs1.1) fin hw hz
+          ih (some i1) (fun j hj => by cases hj; exact hs1.1) (fun n hn mid hm => cross (n + 1) hn mid (by
+            rw [List.take_succ_cons, selWalk_cons]
+            simp only [Option.bind_some, hst]
+            exact hm)) fin hw hz
         obtain rfl : i1 = j1 := Option.some.inj hj1
-        have hz0 : selRoot i0 ≠ d := fun e => hz1 (hs1.2 e)
+        have hz0 : selRoot i0 ≠ d := by
+          by_cases hc : a = .content
+          · exact cross 0 (by rw [hc]; rfl) i0 rfl
+          · exact fun e => hz1 (hs1.2 hc e)
         have hsame : selStep tc val s' i0 a = some i1 := by
           rw [StrandLocal.selStep_same h.sameOn i0 a hz0]
           exact hst
@@ -572,17 +586,18 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
 theorem concretize_wf (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} {act : ActId} (p : RPlace Ty) {fin : Sel}
     (hc : concretize tc val s act p = some fin) : SelWF fin :=
-  (selWalk_sink hnr hrw p.steps (rootSel s act p.root) (fun _i0 hi0 => rootSel_wf hrw act p.root hi0)
-    fin hc).1
+  selWalk_sink hnr hrw p.steps (rootSel s act p.root) (fun _i0 hi0 => rootSel_wf hrw act p.root hi0) fin hc
 
 theorem concretize_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
     {tc : TypeCells Ty} {val : Valuation} {act : ActId} (p : RPlace Ty) {fin : Sel}
+    (cross : ∀ n, p.steps[n]? = some .content → ∀ mid, concretize tc val s act (p.take n) = some mid →
+      selRoot mid ≠ d)
     (hc : concretize tc val s act p = some fin) (hz : selRoot fin ≠ d) :
     StrandLocal.WalkSame (· ≠ d) s s' tc val act p := by
   intro n
   obtain ⟨mid, h1, h2, h3⟩ :=
     (selWalk_good hnr hrw h p.steps (rootSel s act p.root) (fun i0 hi0 => rootSel_wf hrw act p.root hi0)
-      fin hc hz).2 n
+      cross fin hc hz).2 n
   refine ⟨mid, h1, h2, ?_⟩
   change selWalk tc val s' (p.steps.take n) (rootSel s' act p.root) = some mid
   rw [StrandLocal.rootSel_same h.sameOn (h.bindRead hnr act)]
@@ -595,6 +610,7 @@ theorem base_avoid {support : RefSupport} (h : ∀ q ∈ support.places, q.root 
 theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : TypeCells Ty}
     {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place} {base : Option RunBase}
     (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d) (hne : ts ≠ [] ∨ base ≠ none)
+    (out : ∀ q, q ∈ ts ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
     (hl : locSelects tc val s act l ts base = true) :
     ∃ fin, concretize tc val s act l.known = some fin ∧ selRoot fin ≠ d := by
   cases l with
@@ -629,17 +645,19 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
         · exact hne hbq
     | some fin =>
       have hok := concretize_wf hnr hrw a hc
-      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf crossed) q = fin.holds q := by
-        intro q
-        simp [concretizesB, hc]
+      have hcov : ∀ q, q.root.isFrozen = false →
+          concretizesB tc val s act (.cover a t suf crossed) q = true → fin.holds q = true := by
+        intro q nf hit
+        have under := (Joins.under_iff.mp hit).under nf
+        rw [hc] at under
+        exact ov_holds_iff.mpr under
       refine ⟨fin, hc, ?_⟩
       cases hbq : base with
       | some b =>
         rw [hbq] at hbase
         have hzb : b.root ≠ d := hb b hbq
         rcases Bool.or_eq_true_iff.mp hbase with h1 | h2
-        · rw [hcov] at h1
-          exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok hzb h1
+        · exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok hzb (hcov _ (out _ (.inr (by rw [hbq]; rfl))) h1)
         · simp only [hc] at h2
           cases fin with
           | one q => cases h2
@@ -650,38 +668,27 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
       | none =>
         rcases hne with hne | hne
         · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil ts hne
-          have h1 := hall q hq
-          rw [hcov] at h1
-          exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok (hts q hq) h1
+          exact StrandLocal.sel_z_of_covers (Z := (· ≠ d)) hok (hts q hq) (hcov q (out q (.inl hq)) (hall q hq))
         · exact absurd hbq hne
 
 theorem locHolds_release (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Released d s s')
     {tc : TypeCells Ty} {val : Valuation} {act : ActId} (l : Loc Ty) {ts : List Place}
     {base : Option RunBase} (hts : ∀ q ∈ ts, q.root ≠ d) (hb : ∀ q, base = some q → q.root ≠ d)
-    (hne : ts ≠ [] ∨ base ≠ none) (hl : locHolds tc val s act l ts base = true) :
+    (hne : ts ≠ [] ∨ base ≠ none)
+    (out : ∀ q, q ∈ ts ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (cross : ∀ n, l.known.steps[n]? = some .content → ∀ mid, concretize tc val s act (l.known.take n) = some mid →
+      selRoot mid ≠ d) (hl : locHolds tc val s act l ts base = true) :
     locHolds tc val s' act l ts base = true := by
   unfold locHolds at hl ⊢
   obtain ⟨hls, hbd⟩ := Bool.and_eq_true_iff.mp hl
-  obtain ⟨fin, hc, hz⟩ := locSelects_avoid hnr hrw l hts hb hne hls
-  have hw := concretize_good hnr hrw h l.known hc hz
+  obtain ⟨fin, hc, hz⟩ := locSelects_avoid hnr hrw l hts hb hne out hls
+  have hw := concretize_good hnr hrw h l.known cross hc hz
   have hcc : concretize tc val s' act l.known = concretize tc val s act l.known := by
     obtain ⟨mid, h1, _, h2⟩ := hw l.known.steps.length
     rw [StrandLocal.rplace_take_length] at h1 h2
     rw [h1, h2]
-  have hsel : locSelects tc val s' act l ts base = locSelects tc val s act l ts base := by
-    cases l with
-    | path p =>
-      have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
-      simp only [locSelects, hcp]
-    | cover a t suf crossed =>
-      have hca : concretize tc val s' act a = concretize tc val s act a := hcc
-      have hfun : concretizesB tc val s' act (.cover a t suf crossed) =
-          concretizesB tc val s act (.cover a t suf crossed) := by
-        funext q
-        simp only [concretizesB, hca]
-      simp only [locSelects, hfun, hca]
-  rw [hsel, StrandLocal.boundedAt_same h.sameOn hw]
-  exact Bool.and_eq_true_iff.mpr ⟨hls, hbd⟩
+  rw [StrandLocal.boundedAt_same h.sameOn hw]
+  exact Bool.and_eq_true_iff.mpr ⟨Joins.selects_moved_outside hcc out hls, hbd⟩
 
 end Walks
 
@@ -987,7 +994,8 @@ theorem frameAgrees_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCe
             refine ⟨⟨⟨?_, fun q hq => ?_⟩, ?_⟩, ?_⟩
             · obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hl
               exact List.any_eq_true.mpr
-                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 (base_avoid hra.2) (StrandLocal.held_ne ht) hl0'⟩
+                ⟨l0, hl0, locHolds_release hnr hrw h l0 hra.1 (base_avoid hra.2) (StrandLocal.held_ne ht)
+                  sorry sorry hl0'⟩
             · exact (h.placeExists (hra.1 q hq)).trans (hp q hq)
             · obtain ⟨i, ts0, base0, hlb⟩ := lastBind_of_valid hrv
               have hra0 := hrec g hg hv held ts hr ht i ts0 base0 hlb

@@ -279,7 +279,11 @@ private theorem Selected.plain {o : Option Sel} (ho : Selected a o) {k : StepR T
     rw [ov_step_some]
     cases sel with
     | one p =>
-      rcases ov_one_shape (tc := tc) (val := val) (st := s) p k hk with
+      by_cases hc : k = .content
+      · subst hc
+        rcases ov_content_shape (tc := tc) (val := val) (st := s) (.one p) with he | ⟨_, _, _, _, he⟩ <;>
+          rw [he] <;> trivial
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) p k hk hc with
         he | ⟨_, _, he⟩ | ⟨_, es, he, slots⟩
       · rw [he]; trivial
       · rw [he]; exact ho
@@ -308,9 +312,17 @@ private theorem Closed.step (h : Closed a s) {o : Option Sel} (ho : Selected a o
         simp only [selStep]
         split
         · rename_i q hg
-          exact h.get ho hg
+          by_cases frozen : p.root.isFrozen = true
+          · simp only [frozen, ↓reduceIte]
+            exact ho
+          · simp only [frozen, Bool.false_eq_true, ↓reduceIte]
+            exact h.get ho hg
         · rename_i b es hg
-          exact h.get ho hg
+          by_cases frozen : p.root.isFrozen = true
+          · simp only [frozen, ↓reduceIte]
+            exact ho
+          · simp only [frozen, Bool.false_eq_true, ↓reduceIte]
+            exact h.get ho hg
         · exact ho
       | elems b es => exact ho
   · exact ho.plain hk
@@ -348,7 +360,14 @@ private theorem place_of {act : ActId} {l : Loc Ty} (hp : Selected a (concretize
     exact places_of hp (by simpa using hq)
   | cover p _ _ _ =>
     change Selected a (concretize tc val s act p) at hp
-    obtain ⟨r, hr, hc⟩ := Joins.under_iff.mp hq
+    rcases Joins.under_iff.mp hq with ⟨r, hr, hc⟩ | entered
+    rotate_left
+    · cases root : q.root with
+      | frozen o => trivial
+      | _ =>
+        have inside := entered.frozen
+        rw [root] at inside
+        cases inside
     rw [(ov_covers_iff.mp hc).1]
     cases he : concretize tc val s act p with
     | none => rw [he] at hr; exact absurd hr ov_cell_none

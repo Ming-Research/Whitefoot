@@ -761,7 +761,7 @@ theorem others_keep (reach : R.Reached m) (step : stepBy R.code R.env m s = some
     Keeps.kept reach (ranges_at live agree ho mem) (.of_same (bindings g mem))
       (fun r named => by
         obtain ⟨reached, held⟩ := named_at reach live ho mem named
-        exact same r (StrandLocal.readable_of_accessible (ids g mem) r reached held))
+        exact same r (StrandLocal.readable_of_accessible (ids g mem) r sorry reached held))
       (fun r _ _ => congrFun types r) (shares live t o ho g mem)
   cases before : o.frames with
   | nil => rw [before] at mem; cases mem

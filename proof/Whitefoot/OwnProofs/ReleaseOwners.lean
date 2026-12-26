@@ -256,7 +256,8 @@ private theorem drop_matches (h : releasesMatch tc val store act ls rs = true) (
         exact ih h.2
 
 theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store act ls rs = true)
-    (i : Nat) (q : Place) (hq : q ∈ (rs.drop i).map Prod.fst) :
+    (i : Nat) (q : Place) (hq : q ∈ (rs.drop i).map Prod.fst)
+    (nf : q.root.isFrozen = false) :
     ∃ x, ok x ∧ q.root = .binding act x ∧ (⟨q.root, []⟩ : Place) ∈ (rs.drop i).map Prod.fst := by
   have hm := drop_matches h i
   obtain ⟨l, t, hl, hq'⟩ := (matched hm).1 q hq
@@ -264,7 +265,7 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
   have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
   rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q (ov_places_reach mem)
+    (rootSel store act (.binding x)) q (ov_places_reach mem) (.inl nf)
   have he : p = Place.binding act x := ov_reach_one.mp hp
   obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
@@ -444,7 +445,7 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
       rw [hrel] at h
       exact h
     rw [← hroot]
-    obtain ⟨_, _, _, whole⟩ := Ordered.concrete hcomp hc.1.2.1 0 q hq
+    obtain ⟨_, _, _, whole⟩ := Ordered.concrete hcomp hc.1.2.1 0 q hq (by rw [hroot]; rfl)
     exact whole
 
 /-! ## Returns -/

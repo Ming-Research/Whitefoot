@@ -196,7 +196,7 @@ theorem levels_back {p : Place} {i : Nat} (h : Separate d rs (Sibling p i))
 release is strictly deeper, even if two fields have the same type. -/
 theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR Ty))
     (p : Place) (hp : AtPath d x pre p)
-    (hn : StepR.deref ∉ steps) (hs : steps.any StepR.isSlot = false) :
+    (hn : StepR.deref ∉ steps) (hc : StepR.content ∉ steps) (hs : steps.any StepR.isSlot = false) :
     Separate d (siblingReleases.go c x t pre steps) (Deeper p) := by
   induction steps generalizing t pre p with
   | nil => exact Separate.nil
@@ -204,11 +204,12 @@ theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR 
     simp only [List.any_cons, Bool.or_eq_false_iff] at hs
     have tail := fun (w : Ty) (i : Nat)
         (h : selStep d.tc d.val d.store (.one p) s = some (.one (p.below [i]))) =>
-      ih w _ _ (hp.next h) (fun h => hn (List.mem_cons_of_mem _ h)) hs.2
+      ih w _ _ (hp.next h) (fun h => hn (List.mem_cons_of_mem _ h)) (fun h => hc (List.mem_cons_of_mem _ h)) hs.2
     have next : ∀ rs i, Separate d rs (Sibling p i) → Separate d rs (Deeper p) :=
       fun rs i h => h.weaken fun q hq => hq.deeper
     cases s with
     | deref => exact absurd List.mem_cons_self hn
+    | content => exact absurd List.mem_cons_self hc
     | field i =>
       have h := children hp (c.tc.fields t) i StepR.field (fun _ => rfl)
       cases hw : stepTy c.tc t (.field i) <;> simp only [siblingReleases.go, hw]
@@ -297,6 +298,9 @@ theorem moved (ha : Good a) (names : SourceNames c.body) (p : RPlace Ty)
       cases h : p.steps.any StepR.isSlot
       · rfl
       · simp [consumeRejection, hr, h] at hc
+    have inside : StepR.content ∉ p.steps := fun mem => by
+      have h : p.steps.any StepR.isContent = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+      simp [consumeRejection, hr, hs, h] at hc
     obtain ⟨root, steps⟩ := p
     cases root with
     | refParam | constant | state => simp [ownRoot] at hr
@@ -334,7 +338,7 @@ theorem moved (ha : Good a) (names : SourceNames c.body) (p : RPlace Ty)
         obtain ⟨t, md⟩ := pair
         have dead : y ∉ a.live.erase y := ha.liveNodup.not_mem_erase
         let root := Place.binding d.act y
-        have sub := descendants c y t [] steps root rfl hn hs
+        have sub := descendants c y t [] steps root rfl hn inside hs
         have shell : Separate d [(bindingLoc y, t)] (fun q => q = root) :=
           Separate.one fun _ hq => binding hq
         have ordinary := names y (by simp [decl])

@@ -487,11 +487,14 @@ omit [DecidableEq Ty] in
 /-- What holds of two places of one root only, both in no frozen value or
 neither, is refuted of a place of none by refuting it of two of none. -/
 private theorem side_by_side {b : Bool} {w z : Place} (same : b = true → w.root = z.root)
-    (h : w.root.isFrozen = false → z.root.isFrozen = false → b = false) : (b && !w.root.isFrozen) = false :=
-  ov_outside_of fun nf => by
+    (h : w.root.isFrozen = false → z.root.isFrozen = false → (b && !w.root.isFrozen) = false) :
+    (b && !w.root.isFrozen) = false := by
+  cases nf : w.root.isFrozen with
+  | true => simp
+  | false =>
     cases e : b with
     | false => rfl
-    | true => exact e.symm.trans (h nf (same e ▸ nf))
+    | true => simpa [e, nf] using h nf (same e ▸ nf)
 
 /-- Compare a selected write to the elements whose range is being
 projected. -/
@@ -506,7 +509,7 @@ theorem projected {b : RunBase} {es : List Place}
     (machineRel.properPrefix w z && !w.root.isFrozen) = false :=
   comparedCut (R := fun w z => (machineRel.properPrefix w z && !w.root.isFrozen) = false) (L := True)
     ⟨fun _ _ h => (ov_no_prefix_of_clear h).1,
-      fun _ _ => side_by_side fun h => by
+      fun w z => side_by_side (b := machineRel.properPrefix w z) fun h => by
         simp only [machineRel, Bool.and_eq_true, beq_iff_eq] at h
         exact h.1.1,
       fun _ _ _ _ _ h => (depth_or_apart h).imp_right
@@ -536,7 +539,7 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
     (w : Place) (hw : w ∈ x.places) : w.strikes q₀ = false := by
   refine comparedCut (y := .one q₀) (R := fun w z => w.strikes z = false) (L := False)
     ⟨fun _ _ h => (ov_no_prefix_of_clear h).2,
-      fun _ _ => side_by_side fun h => (ov_covers_iff.mp h).1.symm,
+      fun w z => side_by_side (b := w.covers z) fun h => (ov_covers_iff.mp h).1.symm,
       fun _ _ _ _ _ h => (deeper_or_apart h).imp_right
       fun lt _ _ _ _ _ sibs hd hd' ha hb one hw hz nfw nfz =>
         ov_outside (walksDeeper f.ranges sibs hd hd' ha hb lt one hw hz nfw nfz),

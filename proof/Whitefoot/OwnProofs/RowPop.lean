@@ -102,11 +102,12 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     checked k.type survives l hl w.loc witness.1.2.2.1
   apply noProper_of_survival f comp roots window holder paths.knownParts paths.suffixParts test
   intro i hi enclosed
+  have unfrozen := RowEdit.known_outside witness.1 fun _ => rfl
   have typed := RowEditAccess.targets_typed witness.1.2.1 witness.1.2.2.2.2.1
   cases y with
   | one z =>
     have mem : z ∈ w.targets := by rw [← places]; simp [Sel.places]
-    obtain ⟨a, ha, covers⟩ := enclosed.1 z (by simp [Sel.places])
+    obtain ⟨a, ha, covers⟩ := enclosed.1 z (by simp [Sel.places]) (unfrozen.1 z mem)
     obtain rfl := ov_cell_one.mp ha
     rcases typed.1 z mem with ⟨zt, addr⟩ | isWord
     · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
@@ -120,7 +121,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem
-    rcases enclosed.2 b rfl with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
+    rcases enclosed.2 b rfl (unfrozen.2 b mem) with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
     · obtain rfl := ov_cell_one.mp ha
       rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts bs).1] at covers
       contradiction

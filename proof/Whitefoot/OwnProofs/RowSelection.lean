@@ -98,9 +98,10 @@ started. -/
 theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) {held : Held}
     {ts : List Place} (root : x.before.root? (.binding d.f.act h.name) = some held)
-    (places : held.targets = some ts) : ∀ q ∈ ts, OuterEntry.Traced d q := by
+    (places : held.targets = some ts) :
+    ∀ q ∈ ts, q.root.isFrozen = false → OuterEntry.Traced d q := by
   obtain ⟨pre, s, prior, cut, mem, valid, tail, whole, later⟩ := survives
-  intro q hq
+  intro q hq nf
   have sub : ∀ ev ∈ x.prior, ev ∈ prior := fun ev hm => by rw [whole]; simp [hm]
   rcases OuterEntry.origin_last x.path (fun a v hm => d.toRowRun.cut_claims cut a v (sub _ hm)) root places with
     ⟨init, unbound⟩ | rec
@@ -116,7 +117,7 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
       by rw [places]; exact hq, ov_covers_refl q⟩))))
   · obtain ⟨tail', full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
     exact (OuterEntry.records_traced d h.name ts held.support (by rw [full]; simp [rec])
-      (d.toRowRun.prefix_user cut.1 mem)).1 q hq
+      (d.toRowRun.prefix_user cut.1 mem)).1 q hq nf
 
 /-- The row cannot break the fit of a traced place outside the activation
 but at its entry targets: a state such a place is in is the open statement's
@@ -281,7 +282,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
     rw [before.places]
     intro q hq ty tq
-    rcases guarded d begins (traced_here d x survives free before.root before.places q hq) (outs q hq) tq with
+    rcases guarded d begins (traced_here d x survives free before.root before.places q hq sorry) (outs q hq) tq with
       const | ⟨z, hz, cover⟩ | foreign
     · exact .inl const
     · exact .inr (.inl ⟨z, entry_exempt hz, cover⟩)

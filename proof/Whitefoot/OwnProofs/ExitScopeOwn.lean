@@ -80,7 +80,7 @@ theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : S
     obtain ⟨⟨_, matched, _⟩, rfl, edge⟩ := control
     intro pw hpw
     obtain ⟨x, ok, root, _⟩ := groups.concrete matched 0 pw.1
-      (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
+      (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩) sorry
     refine ⟨x, root, fun hx => ?_⟩
     rcases ok with hown | hmach
     · obtain ⟨t, hd⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx

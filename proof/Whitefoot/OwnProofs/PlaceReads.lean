@@ -429,7 +429,9 @@ theorem way_step (law : LawfulCells tc) {gone : List Place} {W q d : Place} (bes
     (bound : (Sel.one q).stepBound tc val s a = true) (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (no : ∀ t w, a ≠ .part t w) (hd : d ∈ z.places)
     (above : d.covers W = true) (way : q.covers W = true → Way tc s rt gone W q) : Way tc s rt gone W d := by
-  have shapes := FormedFit.child parent shape sel hd no
+  by_cases inside : a = .content
+  · sorry
+  have shapes := FormedFit.child parent shape sel hd no inside
   have cover : q.covers d = true := by
     rcases shapes with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> exact ov_covers_below _ _
   rcases way (ov_covers_trans cover above) with good | ⟨Z, v, placed, good, over, ne, under⟩
@@ -499,13 +501,14 @@ theorem walk_way (law : LawfulCells tc) {W : Place} {gone : List Place} (beside 
   have same : W.root = d.root := (ov_covers_iff.mp above).1
   exact (goods d hd above).way beside above (same ▸ rooted)
 
-/-- What freshly written steps reach lies under what they start from. -/
+/-- What freshly written steps reach outside every frozen value lies under what
+they start from. -/
 theorem fresh_reach : ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel}, .deref ∉ ss →
     ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
-    ∀ d ∈ z.reach, ∃ y ∈ x.reach, y.covers d = true
+    ∀ d ∈ z.reach, d.root.isFrozen = false → ∃ y ∈ x.reach, y.covers d = true
   | [], x, z, _, h => by
     obtain rfl := Option.some.inj h
-    exact fun d hd => ⟨d, hd, ov_covers_refl d⟩
+    exact fun d hd _ => ⟨d, hd, ov_covers_refl d⟩
   | a :: ss, x, z, plain, h => by
     rw [List.foldl_cons, Option.bind_some] at h
     cases hy : RowEdit.freshStep tc val s rt x a with
@@ -514,8 +517,8 @@ theorem fresh_reach : ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel}, .deref ∉
       cases h
     | some y =>
       rw [hy] at h
-      intro d hd
-      obtain ⟨w, hw, wd⟩ := fresh_reach ss y (fun m => plain (List.mem_cons_of_mem _ m)) h d hd
+      intro d hd nf
+      obtain ⟨w, hw, wd⟩ := fresh_reach ss y (fun m => plain (List.mem_cons_of_mem _ m)) h d hd nf
       have step : ovStep tc val s (some x) a = some y := by
         unfold RowEdit.freshStep formationStep at hy
         split at hy
@@ -524,7 +527,7 @@ theorem fresh_reach : ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel}, .deref ∉
           · cases hy
         · cases hy
       obtain ⟨v, hv, vw⟩ := ov_step_covers (some x) a (.inl fun e => plain (e ▸ List.mem_cons_self)) w
-        (by rw [step]; exact hw)
+        (by rw [step]; exact hw) (.inl ((congrArg Root.isFrozen (ov_covers_iff.mp wd).1).symm.trans nf))
       exact ⟨v, hv, ov_covers_trans vw wd⟩
 
 omit [DecidableEq Ty] in
@@ -571,7 +574,7 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
     rw [begin_] at fresh
     obtain ⟨reached, goods⟩ := start z0 begin_ plain
     have under : K W.root := by
-      obtain ⟨y, hy, cov⟩ := fresh_reach _ z0 plain fresh W (Sel.places_reach mem)
+      obtain ⟨y, hy, cov⟩ := fresh_reach _ z0 plain fresh W (Sel.places_reach mem) sorry
       rw [(ov_covers_iff.mp cov).1]
       exact reached y hy
     -- The length of selected entries holds its number, whatever is above it.

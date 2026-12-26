@@ -517,7 +517,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           rw [concretize, none_, RowTail.foldl_none] at some_
           cases some_
     obtain ⟨known', holds'⟩ := RowBinding.known_eq (u := d.store) (s := h.store)
-      (fun r ty => (h.typed_same ty).symm) start resolved known holds
+      (fun r ty => (h.typed_same ty).symm) start resolved sorry known holds
     refine ⟨w, selectedIn_iff.mpr ⟨stored, selected.places, selected.member, holds', ?_, ?_, ?_, ?_⟩, ?_, known', ?_,
       fun q hq asked => h.filled (slots q hq asked)⟩
     · refine List.all_eq_true.mpr fun q hq => ?_

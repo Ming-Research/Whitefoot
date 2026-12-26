@@ -211,6 +211,18 @@ theorem enters_congr {st' : Store} (same : ∀ p o, HandleIn st p o ↔ HandleIn
   exact ⟨fun ⟨xs, o, eq, h⟩ => ⟨xs, o, eq, one (fun p o => (same p o).mp) h⟩,
     fun ⟨xs, o, eq, h⟩ => ⟨xs, o, eq, one (fun p o => (same p o).mpr) h⟩⟩
 
+/-- What is reached from a place that holds the same in two stores is reached in
+both, where they have the same frozen values. -/
+theorem enters_same {u : Store} (here : u.get? p = st.get? p)
+    (frozen : ∀ x, u.root? (.frozen x) = st.root? (.frozen x)) : p.enters u q = p.enters st q := by
+  refine Bool.eq_iff_iff.mpr (entered_iff.trans (Iff.trans ⟨fun h => ?_, fun h => ?_⟩ entered_iff.symm))
+  · obtain ⟨xs, o, eq, chain⟩ := h
+    exact ⟨xs, o, eq, chain.carry (fun _ ⟨v, get, mem⟩ => ⟨v, here.symm.trans get, mem⟩)
+      fun x _ root _ => (frozen x).symm.trans root⟩
+  · obtain ⟨xs, o, eq, chain⟩ := h
+    exact ⟨xs, o, eq, chain.carry (fun _ ⟨v, get, mem⟩ => ⟨v, here.trans get, mem⟩)
+      fun x _ root _ => (frozen x).trans root⟩
+
 /-- A chain is one in another store with the same handles at its start and the
 frozen values it can reach. -/
 theorem Entered.carry {st' : Store} {p' : Place} (h : Entered st p q)

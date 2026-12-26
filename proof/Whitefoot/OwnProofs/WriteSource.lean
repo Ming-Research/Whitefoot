@@ -532,7 +532,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
   obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
   simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
   obtain ⟨⟨⟨kind', mark'⟩, _⟩, l, loc, here, _, stored⟩ := matched
-  replace stored := stored.resolve_left (by rw [kind]; decide)
+  replace stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by rw [kind]; decide)
   rw [kind] at kind'
   rw [mark] at mark'
   obtain ⟨post, left, right, events, inside, count⟩ := id at'

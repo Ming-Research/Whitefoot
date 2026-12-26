@@ -50,7 +50,10 @@ theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g �
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
     (fun _ _ _ _ => h.named g mem _) (fun z _ _ => h.named g mem z.name) h.ranges
-    (hloc_of_eq h.walk h.same (h.own g mem) fun z _ _ => h.named g mem z.name)
+    (fun z hz valid held ts root targets hit => by
+      obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+      exact List.any_eq_true.mpr ⟨l, hl, hloc_of_same h.walk h.same (h.own g mem) (fun z _ _ => h.named g mem z.name)
+        (fun _ _ _ => sorry) z hz valid held ts root targets l hl here⟩)
     (fun _ _ _ _ _ _ _ valid => valid) old
 
 omit [DecidableEq Ty] in

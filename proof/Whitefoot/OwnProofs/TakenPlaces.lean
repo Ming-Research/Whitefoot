@@ -37,9 +37,9 @@ theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {
   have plain : (.deref : StepR Ty) ∉ [a] := fun m => h.direct (List.mem_singleton.mp m).symm
   have formed : [a].foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some x) =
       some y := h.formed
-  have below := RowTail.fold_under [a] x y hx plain formed
+  have below := RowTail.fold_under [a] x y hx plain sorry formed
   refine ⟨⟨?_, h.direct, ?_, ?_, ?_⟩, below⟩
-  · exact RowTail.fold_congr [a] x y plain formed (by rw [RowTail.under_anchor below]; exact root.symm)
+  · exact RowTail.fold_congr [a] x y plain formed sorry (by rw [RowTail.under_anchor below]; exact root.symm)
   · rintro q rfl slot
     obtain ⟨t, at_⟩ := h.storage q rfl slot
     have hq : q.root = R := hx
@@ -317,7 +317,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     rw [start] at fresh
     have from_ := begins I root valid E.refs start
     have here := sibs_under from_.sibs
-    have whole := RowTail.fold_under _ _ _ here plain (RowEdit.fresh_fold _ _ fresh)
+    have whole := RowTail.fold_under _ _ _ here plain sorry (RowEdit.fresh_fold _ _ fresh)
     rw [at_ _ whole] at here
     have back := walk_congr (u := E.after) (rt' := d.R.rootTy d.st.frames E.before) (E.rest _ off).symm
       (by rw [E.types₃, E.types₂]) (CallReplay.Walk.of_fresh fresh) here
@@ -325,7 +325,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     have walk := (back.before (law d) ⟨E.put, .inr ⟨w, _, get, E.typed⟩⟩).steps
     refine ⟨plain, z, from_, ?_⟩
     unfold stepsFrom at walk ⊢
-    exact RowTail.fold_congr _ _ _ plain walk (E.same _)
+    exact RowTail.fold_congr _ _ _ plain walk (fun _ _ _ _ => E.same _) (E.same _)
 
 /-- The same from a place it selects. -/
 theorem reaches {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)

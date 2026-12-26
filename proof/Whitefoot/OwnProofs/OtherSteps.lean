@@ -700,7 +700,9 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     have outside : passedRefsOutside x.store g.act = true := dropped_outside (StackOrder.passedOutsideAt reach g.act)
     have clear : ∀ z ∈ ((writeEffect (ctxAt R.tc (R.pr fn) b j) a (wholeOf name)).bind name).holders,
         z.invalid = none → ∀ held, x.store.root? (.binding g.act z.name) = some held →
-          held.selectsInside (Place.binding g.act name) = false := by
+          held.selectsInside (Place.binding g.act name) = false ∧
+            ∀ ts, held.targets = some ts →
+              (∀ q ∈ ts, q.root.isFrozen = false) ∧ ∀ q, held.base = some q → q.root.isFrozen = false := by
       intro z hz valid held root
       have shares := same_keeps reach live hfrom.2.1 hfrom.2.2.2.2.1 hs (u := x.store)
         (fun r reads => dropped_reads m.store notMine reads) g top
@@ -711,8 +713,11 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
       have old := keptIn z hz valid
       obtain ⟨witness, holds⟩ := RowShares.witness_of_shared shared.1 old valid
       obtain rfl := Option.some.inj (root.symm.trans holds.1.1)
-      exact SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl hz valid holds
-        (WaitingKept.state_paths reach body state z old witness.loc holds.1.2.2.1).1 ranges' receives.stack outside
+      refine ⟨SharesKept.surviving_clear (c := ctxAt R.tc (R.pr fn) b j) decl hz valid holds
+        (WaitingKept.state_paths reach body state z old witness.loc holds.1.2.2.1).1 ranges' receives.stack outside,
+        fun ts targets => ?_⟩
+      obtain rfl := Option.some.inj (targets.symm.trans holds.1.2.1)
+      exact RowEdit.known_outside holds.1 fun _ => rfl
     obtain ⟨o, track⟩ := Creation.tracked_unused (u := x.store) (t := x.trace) fun r z ts hz targets => by
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reach _ _ _ (dropped_root _ _ hz) targets
       refine ⟨i, ?_⟩
@@ -732,7 +737,9 @@ private theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending =
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left ?_ ?_
     · rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
-        (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
+        (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away)
+        (fun z hz valid held root => (clear z hz valid held root).1)
+        (fun z hz valid held ts root => (clear z hz valid held root).2 ts)) before W.strand W.origin rfl)
     · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)
         (d := Place.binding g.act name) (extra := []) (fun _ no => by cases no) rfl receives.user set rfl

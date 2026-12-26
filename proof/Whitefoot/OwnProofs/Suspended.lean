@@ -256,7 +256,7 @@ theorem transfer (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f
     refine frameAgreesAt_roots (R := R.valuedAt m) (holding := st.holding) same nd (by rw [stored]; exact nd') walk
       (older g hg) (types st.frames fun _ hk => hk) ?_ (by rw [stored, rangesNew, rangesOld]) ?_
       (states g (sub g hg)).2 ?_ (fun _ _ _ _ _ _ _ => .inl rfl) agree
-    · intro r reads _
+    · intro r _ reads _
       cases r with
       | binding a x =>
         have lt := (List.pairwise_cons.mp order).1 g hg

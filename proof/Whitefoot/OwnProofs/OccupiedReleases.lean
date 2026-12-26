@@ -1090,7 +1090,7 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
   have hsel : Place.binding act x ∈ selPlaces c.tc val initial act ⟨r, steps⟩ :=
     List.contains_iff_mem.mp hq
   rw [ov_selPlaces, ov_conc_fold] at hsel
-  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ (ov_places_reach hsel)
+  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ (ov_places_reach hsel) (.inl rfl)
   have eq : Root.binding act x = q.root := (ov_covers_iff.mp he).1
   cases r with
   | binding y =>

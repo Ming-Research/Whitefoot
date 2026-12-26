@@ -28,8 +28,8 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     (holds : locHolds tc val (formationStore entry now act l.known.root) act l x.places x.base? = true)
     (root : r.root = l.known.root) (pathPrefix : r.steps <+: l.known.steps)
     (selected : concretize tc val (formationStore entry now act r.root) act r = some outer) :
-    (∀ q ∈ x.places, outer.holds q = true) ∧
-      (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true) := by
+    (∀ q ∈ x.places, q.root.isFrozen = false → outer.holds q = true) ∧
+      (∀ b ∈ x.base?, b.root.isFrozen = false → outer.base? = some b ∨ outer.holds b = true) := by
   obtain ⟨rest, steps⟩ := pathPrefix
   have withoutDeref : ∀ step ∈ rest, step ≠ .deref := by
     intro step mem eq
@@ -55,9 +55,9 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   rw [root] at selected
   change Joins.Encloses (concretize tc val st act r) x.places x.base? at outerEncloses
   rw [selected] at outerEncloses
-  refine ⟨fun q hq => ?_, fun b hb => ?_⟩
-  · exact ov_holds_iff.mpr (outerEncloses.1 q hq)
-  · rcases outerEncloses.2 b hb with h | ⟨es, h⟩
+  refine ⟨fun q hq nf => ?_, fun b hb nf => ?_⟩
+  · exact ov_holds_iff.mpr (outerEncloses.1 q hq nf)
+  · rcases outerEncloses.2 b hb nf with h | ⟨es, h⟩
     · exact .inr (ov_holds_iff.mpr h)
     · cases h
       exact .inl rfl

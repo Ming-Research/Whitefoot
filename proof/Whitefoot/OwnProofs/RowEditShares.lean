@@ -327,11 +327,12 @@ theorem binding_write_entry {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e
   · rw [eq, ov_isEntryName] at hn
     cases hn
 
-/-- The binding a place's resolved location starts at covers the place. -/
+/-- The binding a place's resolved location starts at covers the place, if it is
+in no frozen value. -/
 theorem owner_covers {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {G : TargetMap}
     {p : RPlace Ty} {y : String} {xs : Sel} {a : Place} (root : p.root = SRoot.binding y)
-    (hx : (Loc.path p).selectsUnder tc val now act G xs) (mem : a ∈ xs.places) :
-    (Place.binding act y).covers a = true := by
+    (hx : (Loc.path p).selectsUnder tc val now act G xs) (mem : a ∈ xs.places)
+    (nf : a.root.isFrozen = false) : (Place.binding act y).covers a = true := by
   have fs : formationStore entry now act (Loc.path p).known.root = now := by
     have : (Loc.path p).known.root = SRoot.binding y := root
     rw [this]
@@ -339,7 +340,7 @@ theorem owner_covers {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   have enc := cut_enclosed (tc := tc) (val := val) (entry := entry) (now := now) (act := act)
     (l := Loc.path p) (x := xs) (outer := Sel.one (Place.binding act y)) (r := wholeOf y)
     hx.1 (by rw [fs]; exact hx.2.1) root.symm ⟨p.steps, rfl⟩ (by rfl)
-  simpa [Sel.holds, Sel.places] using enc.1 _ mem
+  simpa [Sel.holds, Sel.places] using enc.1 _ mem nf
 
 /-- What an access that writes or consumes leaves of the places a selection holds: the tests of
 REF-2 in the forms the writes, the consumptions and the descriptor words read. -/
@@ -485,7 +486,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
       have sel1 := RowEditClass.bindingLoc_selects d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G y1
       have t := RowEditAccess.consume_tests k.compare sel1 hy yt yb (whole _ member)
         (p := Place.binding d.f.act y1) (by simp [Sel.places]) rfl
-      have hcov := owner_covers (entry := d.m.store) root1 hx mem
+      have hcov := owner_covers (entry := d.m.store) root1 hx mem (k.x.unfrozen nr)
       refine ⟨fun q hq => ?_, fun b hb => ?_⟩
       · cases hc : k.x.access.place.covers q with
         | false => rfl

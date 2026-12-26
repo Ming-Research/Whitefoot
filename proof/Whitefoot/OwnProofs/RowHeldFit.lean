@@ -1350,7 +1350,7 @@ theorem local_root [DecidableEq Ty] {act : ActId} {s : Store} {val : Valuation} 
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  obtain ⟨p, hp, cover⟩ := (atRoot.1 q hq).reach
+  obtain ⟨p, hp, cover⟩ := (atRoot.1 q hq ((congrArg Root.isFrozen hr).trans rfl)).reach
   have ok := ov_root_ok outside l.known.root p hp
   have e : q.root = p.root := (ov_covers_iff.mp cover).1
   rw [← e, hr, Joins.known_root] at ok

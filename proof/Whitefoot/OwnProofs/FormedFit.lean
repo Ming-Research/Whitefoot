@@ -216,13 +216,14 @@ theorem desc_holds {q : Place} {x : Nat × Nat × Nat} (h : descriptor s q = som
 
 variable [DecidableEq Ty]
 
-/-- What a freshly written step selects from one place: a field of the value
+/-- What a freshly written step within a value selects from one place: a field of the value
 there, a descriptor word of it, the boundaries of the run of segments there,
 or a slot of the storage there. -/
 theorem child {q d : Place} {a : StepR Ty} {z : Sel}
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true)
-    (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) :
+    (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w)
+    (inside : a ≠ .content) :
     (∃ i t v, d = q.below [i] ∧ RowEdit.addressTy tc s rt q = some t ∧ s.get? q = some (.owned v) ∧
         tc.elem t = none ∧ (partTy tc t v i).isSome = true ∧ (tc.primitive t || tc.handle t) = false) ∨
       (∃ ws t, (∃ i, a = .measure i) ∧ d = q.below ws ∧ RowEdit.addressTy tc s rt q = some t ∧
@@ -238,6 +239,7 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
   cases a with
   | deref => simp [RowEdit.parentFits] at parent
   | part t w => exact (part t w rfl).elim
+  | content => exact (inside rfl).elim
   | key j =>
     right; right
     obtain ⟨u, base, _⟩ := SlotFilled.keyed_base (by simpa only [RowEdit.parentFits] using parent) (.inl ⟨j, rfl⟩)
@@ -342,8 +344,10 @@ theorem next (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.bel
     (sel : selStep tc val s (.one q) a = some z) (part : ∀ t w, a ≠ .part t w) :
     ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d := by
   intro d hd hr
+  by_cases inside : a = .content
+  · sorry
   have filled := SlotFilled.single parent bound shape sel hd part
-  rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ | ⟨ws, t, _, rfl, ta, path⟩ |
+  rcases child parent shape sel hd part inside with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ | ⟨ws, t, _, rfl, ta, path⟩ |
     ⟨j, t, rfl, base, held⟩
   · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
@@ -407,7 +411,10 @@ theorem length_last {q d : Place} {a : StepR Ty} {z : Sel} (len : RowEdit.length
     (parent : RowEdit.parentFits tc s rt (.one q) a = true) (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (member : d ∈ z.places) (part : ∀ t w, a ≠ .part t w) : False := by
   have untyped := RowEdit.wordPos_untyped (lengthPlace_word len)
-  rcases child parent shape sel member part with ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, base, _⟩
+  by_cases inside : a = .content
+  · subst inside
+    simp [RowEdit.parentFits, untyped] at parent
+  rcases child parent shape sel member part inside with ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, _, ta, _⟩ | ⟨_, _, _, base, _⟩
   · cases untyped.symm.trans ta
   · cases untyped.symm.trans ta
   · cases untyped.symm.trans (RowEdit.storage_facts base).1
@@ -526,7 +533,9 @@ theorem addressed {d : Place} :
           intro e member under
           cases x with
           | one q =>
-            rcases child parent shape hy member no with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
+            by_cases inside : a = .content
+            · sorry
+            rcases child parent shape hy member no inside with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
               ⟨_, _, ⟨i, eq⟩, _⟩ | ⟨j, t, rfl, base, _⟩
             · obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp pt
               exact ⟨u, addressTy_below ta (by simp [RowEdit.route, np, el, hg, hu])⟩

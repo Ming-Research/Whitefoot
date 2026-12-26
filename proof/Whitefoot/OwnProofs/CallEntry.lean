@@ -1924,6 +1924,7 @@ private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgu
   | measure i =>
     have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
     simp [hs, hp.type, prim, wordPath] at hm
+  | content => sorry
   | _ => exact no (hp.elemBase ht.layout hs rfl).1
 
 /-- Follow one step other than a measure below the argument's own root or
@@ -1959,6 +1960,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
       subst sel'
       exact ht.payloadAt arg hs hp hw h
   | measure i => exact (part i rfl).elim
+  | content => sorry
   | index a k =>
     cases sel with
     | elems b es => exact SelectionAt.offset h hw hx
@@ -2190,6 +2192,7 @@ private theorem CopyAt.advance {s : StepR Ty}
     rw [hnp] at bad
     contradiction
   | measure i => exact (List.any_eq_false.mp kept _ (List.mem_of_getElem? hs) rfl).elim
+  | content => sorry
   | field i =>
     cases sel with
     | elems _ _ => cases hx
@@ -3934,20 +3937,22 @@ private theorem resolvedBeforeRow {l : Loc Ty} {d : RowPath}
 
 /-- The root of an attributed place is determined independently in
 each store. No equality of the descriptors read in the two stores is
-needed when the static roots themselves are apart. -/
+needed when the static roots themselves are apart. A place in a frozen value is
+under none of them. -/
 private theorem selectedRoot {act : ActId} {l : Loc Ty} {x : Place}
     (passed : passedRefsOutside st act = true) (nd : Joins.Resolved l)
-    (hit : concretizesB tc val st act l x = true) : RootOK act l.root x.root := by
+    (hit : concretizesB tc val st act l x = true) (nf : x.root.isFrozen = false) : RootOK act l.root x.root := by
   have under : Joins.Under (concretize tc val st act l.known) x := by
     cases l with
     | path p =>
       have mem : x ∈ selPlaces tc val st act p := List.contains_iff_mem.mp hit
       rw [ov_selPlaces] at mem
       exact .of_mem mem (ov_covers_refl x)
-    | cover => exact Joins.under_iff.mp hit
+    | cover => exact (Joins.under_iff.mp hit).under nf
   obtain ⟨y, hy, cover⟩ := under.reach
   rw [ov_conc_fold] at hy
   obtain ⟨r, hr, ry⟩ := ov_fold_covers_nd l.known.steps nd _ y hy
+    (.inl ((congrArg Root.isFrozen (ov_covers_iff.mp cover).1).symm.trans nf))
   rw [(ov_covers_iff.mp (ov_covers_trans ry cover)).1, ← Joins.known_root l]
   exact ov_root_ok passed _ r hr
 
@@ -3956,7 +3961,7 @@ theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : 
     (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
     (passed : passedRefsOutside st act = true) (root : x.root = .binding act name) :
     l.root = .binding name := by
-  have ok := selectedRoot passed hd (locHolds_concretizesB hit x hx)
+  have ok := selectedRoot passed hd (locHolds_concretizesB hit x hx) ((congrArg Root.isFrozen root).trans rfl)
   rw [root] at ok
   cases eq : l.root with
   | binding n =>

@@ -82,7 +82,7 @@ theorem surviving_clear {a : AState Ty} {x : String} {T : Ty} (decl : c.body.dec
         | false => rfl
         | true =>
           have same : q.root = .binding act x := (ov_covers_iff.mp under).1
-          rw [roots q hq] at same
+          rw [roots q hq ((congrArg Root.isFrozen same).trans rfl)] at same
           exact (root (start_binding outside start same)).elim
       cases held : w.held with
       | owned v => rfl
@@ -122,7 +122,7 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
         cases miss
       | false =>
         obtain ⟨z, start, eq⟩ := reads_start wf reads
-        have same := start_binding outside start (eq.symm.trans here)
+        have same := start_binding outside start ((eq ((congrArg Root.isFrozen here).trans rfl)).symm.trans here)
         have test := (survivesWrite mem valid (by simp [Body.placeTy, wholeOf, decl, stepsTy, prim])
           (.path (wholeOf x)) (by simp [resolve, wholeOf])).2 d hd
         have hits : mayPrefixOrSelf c.tc c.proves (.path (wholeOf x)) d.selector = true :=

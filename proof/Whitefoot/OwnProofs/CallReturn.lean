@@ -750,12 +750,14 @@ theorem SelectsInside.selectsInside {act : ActId} {name : String} {x : Held}
 omit [Code C P] in
 /-- A write of a whole binding leaves selecting the binding, of the references
 the analysis holds valid, only those to the whole of it, where none of them
-selects inside it. -/
+selects inside it or in the value of a frozen object. -/
 theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : ActId} {name : String}
     {tc : TypeCells Ty} {val : Valuation} {u : Store}
     (hg : Joins.Good allow a) (off : ∀ r, allow r → r ≠ .state name)
     (clear : ∀ z ∈ a.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
-      x.selectsInside (Place.binding act name) = false) :
+      x.selectsInside (Place.binding act name) = false)
+    (outside : ∀ z ∈ a.holders, z.invalid = none → ∀ x ts, u.root? (.binding act z.name) = some x →
+      x.targets = some ts → (∀ q ∈ ts, q.root.isFrozen = false) ∧ ∀ q, x.base = some q → q.root.isFrozen = false) :
     Creation.WholeTargets tc val u act a name := by
   intro z hz hv l hl
   obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
@@ -773,11 +775,11 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : Ac
     cases hit
   cases x with
   | owned => cases ht
-  | range q es => exact (avoid (roots q (start.2 q rfl (unfrozen q rfl)))).elim
+  | range q es => exact (avoid (roots q (start.2 q rfl ((outside z hz hv _ _ hx ht).2 q rfl)))).elim
   | ref q =>
     have eq : [q] = ts := Option.some.inj ht
     subst ts
-    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self (typed_outside q List.mem_cons_self)))
+    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self ((outside z hz hv _ _ hx ht).1 q List.mem_cons_self)))
     have hp : q.path = [] := Classical.byContradiction fun ne => avoid ⟨hr, ne⟩
     obtain ⟨r, path⟩ := q
     change r = Root.binding act name at hr

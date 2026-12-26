@@ -102,11 +102,23 @@ private theorem EarlierRefs.step (h : EarlierRefs n st) {o : Option Sel}
         simp only [selStep]
         split
         · rename_i q hq
-          exact h.get ho hq
+          by_cases frozen : p.root.isFrozen = true
+          · simp only [frozen, ↓reduceIte]
+            exact ho
+          · simp only [frozen, Bool.false_eq_true, ↓reduceIte]
+            exact h.get ho hq
         · rename_i b es he
-          exact h.get ho he
+          by_cases frozen : p.root.isFrozen = true
+          · simp only [frozen, ↓reduceIte]
+            exact ho
+          · simp only [frozen, Bool.false_eq_true, ↓reduceIte]
+            exact h.get ho he
         · exact ho
-      rcases ov_one_shape (tc := tc) (val := val) (st := st) p s hs with
+      by_cases hc : s = .content
+      · subst hc
+        rcases ov_content_shape (tc := tc) (val := val) (st := st) (.one p) with he | ⟨_, _, _, _, he⟩ <;>
+          rw [he] <;> trivial
+      rcases ov_one_shape (tc := tc) (val := val) (st := st) p s hs hc with
         he | ⟨k, rest, he⟩ | ⟨_, es, he, slots⟩
       · rw [he]; trivial
       · rw [he]; exact ho
@@ -566,7 +578,28 @@ private theorem location (l : Loc Ty) (ts : List Place) (base : Option RunBase) 
     locHolds tc val v act l ts base = locHolds tc val u act l ts base := by
   have hc : concretizesB tc val v act l = concretizesB tc val u act l := by
     funext q
-    cases l <;> simp only [concretizesB, h.path ha hr]
+    cases l with
+    | path => simp only [concretizesB, h.path ha hr]
+    | cover a =>
+      simp only [concretizesB, h.path ha hr]
+      have below := hr.path (tc := tc) (val := val) ha a
+      cases sel : concretize tc val u act a with
+      | none => rfl
+      | some x =>
+        rw [sel] at below
+        have roots : ∀ p ∈ x.reach, RootBelow n p.root := by
+          intro p hp
+          cases x with
+          | one z =>
+            obtain rfl := ov_reach_one.mp hp
+            exact below
+          | elems b es =>
+            rcases ov_reach_elems.mp hp with hp | ⟨_, rfl⟩
+            · exact below.2 p hp
+            · exact below.1
+        have reached : x.reach.any (Place.enters v · q) = x.reach.any (Place.enters u · q) :=
+          own_any_congr fun p hp => enters_same (h.get (roots p hp)) fun o => h.root _ trivial
+        simp only [Option.any_some, reached]
   have hb : l.boundedAt tc val v act = l.boundedAt tc val u act := by
     simp only [Loc.boundedAt, boundedIn, Query.holds, h.len ha hr, h.shaped ha hr, h.path ha hr,
       h.pageBound ha hr]

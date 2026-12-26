@@ -324,8 +324,10 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
   have roots : ∀ y held ts, store.root? (.binding f.act y) = some held → held.targets = some ts →
       ExitFacts.rootsOf ts held.support (ExitFacts.accessible f.act) :=
     fun _ _ _ hr ht => StackOrder.targetsAfterRow reach run hres hr ht
+  have unfrozen : ∀ y held ts, store.root? (.binding f.act y) = some held → held.targets = some ts →
+      ExitFacts.rootsOf ts held.support (·.isFrozen = false) := sorry
   have named : ∀ y, ExitFacts.selectionHeld store st.holding f.act y →
-      NamedIn (Readable s st.holding) store f.act y := fun y h => namedIn_of within (roots y) h
+      NamedIn (Readable s st.holding) store f.act y := fun y h => namedIn_of within (unfrozen y) (roots y) h
   have holders : ∀ g ∈ out.holders, g.invalid = none → NamedIn (Readable s st.holding) store f.act g.name :=
     fun g hg valid => named _ (states.1 g hg valid)
   have types : R.rootTy st.frames (store.setRoot (.state o) (some (.owned v))) = R.rootTy st.frames store :=
@@ -334,13 +336,18 @@ theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {i
   rw [types]
   refine frameAgrees_local write.same write.unique write.uniqueAfter (fun _ => id) ?_
     (fun i x t hi => named _ (states.2 i x t hi).2) holders (write.rangesAfter.trans write.ranges.symm)
-    (hloc_of_eq write.walk write.same (fun _ => id) holders) ?_ old
+    (fun z hz valid held ts root targets hit => by
+      obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+      exact List.any_eq_true.mpr ⟨l, hl, hloc_of_same write.walk write.same (fun _ => id) holders
+        (fun z _ _ => unfrozen z.name) z hz valid held ts root targets l hl here⟩) ?_ old
   · intro x t mem row
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
     exact named _ ((states.2 i x t hi).1 row)
   · intro g hg valid held ts hr ht kept
     obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAfter reach run hres _ _ _ hr ht
-    have read := rootsOf_and (roots _ _ _ hr ht) (states.1 g hg valid held ts hr ht) within
+    have read := rootsOf_and (roots _ _ _ hr ht) (rootsOf_and (unfrozen _ _ _ hr ht)
+      (states.1 g hg valid held ts hr ht) fun r out held => And.intro out held)
+      fun r reach ok => within r ok.1 reach ok.2
     have extended := (valid_extend read.1 read.2 (r := .binding f.act g.name) id
       [⟨s, .create o, a, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, a, false⟩] bound kept
       (state_apart fresh s s a)).2

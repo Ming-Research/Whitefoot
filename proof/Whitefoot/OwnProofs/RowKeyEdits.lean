@@ -515,6 +515,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
         rcases answers.2.1 ⟨hs, hm⟩ with m | ⟨y1, p1, _, own, rfl, m⟩
         · exact apart mine here (x.unfrozen nonread) (passed _ m)
         · have owner := RowEditAccess.owner_covers (entry := d.m.store) (RowEditClass.ownRoot_root own) selects here
+            (x.unfrozen nonread)
           have clear := apart (a := Place.binding d.f.act y1)
             (RowEditClass.bindingLoc_selects d.R.tc v x.before d.f.act (G.atKey q) y1) (by simp [Sel.places]) rfl
             (passed _ m)
@@ -544,6 +545,14 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
     (hk : k ∈ h.dependencies) (vals : KeyVals (d.R.val d.m d.f) v)
     (reads : Reads d.R.tc v s (d.R.rootTy d.st.frames s) d.f.act G q k.selector) :
     machineRel.properPrefix take.window q = false := by
+  cases nf : q.root.isFrozen with
+  | true =>
+    refine Bool.eq_false_iff.mpr fun hit => ?_
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq] at hit
+    have window := RowPop.window_unfrozen take
+    rw [hit.1.1, nf] at window
+    cases window
+  | false =>
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 take.len).2 _ _ _ take.lenEvent
   obtain ⟨fresh, wt, storage⟩ := RowPop.window_typed take facts.2.2.2.1
   obtain ⟨roots, held, _⟩ := facts.2.2.2.2
@@ -564,7 +573,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
   have clear := RowPop.noProper_of_survival f comp roots (selects_plain plain vals q window)
     (reads_selects reads) (part_free reads.known) (suffix_parts reads) test (by
       intro i hi enclosed
-      obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
+      obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places]) nf
       obtain rfl := ov_cell_one.mp ha
       rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
       contradiction)

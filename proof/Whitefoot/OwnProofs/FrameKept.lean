@@ -113,18 +113,21 @@ theorem state_held {tc : TypeCells Ty} {val : Valuation} {l : Loc Ty} {ts : List
     {x : String} {r : Root} (resolved : Joins.Resolved l) (holds : locHolds tc val s act l ts base = true)
     (root : l.root = .state x) (sel : ExitHistory.Selects ts base r) :
     ∃ q ks, s.root? (.binding act x) = some (.ref q ks) := by
-  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
+  have encl := Joins.enclosed_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
-  have atRoot := Joins.enclose_prefix _ _ resolved encl
+  have atRoot := Joins.enclosed_prefix _ _ resolved encl
   rw [Joins.known_root, root] at atRoot
   have found : rootSel s act (.state x) ≠ none := by
     intro empty
     rw [empty] at atRoot
-    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
-    · obtain ⟨p, hp, _⟩ := atRoot.1 q hq
-      exact ov_cell_none hp
-    · rcases atRoot.2 q hq with ⟨p, hp, _⟩ | ⟨es, eq⟩
+    have covers {q : Place} (h : Joins.Covered s none q) : False := by
+      rcases h with ⟨p, hp, _⟩ | ⟨p, hp, _⟩
       · exact ov_cell_none hp
+      · exact ov_reach_none hp
+    rcases sel with ⟨q, hq, _⟩ | ⟨q, hq, _⟩
+    · exact covers (atRoot.1 q hq)
+    · rcases atRoot.2 q hq with under | ⟨es, eq⟩
+      · exact covers under
       · cases eq
   simp only [rootSel] at found
   split at found

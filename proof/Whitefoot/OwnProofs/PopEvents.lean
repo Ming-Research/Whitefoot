@@ -132,7 +132,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
       rw [typed (RowEdit.storage_facts base).1]
       simp)
     have origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) b acc.place.root := by
-      obtain ⟨y, hy, over⟩ := fresh_reach _ z direct first q (Sel.places_reach (List.mem_singleton_self q))
+      obtain ⟨y, hy, over⟩ := fresh_reach _ z direct first q (Sel.places_reach (List.mem_singleton_self q)) sorry
       rw [(ov_covers_iff.mp above).1, (ov_covers_iff.mp over).1]
       exact start.1 y hy
     have way := way_step (W := acc.place) (d := acc.place) (gone := []) (law d) (by simp) parent bound shape one

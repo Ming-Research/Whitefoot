@@ -60,7 +60,7 @@ theorem same_keeps (reach : R.Reached m) (live : m.ended = none) (agree : R.AllA
   exact Keeps.kept reach (ranges_at live agree hs mem) (.of_same fun _ => same _ (ids g mem))
     (fun r named => by
       obtain ⟨reached, held⟩ := named_at reach live hs mem named
-      exact same r (StrandLocal.readable_of_accessible (ids g mem) r reached held))
+      exact same r (StrandLocal.readable_of_accessible (ids g mem) r sorry reached held))
     (fun r _ _ => congrFun types r) (shares live s st hs g mem)
 
 /-! ## A node of one event -/

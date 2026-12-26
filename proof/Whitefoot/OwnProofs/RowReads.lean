@@ -544,7 +544,7 @@ theorem Here.through_of (H : Here d pre e post s prior)
     refine ⟨g, gm, valid, hg, x0, hx, fun q hq => ⟨?_, ?_⟩⟩
     · obtain ⟨x2, eq, under⟩ := OuterEntry.fresh_under ss (some x0) fold
       obtain rfl := Option.some.inj eq
-      exact (under q hq).imp id (·.2)
+      exact (under q hq sorry).imp id (·.2)
     · rcases SlotFilled.steps ss (some x0) fold hq part with filled | ⟨x2, eq, mem⟩
       · left
         rw [← types_at H.before.noBegin x]
@@ -955,7 +955,7 @@ theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act
     (plain : .deref ∉ p.steps) (nonread : acc.kind ≠ .read) : acc.place.root = .binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
   obtain ⟨_, l, hl, _, _, stored⟩ := matched
-  replace stored := stored.resolve_left (by simpa using nonread)
+  replace stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)
   rw [locs] at hl
   obtain rfl := List.mem_singleton.mp hl
   have nd : (Loc.path p).known.hasDeref = false := by

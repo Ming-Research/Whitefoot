@@ -104,8 +104,8 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
     cases r with
     | binding a x =>
       exact ⟨acc.1.trans ((ids g hg).trans (ids f top).symm), Nat.le_trans acc.2 (below g hg)⟩
-    | constant _ | state _ => trivial
-    | frozen _ | word _ => exact acc
+    | constant _ | state _ | frozen _ => trivial
+    | word _ => exact acc
   have bindings : ∀ g ∈ st.frames, ∀ n, u.root? (.binding g.act n) = store.root? (.binding g.act n) :=
     fun g hg _ => same _ (reads g hg _ ⟨rfl, Nat.le_refl _⟩) trivial
   have types : R.rootTy st.frames u = R.rootTy st.frames store :=
@@ -221,7 +221,7 @@ theorem bound_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st
     · rfl
   obtain ⟨G, tops, apart, prepared, keeps, below⟩ := across_row (k := k) hfrom hp hm hfr hres at' other ordinary quiet own holding
     (f' := { f with point := n }) (by rw [stack]; exact List.mem_cons_self) rfl next ended
-    (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r acc held)) (by
+    (fun r acc held => same s st hs r (StrandLocal.readable_of_accessible fid r sorry acc held)) (by
       intro y held ts root targets
       have other := own_free reach at'.body decl names y held ts root targets
       rw [set, Store.root?_setRoot_other u (some (.owned v)) (r := .binding f.act x) (r' := .binding f.act y)
@@ -480,7 +480,7 @@ theorem _root_.Kernel.startStepShares : StartStepShares := by
     (fun _ _ _ eq => by cases eq) ordinary quiet own rfl
     (f' := { f with point := n, children := f.children ++ [S.id] }) List.mem_cons_self rfl next ended
     (u := (commit m1 e).store)
-    (fun r acc held => same s ne st.holding r (StrandLocal.readable_of_accessible fid r acc held)) (by
+    (fun r acc held => same s ne st.holding r (StrandLocal.readable_of_accessible fid r sorry acc held)) (by
       intro y held ts root _
       exact (same s ne st.holding (.binding f.act y) fid).trans root)
   intro t o ho g gmem

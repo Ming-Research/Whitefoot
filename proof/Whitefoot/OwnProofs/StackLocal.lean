@@ -47,22 +47,27 @@ theorem heldIn_of_rootsOf {held : Held}
 /-- A binding whose selection is accessible from its activation and lies in
 held states selects under the roots `Z` names, where `Z` holds of what is both. -/
 theorem namedIn_of {A : Root → Prop} {store : Store} {act : ActId} {x : String} {objects : List ObjId}
-    (hz : ∀ r, A r → ExitFacts.stateHeld objects r → Z r)
+    (hz : ∀ r, r.isFrozen = false → A r → ExitFacts.stateHeld objects r → Z r)
+    (hout : ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
+      ExitFacts.rootsOf ts held.support (·.isFrozen = false))
     (hacc : ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
       ExitFacts.rootsOf ts held.support A)
     (hheld : ExitFacts.selectionHeld store objects act x) : NamedIn Z store act x := by
   intro held hr
-  exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht) (hheld held ts hr ht) hz
+  exact heldIn_of_rootsOf fun ts ht => rootsOf_and (hacc held ts hr ht)
+    (rootsOf_and (hout held ts hr ht) (hheld held ts hr ht) fun r out held => And.intro out held)
+    fun r reach ok => hz r ok.1 reach ok.2
 
 theorem readable_of_accessible {id : StrandId} {holding : List ObjId} {act : ActId}
     (hid : act.1 = id) :
-    ∀ r, ExitFacts.accessible act r → ExitFacts.stateHeld holding r → Readable id holding r := by
-  intro r hacc hheld
+    ∀ r, r.isFrozen = false → ExitFacts.accessible act r → ExitFacts.stateHeld holding r →
+      Readable id holding r := by
+  intro r hout hacc hheld
   cases r with
   | binding a n => exact hacc.1.trans hid
   | constant c => exact trivial
   | state o => exact hheld
-  | frozen o => exact False.elim hacc
+  | frozen o => cases hout
   | word o => exact False.elim hacc
 
 /-! ## The store's shape under the roots a strand reads -/
@@ -81,7 +86,7 @@ theorem readable_or_nb {id : StrandId} {holding : List ObjId} {a : ActId} {x : S
   | binding a' n => exact Or.inl (hq.1.trans hz)
   | constant c => exact Or.inr (NB.constant c)
   | state o => exact Or.inr (NB.state o)
-  | frozen o => exact False.elim hq
+  | frozen o => exact Or.inr (NB.of_frozen rfl)
   | word o => exact False.elim hq
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
@@ -132,18 +137,24 @@ theorem walkFacts_readable {R : Realized C P Ty} {m : Machine P} (reach : R.Reac
 
 /-! ## One frame -/
 
-theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
+/-- What the locations of a frame's valid holders select outside every frozen
+value they select in a store that agrees on `Z`. -/
+theorem hloc_of_same (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
     {act : ActId} (hact : ∀ n, Z (.binding act n)) {a : AState Ty}
-    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name) :
-    ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
-      s.root? (.binding act g.name) = some held → held.targets = some ts →
-      g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
-      g.targets.any (fun l => locHolds tc val s' act l ts held.base) = true := by
-  intro g hg hinv held ts hr ht hany
+    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name)
+    (hout : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
+      held.targets = some ts → ExitFacts.rootsOf ts held.support (·.isFrozen = false)) :
+    ∀ g ∈ a.holders, g.invalid = none → ∀ held ts, s.root? (.binding act g.name) = some held →
+      held.targets = some ts → ∀ l ∈ g.targets, locHolds tc val s act l ts held.base = true →
+      locHolds tc val s' act l ts held.base = true := by
+  intro g hg hinv held ts hr ht l _ here
   have hh := hholder g hg hinv held hr
-  obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hany
-  exact List.any_eq_true.mpr ⟨l0, hl0,
-    locHolds_local hf h hact l0 (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) hl0'⟩
+  have out := hout g hg hinv held ts hr ht
+  refine locHolds_local hf h hact l (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) (fun q hq => ?_) here
+  rcases hq with hq | hq
+  · exact out.1 q hq
+  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
+    exact out.2 _ (by simp [Held.support, RefSupport.places, hb])
 
 omit [Code C P] in
 /-- A frame of a strand whose reads lie under `Z` agrees after a step that
@@ -156,7 +167,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hact : ∀ n, Z (.binding g.act n)) (hrt : R.rootTy frames m'.store = R.rootTy frames m.store)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, r.isFrozen = false → ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
       ExitFacts.parameterRoots m.store g.act b ∧
@@ -172,18 +183,20 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
   obtain ⟨fn, j, b, a, hn, hb, hs, hag⟩ := ha
   obtain ⟨hpar, hrec⟩ := origins fn j b a hn hb hs
   obtain ⟨hhold, hpass⟩ := hstates fn j b a hn hb hs
+  have out : ∀ n held ts, m.store.root? (.binding g.act n) = some held → held.targets = some ts →
+      ExitFacts.rootsOf ts held.support (·.isFrozen = false) := sorry
   have hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       NamedIn Z m.store g.act (entryName x) := by
     intro x t mem hrow
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
-    exact namedIn_of hz
+    exact namedIn_of hz (out _)
       (fun held ts hr ht => rootsOf_mono
         (hpar i x t hi (entryName x) (List.mem_cons_self ..) held ts hr ht) (fun r hr' => hr'.1))
       ((hpass i x t hi).1 hrow)
   have htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) →
       NamedIn Z m.store g.act (tempName "arg" i) := by
     intro i x t hi
-    exact namedIn_of hz
+    exact namedIn_of hz (out _)
       (fun held ts hr ht => rootsOf_mono
         (hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ (List.mem_singleton_self _)) held ts hr ht)
         (fun r hr' => hr'.1))
@@ -191,15 +204,18 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
   have hholder : ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name := by
     intro gg hgg hinv
     obtain ⟨_, hr2⟩ := hrec gg hgg hinv
-    exact namedIn_of hz (fun held ts hr ht => (hr2 held ts hr ht).2) (hhold gg hgg hinv)
+    exact namedIn_of hz (out _) (fun held ts hr ht => (hr2 held ts hr ht).2) (hhold gg hgg hinv)
   have hloc : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
       m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
       gg.targets.any (fun l => locHolds R.tc (R.val m g) m.store g.act l ts held.base) = true →
       gg.targets.any (fun l => locHolds R.tc (R.val m' g) m'.store g.act l ts held.base) = true := by
+    have same := hloc_of_same (tc := R.tc) (val := R.val m g) hf h hact hholder fun gg _ _ => out gg.name
     rcases hval fn j b a hn hb hs with heq | hcar
     · rw [heq]
-      exact hloc_of_eq hf h hact hholder
-    · exact hloc_of_carried hf h hact hcar hholder
+      intro gg hgg hinv held ts hr ht hany
+      obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hany
+      exact List.any_eq_true.mpr ⟨l, hl, same gg hgg hinv held ts hr ht l hl here⟩
+    · exact hloc_of_carried h hact hcar same
   have htrace : ∀ gg ∈ a.holders, gg.invalid = none → ∀ held ts,
       m.store.root? (.binding g.act gg.name) = some held → held.targets = some ts →
       refValid m.trace (.binding g.act gg.name) = true →
@@ -208,7 +224,8 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
     obtain ⟨_, hr2⟩ := hrec gg hgg hinv
     obtain ⟨⟨i, _, hlast, _⟩, hacc⟩ := hr2 held ts hr ht
     have hroots : ExitFacts.rootsOf ts held.support Z :=
-      rootsOf_and hacc (hhold gg hgg hinv held ts hr ht) hz
+      rootsOf_and hacc (rootsOf_and (out _ held ts hr ht) (hhold gg hgg hinv held ts hr ht)
+        fun r out held => And.intro out held) fun r reach ok => hz r ok.1 reach ok.2
     obtain ⟨new0, new1, heq, h0, h1⟩ := hnew
     obtain ⟨hl1, hv1⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new0 hlast hv h0
     obtain ⟨_, hv2⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new1 hl1 hv1 h1
@@ -228,7 +245,7 @@ theorem frameAgreesAt_local {R : Realized C P Ty} {m m' : Machine P} {frames : L
     (h : SameOn Z m.store m'.store) (nd : (m.store.roots.map (·.1)).Nodup)
     (nd' : (m'.store.roots.map (·.1)).Nodup) (hf : WalkFacts Z m.store)
     (hframes : ∀ g' ∈ frames, ∀ n, Z (.binding g'.act n)) (hg : g ∈ frames)
-    (hz : ∀ r, ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
+    (hz : ∀ r, r.isFrozen = false → ExitFacts.accessible g.act r → ExitFacts.stateHeld holding r → Z r)
     (hrange : rangesWellFormed m'.store = rangesWellFormed m.store)
     (origins : ExitFacts.atFrame R g fun b a =>
       ExitFacts.parameterRoots m.store g.act b ∧

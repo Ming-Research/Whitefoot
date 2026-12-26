@@ -212,9 +212,13 @@ variable {Ty : Type}
 theorem selStep_uses {tc : TypeCells Ty} {val : Valuation} {st : Store} {z y : Sel}
     {a : StepR Ty} {o : ObjId} (ha : a ≠ .deref) (h : selStep tc val st z a = some y)
     (u : ExitFacts.SelUses y o) : ExitFacts.SelUses z o := by
+  by_cases hc : a = .content
+  · subst hc
+    obtain ⟨_, rfl⟩ := selStep_enters h
+    cases u
   cases z with
   | one q =>
-    have un := selStep_under (R := q.root) (z := .one q) rfl ha h
+    have un := selStep_under (R := q.root) (z := .one q) rfl ha hc h
     cases y with
     | one q' =>
       have e : q'.root = q.root := un

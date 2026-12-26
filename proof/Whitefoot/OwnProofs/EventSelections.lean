@@ -261,7 +261,7 @@ theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? 
     rw [start] at fresh
     refine ⟨plain, z, begins I root valid (fun x _ => same _) start, ?_⟩
     unfold stepsFrom
-    exact RowTail.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (same _)
+    exact RowTail.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (fun _ _ _ _ => same _) (same _)
 
 /-- What a place reaches at the boundary, one of its locations selects in the
 row that stands for it. -/
@@ -279,8 +279,8 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     exact h
   have walk : stepsFrom d.R.tc (d.R.val d.m d.f) I.S.store z (writtenSteps d.context p).2 = some x := by
     unfold stepsFrom at walk ⊢
-    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain walk
-    refine RowTail.fold_congr _ _ _ plain walk ?_
+    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain sorry walk
+    refine RowTail.fold_congr _ _ _ plain walk sorry ?_
     rw [RowTail.under_anchor under, ← RowTail.under_places under hW]
     exact (I.S.typed_same typed).symm
   unfold Chosen

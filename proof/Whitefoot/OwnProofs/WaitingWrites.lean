@@ -38,13 +38,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 /-! ## The roots frames name -/
 
 /-- A root the frames `gs` name: a binding of an activation of theirs or an
-older one, a named constant, or a state while one of them has a statement
-open. -/
+older one, a named constant, a state while one of them has a statement open,
+or a frozen object's value, which a handle in any of the others leads to and
+nothing writes. -/
 def Foot (R : Realized C P Ty) (gs : List (Frame P)) : Root → Prop
   | .binding a _ => ∃ g ∈ gs, a.1 = g.act.1 ∧ a.2 ≤ g.act.2
   | .state _ => ∃ g ∈ gs, Opened R g
-  | .constant _ => True
-  | _ => False
+  | .constant _ | .frozen _ => True
+  | .word _ => False
 
 omit [Code C P] [DecidableEq Ty] in
 /-- More frames name more roots. -/
@@ -57,7 +58,7 @@ theorem Foot.mono {xs ys : List (Frame P)} (sub : ∀ x ∈ xs, x ∈ ys) {r : R
     obtain ⟨y, hy, k⟩ := h
     exact ⟨y, sub y hy, k⟩
   | constant c => exact True.intro
-  | frozen o => exact (show False from h).elim
+  | frozen o => exact True.intro
   | word o => exact (show False from h).elim
 
 omit [Code C P] [DecidableEq Ty] in
@@ -75,7 +76,7 @@ theorem Foot.accessible {r : Root} (h : ExitFacts.accessible g.act r)
   | binding a x => exact ⟨g, List.mem_cons_self, h⟩
   | state o => exact state o rfl
   | constant c => exact True.intro
-  | frozen o => exact (show False from h).elim
+  | frozen o => exact True.intro
   | word o => exact (show False from h).elim
 
 /-! ## The order of a stack -/
@@ -232,7 +233,7 @@ theorem Apart.down {fn r : Nat} {b : Body Ty} {a : AState Ty} {view : Body Ty �
         obtain ⟨x, label⟩ := label_of_binder own
         exact (List.pairwise_cons.mp order.opened).1 y hy ⟨fn, r, b, x, waits.point, waits.body, label⟩ opened
       | constant c => simp [hr] at own
-      | frozen o => rw [root, hr] at foot; exact foot
+      | frozen o => simp [hr] at own
       | word o => rw [root, hr] at foot; exact foot
     · obtain ⟨q, hq, hc⟩ := List.any_eq_true.mp covered
       exact .inl ⟨q, ⟨fn, r, b, waits.point, waits.body, hq⟩, ov_covers_trans hc over⟩

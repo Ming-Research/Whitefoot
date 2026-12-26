@@ -586,6 +586,7 @@ private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
       List.any_eq_true.mpr ⟨.part a w, List.mem_iff_getElem?.mpr ⟨n, hs⟩, rfl⟩
     rw [parts] at bad
     cases bad
+  | content => sorry
   | measure m =>
     have endAt : n + 1 = p.steps.length := by
       simp only [slotStepTyped, hp, hs, measureStepTyped, Bool.and_eq_true] at ht

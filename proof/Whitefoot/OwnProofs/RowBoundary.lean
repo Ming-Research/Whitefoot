@@ -81,7 +81,7 @@ theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
     selected.root typed ?_ (RowKept.rowSelectorRootsKept C P Ty d x h w keep) fit
   rw [selected.places]
   intro q hq ty tq
-  exact guarded d noBegin (traced_here d x survives free selected.root selected.places q hq)
+  exact guarded d noBegin (traced_here d x survives free selected.root selected.places q hq sorry)
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1 q hq) tq
 
 /-- An access that a reference survives keeps each slot the reference
@@ -580,7 +580,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     · exact any _ _
     rw [EntryOccupancy.occupancy_kept d cut hole]
     have troot := (ov_covers_iff.mp cover).1
-    rcases OuterEntry.target_traced d cut mem valid selected.root selected.places q hq with
+    rcases OuterEntry.target_traced d cut mem valid selected.root selected.places q hq sorry with
       inside | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, begins⟩ | source | ⟨free, _⟩
     · rw [out] at inside
       cases inside
