@@ -352,7 +352,7 @@ theorem controlMatches_input {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgr
 enters the enclosing function's first node with its parameters, and owes the
 releases of the node's scope exit, in order [FN-10]. -/
 theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.tail entry args rel) = true) :
@@ -369,7 +369,7 @@ theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgra
 /-- The releases an admitted control leaves on its node's edge are the node's,
 in order [STOR-3]. -/
 theorem controlMatches_releases {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
     (h : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
     (hc : ctl.exitReleases = some rel) :
