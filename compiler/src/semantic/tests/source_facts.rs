@@ -596,6 +596,7 @@ fn wrapping_conversion_keeps_destination_bounds_without_input_equality() {
             });
         }
     
+    }
 }
 
 #[test]

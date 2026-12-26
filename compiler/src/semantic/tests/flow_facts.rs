@@ -1128,6 +1128,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(outcomes[0].discharged,
             "{function} establishes the same normalized disequality on every input"
         );
+    }
 }
 
 #[test]
@@ -1318,6 +1319,7 @@ fn main() -> status: std::process::ExitStatus pure {
         assert!(outcomes[0].discharged,
             "{function} reaches an all-derivable state; the reverse-weak case is a transitivity contradiction control"
         );
+    }
 }
 
 #[test]
