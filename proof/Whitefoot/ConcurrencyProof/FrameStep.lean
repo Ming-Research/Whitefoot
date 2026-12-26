@@ -1400,6 +1400,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   reduce := fun h ok _ => Rel.reduceAll h ok
   results := fun h ok _ => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
+  note := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where
   record := rfl

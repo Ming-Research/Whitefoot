@@ -618,6 +618,10 @@ private theorem Valid.set (h : Valid m) (t : Strand P) (good : Thread m t) :
   · exact good
   · exact h.strands v hv
 
+private theorem Valid.noteLaunch (h : Valid m) (o : StrandId) (site : Nat) (pt : P) :
+    Valid (m.noteLaunch o site pt) :=
+  ⟨h.record, h.roots, h.acts, h.strands⟩
+
 private theorem Valid.commit (h : Valid m) (eff : List Effect) : Valid (commit m eff) :=
   ⟨h.record, h.roots, h.acts, h.strands⟩
 
@@ -1071,7 +1075,7 @@ private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     cases step
     obtain ⟨batch, strands, _⟩ := started v t.id o site cells t.reach 0 entries
     have valid := batch.childThreads inc.valid strands
-    refine ⟨valid.set _ ((ht.later inc.up).later batch.up), ?_, ?_,
+    refine ⟨(valid.noteLaunch _ _ _).set _ ((ht.later inc.up).later batch.up), ?_, ?_,
       fun _ _ => batch.ended, fun no => by rw [choice] at no; contradiction⟩
     · intro p hp
       change p ∈ (startMembers v t.id o site cells t.reach 0 entries).1.members
@@ -1107,7 +1111,7 @@ private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     have members : (out.1.emit t.id ks).members =
         m.members ++ records o site false (v.counts o).started 0 entries.length :=
       noted.members.trans batch.members
-    refine ⟨noted.valid.set _ (Thread.later (t := {t with frames := out.2 ++ {f with point := next} :: fs})
+    refine ⟨(noted.valid.noteLaunch _ _ _).set _ (Thread.later (t := {t with frames := out.2 ++ {f with point := next} :: fs})
       ⟨up _ ht.1, stack⟩ noted.up), ?_, ?_, fun _ _ => noted.live.trans batch.ended, ?_⟩
     · intro p hp
       change p ∈ (out.1.emit t.id ks).members
@@ -1905,15 +1909,16 @@ private theorem takenStep (choice : env.overlap f.origin (m.counts f.origin).sit
     let out := startMembers (incrementSite m f.origin) t.id f.origin (m.counts f.origin).sites cells
       t.reach 0 es
     applyControl env m t f fs (.overlap es cells next) accs eff =
-      .next (out.1.setStrand { t with mode := .joining out.2 cells next }) eff := by
+      .next ((out.1.noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
+        { t with mode := .joining out.2 cells next }) eff := by
   simp only [applyControl, choice, ↓reduceIte, incrementSite] <;> rfl
 
 /-- The choice in order: one frame per entry above the continuation. -/
 private theorem orderedStep (choice : env.overlap f.origin (m.counts f.origin).sites = false) :
     let out := inOrderMembers (incrementSite m f.origin) f.origin (m.counts f.origin).sites 0 es
     ∃ ks, applyControl env m t f fs (.overlap es cells next) accs eff =
-      .next ((out.1.emit t.id ks).setStrand { t with frames := out.2 ++ { f with point := next } :: fs })
-        eff := by
+      .next (((out.1.emit t.id ks).noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
+        { t with frames := out.2 ++ { f with point := next } :: fs }) eff := by
   simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte, incrementSite]
   exact ⟨_, rfl⟩
 
@@ -1970,7 +1975,7 @@ theorem takenExact
   have taken : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = true := by
     rw [Machine.afterRow_counts]
     exact choice
-  have eq : n = commit (out.1.setStrand parent) (effects evs) :=
+  have eq : n = commit ((out.1.noteLaunch f.origin site f.point).setStrand parent) (effects evs) :=
     run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
   subst eq
   have siteEq : site = (m.counts f.origin).sites :=

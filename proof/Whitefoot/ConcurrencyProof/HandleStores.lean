@@ -667,6 +667,7 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
   ended := fun h => h.next ((frameWalk c env s).ended h.rel) (.same rfl rfl rfl)
   drop := fun h owed left => h.next ((frameWalk c env s).drop h.rel owed left)
     (.drop _ fun _ n root i => ⟨_, n, _, root, owed, left, i⟩)
+  note := fun h => h.next ((frameWalk c env s).note h.rel) (.same rfl rfl rfl)
   write := fun h ok own => h.next ((frameWalk c env s).write h.rel ok own) (.write ok)
   counts := fun h ho ha hs hc => h.next ((frameWalk c env s).counts h.rel ho ha hs hc) (.same rfl rfl rfl)
   call := fun {_ m _ x args} h ho hx => h.next ((frameWalk c env s).call h.rel ho hx)

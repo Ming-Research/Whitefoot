@@ -1296,6 +1296,8 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   results := fun h ok _ => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
   commit := fun h => ⟨(frameWalk c env s).commit h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
+  note := fun h => ⟨(frameWalk c env s).note h.1,
+    h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
 theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where
   mark := fun h => ⟨h.1.mark, h.2.mark⟩

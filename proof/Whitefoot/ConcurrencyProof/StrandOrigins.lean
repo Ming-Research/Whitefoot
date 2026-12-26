@@ -198,6 +198,9 @@ theorem calm_store {t : Store} (e : t.acts = m.store.acts) (y : StrandId) (ks : 
 
 theorem calm_setCounts (m : Machine P) (o : StrandId) (k : Counts) : Calm m (m.setCounts o k) := ⟨rfl, rfl⟩
 
+theorem calm_noteLaunch (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    Calm m (m.noteLaunch o site pt) := ⟨rfl, rfl⟩
+
 theorem calm_write {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : Calm m n :=
   ⟨lifecycleWrite_strands ok, ReplayEffects.lifecycleWrite_acts ok⟩
@@ -1081,7 +1084,12 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
     · cases ok
       obtain ⟨c, keep, _, ids⟩ := launched st.id f.origin (m.counts f.origin).sites cells st.reach entries
         (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) 0 k'.carries le
-      refine ⟨_, g.here (f' := f) c (fun act ha => keep act (k'.keep ha)) hid hfr rfl rfl nd active ?_ ?_⟩
+      have others := fun t y (here : _) => (c.others t y here).imp_right fun ⟨b, j⟩ =>
+        And.intro (⟨b.frames, b.pending, b.mode, b.completed, b.live, b.result, b.unbound⟩ : Begun (((startMembers
+          (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) st.id f.origin
+          (m.counts f.origin).sites cells st.reach 0 entries).1).noteLaunch f.origin (m.counts f.origin).sites
+          f.point) t y) j
+      refine ⟨_, g.here (f' := f) ⟨c.present, others⟩ (fun act ha => keep act (k'.keep ha)) hid hfr rfl rfl nd active ?_ ?_⟩
       · intro i hi
         rcases List.mem_append.mp hi with hi | hi
         · exact c.present i (g.children i hi)
@@ -1091,7 +1099,7 @@ theorem controls {env : Env} (w : StrandAt a s x) (g : Front a s x f callers) (r
         · exact .inl (by rw [← k'.2]; exact h)
         · exact .inr ⟨j, Nat.le_trans le l, eq, here⟩
     · cases ok
-      exact ⟨_, g.inOrder (f' := { f with point := next }) k' le _ entries (calm_emit _ _ _) hid rfl rfl rfl rfl
+      exact ⟨_, g.inOrder (f' := { f with point := next }) k' le _ entries ((calm_emit _ _ _).trans (calm_noteLaunch _ _ _ _)) hid rfl rfl rfl rfl
         nd md active⟩
   case create =>
     split at ok

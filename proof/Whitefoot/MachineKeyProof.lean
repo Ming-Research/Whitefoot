@@ -401,6 +401,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   reduce := fun k ok _ h => (k h).keep (OwnStep.reduceCells_strands _ ok) (cells_walks _ _ _ _ ok)
   results := fun k ok _ h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
   commit := fun k h => (k h).keep rfl rfl
+  note := fun k h => (k h).keep rfl rfl
 
 /-- Production changes the host mode and keeps the strand's queue.
 The host may also end the execution at any point. -/

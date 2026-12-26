@@ -117,6 +117,9 @@ theorem quiet (h : Quiet N o ids m n) : Soft N o ids m n := ⟨h.strands, h.trac
 theorem counts (m : Machine P) (x : StrandId) (k : Counts) : Soft N o ids m (m.setCounts x k) :=
   ⟨rfl, .same rfl, id⟩
 
+theorem noteLaunch (m : Machine P) (x : StrandId) (site : Nat) (pt : P) : Soft N o ids m (m.noteLaunch x site pt) :=
+  quiet (.noteLaunch _ _ _ _)
+
 theorem drop (m : Machine P) (a : ActId) : Soft N o ids m (m.dropActivation a) :=
   ⟨rfl, .same rfl, fun r => r.drop a⟩
 
@@ -586,7 +589,8 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
       obtain ⟨alloc, listed, extra, strands, all, _⟩ := startBatch (N := N) roots inputs
         (fun y hy => r.anew entries.length y (by rw [← base]; exact hy)) batch
       rw [base] at listed all
-      have eq : n = commit (v.setStrand { st with mode := .joining ids cells pt }) eff := by
+      have eq : n = commit ((v.noteLaunch f.origin (u.counts f.origin).sites f.point).setStrand
+          { st with mode := .joining ids cells pt }) eff := by
         have h : (startMembers (u.setCounts f.origin
           { u.counts f.origin with sites := (u.counts f.origin).sites + 1 }) st.id f.origin
           (u.counts f.origin).sites cells st.reach 0 entries) = (v, ids) := batch
@@ -632,8 +636,8 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
   · cases batch : inOrderMembers (siteStep u f.origin) f.origin (u.counts f.origin).sites 0 entries with
     | mk v gs =>
       obtain ⟨alloc, strands, _, all⟩ := orderBatch (N := N) roots inputs batch
-      have eq : n = commit ((v.emit st.id (frameEvents gs entries)).setStrand
-          { st with frames := gs ++ { f with point := pt } :: fs }) eff := by
+      have eq : n = commit (((v.emit st.id (frameEvents gs entries)).noteLaunch f.origin
+          (u.counts f.origin).sites f.point).setStrand { st with frames := gs ++ { f with point := pt } :: fs }) eff := by
         have h : (inOrderMembers (u.setCounts f.origin
           { u.counts f.origin with sites := (u.counts f.origin).sites + 1 }) f.origin
           (u.counts f.origin).sites 0 entries) = (v, gs) := batch
@@ -648,7 +652,7 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
           rw [act]
           exact r.anew entries.length g.origin (by rw [← base]; exact fresh)⟩) k h
       have made : Soft N f.origin [] (siteStep u f.origin) v := ⟨strands, alloc.trace, fun _ => alloc.roots⟩
-      refine r.leave eq ((site.trans made).trans q) rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, ?_⟩
+      refine r.leave eq (((site.trans made).trans q).trans (.noteLaunch _ _ _ _)) rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, ?_⟩
         (fun i hi => ?_) (fun h => r.open_ h)
       · intro g hg
         rcases List.mem_append.mp hg with new | old

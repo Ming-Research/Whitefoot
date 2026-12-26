@@ -261,6 +261,9 @@ import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
 import Fixtures.EntryArguments
 import Fixtures.EntryStartTesting
+import Fixtures.SiteViews
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting

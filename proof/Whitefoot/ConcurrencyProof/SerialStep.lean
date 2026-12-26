@@ -300,7 +300,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [ids, h.counts, reachSame same]
       rw [h.counts, reachSame same] at like
-      exact like.setStrand (alike same) rfl k
+      exact (like.noteLaunch _ _ _).setStrand (alike same) rfl k
     · rw [inOrder_shape taken] at ok
       rw [inOrder_shape (by rw [choice]; exact taken)]
       cases ok
@@ -309,7 +309,7 @@ theorem control (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id
       refine ⟨_, rfl, ?_⟩
       rw [frames, h.counts]
       rw [h.counts] at like
-      exact (like.emit k _).setStrand (alike same) rfl k
+      exact ((like.emit k _).noteLaunch _ _ _).setStrand (alike same) rfl k
   | create kind walk value dest p =>
     simp only [applyControl] at ok ⊢
     rw [h.counts, reachedSame same, writesSame same, id]
