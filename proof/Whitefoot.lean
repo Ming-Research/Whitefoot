@@ -515,6 +515,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -867,6 +868,7 @@ import Whitefoot.OwnProofs.CountHost
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
@@ -1317,6 +1319,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later

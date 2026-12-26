@@ -17,8 +17,9 @@ atomic statement holds or has begun on lives, a statement begins where its
 strand holds nothing and names no state (`beginsUnheld_of_waits`,
 `outsideState_of_unheld`), from which functions the program lets wait, a
 begin names an object at the type it was created with (`HandleTypes.begin_typed`),
-and the states of the objects fit their types where a guard or a row reads
-them, which is a premise (`StateContentsFit`). The type of a begin's object at
+the word of each cell with a handle in the store is there
+(`HandleTypes.words_there`), and the states of the objects fit their types where
+a guard or a row reads them, which is a premise (`StateContentsFit`). The type of a begin's object at
 a machine rests on the types of the handles the machine holds, which the count
 carries from the machines before it (`CountSteps.trailed`). The count and the life of the objects need one
 induction. Each of these two facts at a machine rests on the
@@ -102,8 +103,13 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
       have less : u.taken < n := Nat.lt_of_lt_of_le (StrandSteps.taken_lt before last) (Nat.le_of_lt_succ below)
       ⟨less, real, holds, before, constants, fun w start path =>
         ih w start (Nat.lt_of_le_of_lt (grows path start) less)⟩
-    refine ⟨?_, outside, contents m reach,
-      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩
+    refine ⟨?_, outside, ⟨contents m reach,
+      begins rows plain keeps quiet exits starts bare fun u src before last => (passed u src before last).2⟩,
+      fun live => ?_⟩
+    rotate_left
+    · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches reach
+      exact HandleTypes.words_there bare trail (CountSteps.trailed rows plain keeps quiet exits starts
+        (allAgree_of_agreeing returnAgrees R) trail (fun u src before last => (passed u src before last).2) live) live
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last

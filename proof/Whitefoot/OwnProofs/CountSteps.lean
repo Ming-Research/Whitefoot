@@ -912,7 +912,7 @@ theorem trailed (rows : RowsKeepHandleTypes R) (plain : literalsWithoutHandles R
         rw [← Option.some.inj eq]
         exact (old.typed _ rfl).passed here old.registry old.active (before.grows_kept here.1 still)
           (StatementBindings.production_back here taken) fun st hst f s o cap =>
-            (begin_typed rows (here.weaken fun _ _ => trivial) old.registry (before.once here.1) (old.typed _ rfl) hst
+            (begin_typed rows here.bare old.registry (before.once here.1) (old.typed _ rfl) hst
               alive cap).imp fun _ h => h.1) taken
     | terminate =>
       obtain ⟨_, ended, _⟩ := stepAt_terminate taken

@@ -63,12 +63,12 @@ theorem attempt_checked {holding : List ObjId} {s : Store} {check : Test → Lis
 
 variable {Ty : Type} [DecidableEq Ty]
 
-theorem guardAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
+theorem guardAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
     Listed (e.guardAccesses kw c st) (e.guardAccesses oneRead c st) := by
   cases e with
   | atomicBegin x p g =>
     simp only [Ev.guardAccesses]
-    exact Listed.flatMap fun q => Listed.append (resolveAccesses_listed c _ q) (Listed.refl _)
+    exact Listed.flatMap fun q => Listed.append (resolveAccesses_listed c _ q) (valueRead_listed c _ q)
   | _ =>
     simp only [Ev.guardAccesses]
     exact Listed.refl _

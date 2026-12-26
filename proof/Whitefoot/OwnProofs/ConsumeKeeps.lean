@@ -746,7 +746,8 @@ end Frame
 
 /-- An event kind that ends no reference and binds none: the free of
 allocations, a share or the end of a handle, the end of an object's life, the
-start or the join of a strand, and what an atomic statement does. -/
+start or the join of a strand, and what an atomic statement does before it
+completes. -/
 def InertKind : EvKind → Prop
   | .free _ => True
   | .handleEnd _ => True
@@ -756,12 +757,16 @@ def InertKind : EvKind → Prop
   | .join _ => True
   | .atomicBegin _ => True
   | .atomicEffect _ => True
-  | .atomicEnd _ => True
   | .hostCall .. => True
   | .hostProduce .. => True
   | .hostResume _ => True
   | .hostNow .. => True
   | _ => False
+
+/-- An event of an atomic statement's completion: the completion itself, which
+ends the strand's references into the object's state, or an event that ends no
+reference. -/
+def CompletionKind (k : EvKind) : Prop := InertKind k ∨ ∃ o, k = .atomicEnd o
 
 /-- The consumption of a place under `d`, as a release makes it. -/
 def ConsumeKind (d : Root) : EvKind → Prop
@@ -772,22 +777,22 @@ def ConsumeKind (d : Root) : EvKind → Prop
 def Harmless (d : Root) (e : Event) : Prop := InertKind e.kind ∨ ConsumeKind d e.kind
 
 theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) :
-    lastBind (t.push e) R = lastBind t R ∧ invEvOf (fun _ => none) e = none := by
+    lastBind (t.push e) R = lastBind t R ∧ invEvOf (fun _ => none) e = none ∧
+      ∀ ts base, completesState R ts base e = false := by
   obtain ⟨s0, k, o, bh⟩ := e
   cases k with
-  | free n => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | handleEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | endOfLife o' b' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | share o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | start i => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | join i => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | atomicEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | hostCall f as k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | hostProduce k v vs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | hostResume k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
-  | hostNow f as k v vs accs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | free n => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | handleEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | endOfLife o' b' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | share o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | start i => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | join i => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | hostCall f as k => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | hostProduce k v vs => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | hostResume k => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
+  | hostNow f as k v vs accs => exact ⟨by rw [Creation.last_push], by simp [invEvOf], fun _ _ => rfl⟩
   | _ => exact absurd he (by simp [InertKind])
 
 theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}
@@ -841,12 +846,19 @@ theorem refValid_extend {d R : Root} {ts : List Place} {base : RefSupport}
           ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
             (match ev with | .scopeEnd rs => rs.contains R | _ => false) = false := by
       rcases he with hi | hc
-      · obtain ⟨same, none'⟩ := inert_step (R := R) (t := t) hi
+      · obtain ⟨same, none', _⟩ := inert_step (R := R) (t := t) hi
         exact ⟨same, fun ev hev => by rw [none'] at hev; cases hev⟩
       · exact consume_step (R := R) (t := t) hc hts hb
+    have calm : completesState R ts base e = false := by
+      refine Creation.completes_none fun o kind => ?_
+      rcases he with hi | hc
+      · rw [kind] at hi
+        exact hi
+      · rw [kind] at hc
+        exact hc
     obtain ⟨same, ok⟩ := step
     have hl' : lastBind (t.push e) R = some (i, ts, base) := same.trans hl
-    have hv' : refValid (t.push e) R = true := Creation.valid_push hl hv e same ok
+    have hv' : refValid (t.push e) R = true := Creation.valid_push hl hv e same ok calm
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i hl' hv'
 
 /-- Events that end no reference at all leave every reference valid. -/
@@ -863,11 +875,35 @@ theorem refValid_extend_inert {R : Root} :
   | cons e es ih =>
     intro hh t i ts base hl hv
     rw [append_cons_toArray]
-    obtain ⟨same, none'⟩ := inert_step (R := R) (t := t) (hh e List.mem_cons_self)
+    obtain ⟨same, none', calm⟩ := inert_step (R := R) (t := t) (hh e List.mem_cons_self)
     have hl' : lastBind (t.push e) R = some (i, ts, base) := same.trans hl
     have hv' : refValid (t.push e) R = true :=
-      Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
+      Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev) (calm ts base)
     exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i ts base hl' hv'
+
+/-- The events of a completion leave valid every reference that lies in no
+object's state. -/
+theorem refValid_extend_completion {R : Root} {ts : List Place} {base : RefSupport}
+    (away : ∀ q ∈ ts ++ base.places, ∀ o, q.root ≠ .state o) :
+    ∀ (evs : List Event), (∀ e ∈ evs, CompletionKind e.kind) → ∀ (t : History) (i : Nat),
+      lastBind t R = some (i, ts, base) → refValid t R = true → refValid (t ++ evs.toArray) R = true := by
+  intro evs
+  induction evs with
+  | nil =>
+    intro _ t i hl hv
+    simpa using hv
+  | cons e es ih =>
+    intro hh t i hl hv
+    rw [append_cons_toArray]
+    have step : lastBind (t.push e) R = lastBind t R ∧ invEvOf (fun _ => none) e = none := by
+      rcases hh e List.mem_cons_self with inert | ⟨o, kind⟩
+      · obtain ⟨same, none', _⟩ := inert_step (R := R) (t := t) inert
+        exact ⟨same, none'⟩
+      · exact ⟨by simp [Creation.last_push, kind], by simp [invEvOf, kind]⟩
+    obtain ⟨same, none'⟩ := step
+    exact ih (fun e' he' => hh e' (List.mem_cons_of_mem _ he')) (t.push e) i (same.trans hl)
+      (Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
+        (Creation.completes_away away))
 
 theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
     ∃ i ts base, lastBind t R = some (i, ts, base) := by
@@ -1629,29 +1665,44 @@ theorem ownersLive_mono {s : Store} {b : Body Ty} {act : ActId} {holes releasing
 /-- A frame reads the trace for the validity of its references alone: it keeps
 agreeing when the store is as it was, each of them stays valid, and more is
 owed. -/
-theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+theorem frameAgrees_kept {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
     {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
     {a : AState Ty} {waiting : Option (String × Place)}
     (hsub : ∀ q ∈ releasing, q ∈ releasing')
-    (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
+    (valid : ∀ h ∈ a.holders, h.invalid = none → ∀ held ts, s.root? (.binding act h.name) = some held →
+      held.targets = some ts → refValid trace (.binding act h.name) = true →
+        refValid trace' (.binding act h.name) = true)
     (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
     frameAgrees tc val s trace' rt b act holes releasing' a waiting = true := by
   unfold frameAgrees at hag ⊢
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
   obtain ⟨⟨⟨hA, hB⟩, hX⟩, hF⟩ := hag
   refine ⟨⟨⟨hA, ownersLive_mono hsub hB⟩, hX⟩, fun g hg => ?_⟩
-  rcases hF g hg with hinv | hm
-  · exact Or.inl hinv
-  · right
-    cases hr : s.root? (.binding act g.name) with
-    | none => simp [hr] at hm
-    | some held =>
-      cases ht : held.targets with
-      | none => simp [hr, ht] at hm
-      | some ts =>
-        simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
-        obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
-        exact ⟨⟨⟨hl, hp⟩, valid _ hrv⟩, hfit⟩
+  cases hv : g.invalid with
+  | some x => exact Or.inl (by simp)
+  | none =>
+    rcases hF g hg with hinv | hm
+    · simp [hv] at hinv
+    · right
+      cases hr : s.root? (.binding act g.name) with
+      | none => simp [hr] at hm
+      | some held =>
+        cases ht : held.targets with
+        | none => simp [hr, ht] at hm
+        | some ts =>
+          simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
+          obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
+          exact ⟨⟨⟨hl, hp⟩, valid g hg hv held ts hr ht hrv⟩, hfit⟩
+
+/-- The same where every valid reference stays valid. -/
+theorem frameAgrees_valid {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace trace' : History}
+    {rt : Root → Option Ty} {b : Body Ty} {act : ActId} {holes releasing releasing' : List Place}
+    {a : AState Ty} {waiting : Option (String × Place)}
+    (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (valid : ∀ r, refValid trace r = true → refValid trace' r = true)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val s trace' rt b act holes releasing' a waiting = true :=
+  frameAgrees_kept hsub (fun _ _ _ _ _ _ _ => valid _) hag
 
 theorem valid_inert {trace trace' : History}
     (hev : ∃ evs : List Event, trace' = trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind) (r : Root)
@@ -1685,29 +1736,43 @@ theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.st
   exact frameAgrees_inert hsub hev hag
 
 omit [Code C P] in
-/-- The frames that wait keep agreeing when the store is as it was and every
-valid reference stays valid. -/
-theorem suspendedAgree_valid {R : Realized C P Ty} {m x y : Machine P} (hs : y.store = x.store)
-    (valid : ∀ r, refValid x.trace r = true → refValid y.trace r = true) {frames : List (Frame P)} :
+/-- The frames that wait keep agreeing when the store is as it was and each
+reference the analysis holds valid in one of them stays valid. -/
+theorem suspendedAgree_kept {R : Realized C P Ty} {m x y : Machine P} (hs : y.store = x.store)
+    {frames : List (Frame P)} :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P),
+      (∀ g ∈ callers, ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b →
+        R.stateAt fn j = some a → ∀ h ∈ a.holders, h.invalid = none →
+          ∀ held ts, x.store.root? (.binding g.act h.name) = some held → held.targets = some ts →
+            refValid x.trace (.binding g.act h.name) = true → refValid y.trace (.binding g.act h.name) = true) →
       (R.valuedAt m).SuspendedAgree x frames holes above callers →
       (R.valuedAt m).SuspendedAgree y frames holes above callers := by
   intro callers
   induction callers with
-  | nil => intro _ _ _; simp [Realized.SuspendedAgree]
+  | nil => intro _ _ _ _; simp [Realized.SuspendedAgree]
   | cons g rest ih =>
-    intro holes above hsa
+    intro holes above valid hsa
     simp only [Realized.SuspendedAgree] at hsa ⊢
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hw, hp, hrest⟩ := hsa
-    refine ⟨⟨fn, j, b, a, hn, hb, ha, ?_⟩, ?_, ?_, ih (holes ++ above.dests) g hrest⟩
+    refine ⟨⟨fn, j, b, a, hn, hb, ha, ?_⟩, ?_, ?_,
+      ih (holes ++ above.dests) g (fun g' hg' => valid g' (List.mem_cons_of_mem _ hg')) hrest⟩
     · rw [hs]
-      exact frameAgrees_valid (fun _ hq => hq) valid hf
+      exact frameAgrees_kept (fun _ hq => hq) (valid g List.mem_cons_self fn j b a hn hb ha) hf
     · unfold Realized.WaitsHeldAt at hw ⊢
       rw [hs]
       exact hw
     · unfold Realized.PendingHeld at hp ⊢
       rw [hs]
       exact hp
+
+omit [Code C P] in
+/-- The same where every valid reference stays valid. -/
+theorem suspendedAgree_valid {R : Realized C P Ty} {m x y : Machine P} (hs : y.store = x.store)
+    (valid : ∀ r, refValid x.trace r = true → refValid y.trace r = true) {frames : List (Frame P)}
+    (callers : List (Frame P)) (holes : List Place) (above : Frame P) :
+    (R.valuedAt m).SuspendedAgree x frames holes above callers →
+      (R.valuedAt m).SuspendedAgree y frames holes above callers :=
+  suspendedAgree_kept hs callers holes above fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => valid _
 
 omit [Code C P] in
 theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)

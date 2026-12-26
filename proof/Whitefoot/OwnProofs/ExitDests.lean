@@ -16,7 +16,7 @@ at the end of the row.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace Dests
 
 open BinderSet
