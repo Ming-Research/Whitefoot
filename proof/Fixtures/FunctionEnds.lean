@@ -121,8 +121,8 @@ def expect (what : String) (ends : List (Except String Ended)) (want : Ended) : 
   | [.ok got] => unless got == want do throw (IO.userError s!"{what}: found {repr got}")
   | _ => throw (IO.userError s!"{what}: found {shown ends}")
 
-def fillEnd : Ended := { at_ := ([1], 0), refs := 1, places := true, store := true, valid := true, entries := true
-    covered := true, value := true }
+def fillEnd : Ended := { at_ := ([1], 0), refs := 1, places := true, store := true, valid := true
+    entries := true, covered := true, value := true }
 
 #eval expect "fill's end" (endsOf filled "fill") fillEnd
 

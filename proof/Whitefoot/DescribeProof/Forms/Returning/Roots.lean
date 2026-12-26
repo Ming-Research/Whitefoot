@@ -66,7 +66,7 @@ theorem writeThrough_root {st : State σ} (ref : String) (targets : List RefTarg
   · exact has
 
 theorem constRead_root {st : State σ} (name k : String) (has : HasRoot st x) : HasRoot (st.constRead name k) x := by
-  have rest : Grown (st.constRoot k) (st.constRead name k) := by
+  have rest : StateProof.Bounds.Grown (st.constRoot k) (st.constRead name k) := by
     have read := grown_readInto (st.constRoot k) name (State.constRootName k) []
     unfold State.constRead
     dsimp only
