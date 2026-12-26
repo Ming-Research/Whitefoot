@@ -1055,7 +1055,10 @@ that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that took no parallel group's
-permission. `writes` says that chapters 7 and 9 list each write the acts make
+permission. `apart` says that the function's row and contract hold two places
+apart in the store of each such machine (`RowApartHoldsAt`), and `ranges` that
+they do for the elements a range still has where its window lost others
+(`RowRangesApartHoldsAt`). `writes` says that chapters 7 and 9 list each write the acts make
 through a reference (`WriteActsListed`; #2081), without which neither the validity
 of that reference nor the row's entry for the write says anything of the act. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
@@ -1072,6 +1075,10 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
+  apart : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
+    RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
+  ranges : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m →
+    RowRangesApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m
   writes : WriteActsListed ((R.symbolic src).transfers (R.derives src)) w.nodeOf (R.bodies src)
     (writtenPaths (R.functions src) (R.nodeStates src) w.views)
 

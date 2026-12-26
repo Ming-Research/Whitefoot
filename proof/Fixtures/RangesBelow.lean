@@ -1,0 +1,136 @@
+import Fixtures.ArgumentRuns
+
+/-!
+# Ranges whose window lost elements since the call [EFF-5, REF-4, WIN-2]
+
+Each case is a call `f(&a, &a, 1, 4)` on a window `a` of four elements, where
+`f(x, w, one, j)` reads `x[one..j]` and takes an element of the window through
+`x` before it goes on. The upper end is then past the length, so the path no
+longer meets its bound and `RowApartOn` says nothing of it, while the two
+elements that are left are still what `f` reads. The checks evaluate
+`RowRangesApartOn` at each machine at which `f` runs, for each pair of covers
+of its row, and each premise of the call (`Case.failures`). The covers here
+have positions, which `Case.coversPlain` lists and `values` keeps.
+-/
+
+namespace RangesBelow
+
+open Kernel
+open Probe (Pt v)
+open Probe.Calls (Clause ent)
+open OwnFixture (T cells u expectEq)
+open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo)
+open ArgumentRuns
+
+def range : List RStep := [.range "one" "j"]
+
+/-- `f(&a, &a.., 1, 4)`: `f` reads `x[1..4]`, takes an element through `x` as
+`taken` shows and `take` does, and has the entries `other` at `w`, whose
+argument is `a` below `at_`, of type `ty`. -/
+def beside (a : Shown) (taken other : EffRow) (take : Place → Row Pt → Row Pt) (at_ : List RStep := [])
+    (ty : T := a.ty) : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a"], .ref [own "a" at_], litArg "one", litArg "j"], [2], [])],
+    { name := fnName 1,
+      boundary := bnd [refP "x" a.ty, refP "w" ty, valP "one" "u64", valP "j" "u64"]
+        (ent .reads "x" range :: taken ++ other),
+      body := bodyOf [node [1] (rd (par "x" range) :: (taken ++ other).map fun e => wr (par e.root e.steps)),
+        finished] }]
+  code := [[initial a.held,
+      fun act => call 1 [("x", .ref (v act "a")),
+        ("w", .ref (if at_.isEmpty then v act "a" else slot (v act "a") a.third)),
+        ("one", .owned (u 1)), ("j", .owned (u 4))] (0, 2), exit],
+    [into "x" fun w => take w (goTo (1, 1)), leave]]
+  roots := [[(.binding "a", a.ty)], [(.refParam "x", a.ty), (.refParam "w", ty)]]
+  facts := [((0, 1), .leLen (.at 101) ⟨.binding "a", []⟩), ((0, 1), .le (.at 104) (.at 101)),
+    ((0, 1), .ltLen (.at 100) ⟨.binding "a", []⟩), ((0, 1), .ltLen (.at 104) ⟨.binding "a", []⟩)]
+
+/-- The rows of a removal at the end and at the front, through `x`. -/
+def takesLast : EffRow := [ent .writes "x" [.part .last], ent .writes "x" [.measure "len"]]
+def takesFirst : EffRow := [ent .writes "x" [.part .filled], ent .writes "x" [.measure "len"]]
+
+/-- Take the first element of the ring at `w`, then go on in one step. -/
+def takeFront (w : Place) (next : Row Pt) : Row Pt :=
+  .read (lenOfWindow w) fun h => .read (w.below [Layout.cap]) fun cap => .read (w.below [Layout.head]) fun head =>
+    .consume (slot w (natOf head)) fun _ => .write (lenOfWindow w) (.owned (u (natOf h - 1)))
+      (.write (w.below [Layout.head]) (.owned (u ((natOf head + 1) % natOf cap))) next)
+
+/-! ## The premise at a machine -/
+
+/-- `RPlace.Stands`. -/
+def stands (st : Store) (act : ActId) (p : RPlace T) : Option Sel :=
+  if p.heldAt cells values st act then concretize cells values st act p else none
+
+/-- `RPlace.StandsBelow`. -/
+def standsBelow (st : Store) (act : ActId) (p : RPlace T) : Option Sel :=
+  match p.steps.getLast? with
+  | some (.range t lo hi) => (stands st act ⟨p.root, p.steps.dropLast⟩).bind fun z =>
+      z.rangeBelow cells st t (values lo) (values hi)
+  | _ => none
+
+/-- `Sel.Apart`. -/
+def apart (x y : Sel) : Bool :=
+  x.reach.all (fun w => y.reach.all (fun z => !w.overlaps z) && y.base?.all fun (b : RunBase) => !w.covers b) &&
+    y.reach.all fun w => x.base?.all fun (b : RunBase) => !w.covers b
+
+/-- What the answers of `f`'s row say of its range at the machines `f` runs
+at, where `select` gives what the range holds: whether the range meets its
+bound, and whether what it holds is apart from what each other path selects
+and clears each part of that path. -/
+def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : List (Bool × Bool) :=
+  (x.runs.flatMap fun h => (machines h).flatMap fun m => (running m).flatMap fun (_, fr) =>
+    match x.nodeAt fr.point with
+    | some (fn, i, f, _) =>
+      let o := x.states fn i
+      let covers := (comparedCovers f.boundary).filterMap fun (_, c) =>
+        match o.resolve c with
+        | some (.path p) => some p
+        | _ => none
+      covers.flatMap fun p => covers.filterMap fun q =>
+        match select m.store fr.act p, (stands m.store fr.act q).or (standsBelow m.store fr.act q) with
+        | some s, some y =>
+          if (standsBelow m.store fr.act p).isSome && (rowApart f.boundary o p q || rowApart f.boundary o q p) then
+            some ((stands m.store fr.act p).isSome, apart s y &&
+              (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
+                !s.holds z.storage)
+          else none
+        | _, _ => none
+    | none => []).eraseDups
+
+/-- The range without the present length: every offset up to its upper end. -/
+def whole (st : Store) (act : ActId) (p : RPlace T) : Option Sel := concretize cells values st act p
+
+def cases : List (String × Case) :=
+  [("the last element taken beside `w.next`", beside slots4 takesLast [ent .writes "w" [.part .next]] takeFrom),
+    ("the last element taken beside `w.free`", beside slots4 takesLast [ent .writes "w" [.part .free]] takeFrom),
+    ("the first element taken beside `w.next`", beside ring4 takesFirst [ent .writes "w" [.part .next]] takeFront)]
+
+/- Each is a call EFF-5 accepts, and the elements left are apart from what `w`
+selects, both while the range meets its bound and after. -/
+#eval expectEq "premises the calls do not meet" (cases.map fun x => (x.1, x.2.failures))
+  (cases.map fun x => (x.1, ["CoverPositionsKeptAt"]))
+#eval expectEq "the elements a range still has" (cases.map fun x => (x.1, held x.2 standsBelow))
+  (cases.map fun x => (x.1, [(true, true), (false, true)]))
+/- The slot past the length is what `w` selects now, so the statement would be
+false of the offsets up to the range's upper end. -/
+#eval expectEq "the offsets up to the upper end" (cases.map fun x => (x.1, held x.2 whole))
+  (cases.map fun x => (x.1, [(true, true), (false, false)]))
+
+/-! ## Calls that are refused -/
+
+def accepted (x : Case) : Bool := x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone
+
+/- A removal through `x` is refused beside an element that `w` names, by its
+own argument or by a position of the row, so no element that moves within the
+range is one the other parameter names. -/
+#eval expectEq "a removal beside an element"
+  ([beside ring4 takesFirst [ent .writes "w" []] takeFront [.index "i"] "u64",
+    beside ring4 takesFirst [ent .writes "w" [.index "one"]] takeFront,
+    beside slots4 takesLast [ent .writes "w" []] takeFrom [.index "i"] "u64",
+    beside slots4 takesLast [ent .writes "w" [.index "one"]] takeFrom].map accepted) [false, false, false, false]
+/- Beside the range alone, a write of `w.last` or `w.filled` is refused, and one
+of `w.next` is not. -/
+#eval expectEq "a window part written beside the range"
+  (([.last, .filled, .free, .next] : List WinPart).map fun k =>
+    accepted (beside slots4 [] [ent .writes "w" [.part k]] takeFrom)) [false, false, true, true]
+
+end RangesBelow
