@@ -115,7 +115,31 @@ def stateWritten : Both := ReadCover.stateWritten [wr (par "x")]
 
 /-! ## A guard's reads -/
 
-def guarded : Both := ReadCover.guardedElement [rd (par "r" [.index "i"])]
+/-- The test that makes the reads of a row, in order, and then holds. -/
+def testOf : Row Pt → Test
+  | .read p k => .read p fun h => testOf (k h)
+  | .finish _ => .result true
+  | _ => .outside "a guard that does more than read"
+
+/-- `f1(cell, r, i) reads(r[i])`, whose guard reads `v^` and `r^[i]`. The lowering
+gives a guard only places in the state it opens, so the statement's row is given
+here, its test the lowering's own row for a read of `r^[i]`. -/
+def guarded : Both :=
+  let x := ReadCover.guardedElement [rd (par "r" [.index "i"])]
+  let begins : Row Pt → Row Pt := fun
+    | .read q _ => .read q fun hv =>
+      match q.root, hv with
+      | .binding act _, .owned (.handle o) =>
+        let element := resolveRow ((x.low.prog[1]?).getD {}) act (via "r" [.index "Ring<u64>" (.at 100)]) fun sel =>
+          onePlace sel fun p => .read p fun _ => .finish (.goto (1, 1))
+        .write (Place.binding act "v") (.ref ⟨.state o, []⟩)
+          (.finish (.atomicBegin o { test := fun _ => .read ⟨.state o, []⟩ fun _ => testOf element } (1, 1)))
+      | _, _ => .outside "no handle"
+    | _ => .outside "the statement does not begin with its handle"
+  { x with low := { x.low with patch := [((1, 0), begins)] } }
+
+#eval expectEq "a guard that reads a ring's element: the run"
+  (guarded.failures, (checkRun guarded.low).findings.take 3) ([], [])
 
 #eval expectEq "a guard's read of a ring's element under `reads(r[i])`" (ofGuard guarded) (some ⟨3, 3, 3, 1⟩)
 #eval expectEq "a guard's read of a ring's element under an empty row"
