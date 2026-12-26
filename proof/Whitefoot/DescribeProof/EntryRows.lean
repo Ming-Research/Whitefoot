@@ -178,7 +178,7 @@ structure Bound (m : Machine SourcePt) (store : Store) (act : ActId) (args : Lis
 
 /-- A row that enters a function binds each of its body's names once. -/
 theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
     {st : Store} {act : ActId} {before : Nat → Option Store} {frames : List (Frame SourcePt)} {store : Store}
     {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
     (named : namesFormed prog = true) (enters : Entering c entry args)
@@ -221,30 +221,36 @@ theorem entering_distinct {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val 
 
 section Source
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
+  {received : entryStart.Formed}
 
 /-- What the row of a call or a start binds where it begins an activation that
 the machine it ran in had none of the roots of. -/
-theorem row_bound {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {made m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) made) {s : StrandId}
+theorem row_bound {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {made m : Machine SourcePt}
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) made)
+    {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
-    {events : List RowEvent} {c : Control SourcePt} (row : RanRow (R.code src) made s st0 f callers store events c)
+    {events : List RowEvent} {c : Control SourcePt}
+    (row : RanRow (R.started src entryStart received) made s st0 f callers store events c)
     {entry : SourcePt} {args : List (String × Held)} (enters : Entering c entry args) {act : ActId}
     (new : act ∉ made.store.acts) (stored : m.store = bindArgs store act args)
     (valid : made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
       refValid m.trace (.binding act x) = true) : Bound m store act args := by
   obtain ⟨_, _, _, real⟩ := row.realized h free reach
   exact ⟨stored, entering_distinct (h.ownership.realizes free).2.1 enters real,
-    fun x => StatementBindings.fresh_root (R := w.realized src env) (Others.owned_reached h free reach).1 row.ran new x,
+    fun x => StatementBindings.fresh_root (R := w.realized src env entryStart received)
+      (Others.owned_reached h free reach).1 row.ran new x,
     valid (PlaceFrame.reached reach).1⟩
 
-theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {made : Machine SourcePt}
-    {earlier : List (Machine SourcePt)} (ex : Execution (R.code src) env (made :: earlier))
-    (described : R.Described src env (made :: earlier)) (calls : CallsTake R src env made earlier) {s : StrandId}
+theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env (made :: earlier))
+    (described : R.Described src env entryStart (made :: earlier))
+    (calls : CallsTake R src env entryStart made earlier) {s : StrandId}
     {st0 : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store}
-    {events : List RowEvent} {c : Control SourcePt} (row : RanRow (R.code src) made s st0 f callers store events c)
+    {events : List RowEvent} {c : Control SourcePt}
+    (row : RanRow (R.started src entryStart received) made s st0 f callers store events c)
     {entry : SourcePt} {args : List (String × Held)} (enters : Entering c entry args) :
     ∃ g st before info inputs a1 values, entry = entryOf g ∧
       Passed R src made earlier s f st0 store events c g args st before info inputs a1 values := by
@@ -285,16 +291,17 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
 /-- What an activation that arrives for the first time after the program's
 start was started with: its caller's row passes it its function, and binds its
 arguments over the row's store (`Bound`). -/
-theorem entered {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m made : Machine SourcePt}
-    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m (made :: earlier))
-    (calls : CallsTake R src env made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem entered {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
+    {m made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
+    (calls : CallsTake R src env entryStart made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (first : R.lastPoint src (made :: earlier) s f = none) :
     ∃ caller g st0 store events c fn args st before info inputs a1 values,
       f.point = entryOf fn ∧ Bound m store f.act args ∧
         Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
   have ex := (execution_tail so.execution).2
-  have described : R.Described src env (made :: earlier) := so.before _ (List.suffix_refl _)
+  have described : R.Described src env entryStart (made :: earlier) := so.before _ (List.suffix_refl _)
   have began := first_began h free so.execution ready first
   have bounds := (PlaceFrame.reached (newest_reached ex)).2.2
   cases began with
