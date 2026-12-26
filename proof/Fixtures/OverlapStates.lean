@@ -621,8 +621,6 @@ def programs : List (String × String) := [
   ("a conditional that writes through a reference to its local", localText),
   ("a conditional that lends its local to a function", lentText),
   ("two elements through a reference parameter", throughText),
-  ("a reference to the local of an ended block", text [] (["  let x = 0_u64;", "  let y = x;"] ++ endedLocal "y" "x")),
-  ("the same inside a member", endedInside),
   ("a run that ends a scope", text [] ["  let x = 0_u64;", "  let y = x;", "  if 0_u64 == 0_u64 {",
     "    let k = 5_u64;", "    set x = k;", "    set y = k;", "  }"]),
   ("a loop", text [] (array "a" 3 :: times 3 ["    set a[i] = i;"])),

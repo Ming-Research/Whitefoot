@@ -26,11 +26,11 @@ def base (extra : List String) : String := text [] (["  let x = 0_u64;", "  let 
   "  if y == 0_u64 {", "    let k = 5_u64;"] ++ extra ++ ["  }", "  set y = 1_u64;", "  set x = 2_u64;"])
 
 #eval show IO Unit from do
-  for l in report "ended" (base ["    set r = &k;"]) true ++ report "ended" (base ["    set r = &k;"]) false ++
+  let ls := report "ended" (base ["    set r = &k;"]) true ++ report "ended" (base ["    set r = &k;"]) false ++
       report "to x" (base ["    set r = &x;"]) true ++ report "to x" (base ["    set r = &x;"]) false ++
       report "no set" (base ["    set k = 3_u64;"]) true ++
       report "block" (text [] ["  let x = 0_u64;", "  let y = x;", "  let a = 1_u64;", "  let r = &a;", "  if y == 0_u64 {",
-        "    let k = 5_u64;", "    set r = &k;", "    if r^ == 5_u64 {", "      set y = 7_u64;", "    }", "  } else {", "    set y = 2_u64;", "  }", "  set y = 1_u64;", "  set x = 2_u64;"]) true do
-    IO.println l
+        "    let k = 5_u64;", "    set r = &k;", "    if r^ == 5_u64 {", "      set y = 7_u64;", "    }", "  } else {", "    set y = 2_u64;", "  }", "  set y = 1_u64;", "  set x = 2_u64;"]) true ++ report "inside" endedInside true ++ report "inside" endedInside false
+  throw (IO.userError ("\n".intercalate ls))
 
 end TmpEnded
