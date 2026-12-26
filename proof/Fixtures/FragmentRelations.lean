@@ -502,13 +502,10 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
         else if s.prod == "for_stmt" then
           (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), Whitefoot.Ty.int .u64)) ++ acc
         else if s.prod == "atomic_stmt" then
-          -- An atomic statement's binding refers to its handle's state [SHARE-2].
-          match atomicTargets s with
-          | [(x, target)] =>
-            match ((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy with
-            | some ty => (binderName x (pos ++ [0]), ty) :: acc
-            | none => acc
-          | _ => acc
+          -- Each binding of an atomic statement refers to its handle's state [SHARE-2].
+          (atomicTargets s).filterMap (fun (x, target) =>
+            (((atomTy env (.node "atom" [target]) d).bind sharedState).bind refTy).map
+              (binderName x (pos ++ [0]), ·)) ++ acc
         else acc
       | none => acc
     { fn := f, decl, params, results := resultTys decl, tys }

@@ -131,7 +131,7 @@ theorem complete_kinds {s : StrandId} : ∀ {os : List ObjId} {u v : Machine P} 
       es.map (·.kind) = os.flatMap fun o => [.atomicEnd o, .handleEnd o]
   | [], u, v, ps, _, ok => by
     cases ok
-    exact ⟨[], by simp, fun _ h => by cases h, rfl⟩
+    exact ⟨[], by simp, fun _ h => absurd h List.not_mem_nil, rfl⟩
   | o :: os, u, v, ps, recs, ok => by
     rw [completeStatement] at ok
     split at ok <;> try contradiction
