@@ -506,7 +506,7 @@ const MULTI_STATEMENT_HELPERS: &str = r#"struct Progress {
   stopping: Bool;
 }
 
-fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.failure) {
+fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.written) {
   let covered = progress^.written >= sequence;
   if covered {
     return True();
@@ -521,7 +521,7 @@ fn reply_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress
   }
 }
 
-fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.stopping), reads(progress.written), reads(progress.failure) {
+fn rebuilding_ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.failure), reads(progress.stopping), reads(progress.written) {
   let stopping = progress^.stopping;
   if stopping {
     return True();

@@ -37,6 +37,8 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Forms the draft's rules cannot judge yet](investigations/draft-form-coverage/README.md):
+  contract and constant forms that stop at the active checker under the draft's rules.
 - [Merge conflicts between concurrent works](investigations/merge-conflicts/README.md):
   which files conflict when main is merged into a work, and which layouts avoid it.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
