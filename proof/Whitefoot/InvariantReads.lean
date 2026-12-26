@@ -1,0 +1,94 @@
+import Whitefoot.Ownership
+import Whitefoot.StateSourceCode
+
+/-!
+# That a body lists what its invariants read
+
+Chapter 7 judges a read of an invariant as any other access: its binding is
+live [OWN-17] and a reference it goes through is valid [REF-2]. It takes the
+reads from the body (`Node.reads`), since a relation is erased and no event of
+a row stands for it. `InvariantReadsListed` says that the body lists each read
+the symbolic code makes for an invariant, at a position of the node that the
+relation is judged at. What a body lists beyond them can refuse a program and
+admits none.
+-/
+
+namespace Kernel
+
+/-- The place chapter 7 judges for a use of a clause whose name stands for the
+binding `x`: the binding, or what the reference in it selects. The steps below
+it are the relation's own [REL-4]. -/
+def ReadUse.placeOf {Ty : Type} (u : ReadUse) (x : String) : RPlace Ty :=
+  { root := .binding x, steps := if u.selection.isSome then [.deref] else [] }
+
+/-- The body lists the read of `p` at the node `at_`, judged in its entry
+state. -/
+def ReadBefore {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (p : RPlace Ty) : Prop :=
+  ∃ i j b node, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧
+    ({ place := p } : ClauseRead Ty) ∈ node.reads
+
+/-- The body lists the read of `p` at the node `at_`, judged after its events:
+after all of them where none ends a scope; otherwise before the scope exit and
+after the ends of the innermost scopes of it, those whose bindings are in
+`gone`, the ones that have left scope by then. -/
+def ReadAfter {Ty : Type} (prog : OwnProgram Ty) (at_ : Option (Nat × Nat)) (gone : List String)
+    (p : RPlace Ty) : Prop :=
+  ∃ i j b node r, at_ = some (i, j) ∧ prog[i]? = some b ∧ b.nodes[j]? = some node ∧ r ∈ node.reads ∧ r.place = p ∧
+    (((∀ scopes, Ev.scopeExit scopes ∉ node.evs) ∧ r.after = node.evs.length ∧ r.left = 0) ∨
+      ∃ scopes, node.evs[r.after]? = some (.scopeExit scopes) ∧
+        (∀ xs ∈ scopes.take r.left, ∀ x ∈ xs, x ∈ gone) ∧ ∀ xs ∈ scopes.drop r.left, ∀ x ∈ xs, x ∉ gone)
+
+section
+
+variable {σ : StateSetting} {Ty : Type}
+
+/-- The roots that have left scope on an edge when its `i`th relations are
+read. -/
+def Arrive.goneBy (a : Arrive σ) (i : Nat) : List String :=
+  (a.reads.take (i + 1)).flatMap fun r => r.input.2.filterMap fun
+    | .leave x => some x
+    | _ => none
+
+/-- The binding of the counter of the loop whose header an edge passes. -/
+def Arrive.counter (a : Arrive σ) : Option String :=
+  a.passes.bind fun p => p.1.counted.map (·.root)
+
+/-- The counter's binding where the edge's `i`th relations are the header's:
+the last of those read up to it. -/
+def Arrive.counterAt (a : Arrive σ) (i : Nat) : Option String :=
+  if i + 1 = a.reads.length then a.counter else none
+
+/-- Each binding a site's relations read is `listed`. A bound variable is no
+binding, a named constant has none, and `counter`, the counter of a loop
+whose header the relations stand at, holds its value there by the loop's own
+rule (`BinderHolds`). -/
+def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (counter : Option String)
+    (listed : RPlace Ty → Prop) : Prop :=
+  ∀ st, state r.input.1 = some st → ∀ s ∈ r.clauses, ∀ u ∈ s.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) →
+    ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x → listed (u.placeOf x)
+
+/-- The bodies list what the invariants of the symbolic code read. `nodeOf`
+gives a machine point its node.
+
+- A relation an edge passes is listed at the node the edge goes to, judged
+  before its events, or at the node it comes from, judged after them. The first
+  is where a loop's invariants and one before a statement are judged, and the
+  second one at the end of a block: after a join of two arms it would be judged
+  with the state of the other arm too.
+- One after a loop's header is listed at the loop's head.
+- One before a function's first statement is listed at its first node.
+
+Part L2 gives a program's bodies this form, once #762 reads both the bodies and
+the symbolic code from one source. -/
+def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (fns : List SourceFn)
+    (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
+  (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
+    (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p =>
+      ReadBefore prog (nodeOf e.1.2) p ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p) ∧
+    ∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
+  ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,
+    r.Listed state none (ReadBefore prog (nodeOf (entryWith f).1))
+
+end
+
+end Kernel

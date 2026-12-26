@@ -918,8 +918,8 @@ state adds are available in that frame (`ReadUse.available`), as
 `ReadsAvailable` asks at a local invariant and `CallReadSources` at a return.
 For a clause that selects an element of a passed range this asks that the
 range have no more elements than its length's type counts, so that the value
-the state names for the length exists. No part of the model gives this
-premise yet. -/
+the state names for the length exists. In an execution that begins at the
+program's start it is `RangesCounted`. -/
 def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   sig.formed = true ∧ a.entry = a.store ∧
   comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
