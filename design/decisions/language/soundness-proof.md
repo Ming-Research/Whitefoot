@@ -506,8 +506,9 @@ Lean references carry their targets and selecting key sets through aliases, proj
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
 ### decision update-target-is-marked-on-the-access
-The machine marks an in-place update's take and records the old value, realization matches its place and value to the destination and first argument, and reference validity treats the take as a write.
+An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
+- replaced: judging the update's later arguments as after a write was on main; the architect changed it for the owner, because the analysis then held a reference to the taken target valid where the specification and both checkers refuse it.
 
 ### decision l4-calls-protect-the-update-destination
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.

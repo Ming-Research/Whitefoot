@@ -427,6 +427,41 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## 原地更新取走目标以后，后面的实参不能再用指向它的引用
+
+`set w = f(move w, …);` 先取走 `w`，再求后面的实参。指向 `w` 或它里面的引用这时已经失效，在后面的实参里读它、传它、拿它当并发表的键（`m^[key]`），都被拒。在后面的实参里新写 `&w.…` 去指里面，也被拒；取走的是 `v[i]` 时，后面写 `&v[j]` 要能证明 `i != j`；`&names[0_u64..v[j].len]` 的下标和区间端点从 `v[j]` 里读值，也一样。
+
+能过：更新以前先把值读出来。
+
+```whitefoot
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  let seen = r^;
+  set w = keep(old: move w, seen: seen);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
+被拒：在后面的实参里才读。
+
+```whitefoot reject REF-2
+fn keep(old: Box<u64>, seen: u64) -> result: Box<u64> pure {
+  return move old;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = box_new::<u64>(value: 6_u64);
+  let r = &w.inner;
+  set w = keep(old: move w, seen: r^);
+  return std::process::exit_status(code: 0_u8);
+}
+```
+
 ## 缩短窗口以后，指进窗口的元素引用和区间都失效
 
 `take_back`、`remove_at`、`clear` 之后，原先指进这个窗口的所有元素引用和区间都不能用了，连仍然有值的槽也一样，要用就重新取。`place_back` 只往后追加，不影响它们。指向窗口本身的引用不受影响。
