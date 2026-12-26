@@ -8,7 +8,7 @@ import Whitefoot.StateProof.RowPlaces
 
 A row writes several places one after another. Each of them lies under what a
 written entry of a parameter selects in the store the row began from (`Placed`), or
-under no root a parameter leads to (`Outside`). `placed_of_attributed` proves the
+under a root the parameter at hand does not lead to (`Outside`). `placed_of_attributed` proves the
 first of a write the state attributes to the row, from the same of the writes before
 it. Then `RowApartOn` says at that one store that the write is apart from what the
 paths of another parameter select, and `formal_spared` that the state's observations
@@ -80,13 +80,14 @@ def Placed (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store
     (p : Place) : Prop :=
   ∃ q, Entered self o val st act y q ∧ q.covers p = true
 
-/-- No reference parameter leads to the root the place is under. -/
-def Outside (self : Boundary T K) (st : Store) (act : ActId) (p : Place) : Prop :=
-  ∀ y ∈ self.refParams, ∀ x, rootSel st act (.refParam y) = some x → x.RootsIn (· ≠ p.root)
+/-- The parameter `y` does not lead to the root the place is under. -/
+def Outside (st : Store) (act : ActId) (y : String) (p : Place) : Prop :=
+  ∀ x, rootSel st act (.refParam y) = some x → x.RootsIn (· ≠ p.root)
 
-/-- A place a row writes. -/
-def Sourced (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (p : Place) : Prop :=
-  (∃ y, Placed self o val st act y p) ∨ Outside self st act p
+/-- A place a row writes, as the parameter `y` has it. -/
+def Sourced (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (y : String)
+    (p : Place) : Prop :=
+  (∃ z, Placed self o val st act z p) ∨ Outside st act y p
 
 variable {self : Boundary T K} {o : OverlapAt T} {s : Store} {act : ActId}
 
@@ -103,7 +104,8 @@ theorem Entered.away {y y' : String} {q : Place} (h : Entered self o val s act y
 /-- What a written entry selects is apart from a place that stands where the row
 holds its parameters apart from every place of the kind. -/
 theorem Entered.beside {y : String} {q : Place} (h : Entered self o val s act y q)
-    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act) {r : SRoot} {w : Place} (root : rootSel s act r = some (.one w))
+    (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
+    {r : SRoot} {w : Place} (root : rootSel s act r = some (.one w))
     (apart : ∀ c ts, (true, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam y, ts⟩) → .deref ∉ ts →
       rowApart self o ⟨.refParam y, ts⟩ ⟨r, []⟩ = true) : q.overlaps w = false := by
   obtain ⟨c, ts, x, X, hc, res, nd, hx, now, hq⟩ := h
@@ -226,7 +228,7 @@ parameter selects in the store the row began from. -/
 theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, Sourced self o val s act e) {root ver : String} (hd : S.formal? root = some d)
+    (since : ∀ e ∈ D, Sourced self o val s act d.parameter e) {root ver : String} (hd : S.formal? root = some d)
     (hver : S.rootVer root = some ver) (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true) (attributed : attributedWrite S a root p true = true) :
     Placed self o val s act d.parameter p := by
@@ -269,7 +271,7 @@ theorem placed_of_attributed (lawful : LawfulCells tc) (cells : o.tc = tc) {D : 
         · have no := (entered.away whole below same hc res nd F.root).2 k w hw
           rw [ov_covers_trans under at_] at no
           cases no
-      · have no := (away_roots (tc := o.tc) (val := val) (st := s) (out _ F.param x F.root) nd).2 k w hw
+      · have no := (away_roots (tc := o.tc) (val := val) (st := s) (out x F.root) nd).2 k w hw
         rw [no] at at_
         cases at_
     · exfalso
@@ -305,16 +307,16 @@ of it. -/
 theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, Sourced self o val s act e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
+    (since : ∀ e ∈ D, Sourced self o val s act d.parameter e) {ver : String} (hty : S.tyOf ver = some ty) {p : Place}
     (typed : (RowEdit.addressTy tc a.store rt p).isSome = true)
-    (source : (∃ y, y ≠ d.parameter ∧ Placed self o val s act y p) ∨ Outside self s act p) :
+    (source : (∃ y, y ≠ d.parameter ∧ Placed self o val s act y p) ∨ Outside s act d.parameter p) :
     protectedApart S a d ver p = true := by
   subst cells
   obtain ⟨q, under, away⟩ : ∃ q, q.covers p = true ∧ ∀ b c ts, (b, c) ∈ comparedCovers self →
       o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) → .deref ∉ ts → Away o.tc val s q x ts := by
     rcases source with ⟨y, ne, q, entered, under⟩ | out
     · exact ⟨q, under, fun b c ts hc res nd => entered.away whole below ne hc res nd F.root⟩
-    · exact ⟨p, ov_covers_refl p, fun b c ts _ _ nd => away_roots (out _ F.param x F.root) nd⟩
+    · exact ⟨p, ov_covers_refl p, fun b c ts _ _ nd => away_roots (out x F.root) nd⟩
   refine protectedApart_of F.held hty F.typed
     (observed_away (val := val) lawful wrote F.sel F.mode F.fit F.comes (fun r hr => ?_) under typed)
   rcases F.listed.read _ val F.read r hr with ⟨ranged, m, rest, rfl⟩ | ⟨b, c, ts, hc, res, goes⟩
@@ -360,7 +362,7 @@ theorem formal_spared (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Pl
           (ov_covers_trans cov hz)
       · refine Or.inl fun k w hw => Bool.eq_false_iff.2 fun h => ?_
         exact Bool.eq_false_iff.1 ((entered.away whole below same hc res nd F.root).2 k w hw) (ov_covers_trans cov h)
-    · exact Or.inl (away_roots (out _ F.param x F.root) nd).2
+    · exact Or.inl (away_roots (out x F.root) nd).2
 
 end Formal
 

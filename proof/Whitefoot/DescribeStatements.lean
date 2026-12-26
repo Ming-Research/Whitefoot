@@ -1091,7 +1091,9 @@ of that reference nor the row's entry for the write says anything of the act.
 `regions` says that the regions a state reads of a parameter are the paths
 chapter 9 compares (`RegionsListed`; #2081), and `ends` that none goes on after a
 selection of many elements, below which a path selects nothing
-(`AllSelectionsEnd`; #2090 takes the condition away). -/
+(`AllSelectionsEnd`; #2090 takes the condition away). `runs` says that a point is
+one node in the views of chapters 7 and 9, which read one value for a symbol there
+(`RunsAgree`; #762 for the nodes and #2088 for the values). -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -1115,6 +1117,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   regions : RegionReads.RegionsListed (R.setting src) (R.cells src) ((R.symbolic src).transfers (R.derives src))
     w.nodeOf (R.bodies src) (R.functions src) (R.nodeStates src) w.views
   ends : RegionReads.AllSelectionsEnd (R.setting src) ((R.symbolic src).transfers (R.derives src))
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
 
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. -/

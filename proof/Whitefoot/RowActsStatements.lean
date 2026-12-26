@@ -463,6 +463,8 @@ frame lead to, at the machine that runs its row and at each arrival part of the 
 along an edge from there. `fn` is chapter 9's function, `n` its node with the
 answers `o`, `body` chapter 7's body, and `rt` the types of the roots of the store.
 
+- `entered`: the machine's store holds, where the activation keeps what the parameter
+  was passed, the reference the parameter held as the activation was entered.
 - `positions`: a position of a parameter's regions, which the state reads of the
   entry arguments (`frozenIndex`), has the value of the symbol chapter 9's path has
   there.
@@ -481,6 +483,8 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (body : Body R.BodyTy)
     (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
     (rt : Root → Option R.BodyTy) : Prop where
+  entered : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d h, st.formal? r = some d →
+    a.capture d = some h → m.store.root? (.binding f.act (entryName d.parameter)) = some h
   positions : ∀ acts st a held, OnEdge R src m prior s f acts st a held → ∀ r d, st.formal? r = some d →
     RegionReads.CoversRead fn.boundary o (RegionReads.positionTerms (R.setting src) d)
       (frozenIndex st a.entry (a.inputs d) d) (w.callVal m f)

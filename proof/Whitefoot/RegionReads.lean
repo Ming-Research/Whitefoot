@@ -283,9 +283,11 @@ def RegionsListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
         SelectionsEnd d = true →
           ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ ParameterListed σ tc f.boundary o d ty t
 
-/-- `SelectionsEnd` of each parameter a state of the symbolic code knows. -/
+/-- `SelectionsEnd` of each parameter that a state of the symbolic code knows, after any
+of the acts of an edge. -/
 def AllSelectionsEnd (σ : StateSetting) (transfers : List (SPt × Option (State σ) × List (Act σ))) : Prop :=
-  ∀ p st acts, (p, some st, acts) ∈ transfers → ∀ r d, (r, d) ∈ st.known → SelectionsEnd d = true
+  ∀ p st pre post, (p, some st, pre ++ post) ∈ transfers → ∀ r d, (st.applyAll pre).formal? r = some d →
+    SelectionsEnd d = true
 
 end RegionReads
 end Kernel

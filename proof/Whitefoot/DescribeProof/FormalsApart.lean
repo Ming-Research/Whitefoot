@@ -9,16 +9,16 @@ import Whitefoot.StateProof.Follows
 # An activation's own bindings are apart from its referents (part L8, #2010)
 
 What a caller passes by reference lies outside the activation it calls, so no
-root of a state that stands for no referent is at a place that overlaps one a
+root of a state that stands for no referent is at a place under the root of one a
 reference parameter was given to refer to (`Separate`).
 
 - `entry_separate`: at an activation's entry each binding is at its own root in
   the activation, and the store holds no reference of the activation's
   bindings into it (`EntryRecords.OutsideRefs`).
 - `act_apart`, `step_apart`, `return_apart`: a transfer keeps it. A declared
-  binding's place is fresh (`FreshPlacement`), and an atomic statement's object
-  is at a store root of its own (`AtomicPlacement`); no other transfer places a
-  root (`RootsMade.RootsFrom`).
+  binding's place is fresh (`FreshPlacement`) and the whole of a root, and an
+  atomic statement's object is at a store root of its own (`AtomicPlacement`);
+  no other transfer places a root (`RootsMade.RootsFrom`).
 - `standing_apart`: so it holds where a run of an execution stands.
 - `Separate.beside`: a write at a root that stands for no referent reaches
   none (`FollowsProof.Beside`).
@@ -33,11 +33,11 @@ variable {σ : StateSetting}
 
 /-! ## Places apart from the referents -/
 
-/-- The place of `r` is apart from the place of each root the state observes a
-referent at. -/
+/-- The place of `r` is under another root of the store than the place of each root
+the state observes a referent at. -/
 def Off (st : State σ) (a : ArrivalAt σ) (r : String) : Prop :=
   ∀ p, a.place r = some p → ∀ x, HasRoot st x → (st.known.lookup x).isSome = true → ∀ q, a.place x = some q →
-    p.overlaps q = false
+    p.root ≠ q.root
 
 /-- Each root the state observes no referent at is apart from every observed
 referent, and so is the place of every name that stands for no referent. -/
@@ -56,8 +56,8 @@ theorem apart_of_root {p q : Place} (ne : p.root ≠ q.root) : p.overlaps q = fa
     · exact absurd (covers_iff.1 under).1 ne
 
 theorem own_apart {act : ActId} {r : String} {q : Place} (outside : outsideAct act q = true) :
-    (Place.binding act r).overlaps q = false := by
-  refine apart_of_root fun eq => ?_
+    (Place.binding act r).root ≠ q.root := by
+  intro eq
   have eq : q.root = .binding act r := eq.symm
   unfold outsideAct at outside
   rw [eq] at outside
@@ -85,7 +85,7 @@ theorem Separate.placed {S T : State σ} {a b : ArrivalAt σ} {root : String} (h
     (roots : ∀ r, HasRoot T r → r = root ∨ HasRoot S r ∨ ValueRoot T r)
     (place : ∀ r, r ≠ root → b.place r = a.place r)
     (new : HasRoot T root ∨ referentBinding root = none → ∀ p, b.place root = some p → ∀ x, HasRoot S x →
-      (S.known.lookup x).isSome = true → ∀ q, a.place x = some q → p.overlaps q = false) : Separate T b := by
+      (S.known.lookup x).isSome = true → ∀ q, a.place x = some q → p.root ≠ q.root) : Separate T b := by
   have formal : ∀ x, HasRoot T x → (T.known.lookup x).isSome = true →
       x ≠ root ∧ HasRoot S x ∧ (S.known.lookup x).isSome = true := by
     intro x has some_
@@ -131,7 +131,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
   have wf' := (Identities.perform_ok laws wf formed).2
   cases act with
   | declare x root y ver =>
-    obtain ⟨p, place, _, _, _, _, _, fresh, _⟩ := taken
+    obtain ⟨p, place, _, _, _, _, _, fresh, _, _, whole⟩ := taken
     obtain ⟨_, _, _, hroots, _, _, hknown, hnames⟩ := declare_state formed
     have none_ : (st.perform (.declare x root y ver)).formal? root = none := by
       unfold State.formal?
@@ -148,8 +148,11 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
       · exact .inr (.inl ⟨u, (List.mem_filter.1 old).1⟩)
     · rw [place] at hq
       cases hq
-      rw [overlaps_comm]
-      exact fresh (z, u) mem q' hq'
+      intro same
+      have under : p.covers q' = true := covers_iff.2 ⟨same.symm, by rw [whole]; exact List.nil_prefix⟩
+      have apart := fresh (z, u) mem q' hq'
+      rw [overlaps_comm] at apart
+      exact Bool.false_ne_true ((Bool.or_eq_false_iff.1 apart).1.symm.trans under)
   | atomic root ver ty site =>
     obtain ⟨p, ⟨place, apart⟩, _⟩ := taken
     obtain ⟨hknown, hroots⟩ := atomic_from st root ver ty site
@@ -163,7 +166,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
     dsimp only at one
     rw [hq', Bool.and_eq_true] at one
     have ne : q'.root ≠ p.root := by simpa using one.1
-    exact apart_of_root ne.symm
+    exact ne.symm
   | leave root =>
     have same := taken.1
     refine h.placed (root := root) (fun r ne => StateProof.lookup_filter_ne root r ne st.known)
@@ -578,7 +581,7 @@ theorem Separate.beside (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ}
     rw [← Iterations.formal?_known wf x, formal]
     rfl
   have apart := h.roots r ⟨ver, mem⟩ unknown p hp x ⟨o, mem'⟩ known q hq
-  exact apart_of_covers (by rw [overlaps_comm]; exact apart) (held_covered F.held e inside)
+  exact apart_of_covers (apart_of_root apart.symm) (held_covered F.held e inside)
 
 end DescribeProof.FormalsApart
 end Kernel
