@@ -595,15 +595,16 @@ def cutBy (r q k set : String) : Source :=
     let some (a, _) := views[0]? | continue
     let some (b, _) := views[1]? | continue
     for x in a.accesses do for y in b.accesses do
-      let (some p, some q) := (x.place, y.place) | continue
-      IO.println s!"pair {reprStr p.place.root} {reprStr q.place.root}: {siteSeparate prm src none p q} {(pairStates prm src none p q).get.map (·.isSome)}"
+      let some p := x.place | continue
+      let some q := y.place | continue
+      IO.println s!"pair {reprStr p.place.root} {reprStr q.place.root}: {siteSeparate prm src none p q matches .proved} {(pairStates prm src none p q).get.map Option.isSome}"
       match sitePairOf src p q with
       | none => IO.println "no pair"
       | some s =>
-        let vals := p.offsets.map (·.value? p.fn (s.states prm src false))
+        let vals := p.offsets.map fun (o : SiteOffset) => o.value? p.fn (s.states prm src false)
         match s.launch prm src with
         | none => IO.println "no launch"
         | some (st, _) =>
-          IO.println s!"values {vals} there {vals.map (·.map st.has)}"
+          IO.println s!"values {vals} there {vals.map fun (v : Option String) => v.map st.has}"
           for n in st.nodes do IO.println s!"    {n.name} : {showKind n.kind}"
           for f in st.facts do IO.println s!"    fact {f.id} {f.stated.names}"

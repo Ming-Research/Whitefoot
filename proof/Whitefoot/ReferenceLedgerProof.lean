@@ -241,7 +241,7 @@ theorem Closes.step (C : Closes w) {now : String → BoundTarget} (h : ∀ r, no
           cases named
         · cases forms
       dsimp only
-      rw [if_neg other, passed_other named, entry]
+      rw [ite_eq_right other, passed_other named, entry]
   | true =>
     have mem := w.reads.after_mem n.1 (w.reads.stepAt w.names n) h r
     obtain ⟨v, row⟩ : ∃ v, w.table.lookup n = some v := by
@@ -286,7 +286,7 @@ theorem passed_twice (all all' : List BoundTarget) (x : BoundTarget) :
         · rfl
       generalize x.crossed q r all = y at at_
       unfold BoundTarget.crossed
-      rw [if_pos at_]
+      rw [ite_eq_left at_]
     · rfl
 
 /-- What the ledger keeps after a row is what the table's step gives. -/
@@ -353,7 +353,7 @@ theorem step_later {names : List String} {b : SPos} {i j : Nat} (lt : i < j) (at
     (c.stepAt names (b ++ [j], 0)).passed r all x = x := by
   have none_ : c.headerAt (b ++ [j], 0) = none := by
     unfold FnReads.headerAt
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     dsimp only
     rw [List.dropLast_concat, List.getLast?_concat]
     cases block : blockAt c.f.body b with
@@ -646,7 +646,7 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
         · have last := eq_of_beq last
           have eq : s.positions.getLast? = some (b ++ [i0 + (s.count - 1)]) := by
             unfold SourceSite.positions
-            rw [List.getLast?_map, List.getLast?_range, if_neg (by omega)]
+            rw [List.getLast?_map, List.getLast?_range, ite_eq_right (by omega)]
             simp [split]
           rw [eq] at last
           have := List.append_cancel_left (Option.some.inj last)
@@ -1020,7 +1020,7 @@ theorem of_rowAt {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences pr
         cases form : s.form <;> simp [form, role, ten, memberReturnPhase] at at_
     simp only [SiteCode.rowAt, none_, role]
     split
-    · rw [if_pos (by rw [ten]; rfl)]
+    · rw [ite_eq_left (by rw [ten]; rfl)]
       exact .finish _ trivial
     · exact of_source
   · refine c.rowAt_cases f.point f.act (fun s site => ?_) of_source of_none (.finish _ trivial) (fun a _ _ _ => ?_)
@@ -1173,9 +1173,9 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
         dsimp only
         split
         · dsimp only
-          rw [if_pos alive]
+          rw [ite_eq_left alive]
         · dsimp only
-          rw [if_pos alive, if_neg other]
+          rw [ite_eq_left alive, ite_eq_right other]
       refine ⟨h.1, fun calls ends w eq closed r => ?_⟩
       have := h.2 calls ends w eq closed r
       unfold Ledger.now at this ⊢
@@ -1201,7 +1201,7 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
             dsimp only
             unfold Ledger.now
             dsimp only
-            rw [if_pos alive, if_pos rfl, Option.getD_some, RefFlow.binds_target]
+            rw [ite_eq_left alive, ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
             unfold RefFlow.nodeAt
             rw [reads]
             rfl
@@ -1210,7 +1210,7 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
             dsimp only
             rw [eq]
             dsimp only
-            rw [if_neg new_.1, new_.2]
+            rw [ite_eq_right new_.1, new_.2]
             rfl
           · unfold Ledger.step
             rw [frame]
@@ -1219,10 +1219,10 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
             dsimp only
             unfold Ledger.now
             dsimp only
-            rw [if_neg new_.1, new_.2, if_pos rfl]
+            rw [ite_eq_right new_.1, new_.2, ite_eq_left rfl]
             unfold Ledger.leave
             dsimp only
-            rw [if_pos rfl, Option.getD_some]
+            rw [ite_eq_left rfl, Option.getD_some]
             unfold RefFlow.leaves RefFlow.nodeAt
             dsimp only
             rw [reads]
@@ -1265,7 +1265,7 @@ theorem boundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base
         (w.reads.stepAt w.names (g.point.pos, 0)).passed r (w.at_ (g.point.pos, 0) r) (L.now w.reads g.act r).target := by
       unfold Ledger.leave Ledger.now
       dsimp only
-      rw [if_pos rfl, Option.getD_some, node]
+      rw [ite_eq_left rfl, Option.getD_some, node]
       rfl
     rw [same]
     exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, mem, rfl⟩)

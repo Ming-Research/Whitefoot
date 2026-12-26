@@ -149,7 +149,7 @@ theorem let_onward (h : s.prod = "let_stmt")
     (kind : (∃ y, formOf s = some (y, "tuple") ∨ formOf s = some (y, "destructure")) ∨ valueForm? s = none) :
     followingWith c.f.body p ∈ onwardOf c.f p s := by
   have no : testsValue s = false := by
-    rcases kind with ⟨y, form | form⟩ | none_ <;> simp [testsValue, h, *]
+    rcases kind with ⟨y, form | form⟩ | none_ <;> simp [testsValue, *]
   simp [onwardOf, h, no]
 
 theorem enter_onward {x : String} (h : s.prod = x) (kind : x = "loop_stmt" ∨ x = "atomic_stmt") :
@@ -168,15 +168,21 @@ theorem counted_onward (h : s.prod = "continue_stmt") {q : SPos}
     (loop : enclosingLoop c.f.body p (labelOf s.kids) = some q)
     (kind : ((stmtAt c.f.body q).map (·.stmt.prod) == some "for_stmt") = true) :
     some ((q, 3), []) ∈ onwardOf c.f p s := by
-  simp only [onwardOf, h, loop]
-  simp [kind]
+  cases at' : stmtAt c.f.body q with
+  | none => simp [at'] at kind
+  | some x =>
+    have kind : x.stmt.prod = "for_stmt" := by simpa [at'] using kind
+    simp [onwardOf, h, loop, at', kind]
 
 theorem again_onward (h : s.prod = "continue_stmt") {q : SPos}
     (loop : enclosingLoop c.f.body p (labelOf s.kids) = some q)
     (kind : ¬ ((stmtAt c.f.body q).map (·.stmt.prod) == some "for_stmt") = true) :
     enterWith c.f.body q 0 ∈ onwardOf c.f p s := by
-  simp only [onwardOf, h, loop]
-  simp [kind]
+  cases at' : stmtAt c.f.body q with
+  | none => simp [onwardOf, h, loop, at']
+  | some x =>
+    have kind : x.stmt.prod ≠ "for_stmt" := by simpa [at'] using kind
+    simp [onwardOf, h, loop, at', kind]
 
 theorem tested_onward (tests : testsValue s = true) :
     onwardOf c.f p s = enterWith c.f.body p 0 ::
@@ -360,7 +366,7 @@ theorem of_edge {f : SourceFn} {est own : List String} {target : Option Arrival}
       unfold throughCompletion at eq
       split at eq
       · subst eq
-        rw [node_other (by decide)]
+        rw [node_other (ph := 12) (by decide)]
         exact other
       · subst eq
         exact h _ rfl
@@ -532,11 +538,11 @@ theorem stmtRow_flows (texts : ReaderTexts prm src) (C : Stands c src pt pi t)
   -- The edges.
   have stands := node small
   have plain_ : ∀ {x : String}, pi.stmt.prod = x → x ≠ "for_stmt" → Goes t k := by
-    intro x h ne
+    intro x same ne
     rcases stands with h | h | h
     · exact .inl h
     · exact .inr (.inl h)
-    · exact .inr (.inr ⟨h.1, fun eq => ne (by rw [← h, C.prod, eq])⟩)
+    · exact .inr (.inr ⟨h.1, fun eq => ne (by rw [← same, C.prod, eq])⟩)
   have begun : ∀ {ph : Nat}, pt.phase = ph → ¬ (ph == 0) = true → Goes t k := by
     intro ph eq h
     rcases stands with h' | h' | h'
@@ -556,8 +562,9 @@ theorem stmtRow_flows (texts : ReaderTexts prm src) (C : Stands c src pt pi t)
       c.LeadsFrom (pt.pos, k) { fn := pt.fn, pos := a.1.1, phase := a.1.2 } := fun mem at_ eq =>
     C.point (onto mem at_ eq)
   have resumed : ∀ {a X}, X ∈ onwardOf c.f pt.pos pi.stmt → Goes t k → X = some a →
-      c.LeadsFrom (pt.pos, k) { fn := pt.fn, pos := (stmtContinuation info c.f pt.pos a).1.1,
-        phase := (stmtContinuation info c.f pt.pos a).1.2 } := fun mem at_ eq =>
+      c.LeadsFrom (pt.pos, k)
+        { fn := pt.fn, pos := (stmtContinuation info c.f pt.pos a).1.1
+          phase := (stmtContinuation info c.f pt.pos a).1.2 } := fun mem at_ eq =>
     C.point (C.continues (onto mem at_ eq))
   have jump : ∀ {X est own first}, X ∈ onwardOf c.f pt.pos pi.stmt → Goes t k → RowFinishes (Flows c src (pt.pos, k))
       (edge (fun q _ => q) prm info c.f act pt.pos pt.phase est X first own) := fun mem at_ =>
@@ -736,7 +743,7 @@ theorem listStage_every {caller : String} {ph ph' : Nat} {r : List Tree × Nat �
     split at h
     · rename_i lists
       simp only [ret, lists, ↓reduceIte]
-      rw [if_neg (by omega), if_pos big]
+      rw [ite_eq_right (by omega), ite_eq_left big]
       rfl
     · cases h
   · cases h
@@ -774,7 +781,7 @@ theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn 
         rw [stmt] at stage
         exact listStage_every stage big
       unfold FnReads.node
-      rw [if_pos (by unfold leavePhase; omega), if_pos lists]
+      rw [ite_eq_left (by unfold leavePhase; omega), ite_eq_left lists]
     have from_ : ∃ k, c.node pt.pos pt.phase = (pt.pos, k) := by
       unfold FnReads.node
       split
@@ -832,7 +839,7 @@ theorem sourceRow_flows (texts : ReaderTexts c.prm c.src) (fn : c.src.fn? pt.fn 
           rw [stmt] at stage
           simp [stage]
         unfold FnReads.node
-        rw [if_pos (by rw [← same]; exact big), none_, same]
+        rw [ite_eq_left (by rw [← same]; exact big), none_, same]
         rfl
       rw [eq]
       exact stmtRow_flows texts there joins ends (fun _ => rfl) (fun no => absurd big no)
