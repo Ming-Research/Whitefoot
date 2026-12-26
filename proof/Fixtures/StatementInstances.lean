@@ -627,7 +627,7 @@ inductive After (c : Code2) : FactsCarry → FactsCarry → Prop
       After c k0 (SecondCaseWalk.advance c k m)
 
 def reading (k : FactsCarry) (f : Frame SourcePt) : ArrivalAt secondCaseStateSetting :=
-  arrivalRead secondCaseStateSetting (fun _ => ()) referentBinding (some k.records) [] f k.prev
+  arrivalRead secondCaseStateSetting ValidityDigest.ofTrace referentBinding (some k.records) [] f k.prev
 
 def valuation (k : FactsCarry) (f : Frame SourcePt) : SValuation :=
   witnessValuation secondCaseSource (reading k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })

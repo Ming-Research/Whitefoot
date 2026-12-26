@@ -301,7 +301,7 @@ private def Made.sym (t : Made) (src : Source) : SrcCode firstCaseStateSetting :
 
 private def Made.run (t : Made) (src : Source) (c : SrcCode firstCaseStateSetting) : List String :=
   runProblemsOf { source := src, params := t.params }
-    ({ src, sym := c, derives := firstCaseDerives, hist := fun _ => (), referent := referentBinding } :
+    ({ src, sym := c, derives := firstCaseDerives, hist := ValidityDigest.ofTrace, referent := referentBinding } :
       FactsSpec firstCaseStateSetting)
 
 private def Made.failures (t : Made) : List String :=
