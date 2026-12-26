@@ -96,7 +96,7 @@ def attempts (x : Site) (row : Row Pt) (cut : Cut) : Bool :=
     match execRow x.strand.reach (Row.beforeAccess x.frame.point n row) x.machine.store [] with
     | .ok s _ _ => some s
     | .stuck _ => none
-  attemptRealizes x.ctx x.low.prog (fun p => some p) x.strand.reach x.strand.frames x.val x.machine.store
+  attemptRealizes x.ctx x.low.prog { node := fun p => some p } x.strand.reach x.strand.frames x.val x.machine.store
     x.frame.act before x.input x.node cut.1 cut.2.1 cut.2.2
 
 /-- Whether the premise accepts the row stopped after `n` accesses by an
@@ -115,7 +115,7 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
   let j := x.frame.point.2
   let entry := x.machine.store
   let a := (x.node.evs.take n).foldl (fun st e => (evStep x.ctx st e).1) x.input
-  let rt := stackRootTy x.low.prog (fun p => some p) x.strand.frames s
+  let rt := stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s
   let trace := (x.machine.afterRow x.strand.id s acc).trace
   let opened := match b.openBinder j, b.openState j entry act with
     | some y, some q =>

@@ -346,7 +346,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]
-    exact (view.pendingPosition_frames (R := R) older dest t).trans position
+    exact (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) older dest t).trans position
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that pushes a frame is an ordinary call or an update. -/
@@ -423,7 +423,8 @@ def CallSpares (R : Realized C P Ty) (store : Store) (act fresh : ActId) (args :
 entry, the caller waits on it, every older frame keeps agreeing and the call
 spares what the caller holds valid (`CallSpares`). The
 passed holders' selections come from `RowBoundarySelected` at the
-boundary before the call's event. -/
+boundary before the call's event. What the call passes has its parameters'
+types. -/
 private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
@@ -448,10 +449,12 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.call fa actuals ws name false)).1 = true) :
-    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧ CallSpares R store f.act
-      (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
-      (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
-        (.call fa actuals ws name false)).1 := by
+    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
+      CallSpares R store f.act
+        (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
+        (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
+          (.call fa actuals ws name false)).1 := by
   have hc : (Ev.call (Ty := Ty) fa actuals ws name false).callee = some (fa, ws) := rfl
   obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
@@ -493,7 +496,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
       y hy hv v found
   have pending := h.pendingCall hp hm hs hr hb hn he hk hu tr hcb hen ctrl clear
   exact ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits
-    pending, cb, hcb, fun z hz hv w found => ⟨spares z hz hv w found, clear z hz hv w found⟩⟩
+    pending, cb, hcb, values, fun z hz hv w found => ⟨spares z hz hv w found, clear z hz hv w found⟩⟩
 
 /-- Block F, part 3, at an atomic update: the callee's frame agrees on
 entry, the caller waits on it with the saved destination ready for the
@@ -501,7 +504,7 @@ result, every older frame keeps agreeing and the call spares what the caller
 holds valid (`CallSpares`). The first operand's take or
 read and its old value come from the update's access record, the passed
 holders' selections from `RowBoundarySelected` at the boundary before the
-update's event. -/
+update's event. What the call passes has its parameters' types. -/
 private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
@@ -526,10 +529,12 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
       (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
         (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true) :
-    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧ CallSpares R store f.act
-      (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
-      (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
-        (.update p fa actuals ws)).1 := by
+    R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+      ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
+      CallSpares R store f.act
+        (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests
+        (evStep (ctxAt R.tc (R.pr fn) b j) (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
+          (.update p fa actuals ws)).1 := by
   have hc : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
   obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
@@ -612,7 +617,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have clear := ctx.updateClear he rfl ok type addr pend sel matched
   have pending := h.pendingUpdate hp hm hs hr hfn hb hk hu tr hcb hen result clear position
   refine ⟨h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits
-    pending, cb, hcb, fun z hz hv w found => ⟨spares z hz hv w found, fun d hd => ?_⟩⟩
+    pending, cb, hcb, values, fun z hz hv w found => ⟨spares z hz hv w found, fun d hd => ?_⟩⟩
   rw [List.mem_singleton.mp hd]
   exact clear z hz hv w found
 
@@ -632,6 +637,7 @@ private theorem callEntry_of_obligations (row : RowEventsAgreeShared) (others : 
       frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
         b f.act dests [] o = true ∧
       R.AllAgree m' ∧ ∃ cb, R.prog[fa]? = some cb ∧
+        ArgumentValues R.tc store (R.rootTy st.frames store) cb args ∧
         CallSpares R store f.act (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests o := by
   obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
     ho, tr, hag⟩ := h.callResume row hp hm hs hr
@@ -668,8 +674,25 @@ theorem callSpares_of_obligations (row : RowEventsAgreeShared) (others : OtherSt
       frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace (R.rootTy st.frames store)
         b f.act dests [] o = true ∧
       CallSpares R store f.act (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args cb dests o := by
-  obtain ⟨fn, j, b, o, fa, point, body, out, enter, agree, _, cb, callee, spares⟩ :=
+  obtain ⟨fn, j, b, o, fa, point, body, out, enter, agree, _, cb, callee, _, spares⟩ :=
     callEntry_of_obligations row others selected h hp hm hs hr
   exact ⟨fn, j, b, o, fa, cb, point, body, out, enter, callee, agree, spares⟩
+
+/-- What a call passes has its parameters' types in the store its row leaves:
+each reference selects places of the type its parameter states, which hold
+values of that type. -/
+theorem callValues_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
+    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fa : Nat} {cb : Body Ty}
+    (enter : R.nodeOf entry = some (fa, 0)) (body : R.prog[fa]? = some cb) :
+    ArgumentValues R.tc store (R.rootTy st.frames store) cb args := by
+  obtain ⟨_, _, _, _, _, _, _, _, enter', _, _, _, body', values, _⟩ :=
+    callEntry_of_obligations row others selected h hp hm hs hr
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter'))
+  obtain rfl := Option.some.inj (body.symm.trans body')
+  exact values
 
 end Kernel

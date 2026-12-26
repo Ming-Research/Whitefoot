@@ -1229,15 +1229,17 @@ theorem Standing.step {src : StepSource} (made : HandlesNotMade c env m)
 
 /-- At the start only the named constants' roots hold a value, and no
 constant holds a handle [CONST-2]. -/
-theorem Standing.start (c : C) : Standing K (Machine.start c : Machine P) := by
+theorem Standing.start (c : C) (held : ∀ o ∈ (Code.entryStart (P := P) c).handles, K o) :
+    Standing K (Machine.start c : Machine P) := by
   refine ⟨⟨Machine.start_roots_nodup c, fun o mem => ?_⟩, fun t ht joins o has => ?_, fun t ht => ?_⟩
   · obtain ⟨⟨r, h⟩, root, has⟩ := List.mem_flatMap.mp mem
-    obtain ⟨x, v, const, _, rfl⟩ := Machine.start_root_mem root
-    have static := List.all_eq_true.mp (Code.consts_static (P := P) c) (x, v) const
-    have none_ : v.handles = [] := HandleCount.no_handles (by simpa using static)
-    have has : o ∈ v.handles := has
-    rw [none_] at has
-    cases has
+    rcases Machine.start_root_mem root with here | ⟨x, v, const, _, rfl⟩
+    · exact held o (here.handles_mem has)
+    · have static := List.all_eq_true.mp (Code.consts_static (P := P) c) (x, v) const
+      have none_ : v.handles = [] := HandleCount.no_handles (by simpa using static)
+      have has : o ∈ v.handles := has
+      rw [none_] at has
+      cases has
   · cases List.mem_singleton.mp ht
     cases has
   · cases List.mem_singleton.mp ht

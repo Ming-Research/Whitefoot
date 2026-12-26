@@ -82,7 +82,12 @@ theorem held_own (h : Runner c env J T L n os o x st k) {a : ActId} (there : a �
     · rw [nothing_below h ht (Lineage.shorter own pre le)]
       exact self _
   rw [activations_held]
-  rcases StrandOrigins.holder h.stage.reach there owner h.look with held | ⟨_, done⟩
+  have inner : a.1 ≠ [] := by
+    obtain ⟨_, edge⟩ := h.waiter.members _ h.listed
+    intro root
+    rw [root, edge] at own
+    simp at own
+  rcases StrandOrigins.holder h.stage.reach there inner owner h.look with held | ⟨_, done⟩
   · exact held
   · rw [h.live] at done
     cases done

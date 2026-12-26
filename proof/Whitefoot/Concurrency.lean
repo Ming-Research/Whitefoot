@@ -268,11 +268,6 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
       Judges.pairPermits] at pair
     simpa [member, List.getD, h] using pair.1.1
 
-/-- The handles of objects a held value is or holds. -/
-def Held.handleList : Held → List ObjId
-  | .owned v => v.handles
-  | _ => []
-
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
 def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=

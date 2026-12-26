@@ -260,8 +260,8 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keep ((h.rel.emit _ _).drop act) (Machine.emit_strands _ _ _)).set r hs hid
-          (.of_frames hsteps hfr)
+        exact (h.keep ((h.rel.emit _ _).drop act ⟨x, hs, .inl ⟨_, hp⟩⟩)
+          (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr)
   row := fun h ok src => h.keep ((frameWalk c env s).row h.rel ok src)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := fun h hs hid _ fr _ adv _ _ => h.set (h.rel.set hs hid fr) hs hid adv
@@ -347,7 +347,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
     (reach : Reaches c env (Machine.start c) m) : (m.strands.map (·.id)).Nodup := by
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
-    ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
+    ⟨inv_start c, by simp [Machine.start, Machine.startAt, List.nodup_cons]⟩
     (fun m m' src _ h step => by
       cases src with
       | strand s =>

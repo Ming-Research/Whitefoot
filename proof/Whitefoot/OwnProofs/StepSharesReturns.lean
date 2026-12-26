@@ -162,7 +162,7 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' :
   {ctl : Control P}
 
 /-- A return's node ends with its return, of at most one value. -/
-theorem ret_last {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem ret_last {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {node : Node Ty} {act : ActId} {r : List Owned}
     (control : controlMatches c fn prog nodeOf val a node.evs store act (.ret r) = true) :
     (∃ z q, node.evs.getLast? = some (.ret z q)) ∧ r.length ≤ 1 := by

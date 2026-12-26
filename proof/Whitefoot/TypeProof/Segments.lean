@@ -28,12 +28,6 @@ def gapsOf : List Nat → List Nat
   | a :: b :: rest => (b - a) :: gapsOf (b :: rest)
   | _ => []
 
-/-- The numbers parts of integer words hold. -/
-def wordsOf : Parts → Option (List Nat)
-  | .nil => some []
-  | .full (.int _ _ z) rest => (wordsOf rest).map (z.toNat :: ·)
-  | _ => none
-
 /-- A run of segments of lengths `ns`, each element `fill` [OP-13]. -/
 def segmentsMake (ns : List Nat) (fill : Owned) : Owned :=
   .agg false 0 (.full (.int 64 false ns.length) (.full (.int 64 false ns.sum) (.full (.int 64 false 0)

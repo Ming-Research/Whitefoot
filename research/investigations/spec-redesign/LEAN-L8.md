@@ -112,6 +112,12 @@ proved of it and which are open. Every statement that needs one takes
 | `measures` | a measure's facts hold of the value it measures | L3 |
 | `const_bounds` | a named const's bounds hold its folded value | L3 |
 | `parts_distinct` | two steps that name one part of a value are one step, so a write at one offset leaves every other element as it was | L3 |
+| `run_slots` | A type a run is formed of has its slots at the part `Layout.slots`. A type that forms ranges has the slot of an offset at that offset, in every value and in the cell L4 reads (TYPE-12, WIN-1). | L3 |
+| `slots_aligned` | Where two contents hold the same in the words an offset's slot is found from, the offsets that select a slot in both select one slot exactly where they are equal, whatever the two lengths are. | L3 |
+| `support_beside_len` | The words an offset's slot is found from lie apart from the word of the length, which only bounds the offsets. | L3 |
+| `slot_within_both` | An offset below the lengths of two contents that hold the same in the words its slot is found from selects one slot in both (WIN-1). | L3 |
+| `window_parts` | `next` and `free` hold the slot of no offset below the length, and `last` that of the greatest alone (WIN-2). | L3, with L6's selector interpretation |
+| `row_keeps` | An operation table row that does not write a window it is passed whole leaves it an aggregate of its variant and number of parts, with every layout word and every part a step reaches as it was but where its record's effect row writes (OP-17, EFF-1), and an offset below both lengths reaches a part before and after. `rowRefs` says which parameter names which window. | L5, with L6's effect rows |
 | `part_present` | a value of a type holds a value at each part a step reaches | L3 |
 | `slot_inside` | in a value of a type whose subscript selects one element (`selectsElement`), each offset below the measure `len` selects a slot. The `len` of `Segments` counts segments, which may be empty | L3 |
 | `equal_values` | two values of an equality type are equal where the steps into fields and payload fields reach all they hold, no part having elements, and find the same variants and integers | L3 |
@@ -188,8 +194,9 @@ read premise of `DerivesSound`.
   group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of six pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items, with
-  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts, but for what
-  parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts and
+  [that of #1824](S5-PREMISES/1824.md) for the objects an execution starts with,
+  but for what parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
   from the open statements of #1992 to #1995
@@ -1515,7 +1522,12 @@ gives no evidence for the nested call.
 `ReadMap.requests` retains the normalized occurrences and their
 ordered scopes. `mapSelections` treats the two legs separately.
 `knownSelection` checks the version, covering row or occurrence
-before `mapLeg` can take a projection. The checked rewrite rejects
+before `mapLeg` can take a projection. A read under a binder that its
+term does not name is the same read as one outside the binder
+(`ReadUse.forms`), so either occurrence covers the other's. An occurrence whose
+position is widened observes every element below the length, so it covers a read
+at any subscript there (`State.observes`): where a clause reads `v^[k]` for each
+`k`, the read `v^[i]` is known. The checked rewrite rejects
 use of a request for a sibling field. An unprotected observation has
 a fresh private input, including for an indexed family under binders.
 `ReadInput.content` checks validity at the source and uses the store
@@ -1582,7 +1594,7 @@ passed, including all ten examples and both overlapping-argument proofs.
 
 | Witness | Earlier failure | Correction and source |
 | --- | --- | --- |
-| `MovingIndex` | Changing the target of the index reference changed the slot from 0 to 1. The old formal version gave 7 where the arrival holds 9. | `positionsKept` checks each normalized dependency of a frozen subscript, including current referent versions. "The values a point reads" says what it asks of such a referent. When the check fails, `mapLeg` needs an independent input from that arrival. A widened position already protects every candidate suffix. |
+| `MovingIndex` | Changing the target of the index reference changed the slot from 0 to 1. The old formal version gave 7 where the arrival holds 9. | `State.depKept` checks each normalized dependency of a frozen subscript, including current referent versions. "The values a point reads" says what it asks of such a referent. When the check fails, `mapLeg` needs an independent input from that arrival. A widened position already protects every candidate suffix. |
 | `ElementAddress` | Forming an ordinary reference at logical offset 0 of a range starting at 1 gave the base's slot 0. | `RefTarget.projection` retains the parent. Use `RangeSource.address` to resolve the captured physical slot and the relative version path before the suffix. This also applies to a payload selection. |
 | `CaptureStep` | A second witness could change an undeclared capture while retaining coverage and the length. The loop checked a different key from the one it published. | `ActsTaken` and `SymRun` carry the constraints below. `HeaderInfo.summaryName` names the same value in the header, the supplied valuation and `SummaryHolds`. |
 | `IndexSupport` | Changing the length from 1 to 0 invalidates offset 0 despite leaving its former element alone. | `layoutPaths` supplies the measured word and L3's extra support. `layout_setAt` and `layout_put` give the lookup after a disjoint part or store write. The extra start-word control checks a failed lookup too. |
@@ -1774,7 +1786,7 @@ and passed after the smallest fix, made as a commit of its own.
 | --- | --- | --- | --- | --- |
 | `PairedShapes` | `P unchanged` of an integer and an aggregate: `Owned.same` is false, so `bnot` of it holds in the source, while the `paired` relation of the two values had no truth value | `evalRel`'s `paired` arm (L7, `RelMeaning.lean`) is false of two values of different kinds | [`f8c50f481`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831257604/job/156878798828) | [`d7c054842`](https://github.com/Ming-Research/Whitefoot/actions/runs/50831252215/job/156878779276) |
 | `RangeLength` | the rewrite reads a range's `len` as its captured length, of type `u64`, while the source's read has a type only where the referent's type has the measure `len`; a setting gave `pair` elements and no `len` | the law `element_len`: a type with elements has the measure `len` | [`9f02afa3e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836927335/job/156898598297) | [`0053ba82a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836926061/job/156898590294) |
-| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.available` and `ReadUse.selectionAgrees` require each element place of a range to hold an owned value or nothing | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
+| `RangeHeldElement` | a range element place holding a reference: the source's read through the range is defined with no value, while the projection holds nothing there | `ReadUse.selectionAgrees` requires each element place of a range to hold an owned value or nothing, and `ReadUse.available` a value of the element type (`ElementsHeld`, #2074) | [`3f4f153f3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836932305/job/156898615128) | [`a7aa01c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836936887/job/156898631238) |
 | `BoundReferent` | a setting gave the integer type a referent, so formation accepted `i^` of a range clause's bound variable `i`, which the map rewrote as a value of the state while the source's bound variable has no referent | the law `int_no_referent` | [`c2756b5e2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836949638/job/156898676807) | [`381439e25`](https://github.com/Ming-Research/Whitefoot/actions/runs/50836942973/job/156898653938) |
 
 The float case of O3875 (`P unchanged` of a float compared bitwise before
@@ -1850,16 +1862,16 @@ correction. Each instance has a section in `Fixtures/StateCounterexamples.lean`.
 
 | Section | What failed | The correction |
 | --- | --- | --- |
-| `ConstantMoved` | A kept position may be a named constant, whose value at entry `positionsKept` takes for its value at the point. Nothing said that the two stores hold the same constants, and the read gave 7 where the arrival holds 9. | `ReadSources` asks `ConstantsKept` between the two stores for each read. |
-| `UnobservedPosition` | A kept position may read another referent, whose entry version agrees with the store only at what its own formal observes. That formal observed nothing, the referent moved from 0 to 1, and the read gave 7 for 9. | `positionsKept` asks that the formal of each referent the position reads observe that read. |
-| `ForeignParameters` | That formal lists the read but freezes a name in it by a parameter the other formal does not have, so it compares another position. | `positionsKept` asks that both formals have one parameter list. |
-| `ForeignReferent` | That formal lists the read but observes its referent at another type than the reference's, where the read observes nothing. | `positionsKept` asks that the two types be the same. |
+| `ConstantMoved` | A kept position may be a named constant, whose value at entry `State.depKept` takes for its value at the point. Nothing said that the two stores hold the same constants, and the read gave 7 where the arrival holds 9. | `ReadSources` asks `ConstantsKept` between the two stores for each read. |
+| `UnobservedPosition` | A kept position may read another referent, whose entry version agrees with the store only at what its own formal observes. That formal observed nothing, the referent moved from 0 to 1, and the read gave 7 for 9. | `State.depKept` asks that the formal of each referent the position reads observe that read. |
+| `ForeignParameters` | That formal lists the read but freezes a name in it by a parameter the other formal does not have, so it compares another position. | `State.depKept` asks that both formals have one parameter list. |
+| `ForeignReferent` | That formal lists the read but observes its referent at another type than the reference's, where the read observes nothing. | `State.depKept` asks that the two types be the same. |
 | `SlotPastLength` | A position a formal does not freeze is compared at the offsets below the measure `len`, and no law said that a subscript selects no slot past it. | The law `StateLaws.slot_outside`. |
 | `EntryRetyped` | An entry version `valuesFor` is given could have another type than its root's current version, at which the reference's path is resolved. | The statement asks that the two types be the same. Every caller passes versions that have it: `entryRoots` gives a root one version. |
 | `UnobservedContent` | A formal's observation below a selection that fails is the same of every content and of none, so a version with no content, or with one outside its type's range, agreed with a store that holds a value. | `formalAgreement` asks of an observed referent that is no range that the version have a content exactly where the store does, and that both lie in their type's range. |
 | `RowStorage` | A row's positions were resolved by the subscript's slot map, which `slot_outside` bounds by `len`. A write of a window's `next`, or of the second of two segments of two elements, named no slot, and one of all elements of that run named two of the four. The last was so before the law too. | The setting's `rowSlots` names storage slots, for all elements as for the other selectors, and `observePath` goes straight to them. |
 
-`MovingIndex` is unchanged and passes: `positionsKept` refused its position by
+`MovingIndex` is unchanged and passes: `State.depKept` refused its position by
 the version of the referent, and still does.
 
 The first two sections and `ForeignParameters` were first asserted as the
@@ -3122,7 +3134,16 @@ type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
-acceptance derived them (`typeInvariantRejections`).
+acceptance derived them (`typeInvariantRejections`). Of an object the
+execution starts with, it carries it from the start. There the trusted base
+gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
+state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+the reader's map between the two views' types (`Reader.ownType`). That this is
+the type an atomic statement on the object reads takes the map to be right,
+which `DescribePremises.types` and `.bindings` say
+(`proof/Whitefoot/OwnTypes.lean`). `Fixtures/SafetyControls.lean` shows that
+`TypesMatch` refuses a map that gives a type with an invariant and one without
+the same type, and a map that gives an object's state none.
 
 **Runs.**
 
@@ -3461,7 +3482,7 @@ when that root is itself a formal referent.
 | `WriteKeepsCovered`, `EdgeActsCovered` | `ActTaken` gives actual target, `WriteGives`, successful update and path separation. Use the same-root update and disjoint observation lemmas for a write, fresh placement for a declaration. Apply the layout argument above at each selecting prefix. | `StoreTyped` on actual paths, capture preservation and the earlier version for old facts. |
 | `CallContinuationCovered` | `CallReturned` frames physical observations outside substituted writes. Realize effect cases from the returned store within them. | Resolve each argument occurrence at the pre-call or returned version, with independent observations where needed (`callReadMapAgrees_of`). |
 | `JoinKeepsCovered`, `HeaderCoversEveryIteration` | `joinFormed` keeps shared formal descriptors fixed. Use the chosen input's agreement without unioning known paths. Apply `UnwrittenKept` outside header writes. `atArrival` projects the iteration's store through the original formal capture and `headerBases` overlays written paths. | `withSummaries` uses the input binding to distinguish formal roots even when they overlap. `SummaryInputs` witnesses ordinary indices. The choice takes the holder's reference, a run with its slots included, from that input. `SummaryFrom` keeps the choice, with no active path for an expired capture. Use input typing and REF-2 validity at use. |
-| `ValuesForCovered`, `coversUnder_models` | Preserve the same comparison by old-node agreement. Copy it to the point frame. | Use the projection lemma on known occurrences, checking frozen dependencies with `positionsKept`, and the source observation on independent ones. |
+| `ValuesForCovered`, `coversUnder_models` | Preserve the same comparison by old-node agreement. Copy it to the point frame. | Use the projection lemma on known occurrences, checking frozen dependencies with `State.depKept`, and the source observation on independent ones. |
 
 | Statement (block) | Places and choices are the arrival's | Chooses among each join's remaining inputs | Current agreement by root kind | Each content meets `typedHeld` | Entry content and `typedHeld` at each entry version | The facts the state had | The facts the transfer adds | `WellFormed` of the new state |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -3806,7 +3827,10 @@ stores, and names no call:
   mapped names hold the content the reference selects (`LegHolds`) and that
   a range's length is its number of elements (`LengthHolds`).
 - `mapAlternatives_value` concludes the same of a reference of several
-  paths, from the content of the independent inputs and one path taken.
+  paths, from one path taken. Where the state shows every path in its root's
+  version (`State.alternativeReads`), the value is the read of the path
+  taken, as `let c = r^;` has it, and is no input. Otherwise it is an
+  independent input, whose content the lemma takes.
 - `targets_grow` and `sourceAt_of_targetAt` carry a reference's targets and
   the place one names to a later state.
 - `reqs` is the reads of a referent the clauses ask for in one store, with

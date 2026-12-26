@@ -32,9 +32,7 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
   ∃ w, captureContents s h = some w ∧
     match h with
     | .ref _ _ => typedHeld σ (.owned w) ty = true
-    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ∃ el, σ.element ty = some el ∧
-        ∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome ∧
-          ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
+    | .range b es _ => es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧ ElementsHeld σ s ty es
     | _ => False
 
 /-- The root `x` of a state holds a value at an arrival [OWN-17], an owned one
@@ -100,7 +98,7 @@ at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
 true of the machine there (`OwnershipPremises.holds`). -/
 def InvariantRootsLive : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+    EveryDescribed fun R src _ _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -110,7 +108,7 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 
@@ -119,6 +117,6 @@ it was passed that a postcondition reads, since EFF-5 holds what the other
 arguments write apart from it. -/
 def ReturnsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
-    EveryDescribed fun R src _ m prior => ReturnReads R src m prior
+    EveryDescribed fun R src _ _ m prior => ReturnReads R src m prior
 
 end Kernel

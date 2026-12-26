@@ -134,6 +134,15 @@ def secondCaseProg : OwnProgram String := [
       cNode [.scopeExit [[lowerT, upperT, iT, moreT]]] [8],
       cNode [.ret (some (.leaf (cUse sumT))) none] []] }]
 
+/-- Whether a value is a value of the primitive type of a name: `u64`, `u8`
+or `unit`. -/
+def namedScalar (t : String) (v : Owned) : Bool :=
+  match v with
+  | .int 64 false n => t == "u64" && inRange 64 false n
+  | .int 8 false n => t == "u8" && inRange 8 false n
+  | .unit => t == "unit"
+  | _ => false
+
 /-- The cells chapter 7 reads of the program's types, standing for chapter
 6's (L3, #762), with the values the fixtures' table gives these types: the
 integers, `unit` and the prelude's `Bool` copy; the exit status is a copy
@@ -155,6 +164,7 @@ def secondCaseCells : TypeCells String where
   primitive t := t == "u64" || t == "u8" || t == "unit"
   releaseAction _ := false
   word := "u64"
+  scalar := namedScalar
 
 /-- Source point on entry to each lowered node [GRAM-13]. The test at the
 backedge and the following branch see the same new header values. -/

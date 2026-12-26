@@ -75,7 +75,7 @@ theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView n x.
   · rw [view.root _ (show RootBelow n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
   · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed d hd
-    exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) hs d t).trans h4⟩
+    exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) hs d t).trans h4⟩
 
 omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
@@ -128,7 +128,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
       change fa' = fa2 at eq
       subst fa'
       refine ⟨fa2, ja', b2, t2, hn2, h2, h3, ?_⟩
-      exact (view.pendingPosition_frames (R := R) (frames := z :: zs) hs d t2).trans h4
+      exact (view.pendingPosition_frames (R := R) (frames := z :: zs) (List.cons_ne_nil _ _) hs d t2).trans h4
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.

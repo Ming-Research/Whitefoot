@@ -45,14 +45,15 @@ theorem launchesSeparate_of_runs {c : C} {r : LaunchReading P Q T}
     exact F.apart l l' pair answered sl sl'
   · exact widened _ _ launching l l' pair answered same sl sl'
 
-/-- For a source's code with sites, whose views have their members. -/
-theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T}
-    (members : ViewsHaveTheirMembers c J r.views) (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r)
+/-- For a source's code with sites, whose views have their members, whatever
+its entry receives. -/
+theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T}
+    (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r) (facts : LaunchFactsHold c env J r)
     (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   have site : ∀ (m₀ : Machine SourcePt) (f : Frame SourcePt), LaunchingAt c env m₀ f →
-      ∃ s, c.siteAt f.point = some s ∧ f.point.caller = none := by
+      ∃ s, c.code.siteAt f.point = some s ∧ f.point.caller = none := by
     rintro m₀ f ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩
-    obtain ⟨s, _, here, caller, _⟩ := SiteCode.launch_row row
+    obtain ⟨s, _, here, caller, _⟩ := SiteCode.launch_row (c := c.code) row
     exact ⟨s, here, caller⟩
   refine launchesSeparate_of_runs (fun m₀ f launching => ?_) (fun m₀ f launching => ?_) facts widened
   · obtain ⟨s, here, caller⟩ := site m₀ f launching

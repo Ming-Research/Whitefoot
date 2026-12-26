@@ -298,7 +298,7 @@ end Spared
 
 /-! ## From the moment to the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- The records a row makes after others are the last events of its trace. -/
 theorem afterRow_more {P : Type} {n : Machine P} (recording : n.record = true) (s : StrandId) (store : Store)
@@ -405,9 +405,9 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
 
 /-- A reference of the state's roots that is valid at an arrival's machine is
 valid at each arrival that counts references as its moment does. -/
-theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {t : Array Event} {ends : List Root}
     (moment : R.Moment src m prior s f t ends) {a : ArrivalAt (R.setting src)}
     (valid : R.ValidIn src f.readAct t ends (SPt.of f.point) a) :
@@ -425,8 +425,8 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
   rw [here]
   have now : (R.setting src).refValid (R.history src m.trace) (.binding f.act x.1) = true := now
   rw [(h.validity m.trace (.binding f.act x.1)).1] at now
-  have good : ∀ n, Reaches (R.code src) env (Machine.start (R.code src)) n →
-      (w.realized src env).Reached n ∧ (w.realized src env).AgreedRun n := fun n reach => owned_reached h free reach
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
+      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => owned_reached h free reach
   -- A moment whose trace the machine's goes on from, no scope left to end.
   have plain : ∀ (t : Array Event) (new : List Event), m.trace = t ++ new.toArray →
       (∀ e ∈ new, Elsewhere f.act e) →
@@ -451,13 +451,13 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have reach := newest_reached (execution_suffix (m :: prior) n earlier ex sub0)
     have owned := (good n reach).1
     have record := ExitHistory.recording owned
-    have mine : stepBy (R.code src) env n s = some n1 := by
+    have mine : stepBy (R.started src start received) env n s = some n1 := by
       cases from_ with
       | strand z =>
         by_cases same : s = z
         · rw [same]
           exact step
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.strand z) reach step).1 s same changed).1
+        · have gone := ((frameRecords _ _ (R.started src start received) env n n1 (.strand z) reach step).1 s same changed).1
           rw [row.running] at gone
           cases gone
       | host z =>
@@ -469,7 +469,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain ⟨st1, callers, found1, mode1, frames1, owes, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     obtain ⟨st2, found2, _, _, new, trace2, quiet2, owed⟩ :=
-      runs_since (R := w.realized src env) (act := f.act) good found1 mode1 frames1 own prior m ex sub ready.1
+      runs_since (R := w.realized src env start received) (act := f.act) good found1 mode1 frames1 own prior m ex sub ready.1
         fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by simp only [List.length_cons] at size; omega)
           g2 ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
     have nothing : st2.pending = [] := by
@@ -536,7 +536,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
       have there := newest_reached (execution_suffix (m :: prior) n' later ex sub)
       rw [← read_own h free there found (by rw [frames]; exact List.mem_cons_self), own, reads]
     obtain ⟨_, _, _, _, new, trace, quiet, _⟩ :=
-      runs_since (R := w.realized src env) (act := f.act) good found mode frames own prior m ex sub ready.1
+      runs_since (R := w.realized src env start received) (act := f.act) good found mode frames own prior m ex sub ready.1
         fun n2 rest sub2 size g2 own2 ready2 => row.last n2 rest sub2 (by omega) g2
           ((rows n2 rest (sub2.trans (List.suffix_cons _ _)) g2 ready2).mpr own2) ready2
     exact plain n'.trace new trace quiet

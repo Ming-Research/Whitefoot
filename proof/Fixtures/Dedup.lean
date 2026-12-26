@@ -1128,7 +1128,7 @@ example : RowsFollowRenaming loopTwice := by
   · row_names
 
 example : DedupedAt loopTwice loopDeduped realL "main" 1 2 := by
-  refine ⟨rfl, rfl,
+  refine ⟨rfl, rfl, rfl,
     fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
   obtain rfl := siteL_2 hs
@@ -1358,7 +1358,7 @@ example (env : Env) : RealizesCalls overlapCode env progO realO := by
       rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
 example : DedupedAt overlapCode overlapDeduped realO "main" 0 1 := by
-  refine ⟨rfl, rfl,
+  refine ⟨rfl, rfl, rfl,
     fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
   obtain rfl := site_eq (l := layoutO) (pt₀ := (0, 1)) hs (by decide)

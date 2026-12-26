@@ -1,0 +1,137 @@
+import Whitefoot.DescribeProof.ClauseReads.ReturnUses
+import Whitefoot.DescribeProof.ClauseReads.Joined
+import Whitefoot.StateProof.RunConstants
+
+/-!
+# What a call's return reads is there (part L8)
+
+The clauses a call's continuation adds are read in the machine in which the
+call ended (`ReturnReads`). They are formed in the callee's context, since the
+continuation is (`continuation_formed`), and the named constants they read hold
+their values, which the caller's acts and the call keep (`constants_after`).
+
+Where the row carried the call out in place, or joins a started call
+(`joined_passes_none`), each parameter holds a value and no clause reads through a
+reference. Where the callee's body ran, what is left is that each reference
+parameter a clause reads through is there at the end (`PassedAtReturn`), and
+`returnReads_of_passed` gives the reads from it.
+-/
+
+namespace Kernel
+
+namespace ClauseReads
+
+open StateProof
+
+variable {R : Reader} {src : SourceProgram}
+
+/-- The clauses of a call's return are formed where the call is. -/
+theorem returnShape_of {σ : StateSetting} {info : CallInfo σ} {st : State σ} (h : info.formedIn st = true) :
+    ReturnShape info := by
+  unfold CallInfo.formedIn CallInfo.returnsFormed at h
+  simp only [Bool.and_eq_true] at h
+  exact ⟨h.2.1, List.isEmpty_iff.1 h.2.2.1, Option.isNone_iff_eq_none.1 h.2.2.2⟩
+
+/-- A continuation of an accepted program's code from a point with a state is
+formed in that state after the acts that evaluate the arguments. -/
+theorem continuation_formed (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {q p : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) : info.formedIn (st.applyAll before) = true := by
+  have state : stateAt (R.symbolic src) (R.derives src) p = some st := state
+  have listed : p ∈ SymCode.order (R.symbolic src) :=
+    (DescribeProof.Formed.states_fed (R.symbolic src) (R.derives src) p st state).1
+  have next : q ∈ SymCode.order (R.symbolic src) := by
+    refine code.1.2.2 q (.inr ⟨p, ?_, listed⟩)
+    rw [into]
+    exact List.mem_singleton.2 rfl
+  have here := code.2 q next
+  simp only [SymCode.formedAt, Bool.and_eq_true] at here
+  have here := here.2
+  rw [into] at here
+  simp only [Into.formedIn] at here
+  rw [state] at here
+  simp only [Option.map_some, Option.getD_some, Bool.and_eq_true] at here
+  exact here.1.2
+
+/-- The named constants stand in the store a call's return reads: the
+execution holds them where the call was made, and neither the acts that
+evaluate the arguments nor the call changes them. -/
+theorem constants_after (reads : R.Reads src) {env : Env} {start : EntryStart} {received : start.Formed}
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) {made : Machine SourcePt}
+    (mem : made ∈ ms) {a a1 a2 : ArrivalAt (R.setting src)} (store : a.store = made.store)
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {inputs args : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) st before a a1 inputs args) {v : SValuation} (hv : args v)
+    (kept : ConstantsKept (R.setting src).toRelSetting a1.store a2.store) (x : String)
+    (hx : ((R.setting src).constant x).isSome = true) : (a2.store.get? ⟨.constant x, []⟩).isSome = true := by
+  obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
+  obtain ⟨w, hw, -⟩ := (reads.constants x ty k hk).2
+  have stands : made.store.root? (.constant x) = some (.owned w) := constants_stand (reaches_of_mem ex mem) hw
+  have first := (acts_keepConstants taken hv).2.2 x ty k hk
+  rw [store] at first
+  have last : a2.store.get? ⟨.constant x, []⟩ = some (.owned w) :=
+    (kept x ty k hk).symm.trans (first.symm.trans stands)
+  rw [last]
+  rfl
+
+/-- Each reference parameter that a clause of a return reads through is there
+in the machine in which the callee's body ended (`PassedThere`): the reference
+the callee was passed is still valid, and what it names holds what its type
+says, in the store before the call and in the one after it. -/
+def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) :
+    Prop :=
+  ∀ s act made earlier g strand store events entry passed dests resume,
+    CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
+    ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
+    inputs args params v,
+    SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    R.stateAt src (SPt.of g.point) = some st →
+    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args → args v →
+    CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ReturnArgs (R.setting src) (st.applyAll before) info v params →
+    ∀ h rs atEnd, CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+    a2.history = R.history src atEnd.trace →
+    (∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
+    ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, ∀ atEntry, u.selection = some atEntry →
+      ∀ e ∈ params, e.name = u.root → ((R.setting src).referent e.ty).isSome = true →
+        PassedThere (R.setting src) a1.store a2.store a2.history atEntry e
+
+/-- What a return's clauses read is there, where each reference its callee was
+passed is. -/
+theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) (there : PassedAtReturn R src m prior) :
+    ReturnReads R src m prior := by
+  refine ⟨?_⟩
+  intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
+    state traced taken given hv covers passed ended kept ends posts
+  have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
+    fun x ty k h => (reads.constants x ty k h).1
+  have formed := continuation_formed code into state
+  have shape := returnShape_of formed
+  have mem : made ∈ m :: prior := List.mem_cons_of_mem _ (row.before.subset List.mem_cons_self)
+  have stand := constants_after reads ex mem (a := R.reading src made earlier s g) rfl taken hv kept
+  obtain ⟨atEnd, ends, history, same⟩ := ends
+  cases ends with
+  | inPlace c noCall noJoin eq owned =>
+    exact return_available_values laws plain shape formed passed ended stand owned
+  | joined dest next t under n later h rs child returns alone to_ entry =>
+    have none_ := joined_passes_none reads into row.row
+    refine return_available_values laws plain shape formed passed ended stand fun e he => ?_
+    rcases (passed.2.2 e he).2 with ⟨_, w, _, held, _⟩ | ⟨r, _, look, _⟩
+    · exact ⟨w, held⟩
+    · rw [none_] at look
+      cases look
+  | body entry given_ dests resume h rs callee atEntry =>
+    obtain ⟨named, _, w, held, _⟩ := ended
+    refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
+      (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
+    exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
+      inputs args params v into state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
+      atEntry history same
+
+end ClauseReads
+end Kernel

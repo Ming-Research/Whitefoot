@@ -66,7 +66,7 @@ namespace RowEdits
 
 /-- The control of a step whose node ends with an update calls. -/
 theorem update_call [DecidableEq Ty] {q : Place} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (pending : ctl.pendingDest = [q])
     {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (last : evs.getLast? = some (.update p f args ws)) :

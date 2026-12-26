@@ -366,7 +366,8 @@ theorem rootPlain (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (
     (live : u.ended = none) : ∃ x, u.strand? [] = some x ∧ x.member = false := by
   have span := ((preserves all reach live).interval (.refl _) (Lineage.initial c E u) reach (.refl u)).2
   obtain ⟨x, look, same⟩ := span.strand []
-    { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } rfl
+    { id := [], frames :=
+      [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } rfl
   exact ⟨x, look, same.member⟩
 
 /-- The host produces for no member. -/
@@ -643,7 +644,8 @@ theorem owing (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E (Mach
     ?_ ?_ reach
   · intro t y hy _ q hq
     have inside : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+    have eq : y = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } :=
       List.mem_singleton.mp inside
     subst eq
     cases hq

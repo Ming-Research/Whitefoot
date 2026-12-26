@@ -5992,9 +5992,11 @@ def reads := (callReadMap stSetting before info).2
 def answered := (v [("answer", o 0)]).supply (reads.batch stSetting frame)
 #guard (usesOf info).all fun u => u.selection == none || (u.mapped reads).isSome
 #guard after.facts.any (·.id == "look postcondition 0") && covered after a answered
--- The fact is of the value read: with 2 there it does not hold.
-#guard (reads.deref "q").any fun key =>
-  !covered after a (answered.supply [(key, some (.owned (pairV 2 0 0)))])
+-- The fact is of the value read, which is that of `s`: one that says 2 of it
+-- does not hold.
+#guard reads.inputs.isEmpty && !covered (callContinuation stSetting before
+  { info with contract := { info.contract with
+      ensures := [{ route := none, body := .rel (.cmp .eq (.field (deref "q") "lo") (lit 2)) }] } }) a answered
 
 end JoinedReference
 
@@ -6362,9 +6364,11 @@ def mapped (k : Nat) : Option Int :=
 #guard before.WellFormed && info.formedIn before && [0, 1].all fun k => covers before a (v k)
 #guard (before.singleTarget "r").any fun t =>
   targetAt cx before (v 0) a.store t (range 0) (T.arr u64) && !targetAt cx before (v 1) a.store t (range 1) (T.arr u64)
--- Why the elements must be the path's: the other row is read at entry.
+-- Why the elements must be the path's: the other row changed since the entry.
+-- The state gives the range none of its content.
 #guard evalInt cx.toRelSetting (frame 0) element == some 3 && mapped 0 == some 3
-#guard evalInt cx.toRelSetting (frame 1) element == some 6 && mapped 1 == some 5
+#guard evalInt cx.toRelSetting (frame 1) element == some 6 &&
+  (contentIn (evalAll cx (v 1) before) "r").isNone && mapped 1 != some 5
 
 end RangeElsewhere
 
@@ -6825,7 +6829,7 @@ end MovingIndex
 /-! ## ValuesForCovered: a constant the two stores hold at different values
 
 A formal's version agrees with the store at the positions its contract
-observes, each evaluated in the activation's entry store. `positionsKept`
+observes, each evaluated in the activation's entry store. `State.depKept`
 takes a named constant as such a position, and the clause reads the constant
 in the store at the point. Where the entry store holds 0 for `N` and the
 store at the point 1, the version agrees at position 0 alone, and the read at
@@ -6876,7 +6880,7 @@ The slot `p^[deref q]` reads depends on the referent of `q`. The version of
 that referent agrees with the store at what the formal of `q` observes
 alone. In the state below, which `State.WellFormed` admits, the formal
 observes nothing, so the referent moves from 0 to 1 under its entry version.
-`positionsKept` asked only that the root still have that version, so the
+`State.depKept` asked only that the root still have that version, so the
 read took slot 0 of the version of `p^` and gave 7 where the arrival holds 9.
 It now asks that the formal observe the read. A formal that `formalReads`
 gives observes every read of its parameter in the contract, the one of the
@@ -6913,7 +6917,7 @@ another place. Both formals below list each read of the clause, and the one of
 clause reads the constant `N`, 0 in both stores. So that formal compares
 position 1 of `q^`, the clause reads position 0, and position 0 moves from 0
 to 1 under the entry version of `q^`. The read gave 7 where the arrival
-holds 9 while `positionsKept` did not compare the parameter lists. Formals
+holds 9 while `State.depKept` did not compare the parameter lists. Formals
 of one signature have one parameter list. -/
 
 namespace ForeignParameters
@@ -6963,7 +6967,7 @@ The state gives that version no path, so it maps no read of `q^`. The formal
 of `q` lists the read of the index `q^[0]` and observes nothing there, so slot
 0 of `q^` moves from 0 to 1 under its entry version. The value mapped for
 `p^`, read at the index's value 1, gave 7 where the arrival holds 9 while
-`positionsKept` did not compare the two types. A state built by `entryRoots`
+`State.depKept` did not compare the two types. A state built by `entryRoots`
 gives these nodes one type. -/
 
 namespace ForeignReferent
@@ -7197,11 +7201,12 @@ open EqualExtents
 def temp := operands.perform (formSlice left 1)
 def original := witnessFor [slot 0] 1
 def other := witnessFor [slot 1] 1
--- Coverage alone cannot tell which length-one range the preceding
--- act formed. The declaration observes that difference.
-#guard covers temp machine original && covers temp machine other
+-- The state gives a length-one range the element its act formed it of, and
+-- no content where the values hold another, wherever the frame's reference is.
+#guard covers temp machine original && !covers temp machine other
 #guard realizesSlice left [slot 0] 1 && !realizesSlice left [slot 1] 1
-#guard !covers (named left) (withBinding 7) original && covers (named left) (withBinding 7) other
+#guard !covers (named left) (withBinding 7) original && !covers (named left) (withBinding 7) other
+#guard covers (named right) (withBinding 7) other
 
 example : ActOutput operands (formSlice left 1) original original :=
   ⟨fun _ _ => rfl, fun _ _ => rfl⟩
@@ -8263,8 +8268,7 @@ def update : Act cx := .through "viaR" [] (.value "zero") "put"
   covers joined (visit i) w && joined.bindingsApart ["r"] && joined.readsTarget "J r" &&
     es.map (·.root) == [if i == 0 then "x" else "y"] &&
     es.all (fun t => targetAt cx joined w (visit i).store t (.ref (pl t.root)) u64) &&
-    frameReads cx f [deref "r"] && mapped.2.inputs.length == 1 &&
-    (mapped.2.deref "r").any fun key => sameHeld (w.own key) (some (o (if i == 0 then 3 else 7)))
+    frameReads cx f [deref "r"] && mapped.2.inputs.isEmpty
 def reads (i : Nat) : Bool :=
   let (st, m) := mapped
   let memo := evalAll cx (supplied i) st

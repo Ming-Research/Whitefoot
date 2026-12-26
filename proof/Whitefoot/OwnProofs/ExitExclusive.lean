@@ -91,7 +91,7 @@ theorem own_head {i : StrandId} {f f' : Frame P} {callers : List (Frame P)}
 theorem start_framesOwn {C : Type} [Code C P] {c : C} :
     FramesOwn (Machine.start c : Machine P).strands := by
   intro y hy g hg
-  simp only [Machine.start, List.mem_singleton] at hy
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
   subst hy
   simp only [List.mem_singleton] at hg
   subst hg
@@ -134,7 +134,7 @@ theorem atomic_frames {C : Type} [Code C P] {c : C} {env : Env} {m m₂ : Machin
 /-- A step of any strand from a machine a realized run reaches keeps each
 strand's frames its own. -/
 theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
-    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m m' : Machine P} {s : StrandId} (hrm : Reaches c env (Machine.start c) m)
     (hsh : StrandsShape tc prog nodeOf m) (hinv : FramesOwn m.strands)
@@ -310,7 +310,7 @@ open Strands in
 each strand's frames are its own. -/
 theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C} {env : Env}
     {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     (hreal : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) :
     StrandsShape tc prog nodeOf m ∧ FramesOwn m.strands := by

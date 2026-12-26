@@ -73,8 +73,8 @@ def readings : List (SPos × Bool) :=
 
 /-- Where the reading gives a guard the truth type, as it does in its block,
 the acts give its value a node of that type. -/
-theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (takes : ExpressionsTake R src env m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+theorem truth {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (takes : ExpressionsTake R src env start m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     {callers : List (Frame SourcePt)} {o header seen next} (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
     (runs : strand.frames = f :: callers) {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)

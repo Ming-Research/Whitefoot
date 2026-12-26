@@ -1105,12 +1105,28 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     refine StackKeys.none.push ?_ fun _ h => (by cases h)
-    rintro q ⟨_, _, _, _, _, p, _, v, saved, _⟩
-    obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
-    cases root
+    rintro q ⟨fn, j, b, pt, body, p, _, v, saved, selects⟩
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
+    obtain ⟨ts, targets⟩ := selectors_targets selects
+    obtain ⟨_, arg, _⟩ := StartState.reference saved targets
+    have args := (StartState.realized reach.1).args b body
+    obtain ⟨y, t, par, named⟩ := StartState.reference_names reach.1 body arg (by rw [targets]; rfl)
+    obtain ⟨w, one, two, _⟩ := entry_pair args.names args.copies par
+    have nd := (Code.entryStart_formed (P := P) R.code).args
+    have same : v = w := by
+      have found := EntryStart.lookup_of_mem nd arg
+      rcases named with eq | eq
+      · rw [eq, EntryStart.lookup_of_mem nd one] at found
+        exact (Option.some.inj found).symm
+      · rw [eq, EntryStart.lookup_of_mem nd two] at found
+        exact (Option.some.inj found).symm
+    subst same
+    exact List.all_eq_true.mp (args.values.selectors y t par v one) q selects
   | @step m m' src run step _ _ old =>
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
