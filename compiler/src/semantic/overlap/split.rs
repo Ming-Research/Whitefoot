@@ -73,7 +73,9 @@ impl<'f> Splits<'f> {
         collect_introduced(body, &mut introduced);
         let mut updates = Updates::new(self, places, introduced, None);
         let mut scalar = Scalar::default();
-        if !updates.scalar(body, &mut scalar) {
+        if !updates.scalar(body, &mut scalar)
+            || scalar.cell.is_some_and(|(accumulator, _)| !updates.only_combined(body, accumulator))
+        {
             return Split::Undescribed;
         }
         updates.collect(body);
@@ -196,20 +198,40 @@ impl<'s, 'f> Updates<'s, 'f> {
         }
     }
 
-    /// Whether every whole binding declared outside that the body sets is
-    /// one, and each `set` combines it under one operation; notes it.
+    /// Whether every binding declared outside that the body sets, whole or a
+    /// field of its own, is one, and each `set` combines the whole of it under
+    /// one operation; notes it. A leaf holds a binding as a value, so a write
+    /// of a field would end with the leaf; what a `set` writes below a
+    /// reference, a box or a subscript is storage the leaf reaches in place.
     fn scalar(&self, statements: &[CheckedStatement], scalar: &mut Scalar) -> bool {
         statements.iter().all(|statement| {
+            if let CheckedStatement::Set {
+                target: CheckedSetTarget::Storage(target),
+                ..
+            } = statement
+                && target.binding().is_some_and(|binding| {
+                    !self.introduced.contains(&binding) && !self.places.is_reference(binding)
+                })
+                && !target
+                    .path
+                    .iter()
+                    .any(|step| matches!(step, CheckedPlaceStep::BoxReferent(_) | CheckedPlaceStep::Subscript(_)))
+            {
+                return false;
+            }
             if let CheckedStatement::Set {
                 node_path,
                 target: CheckedSetTarget::Place(target),
                 value,
                 ..
             } = statement
-                && target.fields.is_empty()
+                && (target.fields.is_empty() || !self.places.is_reference(target.binding))
                 && !target.declares
                 && !self.introduced.contains(&target.binding)
             {
+                if !target.fields.is_empty() {
+                    return false;
+                }
                 let combined = (!self.places.is_reference(target.binding))
                     .then(|| combine_of(target.binding, value))
                     .flatten()
@@ -226,6 +248,45 @@ impl<'s, 'f> Updates<'s, 'f> {
             nested_bodies(statement)
                 .into_iter()
                 .all(|nested| self.scalar(nested, scalar))
+        })
+    }
+
+    /// Whether the body does nothing with `accumulator` but combine it: a
+    /// leaf's own value of it begins at the identity, so it is not the value
+    /// in order anywhere else. One iteration alone may use it so with no write
+    /// shared.
+    fn only_combined(&self, statements: &[CheckedStatement], accumulator: BindingId) -> bool {
+        let whole = ResolvedPlace::binding(accumulator);
+        let names = |binding: BindingId| {
+            binding == accumulator
+                || self.places.is_reference(binding) && {
+                    let named = self.owners(binding);
+                    named.is_empty()
+                        || named
+                            .iter()
+                            .any(|place| self.places.overlaps(&UnprovedSeparations, place, &whole))
+                }
+        };
+        statements.iter().all(|statement| {
+            let mut combined = 0;
+            if let CheckedStatement::Set { target, .. } = statement {
+                if target.binding() == accumulator {
+                    // The operand its update combines.
+                    combined = 1;
+                } else if names(target.binding()) {
+                    return false;
+                }
+            }
+            let mut mentions = 0;
+            for expression in evaluated(statement) {
+                visit(expression, &mut |expression| {
+                    mentions += usize::from(named_binding(expression).is_some_and(names));
+                });
+            }
+            mentions == combined
+                && nested_bodies(statement)
+                    .into_iter()
+                    .all(|nested| self.only_combined(nested, accumulator))
         })
     }
 

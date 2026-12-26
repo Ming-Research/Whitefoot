@@ -80,7 +80,7 @@ fn split(items: &str, shared: &[usize], outlives: bool) -> Split {
                 statement: statement.clone(),
                 shared: shared.iter().map(|write| written[*write].clone()).collect(),
                 outlives,
-                written_places: Vec::new(),
+                written_places: None,
             }],
             ..Permitted::default()
         };
@@ -210,10 +210,17 @@ fn a_scalar_one_iteration_uses_in_another_form_is_undescribed() {
         ("its value is stored after the update", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  set hist[at] = total;\n}"),
         ("its value is stored before the update", "if at == 3_u64 {\n  set hist[at] = total;\n  set total = total +wrap 1_u64;\n}"),
         ("its value is tested", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  if total < 9_u64 {\n    set hist[at] = k;\n  }\n}"),
+        ("its value is read through a reference", "if at == 3_u64 {\n  let seen = &total;\n  set hist[at] = seen^;\n  set total = total +wrap 1_u64;\n}"),
+        ("it is written through a reference too", "if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  let seen = &total;\n  set seen^ = k;\n}"),
         ("a field of a binding is written", "if at == 3_u64 {\n  set one.x = k;\n}"),
     ];
     let found = cases.map(|(why, body)| (why, shown(&split(&looped(body), &[], true))));
     assert_eq!(found, cases.map(|(why, _)| (why, "undescribed".to_owned())));
+    let named = looped("if at == 3_u64 {\n  set total = total +wrap 1_u64;\n  set hist[at] = seen^;\n}");
+    let before = "  for (k in 0_u64..count) {";
+    assert_eq!(named.matches(before).count(), 1);
+    let named = named.replace(before, &format!("  let seen = &total;\n{before}"));
+    assert_eq!(shown(&split(&named, &[], true)), "undescribed", "its value is read through a reference from before the loop");
 }
 
 /// One answer for every two ends.

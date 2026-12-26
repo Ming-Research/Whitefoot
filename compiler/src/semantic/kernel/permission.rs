@@ -199,7 +199,7 @@ impl Permissions {
                     shared: counted.shared.clone(),
                     outlives: counted.outlives,
                     // #2079 takes them out of what lowering reads.
-                    written_places: Vec::new(),
+                    written_places: None,
                 })
                 .collect(),
         }

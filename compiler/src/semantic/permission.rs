@@ -451,7 +451,7 @@ impl FunctionPermissions {
                     statement: judged.statement.clone(),
                     shared: judged.shared.clone(),
                     outlives: judged.outlives,
-                    written_places: judged.written_places.clone(),
+                    written_places: Some(judged.written_places.clone()),
                 })
                 .collect(),
         }
