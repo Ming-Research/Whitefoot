@@ -36,7 +36,6 @@ open ReadyArrivalsProof
 
 /-- Chapter 9 reads no type here, since no function is given to it. -/
 local instance : TypeSys String where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -119,7 +118,7 @@ def reader (c : SourceCodeK)
   cells _ := secondCaseCells
   bodies _ := []
   answers _ _ _ _ := false
-  bodyTypes := inferInstance
+  bodyTypes _ := inferInstance
   Clause := Unit
   clauseReads := inferInstance
   functions _ := []
@@ -178,7 +177,7 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex x hx
+  · intro ms ex _ x hx
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -265,7 +264,7 @@ def headersPass {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obl
     match x.2 with
     | .header e eacts h =>
       match stateAt c derives e with
-      | some est => (headerRejection derives h (SymCode.formed c x.1) (est.applyAll eacts)
+      | some est => (headerRejection derives h (est.applyAll eacts)
           ((SymCode.nextInputs c x.1).filterMap fun (p, acts) =>
             (stateAt c derives p).map (·.applyAll acts))).isNone
       | none => true

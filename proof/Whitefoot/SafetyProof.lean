@@ -1,5 +1,8 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyMachine
+import Whitefoot.TypingProof
+import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
@@ -15,7 +18,8 @@ import Whitefoot.ConcurrencyProof.StatementStops
 `ChaptersGiveSafety` composes the chapters: for every reader, every program
 it accepts and every environment the trusted base allows, if some witness
 meets the chapters' premises, then no execution of the program from an entry
-that takes nothing is stuck, every recorded fact holds and none has a race.
+that takes nothing is stuck, every recorded fact holds in those that overlap
+no members, and none has a race.
 
 It is the composition and not the safety statement, which is `NeverStuck`,
 `FactsHold` and `RaceFree` at the reader that reads every view from the
@@ -23,9 +27,9 @@ records (#762). Three things stand between them.
 
 1. That the construct table's rows meet `RealizesProgram` is proved of one
    program (`firstCase_realizes`) and not of every program (#1225). The
-   relation itself admits no overlapped run, self-tail transfer, host call,
-   host input or end of the execution (#1888), and no closing of a shared
-   handle and no creation of a frozen object or a one-word cell (#1899). The
+   relation itself admits no overlapped run (#1890), no self-tail transfer
+   (#1889), and no closing of a shared handle and no creation of a frozen
+   object or a one-word cell (#1899). The
    witness takes only a program within the limit of `ViewPremises` (#1891).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. One of them stands at every call of a
@@ -48,10 +52,11 @@ namespace Kernel
 
 open ReadyArrivalsProof
 
-/-- The composition, for an entry that takes nothing. The four statements
+/-- The composition, for an entry that takes nothing. The seven statements
 it takes first are the parts' own, each stated for every code. -/
 def ChaptersGiveSafety : Prop :=
   OwnershipStepsProgress → CallStepsProgress → StepStaysCovered → ChapterTwelveRaceFree →
+  EventReadsTyped → TypedRowsEnd → FormedRowsEnd →
   ∀ (R : Reader) (src : SourceProgram) (permits : HostPermits) (env : Env),
     R.Accepts src → R.TrustedBase permits src env {} →
     (∃ w : Witness R, ChapterPremises w src env) →
@@ -98,39 +103,29 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
   rw [none] at race
   cases race
 
-/-- The symbolic code describes the code: every execution has a newest
-machine, which is of one of the two kinds. -/
-theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
-    Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of := by
-  intro ms ex
-  cases ms with
-  | nil => exact (ex : False).elim
-  | cons m prior =>
-    rcases memberKinds m with kind | kind
-    · exact h.inOrder.describes free m prior ex kind
-    · exact h.overlapped.describes free m prior ex kind
+/-- In an execution that overlaps no members every ready strand is covered, by
+part L8's statements. -/
+theorem coveredInOrder (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m) :
+    ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) :=
+  describedRunsCovered (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+    (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (m :: prior)
+    (h.inOrder.describes free m prior ex none_)
 
-/-- Where every ready strand is covered, no strand is stuck for a reason of an
-operation's, a subscript's or a run's. -/
-theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env)
-    (cov : CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of) :
+/-- No strand is stuck for a reason of an operation's, a subscript's or a
+run's: in an execution that overlaps no members by the states that cover it,
+in any other by the premise about the members' obligations. -/
+theorem operationsExcluded (covered : StepStaysCovered) (accepts : R.Accepts src)
+    (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
     StopsExcluded (R.code src) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
   rcases memberKinds m with kind | kind
-  · exact h.inOrder.stops free m prior ex kind (cov _ ex) s why stuck
-  · exact h.overlapped.stops free m prior ex kind (cov _ ex) s why stuck
-
-/-- Every ready strand is covered, by part L8's statements. -/
-theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : StatePremises (R := R) src env)
-    (free : RaceFreeRuns (R.code src) env) :
-    CoveredRuns (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of :=
-  describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
-    (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
-    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (h.describes free)
+  · exact h.inOrder.stops free m prior ex kind (coveredInOrder covered accepts h free ex kind) s why stuck
+  · exact h.overlapped free m prior ex kind s why stuck
 
 /-- The trusted base's condition on the supplied definitions, stated over the
 reader's layout, is chapter 9's over the witness's realization, which takes
@@ -144,6 +139,7 @@ from the two views' agreement. -/
 theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
     (free : RaceFreeRuns (R.code src) env) :
     RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal :=
+  letI := R.bodyTypes src
   viewsRealize SiteCode SourcePt R.BodyTy R.Clause (R.code src) env (R.cells src) (R.answers src) (R.bodies src)
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
@@ -175,9 +171,9 @@ theorem statementsDefined (accepts : R.Accepts src) (own : OwnershipPremises w s
     (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
     StatementsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.statementStops_never (R := w.realized src env)
-    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals reach stuck
 
 /-- SHARE-2 and SHARE-3: each guard of an accepted source only reads, and
 reads one-word cells only before the statement's point. -/
@@ -185,10 +181,10 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
     (h : ContextPremises w src env) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source) :
     GuardsAreDefined (P := SourcePt) (R.code src) env := fun free _ _ _ reach stuck =>
   StatementStops.guardStops_never (R := w.realized src env)
-    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts)
-    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.walks free)
-    (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free) own.transfers
-    own.named
+    (siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts)
+    (codeRealizes accepts own free) (own.holds free) own.constants (own.handles free) (own.quiet free)
+    (own.walks free) (own.starts free) own.waits (own.contents free) (own.types free) own.literals (own.headers free)
+    own.transfers own.named
     (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck
 
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
@@ -201,14 +197,28 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach
+  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts reach
       (noMemberWaits choice h free reach s) stuck owner with statement | guard
   · exact statementsDefined accepts own h texts free m s why reach stuck statement
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
 
+/-- Each read of the code gives a value of its place's kind: the ownership
+premises give what chapter 7's statement of one event's reads asks. -/
+theorem readsOfRuns (eventReads : EventReadsTyped) (accepts : R.Accepts src) (h : ChapterPremises w src env)
+    (free : RaceFreeRuns (R.code src) env) :
+    ReadsTyped (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.types.runs :=
+  readsTyped_of (R := w.realized src env) eventReads partBoundariesHold
+    (fun m reach => (reached_of_realizes (R := w.realized src env)
+      (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
+      (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free) (h.ownership.starts free)
+      h.ownership.waits (h.ownership.contents free) (h.ownership.types free) h.ownership.literals m reach).1)
+    (h.ownership.attempts free) (h.ownership.headers free) h.ownership.transfers h.ownership.named
+    (h.rows.references free)
+
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
-    (covered : StepStaysCovered) (accepts : R.Accepts src)
+    (covered : StepStaysCovered) (eventReads : EventReadsTyped) (typedRows : TypedRowsEnd)
+    (formedRows : FormedRowsEnd) (accepts : R.Accepts src)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src))
     (h : ChapterPremises w src env) (free : RaceFreeRuns (R.code src) env) :
@@ -218,25 +228,28 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     owned SiteCode SourcePt R.BodyTy (w.realized src env) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      (h.ownership.handles free) (h.ownership.quiet free)
+      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
       (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.code src) env .contexts :=
     contextStopsExcluded accepts h.ownership choice h.contexts h.rows.texts free
+  have reads := readsOfRuns eventReads accepts h free
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites h.contexts.follow h.rows.texts reach
+    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites
+      (sitesFollow_of_formed h.contexts.sites) h.rows.texts reach
       (noMemberWaits choice h.contexts free reach s) stuck).1 owner
   | some o =>
     cases o with
-    | form => exact h.rows.form m s why reach stuck owner
-    | typing => exact h.rows.typing free m s why reach stuck owner
+    | form => exact formStopsExcluded formedRows env h.rows.formed m s why reach stuck owner
+    | typing => exact typingStopsExcluded typedRows h.rows.typed reads m s why reach stuck owner
     | unmodeled => exact h.rows.modeled m s why reach stuck owner
     | ownership => exact own m s why reach stuck owner
     | contexts => exact ctx m s why reach stuck owner
     | operations =>
-      exact h.states.stops free (runsCovered covered accepts h.states free) m s why reach stuck owner
+      exact operationsExcluded covered accepts h.states free m s why reach stuck owner
     | calls =>
       have noRelease : ReturnsLeaveNoReleaseWork (R.code src) env := fun m s reach =>
         ⟨fun e => own m s _ reach e ownership_owns.1, fun e => own m s _ reach e ownership_owns.2.1,
@@ -245,19 +258,27 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         own m s why reach e (by rw [eq]; exact ownership_owns.2.2.2)
       have joined : ChildrenJoinedBeforeLeave (R.code src) env := fun m s reach =>
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
-      exact progress R.BodyTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
+      letI := R.bodyTypes src
+      exact progress R.BodyTy R.Clause SiteCode SourcePt (R.cells src) (R.functions src) (R.code src) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural h.calls.members
-        (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
+        (suppliedCodeConfined w supplied)
+        (valuesWellTyped_of typedRows h.rows.typed reads (h.calls.realizes free) rfl)
+        h.calls.cells.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
-  intro owned progress covered races R src permits env accepts base ⟨w, h⟩
+  intro owned progress covered races eventReads typedRows formedRows R src permits env accepts base ⟨w, h⟩
   have free := racesExcluded races base.choice h.contexts
-  refine ⟨fun m reach => stuckExcluded owned progress covered accepts base.choice base.supplied h free m reach,
+  refine ⟨fun m reach => stuckExcluded owned progress covered eventReads typedRows formedRows accepts base.choice
+      base.supplied h free m reach,
     ?_,
     fun m reach => free m reach⟩
-  intro ms ex x hx
-  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
-    ((executionFrom_start ms).mp ex) x hx
+  intro ms ex none_ x hx
+  have ex := (executionFrom_start ms).mp ex
+  cases ms with
+  | nil => exact (ex : False).elim
+  | cons m prior =>
+    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
+      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx
 
 end Kernel

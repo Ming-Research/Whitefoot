@@ -47,8 +47,8 @@ callee resolves to, a function of the source or a function a declaration
 names that the rows carry out as an operation [CALL-6] (L6, L13); the type of
 a literal's value, of an expression at a position, of a reference to a value
 of a type, and of the state of the object a handle of a type names [SHARE-1]
-(L3); and each loop's header invariants and each invariant statement, their
-measures read (L7); and what OP-17 judges of an operation (L5). -/
+(L3); each loop's header invariants, each invariant statement and each counted
+loop's separation certificate, their measures read (L7); and what OP-17 judges of an operation (L5). -/
 structure SourceStateParams (σ : StateSetting) where
   entry : SourceFn → Option (EntrySig σ)
   declared : String → Option (DeclaredFn σ)
@@ -58,6 +58,7 @@ structure SourceStateParams (σ : StateSetting) where
   stateOf : σ.Ty → Option σ.Ty
   headerInvariants : SourceFn → SPos → List HeaderInvariant
   localInvariant : SourceFn → SPos → Option LocalInvariant
+  separation : SourceFn → SPos → Option SeparationCertificate
   /-- What the operation table says of a row's act in the state before it, by
   the act's row and operands. Acceptance refuses an act it does not read. -/
   rowReading : State σ → String → List String → Option RowReading
@@ -402,11 +403,15 @@ end
 /-- The first row of a statement that moves a part, `holdRow`: each held
 atom's value, named by the binding that holds it from there on, a moved part
 read where it stands; then the end of each owner, which leaves its root
-without a value once what is left of it is released [WIN-3, STATE-3]. -/
+without a value once what is left of it is released [WIN-3, STATE-3]. A move of
+a measure has none: a measure is a `u64`, and a value whose type may be copied
+is not moved [OP-15, OWN-16], while the row would take the place's last step for
+a field of its base. -/
 def partMoveActs {σ : StateSetting} (rd : ActReads σ) (fuel : Nat) (pos : SPos) (m : PartMove) (nm : String → String) :
     Option (List (Act σ)) := do
   let holds ← m.held.mapM fun (x, a) => do
     let taken := if (movedPart? a).isSome then Tree.node a.prod (a.kids.drop 1) else a
+    guard !((movedPart? a).isSome && taken.kids.any fun p => (rd.measure p).isSome)
     let (acts, v) ← atomActs rd (nm x) fuel taken
     return acts ++ [Act.declare x (binderName x pos) v (nm s!"{x} version")]
   return holds.flatten ++ m.ended.map fun r => .write r [] .consumed (nm s!"{r} ended")

@@ -109,22 +109,30 @@ end Frame
 
 end GuardReads
 
-open GuardReads PlaceReads in
-/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
-read. None is of a one-word cell: a guard reads bindings, constants and what
-its reference variables select, and a selected place lies at a root of a type,
-which a cell's word is not. -/
-theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+open GuardReads in
+/-- What a strand's frame has where it evaluates the guard of an atomic
+statement: its node begins the statement and does nothing else, the frame
+agrees with the state on entry to the node, and the statement's binding names
+the state of the object, of the type it declares, which holds a value. -/
+theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
+    ∃ fn j b node a G x p guard t, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
+      m.store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩ []) ∧ b.decl? x = some (t, .ref) ∧
+      R.rootTy st.frames m.store (.state o) = some t ∧ holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
   obtain ⟨free, wait⟩ : st.holding = [] ∧ Strands.AtomicWait R.prog R.nodeOf f next := by
-    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨g, rest, o', h', seen', next', hf', hm', free, wait⟩ |
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'
@@ -134,8 +142,10 @@ theorem guardReadsDefined : GuardReadsDefined := by
       rw [hf] at hf'
       cases hf'
       exact ⟨free, wait⟩
+    · rw [hm] at hm'
+      cases hm'
   have stack := agreed.agree.2 live s st hs
-  rw [hf] at stack
+  rw [show st.awaited = [] by simp [Strand.awaited, hm], hf] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, _⟩ := stack
   rw [← hf] at agree
   obtain ⟨fn', j', b', node, point', body', atNode, _, x, p, guard, last⟩ := wait
@@ -145,7 +155,6 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain rfl := Option.some.inj body'
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
-  have input := Realized.ins_of_stateAt body state
   obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (agreed.share live s st hs f top).1
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -169,6 +178,24 @@ theorem guardReadsDefined : GuardReadsDefined := by
     simp only [hp, hm, words, Option.isSome_none, others, Bool.or_self, Bool.false_or, hf, List.head?_cons,
       Option.bind_some, statement, decl] at fit
     exact fit
+  rw [hp] at agree
+  exact ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
+    stateTy, fit⟩
+
+open GuardReads PlaceReads in
+/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
+read. None is of a one-word cell: a guard reads bindings, constants and what
+its reference variables select, and a selected place lies at a root of a type,
+which a cell's word is not. -/
+theorem guardReadsDefined : GuardReadsDefined := by
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+  have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
+  obtain ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
+    stateTy, fit⟩ := waiting_at reach live hs hp hm words others hf
+  obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
+  have input := Realized.ins_of_stateAt body state
   have present : m.store.placeExists ⟨.state o, []⟩ = true := by
     have held := fit
     unfold holdsFitExcept at held
@@ -275,7 +302,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
     have ready := FirstEvent.access ok
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨named, captured⟩, _⟩ := checked
+    obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
     have valid : ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y := by
       rintro y (through | key)

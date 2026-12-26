@@ -20,8 +20,8 @@ import Whitefoot.Front
 
 The three theorems of chapter 1, for every program: no execution of an
 accepted program reaches a stuck state [SAFE-1] (`Reader.NeverStuck`), every
-fact recorded at a point holds at every arrival there [SAFE-2]
-(`Reader.FactsHold`), and no execution has a race [SAFE-3]
+fact recorded at a point holds at every arrival there of an execution that
+overlaps no members [SAFE-2] (`Reader.FactsHold`), and no execution has a race [SAFE-3]
 (`Reader.RaceFree`).
 
 The judgments of the chapters read views of a program: chapter 7 a body of
@@ -127,9 +127,10 @@ structure Reader where
   cells : SourceProgram → TypeCells BodyTy
   bodies : SourceProgram → OwnProgram BodyTy
   answers : SourceProgram → Nat → Nat → Query BodyTy → Bool
-  /-- Chapter 9: the functions with their boundaries and nodes, and what
+  /-- Chapter 9: what it reads of a program's types, from the program's own
+  declarations; the functions with their boundaries and nodes; and what
   OWN-7's judgment reads at each node. -/
-  bodyTypes : TypeSys BodyTy
+  bodyTypes : SourceProgram → TypeSys BodyTy
   Clause : Type
   clauseReads : ContractReads Clause
   functions : SourceProgram → Prog BodyTy Clause
@@ -146,7 +147,7 @@ structure Reader where
   execution [EXEC-7]. -/
   inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
 
-attribute [instance] Reader.bodyTyEq Reader.bodyTypes Reader.clauseReads
+attribute [instance] Reader.bodyTyEq Reader.clauseReads
 
 namespace Reader
 
@@ -201,7 +202,7 @@ structure Accepts (src : SourceProgram) : Prop where
   modules : Modules.check R.moduleParams (R.fuel src) R.select R.judgments R.instances R.suppliedDecl
     (R.modules src) = .accept
   ownership : accepted (R.cells src) (R.answers src) (R.bodies src) = true
-  calls : Accepted (R.functions src) (R.nodeStates src)
+  calls : letI := R.bodyTypes src; Accepted (R.functions src) (R.nodeStates src)
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
@@ -318,7 +319,9 @@ supplies and no host module declares is one of its points; and each row at
 one of those ends in a control that no node kind owns, that is no overlapped
 run and whose continuations are its points, or returns one value for each
 declared result, and is not defined only for a reason chapter 9's judgments
-do not exclude. -/
+do not exclude. The guard of an atomic statement a definition begins is part
+of the condition (`ownedByNoKind`): its test, which the machine evaluates at a
+later step, is not defined only for such a reason either. -/
 def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) : Prop :=
   (∀ pt : P, l.supplied pt ≠ none → l.site pt = none) ∧
   ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
@@ -466,11 +469,15 @@ def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :
     ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
 
 /-- Every arrival of every execution of the program from `start` under `env`
-is at a point with a recorded state, and that state covers it: under the
-valuation STATE-1 gives the arrival, each root's version is what the store
-holds and each fact whose condition holds is true (`Covers`). -/
+that overlaps no members (`NoneTaken`) is at a point with a recorded state, and
+that state covers it: under the valuation STATE-1 gives the arrival, each
+root's version is what the store holds and each fact whose condition holds is
+true (`Covers`). A member that overlaps an earlier one may arrive before the
+earlier one has written, so nothing is said of an execution once it overlaps
+members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
+says what every place holds at the end of the members. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
-  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms →
+  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
         referentBinding (fromStart ms),
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
@@ -491,11 +498,11 @@ completed and takes no further step is then in one of the three other stops
 def NeverStuck : Prop :=
   ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
 
--- spec SAFE-2 9b42689014c6b053
+-- spec SAFE-2 1aefcc7900f2c705
 -- spec SAFE-2 f2993489237d8bce
 /-- The second theorem of the safety statement [SAFE-2]: every fact the
-checker records at a point of an accepted program holds at every arrival of
-an execution there. -/
+checker records at a point of an accepted program holds at every arrival there
+of an execution that overlaps no members. -/
 def FactsHold : Prop :=
   ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
 

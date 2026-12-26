@@ -331,6 +331,34 @@ theorem rootless_kept (laws : StateLaws σ) {st : State σ} {acts : List (Act σ
   revert rootless
   cases act <;> simp [DescribeProof.Formed.rooting, naming]
 
+/-- A name's type is kept too: the node it stands for stays. -/
+theorem type_kept (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, st.WellFormed = true →
+    st.actsFormed acts = true → DescribeProof.Formed.Rootless acts → ∀ {x : String} {t : σ.Ty},
+      st.tyOf (st.canon x) = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
+  | [], _, _, _, _, _, _, typed => typed
+  | act :: acts, st, wf, formed, rootless, x, t, typed => by
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, wf'⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1
+    refine type_kept laws (acts := acts) (st := st.perform act) wf' formed.2
+      (fun act' mem => rootless act' (List.mem_cons_of_mem _ mem)) ?_
+    obtain ⟨n, found, rfl⟩ := Extend.node?_of_tyOf typed
+    obtain ⟨mem, name⟩ := node?_mem found
+    have known : Known st x := by
+      cases alias_ : st.aliases.lookup x with
+      | some z => exact .inr (by rw [alias_]; rfl)
+      | none =>
+        have : st.canon x = x := canon_unaliased alias_
+        exact .inl (by rw [← this, ← name]; exact has_of_mem mem)
+    have names : naming act = true := by
+      have rootless := rootless act List.mem_cons_self
+      revert rootless
+      cases act <;> simp [DescribeProof.Formed.rooting, naming]
+    have canon : (st.perform act).canon x = st.canon x := by
+      unfold State.canon
+      rw [act_names laws wf formed.1 names known]
+    rw [canon, ← name]
+    exact tyOf_of_mem (wf_parts wf').1 (extends_.1.1 n mem)
+
 end FormsProof
 
 end Kernel

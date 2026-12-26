@@ -14,7 +14,8 @@ for the run and the code. `ViewsCoverWrites` and `ViewsCoverReads` are the
 two halves of the effect cover chapter 9 takes of part L4 (`RowCoverHyp`),
 and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
 (`ViewsProof/Guarded.lean`) says what `ViewsCoverReads` does of an atomic
-statement's guard, whose reads are accesses of no row.
+statement's guard, whose reads are accesses of no row, and
+`GuardReadsDeclared` puts them under the declared one.
 -/
 
 namespace Kernel
@@ -54,7 +55,7 @@ structure ViewPremises {T K : Type} [DecidableEq T] [ContractReads K] (tc : Type
 /-- The conjuncts of `RealizesProgram` that no judgment of the two views
 gives: the bodies' form and names, the entry, each step of a running frame,
 what the store owes to two places held apart (`CutEntriesApart`, #1891 and
-#814), and what a run keeps. #1225 owes the entry's node with the steps. -/
+#814), what the host gives (`HostValuesFit`), and what a run keeps. #1225 owes the entry's node with the steps. -/
 def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -66,7 +67,8 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
-  CreationsWalkTheirType c env tc bodies nodeOf ∧ CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
+  (CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧
+  CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
 
 /-- Code that realizes the rest realizes an accepted program whose two views
 agree: `programArgsApart` and `refArgsApart` follow from EFF-5 and OP-11,
@@ -84,8 +86,8 @@ def ViewsRealize : Prop :=
     RealizesRest c env tc pr bodies nodeOf val → RealizesProgram c env tc pr bodies nodeOf val
 
 /-- The write half of `RowCoverHyp`: each write of a step at a place its
-activation was passed (`PassedIn`) lies under a written path of chapter 9's
-body. -/
+activation was passed (`PassedIn`) lies under each cut of a written path of
+chapter 9's body. -/
 def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
@@ -93,15 +95,15 @@ def ViewsCoverWrites : Prop :=
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowWritesCovered R.code R.env prog r
 
 /-- The read half: each read of a step at a place its activation was passed
-lies under a path of chapter 9's body, or is of a descriptor word that says which place a
-position of such a path selects. -/
+lies under each cut of a path of chapter 9's body, or is of a descriptor word
+that says which place a position of such a cut selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
 
-/-- Two paths chapter 9 holds disjoint select places that do not overlap, at
+/-- Two paths chapter 9 holds disjoint select places that share no storage, at
 each machine whose cells are lawful, whose state answers truly and whose
 running frames hold well-formed references. -/
 def ViewsOverlapSound : Prop :=

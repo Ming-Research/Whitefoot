@@ -361,7 +361,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     {i : Into σ SPt} (mem : (SPt.of p, i) ∈ (buildFn prm sp src f settled).table) :
     p = entryOf f ∨
       (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧
-        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q) ∨
+        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q ∧ (SPt.of p, i) ∈ part.1) ∨
       ∃ r, joinedOf prm src f (fnChains prm sp src f) p = some r ∧ r.1 = (SPt.of p, i) ∧
         ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = none := by
   have named := (fn_nodup prm sp src f settled entry).2 _ mem
@@ -409,6 +409,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     obtain ⟨new, list, keys, _⟩ :=
       passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header"
         rest ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
+    have inPart := mem
     rw [shape, list, List.nil_append] at mem
     rcases List.mem_append.1 mem with mem | mem
     · exfalso
@@ -418,7 +419,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
         exact absurd (off eq (tagClass_headerInvariant n)) (by decide)
     · obtain ⟨_, dfn, dcaller, _⟩ := live_arrives prm sp src f e he
       have same := of_inj caller dcaller (named.trans dfn.symm) (Prod.mk.inj (List.mem_singleton.1 mem)).1
-      exact .inr (.inl ⟨q, part, hq, found, e, he, same.symm, headed⟩)
+      exact .inr (.inl ⟨q, part, hq, found, e, he, same.symm, headed, inPart⟩)
   · -- A point that is no header's.
     obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
     obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
@@ -494,7 +495,7 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
           (live_arrives prm sp src f e' he').1.1
         rw [a, b, same]
       rcases machine_entry prm sp src f settled entry dcaller mem with
-        same | ⟨q, part, hq, found, e', he', dst, headed⟩ | ⟨r, is, eq, e', he', dst, headed⟩
+        same | ⟨q, part, hq, found, e', he', dst, headed, _⟩ | ⟨r, is, eq, e', he', dst, headed⟩
       · exact absurd same (entry_later (g := f) rfl good.2 later)
       · have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
         rcases headerPart_takes prm sp src f settled found he ((alike e' he' dst).trans headed) with

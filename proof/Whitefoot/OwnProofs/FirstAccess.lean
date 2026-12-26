@@ -723,7 +723,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
   | start f args x =>
     exact source (fun p sp mem => List.mem_filterMap.mpr ⟨_, mem, rfl⟩) clean h
   | transfer => cases move
-  | storeRef | scopeExit | join | joinOne | atomicEnd => cases h
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => cases h
 
 /-! ### The first access of a node -/
 
@@ -989,7 +989,7 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
   have typed := callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem
   have names := RowOwners.evs_check _ named d.body d.atNode input split
   simp only [Bool.and_eq_true, List.all_eq_true] at names
-  obtain ⟨⟨roots, captured⟩, _⟩ := names
+  obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := names
   have held : ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true := by
     intro i hi x hx
     have := captured i hi
