@@ -23,8 +23,13 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
+/-- The second case's rows with the length of the run a reference leads to,
+which that program does not read [REF-4]. -/
+def params : RowParams :=
+  { secondCaseParams with measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none }
+
 def derived (src : Source) : List Listed :=
-  (sitesOf secondCaseParams src).map fun s => (s.first, s.count, s.form)
+  (sitesOf params src).map fun s => (s.first, s.count, s.form)
 
 def array (x : String) (n : Nat) : String := s!"  let {x} = array_filled::<u64, {n}>(value: 0_u64);"
 def times (n : Nat) (body : List String) : List String := [s!"  for (i in 0_u64..{n}_u64) \{"] ++ body ++ ["  }"]
@@ -107,9 +112,12 @@ def turning (before body : List String) : Source :=
 def unlike (body : List String) : Source :=
   turning ["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] body
 
+/-- The lines `body` where `x` leads to `n` elements or more. -/
+def reaching (n : Nat) (x : String) (body : List String) : List String :=
+  [s!"  if {n}_u64 <= {x}^.len \{"] ++ body.map ("  " ++ ·) ++ ["  }"]
+
 /-- A loop over three elements through `x`, where it leads to so many. -/
-def over (x : String) (line : String) : List String :=
-  [s!"    if 3_u64 <= {x}^.len \{", "      for (i in 0_u64..3_u64) {", s!"        {line}", "      }", "    }"]
+def over (x : String) (line : String) : List String := reaching 3 x (times 3 ["    " ++ line])
 
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
@@ -220,16 +228,19 @@ def expected : List (String × Source × List Listed) := [
     pour "reads(b), writes(a)" ([array "d" 3, "  set b = a;"] ++ times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]),
     []),
   ("one of two parts beside the elements between them",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"], [([3], 2, .run)]),
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]),
+    [([3, 0, 0], 2, .run)]),
   ("the same beside an element of the second part",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  set r^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"], []),
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]), []),
   ("one of two parts beside a run between them",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  let q = &a[2_u64..4_u64];", "  set r^[0_u64] = 1_u64;",
-      "  set q^[1_u64] = 2_u64;"], [([4], 2, .run)]),
+    parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[2_u64..4_u64];" ::
+      reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"]), [([4, 0, 0], 2, .run)]),
   ("each element of two parts that share one, since every target of one is compared with every target of the other",
-    parted "0_u64..2_u64" "1_u64..3_u64" (times 2 ["    set r^[i] = i;"]), []),
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), []),
   ("the same through a copy the iteration makes",
-    parted "0_u64..2_u64" "1_u64..3_u64" (times 2 ["    let q = r;", "    set q^[i] = i;"]), []),
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    let q = r;", "    set q^[i] = i;"])), []),
+  ("each element of two parts that share none",
+    parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), [([3, 0, 0], 1, .loop)]),
   ("two parts of the one run a reference leads to",
     six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
       "  let y = &r^[2_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([5], 2, .run)]),
@@ -258,11 +269,10 @@ def expected : List (String × Source × List Listed) := [
     six ["  let r = &a[0_u64..4_u64];", "  let q = &r^[1_u64..3_u64];", "  set r = &a[3_u64..6_u64];",
       "  set q^[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"], []),
   ("a reference that each round of an outer loop rebinds alike",
-    turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }",
-      "    set r = &a[3_u64..6_u64];"]), [lets, ([3, 0, 0], 1, .loop)]),
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
+    [lets, ([3, 0, 0, 0, 0], 1, .loop)]),
   ("one element through it",
-    turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[0_u64] = i;", "    }",
-      "    set r = &a[3_u64..6_u64];"]), [lets]),
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &a[3_u64..6_u64];"]), [lets]),
   ("the element the round before formed it for beside this round's of another array",
     turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set b[j] = 2_u64;", "    set r = &a[j];"],
     [lets, ([3, 0, 0], 2, .run)]),

@@ -25,8 +25,13 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
+/-- The second case's rows with the length of the run a reference leads to,
+which that program does not read [REF-4]. -/
+def params : RowParams :=
+  { secondCaseParams with measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none }
+
 def derived (src : Source) : List Listed :=
-  (sitesOf secondCaseParams src).map fun s => (s.first, s.count, s.form)
+  (sitesOf params src).map fun s => (s.first, s.count, s.form)
 
 def array (x : String) (n : Nat) : String := s!"  let {x} = array_filled::<u64, {n}>(value: 0_u64);"
 def times (n : Nat) (body : List String) : List String := [s!"  for (i in 0_u64..{n}_u64) \{"] ++ body ++ ["  }"]
@@ -109,9 +114,12 @@ def turning (before body : List String) : Source :=
 def unlike (body : List String) : Source :=
   turning ["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] body
 
+/-- The lines `body` where `x` leads to `n` elements or more. -/
+def reaching (n : Nat) (x : String) (body : List String) : List String :=
+  [s!"  if {n}_u64 <= {x}^.len \{"] ++ body.map ("  " ++ ·) ++ ["  }"]
+
 /-- A loop over three elements through `x`, where it leads to so many. -/
-def over (x : String) (line : String) : List String :=
-  [s!"    if 3_u64 <= {x}^.len \{", "      for (i in 0_u64..3_u64) {", s!"        {line}", "      }", "    }"]
+def over (x : String) (line : String) : List String := reaching 3 x (times 3 ["    " ++ line])
 
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
@@ -222,16 +230,19 @@ def expected : List (String × Source × List Listed) := [
     pour "reads(b), writes(a)" ([array "d" 3, "  set b = a;"] ++ times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]),
     []),
   ("one of two parts beside the elements between them",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"], [([3], 2, .run)]),
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]),
+    [([3, 0, 0], 2, .run)]),
   ("the same beside an element of the second part",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  set r^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"], []),
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]), []),
   ("one of two parts beside a run between them",
-    parted "0_u64..2_u64" "4_u64..6_u64" ["  let q = &a[2_u64..4_u64];", "  set r^[0_u64] = 1_u64;",
-      "  set q^[1_u64] = 2_u64;"], [([4], 2, .run)]),
+    parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[2_u64..4_u64];" ::
+      reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"]), [([4, 0, 0], 2, .run)]),
   ("each element of two parts that share one, since every target of one is compared with every target of the other",
-    parted "0_u64..2_u64" "1_u64..3_u64" (times 2 ["    set r^[i] = i;"]), []),
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), []),
   ("the same through a copy the iteration makes",
-    parted "0_u64..2_u64" "1_u64..3_u64" (times 2 ["    let q = r;", "    set q^[i] = i;"]), []),
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    let q = r;", "    set q^[i] = i;"])), []),
+  ("each element of two parts that share none",
+    parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), [([3, 0, 0], 1, .loop)]),
   ("two parts of the one run a reference leads to",
     six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
       "  let y = &r^[2_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([5], 2, .run)]),
@@ -260,11 +271,10 @@ def expected : List (String × Source × List Listed) := [
     six ["  let r = &a[0_u64..4_u64];", "  let q = &r^[1_u64..3_u64];", "  set r = &a[3_u64..6_u64];",
       "  set q^[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"], []),
   ("a reference that each round of an outer loop rebinds alike",
-    turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[i] = i;", "    }",
-      "    set r = &a[3_u64..6_u64];"]), [lets, ([3, 0, 0], 1, .loop)]),
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
+    [lets, ([3, 0, 0, 0, 0], 1, .loop)]),
   ("one element through it",
-    turning ["  let r = &a[0_u64..3_u64];"] (["    for (i in 0_u64..3_u64) {", "      set r^[0_u64] = i;", "    }",
-      "    set r = &a[3_u64..6_u64];"]), [lets]),
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &a[3_u64..6_u64];"]), [lets]),
   ("the element the round before formed it for beside this round's of another array",
     turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set b[j] = 2_u64;", "    set r = &a[j];"],
     [lets, ([3, 0, 0], 2, .run)]),
@@ -546,14 +556,14 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
   match src.fn? fn with
   | none => IO.println "no fn"
   | some f =>
-    let c := MemberCtx.of secondCaseParams src f outer m
+    let c := MemberCtx.of DerivedSites.params src f outer m
     IO.println s!"names {c.flow.names} closed {c.flow.closed} table {c.flow.table.length}"
-    match memberOf secondCaseParams src f outer m with
+    match memberOf DerivedSites.params src f outer m with
     | none => IO.println "no member"
     | some (v, ok) =>
       IO.println s!"proved {ok} leaves {v.leaves} waits {v.mayWait}"
-      let code := soloCode secondCaseParams src f (outer ++ [m])
-      let why := m.unproved secondCaseParams src f code
+      let code := soloCode DerivedSites.params src f (outer ++ [m])
+      let why := m.unproved DerivedSites.params src f code
       IO.println s!"unproved {why}"
       if !why.isEmpty then
         let states := statesOf code (siteDerives src)
@@ -568,7 +578,7 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
     (programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, "  let r = if c == 0_u64 {",
       "    give &a;", "  } else {", "    give &b;", "  }"] ++ times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]))
     "pick" [] (.iteration [3])
-#eval showSite "parts" (parted "0_u64..2_u64" "4_u64..6_u64" ["  if 1_u64 <= r^.len {", "    set r^[0_u64] = 1_u64;", "    set a[2_u64] = 2_u64;", "  }"])
+#eval showSite "parts" (parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]))
     "pick" [] (.statement [3, 0, 0] [3, 0, 0])
 #eval showSite "rounds" (turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"])) "main" [] (.iteration [3, 0, 0, 0, 0])
 #eval showSite "parts, one way" (programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 6, "  let r = &a[0_u64..2_u64];", "  set r = &a[4_u64..6_u64];", "  if 1_u64 <= r^.len {", "    set r^[0_u64] = 1_u64;", "    set a[2_u64] = 2_u64;", "  }", "  return unit;", "}"]))
@@ -578,27 +588,6 @@ def showSite (what : String) (src : Source) (fn : String) (outer : List SoloMemb
 #eval showSite "unlike, first" (unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set b[0_u64] = 2_u64;", "    }",
       "    set r = &p^[1_u64..5_u64];"]) "main" [] (.statement [4, 0, 0, 0, 0] [4, 0, 0, 0, 0])
 
-open SiteCertificates in
-#eval show IO Unit from do
-  let src := fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
-      (first := outer)
-  for l in certifiedOf src do
-    let prm := secondCaseParams
-    let some v := l.view prm src | IO.println "no view"
-    let J := siteJudges prm src [] [l]
-    let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
-    let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
-    let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
-    for (at_, a) in accesses do for (at', b) in accesses do
-      match a.place, b.place with
-      | some p, some q =>
-        if (a.use.writes || b.use.writes) && J.separateWith [] p q != .proved then
-          IO.println s!"{accessText a} {accessText b}: accumulate {l.mayAccumulate prm src p} partial {pairPartial prm src p q} more {l.knowsMore src states at_ p} {l.knowsMore src states at' q}"
-          let s : SitePair := { f := l.f, first := l.path, second := l.path }
-          let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ p.points
-          let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
-          for h in (states.lookup { fn := l.f.name, pos := at_ }).toList do
-            for f in h.facts do if !ids.contains f.id then IO.println s!"   {f.id}"
-          IO.println s!"   ranged {p.ranged} unfollowed {rangeUnfollowed prm src p} state none {(pairState prm src true p q false).isNone}"
-      | _, _ => pure ()
-    let _ := v
+
+#eval showSite "share" (parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"]))) "pick" [] (.iteration [3, 0, 0])
+#eval showSite "share none" (parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"]))) "pick" [] (.iteration [3, 0, 0])
