@@ -60,15 +60,29 @@ def cells (vs : List Int) : Held := .owned (Owned.fullArray (vs.map fun n => .in
 /-- A binding of `main` that stands at a position, and the last value it held. -/
 abbrev Watched := String × SPos × Held
 
-def placesOf (ws : List Watched) : List Place := ws.map fun (n, p, _) => Place.binding ([], 0) (binderName n p)
+/-- The places watched of `main`, and where its last statement, which returns,
+stands. -/
+structure Watching where
+  places : List Place
+  exit : SPos
 
 /-- The last values some places held before their scope ended, each with
 whether it is a reference, and valid. -/
 abbrev Seen := List (Option (Held × Bool))
 
-def last (ps : List Place) (old : Seen) (m : Machine SourcePt) : Seen :=
-  (ps.zip old).map fun (p, h) =>
-    ((m.store.get? p).map fun v => (v, v.targets.isSome && refValid m.trace p.root)).or h
+/-- Whether `main` has begun to return, which ends its bindings and so each
+reference to one: a reference is as valid as it was before. -/
+def Watching.over (w : Watching) (m : Machine SourcePt) : Bool :=
+  match (m.strand? []).map (·.frames) with
+  | some (f :: _) => f.point.fn == "main" && f.point.pos == w.exit && f.point.phase != 0
+  | _ => true
+
+def last (w : Watching) (old : Seen) (m : Machine SourcePt) : Seen :=
+  (w.places.zip old).map fun (p, h) =>
+    ((m.store.get? p).map fun v =>
+      (v, if w.over m then h.any (·.2) else v.targets.isSome && refValid m.trace p.root)).or h
+
+def Watching.none (w : Watching) : Seen := w.places.map fun _ => Option.none
 
 def Seen.values (s : Seen) : List (Option Held) := s.map (·.map (·.1))
 def Seen.valid (s : Seen) : List (Option Bool) := s.map (·.map (·.2))
@@ -77,7 +91,7 @@ def Seen.valid (s : Seen) : List (Option Bool) := s.map (·.map (·.2))
 places, and whether each machine on the way passed `node`: `pick` chooses among
 the next machines by the steps left. -/
 def along {C : Type} [Code C SourcePt] (c : C) (env : Env) (pick : Nat → Nat → Nat) (node : Machine SourcePt → Bool)
-    (ps : List Place) : Nat → Bool → Seen → Machine SourcePt → Option (Bool × Seen × Machine SourcePt)
+    (ps : Watching) : Nat → Bool → Seen → Machine SourcePt → Option (Bool × Seen × Machine SourcePt)
   | 0, _, _, _ => none
   | n + 1, ok, vs, m =>
     let ok := ok && node m
@@ -101,6 +115,10 @@ structure Program where
   /-- The sites, where they are not the derived ones. -/
   sites : Option (List SourceSite) := none
 
+def Program.watching (p : Program) : Watching where
+  places := p.watch.map fun (n, q, _) => Place.binding ([], 0) (binderName n q)
+  exit := [((p.source.fn? "main").map (·.body.length)).getD 0 - 1]
+
 def Program.code (p : Program) : SiteCode :=
   match p.sites with
   | some sites => ⟨codeOf p.source, sites⟩
@@ -110,10 +128,10 @@ def fuel : Nat := 400
 
 /-- How the source without sites ends. -/
 def reference (p : Program) : Option (Seen × Machine SourcePt) :=
-  let ps := placesOf p.watch
+  let ps := p.watching
   let start := Machine.start (codeOf p.source)
   (along (codeOf p.source) ({} : Env).unordered (fun _ _ => 0) (fun _ => true) ps fuel true
-    (last ps (ps.map fun _ => none) start) start).map (·.2)
+    (last ps ps.none start) start).map (·.2)
 
 /-- For messages: the values of `watch` as an execution left them, a number as
 it is and any other by what it names, each with whether it is valid. -/
@@ -127,18 +145,24 @@ def shown (vs : Seen) : String :=
 def standing (m : Machine SourcePt) : String :=
   s!", ended {m.ended.isSome}, stopped at {reprStr (m.strands.map fun st => (st.id, st.frames.map (·.point)))}"
 
+/-- A machine without what its reference variables hold. No edge releases one
+(`codeOf`), so the source's store keeps that of a scope that ended, and a
+member's own goes with its activation. What a watched one held is compared. -/
+def withoutRefs (m : Machine SourcePt) : Machine SourcePt :=
+  { m with store := { m.store with roots := m.store.roots.filter (·.2.targets.isNone) } }
+
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
   let c := p.code
-  let ps := placesOf p.watch
+  let ps := p.watching
   let expected := p.watch.map fun (_, _, v) => some v
   match reference p with
   | none => [s!"{p.name}: the source does not end"]
   | some (vs, ref) =>
     let start := Machine.start c
-    let first := last ps (ps.map fun _ => none) start
+    let first := last ps ps.none start
     let alike := fun (seen : Seen) (m : Machine SourcePt) =>
-      endsAlike (some ref) m && seen == vs && !racesE m.trace.toList
+      endsAlike (some (withoutRefs ref)) (withoutRefs m) && seen == vs && !racesE m.trace.toList
     (if c.sites.isEmpty then [s!"{p.name}: no site"] else []) ++
       (if ref.ended.isSome && vs.values == expected then []
         else [s!"{p.name}: the source ends otherwise, with {shown vs}{standing ref}"]) ++
@@ -202,8 +226,9 @@ def exchanged (every : Bool) : Program :=
     sites := if every then
       some [{ fn := "main", first := [4], count := 2 }, { fn := "main", first := [4, 0, 0], count := 2 }] else none }
 
-/-- A reference to element `i` of the array `a`, declared at `p`. -/
-def refToElement (p : SPos) (i : Nat) : Held := .ref { Place.binding ([], 0) (binderName "a" p) with path := [i] }
+/-- A reference to element `i` of the array `a`, declared at `p`: field 3 of an
+array's value holds its elements. -/
+def refToElement (p : SPos) (i : Nat) : Held := .ref { Place.binding ([], 0) (binderName "a" p) with path := [3, i] }
 
 def programs : List Program := [
   { name := "a reference declared beside a write of what another names",
@@ -287,7 +312,7 @@ def programs : List Program := [
 in a member. -/
 def stops (p : Program) : Bool :=
   [({} : Env), taking].all fun env => picks.all fun pick =>
-    match along p.code env.unordered pick (fun _ => true) [] fuel true [] (Machine.start p.code) with
+    match along p.code env.unordered pick (fun _ => true) ⟨[], []⟩ fuel true [] (Machine.start p.code) with
     | some (_, _, m) => m.ended.isNone && !m.members.isEmpty && (reference p).any (·.2.ended.isNone)
     | none => false
 
@@ -295,10 +320,10 @@ def stops (p : Program) : Bool :=
 other values than the source: its members write one place. -/
 def differs (p : Program) (site : SourceSite) : Bool :=
   let c : SiteCode := ⟨codeOf p.source, [site]⟩
-  let ps := placesOf p.watch
+  let ps := p.watching
   let start := Machine.start c
   let ends := fun (env : Env) => picks.map fun pick =>
-    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2.1.values)
+    (along c env.unordered pick (fun _ => true) ps fuel true (last ps ps.none start) start).map (·.2.1.values)
   let expected := some (p.watch.map fun (_, _, v) => some v)
   !sitePermitted secondCaseParams p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
     (ends taking).all (·.isSome)
@@ -309,10 +334,10 @@ schedule tried, in order too, or, where the overlap makes the difference, only
 overlapped, with the source's values and no race. -/
 def losesValidity (p : Program) (site : SourceSite) (overlapped : Bool) : Bool :=
   let c : SiteCode := ⟨codeOf p.source, [site]⟩
-  let ps := placesOf p.watch
+  let ps := p.watching
   let start := Machine.start c
   let ends := fun (env : Env) => picks.filterMap fun pick =>
-    (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2)
+    (along c env.unordered pick (fun _ => true) ps fuel true (last ps ps.none start) start).map (·.2)
   match reference p with
   | none => false
   | some (vs, ref) =>

@@ -809,6 +809,10 @@ Part L8 reads a call launched outside any overlap member as an arrival, at its s
 - rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
 - rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
 
+### decision lean-members-are-given-outer-references-by-value
+At an overlap site the Lean model reads the outer reference variables its members use one step before the launch and hands each member their values, overlapped or run in order.
+- rejected: an agent proposed letting a member's row follow one more reference, through the launching activation's variable; the architect rejected it for the owner, because the deep proofs that a member's rows stay local would change, and with them the statement another item is proving.
+
 ### decision lean-members-hand-back-the-references-they-bind
 In the Lean model, a member's last step writes each reference variable it binds back to the variable of the activation that launched it, whether it runs overlapped or in order.
 - rejected: an agent proposed the starter taking the reference back at the join as it does an accumulated variable; the architect rejected it for the owner, because it changes the join step all groups share and its proofs, and a group run in order has no join.
