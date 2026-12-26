@@ -239,7 +239,7 @@ theorem mtTyped_shared {w : Owned} {t : List Ty} {c : List CArg} {f : List FnTy}
   · exact absurd h (by simp)
 
 /-- Each value of `u64` is a value of the type. -/
-theorem mtTyped_count {z : Int} (h : inRange 64 false z = true) :
+theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
     mtTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
   simp [inRange] at h
   simp [mtTyped, mtRange]
@@ -453,7 +453,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_count)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -569,7 +569,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_count)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩
