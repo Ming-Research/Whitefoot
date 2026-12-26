@@ -51,7 +51,7 @@ theorem set_of_get : ∀ {ps : Parts} {i : Nat} {o : Option Owned}, ps.get? i = 
 
 /-- What an entry of a map becomes with a part of it changed is still an
 entry. -/
-theorem pack_part {k : Bool} {i : Nat} {ps : Option Parts} {c c' : Owned} {j : Nat} {rest : Path}
+theorem pack_part {k : EntryDefault} {i : Nat} {ps : Option Parts} {c c' : Owned} {j : Nat} {rest : Path}
     {w : Option Owned} (entry : Sparse.unpack k i ps = some c) (set : c.setAt (j :: rest) w = some c') :
     ∃ qs, Sparse.pack k i (some c') = some qs := by
   have shape : ∀ {qs : Parts}, qs ≠ .nil → ∃ xs, Sparse.pack k i (some (.agg false 1 qs)) = some xs := by
@@ -68,21 +68,33 @@ theorem pack_part {k : Bool} {i : Nat} {ps : Option Parts} {c c' : Owned} {j : N
     | nil => exact ne rfl
     | vacant r => cases j <;> cases w <;> simp [Parts.set?] at h
     | full v r => cases j <;> cases w <;> simp [Parts.set?] at h
+  -- an entry that is `Some` with a payload
+  have whole : ∀ {ps : Parts}, ps ≠ .nil → (Owned.agg false 1 ps).setAt (j :: rest) w = some c' →
+      ∃ qs, Sparse.pack k i (some c') = some qs := by
+    intro ps ne set
+    simp only [Owned.setAt] at set
+    repeat' split at set
+    all_goals first
+      | (cases set; done)
+      | (obtain ⟨qs, eq, rfl⟩ := Option.map_eq_some_iff.mp set
+         exact shape (changed (tag := 0) eq ne))
   cases ps with
   | none =>
     obtain rfl := Option.some.inj entry
-    cases k <;> cases rest <;> simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at set
+    cases k with
+    | map b => cases b <;> cases rest <;> simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at set
+    | filled f => exact whole (Sparse.parts_ne_nil f) set
   | some ps =>
-    cases ps with
-    | nil => simp [Sparse.unpack] at entry
-    | vacant r | full v r =>
-      obtain rfl := Option.some.inj entry
-      simp only [Owned.setAt] at set
-      repeat' split at set
-      all_goals first
-        | (cases set; done)
-        | (obtain ⟨qs, eq, rfl⟩ := Option.map_eq_some_iff.mp set
-           exact shape (changed (tag := 0) eq (by simp)))
+    by_cases empty : ps = .nil
+    · subst empty
+      simp [Sparse.unpack] at entry
+    rw [Sparse.unpack_present empty] at entry
+    obtain rfl := Option.some.inj entry
+    rcases Sparse.present_cases k ps with eq | ⟨eq, _⟩
+    · rw [eq] at set
+      exact whole empty set
+    · rw [eq] at set
+      cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at set
 
 theorem empty_of_at : ∀ (path : Path) (v : Owned) {w : Owned}, path ≠ [] → v.at? path = some w →
     ∃ v', v.setAt path none = some v'
