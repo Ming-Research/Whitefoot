@@ -140,6 +140,12 @@ impl From<FunctionId> for ContractOf {
     }
 }
 
+impl From<FormalContractId> for ContractOf {
+    fn from(formal: FormalContractId) -> Self {
+        Self::Formal(formal)
+    }
+}
+
 impl IrAnalysisCall {
     /// Whose contract the call is judged by [FN-5]: the formal's at a call
     /// through one, and else the callee's. `None` where no table was to hold
