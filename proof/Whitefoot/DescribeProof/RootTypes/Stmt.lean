@@ -179,7 +179,7 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
     · cases e
   | some m =>
     rw [from_] at made
-    rcases matched_from from_ with ⟨rfl, no⟩ | ⟨pl, as, q, kids, hp, hold, drop, read, refer⟩
+    rcases matched_from from_ with ⟨rfl, no, noPlace⟩ | ⟨pl, as, q, kids, hp, hold, drop, read, refer⟩
     · have none_ : after = [] := by
         rcases cut_last acts after last with ⟨e, _⟩ | ⟨pre', a, e, is, _⟩
         · exact e
@@ -197,19 +197,10 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
         | none => rfl
         | some pl =>
           have is := X.types.dispatch kind c found pl e
-          exfalso
-          unfold matchedOf at from_
-          dsimp only at from_
-          have hk : (dispatchedExpr c).kids = [.node "atom" [pl]] := by
-            unfold dispatchedExpr
-            rw [e]
-            rfl
-          rw [hk] at from_
-          dsimp only at from_
-          rw [is] at from_
-          have from_ : _ = some (Matched.value (σ := σ) (binderName "%scrutinee" pt.pos) v) := from_
-          obtain ⟨_, _, _, hold, _⟩ := place_matched from_
-          cases hold
+          refine absurd is (noPlace pl ?_)
+          unfold dispatchedExpr
+          rw [e]
+          rfl
       rw [none'] at root
       have root : Bound f rootTy (binderName b.2 (pt.pos ++ [k])) u := root
       rw [kids] at path

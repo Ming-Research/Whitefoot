@@ -473,7 +473,8 @@ theorem place_matched {rd : ActReads σ} {fuel : Nat} {v : String} {pl : Tree} {
 /-- What a match's arms bind from. -/
 theorem matched_from {rd : ActReads σ} {refOf : σ.Ty → Option σ.Ty} {fuel : Nat} {tmp v : String} {c : Tree}
     {m : Matched σ} (h : matchedOf rd refOf fuel tmp v c = some m) :
-    (m = .value tmp v ∧ (∀ w pl, (dispatchedExpr c).kids ≠ [.node "atom" [.leaf w, pl]])) ∨
+    (m = .value tmp v ∧ (∀ w pl, (dispatchedExpr c).kids ≠ [.node "atom" [.leaf w, pl]]) ∧
+      ∀ pl, (dispatchedExpr c).kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨
     ∃ pl as q, ((∃ w, (dispatchedExpr c).kids = [.node "atom" [.leaf w, pl]]) ∨
         (dispatchedExpr c).kids = [.node "atom" [pl]] ∧ pl.prod = "place") ∧
       placeActs rd v fuel pl = some (as, q) ∧ m.hold = [] ∧ m.drop = [] ∧
@@ -494,13 +495,17 @@ theorem matched_from {rd : ActReads σ} {refOf : σ.Ty → Option σ.Ty} {fuel :
     · next is =>
       obtain ⟨as, q, hp, rest⟩ := place_matched h
       exact .inr ⟨pl, as, q, .inr ⟨hk, eq_of_beq is⟩, hp, rest⟩
-    · cases h
-      refine .inl ⟨rfl, fun w pl' e => ?_⟩
-      rw [hk] at e
-      cases e
-  · next no _ =>
+    · next isnt =>
+      cases h
+      refine .inl ⟨rfl, fun w pl' e => ?_, fun pl' e place => ?_⟩
+      · rw [hk] at e
+        cases e
+      · rw [hk] at e
+        cases e
+        exact isnt (by rw [place]; rfl)
+  · next no no' =>
     cases h
-    exact .inl ⟨rfl, fun w pl e => no w pl e⟩
+    exact .inl ⟨rfl, fun w pl e => no w pl e, fun pl e _ => no' pl e⟩
 
 theorem scrutinee_place {prm : RowParams} {src : Source} {rd : ActReads σ} {B : String → Option σ.Ty} {e pl : Tree}
     (x : ExprTyped prm src rd B e) (h : (∃ w, e.kids = [.node "atom" [.leaf w, pl]]) ∨
