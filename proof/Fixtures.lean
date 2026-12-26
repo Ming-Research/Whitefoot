@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
@@ -272,6 +273,7 @@ import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.UntypedInvariantReadings
+import Fixtures.InvariantTypesTesting
 import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
