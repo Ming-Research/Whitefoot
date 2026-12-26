@@ -150,14 +150,15 @@ def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : Ste
           else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
           else none }
 
-/-- The ledgers that the executions to a machine leave. -/
-inductive Followed (c : SiteCode) (env : Env) : Machine SourcePt → Ledger → Prop
+/-- The ledgers that the executions to a machine leave. The entry's references
+are what it has on entry, whatever it receives. -/
+inductive Followed (c : Started SiteCode) (env : Env) : Machine SourcePt → Ledger → Prop
   | start : Followed c env (Machine.start c) {}
   | step {m n : Machine SourcePt} {L : Ledger} {s : StepSource} :
       Followed c env m L → stepAt c env m s = some n →
-      Followed c env n (L.step c.base.params c.base.source m s n)
+      Followed c env n (L.step c.code.base.params c.code.base.source m s n)
 
-theorem followed_of_reaches {c : SiteCode} {env : Env} {m : Machine SourcePt}
+theorem followed_of_reaches {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) : ∃ L, Followed c env m L := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (fun m => ∃ L, Followed c env m L)
     ⟨_, .start⟩ ?_ reach
@@ -165,10 +166,10 @@ theorem followed_of_reaches {c : SiteCode} {env : Env} {m : Machine SourcePt}
   exact ⟨_, .step h step⟩
 
 /-- A ledger of a machine: one an execution to it leaves. -/
-noncomputable def ledgerAt (c : SiteCode) (env : Env) (m : Machine SourcePt) : Ledger :=
+noncomputable def ledgerAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt) : Ledger :=
   Classical.epsilon (Followed c env m)
 
-theorem ledgerAt_followed {c : SiteCode} {env : Env} {m : Machine SourcePt}
+theorem ledgerAt_followed {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) : Followed c env m (ledgerAt c env m) :=
   Classical.epsilon_spec (followed_of_reaches reach)
 

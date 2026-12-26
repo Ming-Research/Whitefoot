@@ -39,7 +39,8 @@ theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (Lis
 
 /-- The judgment's separations of a code with sites hold of the bindings
 its views' places stand for. -/
-theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.views siteDenotes := by
+theorem siteCode_separationSoundIn (c : SiteCode) (act : ActId) :
+    SeparationSound c.judges c.views (siteDenotesIn act) := by
   intro o n k k' p q x y _ hp hq hsep
   obtain ⟨_, r, hp, rfl⟩ := hp
   obtain ⟨_, r', hq, rfl⟩ := hq
@@ -56,11 +57,14 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
   · have hr' : r' ≠ r := fun h => hr h.symm
     simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
 
-/-- The function `sitePlace?` gives exactly the place `siteDenotes` relates
-a view's place to. -/
-theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
-    sitePlace? o n k q = some x ↔ siteDenotes o n k q x := by
-  show sitePlace? o n k q = some x ↔ (o = [] ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding ([], 0) r)
+theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.views siteDenotes :=
+  siteCode_separationSoundIn c ([], 0)
+
+/-- The function `sitePlaceIn?` gives exactly the place `siteDenotesIn`
+relates a view's place to. -/
+theorem sitePlaceIn_eq_some_iff (act : ActId) (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
+    sitePlaceIn? act o n k q = some x ↔ siteDenotesIn act o n k q x := by
+  show sitePlaceIn? act o n k q = some x ↔ (o = [] ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding act r)
   obtain ⟨⟨⟨root, steps⟩, offsets, current⟩, fn, path, mayHold⟩ := q
   cases o with
   | cons a o =>
@@ -78,6 +82,10 @@ theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Pl
       cases h
       cases h'
       rfl
+
+theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
+    sitePlace? o n k q = some x ↔ siteDenotes o n k q x :=
+  sitePlaceIn_eq_some_iff ([], 0) o n k q x
 
 /-- A code with sites whose every site's view is permitted under its judges
 makes every choice of the implementation a permitted one. -/

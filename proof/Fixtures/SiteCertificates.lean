@@ -8,8 +8,8 @@ a rejection cites and under [PAR-3] the two accesses it names, or none where
 this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
-[PAR-1]'s conditions refuses it. An entry marked #2148 is a limit of the model:
-the draft judges its certificate, and this reading gives no verdict. The loop
+[PAR-1]'s conditions refuses it. An entry marked #2148, #2167 or #2190 is a
+limit of the model: the draft judges its certificate, and this reading gives no verdict. The loop
 with the invariant is a site nevertheless, since what separates its iterations
 is proved without it, and it can only add facts. The entries marked #2115 are
 the same limit for writes that may accumulate.
@@ -24,10 +24,12 @@ namespace SiteCertificates
 open Kernel
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
-its certificate. `of` is the type of its parameter `a`. The lines `first` stand before the loop, `clause` is one more
-line of the contract, and `second` adds a parameter `b` that the row reads. -/
+/-- `fill` writes elements of an array from a loop with the steps `steps` in
+its certificate. The lines `first` stand before the loop, `clause` is one more
+line of the contract, `second` adds a parameter `b` that the row reads, `range`
+is the end of the loop's range and `of` the type of its parameter `a`. -/
 def fill (steps body : List String) (before after first clause : List String := []) (second : Bool := false)
-    (of : String := "&Array<u64, 64>") : Source :=
+    (range : String := "count") (of : String := "&Array<u64, 64>") : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: " ++ of ++ ", " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
@@ -36,7 +38,7 @@ def fill (steps body : List String) (before after first clause : List String := 
     "  requires count <= 4294967296_u64;"] ++ clause ++ [
     "} {"] ++ first ++ [
     "  for (",
-    "    i in 0_u64..count,",
+    s!"    i in 0_u64..{range},",
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
@@ -139,6 +141,9 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element of a run each iteration forms alike",
     fill [] ["let m = 1_u64 + 1_u64;", "let q = &c[m..64_u64];", "if i < 62_u64 {", "  set q^[i] = i;", "}"]
       (first := outer), [("holds", true)]),
+  ("the same from a value the launch gives",
+    fill [] ["if words < 3_u64 {", "  let m = words + 1_u64;", "  let q = &c[m..64_u64];", "  if i < 60_u64 {",
+      "    set q^[i] = i;", "  }", "}"] (first := outer), [("holds", true)]),
   ("one element of runs that start apart",
     fill [] ["if i < 60_u64 {", "  let m = i + 1_u64;", "  let q = &c[m..64_u64];", "  set q^[0_u64] = i;", "}"]
       (first := outer), [("PAR-3: write c[m][64][0], write c[m][64][0]", false)]),
@@ -151,6 +156,20 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
+  ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
+    fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
+  ("one element for each two iterations, by a quotient, a limit of the model (#2190)",
+    fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
+  ("one element, where a quotient of the binder is not used",
+    fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a binding written by the only iteration (#2167)", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 1_u64;"]), [("left out", false)]),
+  ("the same by each of two iterations", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 2_u64;"]), [("PAR-3: write s, write s", false)]),
+  ("an element of the only iteration", fill [] (guarded "i") (clause := ["  requires count <= 1_u64;"]),
+    [("holds", true)]),
+  ("one element of the only iteration, by a remainder that ends the range [OP-17]",
+    fill [] ["set a^[0_u64] = i;"] (first := ["  let n = words % 2_u64;"]) (range := "n"), [("holds", true)]),
   ("an offset that is the binder's by the cases of a branch (#2148)",
     fill [] ["let k = 0_u64;", "if i < 10_u64 {", "  set k = i;", "} else {", "  let m = i + 0_u64;",
       "  set k = m;", "}", "if k < 64_u64 {", "  set a^[k] = i;", "}"], [("left out", false)]),
@@ -170,13 +189,16 @@ def expected : List (String × Source × List (String × Bool)) := [
 def rowCode : SiteCode :=
   siteCodeOf { source := fill row ("let o = words * i;" :: guarded "o"), params := secondCaseParams }
 
-/-- What the judges separate at the certified loop's launch is apart, given that
-the derivation's answers are true (#2088, at the states #1881 describes), that
-what the row keeps apart is apart (#1967) and that the references are
-well formed (#814). -/
-theorem rowSites_separate (env : Env) (answers : SiteAnswersHold rowCode env)
-    (parameters : SiteParametersApart rowCode env) (references : SiteReferencesHold rowCode env) :
-    LaunchesSeparate rowCode env rowCode.judges rowCode.launchView (launchDenotes (siteReading rowCode env)) :=
+/-- What the judges separate at the certified loop's launch is apart, whatever
+the entry receives, given that the derivation's answers are true (#2088, at the
+states #1881 describes), that what the row keeps apart is apart (#1967) and that
+the references are well formed (#814). -/
+theorem rowSites_separate (env : Env) (start : EntryStart) (received : start.Formed)
+    (answers : SiteAnswersHold ⟨rowCode, start, received⟩ env)
+    (parameters : SiteParametersApart ⟨rowCode, start, received⟩ env)
+    (references : SiteReferencesHold ⟨rowCode, start, received⟩ env) :
+    LaunchesSeparate (⟨rowCode, start, received⟩ : Started SiteCode) env rowCode.judges rowCode.launchView
+      (launchDenotes (siteReading ⟨rowCode, start, received⟩ env)) :=
   siteCode_launchesSeparate answers parameters references
 
 /-- Its views are of its sites' forms. -/

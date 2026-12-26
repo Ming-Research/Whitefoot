@@ -29,14 +29,15 @@ sites meet two for every source: that they separate as OWN-7's judgment does
 call moves (`siteCode_widenedApart`), since the places below two parameters
 that this reading answers apart (`rowSeparates`) name no such part. Of the
 third, `LaunchFactsHold`, what is left is that the derivation's answers are true
-and two offsets of one key one number (`SiteAnswersHold`), that the places the
+and two offsets that are one value one number (`SiteAnswersHold`), that the places the
 row keeps apart are apart (`SiteParametersApart`) and that the references are
 well formed (`SiteReferencesHold`).
 
-A place of this reading selects by its root and its offsets alone
-(`concretize_plain`): a container the member itself writes keeps the slots its
-offsets name, so the element an access reaches is the one the launch's store
-names (`concretize_kept`, `withSteps_element`).
+A place of this reading selects by its root and its offsets alone, one through
+ranges too (`concretize_kept`): a container the member itself writes keeps the
+slots its offsets name. Of a place with no range the path is named besides
+(`concretize_plain`), so the element an access reaches is the one the launch's
+store names (`withSteps_element`).
 -/
 
 namespace Kernel
@@ -162,20 +163,20 @@ def holdsFormed (L : Ledger) (st : Store) (act : ActId) (r : String) (qs : List 
   | none => false
 
 /-- A ledger of a launching machine, as the members find it. -/
-noncomputable def launchLedger (c : SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Ledger :=
-  (ledgerAt c env m₀).atLaunch c.base.params c.base.source f
+noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Ledger :=
+  (ledgerAt c env m₀).atLaunch c.code.base.params c.code.base.source f
 
 /-- At each launch, an outer reference that a member names holds one of the
 places its view has for it, so an access through the reference reaches a place
 the view names. It follows from what a reference selects in the states (#2096) once those
 describe the machine (#1881). The separation of a launch's places does not take
 it; that each access of a member is one its view lists does (#1920, #2144). -/
-def SiteReferencesFormed (c : SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.siteAt f.point = some s → ∀ x ∈ c.outerReferences s,
+def SiteReferencesFormed (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
     holdsFormed (launchLedger c env m₀ f) (launchStore m₀ f) f.act x.1 x.2 = true
 
 section Values
-variable (c : SiteCode) (env : Env)
+variable (c : Started SiteCode) (env : Env)
 
 /-- Member `k` of the site frame `f` launches at machine `m₀`, taken, starts as
 strand `y` at machine `start`. -/
@@ -279,14 +280,16 @@ theorem joinSides_second {same : List (Option Nat)} {v v' : Valuation}
     · show (if (2 * n + 1) % 2 = 0 then v (.at ((2 * n + 1) / 2)) else v' (.at ((2 * n + 1) / 2))) = _
       rw [ite_eq_right (by omega), half]
 
-/-- How the views of a source's sites are read at their launches. -/
-noncomputable def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
-  views := c.launchView
+/-- How the views of a source's sites are read at their launches. What an outer
+reference was formed with is what an execution from what the entry receives
+leaves (`Ledger`), so the reading is of a code with that. -/
+noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading SourcePt SitePlace String where
+  views := c.code.launchView
   cells _ := siteCells
-  answers _ ask p q := siteAnswers c.base.params c.base.source ask p q
+  answers _ ask p q := siteAnswers c.code.base.params c.code.base.source ask p q
   loc _ q := some q.loc
   value := SiteValue c env
-  side p q := siteSide (c.same p q)
+  side p q := siteSide (c.code.same p q)
   joined _ _ := joinSides
   targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
   store := launchStore
@@ -304,11 +307,12 @@ theorem siteCells_lawful : LawfulCells siteCells := by
 /-- The judges of a source's sites separate two places only where OWN-7's
 judgment does by the derivation's answers, for every source: they are defined
 so. -/
-theorem siteCode_separatesAsOwn7 (c : SiteCode) (env : Env) : SeparatesAsOwn7 c c.judges (siteReading c env) := by
+theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env) :
+    SeparatesAsOwn7 c.code c.code.judges (siteReading c env) := by
   rintro pt _ _ k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
-  have says : siteSeparate c.base.params c.base.source ask p q = .proved := by
+  have says : siteSeparate c.code.base.params c.code.base.source ask p q = .proved := by
     cases ask with
     | none => exact asked
     | some rels =>
@@ -352,39 +356,40 @@ theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.pla
   rw [h.1]
   exact congrArg (fun ss => Loc.path { p.place with steps := ss }) (plain_duringCall _ h.2)
 
-theorem siteCode_widenedApart (c : SiteCode) (env : Env) :
-    WidenedApartHolds c env c.judges (siteReading c env) := by
+theorem siteCode_widenedApart (c : Started SiteCode) (env : Env) :
+    WidenedApartHolds c env c.code.judges (siteReading c env) := by
   intro m₀ f _ p q ask l l' v v' compared
   obtain ⟨_, _, pair, _, _⟩ := compared
   have el : p.loc = l := Option.some.inj pair.firstLoc
   have el' : q.loc = l' := Option.some.inj pair.secondLoc
   subst el el'
   intro _ _ answered changed
-  have says : rowSeparates c.base.source p q = true := answered.answer
+  have says : rowSeparates c.code.base.source p q = true := answered.answer
   obtain ⟨hp, hq⟩ := rowSeparates_plain says
   refine absurd ?_ changed
-  show comparedPaths (p.loc.mapSyms (siteSide (c.same p q) false)).duringCall
-      (q.loc.mapSyms (siteSide (c.same p q) true)).duringCall =
-    comparedPaths (p.loc.mapSyms (siteSide (c.same p q) false)) (q.loc.mapSyms (siteSide (c.same p q) true))
+  show comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)).duringCall
+      (q.loc.mapSyms (siteSide (c.code.same p q) true)).duringCall =
+    comparedPaths (p.loc.mapSyms (siteSide (c.code.same p q) false)) (q.loc.mapSyms (siteSide (c.code.same p q) true))
   rw [Loc.duringCall_mapSyms, Loc.duringCall_mapSyms, SitePlace.loc_duringCall hp, SitePlace.loc_duringCall hq]
 
 /-- Each answer the derivation gives about two places of two members of a
 launched site is true of the values the two members read, and two of their
-offsets with one key (`SiteOffset.key`) have one number. The first is the soundness
-of the derivation (#2088) at the states a member's own run passes, which the
-runs of the symbolic code describe (#1881), and the second is what those states
-say of the values of [STATE-3] that a key names; `SiteValue.same` proves it of
-an offset the launch itself gives. -/
-def SiteAnswersHold (c : SiteCode) (env : Env) : Prop :=
+offsets that are one value (`sameOffsets`) have one number. The first is the
+soundness of the derivation (#2088) at the states a member's own run passes,
+which the runs of the symbolic code describe (#1881), and the second is what
+those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
+of an offset the launch itself gives. -/
+def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' →
-      (∀ x : Query String, x.isApart = false → siteAnswers c.base.params c.base.source ask p q x = true →
-        (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
-      ∀ i j, (c.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)
+    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+      (∀ x : Query String, x.isApart = false →
+        siteAnswers c.code.base.params c.code.base.source ask p q x = true →
+          (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
+      ∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)
 
 /-- An offset that two places both have, where neither member reads it, has one
 number for two members of one launch. -/
-theorem SiteValue.same {c : SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
+theorem SiteValue.same {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
     {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v) (second : SiteValue c env m₀ f k' q v')
     {i j : Nat} {o : SiteOffset} (left : p.offsets[i]? = some o) (right : q.offsets[j]? = some o)
     (given : o.isRead = false) : v (.at i) = v' (.at j) :=
@@ -396,20 +401,22 @@ stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
 says it at every running frame of every machine, the launching one among them,
 for the values of one frame; here the two members have values of their own.
 #1967 proves it from there. -/
-def SiteParametersApart (c : SiteCode) (env : Env) : Prop :=
+def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
-    (siteReading c env).Compared c.judges m₀ f p q ask l l' v v' → rowSeparates c.base.source p q = true →
+    (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
+      rowSeparates c.code.base.source p q = true →
       (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
-      let ps := comparedPaths (l.mapSyms (siteSide (c.same p q) false)) (l'.mapSyms (siteSide (c.same p q) true))
+      let ps := comparedPaths (l.mapSyms (siteSide (c.code.same p q) false))
+        (l'.mapSyms (siteSide (c.code.same p q) true))
       (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
 /-- The references a launching frame names are well formed (#814). -/
-def SiteReferencesHold (c : SiteCode) (env : Env) : Prop :=
+def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
 
-theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchFactsHold c env c.judges (siteReading c env) := by
+    LaunchFactsHold c env c.code.judges (siteReading c env) := by
   intro m₀ f launching
   refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
       ⟨fun s _ => joinSides_first _ v v' s,
@@ -423,19 +430,19 @@ theorem siteCode_launchFacts {c : SiteCode} {env : Env} (answers : SiteAnswersHo
 run, a counted loop and one with a certificate, where the derivation's answers
 are true, what the row keeps apart is apart and the references are well
 formed. -/
-theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+theorem siteCode_launchesSeparate {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
-    LaunchesSeparate c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
+    LaunchesSeparate c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
 
 /-- No place a member of a source's site writes overlaps a word another's place
 is found through, for a site of any form, where also no view writes such a word
 (`WritesSpareWords`). -/
-theorem siteCode_launchWordsApart {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+theorem siteCode_launchWordsApart {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
     (spared : WritesSpareWords c env (siteReading c env)) :
-    LaunchWordsApart c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
+    LaunchWordsApart c env c.code.judges c.code.launchView (launchDenotes (siteReading c env)) :=
   launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
 

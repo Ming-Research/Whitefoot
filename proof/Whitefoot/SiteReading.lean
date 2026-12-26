@@ -90,7 +90,8 @@ def handleFree : MT → Bool
   | .owned t => t == Ty.bool || t == exitStatusTy || (elementOf? (.owned t)).isSome
   | _ => false
 
-/-- Whether a step is a field's or one element's. -/
+/-- Whether a step is a field's or one element's. The places of
+`MemberCtx.placesAt` have ranges of elements besides. -/
 def isPlain : StepR String → Bool
   | .field _ => true
   | .index t _ => t == arrayCell
@@ -486,7 +487,8 @@ def proved : Bool :=
 it declares one, or assigns or delivers to one declared outside, or a variable whose type is
 not known. The machine takes a reference a member forms to be of its own
 activation (`RowEvent.validOrigin`), so such a statement is no member here;
-#2116 admits it. A reference declared inside the member is its own. -/
+#2116 admits it. The type of a declaration by a conditional or a `match` is not
+read, so it is none either (#2167). A reference declared inside the member is its own. -/
 def bindsReference : Bool :=
   let outlives := fun (r : String) => !c.inner.contains r &&
     match c.tys.lookup r with

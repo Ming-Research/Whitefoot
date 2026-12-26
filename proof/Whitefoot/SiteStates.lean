@@ -123,18 +123,20 @@ def basisInterval {σ : StateSetting} (st : State σ) (x : String) (ty : IntTy) 
     let most := fun (t : Term) => σ.theorySup (st.plainRels ++ rangeRels σ st [v]) t
     some ⟨((most (.sub (tK 0) (.name v))).map (- ·)).getD ty.lo, (most (.name v)).getD ty.hi⟩
 
+/-- An occurrence with the intervals of its operands: a constant's is its value,
+and every other integer's is read of the state. -/
+def allIntervals {σ : StateSetting} (st : State σ) (args : List String) (occ : Occurrence) : Occurrence :=
+  let itvs := ((args.zip occ.tys).zip occ.ctx.itvs).map fun ((x, t), known) =>
+    match known, t with
+    | some i, _ => some i
+    | none, .int bits signed => (IntTy.ofShape? bits signed).bind (basisInterval st x)
+    | none, _ => none
+  { occ with ctx := { occ.ctx with itvs } }
+
 /-- The intervals of the operands of an exact multiplication, whose Domain
-reads them [OP-17]: a constant's is its value, and every other operand's is
-read of the state. -/
+reads them [OP-17]. -/
 def withIntervals {σ : StateSetting} (st : State σ) (args : List String) (occ : Occurrence) : Occurrence :=
-  if occ.op != .mul then occ
-  else
-    let itvs := ((args.zip occ.tys).zip occ.ctx.itvs).map fun ((x, t), known) =>
-      match known, t with
-      | some i, _ => some i
-      | none, .int bits signed => (IntTy.ofShape? bits signed).bind (basisInterval st x)
-      | none, _ => none
-    { occ with ctx := { occ.ctx with itvs } }
+  if occ.op != .mul then occ else allIntervals st args occ
 
 /-- What the operation table says of a row's act, as `secondCaseRowReading`
 says it, but that an exact multiplication of two values that are no constants
@@ -179,6 +181,66 @@ def siteSym (prm : RowParams) (src : Source) (f : SourceFn) : SrcCode (siteState
 
 /-- The one derivation, of a source's states. -/
 def siteDerives (src : Source) : State (siteStateSetting src) → Obligation → Bool := ObligationProblem.derives
+
+/-! ## What the operation table says of a row's result
+
+The code records the equation of an exact `+`, `-` or `*` by a constant
+(`exactRowFacts`). Two members are compared with what the table says of every
+other row too, where it is a relation with no premise left. -/
+
+/-- Whether a term is formed of literals, names, sums and multiples only. -/
+def Term.isLinear : Term → Bool
+  | .lit .. | .name _ => true
+  | .add a b | .sub a b => a.isLinear && b.isLinear
+  | .mul (.lit ..) a => a.isLinear
+  | _ => false
+
+/-- The comparisons a relation is the conjunction of, where that is all it is
+and each is of two linear terms. -/
+def Rel.comparisons : Rel → Option (List (Cmp × Term × Term))
+  | .truth2 .band a b => do return (← a.comparisons) ++ (← b.comparisons)
+  | .cmp op s t => if s.isLinear && t.isLinear then some [(op, s, t)] else none
+  | _ => none
+
+/-- Whether a premise of a result fact, a conjunction of `<=`, holds in a state
+by the theory step with no case tried. -/
+def premiseHolds {σ : StateSetting} (st : State σ) (g : Rel) : Bool :=
+  g.comparisons.any fun cs => cs.all fun (op, s, t) =>
+    op == .le && (σ.theorySup (st.plainRels ++ rangeRels σ st g.names) (.sub s t)).any (· ≤ 0)
+
+/-- The comparisons a published fact gives in a state, and whether they are all
+it says. They are not where its premise is not found to hold, where it reads
+another row's value, of the family of `/`, and of a checked row's payload. -/
+def ResultFact.comparisons {σ : StateSetting} (st : State σ) : ResultFact → List Rel × Bool
+  | .plain r =>
+    match r.comparisons with
+    | some cs => (cs.map fun (op, s, t) => .cmp op s t, true)
+    | none => ([], false)
+  | .whenC c f => if c then f.comparisons st else ([], true)
+  | .whenG g f => if premiseHolds st g then f.comparisons st else ([], false)
+  | .family _ | .onOk _ => ([], false)
+
+/-- What the operation table says of a value that is a row's result, beyond what
+the code records, as comparisons over the values' names, and whether they are
+all it says. The table reads its operands' intervals at the step [OP-17], so
+they are read in the first of the states that has the value; `states` has the
+latest first (`statesOf`). -/
+def resultRels {src : Source} (states : List (SPt × State (siteStateSetting src)))
+    (n : SNode (siteStateSetting src)) : List Rel × Bool :=
+  match n.kind, states.reverse.find? (·.2.has n.name) with
+  | .val (.row r args), some (_, st) =>
+    if ["+", "-"].contains (rowKeyParts r).1 then ([], true)
+    else
+      match (readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args).map (allIntervals st args) with
+      | none => ([], ((siteStateSetting src).range n.ty).isNone)
+      | some occ =>
+        match occ.op.select? (Inventory.of []) [] occ.targs occ.tys with
+        | none => ([], false)
+        | some (row, _) =>
+          let names := ("r", Term.name n.name) :: args.zipIdx.map fun (x, i) => (opdName i, st.termOf x)
+          let given := (row.stepFacts occ.op occ.ctx).map fun f => (f.substMany names).comparisons st
+          (given.flatMap (·.1), given.all (·.2))
+  | _, _ => ([], true)
 
 /-! ## A member by itself -/
 

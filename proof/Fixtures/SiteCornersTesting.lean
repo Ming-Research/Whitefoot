@@ -27,7 +27,9 @@ def verdictOf (src : Source) : Option CertificateVerdict :=
 /-- What a call gives with a postcondition, and what it writes with a row. -/
 def helpers : List String :=
   ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}",
-    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"]
+    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
+    "fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
+    "    return unit;", "  }", "  loop {", "  }", "}"]
 
 /-- Certificates that hold, by their steps, their loops' bodies and what
 stands before the loop. -/
@@ -48,15 +50,43 @@ def allowed : List (String × List String × List String × List String) := [
     ["if i < 32_u64 {", "  let k = i + 32_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"], []),
   ("the binder's value by a call", [], "let k = same(k: i);" :: guarded "k", []),
   ("an element a call writes", [], ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"], []),
+  ("one element after every other iteration went on", [],
+    ["if i != 1_u64 {", "  continue;", "}", "set a^[0_u64] = i;"], []),
+  ("one element after a call that returns in one iteration only", [], ["only(k: i);", "set a^[0_u64] = i;"], []),
+  ("the element after the binder's by a wrapping sum that does not wrap [OP-17]", [],
+    "let k = i +wrap 1_u64;" :: guarded "k", []),
+  ("a remainder's element below every write [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = i % 4_u64;", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("the opposite order by a wrapping difference that does not wrap [OP-17]", [],
+    ["if i < 64_u64 {", "  let k = 63_u64 -wrap i;", "  set a^[k] = i;", "}"], []),
+  ("a multiple by a wrapping product above every write [OP-17]", [],
+    ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"], []),
+  ("an element below every write by the lesser of two values [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = imin(i, 3_u64);", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("an element below every write by a shift [OP-17]", [],
+    ["if i < 32_u64 {", "  let k = ishr(i, 3_u32);", "  let seen = a^[k];", "  let m = i + 4_u64;", "  set a^[m] = seen;", "}"], []),
+  ("a difference of a quotient's bound by a value from before the loop", [], ["if i < 32_u64 {", "  if h < 64_u64 {",
+    "    let seen = a^[h];", "  }", "}", "if i > 63_u64 {", "  let k = i -wrap 64_u64;", "  if k > h {"] ++
+    (guarded "k").map ("    " ++ ·) ++ ["  }", "}"], ["  let h = words / 2_u64;"]),
   ("a whole row written by an inner loop", SiteCertificates.row,
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
+
+/-- Certificates of loops that run at most once: no two values of the binder
+lie in the range, so [PAR-3] asks nothing of a pair. -/
+def single : List (String × List String × List String) := [
+  ("an element written by the one iteration", ["set a^[0_u64] = i;"], []),
+  ("a binding written by the one iteration", ["set s = i;"], ["  let s = 0_u64;"])]
 
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def overlapping : List (String × List String) := [
   ("two neighbours", ["if i < 63_u64 {", "  let k = i + 1_u64;", "  set a^[i] = i;", "  set a^[k] = i;", "}"]),
   ("half the binder", ["let k = i / 2_u64;"] ++ guarded "k"),
   ("the binder's parity", ["let k = i % 2_u64;"] ++ guarded "k"),
+  ("a wrapping product that wraps", ["let k = i *wrap 9223372036854775808_u64;"] ++ guarded "k"),
+  ("a saturating difference", ["let k = i -sat 5_u64;"] ++ guarded "k"),
+  ("the lesser of the binder and a constant", ["let k = imin(i, 3_u64);"] ++ guarded "k"),
+  ("a wrapping sum and its operand", ["let k = i +wrap 1_u64;"] ++ guarded "k" ++ guarded "i"),
   ("an inner binder's element", ["for (j in 0_u64..3_u64) {", "  set a^[j] = i;", "}"]),
   ("an offset one branch moves", ["let k = 0_u64;", "if i == 1_u64 {", "  set k = 1_u64;", "}", "set a^[k] = i;"]),
   ("an offset captured before it changes",
@@ -77,6 +107,11 @@ def certificates : List String :=
     | none => some s!"{what}: no certificate read"
     | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
     | _ => none) ++
+  (single.filterMap fun (what, body, first) =>
+    match verdictOf (fill [] body helpers (first := first) (clause := ["  requires count <= 1_u64;"])) with
+    | none => some s!"{what}: no certificate read"
+    | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
+    | _ => none) ++
   overlapping.filterMap fun (what, body) =>
     match verdictOf (fill [] body helpers) with
     | none => some s!"{what}: no certificate read"
@@ -85,6 +120,8 @@ def certificates : List String :=
 
 /-- Which verdicts were given, for the log. -/
 def verdictsGiven : List String :=
+  (overlapping.map fun (what, body) => s!"overlapping, {what}: {match verdictOf (fill [] body helpers) with
+      | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}") ++
   allowed.map fun (what, steps, body, first) =>
     s!"{what}: {match verdictOf (fill steps body helpers (first := first)) with
       | some .holds => "holds" | some .unread => "unread" | some (.rejected _) => "rejected" | none => "none"}"
@@ -146,6 +183,10 @@ def runs : List Program := [
       ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3, array "b" 3,
         "  both(a: &a, b: &b);", "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [0, 1, 2]), ("b", [1], cells [7, 7, 7])] },
+  { name := "the next element by a wrapping sum",
+    source := mainOf (array "a" 4 ::
+      times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]),
+    watch := [("a", [0], cells [0, 0, 1, 2])] },
   { name := "a loop that ends the block of a branch",
     source := mainOf [array "a" 2, "  let x = 0_u64;", "  if x == 0_u64 {", "    set x = 3_u64;",
       "    for (i in 0_u64..2_u64) {", "      set a[i] = 8_u64;", "    }", "  }"],
@@ -162,42 +203,19 @@ def hasSite (src : Source) (p : SPos) (form : SiteForm) : Bool :=
 
 /-- A site each of `runs` has to have, in their order. -/
 def sitesOfRuns : List (SPos × SiteForm) := [([2], .run), ([1, 0, 1], .loop), ([1], .loop), ([1, 0, 1], .run), ([1], .loop),
-  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([2, 0, 1], .loop), ([1], .run),
+  ([2, 0, 1], .loop), ([0, 0, 0], .run), ([1], .loop), ([2, 0, 1], .loop), ([1], .run),
   ([0], .run)]
 
-/-- Iterations that declare a reference. The rows release no reference
-(`codeOf`), so the last one stays in the store of the source run without sites,
-and in no activation of a member's: these are compared by their other roots. -/
+/-- Iterations that declare a reference (`Program.refers`). -/
 def referring : List Program := [
   { name := "an offset a reference captured",
     source := mainOf (array "a" 3 ::
       times 3 ["    let k = i;", "    let r = &a[k];", "    set k = 0_u64;", "    set r^ = i;"]),
-    watch := [("a", [0], cells [0, 1, 2])] },
+    watch := [("a", [0], cells [0, 1, 2])], among := [([1], 1, .loop)], refers := true },
   { name := "an element of a parameter by a reference of the iteration",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
       (times 3 ["    let s = &r^[i];", "    set s^ = i;"]) [],
-    watch := [("a", [0], cells [0, 1, 2])] }]
-
-def values (s : Store) : List (Root × Held) := s.roots.filter fun x => x.2.targets.isNone
-
-def wrongReferring (p : Program) : List String :=
-  let c := p.code
-  let ps := placesOf p.watch
-  let expected := p.watch.map fun (_, _, v) => some v
-  let start := Machine.start c
-  match reference p with
-  | none => [s!"{p.name}: the source does not end"]
-  | some (vs, r) =>
-    (if vs == expected && r.ended.isSome && c.sites.any (·.form == .loop) then [] else [s!"{p.name}: no site, or the source"]) ++
-    [({} : Env), taking].flatMap fun env => picks.filterMap fun pick =>
-      match along c env.unordered pick (staysLocal c env.unordered) ps fuel true (last ps (ps.map fun _ => none) start) start with
-      | some (true, vs, m) =>
-        if vs == expected && m.ended == r.ended && !racesE m.trace.toList && !m.members.isEmpty &&
-            decide ((history m.trace).map Event.proj = (history r.trace).map Event.proj) &&
-            (values m.store).all (fun x => (values r.store).any fun y => decide (x = y)) &&
-            (values m.store).length == (values r.store).length then none
-        else some s!"{p.name}: ends otherwise"
-      | _ => some s!"{p.name}: a row of a place that is not its own, or out of steps"
+    watch := [("a", [0], cells [0, 1, 2])], among := [([0], 1, .loop)], refers := true }]
 
 #eval show IO Unit from do
   IO.println ("\n".intercalate (verdictsGiven ++ allowed.map fun (what, _, body, _) =>
@@ -208,7 +226,7 @@ def wrongReferring (p : Program) : List String :=
     ((runs.zip sitesOfRuns).filter fun (p, q, form) => !hasSite p.source q form).map (fun (p, _) =>
       s!"{p.name}: {reprStr (derived p.source)}") ++
     (if runs.length == sitesOfRuns.length then [] else ["a run without its site"]) ++
-    runs.flatMap wrong ++ referring.flatMap wrongReferring
+    runs.flatMap wrong ++ referring.flatMap wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end SiteCornersTesting

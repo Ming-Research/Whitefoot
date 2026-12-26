@@ -225,7 +225,9 @@ theorem agrees (hp : CleanupPremises c env) (reach : Reaches c env (Machine.star
   refine reaches_invariant (fun m : Machine P => ¬ HostTerminated m →
     ∀ x, x ≠ .inner → Names (origins x m.trace.toList) (order env.inputs x)) ?_ ?_ reach
   · intro _ x _ i o at'
-    simp [Machine.start, origins] at at'
+    have empty : origins x (Machine.start c : Machine P).trace.toList = [] :=
+      List.eq_nil_of_length_eq_zero ((origins_length x _).trans (start_unordered c x))
+    simp [empty] at at'
   · intro m n src reach ih step going x hx
     obtain ⟨no, before⟩ := notTermination reach step going
     rw [trace_step reach step, origins_append, names_append, origins_length]
@@ -236,7 +238,7 @@ ended. -/
 theorem endsCounted (reach : Reaches c env (Machine.start c) m) :
     ¬ HostTerminated m → m.ends = m.trace.toList.countP (ordered .ending) := by
   refine reaches_invariant (fun m : Machine P => ¬ HostTerminated m →
-    m.ends = m.trace.toList.countP (ordered .ending)) (fun _ => rfl) ?_ reach
+    m.ends = m.trace.toList.countP (ordered .ending)) (fun _ => (start_unordered c .ending).symm) ?_ reach
   intro m n src reach _ step going
   obtain ⟨no, _⟩ := notTermination reach step going
   have counted := ReorderItems.counted reach

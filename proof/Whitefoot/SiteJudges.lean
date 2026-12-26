@@ -14,7 +14,8 @@ OWN-7's judgment asks (`siteAnswers`).
 
 The state is the launch's, with the integer values each of the two members has
 where it evaluates an offset, and the facts it has there, added under names of
-the member's own side: the two members may give one name two values. A value the
+the member's own side: the two members may give one name two values. What the
+operation table says of a row's result is added with them (`resultRels`). A value the
 launch has keeps its name on both sides. A fact enters with no condition and
 only where every value it reads is there, so what enters holds of both members
 at once; what does not enter only leaves more places overlapping (#2148). The
@@ -23,9 +24,9 @@ of the two is lower a certificate says, by its names' order [PAR-3]; without one
 each order is asked, and the answer is yes when both give it [PAR-2].
 
 Steps below two ranges are compared only where the ranges are one [OWN-7], that
-is where their ends are values that [STATE-3] makes one with no proof. Each end
-has a key for that (`valueKey`), and two offsets of one key have one symbol
-(`sameOffsets`).
+is where their ends are values that [STATE-3] makes one with no proof. Each
+value gets a number for that (`valueKind`), and two offsets of one number have
+one symbol (`sameOffsets`).
 
 `separate` is OWN-7's `judgeLoc` with these answers, so that the premise of
 part L12's race statement that says so (`SeparatesAsOwn7`) holds of it by its
@@ -86,6 +87,22 @@ def addSide {σ : StateSetting} (shared : String → Bool) (tag : String) (st he
       else st
     | .range _ => st
 
+/-- A state with what the operation table says of the results of rows that a
+member has at one of its points (`resultRels`), under the names `addSide` gives
+its values. `states` are the member's. -/
+def addResults {src : Source} (shared : String → Bool) (tag : String)
+    (states : List (SPt × State (siteStateSetting src))) (st here : State (siteStateSetting src)) :
+    State (siteStateSetting src) :=
+  let named := fun (x : String) => let x := here.canon x; if shared x then x else tag ++ x
+  here.nodes.foldl (init := st) fun st n =>
+    let id := s!"{named n.name} result "
+    if !st.isVal (named n.name) || st.facts.any (·.id == id ++ "0") then st
+    else
+      (resultRels states n).1.zipIdx.foldl (init := st) fun st (r, i) =>
+        if r.names.all fun x => st.isVal (named x) then
+          st.addFact (id ++ toString i) [] (.rel (r.substMany (r.names.map fun x => (x, .name (named x))))) .row
+        else st
+
 /-- The two members two places are compared for: whose they are, the members
 each lies in with itself last, and the state they are launched in. -/
 structure SitePair where
@@ -119,6 +136,11 @@ def launch : Option (State (siteStateSetting src) × Option (String × String)) 
     | _, _ => none
   | none => none
 
+/-- Whether a name is one the launch gives both members: any its state has but
+the binder's value and version, which each iteration has its own of. -/
+def shares {σ : StateSetting} (launch : State σ × Option (String × String)) (x : String) : Bool :=
+  launch.1.has x && !(launch.2.any fun (v, ver) => x == v || x == ver)
+
 /-- The binding that names offset `i` of a place of one of the two. -/
 def offsetName (second : Bool) (i : Nat) : String := s!"{sideTag second}offset {i}"
 
@@ -135,10 +157,7 @@ the beginning of its body. `lower` says which iteration's binder is the lower.
 It is none where a point has no state. -/
 def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteStateSetting src)) := do
   let (st, binder) ← s.launch prm src
-  let own := match binder with
-    | some (v, ver) => [v, ver]
-    | none => []
-  let shared := fun x => st.has x && !own.contains x
+  let shared := shares (st, binder)
   let header : List SPt := match s.first.getLast? with
     | some (.iteration q) => [{ fn := s.f.name, pos := q, tag := "header" }]
     | _ => []
@@ -146,7 +165,8 @@ def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteState
     let states := s.states prm src second
     let first := s.begins.toList.filter fun p => (states.lookup p).isSome
     (header ++ first ++ points second).foldlM (init := st) fun st p =>
-      (states.lookup p).map (addSide shared (sideTag second) st)
+      (states.lookup p).map fun here =>
+        addResults shared (sideTag second) states (addSide shared (sideTag second) st here) here
   let st ← side st false
   let st ← side st true
   match binder with
@@ -200,7 +220,7 @@ def products : List (String × List (String × Bool)) :=
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
     let begins := states.lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
-    let shared := fun x => st.has x && x != binder && x != ver
+    let shared := SitePair.shares (st, some (binder, ver))
     ((states.filter fun x => (SoloMember.iteration l.loop).holds l.f.name x.1).flatMap fun (_, here) =>
       here.nodes.filterMap fun n =>
         match n.kind with
@@ -264,54 +284,80 @@ def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
 
 /-! ## Offsets that are one value -/
 
-/-- What makes a value of a state the one it is, for [STATE-3]: a literal; one
-row's result at operands, in either order where the row takes them so; the
-read of a version the launch has along one path; or a value the launch has
-(`shared`). Two values with one key are one value, with no proof. It is
-none of a value of its own, as a binder is, and of one this reading does not
-follow (`unfollowed`). Each part begins with its kind and the number of what
-follows, so that no two values have one key by their spelling. -/
-def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Option (List String)
-  | 0, _ => none
-  | fuel + 1, x =>
-    let x := here.canon x
-    let known := if shared x then some ["launch", x] else none
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    match kind with
-    | some (.val (.lit (.int bits signed n))) => some ["literal", toString bits, toString signed, toString n]
-    | some (.val (.row r args)) =>
-      (args.mapM (valueKey shared here fuel)).map fun ks =>
-        let ks := if σ.commutes r then ks.mergeSort fun a b => a == b || decide (a < b) else ks
-        "row" :: r :: toString ks.length :: ks.flatten
-    | some (.val (.read ver path)) =>
-      if !shared ver then known
-      else
-        let step : SStep → Option (List String) := fun
-          | .field f => some ["field", f]
-          | .payload v f => some ["payload", v, f]
-          | .index i => (valueKey shared here fuel i).map ("index" :: ·)
-        (path.mapM step).map fun ks => "read" :: ver :: toString ks.length :: ks.flatten
-    | _ => known
+/-- What a value of a member is beside those of another member: one with each
+value of its number, with no proof [STATE-3]; a value of its own, one with no
+value of the other; or one this reading does not follow, as a join's is, which
+may be one with another. -/
+inductive ValueKind where
+  | one (number : Nat)
+  | own
+  | unfollowed
+  deriving DecidableEq, Repr
 
-/-- Whether a value may be one with another though it has no key: something it
-is made of is no value the launch has and none this reading follows, as a
-join's is. A value of its own is one with no other. -/
-def unfollowed {σ : StateSetting} (shared : String → Bool) (here : State σ) : Nat → String → Bool
-  | 0, _ => true
-  | fuel + 1, x =>
-    let x := here.canon x
-    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
-    !shared x &&
-      match kind with
-      | some (.val (.lit (.int ..))) | some (.val .own) => false
-      | some (.val (.row _ args)) => args.any (unfollowed shared here fuel)
-      | _ => true
+/-- The number of a value that has one. -/
+def ValueKind.number? : ValueKind → Option Nat
+  | .one n => some n
+  | _ => none
 
-/-- What the launch of a site gives each member, with the binder's value and
-version left out, which each iteration has its own of. -/
+/-- What a numbering of values has so far: what each value of the state read now
+is, and what makes each numbered value the one it is, by its number. That speaks
+of other values by their numbers, so it stays as short as what is written. -/
+structure Numbering where
+  kinds : List (String × ValueKind) := []
+  made : List (List String) := []
+
+/-- The number of the values that `made` describes: the one it has, or the
+next. -/
+def numberOf (made : List String) : StateM Numbering ValueKind :=
+  modifyGet fun s =>
+    match s.made.idxOf? made with
+    | some n => (.one n, s)
+    | none => (.one s.made.length, { s with made := s.made ++ [made] })
+
+/-- What a value of a state is. It has a number where it is a literal, one row's
+result at numbered operands, in either order where the row takes them so, the
+read of a version the launch has along a numbered path, or a value the launch
+has (`shared`). The launch may have two results of one row at two literals that
+are equal, so what a value is made of comes before the launch's name for it. Each
+value is gone through once, however many others it is an operand of. -/
+def valueKind {σ : StateSetting} (shared : String → Bool) (here : State σ) :
+    Nat → String → StateM Numbering ValueKind
+  | 0, _ => pure .unfollowed
+  | fuel + 1, x => do
+    let x := here.canon x
+    if let some known := (← get).kinds.lookup x then return known
+    let given : ValueKind → StateM Numbering ValueKind := fun k =>
+      if shared x then numberOf ["launch", x] else pure k
+    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
+    let found ← match kind with
+      | some (.val (.lit (.int bits signed n))) =>
+        numberOf ["literal", toString bits, toString signed, toString n]
+      | some (.val (.row r args)) => do
+        let ks ← args.mapM (valueKind shared here fuel)
+        match ks.mapM ValueKind.number? with
+        | some ns =>
+          let ns := if σ.commutes r then ns.mergeSort fun a b => decide (a ≤ b) else ns
+          numberOf ("row" :: r :: ns.map toString)
+        | none => given (if ks.contains .unfollowed then .unfollowed else .own)
+      | some (.val (.read ver path)) => do
+        let step : SStep → StateM Numbering (Option (List String)) := fun
+          | .field f => pure (some ["field", f])
+          | .payload v f => pure (some ["payload", v, f])
+          | .index i => do
+            let k ← valueKind shared here fuel i
+            return k.number?.map fun n => ["index", toString n]
+        let steps ← path.mapM step
+        match steps.mapM id with
+        | some ks => if shared ver then numberOf ("read" :: ver :: ks.flatten) else given .unfollowed
+        | none => given .unfollowed
+      | some (.val .own) => given .own
+      | _ => given .unfollowed
+    modify fun s => { s with kinds := (x, found) :: s.kinds }
+    return found
+
+/-- What the launch of a site gives each member (`SitePair.shares`). -/
 def SitePair.sharedAt (prm : RowParams) (src : Source) (s : SitePair) : Option (String → Bool) :=
-  (s.launch prm src).map fun (launch, binder) x =>
-    launch.has x && !(binder.any fun (v, ver) => x == v || x == ver)
+  (s.launch prm src).map SitePair.shares
 
 /-- What the launch gives the member a place is of (`SitePair.sharedAt`), and
 the states of that member's points; none for a place whose offsets are all
@@ -334,18 +380,17 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
   let here ← states.lookup { fn := p.fn, pos := at_ }
   return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
 
-/-- The key of an offset of a place (`valueKey`). A loop's header gives one
-target of a variable one offset of each number. -/
-def SiteOffset.key {σ : StateSetting} (states : Option ((String → Bool) × List (SPt × State σ))) (p : SitePlace)
-    (o : SiteOffset) : Option (List String) :=
-  match o with
-  | .lit n => some ["literal", toString 64, toString false, toString (n : Int)]
-  | .header loop holder root i => some ["header", toString loop, holder, reprStr root, toString i]
-  | _ => (o.valueWith states p valueKey).join
-
-/-- The keys of the offsets of a place. -/
-def SitePlace.keys (prm : RowParams) (src : Source) (p : SitePlace) : List (Option (List String)) :=
-  p.offsets.map (SiteOffset.key (p.states prm src) p)
+/-- What each offset of a place is (`valueKind`), each in the state it is
+evaluated in. A loop's header gives one target of a variable one offset of each
+number. -/
+def SitePlace.kinds (prm : RowParams) (src : Source) (p : SitePlace) : StateM Numbering (List ValueKind) :=
+  let states := p.states prm src
+  p.offsets.mapM fun
+    | .lit n => numberOf ["literal", toString 64, toString false, toString (n : Int)]
+    | .header loop holder root i => numberOf ["header", toString loop, holder, reprStr root, toString i]
+    | o => do
+      modify fun s => { s with kinds := [] }
+      (o.valueWith states p valueKind).getD (pure .unfollowed)
 
 /-- The steps a place has below its current target. -/
 def SitePlace.suffix (p : SitePlace) : List (StepR String) := (p.current.map (·.steps)).getD []
@@ -358,17 +403,19 @@ one that is the same value, if one is. It is read only of two places through
 ranges: at any other step OWN-7's judgment separates nothing by it. -/
 def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Option Nat) :=
   if p.ranged && q.ranged then
-    let keys := p.keys prm src
-    (q.keys prm src).map fun key => key.bind fun k => keys.findIdx? (· == some k)
+    let both : StateM Numbering (List ValueKind × List ValueKind) := do
+      let ps ← p.kinds prm src
+      return (ps, ← q.kinds prm src)
+    let (ps, qs) := Id.run (StateT.run' both {})
+    qs.map fun k => k.number?.bind fun n => ps.findIdx? (· == .one n)
   else []
 
 /-- Whether an end of a range of a place may be one value with another though it
-has no key (`unfollowed`). -/
+has no number (`ValueKind.unfollowed`). -/
 def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
-  let states := p.states prm src
+  let kinds := Id.run (StateT.run' (p.kinds prm src) {})
   (p.place.steps ++ p.suffix).any fun
-    | .range _ lo hi => p.offsets.zipIdx.any fun (o, i) =>
-        (lo == .at i || hi == .at i) && (o.valueWith states p unfollowed).getD (o matches .value .. | .captured ..)
+    | .range _ lo hi => kinds.zipIdx.any fun (k, i) => (lo == .at i || hi == .at i) && k == .unfollowed
     | _ => false
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
@@ -424,10 +471,7 @@ def pairState (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePla
     Option (State (siteStateSetting src)) := do
   let s ← sitePairOf src p q
   let (launch, binder) ← s.launch prm src
-  let own := match binder with
-    | some (v, ver) => [v, ver]
-    | none => []
-  let shared := fun x => launch.has x && !own.contains x
+  let shared := SitePair.shares (launch, binder)
   let st ← s.state prm src (fun second => (if second then q else p).points) lower
   let st ← nameOffsets (MT.owned (.int 64 false)) shared false (s.states prm src false) p st
   let st ← nameOffsets (MT.owned (.int 64 false)) shared true (s.states prm src true) q st
@@ -652,47 +696,52 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 
 /-! ## What a certificate's reading leaves out -/
 
-/-- Whether a state of a member has something that bears on the values `seeds`
-and that `addSide` leaves out or weakens: a fact under a condition or of a
-range, one that reads a value of another type than an integer's, or a value
-that is a read, a join's among them. A value bears on another where a fact
-names both or a row's result has it as its operand. -/
-def omits {σ : StateSetting} (shared : String → Bool) (launch here : State σ) (seeds : List String) : Bool :=
+/-- Whether a state of a member has something that bears on a comparison of the
+values `offsets` and that the comparison leaves out or weakens: a fact under a
+condition or of a range, one that reads a value of another type than an
+integer's, a value that is a read, a join's among them, or a row's result of
+which `whole` does not say that all the operation table says of it is there. A
+value bears on the comparison where it is an offset or a fact names it, whatever
+the offsets, since facts that contradict each other separate any two places
+[DER-1], or where the result of a row that bears on it has it as its operand.
+The facts of a value's type do not count: every value has them, and they
+contradict nothing by themselves. -/
+def omits {σ : StateSetting} (whole : SNode σ → Bool) (shared : String → Bool) (launch here : State σ)
+    (offsets : List String) : Bool :=
   let names := fun (f : Fact) => f.stated.names.map here.canon
   let kept := fun x => shared x || (here.node? x).any fun n => (σ.range n.ty).isSome
   let step := fun (xs : List String) =>
-    ((here.facts.map names).filter (·.any xs.contains)).flatten ++
-      here.nodes.flatMap fun n =>
-        match n.kind with
-        | .val (.row _ args) => if xs.contains n.name then args.map here.canon else []
-        | _ => []
+    here.nodes.flatMap fun n =>
+      match n.kind with
+      | .val (.row _ args) => if xs.contains n.name then args.map here.canon else []
+      | _ => []
   let rec closure : Nat → List String → List String
     | 0, xs => xs
     | n + 1, xs =>
       let ys := (xs ++ step xs).eraseDups
       if ys.length == xs.length then xs else closure n ys
-  let related := closure (here.nodes.length + (here.facts.flatMap names).length) (seeds.map here.canon).eraseDups
-  (here.facts.any fun f =>
+  let facts := here.facts.filter (·.source != .type)
+  let related := closure here.nodes.length (offsets.map here.canon ++ facts.flatMap names).eraseDups
+  (facts.any fun f =>
     !(launch.facts.any (·.id == f.id) && (names f).all shared) &&
       match f.stated with
-      | .rel _ => (names f).any related.contains && !(f.plain && (names f).all kept)
+      | .rel _ => !(f.plain && (names f).all kept)
       | .range _ => true) ||
-    here.nodes.any fun n => related.contains n.name && !shared n.name &&
+    here.nodes.any fun n => related.contains n.name && (!whole n || !shared n.name &&
       match n.kind with
       | .val .own | .val (.lit _) => false
       | .val (.row _ args) => !(args.map here.canon).all kept
-      | _ => true
+      | _ => true)
 
 /-- Whether the reading of two places of two iterations is not all the draft
 has to compare them with: two parameters the row does not separate, a target
 that a loop's header gave a variable, of which the draft may know more, a state or
 a value that is not formed, an end of a range that may be one value with another
-(`rangeUnfollowed`), or a state that leaves out something of the offsets
-(`omits`). -/
+(`rangeUnfollowed`), or a state that leaves out something that bears on the
+comparison (`omits`). -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
   if p.place.root != q.place.root then !rowSeparates src p q
   else if [p, q].any fun x => x.current.isSome || x.offsets.any (· matches .header ..) then true
-  else if p.offsets.isEmpty && q.offsets.isEmpty then false
   else
     match sitePairOf src p q with
     | none => true
@@ -700,15 +749,12 @@ def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
       match s.launch prm src with
       | none => true
       | some (launch, binder) =>
-        let own := match binder with
-          | some (v, ver) => [v, ver]
-          | none => []
         (pairState prm src true p q false).isNone ||
           (p.ranged && q.ranged && (rangeUnfollowed prm src p || rangeUnfollowed prm src q)) ||
           [(p, false), (q, true)].any fun (x, second) =>
             let states := s.states prm src second
-            x.points.any fun at_ => (states.lookup at_).all fun here =>
-              omits (fun y => launch.has y && !own.contains y) launch here
+            (s.begins.toList ++ x.points).any fun at_ => (states.lookup at_).all fun here =>
+              omits (fun n => (resultRels states n).2) (SitePair.shares (launch, binder)) launch here
                 (x.offsets.filterMap (·.value? x.fn states))
 
 namespace CertifiedAt
@@ -737,24 +783,33 @@ place of it has not (`pairState`): one that holds neither where the iteration
 begins nor where an offset of the place is evaluated. The condition of a branch
 the access lies in is one, where the offsets are literals or were evaluated for
 a reference formed before the branch. Two iterations that take the branch may
-then be told apart by it [PAR-1]. The fact that gives the length of a run its
-number where a reference to it is formed [REF-4] is none, and neither is the
-range a value has by its type: each is all that is said of one value, so no
-relation of others follows from it. -/
+then be told apart by it [PAR-1]. Two kinds are none. That a value lies in its
+type's range holds of every value of the type. That the length of a run is the
+difference of its ends, where a reference to it is formed, names a value of its
+own: of the ends it gives only that they are in order, which the formation has
+proved of what is known there [REF-4]. -/
 def knowsMore (states : List (SPt × State (siteStateSetting src))) (p : SPos) (x : SitePlace) : Bool :=
   let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let compared : List SPt := { fn := l.f.name, pos := l.loop, tag := "header" } :: s.begins.toList ++ x.points
   let ids := (compared.filterMap fun q => states.lookup q).flatMap fun st => st.facts.map (·.id)
   (states.lookup { fn := l.f.name, pos := p }).all fun here =>
-    here.facts.any fun f => !(f.source matches .formation | .type) && !ids.contains f.id
+    here.facts.any fun f => !(f.source matches .type | .formation) && !ids.contains f.id
+
+/-- Whether what two iterations are compared with contradicts itself, as where
+the range leaves the binder one value. The draft then separates any two places
+of theirs, and OWN-7's judgment asks nothing of two places that are one whole
+binding. -/
+def contradicts (p q : SitePlace) : Bool :=
+  (pairState prm src true p q false).any fun st =>
+    siteDerives src st (.entails [] (.rel (.cmp .le (tK 1) (tK 0))))
 
 /-- Whether something the draft judges a certificate by is left out where it
 could change the verdict: a step names a range fact or a type's invariant, whose
 lookup [PRF-2] this reading does not make, or of two accesses that the reading
 leaves overlapping, without the steps where there are any, the pair may
-accumulate one cell (#2115), was compared in part (`pairPartial`, #2148) or
+accumulate one cell (#2115), was compared in part (`pairPartial`, #2148, #2190),
 without a fact that holds where one of the accesses is made (`knowsMore`,
-#2148). -/
+#2148) or with facts that contradict each other (`contradicts`, #2167). -/
 def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let J := siteJudges prm src [] [l]
   let separated := fun p q => if v.steps.isEmpty then J.separateWith [] p q == .proved else J.basis p q
@@ -764,12 +819,15 @@ def leavesOut (v : CertifiedLoop SitePlace) : Bool :=
   let c := MemberCtx.of prm src l.f l.outer (.iteration l.loop)
   let accesses := (c.member.positions l.f).flatMap fun at_ => ((c.accessesAt at_).filter (!·.own)).map (at_, ·)
   let states := SitePair.states prm src { f := l.f, first := l.path, second := l.path } false
+  -- A place without offsets does not say whose member it is of.
+  let mine := fun (x : SitePlace) => if x.path.isEmpty then { x with fn := l.f.name, path := l.path } else x
   named || accesses.any fun (at_, a) => accesses.any fun (at', b) =>
     (a.use.writes || b.use.writes) &&
       match a.place, b.place with
       | some p, some q => !separated p q &&
           (([(a, p), (b, q)].filter (·.1.use.writes)).all (fun x => l.mayAccumulate prm src x.2) ||
-            pairPartial prm src p q || l.knowsMore src states at_ p || l.knowsMore src states at' q)
+            pairPartial prm src (mine p) (mine q) || contradicts prm src (mine p) (mine q) ||
+            l.knowsMore src states at_ p || l.knowsMore src states at' q)
       | _, _ => true
 
 end CertifiedAt
@@ -786,8 +844,12 @@ gives:
 - a step that names a range fact (#2148) or a type's invariant (#2167);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
-  the facts and values that depend on a branch taken, or that are made where the
-  iteration knows more than where their offsets are evaluated (#2148).
+  the facts and values that depend on a branch taken (#2148), what the operation
+  table says of a row's result beyond the comparisons `resultRels` gives (#2190),
+  or what the iteration knows where it makes the access and not where the offsets
+  are evaluated (#2148);
+- two accesses left overlapping although no two iterations run, or none that
+  makes both (`contradicts`, #2167).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out

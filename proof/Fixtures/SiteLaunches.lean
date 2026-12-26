@@ -26,10 +26,13 @@ open Lean Elab Term in
 elab "program_source%" : term => return Probe.RowsRealized.sourceExpr program
 
 /-- The loop's code, with its derived site. -/
-def code : SiteCode :=
+def sites : SiteCode :=
   ⟨{ source := program_source%, params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
 
-#guard sitesOf secondCaseParams code.base.source == code.sites
+#guard sitesOf secondCaseParams sites.base.source == sites.sites
+
+/-- An execution of it, whose entry receives nothing. -/
+def code : Started SiteCode := ⟨sites, {}, EntryStart.formed_empty⟩
 
 def env : Env := { overlap := fun _ _ => true }
 

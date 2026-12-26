@@ -79,6 +79,7 @@ import Fixtures.SiteCertificates
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.FormedReferences
+import Fixtures.SharedOffsets
 import Fixtures.OverlapStall
 import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
@@ -316,6 +317,8 @@ import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.EntryArguments
+import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
 import Fixtures.SourceHandles
 import Fixtures.ContextParts
@@ -397,3 +400,5 @@ import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.OuterReferencesTesting
+import Fixtures.OuterReferencesRunTesting

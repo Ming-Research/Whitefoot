@@ -1118,23 +1118,23 @@ open FollowedRefs
 /-- In every execution of a source's code, what each variable was last bound
 to is one of the targets its function's table lists for it, at the point of
 every frame that runs or goes on from there once its strand has waited. -/
-theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsReferences c.base.params c.base.source)
-    (texts : ReaderTexts c.base.params c.base.source) {env : Env} {m : Machine SourcePt} {L : Ledger}
+theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites, s.KeepsReferences c.code.base.params c.code.base.source)
+    (texts : ReaderTexts c.code.base.params c.code.base.source) {env : Env} {m : Machine SourcePt} {L : Ledger}
     (h : Followed c env m L) :
     Reaches c env (Machine.start c) m ∧
-      (m.ended = none → StandingFrames.On (FollowedRefs.Listed c.base.params c.base.source L) m) := by
+      (m.ended = none → StandingFrames.On (FollowedRefs.Listed c.code.base.params c.code.base.source L) m) := by
   induction h with
   | start =>
     refine ⟨.refl _, fun _ => ?_⟩
     intro y hy
-    have hy : y = { id := [], frames := [{ point := c.base.source.entryPt, act := ([], 0), origin := [] }] } :=
+    have hy : y = { id := [], frames := [{ point := c.code.base.source.entryPt, act := c.start.act, origin := [] }] } :=
       List.mem_singleton.mp hy
     subst hy
     refine StandingFrames.at_run rfl fun g hg => ?_
     rw [List.mem_singleton.mp hg]
-    show FollowedRefs.Listed _ _ _ _ c.base.source.entryPt
+    show FollowedRefs.Listed _ _ _ _ c.code.base.source.entryPt
     unfold Source.entryPt
-    cases main : c.base.source.fn? "main" with
+    cases main : c.code.base.source.fn? "main" with
     | none =>
       refine ⟨⟨fun v eq => (by cases eq), fun _ _ _ eq => (by cases eq)⟩, fun _ _ w eq => ?_⟩
       unfold flowOf at eq
@@ -1143,7 +1143,7 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
       cases eq
     | some f =>
       have name : f.name = "main" := by simpa using List.find?_some main
-      have enters := FlowRows.entry_enters (src := c.base.source) (g := f) (by rw [name]; exact main)
+      have enters := FlowRows.entry_enters (src := c.code.base.source) (g := f) (by rw [name]; exact main)
       refine ⟨⟨fun v eq => ?_, fun _ _ _ eq => ?_⟩, fun _ _ w eq closed r => ?_⟩
       · have eq : (entryWith f).1.inside = some v := eq
         unfold SourcePt.inside at eq
@@ -1156,13 +1156,13 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
         obtain ⟨g, found, eq⟩ := Option.map_eq_some_iff.mp eq
         subst eq
         have := (RefFlow.of_closes closed).entry r
-        have node : (RefFlow.of (.of c.base.params c.base.source g)).nodeAt (entryWith f).1 =
-            RefFlow.entry (RefFlow.of (.of c.base.params c.base.source g)).reads := by
+        have node : (RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1 =
+            RefFlow.entry (RefFlow.of (.of c.code.base.params c.code.base.source g)).reads := by
           unfold RefFlow.nodeAt RefFlow.entry
           rw [enters.2 g found, RefFlow.of_reads]
           rfl
-        show _ ∈ (RefFlow.of (.of c.base.params c.base.source g)).at_
-          ((RefFlow.of (.of c.base.params c.base.source g)).nodeAt (entryWith f).1) r
+        show _ ∈ (RefFlow.of (.of c.code.base.params c.code.base.source g)).at_
+          ((RefFlow.of (.of c.code.base.params c.code.base.source g)).nodeAt (entryWith f).1) r
         rw [node]
         exact this
   | @step m n L s _ step ih =>
@@ -1176,12 +1176,12 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
         cases s <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
     refine (StandingFrames.step reach step (on live) (fun none_ act p h => ?_) (fun f frame act p alive other h => ?_)
       fun f frame alive before => ?_).resolve_left fun no => no runs
-    · have same : L.step c.base.params c.base.source m s n = L := by
+    · have same : L.step c.code.base.params c.code.base.source m s n = L := by
         unfold Ledger.step
         rw [none_]
       rw [same]
       exact h
-    · have same : ∀ r, (L.step c.base.params c.base.source m s n).refs act r = L.refs act r := by
+    · have same : ∀ r, (L.step c.code.base.params c.code.base.source m s n).refs act r = L.refs act r := by
         intro r
         unfold Ledger.step
         rw [frame]
@@ -1196,16 +1196,16 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
       unfold Ledger.now at this ⊢
       rw [same]
       exact this
-    · cases known : c.base.source.fn? f.point.fn with
+    · cases known : c.code.base.source.fn? f.point.fn with
       | none => exact unknown_row known trivial
       | some f0 =>
-        have eq : flowOf c.base.params c.base.source f.point =
-            some (RefFlow.of (.of c.base.params c.base.source f0)) := by
+        have eq : flowOf c.code.base.params c.code.base.source f.point =
+            some (RefFlow.of (.of c.code.base.params c.code.base.source f0)) := by
           unfold flowOf
           rw [known]
           rfl
-        have reads := RefFlow.of_reads (FnReads.of c.base.params c.base.source f0)
-        have M : Moves c.base.params c.base.source L (L.step c.base.params c.base.source m s n) f f0
+        have reads := RefFlow.of_reads (FnReads.of c.code.base.params c.code.base.source f0)
+        have M : Moves c.code.base.params c.code.base.source L (L.step c.code.base.params c.code.base.source m s n) f f0
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = false)
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = true) := by
           refine ⟨known, fun r => ?_, fun act new_ r => ?_, fun act new_ r => ?_⟩
@@ -1246,18 +1246,20 @@ theorem referencesListed {c : SiteCode} (sites : ∀ s ∈ c.sites, s.KeepsRefer
 
 /-- The last statement that bound a reference variable gave it one of its
 listed targets [REF-1]: in every execution of a source's code with its derived
-sites, for every variable, at the point of every frame that runs or goes on
+sites, whatever its entry receives, for every variable, at the point of every frame that runs or goes on
 from there. -/
-theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {env : Env}
-    {m : Machine SourcePt} {L : Ledger} (h : Followed (siteCodeOf base) env m L) (runs : m.ended = none) :
+theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
+    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none) :
     StandingFrames.On (RefersAsListed base.params base.source L) m := fun y hy g hg =>
-  (((referencesListed (c := siteCodeOf base) (sitesKeepReferences base) texts h).2 runs) y hy g hg).2
+  (((referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesKeepReferences base) texts h).2 runs) y hy g hg).2
 
 /-- So where a statement of a running frame begins, once control has passed the
 header that leads to it, the place each variable refers to is one that the
 judgment reads for it (`RefFlow.targets`), or the judgment reads none. -/
-theorem boundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {env : Env}
-    {m : Machine SourcePt} {L : Ledger} (h : Followed (siteCodeOf base) env m L) (runs : m.ended = none)
+theorem boundIsListed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
+    {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
+    (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none)
     {y : Strand SourcePt} (hy : y ∈ m.strands) {g : Frame SourcePt} (hg : g ∈ y.facing) (begins : g.point.phase = 0)
     (calls : ∀ a, g.point.caller ≠ some (.call a)) {w : RefFlow}
     (flow : flowOf base.params base.source g.point = some w) (r : String) :
