@@ -82,6 +82,11 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   okTag := w.okTag
   errTag := w.errTag
 
+/-- The code of a program whose entry receives `start`: the runs from its
+start are the program's from `start` (`startWith_started`). -/
+def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
+    Started SiteCode := ⟨R.code src, start, received⟩
+
 /-- How a witness reads the views of the program's sites at their launches,
 with chapter 9's values and targets. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
@@ -91,11 +96,6 @@ def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
   loc := w.overlapLoc
   val := w.callVal
   targets := w.targets
-
-/-- The code of a program whose entry receives `start`: the runs from its
-start are the program's from `start` (`startWith_started`). -/
-def Reader.started (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed) :
-    Started SiteCode := ⟨R.code src, start, received⟩
 
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/
@@ -302,8 +302,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
   `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
-  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #2033
-  and #2025 for a row's writes, #1994 and #1995 about a call); and that each
+  (`ExitSources`, #2063); that each write leaves a value (`WriteGives`, #2033
+  and #2025 for a row's writes, #2063 and #1995 about a call); and that each
   value whose measure a relation of the state reads has its type
   (`MeasuresTyped`, #1967).
 - `inOrder`: those that reach one and take no permission, whose members run
@@ -360,8 +360,7 @@ structure ContextPremises : Prop where
   own7 : SeparatesAsOwn7 (R.code src) (R.judges src) (w.launchReading src)
   facts : LaunchFactsHold (R.started src start received) env (R.judges src) (w.launchReading src)
   apart : WidenedApartHolds (R.started src start received) env (R.judges src) (w.launchReading src)
-  covered : MemberAccessesCovered (R.started src start received) env (R.views src)
-    (launchDenotes (w.launchReading src))
+  covered : MemberAccessesCovered (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env

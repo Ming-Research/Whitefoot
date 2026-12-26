@@ -48,8 +48,8 @@ theorem launchesSeparate_of_runs {c : C} {r : LaunchReading P Q T}
 /-- For a source's code with sites, whose views have their members, whatever
 its entry receives. -/
 theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T}
-    (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r)
-    (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
+    (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r) (facts : LaunchFactsHold c env J r)
+    (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   have site : ∀ (m₀ : Machine SourcePt) (f : Frame SourcePt), LaunchingAt c env m₀ f →
       ∃ s, c.code.siteAt f.point = some s ∧ f.point.caller = none ∧ f.point.phase ≠ memberReturnPhase := by
     rintro m₀ f ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩

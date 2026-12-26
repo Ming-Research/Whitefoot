@@ -87,10 +87,9 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     AfterRaceFree (R.started src start received) env fun m =>
       StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
         (denotesAt (R.started src start received) env (launchDenotes (w.launchReading src)) m) m :=
-  .of_parts h.covered
-    (siteCode_launchesFit (c := R.started src start received) h.sites h.views (launchDenotes (w.launchReading src)))
-    h.waits h.places h.counted (firstFramesMakeNoTail _ _ _)
-    (siteCode_copiesUnnamed (c := R.started src start received) h.names plain)
+  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views
+      (launchDenotes (w.launchReading src))) h.waits h.places h.counted
+    (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain)
 
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's
