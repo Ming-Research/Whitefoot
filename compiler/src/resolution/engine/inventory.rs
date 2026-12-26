@@ -104,7 +104,6 @@ pub(super) fn check_declaration_inventory(
         prelude_origins,
         alias_issues,
         modules,
-        rules,
         |_| true,
     )
 }
