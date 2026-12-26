@@ -933,7 +933,7 @@ pub(crate) fn requirement_goal(
         },
         results: None,
     };
-    let formed = call_requirement(walk, state, &binder, contract, Some(record.site.clone()))?;
+    let formed = call_requirement(state, &binder, contract, Some(record.site.clone()))?;
     Ok(formed.map(|formed| Formed {
         guarded: Some((point.block.index(), index)),
         ..formed
@@ -942,8 +942,7 @@ pub(crate) fn requirement_goal(
 
 /// The goal one requirement of a callee poses at a call. What it reads the
 /// callee's own entry owes, after its earlier requirements [REL-3, REL-4].
-pub(crate) fn call_requirement(
-    walk: &mut Walk<'_>,
+fn call_requirement(
     state: &mut State<'_>,
     binder: &Binder<'_>,
     contract: &Contract,
@@ -1292,7 +1291,7 @@ pub(crate) fn launch(
             continue;
         }
         let site = state.site(point);
-        match call_requirement(walk, state, &binder_at(None), contract, site)? {
+        match call_requirement(state, &binder_at(None), contract, site)? {
             Ok(mut formed) => {
                 formed.guarded = Some((point.block.index(), point.index));
                 let kind = if range {
@@ -1318,8 +1317,9 @@ pub(crate) fn launch(
 }
 
 /// Whether every requirement of `call`, launched at `before`, is derived
-/// there: each written one, and each its arguments' types carry. Where none is judged and not derived, one the
-/// walk cannot form or judge leaves the answer open, with why.
+/// there: each written one, and each its arguments' types carry. Where none is
+/// judged and not derived, one the walk cannot form or judge leaves the answer
+/// open, with why.
 fn requirements_derived(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,
@@ -1338,13 +1338,10 @@ fn requirements_derived(
     };
     let (mut goals, mut unjudged) = (Vec::new(), None);
     for contract in walk.context.contracts.requirements(call.callee) {
-        let listed = walk.sources.unformed.len();
-        match call_requirement(walk, state, &binder, contract, None)? {
+        match call_requirement(state, &binder, contract, None)? {
             Ok(formed) => goals.push(formed.goal),
             Err(unsupported) => unjudged = Some(unsupported),
         }
-        // A read whose bound has no value is listed there.
-        unjudged = walk.sources.unformed.split_off(listed).pop().or(unjudged);
     }
     match crate::semantic::kernel::invariant::boundary::requirement_goals(walk, state, call, &binder)? {
         Ok(carried) => goals.extend(carried),

@@ -769,7 +769,7 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .node_with_path(&selector.block)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        let place = (super::RelationPlace::Postcondition, clause, &selector.block);
+        let place = (crate::semantic::RelationPlace::Postcondition, clause, &selector.block);
         self.clause_outcome(context, place, bindings, formed, moved)
     }
 

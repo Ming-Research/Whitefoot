@@ -228,7 +228,7 @@ impl TypeContext<'_> {
         let names = CheckerNames::new(self, &[], &[]);
         let node = |path: &crate::NodePath| names.node(path);
         #[cfg(test)]
-        let location = |path: &crate::NodePath| self.declarations.tree.source_line(path).ok();
+        let location = |path: &crate::NodePath| names.tree.source_line(path).ok();
         let taken = |_: FunctionId| names.taken_by(member);
         let function = |_: FunctionId| Some(member.name.clone());
         let module = |id: crate::ModuleId| names.module(id);
