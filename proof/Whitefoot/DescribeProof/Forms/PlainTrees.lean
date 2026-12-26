@@ -127,64 +127,64 @@ theorem set_kids (h : Shapes (.ref "set_stmt") [.node "set_stmt" ks]) :
     ∃ a p b e c, ks = [.leaf a, .node "place" p, .leaf b, .node "expr" e, .leaf c] := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_set_kids hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨a, rfl, _⟩ := inv_term h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
   obtain ⟨_, p, rfl, _, _⟩ := inv_ref h2
-  obtain ⟨_, _, rfl, h3, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons rest2
   obtain ⟨b, rfl, _⟩ := inv_term h3
-  obtain ⟨_, _, rfl, h4, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h4, rest4⟩ := inv_seqCons rest3
   obtain ⟨_, e, rfl, _, _⟩ := inv_ref h4
-  obtain ⟨_, _, rfl, h5, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h5, rest5⟩ := inv_seqCons rest4
   obtain ⟨c, rfl, _⟩ := inv_term h5
-  obtain rfl := inv_seqNil hk
+  obtain rfl := inv_seqNil rest5
   exact ⟨a, p, b, e, c, rfl⟩
 
 theorem give_kids (h : Shapes (.ref "give_stmt") [.node "give_stmt" ks]) :
     ∃ a e c, ks = [.leaf a, .node "expr" e, .leaf c] := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_give_kids hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨a, rfl, _⟩ := inv_term h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
   obtain ⟨_, e, rfl, _, _⟩ := inv_ref h2
-  obtain ⟨_, _, rfl, h3, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons rest2
   obtain ⟨c, rfl, _⟩ := inv_term h3
-  obtain rfl := inv_seqNil hk
+  obtain rfl := inv_seqNil rest3
   exact ⟨a, e, c, rfl⟩
 
 theorem call_kids (h : Shapes (.ref "expr_stmt") [.node "expr_stmt" ks]) : ∃ c b, ks = [.node "call" c, .leaf b] := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_expr_kids hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨_, c, rfl, _, _⟩ := inv_ref h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
   obtain ⟨b, rfl, _⟩ := inv_term h2
-  obtain rfl := inv_seqNil hk
+  obtain rfl := inv_seqNil rest2
   exact ⟨c, b, rfl⟩
 
 theorem right_kids (h : Shapes (.ref "ordinary_let_rhs") [.node "ordinary_let_rhs" ks]) :
     ∃ e b, ks = [.node "expr" e, .leaf b] := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_right_kids hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨_, e, rfl, _, _⟩ := inv_ref h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
   obtain ⟨b, rfl, _⟩ := inv_term h2
-  obtain rfl := inv_seqNil hk
+  obtain rfl := inv_seqNil rest2
   exact ⟨e, b, rfl⟩
 
 theorem propagated_kids (h : Shapes (.ref "propagate_let_rhs") [.node "propagate_let_rhs" ks]) :
     ∃ a e b, ks = [.leaf a, .node "expr" e, .leaf b] := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_propagated_kids hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨a, rfl, _⟩ := inv_term h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
   obtain ⟨_, e, rfl, _, _⟩ := inv_ref h2
-  obtain ⟨_, _, rfl, h3, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons rest2
   obtain ⟨b, rfl, _⟩ := inv_term h3
-  obtain rfl := inv_seqNil hk
+  obtain rfl := inv_seqNil rest3
   exact ⟨a, e, b, rfl⟩
 
 theorem tested_kids {p : String} (test : p = "if_stmt" ∨ p = "value_if") (h : Shapes (.ref p) [.node p ks]) :
@@ -199,11 +199,11 @@ theorem tested_kids {p : String} (test : p = "if_stmt" ∨ p = "value_if") (h : 
   obtain ⟨post, hk⟩ := begins
   obtain ⟨front, rest, rfl, h1, _⟩ := inv_seqApp hk
   unfold condPre at h1
-  obtain ⟨_, _, rfl, h2, h1⟩ := inv_seqCons h1
+  obtain ⟨_, _, rfl, h2, rest1⟩ := inv_seqCons h1
   obtain ⟨a, rfl, _⟩ := inv_term h2
-  obtain ⟨_, _, rfl, h3, h1⟩ := inv_seqCons h1
+  obtain ⟨_, _, rfl, h3, rest2⟩ := inv_seqCons rest1
   obtain ⟨_, e, rfl, _, _⟩ := inv_ref h3
-  obtain rfl := inv_seqNil h1
+  obtain rfl := inv_seqNil rest2
   exact ⟨a, e, rest, rfl⟩
 
 /-- A binding of one name has the word, the name, the sign and its right side. -/
@@ -212,20 +212,20 @@ theorem let_kids (h : Shapes (.ref "let_stmt") [.node "let_stmt" ks]) (one : for
       b.text ≠ "when" ∧ v ∈ letRights := by
   obtain ⟨q, hq, hk⟩ := shapes_kids h
   rw [rhs_of chk_let hq] at hk
-  obtain ⟨_, _, rfl, h1, hk⟩ := inv_seqCons hk
+  obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
   obtain ⟨a, rfl, sa⟩ := inv_term h1
-  obtain ⟨_, _, rfl, h2, hk⟩ := inv_seqCons hk
-  obtain rfl := inv_seqNil hk
+  obtain ⟨_, _, rfl, h2, rest2⟩ := inv_seqCons rest1
+  obtain rfl := inv_seqNil rest2
   obtain ⟨y, there, h2⟩ := inv_alt h2
   simp only [letOthers, List.mem_cons, List.not_mem_nil, or_false] at there
   rcases there with rfl | rfl | rfl
   · unfold letBind at h2
-    obtain ⟨_, _, rfl, h3, h2⟩ := inv_seqCons h2
+    obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons h2
     obtain ⟨x, rfl, sx⟩ := inv_term h3
-    obtain ⟨_, _, rfl, h4, h2⟩ := inv_seqCons h2
+    obtain ⟨_, _, rfl, h4, rest4⟩ := inv_seqCons rest3
     obtain ⟨b, rfl, sb⟩ := inv_term h4
-    obtain ⟨_, _, rfl, h5, h2⟩ := inv_seqCons h2
-    obtain rfl := inv_seqNil h2
+    obtain ⟨_, _, rfl, h5, rest5⟩ := inv_seqCons rest4
+    obtain rfl := inv_seqNil rest5
     obtain ⟨z, there, h5⟩ := inv_alt h5
     have named : ∃ v ∈ letRights, z = r v := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at there
