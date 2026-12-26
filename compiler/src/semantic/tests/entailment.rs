@@ -3965,7 +3965,8 @@ fn truth(target: &Bool) -> result: unit writes(target) {
 
 fn direct(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
-  set flag = True();
+  let given = passed(value: True());
+  set flag = given;
   if flag {
     return values[i];
   }
@@ -3975,7 +3976,8 @@ fn direct(i: u64) -> result: i32 pure {
 fn through_holder(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
   let holder = &flag;
-  set holder^ = True();
+  let given = passed(value: True());
+  set holder^ = given;
   if flag {
     return values[i];
   }
@@ -3998,7 +4000,8 @@ fn through_loop(i: u64) -> result: i32 pure {
     if flag {
       return values[i];
     }
-    set holder^ = True();
+    let given = passed(value: True());
+    set holder^ = given;
   }
 }
 
@@ -4006,7 +4009,8 @@ fn other_holder(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
   let other = False();
   let holder = &other;
-  set holder^ = True();
+  let given = passed(value: True());
+  set holder^ = given;
   if flag {
     return values[i];
   }
@@ -4021,6 +4025,10 @@ fn other_call(i: u64) -> result: i32 pure {
     return values[i];
   }
   return 0_i32;
+}
+
+fn passed(value: Bool) -> result: Bool pure {
+  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -5335,7 +5343,7 @@ const values: Array<i32, count> =[0_i32, 0_i32, 0_i32, 0_i32];
 
 fn read(pick: Bool) -> result: i32 pure {
   if pick {
-    let j = 0_u64;
+    let j = passed(value: 0_u64);
     if j < 4_u64 {
       return values[j];
     } else {
@@ -5345,6 +5353,10 @@ fn read(pick: Bool) -> result: i32 pure {
     let j = 9_u64;
     return values[j];
   }
+}
+
+fn passed(value: u64) -> result: u64 pure {
+  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -8782,13 +8794,17 @@ fn a_set_commit_kills_the_old_target_fact_before_publishing_the_new_copy() {
 const values: Array<i32, count> =[0_i32, 0_i32, 0_i32, 0_i32];
 
 fn read(replacement: u64) -> result: i32 pure {
-  let offset = 0_u64;
+  let offset = passed(value: 0_u64);
   if offset < 4_u64 {
   } else {
     return 0_i32;
   }
   set offset = replacement;
   return values[offset];
+}
+
+fn passed(value: u64) -> result: u64 pure {
+  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -10166,10 +10182,11 @@ fn ordinary_source_relations_discharge_both_signature_ranges() {
 
 #[test]
 fn indexed_guards_discharge_structurally_identical_signature_ranges() {
-    let source = range_contract_source(
+    let mut source = range_contract_source(
         "",
-        "  let no_deadline = None<std::time::Instant>();\n  let capacity = source^.len;\n  if endpoints[0_u64] <= endpoints[1_u64] {\n    if endpoints[1_u64] <= capacity {\n      let wait_cancel_1 = std::time::cancel_never();\n      let outcome = std::io::write_once(factory: factory, output: output, source: source, start: endpoints[0_u64], end: endpoints[1_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n      std::time::close_cancel_watch(watch: move wait_cancel_1);\n    }\n  }\n",
+        "  let no_deadline = None<std::time::Instant>();\n  let capacity = source^.len;\n  let limits = passed(value: endpoints);\n  if limits[0_u64] <= limits[1_u64] {\n    if limits[1_u64] <= capacity {\n      let wait_cancel_1 = std::time::cancel_never();\n      let outcome = std::io::write_once(factory: factory, output: output, source: source, start: limits[0_u64], end: limits[1_u64], deadline: no_deadline, cancel: &wait_cancel_1);\n      std::time::close_cancel_watch(watch: move wait_cancel_1);\n    }\n  }\n",
     );
+    source.push_str("\nfn passed(value: Array<u64, 2>) -> result: Array<u64, 2> pure {\n  return value;\n}\n");
     let ranges = call_goals(source.as_bytes(), "publish");
     assert_eq!(ranges.len(), 2);
     assert!(
@@ -12044,7 +12061,8 @@ fn a_copy_referent_read_through_an_affine_box_is_an_exact_goal_origin() {
 }
 
 fn caller() -> result: unit pure {
-  let owner = box_new::<i32>(value: 5_i32);
+  let given = passed(value: 5_i32);
+  let owner = box_new::<i32>(value: given);
   let positive = owner.inner > 0_i32;
   let small = owner.inner < 10_i32;
   let complete = band(positive, small);
@@ -12054,6 +12072,10 @@ fn caller() -> result: unit pure {
     return unit;
   }
   return unit;
+}
+
+fn passed(value: i32) -> result: i32 pure {
+  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -12121,7 +12143,7 @@ fn mutate(value: &Bool) -> result: unit writes(value) {
 fn through_holder(first: Bool, second: Bool) -> result: unit pure {
   let source = band(first, second);
   let holder = &source;
-  set holder^ = False();
+  set holder^ = first;
   let aliased = source;
   if aliased {
     need(first: first, second: second);

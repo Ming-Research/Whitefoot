@@ -132,7 +132,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
         (
             "reads(source), writes(destination)",
-            "reads(source), writes(destination.inner.next), writes(destination.inner.len)",
+            "reads(source), writes(destination.inner.len), writes(destination.inner.next)",
         ),
     ] {
         let narrowed = std::str::from_utf8(source)
