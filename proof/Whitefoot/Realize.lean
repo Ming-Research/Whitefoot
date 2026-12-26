@@ -388,6 +388,24 @@ def Control.passed : Control P → Option (List (String × Held))
   | .call _ args _ _ | .start _ args _ _ _ => some args
   | _ => none
 
+/-- The places a call node's control leaves to be written after its row: the
+destination of each result of a call, which the callee's return writes; the
+binding a start names, which the join of its context writes [WAIT-3]; and a
+host call's destination and the places the host writes through the arguments
+[HOST-3]. An overlap site's join writes the cells its members accumulate,
+which may be places a reference names [PAR-4]; they are not among these, since
+the site is no call node (#1890). A creation, a further handle and the join of
+one context write a binding of their own activation (`controlMatches`), which
+places no close and no input at a node. Unlike `Control.pendingDest`, which
+part L4 reads of its own nodes, this has the places of a host call. -/
+def Control.callWrites : Control P → List Place
+  | .call _ _ dests _ => dests
+  | .start _ _ dest _ _ => dest.toList
+  | .host _ _ _ dest writes _ => dest :: writes
+  | .goto _ | .ret _ | .tail _ _ _ | .join _ | .joinOne _ _ | .overlap _ _ _ | .create _ _ _ _ _
+  | .share _ _ _ | .close _ _ _ | .scopeExit _ _ _ | .atomicBegin _ _ _ | .atomicEnd _ | .input _ _
+  | .endExecution _ _ _ => []
+
 /-- The integer a call or a start passes for a by-value argument is the value
 of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
 frame of a reachable machine whose row ends with one, a path of the node whose
@@ -837,12 +855,30 @@ def RowReadsCovered [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog 
 
 /-- The effect-cover lemma [EFF-2] over chapter 9's view: every access of a
 running frame's row at a place its activation was passed lies under a place each
-cut of a path the body exhibits reaches, a write under a written one. A control's writes are in
-neither half: the host's are `HostCallWithinRow`'s, and a return's write into
-an update's target is `CallRowComposes`'s. -/
+cut of a path the body exhibits reaches, a write under a written one. The places
+a call's control writes after its row are in neither half:
+`WrittenBackCoveredAt` speaks of them. -/
 def RowCoverHyp [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
   RowWritesCovered c env prog r ∧ RowReadsCovered c env prog r
+
+/-- The effect cover of the places a call's control writes after its row
+(`Control.callWrites`) [EFF-2, OP-12, HOST-3], at machine `m`: each of them the
+calling activation was passed (`PassedIn`) lies under a place that each cut of
+a written path the body exhibits names at the calling step
+(`Realization.placesAt`). The place is the one the call names: a position that
+has another value when the callee returns, or when the host produces its
+outcome, names another. `writtenBackCovered` (`CallProof/RowComposes.lean`)
+proves it from chapter 9's judgment. -/
+def WrittenBackCoveredAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
+    (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    ∀ d ∈ ctl.callWrites, PassedIn (r.states fn i).opened m.store fr.act d →
+      ∃ e ∈ exhibited prog f.boundary b, e.write = true ∧ ∀ n ≤ e.path.steps.length,
+        ∃ q ∈ r.placesAt m fr fn i { e.path with steps := e.path.steps.take n }, q.covers d = true
 
 /-- Whether a call passes a named constant to no reference parameter its
 callee's row writes. -/

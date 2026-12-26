@@ -10,7 +10,7 @@ agreement matches that one with a location a path of chapter 9's node reaches
 reaches a place over it in the same store (`contributed_covers`). The path a
 body exhibits is such a cut, and so is each cut of it (`rowCover_of_views`);
 the entry of the declared row that states it is one of these (`entry_states`,
-`rowDeclared_of_views`).
+`access_declared`).
 -/
 
 namespace Kernel
@@ -309,30 +309,43 @@ theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizatio
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : RowCoverHyp R.code R.env prog r :=
   ⟨rowKind_of_views true va runs real, rowKind_of_views false va runs real⟩
 
-/-- EFF-2 and HOST-3: each access the row of a running frame of an accepted
-program makes at a place its activation was passed lies, in the store it is made in,
-under a place an entry of the function's declared row reaches, a write under
-one of a `writes` entry. -/
-theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
-    (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
-    (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (accepts : Accepted prog r.states)
+/-- EFF-2: what each cut of a path a body exhibits says, an entry of an accepted
+function's declared row says, a `writes` entry of a written path. -/
+theorem entry_of_cuts [TypeSys T] {prog : Prog T K} {states : String → Nat → OverlapAt T}
+    (accepts : Accepted prog states) {fn : String} {f : Fn T K} {v : BodyView T} (hf : prog.fn? fn = some f)
+    (hv : f.body = some v) {e : PathAccess} (member : e ∈ exhibited prog f.boundary v) {holds : CodePath → Prop}
+    (cuts : ∀ n ≤ e.path.steps.length, holds { e.path with steps := e.path.steps.take n }) :
+    ∃ w ∈ f.boundary.row, (e.write = true → w.cat = .writes) ∧ holds ⟨.refParam w.root, w.steps⟩ := by
+  obtain ⟨w, hw, cat, len, path⟩ := entry_states (accepted_function accepts (List.mem_of_find?_eq_some hf) hv).2.2 member
+  refine ⟨w, hw, cat, ?_⟩
+  rw [← path]
+  exact cuts w.steps.length len
+
+/-- EFF-2 and HOST-3: given the effect cover, each access the row of a running
+frame of an accepted program makes at a place its activation was passed lies, in
+the store it is made in, under a place an entry of the function's declared row
+reaches, a write under one of a `writes` entry. -/
+theorem access_declared [TypeSys T] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+    (accepts : Accepted prog r.states) (cover : RowCoverHyp c env prog r)
     {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K}
     {v : BodyView T} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (run : RunningFrame R.code R.env m s st fr) (site : r.site fr.point = some (fn, i))
+    (run : RunningFrame c env m s st fr) (site : r.site fr.point = some (fn, i))
     (hf : prog.fn? fn = some f) (hv : f.body = some v)
-    (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) :
+    (result : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl) :
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore R.code m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
+      rowStoreBefore c m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true := by
   intro n a now at_ before passed
+  have half : RowKindCovered a.writes c env prog r := by
+    cases a.writes with
+    | true => exact cover.1
+    | false => exact cover.2
   obtain ⟨e, member, written, covers⟩ :=
-    rowKind_of_views a.writes va runs real m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before rfl
-      passed
-  obtain ⟨w, hw, cat, len, path⟩ := entry_states (accepted_function accepts (List.mem_of_find?_eq_some hf) hv).2.2 member
-  refine ⟨w, hw, fun isWrite => cat (written isWrite), ?_⟩
-  rw [← path]
-  exact covers w.steps.length len
+    half m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before rfl passed
+  obtain ⟨w, hw, cat, states⟩ := entry_of_cuts accepts hf hv member
+    (holds := fun p => ∃ q ∈ r.reachedAt m now fr fn i a.writes p, q.covers a.place = true) covers
+  exact ⟨w, hw, fun isWrite => cat (written isWrite), states⟩
 
 end ViewsProof
 end Kernel

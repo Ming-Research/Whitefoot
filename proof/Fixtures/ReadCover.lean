@@ -520,7 +520,6 @@ end Guards
 #print axioms viewsCoverReads
 #print axioms guardReadsCovered
 #print axioms guardReadsDeclared
-#print axioms ViewsProof.rowDeclared_of_views
 #print axioms ViewsProof.resolveAccesses_position
 #print axioms ViewsProof.formation_typed
 #print axioms ViewsProof.range_typed

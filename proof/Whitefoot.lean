@@ -929,6 +929,7 @@ import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Arguments
+import Whitefoot.CallProof.RowComposes
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1272,6 +1273,7 @@ import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
+import Whitefoot.WrittenPaths
 import Whitefoot.ViewsProof.Order
 import Whitefoot.ViewsProof.Program
 import Whitefoot.ViewsProof.Pairs

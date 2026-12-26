@@ -1,4 +1,5 @@
 import Fixtures.RowCuts
+import Whitefoot.WrittenPaths
 
 /-!
 # The places a call's control writes under a function's declared row (#2097)
@@ -6,23 +7,22 @@ import Fixtures.RowCuts
 A callee's return and a host write after the row that made the call ends, at
 places the control of that row names: the destination of each result, and what
 the host writes through the arguments [FN-1, OP-12, HOST-3]. `CallRowComposes`
-puts each of them that the caller was passed under a place an entry of the
-caller's row names at the call. Here they are counted on runs, as
+puts each of them that the caller was passed (`Control.callWrites`) under a
+place an entry of the caller's row names at the call. Here they are counted on runs, as
 `Fixtures/RowCuts.lean` counts the accesses of a step.
 
 The lowering has no host call, so the control of that case is given here, and
 only chapter 9 judges it. That a position read after it moved names another
 place is `CallConditions.MovedPosition`.
+
+The two conditions the proof takes of the written paths, `writtenPathsResolve`
+and `Loc.targetStored`, hold of these programs, and each refuses a view or a
+machine altered in the one thing it asks.
 -/
 
 namespace WrittenBack
 
 open Kernel OwnFixture ViewsFixture Probe.Calls
-
-/-- The places of a call's control `CallRowComposes` speaks of. -/
-def spoken : Control Pt → List Place
-  | .call _ _ dests _ => dests
-  | _ => []
 
 /-- The counts of the places the control of `f1`'s step at node `j` writes. -/
 def written (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option RowCuts.Tally := do
@@ -30,7 +30,7 @@ def written (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Row
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
   let .ok _ _ ctl := execRow st.reach (x.low.rowAt f.point f.act) m.store [] | none
-  RowCuts.countIn x m f j true ((spoken ctl).map fun q => (m.store, q)) row
+  RowCuts.countIn x m f j true (ctl.callWrites.map fun q => (m.store, q)) row
 
 /-! ## An element of a ring, updated by a function of the program -/
 
@@ -145,5 +145,62 @@ def cursorUpdated : Both where
   (written cursorUpdated 3) (some ⟨1, 1, 1, 1⟩)
 #eval expectEq "an update through a reference a loop moves, under `reads(t)`"
   (written cursorUpdated 3 (some [ent .reads "t" []])) (some ⟨1, 1, 0, 0⟩)
+
+/-! ## The conditions on the written paths -/
+
+#eval expectEq "the paths each program's controls write"
+  ((positives ++ [("updated", updated), ("hostUpdated", hostUpdated), ("cursorUpdated", cursorUpdated)]).filterMap
+    fun (n, x) => if writtenPathsResolve x.prog x.states then none else some n) []
+
+/-- The states of `x` with each point's answers altered. -/
+def altered (x : Both) (change : OverlapAt T → OverlapAt T) : String → Nat → OverlapAt T :=
+  fun name i => change (x.states name i)
+
+/-- `x`'s functions, each node of `f1` contributing `a` alone. -/
+def contributing (x : Both) (a : PathAccess) : Prog T Clause :=
+  x.prog.map fun f =>
+    if f.name == fnName 1 then { f with body := f.body.map fun b => { b with contributes := fun _ => [a] } } else f
+
+/- A path whose own cut resolves to nothing, for a target and for what a host
+writes. -/
+#eval expectEq "a written path whose root has no resolution"
+  ([updated, hostUpdated].map fun x =>
+    writtenPathsResolve x.prog (altered x fun o => { o with resolve := fun a => if a.steps.isEmpty then none else o.resolve a }))
+  [false, false]
+
+/-- `ReadCover.stateWritten`, its callee a host function. -/
+def stateByHost : Prog T Clause :=
+  (ReadCover.stateWritten []).prog.map fun f => if f.name == fnName 1 then { f with body := none, host := true } else f
+
+/- A state is written through the binding of the statement that opens it. -/
+#eval expectEq "a state a host writes, opened by a statement of the function and by none"
+  ([fun o => o, fun o : OverlapAt T => { o with opened := [] }].map fun change =>
+    writtenPathsResolve stateByHost (altered (ReadCover.stateWritten []) change)) [true, false]
+
+/- A measure, named by the path and crossed by the reference a loop's summary
+stands for. -/
+#eval expectEq "a written path that names a measure"
+  (writtenPathsResolve (contributing updated (wr (par "r" [.measure "len"]))) updated.states) false
+#eval expectEq "a written path through a summary that crossed a measure"
+  (let x := { cursorUpdated with crossed := [[], [(2, "cur")]] }; writtenPathsResolve x.prog x.states) false
+#guard !(Loc.cover ⟨.refParam "t", []⟩ (2, "cur") [.deref] false : Loc T).storageOnly
+
+/-- Whether the summary that `cursorUpdated` writes through has its target in
+storage under `t` at the update, the target the one the machine holds or
+`other`. -/
+def targetUnder (other : Option Sel := none) : Option Bool := do
+  let x := cursorUpdated
+  let m := RowCuts.machineAt x 3
+  let (_, f) ← rootFrame m
+  guard (f.point == (1, 3))
+  let o := x.states (fnName 1) (x.map.node 1 3)
+  let l ← o.resolve (par "t" [.below 2 "cur", .index "i"])
+  let held := fun t : Nat × String => (m.store.root? (.binding f.act t.2)).bind Held.sel?
+  guard (held (2, "cur")).isSome
+  return l.storageOnly &&
+    l.targetStored o.tc (valOf (stepVals x.low m [] x.tc) f.act) m.store f.act fun t => other.or (held t)
+
+#eval expectEq "a summary's target: the one the run holds, and a place outside the summary's prefix"
+  (targetUnder, targetUnder (some (.one (Place.binding ([], 0) "z")))) (some true, some false)
 
 end WrittenBack
