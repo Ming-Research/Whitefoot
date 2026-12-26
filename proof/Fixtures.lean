@@ -366,6 +366,7 @@ import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
 import Fixtures.JoinHistories
+import Fixtures.WaitingJoins
 import Fixtures.BodyReturns
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
