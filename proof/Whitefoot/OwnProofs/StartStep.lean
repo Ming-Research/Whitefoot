@@ -12,7 +12,7 @@ alone: an owned value binds no reference.
 
 * The new strand's one frame agrees with the state on entry to its function,
   as a callee's does (`EntryBindings.agree`), also where the function's first
-  node is a loop head (`Realized.Reached.atEntry`).
+  node is a loop head (`Realized.ReachedWith.atEntry`).
 * The starting strand reads no binding of the new strand's activation: each
   reference one of its frames holds selects bindings of its own strand,
   constants or states (`StackOrder.targetsAfterRow`), and no frame of it is the
@@ -143,7 +143,7 @@ theorem args_owned {c : Ctx Ty} {val : Valuation} {store : Store} {act : ActId} 
         | ref _ _ => simp at ok
         | range _ _ _ => simp at ok
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P} {entry n : P}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P} {entry n : P}
   {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
 
 /-- What the arguments of a start are: owned values, one for each parameter of
@@ -159,7 +159,7 @@ structure StartArgs (entry : P) (args : List (String × Held)) (fa : Nat) (cb : 
 
 theorem start_args (ctl : d.ctl = .start entry args dest n walk) :
     ∃ fa cb, StartArgs d entry args fa cb := by
-  have checks := d.toRowRun.stepChecks
+  have checks := d.toRowWhole.stepChecks
   have acts := checks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
@@ -302,7 +302,7 @@ theorem start_machine (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fra
       mc.store = bindArgs d.store (child d, 0) args ∧
       ∃ new : List Event, mc.trace = (rowMachine d).trace ++ new.toArray ∧
         ∀ x ∈ new, x.kind ∈ EvKind.start (child d) :: bindEvents (child d, 0) args := by
-  have res := d.result
+  have res := d.ran
   rw [ctl] at res
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h d.running.2.2.2.1 d.running.2.2.2.2.1 frames res
   simp only [applyControl, Machine.afterRow_counts] at control
@@ -327,7 +327,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (ctl : d.ctl = .start entry args dest n walk) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   have live := d.running.2.1
-  have next := next_reached h
+  have next := h.next_reached
   obtain ⟨fa, cb, given⟩ := start_args d ctl
   obtain ⟨S, X, mc, e, eq, strands, ⟨sid, spend, smode, sframes⟩, ⟨xid, xpend, xframes⟩, stored, new, grows,
     kinds⟩ := start_machine d h frames ctl
@@ -385,7 +385,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have ranges : rangesWellFormed d.store = true := ExitOthers.rangesWellFormed_of_frameAgrees after
   rw [ctl] at after below goes
   -- the new activation is in neither the machine's store nor the row's
-  have exec := d.result
+  have exec := d.ran
   unfold Realized.result at exec
   have valid := PlaceFrame.reached d.reached.2.2.1
   have unborn : (child d, 0) ∉ d.store.acts := by
@@ -435,12 +435,12 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
       exact (clean.bind unborn args).1
     · refine walkFacts_of_closed ?_ ?_ ranges
       · intro r v ts hr ht
-        exact StackOrder.refsAfterRow d.reached d.running d.result (ov_root?_mem hr) ht
+        exact StackOrder.refsAfterRow d.reached d.running d.ran (ov_root?_mem hr) ht
       · intro a x q hz hq
         exact .inl (elsewhere_of_accessible hz q hq)
     · intro g hg x held hr
       exact heldIn_of_rootsOf fun ts ht =>
-        rootsOf_mono (StackOrder.targetsAfterRow d.reached d.running d.result hr ht)
+        rootsOf_mono (StackOrder.targetsAfterRow d.reached d.running d.ran hr ht)
           (elsewhere_of_accessible (apart_frames g hg))
   have dests : ∀ g ∈ d.st.frames, ∀ p ∈ g.dests, Elsewhere (child d) p.root :=
     fun g hg p hp => elsewhere_of_accessible (apart_frames g hg) _ (StackOrder.destsBelow d.reached mem g hg p hp).1
@@ -485,7 +485,8 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn
-      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp⟩
+      ⟨fun _ _ hp => given.passes hp, fun _ _ hp => given.no_ref hp, fun _ _ hp => given.no_ref hp,
+        fun _ _ hp => given.no_ref hp⟩
       (fun _ _ hp => given.no_ref hp) ranges (fun _ _ => rfl)
       (by unfold rowsApartHeld; rw [given.no_row]; rfl) m' d.strand record (d.R.val m' (started d entry))
     have still : (m'.emit d.strand []).trace = m'.trace := by

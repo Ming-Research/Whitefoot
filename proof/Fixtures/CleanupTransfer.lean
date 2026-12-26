@@ -16,9 +16,10 @@ machines only where no strand owes a step, and `NonCompletingIteration`
 speaks of no final execution an order stopped in a cleanup. Of the shared
 objects (`nestedStuck`, `closesSee`) a conclusion of
 `Whitefoot/Concurrency.lean` fails for every environment `MemberReordering`
-admits: two members each end a handle of a shared object they were given. Of
-the statements' premises only `HandlesFaithful` excludes them, by
-`MembersEndNoOutsideShared`.
+admits: two members each end a handle of a shared object they were given,
+which `HandlesFaithful` excludes by `MembersEndNoOutsideShared`. It is the one
+premise `closesSee` misses; `nestedStuck` also has a member with no defined
+step, which `ChoiceFaithful` excludes.
 -/
 
 namespace Probe.CleanupTransfer
@@ -132,8 +133,9 @@ def stuckEnv : Env := endsBy [[1], [0]] [[0]] [] []
 -- touched as `UntouchedLate` reads it; in order the outer object keeps a
 -- handle and the inner state stays.
 #guard everyFinal nestedStuck stuckEnv fun m =>
-  faithfulButHandlesB (oneSite noAccess) nestedStuck stuckEnv m && untouchedLateB m inner &&
+  finalFaithfulB stuckEnv m && untouchedLateB m inner &&
     (m.store.root? (.state inner)).isNone
+#guard factsHoldB pathJudges (oneSite noAccess) nestedStuck stuckEnv && !neverStuck nestedStuck stuckEnv
 #guard [endsBy [[1], [0]] [[0]] [] [], endsBy [[0], [1]] [[0]] [] []].all fun env' =>
   everyFinal nestedStuck env'.inOrder fun m => (m.store.root? (.state inner)).isSome
 #guard !handlesHoldB nestedStuck stuckEnv
@@ -262,7 +264,7 @@ def lateBesideState : Script := ⟨[
 
 def lateHost : Env := endsBy [] [] [[1]] []
 
-#guard piecesHold pathJudges (oneSite noAccess) lateBesideState lateHost
+#guard piecesHoldStuck pathJudges (oneSite noAccess) lateBesideState lateHost
 -- Piece 3 holds of the late steps taken. It refuses late steps that change the
 -- state of the object, and a host event after the serial part that is of the
 -- root's origin.
@@ -272,6 +274,15 @@ def lateHost : Env := endsBy [] [] [[1]] []
     lateLeaveB m m₁ m₂ && !(history m₂.trace).isEmpty &&
       !lateLeaveB m m₁ { m₂ with store := m₂.store.setRoot (.state inner) (some (.owned (u8 9))) } &&
       !lateLeaveB m m₁ { m₂ with trace := m₂.trace.map fun e => if e.host then { e with origin := [] } else e }
+
+-- What the rearrangement keeps of the taken execution refuses a member lost
+-- and an end of a shared object's handle that the taken execution lacks.
+#guard everyFinal lateBesideState lateHost fun m =>
+  let ends := fun (m₂ : Machine Pt) => { m₂ with trace := m₂.trace.push ⟨[1], .handleEnd inner, [1], false⟩ }
+  let rs := reorderingsAt lateBesideState lateHost m 40
+  !rs.isEmpty && rs.all fun (_, _, _, _, m₂) =>
+    sourcesKeptB m m₂ && !sourcesKeptB m { m₂ with members := m₂.members.drop 1 } &&
+      (m₂.obj? inner).any (·.kind == .shared) && !sourcesKeptB m (ends m₂) && sourcesKeptB (ends m) (ends m₂)
 
 /-! ## An end by another strand while a site's members run
 
@@ -328,6 +339,23 @@ def cutBeforeFirstEnv : Env :=
   let ms := cutFinals cutBeforeFirst cutBeforeFirstEnv fun m => !completedB m [0, 0] && completedB m [0, 1]
   !ms.isEmpty && ms.all (cutMatched cutBeforeFirst cutBeforeFirstEnv)
 #guard piecesHold pathJudges contextSite cutBeforeFirst cutBeforeFirstEnv
+-- After the late steps the root's step ends the execution alike, and the
+-- comparison refuses another end and an event of another origin.
+#guard
+  let u := cutBeforeFirstEnv.unordered
+  let ms := cutFinals cutBeforeFirst cutBeforeFirstEnv fun m => !completedB m [0, 0] && completedB m [0, 1]
+  !ms.isEmpty && ms.all fun m =>
+    let rs := rearrangements cutBeforeFirst cutBeforeFirstEnv m 40
+    !rs.isEmpty && (rs.take 1).all fun (_, w, m₁, _, _) =>
+      match w.getLast?, afterSources cutBeforeFirst u w.dropLast with
+      | some s, some u₁ =>
+        let late := (pathsBy cutBeforeFirst u (lateOk m) 40 u₁).filterMap fun (l, u₂) =>
+          if l.isEmpty then none else (stepAt cutBeforeFirst u u₂ s).map fun m₂ => (u₂, m₂)
+        !late.isEmpty && late.all fun (u₂, m₂) =>
+          let moved := (m₂.trace.back?.map fun e => { e with origin := [0, 1] }).toList
+          endsAlikeB u₁ m₁ u₂ m₂ && !endsAlikeB u₁ m₁ u₂ { m₂ with ended := some (.owned (u8 9)) } &&
+            !endsAlikeB u₁ m₁ u₂ { m₂ with trace := m₂.trace.pop ++ moved }
+      | _, _ => false
 
 /-- Each member writes a binding of its own and returns. -/
 def cutBeforeJoin : Script :=
@@ -404,12 +432,15 @@ def besideFlat : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   releases 1, releases 2, releases 3 ]⟩
 
-/-- `piecesHold` at one of each final state of `c`, whose strands beside the
-site give many schedules of one. -/
-def piecesHoldOnce (S : Sites) (c : Script) (env : Env) (ok : Machine Pt → Bool := fun _ => true) : Bool :=
+/-- The pieces and the three statements at one of each final state of `c`,
+whose strands beside the site give many schedules of one. -/
+def piecesConcludeOnce (c : Script) (env : Env) (ok : Machine Pt → Bool := fun _ => true) : Bool :=
   let ms := (finalsOf c env).filter fun m => finalFaithfulB env m && ok m
-  choiceHoldsB pathJudges S c env && handlesHoldB c env && !ms.isEmpty &&
-    ms.all fun m => piecesAt c env m 40 && simulationAt c env m 40
+  !ms.isEmpty && ms.all fun m => piecesAt c env m 40 && simulationAt c env m 40
+
+/-- `piecesHold` at one of each final state of `c`. -/
+def piecesHoldOnce (S : Sites) (c : Script) (env : Env) (ok : Machine Pt → Bool := fun _ => true) : Bool :=
+  choiceHoldsB pathJudges S c env && handlesHoldB c env && piecesConcludeOnce c env ok
 
 -- The second member's end comes before the first's, and the context's in each
 -- place of the order.
@@ -528,7 +559,11 @@ def sharesInsideStuck : Script := ⟨[
 
 -- The first member never completes, and the second, whose steps are late, ended
 -- a handle of the object (`UntouchedLate`).
-#guard piecesHoldOnce (oneSite readsShared) sharesInsideStuck (sharedEnds [[2], [0], [1]] [])
+-- `ChoiceFaithful` excludes the stuck member; the other premises hold.
+#guard factsHoldB pathJudges (oneSite readsShared) sharesInsideStuck (sharedEnds [[2], [0], [1]] []) &&
+  !neverStuck sharesInsideStuck (sharedEnds [[2], [0], [1]] []) &&
+  handlesHoldB sharesInsideStuck (sharedEnds [[2], [0], [1]] [])
+#guard piecesConcludeOnce sharesInsideStuck (sharedEnds [[2], [0], [1]] [])
   fun m => m.ended.isNone && !untouchedLateB m inner
 
 /-- The context runs an atomic statement on the object in place of the

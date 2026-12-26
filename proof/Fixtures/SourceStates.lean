@@ -1,7 +1,7 @@
 import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # The fragment's states over part L2's rows, by part L8's rules
@@ -19,8 +19,8 @@ gives has a struct type with the results as its fields (`callTy`).
 The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
-`-` rows' result facts, the comparison rows, the truth rows, and the stand-in
-theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
+`-` rows' result facts, the comparison rows, the truth rows, and the one
+derivation's theory step (`Whitefoot/ObligationProblem/Theory.lean`). The fragment's cases have
 one strand and no references, so none of their versions is written through a reference
 or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
 such kinds as zero. The setting has references, to a run of elements among
@@ -122,15 +122,17 @@ def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
-    rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
+    rowPaths := fun f x => (((d.reads.lookup f).getD []).filter (·.1 == x)).map fun (_, p, m) =>
+      { path := p.map SStep.field, selection := (m.map SRowSelection.measure).getD .whole }
     rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
-    carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := IntervalTheory.contra (fragmentSettingOf d)
-    theorySup := IntervalTheory.sup (fragmentSettingOf d)
+    carriedClause := fun (k : Nat) => ((d.invariants[k]?).map (·.2)).getD ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+    theoryContra := ObligationProblem.contra (fragmentSettingOf d)
+    theorySup := ObligationProblem.sup (fragmentSettingOf d)
     partSteps := d.partSteps
     -- The nesting `srcTyped` admits.
     partDepth := 16 }
@@ -140,9 +142,9 @@ abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
 
 abbrev SrcState := State sourceStateSetting
 
-/-- The stand-in derivation. -/
+/-- The one derivation. -/
 def srcDerives {d : TypeDecls} : State (sourceStateSettingOf d) → Obligation → Bool :=
-  IntervalTheory.derives (sourceStateSettingOf d)
+  ObligationProblem.derives
 
 /-! ## What the library's code reads of the fragment -/
 
@@ -218,15 +220,38 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     refOf := refTy,
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos }
+    localInvariant := fun f pos => localInv (relsOf f) pos,
+    rowReading := fun st r args =>
+      if (rowKeyParts r).1 == "array_filled" then some .always
+      else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
   Kernel.srcCode params (sourceParams src fis d) src
 
+/-- What fails of the headers' summaries in the final states [REF-1]: each
+holder of a header whose reference, in the entering input or a next-header
+input that is not contradictory, has no location, or one that would change
+the header's. The locations below a header's own reference are those the
+headers of its function give. A function whose headers' summaries did not
+settle is reported too. -/
+def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  let headers := c.table.filterMap fun (q, i) => match i with
+    | .header e acts h => some (q, (e, acts), h)
+    | _ => none
+  c.unsettled.map (s!"{·}: its headers' summaries do not settle") ++ headers.flatMap fun (q, entering, h) =>
+    let known := fun choice => headers.findSome? fun (p, _, g) => if p.fn == q.fn then g.locOf choice else none
+    let inputs := (entering :: (c.nexts.lookup q).getD []).filterMap fun (p, acts) =>
+      (states p).map (·.applyAll acts)
+    (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
+      h.summaries.filterMap fun (r, ls) =>
+        let given := (st.rootVer r).toList.flatMap (st.locations known)
+        if !given.isEmpty && given.foldl joinLoc ls == ls then none
+        else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
+
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 
-/-- Every point's state, by part L8's rules with the stand-in derivation. -/
+/-- Every point's state, by part L8's rules with the one derivation. -/
 def srcStates (c : SrcCode sourceStateSetting) : Std.HashMap SPt SrcState :=
   (statesOf c srcDerives).foldl (fun m (q, st) => m.insert q st) {}
 

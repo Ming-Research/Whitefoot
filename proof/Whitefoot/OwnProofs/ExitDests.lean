@@ -15,6 +15,8 @@ at the end of the row.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace Dests
 
 open BinderSet
@@ -130,7 +132,7 @@ theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
 
 theorem nodeAccessesFrom_mem_of (c : Ctx Ty) :
     ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty) (e : Ev Ty), e ∈ evs →
-      ∃ k' st', ∀ sa ∈ evAccesses c st' k' e, sa ∈ nodeAccessesFrom c k st evs
+      ∃ k' st', ∀ sa ∈ evAccesses kw c st' k' e, sa ∈ nodeAccessesFrom kw c k st evs
   | [], _, _, _, h => by cases h
   | e' :: es, k, st, e, h => by
     rcases List.mem_cons.mp h with rfl | h
@@ -145,9 +147,9 @@ update's. -/
 theorem take_access (c : Ctx Ty) (a0 : AState Ty) {evs : List (Ev Ty)} {p : RPlace Ty} {g : Nat}
     {actual : List (Arg Ty)} {ws : List (RPlace Ty)}
     (hl : evs.getLast? = some (.update p g actual ws)) (htc : targetConsumed c p = true) :
-    ∃ sa ∈ nodeAccesses c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
+    ∃ sa ∈ nodeAccesses kw c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
   obtain ⟨k', st', hk⟩ := nodeAccessesFrom_mem_of c evs 0 a0 _ (Ev.mem_of_getLast? hl)
-  refine ⟨⟨.consume, resolve st' p, true, some p⟩, hk _ ?_, rfl, rfl⟩
+  refine ⟨⟨.consume, resolve st' p, true, some p, none⟩, hk _ ?_, rfl, rfl⟩
   simp [evAccesses, htc]
 
 omit [DecidableEq Ty] in
@@ -195,7 +197,7 @@ theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
 binding that holds a reference, which the row keeps. -/
 theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {r : Root} {q0 : Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node)

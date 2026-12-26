@@ -121,19 +121,22 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a referent step of a value that is no reference",
      .exact "a range reference's referent read by a step other than a subscript",
      .exact "a range reference's referent read whole",
+     .exact "a run of elements outside a borrow",
+     .exact "a length of a value that is no range reference",
+     .exact "a length of a place that is no run",
      .exact "a subscript offset that is no u64",
      .exact "a run endpoint that is no u64",
      .exact "a construction that does not write each declared field",
      .exact "the exchange takes two references",
      .exact "a guard that is no Bool",
+     .exact "an object's creation or share in a guard",
      .exact "a condition that is no Bool",
      .exact "a scrutinee that is a reference its expression does not form",
      .exact "a starting call's argument that is a reference",
      .exact "an object's creation or share with other than one argument",
      .exact "a result list of another length",
-     .exact "a result list that is a reference",
+     .exact "a return of another number of values than its function declares",
      .exact "a construction holding a reference waits for part L4",
-     .exact "a result list holding a reference waits for part L4",
      .exact "a destructuring whose type resolves to no struct",
      .exact "a counted loop endpoint that is no u64",
      .exact "a counted loop binder that is no u64",
@@ -148,6 +151,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a place step of no form",
      .exact "an expression of no form",
      .exact "a result list bound from no call",
+     .exact "the results of no call",
      .exact "a destructuring of no place",
      .exact "a value form with no condition",
      .exact "a binding with no expression",
@@ -160,32 +164,38 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a delivery outside a value initializer",
      .exact "a delivery with no expression",
      .exact "a match with no scrutinee",
+     .exact "a handle no operation of the statement makes",
+     .exact "a result list's stage past its expressions",
      .exact "a counted loop without two endpoints",
      .exact "a counted loop without a binding",
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",
-     .exact "an atomic statement naming other than one handle",
      .exact "no row at this point",
      .exact "a call with no callee",
      .exact "an entry place waits for part L4",
      .around "no function " ""]),
    (.unmodeled,
-    -- An element of a run no reference holds, `v[lo..hi][i]` [OP-4]. No item
-    -- owes its row.
-    [.exact "a run of elements outside a borrow",
-     -- A field place that is a measure, such as `len` (#1843); any other is
-     -- the reader's to give.
-     .exact "a field place waits for part L4",
-     -- What the reader gives (`RowParams`, and a source whose generic functions
-     -- are their instances), and the place of a named constant (#762).
+    -- What the reader gives (`RowParams`, and a source whose generic functions
+    -- are their instances), a measure's read among it, and the place of a
+    -- named constant (#762).
+    [.exact "a field place waits for part L4",
      .exact "a payload field place waits for part L4",
      .exact "a subscript waits for part L4",
      .exact "a run of a base with no subscript",
      .exact "what is left of a binding a part moves out of waits for part L4",
+     .exact "whether an assignment's target holds a value waits for part L4",
+     .exact "whether a held result's type has copy waits for part L3",
+     .exact "a call statement's results with no release",
+     .exact "a call statement's releases of another number of results",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
+     -- A statement that names an object beside states that settle once: the
+     -- machine's statement holds one object. No row makes a handle of such a
+     -- state (#1896).
+     .exact "an atomic statement naming other than one handle",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
+     .exact "a variant arm waits for part L3",
      .around "a type argument of " " that is no numeric type",
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",
@@ -200,10 +210,8 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .around "" " names no row of the operation table",
      -- Such a call, or a starting call, bound to a result list (#1848).
      .exact "a result list bound from no function",
-     -- `return f(..), b` (#1848), and an object made as a whole statement or
-     -- in such a list (#1872).
-     .exact "a result list holding a call waits for part L13",
-     .exact "an object's creation or share whose handle no binding, assignment, delivery or return takes"])]
+     -- `return f(..), b` (#1848).
+     .exact "a result list holding a call waits for part L13"])]
 
 /-- The part whose judgments exclude a stuck reason, or none for a reason of
 no part. -/

@@ -350,7 +350,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       cases ok
       exact ((h.even (even_emit _ _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).even ⟨rfl, rfl⟩
   row := by
-    intro a r code t evs ctl y h ok
+    intro a r code t evs ctl y h ok _
     obtain ⟨_, _, acts, _⟩ := rowAlike (b := a.store) code ok fun _ _ => ⟨⟨rfl, Iff.rfl⟩, rfl⟩
     obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
       (({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
@@ -359,11 +359,11 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     show (Machine.emit _ _ _).store.acts = _
     rw [Machine.emit_store]
     exact acts
-  set := fun h _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
-  emit := fun h _ => h.even (even_emit _ _ _)
+  set := fun h _ _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
+  emit := fun h _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
-  drop := fun h d => h.drop d
-  write := fun h ok => h.even (even_write ok)
+  drop := fun h d _ => h.drop d
+  write := fun h ok _ => h.even (even_write ok)
   counts := fun h ho acts started _ => h.recount ho acts started
   call := by
     intro a m y o args h ho _
@@ -384,14 +384,14 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       rw [StepWalk.counts_emit, StepWalk.counts_setCounts]
   launch := fun h ho _ => Begins.launch ho _ _ _ _ _ _ _ h
   inOrder := fun h ho _ => Begins.inOrder ho _ _ _ _ h
-  create := fun h ho ok _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])
+  create := fun h ho ok _ _ _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
-  share := fun h ok => h.even (even_share ok)
-  close := fun h ok _ _ _ _ _ _ _ => (h.even (even_close ok)).even ⟨rfl, rfl⟩
-  begin := fun h ok => h.even (even_begin ok)
-  complete := fun h ok _ _ _ _ _ _ _ => (h.even (even_complete ok)).even ⟨rfl, rfl⟩
-  reduce := fun h ok => h.even (even_reduceCells ok)
-  results := fun h ok => h.even (even_results ok)
+  share := fun h ok _ _ => h.even (even_share ok)
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.even (even_close ok)).even ⟨rfl, rfl⟩
+  begin := fun h ok _ => h.even (even_begin ok)
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.even (even_complete ok)).even ⟨rfl, rfl⟩
+  reduce := fun h ok _ => h.even (even_reduceCells ok)
+  results := fun h ok _ => h.even (even_results ok)
   commit := fun h => h.even ⟨rfl, rfl⟩
 
 theorem actsHost (s : StrandId) : HostWalk s (Begins (P := P) s) where
@@ -464,7 +464,7 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
     (reachN : Reaches c env' (Machine.start c) n) (stepM : stepAt c env m src = some m')
     (stepN : stepAt c env' n src = some n') (strand : n.strand? src.concerns = m.strand? src.concerns)
     (counts : n.counts (m.originOf src.concerns) = m.counts (m.originOf src.concerns))
-    (strand' : n'.strand? src.concerns = m'.strand? src.concerns)
+    (strand' : (n'.strand? src.concerns).map (·.frames) = (m'.strand? src.concerns).map (·.frames))
     (counts' : n'.counts (m.originOf src.concerns) = m'.counts (m.originOf src.concerns))
     (ended' : n'.ended = m'.ended) : ∀ act ∈ n.stepActs n' src.concerns, act ∈ m.stepActs m' src.concerns := by
   have reachN' : Reaches c env' (Machine.start c) n' := reachN.tail stepN
@@ -474,8 +474,10 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
   have live : ∀ {act : ActId}, stays m' src.concerns act = true → stays n' src.concerns act = true := by
     intro act h
     obtain ⟨going, _, st', hs, g, hg, e⟩ := stays_iff.mp h
-    have hs' := strand'.trans hs
-    exact stays_iff.mpr ⟨ended'.trans going, e ▸ StrandOrigins.frameLive reachN' hs' hg, st', hs', g, hg, e⟩
+    rw [hs, Option.map_some] at strand'
+    obtain ⟨y, hy, frames⟩ := Option.map_eq_some_iff.mp strand'
+    have hg : g ∈ y.frames := by rwa [frames]
+    exact stays_iff.mpr ⟨ended'.trans going, e ▸ StrandOrigins.frameLive reachN' hy hg, y, hy, g, hg, e⟩
   intro act h
   unfold Machine.stepActs at h
   rcases List.mem_append.mp h with h | h
@@ -531,8 +533,9 @@ theorem stepActs_same (frame : FrameRepeats) (reachM : Reaches c env.unordered (
   have origin : n.originOf src.concerns = m.originOf src.concerns := by
     unfold Machine.originOf
     rw [ag.strand]
-  exact fun act => ⟨stepActs_sub reachM reachN stepM stepN ag.strand ag.counts strand' counts' ended' act,
-    stepActs_sub reachN reachM stepN stepM ag.strand.symm (by rw [origin]; exact ag.counts.symm) strand'.symm
+  have frames := congrArg (Option.map Strand.frames) strand'
+  exact fun act => ⟨stepActs_sub reachM reachN stepM stepN ag.strand ag.counts frames counts' ended' act,
+    stepActs_sub reachN reachM stepN stepM ag.strand.symm (by rw [origin]; exact ag.counts.symm) frames.symm
       (by rw [origin]; exact counts'.symm) ended'.symm act⟩
 
 end Step

@@ -11,7 +11,7 @@ use super::super::tallies::{self, Tally};
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -91,15 +91,6 @@ impl State<'_> {
     /// The checked type of the value at the place's first `keep` steps.
     pub(crate) fn place_type(&mut self, point: Point, place: IrPlaceId, keep: usize) -> Result<Option<CheckedType>, StateFailure> {
         match self.place_naming(place, point, keep)? {
-            Some(naming) => self.naming_type(&naming),
-            None => Ok(None),
-        }
-    }
-
-    /// The checked type of the referent the reference argument at `position`
-    /// names.
-    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
-        match self.argument_naming(call, position)? {
             Some(naming) => self.naming_type(&naming),
             None => Ok(None),
         }
@@ -553,7 +544,7 @@ impl State<'_> {
                         return Ok(None);
                     };
                     if self.types.is_map(at) {
-                        Step::Key(index)
+                        Types::map_step(index, self.values.named(index))
                     } else {
                         Step::Index(index)
                     }
@@ -668,6 +659,39 @@ impl State<'_> {
         }
     }
 
+    /// The value of each subscript of `part`, in order, where `value` is
+    /// that part of a root: those of the last steps of the path `value` is
+    /// read along. They are a candidate alone; whether `part` at them is
+    /// `value` is [`Self::clause_read`]'s to say. None where `value` is read
+    /// along no path that long.
+    pub(crate) fn subscripts_to(&self, value: ValueId, part: &Read) -> Option<Vec<ValueId>> {
+        let steps = match part.steps.first() {
+            Some(ReadStep::Referent) => &part.steps[1..],
+            _ => part.steps.as_slice(),
+        };
+        if !steps.iter().any(|step| matches!(step, ReadStep::Index(_))) {
+            return Some(Vec::new());
+        }
+        let (Node::Entry { path, .. }
+        | Node::Leaf { path, .. }
+        | Node::Header { path, .. }
+        | Node::Fresh { path, .. }
+        | Node::Sub { path, .. }) = self.values.node(value)
+        else {
+            return None;
+        };
+        let below = &path[path.len().checked_sub(steps.len())?..];
+        steps
+            .iter()
+            .zip(below)
+            .filter(|(step, _)| matches!(step, ReadStep::Index(_)))
+            .map(|(_, step)| match step {
+                Step::Index(index) => Some(*index),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The value a range clause's `read` names at the values `bound` of its
     /// bound variables, each subscript read as [`Self::clause_linear`] reads
     /// it, as [`Self::clause_read`] reads the rest.
@@ -766,8 +790,9 @@ impl State<'_> {
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
-    /// type: with no term the program's constant of that type, and any
-    /// other sum as [`Self::affine`] gives one.
+    /// type: with no term the program's constant of that type, any other sum
+    /// as [`Self::affine`] gives one, and an integer sum it gives no value
+    /// for as the exact integer [`Self::sum`] gives.
     pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
@@ -777,7 +802,10 @@ impl State<'_> {
         match (terms, ty, constant.small()) {
             ([], Some(ty), Some(constant)) => self.constant(ty, constant),
             ([], ..) => Ok(None),
-            _ => self.affine(terms, constant),
+            (_, ty, _) => match self.affine(terms, constant)? {
+                None if ty.is_some() => self.sum(terms, constant).map(Some),
+                value => Ok(value),
+            },
         }
     }
 

@@ -1117,12 +1117,16 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
 /// alone asks for, an expansion beyond the limit [FN-12], a relation not
 /// formed [REL-5], a relation instance not derived [REL-6], a goal of the new
-/// checker's not derived [OP-17, OP-4, REF-4] and a type that carries an
-/// invariant on too many paths [INV-2].
+/// checker's not derived [OP-17, OP-4, REF-4], a certificate rejected at its
+/// steps or as a whole [PRF-1, PRF-2], a type that carries an
+/// invariant on too many paths [INV-2] and a type that contains itself
+/// [TYPE-2].
 #[cfg(test)]
 pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
     "CarriedInvariantOverLimit",
     "ExpansionBeyondLimit",
+    "NominalContainsItself",
+    "RejectedCertificate",
     "RelationNotFormed",
     "UndischargedRelation",
     "UnprovedObligation",
@@ -1189,8 +1193,8 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, NoSuchStep, UnboundRoot, PendingSpawnResult,
-        NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
+        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }
     ReservedDeclarationRole {
@@ -1208,6 +1212,8 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnjudgedSeparationCertificate,
     }
 }
 
@@ -1339,6 +1345,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     BorrowOfDerivedMeasure { mechanical_fix };
     UnadmittedOperandShape { expected, mechanical_fix };
     BehaviorArgumentMismatch { expected, mechanical_fix };
+    UnnamedSuppliedRead { place, mechanical_fix };
     UnforwardedGroupApplication { mechanical_fix };
     ImmutableSetTarget;
     InvalidSetTarget { root_class, required_classes, mechanical_fix };
@@ -1349,6 +1356,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     LivenessJoinDisagreement { binding, live_predecessor, dead_predecessor, mechanical_fix };
     LinearAssignmentTarget { target_type, mechanical_fix };
     InvalidRestrictedTypePlacement { spelling, mechanical_fix };
+    NominalContainsItself { cycle, mechanical_fix };
     SwapOverCopyPlace { place_type, mechanical_fix };
     HeapTypeUnderNoHeap { spelling, mechanical_fix };
     InvalidElementMove { mechanical_fix };
@@ -1376,7 +1384,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
     InvalidPredicateCondition;
-    RedundantCondition { residual, decided, facts, mechanical_fix };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix };
     InvalidConditionalForm { mechanical_fix };
     UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
     UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };
@@ -1385,6 +1393,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     UndischargedRangeFormationObligation { residual: source, disposition, mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
+    UnpassedContractRead { unnamed, written, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
     UndischargedCallRequirement[detail];
     InvalidCountedEndpoint { mechanical_fix };
@@ -1392,7 +1401,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     ContinueOutsideLoop { mechanical_fix };
     InvalidRangeClause { reason, mechanical_fix };
     UndischargedRangeFact { fact, site, missing, mechanical_fix };
-    UndischargedApart { pair, mechanical_fix };
+    UndischargedApart { pair, disposition, mechanical_fix };
     PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
@@ -1400,6 +1409,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     TypeInvariantWritableField { field, mechanical_fix };
     RelationNotFormed { place, condition, reason, form: source, binding, declared_at, join, mechanical_fix };
     UnprovedObligation { obligation: source, disposition, mechanical_fix };
+    RejectedCertificate { step, condition, binding, declared_at, join, goal, residual, disposition, mechanical_fix };
     UndischargedRelation { place, clause, instance: source, atom: source, disposition, mechanical_fix };
     UndischargedTypeInvariant { type_invariant, instantiated_goal: source, disposition, mechanical_fix };
     UndischargedLoopInvariant { name, obligation, incoming_edge, required_relation: source, disposition, mechanical_fix };
@@ -1599,6 +1609,24 @@ impl Report for SemanticUnsupported {
         let Self { feature, node: _ } = self;
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
+            fields.field(
+                "reason",
+                &"not yet supported: a separation certificate of a form the new checker does not judge",
+            );
         }
         feature.name()
     }

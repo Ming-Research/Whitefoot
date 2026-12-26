@@ -195,11 +195,11 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     have e : R.foldl (joinVersion j inputs) B = T1 := by rw [← hT1, ← hB, ← hR]; rfl
     rw [e] at h
     simpa using h
-  have hPeq : R.foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) = P := by
+  have hPeq : (declaredOrder first R).foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) = P := by
     rw [← hP, ← hT1, ← hR]; rfl
   have G : Grown T1 P.1 := by
     rw [← hPeq]
-    exact grown_placed (grown_joinPlace j fork (joinRemaining σ inputs)) R (T1, [], [])
+    exact grown_placed (grown_joinPlace j fork (joinRemaining σ inputs)) (declaredOrder first R) (T1, [], [])
   have hPJ : ∀ n ∈ P.1.nodes, n ∈ (joinWhole σ j fork inputs).nodes := by
     intro n hn
     rw [heq, joinBounds_nodes]
@@ -258,7 +258,8 @@ theorem joinPlaces_of (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
             | none => rfl
             | some e => exact absurd h2 (measuresOf_of_at hm)
       inputs := fun i s hs => hin s (hinp hs) }
-  obtain ⟨D, hrec⟩ := places_fold A laws R (T1, [], []) (fun _ => False) hRnodup (fun _ h => h)
+  obtain ⟨D, hrec⟩ := places_fold A laws (declaredOrder first R) (T1, [], []) (fun _ => False)
+    (JoinStages.declaredOrder_nodup hRnodup) (fun _ h => JoinStages.mem_declaredOrder.1 h)
     (fun _ _ _ _ h => h) (Grown.refl T1) ⟨(fun _ h => by cases h), List.Pairwise.nil⟩ (by rw [hPeq]; exact LP)
   rw [hPeq] at hrec
   have hw := hin st (hinp hst)

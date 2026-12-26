@@ -411,7 +411,7 @@ with no exempt place. -/
 theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.input.holders)
     (gv : g.invalid = none) {held : Held} (hr : d.m.store.root? (.binding d.f.act g.name) = some held)
     {t : Place} (ht : t ∈ held.targets.getD []) :
-    ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
+    ∃ U, placeTyped d.R.tc d.m.store (RowKept.startTy d) U t = true ∧
       holdsFitExcept d.R.tc d.m.store U t [] = true := by
   obtain ⟨held', ts, hr', _, _, _, _, fits⟩ := holder_of_frameAgrees d.agrees gm gv
   rw [hr] at hr'
@@ -425,7 +425,8 @@ theorem held_fit_typed (d : RowContext C P Ty) {g : Holder Ty} (gm : g ∈ d.inp
   split at fits
   · rename_i u decl
     simp only [decl] at typed
-    exact target_fit hr typed (Bool.and_eq_true_iff.mp fits).1 ht
+    exact target_fit hr ((Bool.or_eq_true_iff.mp typed).imp id fun word => (Bool.and_eq_true_iff.mp word).2)
+      (Bool.and_eq_true_iff.mp fits).1 ht
   · contradiction
 
 /-- An outermost entry slot under the target of a reference variable valid
@@ -442,16 +443,18 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
   obtain ⟨g, gm, gv, held, hr, t, ht, tq⟩ := src
   obtain ⟨U, typed, fit⟩ := held_fit_typed d gm gv hr ht
   have troot : q.root = t.root := (ov_covers_iff.mp tq).1
-  refine filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
-    (ov_covers_trans tq qe) ?_ (entry_present d he)
-  rintro rfl
-  exact ne (covers_antisymm qe tq)
+  have apart : t ≠ p.below [Layout.slots, j] := by
+    rintro rfl
+    exact ne (covers_antisymm qe tq)
+  have typed := typed_above (RowEditAccess.lawful d) typed fit (ov_covers_trans tq qe) apart (entry_present d he)
+  exact filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
+    (ov_covers_trans tq qe) apart (entry_present d he)
 
 /-- The root of a formed place is a slot path's (`slotRootTyped`). -/
 theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
     (bound : name ∈ e.boundRefs) {p : RPlace Ty} (place : e.formedPlace d.context name = some p) :
     ∃ p0 : RPlace Ty, slotRootTyped d.b p0 = true ∧ p0.root = p.root := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   cases e with
   | formRef x q =>
     have eq : name = x := by simpa [Ev.boundRefs] using bound
@@ -674,7 +677,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
 traced places, by induction over the row's accesses: the source records
 read only the records before their event. -/
 theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun _ acc => RecordsTraced d acc)
     (fun _ _ _ mem => absurd mem List.not_mem_nil) ?_
   intro row u0 acc a added next t path step rest ih
@@ -750,7 +753,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   · rw [notUnder z hz] at zc
     cases zc
   · have eroot : e.root = .state o := (ov_covers_iff.mp qe).1.trans ho
-    have hb' := (d.toRowRun.entry_state he eroot).2.1
+    have hb' := (d.entry_state he eroot).2
     rw [hb] at hb'
     cases hb'
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩

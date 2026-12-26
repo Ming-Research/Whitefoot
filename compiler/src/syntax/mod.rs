@@ -9,6 +9,7 @@
 mod classifier;
 /// Grammar tables derived from the active specification.
 pub mod grammar;
+pub(crate) mod kept_branch;
 mod outcome;
 mod parser;
 /// The active specification's context-free terminal partition.

@@ -26,11 +26,11 @@ theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
   exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
 
 /-- A pointwise proof at reached machines supplies the count throughout
-the execution. Only reachability changes when taking a prefix. -/
+the execution, each machine passed being reached (`Realized.ReachedWith.earlier`). -/
 theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (h : ∀ m, R.Reached m → HandlesCountedIn m) {m : Machine P} (hr : R.Reached m) :
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
-  fun m₀ hp => h m₀ ⟨hr.1, hr.2.1, hp.1, hr.2.2.2⟩
+  fun m₀ hp => h m₀ (hr.earlier hp.1 hp.2)
 
 namespace HandleCount
 
@@ -285,11 +285,39 @@ theorem kinds_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
   · simp [h, ho, hk]
   · cases m.obj? q <;> simp [h]
 
+/-- Whether the life of a recorded object goes on. -/
+def life (m : Machine P) (o : ObjId) : Option Bool := (m.obj? o).map Obj.live
+
+theorem life_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (q : ObjId) :
+    life (m.setObj o v) q = if q = o then some v.live else life m q := by
+  have he : (m.setObj o v).obj? q = (m.obj? q).map (fun x => if q = o then v else x) :=
+    ReleaseTrace.lookup_set m.objects o q v
+  unfold life
+  rw [he]
+  by_cases h : q = o
+  · simp [h, ho]
+  · cases m.obj? q <;> simp [h]
+
+theorem life_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (q : ObjId) :
+    life (m.emit y ks) q = life m q := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem life_keep {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (same : v.live = ob.live) (q : ObjId) :
+    life (m.setObj o v) q = life m q := by
+  rw [life_set ho]
+  split
+  · rename_i eq
+    rw [eq, same]
+    simp [life, ho]
+  · rfl
+
 /-- A machine after the handles `os` have ended, `ps` the ends of life owed
 for the objects whose last handle was among them. -/
 structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop where
   balance : ∀ o, m'.outstanding o + os.count o = m.outstanding o
   kinds : SameKinds m m'
+  lives : ∀ o, life m' o = life m o
   store : m'.store = m.store
   walks : m'.walks = m.walks
   strands : m'.strands = m.strands
@@ -300,7 +328,7 @@ structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop w
   done : ∀ o r, Pending.endOfLife o r ∈ ps → (m'.obj? o).isSome = true ∧ m'.outstanding o = 0
 
 theorem Ends.empty (m : Machine P) : Ends m m [] [] :=
-  ⟨fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => (nomatch h),
+  ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, fun _ h ne => absurd h ne, fun _ h => (nomatch h),
     fun _ _ h => (nomatch h)⟩
 
 private theorem one_balance {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
@@ -344,7 +372,7 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
           have hk := kinds_set ho v rfl
           unfold Machine.emit
           split <;> exact hk
-        refine ⟨one_balance ho some_ s, kinds, ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
+        refine ⟨one_balance ho some_ s, kinds, fun q => (life_emit _ _ _ q).trans (life_keep ho v rfl q), ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
@@ -388,7 +416,8 @@ theorem many_ends {s : StrandId} {os : List ObjId} {p : List Pending}
         cases h
         have a := one_end h1
         have b := ih h2
-        refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q), b.store.trans a.store,
+        refine ⟨?_, fun q => (b.kinds q).trans (a.kinds q),
+          fun q => (b.lives q).trans (a.lives q), b.store.trans a.store,
           b.walks.trans a.walks, b.strands.trans a.strands, b.ended.trans a.ended,
           b.source.trans a.source, ?_, ?_, ?_⟩
         · intro q

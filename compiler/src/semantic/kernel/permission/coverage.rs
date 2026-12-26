@@ -95,7 +95,7 @@ pub(crate) fn coverage(
                     .and_then(|node| owners.get(node));
                 if let Some(owner) = owner {
                     reached.insert(*owner);
-                    accesses[*owner].extend(state.accesses(Point { block, index })?);
+                    accesses[*owner].extend(state.every_access(Point { block, index })?);
                     break;
                 }
                 region = current.parent;
@@ -278,9 +278,16 @@ fn meets(own: PlaceStep, new: Step) -> Met {
         ) => variant == new_variant && field == new_field,
         (PlaceStep::Measure(own), Step::Measure(new)) => own == new,
         (PlaceStep::Deref, Step::Deref) => true,
-        (_, Step::Index(_) | Step::Key(_) | Step::Page(_) | Step::Range { .. } | Step::All | Step::Part { .. }) => {
-            selects
-        }
+        (
+            _,
+            Step::Index(_)
+            | Step::Key(_)
+            | Step::Entries(_)
+            | Step::Page(_)
+            | Step::Range { .. }
+            | Step::All
+            | Step::Part { .. },
+        ) => selects,
         _ => false,
     };
     if same { Met::Same } else { Met::Apart }

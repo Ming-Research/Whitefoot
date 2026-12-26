@@ -24,6 +24,7 @@ namespace Writes
 
 open Growing Extend
 open ValueActs (fresh_ne_entry)
+open Iterations (FormalParts formalParts_of)
 
 variable {σ : StateSetting}
 
@@ -138,8 +139,8 @@ theorem leaves_of {st S : State σ} {u v : SValuation} (C : Same st S u u) (he :
     (hg : WriteGives st (evalAll σ v st) c w) : Leaves u (evalAll σ u S) name c (st.canonWrite w) := by
   cases w with
   | value x =>
-    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg
-    show c = contentIn (evalAll σ u S) (st.canon x)
+    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg.1
+    refine ⟨?_, hg.2⟩
     rw [C.content _ (has_of_isVal (canonWrite_reads hr _ rfl)), he]
     exact h1
   | effect => exact ho
@@ -166,13 +167,46 @@ theorem output_of {st : State σ} {act : Act σ} {v : SValuation} {name : String
 
 /-! ## A write at a place of a root -/
 
-theorem placeAtPath_nil {st : State σ} {u : SValuation} {root : String} {p : Place}
+/-- A formal over a run has no place for the empty path: its capture is the
+run, never one place. -/
+theorem placeAtPath_nil (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
+    {u : SValuation} (hc : CoversUnder σ st a u) {root old : String} {p : Place} (hr : st.rootVer root = some old)
     (h : placeAtPath σ st u root [] = some p) : st.projectionOf root = none := by
   cases hq : st.projectionOf root with
   | none => rfl
   | some c =>
-    cases h1 : u.place root <;> cases h2 : st.rootVer root <;>
-      simp [placeAtPath, hq, h1, h2, rangeAddress, RangeSource.address] at h
+    obtain ⟨p1, _, hag⟩ := hc.2.2.2.1 (root, old) (mem_of_lookup _ hr)
+    cases hf : st.formal? root with
+    | none =>
+      unfold State.projectionOf at hq
+      rw [hf] at hq
+      cases hq
+    | some d =>
+      have hd : d.mode.isSome = true ∧ d.capture = c := by
+        unfold State.projectionOf at hq
+        rw [hf] at hq
+        cases hm : d.mode with
+        | none => simp [hm, guard, option_failure] at hq
+        | some _ => exact ⟨rfl, by simpa [hm, guard] using hq⟩
+      unfold RootAgreement at hag
+      rw [hf] at hag
+      dsimp only at hag
+      obtain ⟨c', _, F⟩ := formalParts_of laws hag
+      have hcap : st.has c = true := by
+        rw [← hd.2]
+        exact has_of_isVal (wf_known hw (root, d) (known_of_formal hf)).2
+      have hcon : contentIn (evalAll σ u st) (st.canon c) = some c' := by
+        rw [canon_of_has hw hcap, ← hd.2]
+        exact F.capture
+      have hmode := capture_mode F.held
+      rw [hd.1] at hmode
+      cases c' with
+      | owned _ => cases hmode
+      | ref _ _ => cases hmode
+      | range b es ks =>
+        cases h1 : u.place root <;>
+          simp [placeAtPath, hq, h1, hr, rangeAddress, State.rangeSource, RangeSource.address,
+            RangeSource.elementAddress, hcon] at h
 
 /-- The state after a write: one node more, the root's new version. -/
 theorem write_shape {st : State σ} {root old ver : String} {ty : σ.Ty} (hr : st.rootVer root = some old)
@@ -202,7 +236,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u := by
   have wf := wellFormed_iff.1 hw
   have hS := (perform_addsWF laws wf _ hf).2
-  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, hrooted⟩ := hf
   have hn := fresh_name h1
@@ -279,7 +313,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     have hcon : contentIn (evalAll σ u S) ver = nodeContent σ u (evalAll σ u S) S.tyOf
         ⟨ver, .ver (st.writeVersion root old (place.canonical st.canon) (st.canonWrite w)), ty⟩ := by
       rw [content_node hS u hnode rfl]
-      exact hcontent (fun hnil => placeAtPath_nil (by rw [← hnil]; exact hp')) _ _ _
+      exact hcontent (fun hnil => placeAtPath_nil laws hw hcu hr (by rw [← hnil]; exact hp')) _ _ _
     refine ⟨p0, by rw [hsame.2.1]; exact hp0', ?_⟩
     refine Rewrite.agreement laws hw (st := st) (S := S) (a := a) (a' := a') (v := u) (u := u) (root := root)
       (old := old) (new := ver) (ty := ty) (p0 := p0) (p := p) (q := q) (h := c)
@@ -720,7 +754,8 @@ theorem throughPlace_at {st : State σ} {v : SValuation} {s : Store} {ref : Stri
     {p : Place} (h : throughPlace σ st v s ref t path = some p) :
     (t.capture == .plain) = true ∧ placeAtPath σ st v t.root (t.path ++ path.canonical st.canon) = some p ∨
       (t.capture == .plain) = false ∧
-        ∃ q, rangeAddress σ st v (st.rangeSource t.root (st.canon ref)) (path.canonical st.canon) = some (p, q) := by
+        ∃ q, rangeAddress σ st v (st.rangeSource t.root (t.capture.source (st.canon ref)))
+          (t.capture.below ++ path.canonical st.canon) = some (p, q) := by
   unfold throughPlace at h
   dsimp only at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -766,16 +801,21 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
     ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
       ActOutput st (.through ref place w ver) v u := by
   have wf := wellFormed_iff.1 hw
-  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩ := hf
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1
   have hplace : ∀ i ∈ (place.canonical st.canon).subscripts, st.has i = true := by
     have h6 := List.all_eq_true.1 h4 t htm
     rw [Bool.and_eq_true] at h6
-    have h7 := capturePath_subscripts h6.1
-    rw [subscripts_append, List.all_append, Bool.and_eq_true] at h7
-    exact subscripts_has h7.2
+    refine subscripts_has ?_
+    have h7 := h6.1
+    split at h7
+    · have h8 := capturePath_subscripts h7
+      rw [subscripts_append, List.all_append, Bool.and_eq_true] at h8
+      exact h8.2
+    · rw [Bool.and_eq_true, Bool.and_eq_true, subscripts_append, List.all_append, Bool.and_eq_true] at h7
+      exact h7.1.2.2
   have F : ThroughFormed st ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
       none := by
     refine ⟨targetsOf_ok wf _ ref, fun i hi => ?_, fun i hi x => ?_, fun _ => hrefh,
@@ -813,7 +853,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
   have hroot : ∃ old, st.rootVer t.root = some old := by
     rcases throughPlace_at hp with ⟨_, h6⟩ | ⟨_, q, h6⟩
     · exact placeAtPath_root h6
-    · obtain ⟨_, _, _, _, x, _, h7, _⟩ := address_parts (rangeAddress_spec h6).1
+    · obtain ⟨x, _, h7, _⟩ := address_parts (rangeAddress_spec h6).1
       cases hr : st.rootVer t.root with
       | some old => exact ⟨old, rfl⟩
       | none =>
@@ -857,13 +897,23 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
       rcases List.mem_append.1 hi with hi | hi
       · exact (targetsOf_ok wf _ ref t htm).path i hi
       · exact hplace i hi
-    · have hcc : st.rangeSource t.root (st.canon ref) = st.rangeSource t.root ref := by
+    · have hok := targetsOf_ok wf st.nodes.length ref t htm
+      have hself : st.rangeSource t.root (st.canon ref) = st.rangeSource t.root ref := by
         unfold State.rangeSource
         rw [canon_of_has hw hrefh]
+      have hcc : st.rangeSource t.root (t.capture.source (st.canon ref)) =
+          st.rangeSource t.root (t.capture.source ref) := by
+        cases t.capture <;> first
+          | exact hself
+          | rfl
       rw [← rangeAddress_val hplv he, hcc] at h7
       simp only [h6, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨q, (rangeAddress_lands hpu hr h7).2.1,
-        slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root hrefh) hplace hleaves h7⟩
+      exact ⟨q, rangeAddress_lands hpu h7,
+        slots_written C hr (has_of_tyOf hty) (rangeSource_has wf t.root (hok.source wf hrefh)) (fun i hi => by
+          rw [subscripts_append] at hi
+          rcases List.mem_append.1 hi with hi | hi
+          · exact hok.below i hi
+          · exact hplace i hi) hleaves h7⟩
   obtain ⟨q, hl, hwr⟩ := hwritten
   refine writeThrough_covers hw F hts hcu ((hselv t).trans hsel) hno hr hty hsame hread hSe' fun rv hrv hrr => ?_
   obtain ⟨hnty, hcon⟩ := hmine rv hrv hrr

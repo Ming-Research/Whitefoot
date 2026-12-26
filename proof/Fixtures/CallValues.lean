@@ -1,5 +1,7 @@
 import Fixtures.HeaderChanges
 import Fixtures.DeclaredPlaces
+import Whitefoot.Prelude.Storage
+import Whitefoot.TypeProof.Storage
 
 /-!
 # What a call of an operation table row gives (STATE-3, OP-17, OP-11)
@@ -155,6 +157,47 @@ def windowAfter (callee : String) (ty : T) (ws : List Owned) (vals : List Int) (
 -- A function of the source with the same effect row leaves its window a value of its own.
 #guard (owns T.pair).all fun own =>
   gives (after "rewrites" T.pair [cell [7, 8] 2] [5]) 1 .unit own .unit "called" == ([some own], true)
+
+/-! ## Constructions [OP-13]
+
+The step that runs a construction gives its result, and the state after the
+call holds that result: for every value of its own the valuation may give it,
+the result holds what the construction was given. -/
+
+/-- The constructions the calls below name, each with its const arguments and
+the type of its result. -/
+def constructions : List (String × List CArg × Ty) :=
+  [("box_new", [], boxed Ty.u64), ("array_filled", [.lit 3], Ty.prelude "Array" [Ty.u64] [.lit 3]),
+   ("slots_from_array", [.lit 2], slotsTy), ("slots_into_array", [.lit 2], Ty.prelude "Array" [Ty.u64] [.lit 2])]
+
+def built : StateSetting :=
+  { tables with
+    typed := fun _ _ => true
+    rowOp := fun f => (constructions.lookup f).map fun _ => f
+    rowWrites := fun _ => []
+    rowStored := fun op operands => do
+      let (consts, ty) ← constructions.lookup op
+      let r ← Prelude.constructionResult (L3.actualCells (Inventory.of []) fun _ => none) op [Ty.u64] consts ty (operands.map (·.2))
+      some ([], r) }
+
+/-- What a call of `callee` with `arg` gives where its own result is `other`. -/
+def constructed (callee : String) (arg : Owned) (ty resultTy : T) (other : Owned) : Option Owned :=
+  let st := ({} : State built).applyAll [.lit "given" arg ty]
+  let info : CallInfo built :=
+    { callee, site := "call", result := "called", resultTy, values := [("value", "given")]
+      ctx := { params := [("value", ty)] }
+      contract := { params := ["value"], result := "result", requires := [], ensures := [] } }
+  if info.formedIn st then
+    contentValue (evalAll built (owning other other) (callContinuation built st info)) "called"
+  else none
+
+#guard [cell [] 7, u 9].all fun other => constructed "box_new" (u 5) u64 T.pair other == some (rebox (u 5))
+#guard (constructed "box_new" (u 5) u64 T.pair (u 9)).bind (·.at? [0]) == some (u 5)
+#guard constructed "array_filled" (u 5) u64 list (u 9) == some (arrV [5, 5, 5])
+#guard constructed "slots_from_array" (arrV [7, 8]) list list (u 9) == some (slots [7, 8] 2)
+#guard constructed "slots_into_array" (slots [7, 8] 2) list list (u 9) == some (arrV [7, 8])
+-- A function that is no construction leaves its result a value of its own.
+#guard [cell [] 7, u 9].all fun other => constructed "rebuilt" (u 5) u64 T.pair other == some other
 
 end CallValues
 

@@ -25,7 +25,8 @@ otherwise is a stronger check, which its doc names: `siteChecks` fails a loop
 or certified view that lists a cell, since the place a loop's iteration
 stands for at every iteration is no finite check; `noCellsAt` asks that no
 site lists a cell, since a cell's laws at its type are not decided by a
-machine; `ordersWithin` and `resourcesB` ask that there is no object.
+machine; `ordersWithin` asks that there is no object, and `resourcesB` that
+no root holds a handle.
 
 `premisesAt` gathers the forms the per-machine premises take, with the test
 `walk_safe_choice` reads (`checkedAt`) and three that let a walk under one
@@ -169,7 +170,7 @@ def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machin
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- The row check of `FirstFrameTailsIn` at one machine: a strand whose
 running frame is the first frame of a member, the frame of its activation
 `(y, 0)`, makes a self-tail transfer only where that member's view has a row
@@ -435,16 +436,17 @@ def innerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
 def sitesJoinedB (m : Machine P) : Bool :=
   m.strands.all fun st => m.members.all fun (y, k) => !k.taken || !st.mode.joins y
 
-/-- Every taken member has completed and is joined and every member has
-returned, or some strand has a step no order blocks, so that the machine is final under
+/-- Every taken member has completed and is joined, every member has
+returned and no strand owes a step, or some strand has a step no order blocks, so that the machine is final under
 no environment whose trusted base reports no exhaustion. -/
 def doneOrInnerStepB (c : C) (env : Env) (m : Machine P) : Bool :=
-  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m) || innerStepB c env m
+  (membersCompleteTest m && membersReturnedB m && sitesJoinedB m && m.strands.all (·.pending.isEmpty)) ||
+    innerStepB c env m
 
-/-- No root holds a handle and no strand owes a step: a stronger check than
-`MemberResources` of every strand. -/
+/-- No root holds a handle, and what each strand owes next is its own
+(`pendingOwnedB`): a stronger check than `MemberResources` of every strand. -/
 def resourcesB (m : Machine P) : Bool :=
-  m.store.roots.all (·.2.handleList.isEmpty) && m.strands.all (·.pending.isEmpty)
+  m.store.roots.all (·.2.handleList.isEmpty) && m.strands.all (pendingOwnedB m)
 
 /-- The machine took at most `shared` shared effects, `host` host effects
 and `ends` ends, and has no object: orders of those lengths cover it

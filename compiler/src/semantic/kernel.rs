@@ -3,11 +3,11 @@
 //! acceptance path until one merge makes the new specification active.
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
-//! unit. The front end uses only some of the walk's answers to decide
-//! functions, those with range clauses among them. For functions with type
-//! invariants it uses only the answer that no exit selects a postcondition
-//! [REL-5], and otherwise keeps the active verdict even when the walk answers
-//! all their records.
+//! unit, and the walk's answers decide each function whose goals it all
+//! answers, those with range clauses, those that owe type invariants and those
+//! with separation certificates among them. The active checker
+//! decides the others. `check/draft_acceptance.rs` states the exact
+//! conditions.
 
 #[cfg_attr(
     not(test),
@@ -16,24 +16,23 @@
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
+pub(crate) mod meeting;
 pub(crate) mod number;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the overlap permission is judged beside the active checker, and only compiler tests read it")
+    expect(dead_code, reason = "the overlap permissions are judged beside the active checker, and only compiler tests read them; the draft reads the certificates")
 )]
 pub(crate) mod permission;
 pub(crate) mod property;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the redundancy judgments and the request that deletes redundant source are reached only by the compiler's tests until the new checker reports redundant rejections")
+    expect(dead_code, reason = "the certificates' and effect-row entries' deletions serve the request that deletes redundant source, which only the compiler's tests reach")
 )]
 pub(crate) mod redundancy;
 pub(crate) mod relation;
 #[cfg(test)]
 mod sharing_tests;
 pub(crate) mod sources;
-#[cfg(test)]
-pub(crate) mod stand_in;
 pub(crate) mod state;
 #[cfg(test)]
 pub(crate) mod tallies;

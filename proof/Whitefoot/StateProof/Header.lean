@@ -157,7 +157,8 @@ theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (
     rcases List.mem_cons.mp hmem with hp | hp
     · subst hp
       have h0 : overlayPlace σ projected o x ty { path := [] } = x := by
-        simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, wildParts, takeFrom, Owned.takePart, Owned.at?]
+        simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+          ChangedPlace.roomsFrom, wildParts, takeFrom, Owned.takePart, Owned.at?]
       show List.foldl _ (overlayPlace σ projected o x ty { path := [] }) ps = x
       rw [h0]
       exact headerOverlay_self (σ := σ) projected x ty ps
@@ -178,28 +179,19 @@ theorem headerSummaries_inv (P : State σ → Prop) {entering : State σ} {h : H
     (hvalue : ∀ st name sv ty, P st → P (st.addValue name sv ty))
     (hroot : ∀ st r ver, r ∈ h.overlayRoots ∨ h.summaries.any (·.1 == r) = true → P st → P (st.setRoot r ver))
     (h0 : P entering) : P (headerSummaries entering h) := by
-  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (st : State σ), P st →
-      P (l.foldl (fun s key => s.addNode key k ty) st) := fun l k ty st h1 =>
-    foldl_inv P l (fun s key _ hs => hnode s key k ty hs) st h1
+  have hnodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (st : State σ), P st →
+      P (l.foldl (fun s key => s.addNode key k (ty key)) st) := fun l k ty st h1 =>
+    foldl_inv P l (fun s key _ hs => hnode s key k (ty key) hs) st h1
   have hbases : P (headerBases entering h) := by
     unfold headerBases
     dsimp only
-    refine foldl_inv P _ ?_ _ (hnodes _ _ _ _ (foldl_inv P _ ?_ _ h0))
-    · intro st x _ hst
-      obtain ⟨r, ts⟩ := x
-      dsimp only
-      generalize h.selectorNames entering r ts = q
-      obtain ⟨positions, parents⟩ := q
-      dsimp only
-      split
-      · exact hnodes _ _ _ _ hst
-      · exact hnodes _ _ _ _ (hnodes _ _ _ _ hst)
-    · intro st r hr hst
-      split
-      · split
-        · exact hroot _ _ _ (Or.inl hr) (hnode _ _ _ _ hst)
-        · exact hst
+    refine hnodes _ _ _ _ (foldl_inv P _ ?_ _ h0)
+    intro st r hr hst
+    split
+    · split
+      · exact hroot _ _ _ (Or.inl hr) (hnode _ _ _ _ hst)
       · exact hst
+    · exact hst
   unfold headerSummaries
   dsimp only
   refine foldl_inv P _ ?_ _ hbases
@@ -331,12 +323,16 @@ theorem headerArrival_first {entering : State σ} {h : HeaderInfo} {nexts : List
       KeepsInputs entering v0 v ∧ a.place = a0.place ∧ a.entry = a0.entry ∧
       ConstantsKept σ.toRelSetting a0.store a.store ∧ TookKept entering a0 a := by
   induction ha with
-  | base a v hc hf _ _ _ _ =>
+  | base a v hc hf _ _ _ _ _ _ =>
     exact ⟨a, v, hc, hf, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
-  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ ih =>
+  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ _ _ ih =>
     obtain ⟨a0, v0, h1, h2, h3, h4, h5, h6, h7⟩ := ih
     exact ⟨a0, v0, h1, h2, fun n hn => (h3 n hn).trans (hk n hn), hun.1.trans h4, hun.2.1.trans h5,
       constantsKept_trans h6 hun.2.2.1, fun j hj => (ht j hj).trans (h7 j hj)⟩
+
+theorem headerArrival_folds {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) : StoresFold a := by
+  cases ha <;> assumption
 
 theorem headerArrival_covers {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
@@ -427,32 +423,17 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
     (ht : w'.took = w.took) (hp : w'.place = w.place) (hk : KeepsHeaderValues σ entering h w w')
     (hin : ∀ r ts, (r, ts) ∈ h.summaries → (headerSummaries entering h).has (h.summaryName r) = true) :
     summaryAgreement σ entering h w' a = summaryAgreement σ entering h w a := by
-  obtain ⟨he, hs, ho⟩ := hk
+  obtain ⟨_, hs, ho⟩ := hk
   have hh : w'.holds = w.holds := by
     funext c
     exact holds_of_took c fun t _ => by rw [ht]
   have hsel : RefTarget.selected w' = RefTarget.selected w := by
     funext memo t
     simp only [RefTarget.selected, hh]
-  have hgroups : ∀ ts memo, entering.summaryGroups ts (some (w', memo)) =
-      entering.summaryGroups ts (some (w, memo)) := by
-    intro ts memo
-    simp only [State.summaryGroups, Option.all, hh, hsel]
-  have henabled : ∀ r ts key, h.enabled entering w' r ts key = h.enabled entering w r ts key := by
-    intro r ts key
-    simp only [HeaderInfo.enabled, State.summaryTargets, he, hgroups]
-  have hplace : ∀ root path, placeAtPath σ (headerSummaries entering h) w' root path =
-      placeAtPath σ (headerSummaries entering h) w root path := by
-    intro root path
-    simp only [placeAtPath, rangeAddress, hp, hs]
   have htarget : ∀ s t g ty, targetAt σ (headerSummaries entering h) w' s t g ty =
       targetAt σ (headerSummaries entering h) w s t g ty := by
     intro s t g ty
     simp only [targetAt, hp, hs]
-  have hrange : ∀ t saved, summaryRange σ (headerSummaries entering h) w' a t saved =
-      summaryRange σ (headerSummaries entering h) w a t saved := by
-    intro t saved
-    simp only [summaryRange, hplace, hp, hs]
   unfold summaryAgreement
   dsimp only
   apply listAll_congr
@@ -463,13 +444,13 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
       nodeContent σ w memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ := by
     intro memo tyOf t ty
     simp only [nodeContent, hsel, hown, hp]
-  simp only [hs, hsel, henabled, htarget, hrange, hnode]
+  simp only [hs, hsel, htarget, hnode]
 
 /-- A valuation that keeps the header's versions and summaries keeps what the
 summaries deliver. -/
 theorem summaryFrom_of_values {entering input : State σ} {h : HeaderInfo} {v w w' : SValuation} {a : ArrivalAt σ}
     (ht : w'.took = w.took) (hp : w'.place = w.place) (hk : KeepsHeaderValues σ entering h w w')
-    (hin : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.summaryInputNames entering r ts,
+    (hin : ∀ r ts, (r, ts) ∈ h.summaries → ∀ key ∈ h.summaryName r :: h.choiceNames r ts,
       (headerSummaries entering h).has key = true)
     (hf : SummaryFrom σ entering input h v w a) : SummaryFrom σ entering input h v w' a := by
   refine ⟨?_, fun r ts hm key hkey => ?_⟩
@@ -571,24 +552,15 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     have keepNode : ∀ (s : State σ) (key : String) (k : NodeKind) (ty : σ.Ty),
         s.has (h.name ++ " " ++ r) = true → (s.addNode key k ty).has (h.name ++ " " ++ r) = true :=
       fun s key k ty hs => (Extend.addNode_kept s key k ty).has hs
-    have keepNodes : ∀ (l : List String) (k : NodeKind) (ty : σ.Ty) (s : State σ),
+    have keepNodes : ∀ (l : List String) (k : NodeKind) (ty : String → σ.Ty) (s : State σ),
         s.has (h.name ++ " " ++ r) = true →
-          (l.foldl (fun s key => s.addNode key k ty) s).has (h.name ++ " " ++ r) = true := fun l k ty s hs =>
+          (l.foldl (fun s key => s.addNode key k (ty key)) s).has (h.name ++ " " ++ r) = true := fun l k ty s hs =>
       Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) l
-        (fun s key _ hs => keepNode s key k ty hs) s hs
+        (fun s key _ hs => keepNode s key k (ty key) hs) s hs
     have hbases : (headerBases entering h).has (h.name ++ " " ++ r) = true := by
       unfold headerBases
       dsimp only
-      refine Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) _ ?_ _ (keepNodes _ _ _ _ h1)
-      intro s y _ hs
-      obtain ⟨q, ts⟩ := y
-      dsimp only
-      generalize h.selectorNames entering q ts = n
-      obtain ⟨positions, parents⟩ := n
-      dsimp only
-      split
-      · exact keepNodes _ _ _ _ hs
-      · exact keepNodes _ _ _ _ (keepNodes _ _ _ _ hs)
+      exact keepNodes _ _ _ _ h1
     unfold headerSummaries
     dsimp only
     refine Extend.foldl_inv (fun s : State σ => s.has (h.name ++ " " ++ r) = true) _ ?_ _ hbases
@@ -597,7 +569,7 @@ theorem rootValues_has {entering : State σ} {h : HeaderInfo} {a : ArrivalAt σ}
     dsimp only
     split
     · refine keepNode _ _ _ _ ?_
-      obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames entering q ts) (.val .own) _ s hs)
+      obtain ⟨n, hn, hne⟩ := node_of_has (keepNodes (h.choiceNames q ts) (.val .own) _ s hs)
       rw [← hne]
       exact has_of_mem ((addValue_keeps _ _ _ _).1 n hn)
     · exact hs

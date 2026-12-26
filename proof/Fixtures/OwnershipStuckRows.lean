@@ -54,7 +54,8 @@ structure Checked (L : Lowered) : Prop where
   agree : L.insAgree = true
   answers : ∀ fn j q, L.pr fn j q = false
   consts : constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true
-  walked : walk L ({} : Env).unordered (stuckTest L) (fun _ _ => ()) raceFreeEnd 2 () (Machine.start L) = true
+  walked : walk L ({} : Env).unordered (stuckTest L) (createdAlong L) typedEnd 2 (createdStart L)
+    (Machine.start L) = true
 
 theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt} {s : StrandId}
     {st : Strand Pt} {f : Frame Pt} (run : RunningFrame L env m s st f) {store : Store}
@@ -73,16 +74,12 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
 
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
     RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (types := fun _ => L.prog.creationTypes) (node := stuckTest L) h.static rfl
-    ?_ cells_lawful ?_ h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ ?_ env
+  refine realizes_of_walk (node := stuckTest L) h.static rfl
+    ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
-    exact absurd ok (h.no_row run)
-  · rintro env m o t ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, ok, _⟩
     exact absurd ok (h.no_row run)
   · intro x hx
     exact realizedTest_parts L x (Bool.and_eq_true_iff.mp hx).1
-  · intro x hx
-    exact realizedTest_live L x (Bool.and_eq_true_iff.mp hx).1
   · intro m _ _ _ _ _ _ fn j _ p q yes
     rw [h.answers] at yes
     cases yes
@@ -302,8 +299,8 @@ def guardReading (x : String) : Lowered :=
       | ctl => ctl)] }
 
 /-- An atomic statement whose guard reads slot `i` of its state, with `i`
-initialized before it or not. Chapter 7's analysis reads no place of a guard,
-so it accepts both. The test reads what the guard's place selects, in order. -/
+initialized before it or not. Chapter 7's analysis judges a guard's place by
+its root and not its subscript's binding, so it accepts both. The test reads what the guard's place selects, in order. -/
 def guardSubscript (live : Bool) : Lowered :=
   { prog := [{
       locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("i", "u64", .own),

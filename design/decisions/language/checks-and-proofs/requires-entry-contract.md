@@ -27,8 +27,14 @@ In the draft `spec/next/`, the domain of an operation called through its declara
 - rejected: an agent proposed widening the rejection of the row that frees an empty window to its length; the overseer rejected it for the owner, because that one operation would differ from the other window operations and the condition would stay written in several places.
 
 ### decision contract-truth-is-written-with-is
-In the draft `spec/next/`, a contract states that a `Bool` value is true only as `flag is True`, and `flag` alone is no relation.
+In the draft `spec/next/`, a contract states that a truth value, a float comparison's result included, is true only with `is True`, as in `fge(v, 0.0_f64) is True`, and the value alone is no relation.
 - rejected: an agent proposed that `requires flag;` also state that `flag` is true; the overseer rejected it for the owner, because one meaning would have two spellings, and a range clause's guard admits only `is`.
+- rejected: an agent proposed that a float comparison alone, as in `requires fge(v, 0.0_f64);`, state that it is true; the owner rejected it, because a variable would need `is True` and an operation's result would not, an irregular rule.
+- rejected: an agent proposed no float comparison in a contract at all; the owner rejected it, because a function could then not require a range of a float parameter, which the active language can state, and would have to test it at runtime.
+
+### decision a-relation-is-no-side-of-an-equality
+In the draft `spec/next/`, `==` and `!=` compare two values, and that two relations agree is written `bnot(bxor(a, b))`, a `Bool` flag being the relation `flag is True`.
+- rejected: an agent proposed that `==` and `!=` also compare a relation with a `Bool` or a relation, as in `below == flag`; the owner rejected it, because one meaning would have two spellings, `==` two meanings, and nested comparisons would double at each level.
 
 ### decision contradictory-requirements-uncallable
 A function instance whose requirements contradict each other is legal and uncallable: it is still checked, lowered as an unreachable stub, and publishes no postcondition.

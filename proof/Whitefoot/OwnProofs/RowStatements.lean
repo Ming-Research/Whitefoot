@@ -22,7 +22,7 @@ writes the store after its row.
 namespace Kernel
 namespace RowControl
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {callers : List (Frame P)}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty) {callers : List (Frame P)}
   {m' : Machine P}
 
 /-! ## The end of an atomic statement -/
@@ -32,7 +32,7 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {n : P} (ctl : d.ctl = .atomicEnd n) :
     d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
@@ -69,11 +69,11 @@ as they were. -/
 theorem join_silent {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x) :
     d.store = d.m.store ∧ d.events = [] := by
   have only : d.node.evs = [e] :=
-    StateLanding.alone d.toRowRun (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
-  have acts := d.toRowRun.stepChecks.1
+    StateLanding.alone d.toRowWhole (Ev.mem_of_getLast? last) (by rcases join with rfl | ⟨x, rfl⟩ <;> rfl)
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have access := acts.1.2
-  have nothing : nodeAccesses d.context d.input d.node.evs = [] := by
+  have nothing : nodeAccesses d.widths d.context d.input d.node.evs = [] := by
     rw [only]
     rcases join with rfl | ⟨x, rfl⟩ <;> rfl
   rw [nothing] at access
@@ -158,31 +158,32 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {o : ObjId} {hd : Atomic} {n : P}
     (ctl : d.ctl = .atomicBegin o hd n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := after_row d row
   have below := waits_after_row d frames waits
   have goes := control_edge d
   rw [ctl] at res after below goes
   obtain ⟨_, x, q, gs, last⟩ := goes
   have mem := Ev.mem_of_getLast? last
-  have only := StateLanding.alone d.toRowRun mem rfl
+  have only := StateLanding.alone d.toRowWhole mem rfl
   -- no statement is open at the begin, so the state on entry holds no valid reference by its binding's name
-  have binder := StateLanding.begin_binder d.toRowRun mem
-  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowRun atomicStackHolds frames only
+  have binder := StateLanding.begin_binder d.toRowWhole mem
+  obtain ⟨lj, out, label, opens, _⟩ := StateLanding.alone_labels d.toRowWhole atomicStackHolds frames only
     (StateLanding.atomic_of_binder binder)
   obtain ⟨rfl, _⟩ := StateLanding.begin_open opens
   have tracked := StateHeld.tracked_in atomicStackHolds d.reached d.running frames d.fn d.j d.b d.input d.point
     d.body d.state
   have fresh : ∀ g ∈ d.input.holders, g.invalid = none → g.name ≠ x := by
     intro g hg valid name
-    have opened := (tracked.2.2 x binder g hg name valid).1
+    have opened := (tracked.2.2.1 x binder g hg name valid).1
     rw [label] at opened
     cases opened
   have output : d.output = d.input.bindRef x [.path ⟨.state x, []⟩] := by
     rw [d.output_after, only]
     rfl
   have waiting : (Control.atomicBegin o hd n : Control P).waitingBinder d.node = some (x, ⟨.state o, []⟩) := by
-    simp [Control.waitingBinder, only]
+    have one : d.node.evs = [.atomicBegin x q gs] := only
+    simp [Control.waitingBinder, one]
   rw [output, waiting] at after
   have entry := frameAgrees_unbound fresh after
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
@@ -230,8 +231,8 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
     rcases kind with ⟨_, rfl⟩ | ⟨_, _, rfl⟩ <;> intro _ e <;> cases e
   refine ofRow h hp hm hfr hres plain fun d h frames waits ctl => ?_
   have pend := d.running.2.2.2.1
-  have res := d.result
-  have acts := d.toRowRun.stepChecks.1
+  have res := d.ran
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have matched := acts.2
   rcases kind with ⟨n, rfl⟩ | ⟨p, n, rfl⟩

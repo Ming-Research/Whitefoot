@@ -6,17 +6,16 @@ import Whitefoot.Determinism
 
 The lemmas the blocks of part L12's proofs exchange
 (`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7), each
-a closed `Prop` listed in `theorems.txt` with part L12, and the theorems that
-join them:
+a closed `Prop` of part L12, and the theorems that join them:
 
 - four frame statements: what a step writes (`FrameWrites`), what it
   changes of the records it does not own (`FrameRecords`) and what its events
   decide of objects and binding scopes (`FrameFromEvents`), each proved whole
   by a walk over every kind of step (`ConcurrencyProof/FrameStep.lean`,
   `ConcurrencyProof/FrameReads.lean`), and that a step is taken alike where
-  what it reads agrees (`FrameRepeats`), with a part for each class of a
-  source's step (`sourceClass`) and a theorem that gives the whole from its
-  three parts, which splits the class and not the step function;
+  what it reads agrees (`FrameRepeats`), proved for each class of a source's
+  step (`sourceClass`) in a file of its own, of machines that need not be
+  reached, and joined in `ConcurrencyProof/FrameRepeated.lean`;
 - this part's invariants;
 - the orders of [EXEC-4] that keep an execution free of races, one statement
   for each class of place, from which `ConcurrencyProof/RaceFree.lean` proves
@@ -55,8 +54,8 @@ transfer, returns, makes or completes a host call, takes an input or ends the
 execution, and the host's production of an outcome or termination (`rows`);
 a step on an object, a scope's exit, or a release, an end of life or the
 drop of a replaced activation that a strand owes (`objects`); and an overlap
-site, a start or a join (`sites`). `FrameRepeats` has a part for each class,
-which one block proves. -/
+site, a start or a join (`sites`). `FrameRepeats` is proved one class at a
+time. -/
 inductive StepClass where
   | rows
   | objects
@@ -262,37 +261,6 @@ def StepCountsFromEvents : Prop :=
       m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
       m'.ends = m.ends + (stepEvents m m').countP Event.ending
 
-/-- An event with the roots a scope's end names left out. -/
-def Event.key (e : Event) : Event :=
-  match e.kind with
-  | .scopeEnd _ => { e with kind := .scopeEnd [] }
-  | _ => e
-
-/-- The roots a scope's end names; none for another event. -/
-def Event.scopeRoots (e : Event) : List Root :=
-  match e.kind with
-  | .scopeEnd rs => rs
-  | _ => []
-
-/-- Two lists of events are alike: the same events in the same order, the
-roots a scope's end names in any order. The order a store lists an
-activation's roots in follows the order the roots were written, which two
-executions of independent steps in either order do not share; nothing reads
-it but the roots a scope's end lists. -/
-def EventsAlike (l l' : List Event) : Prop :=
-  l.map Event.key = l'.map Event.key ∧
-    ∀ (i : Nat) (r : Root), (((l.map Event.scopeRoots)[i]?).getD []).count r =
-      (((l'.map Event.scopeRoots)[i]?).getD []).count r
-
-theorem EventsAlike.refl (l : List Event) : EventsAlike l l := ⟨rfl, fun _ _ => rfl⟩
-
-theorem EventsAlike.symm {l l' : List Event} (h : EventsAlike l l') : EventsAlike l' l :=
-  ⟨h.1.symm, fun i r => (h.2 i r).symm⟩
-
-theorem EventsAlike.trans {l l' l'' : List Event} (h₁ : EventsAlike l l') (h₂ : EventsAlike l' l'') :
-    EventsAlike l l'' :=
-  ⟨h₁.1.trans h₂.1, fun i r => (h₁.2 i r).trans (h₂.2 i r)⟩
-
 /-- What the test of a begun atomic statement's guard reads: the statement's
 object, which no other strand may hold; the one-word cells whose words the
 guard has read, whose counts of claims say whether it reads them again; and
@@ -457,20 +425,6 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
 
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
-/-- `FrameRepeats` at the steps of the class of rows; block F1's. -/
-def FrameRepeatsRows : Prop := FrameRepeatsFor (· = .rows)
-/-- `FrameRepeats` at the steps of the class of objects; block F2's. -/
-def FrameRepeatsObjects : Prop := FrameRepeatsFor (· = .objects)
-/-- `FrameRepeats` at the steps of the class of sites; block F3's. -/
-def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
-
-theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
-    FrameRepeats := by
-  intro C P _ c env m m' n s rm rn _ h ha
-  cases hk : sourceClass c m s with
-  | rows => exact h₁ C P c env m m' n s rm rn hk h ha
-  | objects => exact h₂ C P c env m m' n s rm rn hk h ha
-  | sites => exact h₃ C P c env m m' n s rm rn hk h ha
 
 /-! ## The invariants of chapter 12 -/
 
@@ -650,42 +604,246 @@ def HandlesOrdered : Prop :=
 def FrozenWordsOrdered : Prop :=
   StepEstablishes fun m m' => ConflictsOrdered Root.ofFrozenOrWord m m'
 
+/-! ## The orders a handle carries (#1931)
+
+`ConcurrencyProof/HandleOrder.lean` proves `HandlesOrdered` and
+`FrozenWordsOrdered` from the statements below. An object is reached through
+its handles, and a handle moves between bindings, states, frozen values,
+results and atomic statements. `HandlesMove` says how one step moves them, and
+`HoldersKeepOrder` that whoever holds a handle comes after the object's
+creation, and that each use of the object comes before whoever takes the
+handle last. `StatementUsesOrdered` gives the order that a handle left in a
+shared object's state carries from one statement to the next. -/
+
+/-- The step from `m₀` to `m₁` of source `src` is one of an execution that
+reaches `m`. -/
+structure StepOn {C P : Type} [Code C P] (c : C) (env : Env) (m m₀ m₁ : Machine P) (src : StepSource) :
+    Prop where
+  before : Reaches c env (Machine.start c) m₀
+  step : stepAt c env m₀ src = some m₁
+  after : Reaches c env m₁ m
+
+/-- Event `k` is a leading use of the step from `m₀` to `m₁`: a use that ends
+no handle and that no creation of the step comes before. What another strand
+does after the step is ordered after these uses. The others are not: the
+completion of an atomic statement is ordered before the next statement on the
+object, but the end of the statement's handle, which follows it in the step, is
+not; and what follows a creation is ordered after the creation, which is the
+use another strand's order starts from. -/
+def LeadingUse {P : Type} (m₀ m₁ : Machine P) (k : Nat) : Prop :=
+  m₀.trace.size ≤ k ∧ ∃ e, m₁.trace[k]? = some e ∧ e.kind.isUse = true ∧ (∀ o, e.kind ≠ .handleEnd o) ∧
+    ∀ (l : Nat) (d : Event), m₀.trace.size ≤ l → l < k → m₁.trace[l]? = some d → ∀ o, d.kind ≠ .create o
+
+/-- Of two conflicting accesses under a root of the class `R`, the later of
+which the step from `m` to `m'` made, the earlier happens before the later
+(`ConflictsOrdered`), and so does each leading use of the step that made the
+earlier. A step reads a handle in a state and then uses the object it names;
+the second use has its order from here. -/
+def StepConflictsOrdered {C P : Type} [Code C P] (c : C) (env : Env) (R : Root → Prop) (m m' : Machine P) :
+    Prop :=
+  ConflictsOrdered R m m' ∧
+  ∀ (m₀ m₁ : Machine P) (src : StepSource) (i j k : Nat) (e : Event) (a : Access),
+    StepOn c env m' m₀ m₁ src → m₀.trace.size ≤ i → m₁.trace[i]? = some e → e.kind = .access a →
+    R a.place.root → i < j → m.trace.size ≤ j → conflict m'.trace i j = true → LeadingUse m₀ m₁ k →
+    HappensBefore m'.trace k j
+
+/-- Where two steps access a shared object's state and conflict, each leading
+use of the earlier step happens before the later access: the two are in one
+atomic statement, or the earlier statement completes before the later takes
+effect [SHARE-3], or one is the creation or the cleanup of the object. The
+premises are those of `StepEstablishes`. -/
+def StatementUsesOrdered : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m m' : Machine P) (src : StepSource),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
+    StepsFaithful c env J V den m' → ¬ Race m.trace → HandlesInOrder m →
+    StepConflictsOrdered c env Root.ofState m m'
+
+theorem statesOrdered_of_statementUses (uses : StatementUsesOrdered) : StatesOrdered := by
+  intro C P Q _ c env J V den m m' src sound permitted values reach step faith free order
+  exact (uses C P Q c env J V den m m' src sound permitted values reach step faith free order).1
+
+/-- What holds a handle of an object: a place, the result of a strand that is
+still to be joined, a strand's unfinished atomic statement on the object, or
+the status the execution ended with. `handlesHeld` counts these. -/
+inductive HandleHolder where
+  | place (p : Place)
+  | result (s : StrandId)
+  | statement (s : StrandId)
+  | status
+  deriving DecidableEq
+
+/-- Whether object `o` exists and its life has not ended. -/
+def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
+  (m.obj? o).any (·.live)
+
+/-- Whether a holder holds a handle of object `o`. -/
+def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Bool
+  | .place p => decide (m.store.get? p = some (.owned (.handle o)))
+  | .result s => m.joinsLater s &&
+      (m.strand? s).any fun st => st.result.any fun h => h.handleList.contains o
+  | .statement s => (m.strand? s).any fun st => st.holding.contains o || st.mode.begun o
+  | .status => !m.endedByHost && m.ended.any fun h => h.handleList.contains o
+
+/-- Whether the step from `m` to `m'` of source `src` puts a handle of `o`
+where `h` holds one: it writes the place or begins the activation whose
+binding it is; it gives the strand its result; it begins the statement; or it
+ends the execution. -/
+def Machine.puts {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
+  | .place p =>
+    ((stepEvents m m').any fun e => match e.kind with
+      | .access a => a.kind == .write && a.place.covers p
+      | _ => false) ||
+    (match p.root with
+      | .binding act _ => !m.store.acts.contains act && m'.store.acts.contains act
+      | _ => false)
+  | .result s => s == src.concerns && !m.heldAt o (.result s)
+  | .statement s => s == src.concerns && (stepEvents m m').any (·.kind == .atomicBegin o)
+  | .status => true
+
+/-- Whether the step from `m` to `m'` of source `src` takes a handle of `o`
+from the holder: it writes or consumes the place; it joins the strand whose
+result it is, or whose first activation's binding, which ends at the join; or
+it completes the statement. -/
+def Machine.takes {P : Type} (m m' : Machine P) (src : StepSource) (o : ObjId) : HandleHolder → Bool
+  | .place p =>
+    ((stepEvents m m').any fun e => match e.kind with
+      | .access a => a.writes && a.place.covers p
+      | _ => false) ||
+    (match p.root with
+      | .binding (s, n) _ => n == 0 && (stepEvents m m').any (·.kind == .join s)
+      | _ => false)
+  | .result s => (stepEvents m m').any (·.kind == .join s)
+  | .statement s => s == src.concerns && (stepEvents m m').any (·.kind == .atomicEnd o)
+  | .status => false
+
+/-- How a step moves the handles of a live object `o`, where every handle is
+counted before and after it. Each holder after the step was one before, or the
+step put the handle there; each holder before it is one after, or the step took
+the handle. A step that puts a handle and takes none creates or shares the
+object or begins a statement on it, and one that takes a handle and puts none
+ends a handle [EXEC-2]. A step ends or closes a handle of an object that
+existed before it only while the object lives, and the handle was held: by the
+strand's statement, or at a place the step wrote or consumed before. -/
+def HandlesMove : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (src : StepSource),
+    Reaches c env (Machine.start c) m → stepAt c env m src = some m' →
+    HandlesCountedIn m → HandlesCountedIn m' → ∀ o,
+    (m'.liveAt o = true → ∀ h, m'.heldAt o h = true → m.heldAt o h = true ∨ m.puts m' src o h = true) ∧
+    (m.liveAt o = true → ∀ h, m.heldAt o h = true → m'.heldAt o h = true ∨ m.takes m' src o h = true) ∧
+    (m'.liveAt o = true → ∀ h, m'.heldAt o h = true → m.puts m' src o h = true →
+      (∀ h', m.heldAt o h' = true → m.takes m' src o h' = false) →
+      ∃ e ∈ stepEvents m m', e.kind = .create o ∨ e.kind = .share o ∨ e.kind = .atomicBegin o) ∧
+    (m.liveAt o = true → m'.liveAt o = true → ∀ h, m.heldAt o h = true → m.takes m' src o h = true →
+      (∀ h', m'.heldAt o h' = true → m.puts m' src o h' = false) →
+      ∃ e ∈ stepEvents m m', e.kind = .handleEnd o) ∧
+    (m.obj? o ≠ none → ∀ (j : Nat) (e : Event), m.trace.size ≤ j → m'.trace[j]? = some e →
+      e.kind = .handleEnd o ∨ e.kind = .close o →
+      m.liveAt o = true ∧ (m.heldAt o (.statement src.concerns) = true ∨
+      ∃ (p : Place) (l : Nat) (d : Event) (a : Access), m.heldAt o (.place p) = true ∧ m.trace.size ≤ l ∧
+        l < j ∧ m'.trace[l]? = some d ∧ d.kind = .access a ∧ a.writes = true ∧ a.place.covers p = true))
+
+/-- Event `i` is event `k` or happens before it. -/
+def AtOrBefore (t : Array Event) (i k : Nat) : Prop :=
+  i = k ∨ HappensBefore t i k
+
+/-- Event `i` is, or happens before, a use strand `s` made. -/
+def BeforeUseOf {P : Type} (m : Machine P) (s : StrandId) (i : Nat) : Prop :=
+  ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.strand = s ∧ e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Event `i` is, or happens before, a leading use of a step that made an
+access of the class `by'` over the place `p`. -/
+def BeforeAccessOf {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (by' : Access → Prop)
+    (p : Place) (i : Nat) : Prop :=
+  ∃ (m₀ m₁ : Machine P) (src : StepSource) (l k : Nat) (e : Event) (a : Access),
+    StepOn c env m m₀ m₁ src ∧ m₀.trace.size ≤ l ∧ m₁.trace[l]? = some e ∧ e.kind = .access a ∧ by' a ∧
+    a.place.covers p = true ∧ LeadingUse m₀ m₁ k ∧ AtOrBefore m.trace i k
+
+/-- Event `i` is, or happens before, a use that the strand which began the
+activation `act` made by the end of the step that began it. The arguments of a
+call or a start come into the activation's bindings without an event, and
+`ActivationsOrdered` gives them this order. -/
+def BeforeActivation {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (act : ActId) (i : Nat) :
+    Prop :=
+  ∃ (m₀ m₁ : Machine P) (src : StepSource) (k : Nat) (e : Event),
+    StepOn c env m m₀ m₁ src ∧ act ∉ m₀.store.acts ∧ act ∈ m₁.store.acts ∧ m₁.trace[k]? = some e ∧
+    e.strand = src.concerns ∧ e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Whether a frame of activation `act` selects the place `p`: a binding of
+its own, or a place under one that a reference in such a binding targets
+[REF-1]. -/
+def Machine.selects {P : Type} (m : Machine P) (act : ActId) (p : Place) : Prop :=
+  (∃ name, p.root = .binding act name) ∨
+  ∃ (name : String) (h : Held) (t : Place), m.store.root? (.binding act name) = some h ∧
+    t ∈ h.targets.getD [] ∧ t.covers p = true
+
+/-- Event `i` is, or happens before, a read of the word of `o` that the guard
+of a begun statement made, where the statement's frame then selected `p` and
+`p` held a handle of `o`. The guard reads the word again after each claim, in
+steps that do not read the handle again (`Machine.guardWordSource`)
+[SHARE-3]. -/
+def BeforeGuardRead {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (p : Place)
+    (i : Nat) : Prop :=
+  ∃ (m₀ m₁ : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+    (target : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (q : Place) (k : Nat) (e : Event),
+    StepOn c env m m₀ m₁ (.strand s) ∧ m₀.strand? s = some st ∧ st.mode = .atomic target h seen next ∧
+    st.pending = [] ∧ st.frames = f :: callers ∧ h.words[seen.length]? = some q ∧ q.root = .word o ∧
+    m₀.heldAt o (.place p) = true ∧ m₀.selects f.act p ∧ m₀.trace.size ≤ k ∧ m₁.trace[k]? = some e ∧
+    e.kind.isUse = true ∧ AtOrBefore m.trace i k
+
+/-- Event `i`, the creation of an object, is settled for a holder of its
+handle: whoever reads the holder comes after `i`. A place that can change has
+this from the step that wrote it, since two reads do not conflict; a place of
+a frozen value or a word from that object's creation; a result and a statement
+from their strand. The execution's status needs none, since no step follows
+it. -/
+def SettledFor {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (i : Nat) : HandleHolder → Prop
+  | .place p =>
+    match p.root with
+    | .binding act _ => BeforeAccessOf c env m (·.writes = true) p i ∨ BeforeActivation c env m act i
+    | .state _ => BeforeAccessOf c env m (·.writes = true) p i
+    | .frozen t | .word t =>
+      ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .create t ∧ AtOrBefore m.trace i k
+    | .constant _ => False
+  | .result s | .statement s => BeforeUseOf m s i
+  | .status => False
+
+/-- Event `i`, a use of object `o`, is seen at a holder of a handle of `o`:
+whoever takes the handle from it comes after `i`. Taking conflicts with every
+access, so a step that read the place serves here too. -/
+def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) : HandleHolder → Prop
+  | .place p =>
+    match p.root with
+    | .binding act _ => BeforeAccessOf c env m (fun _ => True) p i ∨ BeforeActivation c env m act i ∨
+        BeforeGuardRead c env m o p i
+    | .state _ => BeforeAccessOf c env m (fun _ => True) p i
+    | .frozen t | .word t =>
+      ∃ (m₀ m₁ : Machine P) (src : StepSource) (k : Nat), StepOn c env m m₀ m₁ src ∧
+        (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject t = true) ∧ LeadingUse m₀ m₁ k ∧ AtOrBefore m.trace i k
+    | .constant _ => False
+  | .result s | .statement s => BeforeUseOf m s i
+  | .status => False
+
+/-- At a machine that has not ended, of an execution that meets the premises
+of `ChapterTwelveRaceFree`, whose trace has no race and orders each object's
+uses: for each live object, its creation is settled for every holder of its
+handles, and each leading use of a step that used it is seen at one of them or
+comes before the end of one of its handles. -/
+def HoldersKeepOrder : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (m : Machine P),
+    SeparationSound J V den → PermittedChoice J V env → StartArgsAreValues c →
+    Reaches c env (Machine.start c) m → StepsFaithful c env J V den m → ¬ Race m.trace → HandlesInOrder m →
+    m.ended = none → ∀ o, m.liveAt o = true →
+    (∀ (i : Nat) (e : Event), m.trace[i]? = some e → e.kind = .create o →
+      ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
+    ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
+      (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
+      (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+        ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
+
 /-! ## The exchange of two steps -/
-
-/-- Two machines hold the same state apart from how their lists are ordered
-and how their histories interleave the strands: the same value at each root,
-the same activations, binding ends, objects, walks, strands, counts and members, the same
-end and counts of ordered effects, and each strand's events alike
-(`EventsAlike`). -/
-structure Machine.Alike {P : Type} (m n : Machine P) : Prop where
-  store : SameStore m.store n.store
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
-  bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
-  objects : ∀ o, m.obj? o = n.obj? o
-  walks : ∀ o, m.walk? o = n.walk? o
-  strands : ∀ s, m.strand? s = n.strand? s
-  counts : ∀ o, m.counts o = n.counts o
-  members : ∀ x, x ∈ m.members ↔ x ∈ n.members
-  record : m.record = n.record
-  ended : m.ended = n.ended
-  shared : m.shared = n.shared
-  hostDone : m.hostDone = n.hostDone
-  ends : m.ends = n.ends
-  events : ∀ s, EventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
-
-theorem Machine.Alike.refl (m : Machine P) : Machine.Alike m m :=
-  ⟨fun _ => rfl, fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
-    fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl, fun _ => EventsAlike.refl _⟩
-
-theorem Machine.Alike.trans {m n k : Machine P} (h₁ : Machine.Alike m n) (h₂ : Machine.Alike n k) :
-    Machine.Alike m k :=
-  ⟨fun r => (h₁.store r).trans (h₂.store r), fun a => (h₁.acts a).trans (h₂.acts a),
-    fun r => (h₁.bindingEnds r).trans (h₂.bindingEnds r),
-    fun o => (h₁.objects o).trans (h₂.objects o), fun o => (h₁.walks o).trans (h₂.walks o),
-    fun s => (h₁.strands s).trans (h₂.strands s), fun o => (h₁.counts o).trans (h₂.counts o),
-    fun x => (h₁.members x).trans (h₂.members x), h₁.record.trans h₂.record, h₁.ended.trans h₂.ended,
-    h₁.shared.trans h₂.shared, h₁.hostDone.trans h₂.hostDone, h₁.ends.trans h₂.ends,
-    fun s => (h₁.events s).trans (h₂.events s)⟩
 
 /-- What a step shows of itself: its source, the events it made, what the
 test of a guard read, where it tested one (`Machine.guardReads`), and the
@@ -771,9 +929,9 @@ both, unless each only adds a handle to it; each spares what the other
 read or changed that its events alone do not show (`StepLabel.Spares`); and
 where one claims a word, the other accesses no part of that word. The last
 compares the cell and not the places: a claim raises the count of claims of
-the whole cell, which a guard's read of any part of its word records
-[SHARE-3], as `GuardReads.Keeps` takes it. Code whose accesses are of whole
-words has it from the overlap. -/
+the whole cell, which the model's step rule records at a guard's read of any
+part of its word, as `GuardReads.Keeps` takes it; a source's guard reads none
+[SHARE-2]. Code whose accesses are of whole words has it from the overlap. -/
 def StepLabel.Independent (x y : StepLabel) : Prop :=
   x.source.concerns ≠ y.source.concerns ∧
   (∀ e ∈ x.events, ∀ e' ∈ y.events, ∀ (a b : Access),
@@ -1064,14 +1222,19 @@ inductive LateReaches [Code C P] (c : C) (env : Env) (last : Machine P) : Machin
 those steps alone where the execution goes on, and where it ended the step
 that ended it after them, which `m₁` has without them. A strand may end the
 execution while a later member is ahead of an earlier one, and no step
-follows the end, so the late steps come before it. The orders place the
-effects of the serial part first, so the late steps are taken with every
-order open. -/
+follows the end, so the late steps come before it. That step gives the same
+end and like events with the late steps before it and without them, and the
+machine `m₁` takes it from is one the execution reaches, which `m₁` alone does
+not show: machines that differ in a value the step overwrites lead to the same
+one. The orders place the effects of the serial part first, so the late steps
+are taken with every order open. -/
 def LateAside [Code C P] (c : C) (env : Env) (last m₁ m₂ : Machine P) : Prop :=
   LateReaches c env.unordered last m₁ m₂ ∨
-    ∃ (u₁ u₂ : Machine P) (s : StepSource), LateReaches c env.unordered last u₁ u₂ ∧
+    ∃ (u₁ u₂ : Machine P) (s : StepSource), Reaches c env (Machine.start c) u₁ ∧
+      LateReaches c env.unordered last u₁ u₂ ∧
       stepAt c env u₁ s = some m₁ ∧ stepAt c env.unordered u₂ s = some m₂ ∧
-      m₁.ended.isSome = true ∧ m₂.ended.isSome = true
+      m₁.ended.isSome = true ∧ m₂.ended = m₁.ended ∧
+      EventsAlike (stepEvents u₂ m₂) (stepEvents u₁ m₁)
 
 /-- At `m₁`, no source that concerns a strand that is not late at `last`
 takes a step under `env`. -/
@@ -1095,11 +1258,14 @@ under `env'`, which keeps `env`'s choice at each site and reorders only taken
 members' places in the orders, a serial execution reaches `m₁` from the
 start, late steps give `m₂` (`LateAside`), and `m`'s history comes to `m₂`'s
 by exchanges [HOST-1] allows. `m₂` ends as `m` does, and has the same state of
-every shared object and the same objects held; it holds all `m` holds where
-no strand of `m` owes a step. In the middle of an object's cleanup, also of
-one the end of the execution cut short, no serial execution need do so: the
-member that ends the last handle in order may be another one, which completes
-only once the cleanup is done (`Fixtures/CleanupTransfer.lean`). -/
+every shared object and the same objects held; each member of `m` is one of
+`m₂`, and each end of a shared object's handle in `m₂` is one `m` has of the
+same origin, so no late origin of `m₂` ends one that it does not end in `m`.
+`m₂` holds all `m` holds where no strand of `m` owes a step. In the middle of
+an object's cleanup, also of one the end of the execution cut short, no serial
+execution need do so: the member that ends the last handle in order may be
+another one, which completes only once the cleanup is done
+(`Fixtures/CleanupTransfer.lean`). -/
 structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine P) : Prop where
   choice : env'.overlap = env.overlap
   reordering : MemberReordering m env env'
@@ -1108,6 +1274,10 @@ structure Rearranged [Code C P] (c : C) (env env' : Env) (m m₁ m₂ : Machine 
   ended : m₂.ended = m.ended
   states : ∀ o, m₂.store.root? (.state o) = m.store.root? (.state o)
   holding : ∀ o, (∃ st ∈ m₂.strands, o ∈ st.holding) ↔ (∃ st ∈ m.strands, o ∈ st.holding)
+  members : ∀ x ∈ m.members, x ∈ m₂.members
+  handleEnds : ∀ e ∈ m₂.trace.toList, ∀ o, e.kind = .handleEnd o →
+    (∃ ob, m₂.obj? o = some ob ∧ ob.kind = .shared) →
+    ∃ e' ∈ m.trace.toList, e'.kind = e.kind ∧ e'.origin = e.origin
   matched : m.OwesNothing → Machine.Matches m₂ m
   hostOrder : HostOrderAdmits m (history m₂.trace) (history m.trace)
 
@@ -1322,6 +1492,10 @@ def Pending.programPlace (m : Machine P) : Pending → Bool
   | .release p _ => (m.cleanupObject? p).isNone
   | .drop _ => true
 
+/-- Whether strand `z` owes a step of an object's cleanup next. -/
+def Machine.OwesCleanup (n : Machine P) (z : StrandId) : Prop :=
+  ∃ t owed rest, n.strand? z = some t ∧ t.pending = owed :: rest ∧ owed.programPlace n = false
+
 /-- The running control, including the program releases still owed.
 Advance the solo side past any leading object cleanup. The actual
 side can still owe such steps when it ended the last handle. -/
@@ -1436,11 +1610,12 @@ theorem MemberStepResult.preserved {c : C} {env : Env} {m m' : Machine P} {y : S
     simp [turn] at step
     exact step ▸ keep turn
 
-/-- An ordinary step keeps the member's launch. At a nested launch the
-starter pauses at its current solo position, just before this very step. -/
+/-- An ordinary step keeps the member's launch, and the run alone goes on from
+the position it was at. At a nested launch the starter pauses at its current
+solo position, just before this very step. -/
 def MemberAdvance (c : C) (env : Env) (m : Machine P) (y : StrandId) (k : MemberKey)
     (st : Strand P) (start n next : Machine P) : Prop :=
-  ∃ t, (∃ u, MemberPosition c env next y k t start u) ∨
+  ∃ t, (∃ u, MemberPosition c env next y k t start u ∧ StepsAlone c env.solo y (fun _ => True) n u) ∨
     ∃ b ids, MemberWaiting c env next y k t b ids n ∧ t.completed = false ∧
       b.before = m ∧ b.starter = st ∧ b.start = next
 

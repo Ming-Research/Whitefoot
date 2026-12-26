@@ -56,7 +56,7 @@ Read from the source unless marked.
    on a `bool` binding set to a literal, or through a patched row
    (`Fixtures/OwnershipTesting.lean:760-772`).
    `lake exe runs` compares a transcription's verdict with the manifest, not
-   its bodies with the source (`Runs.lean`, `checkOwnershipCases`).
+   its bodies with the source (`RunChecks/Ownership.lean`, `checkOwnershipCases`).
 5. **No code is proved to realize a program.** No theorem on main states
    `RealizesProgram` of a concrete code (grep of `proof/`). Item #1224 is
    proving it, in progress, for `OwnFixture.firstAtomic`, the first case
@@ -179,11 +179,12 @@ relies on them.
 - The construct rows' code (`SourceCodeK`) runs it.
 - Part L8's symbolic code gives its states.
 - A chapter 7 transcription with its own lowered code is what part L4
-  judges and what `RealizesProgram` can be proved of, as for the first case
-  (decision `l4-first-concurrent-instance-is-a-hand-transcription`).
+  judges and what `RealizesProgram` is proved of, as it was for the first
+  case when this was designed. The first case's proof has since moved to the
+  code the construct table gives
+  (decision `l4-first-concurrent-instance-is-the-generated-code`).
 
-The rows' code cannot carry the ownership statements until #1225, so W has
-two codes. The rows and states read the same tree. The transcription is
+No theorem says that W's rows realize its bodies (#1225), so W has two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
 Part 3 proves that the states cover the rows' arrivals. Part 4 proves
 coverage for the lowered transcription. Both codes use the array layout
@@ -270,8 +271,7 @@ and 2 for `total`. Owners give the parts or items that supply these inputs.
 | `secondCaseTyping`, `secondCaseStateParams` | TYPE-5, TYPE-12, WAIT-3. Declarations and initializers give parameter, result, binding and expression types throughout W. Chapter 12 sees no starts or atomic statements. | L3, #762 |
 | `secondCaseRelSetting`, `secondCaseCells`, `secondCaseParams.subscript` | TYPE-12, WIN-1. An array's type fixes its length. The rows and ownership cells use the same direct subscript. State and relation reads use the machine slot path. | L3, #762 |
 | `secondCaseStateSetting` | EFF-1, STATE-6. At `main [1]` the write covers the whole referent. At `main [2]` the row only reads it. Each function forms one component. There are no carried clauses or written invariants. | L6, L11, #762 |
-| `Whitefoot/IntervalTheory.lean` | DER-1. One provisional derivation computes the states and answers the call and both subscript obligations. | L9, #1205 |
-| `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. `localName` keeps hidden loop captures out of the machine's reserved names. | #762, #1225 |
+| `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. | #762, #1225 |
 | `secondCaseFacts` | OP-4, OWN-7. The lowering lists both the written and resolved bases for the questions at (1, 3) and (2, 3). | #762, #1225 |
 | `secondCasePatches` | OP-17, GRAM-13. Equality at (0, 3), loop tests at (1, 0), (1, 5), (2, 1), (2, 6), sums at (1, 2), (2, 4), increments at (1, 4), (2, 5). | #762, #1225 |
 
@@ -467,7 +467,7 @@ entry for a source name with L8's `pointEntry`. For general states,
 consumed bindings can still lack content. L8's `DerivesSound` asks for
 `frameReads` as well. The second case retains its local obligation checks.
 The merge also supplies `SPath.canonical` for captured offsets and checks
-the names that `IntervalTheory` reads. At the call, `State.termOf` reads
+the names that the derivation reads. At the call, `State.termOf` reads
 the integer argument's literal directly from the evaluated value. The
 whole write to `values` uses L8's whole `RowRegion` with no path or suffix.
 
@@ -802,7 +802,7 @@ Before cleanup at (1, 7), the state still required `count` and `base`.
 derives them from the translated obligations. Each affirmative answer uses
 the named frame of that very prefix. The proof establishes `frameReads`
 and the truth of the obligation locally. It assumes no soundness result
-for the provisional interval theory. With the index missing at the first
+for the provisional interval theory the case then used. With the index missing at the first
 write, the [read check](https://github.com/Ming-Research/Whitefoot/actions/runs/50556311622)
 and the obligation both fail even though the state still derives the bound.
 At the second write, [substituting 0 for 1](https://github.com/Ming-Research/Whitefoot/actions/runs/50557229593)
@@ -815,8 +815,35 @@ and agreement for the same prefix. The fixture instance uses that bridge
 and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
 Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
 remain as chapter 7 premises. Coverage and status 0 on both executions
-do not establish realization of the construct rows. That connection
-remains with #1225.
+do not establish realization of the construct rows, which
+[the comparison below](#the-tables-code-against-the-realization-1942)
+judges on one execution.
+
+The rows take a call statement's discarded result and the exit of a counted
+loop in steps of their own, for which the lowered bodies have no node. The
+lowered walk's witness follows the source's edges through those points
+(`sourcePath` in `Fixtures/SecondCaseWalk.lean`).
+
+## The table's code against the realization (#1942)
+
+`Fixtures/SecondCaseRows.lean` judges `secondCaseCode`, the construct table's
+code of the program, row by row on its one execution, as
+`Fixtures/RowsAgainstRealization.lean` judges the first case's. The bodies
+there are written by hand, node for node with the rows and with the table's
+names. `SecondCaseBodies.lean` keeps a Bool for each loop's test, which the
+table does not make.
+
+The pinned list of differences is empty, so no difference is left for
+another item. The same comparison with the assignments' releases left out
+names exactly the four assignments. The execution takes 86 steps.
+
+What the comparison does not give, and who owes it:
+
+| Missing | Owner |
+| --- | --- |
+| A theorem. It judges one execution and proves no `RealizesProgram` of `secondCaseCode` | #1225 |
+| Answers from the states. The bodies ask whether each subscript is below its array's `len`, and the fixture answers yes. Part L8's states answer at the nodes of `SecondCaseBodies.lean`, and nothing carries the answers to these nodes | #1880 |
+| Bodies read off the source | #762 |
 
 ## The split
 
@@ -824,7 +851,7 @@ remains with #1225.
    - W in the corpus;
    - the three readings;
    - the bridge and the state table's acceptance over a source;
-   - every statement as an open row of `theorems.txt` with a native run;
+   - every statement registered as open, with a native run;
    - the stand-ins listed.
 2. **Acceptance.** The kernel evaluates:
    - the parse and GIVE-1;
@@ -844,8 +871,8 @@ remains with #1225.
 
 The goal for part 4 is to prove the bridge and discharge the case's
 premises from its walk, leaving the general L4 statements named.
-Replacing the provisional derivation (#1205) and typing (#762) remains
-separate work.
+Item #1205 has since replaced the provisional derivation with part L9's
+(`ObligationProblem.derives`). Typing (#762) remains separate work.
 
 ## What the owner chose
 

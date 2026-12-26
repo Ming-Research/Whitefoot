@@ -66,6 +66,7 @@ use sources::{bound_place, capture_counted_preheader};
 use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
+pub(crate) use judge::separation_form;
 pub(crate) use sources::computed_integer_image;
 use sources::{MeasureCarry, ValueImage};
 use std::cell::RefCell;
@@ -2623,6 +2624,7 @@ mod indexed_goal_kill_tests {
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2756,6 +2758,7 @@ mod range_argument_kill_tests {
         CapturedRange {
             start: literal(occurrence, start),
             end: literal(occurrence + 1, end),
+            all: false,
         }
     }
 
@@ -2882,6 +2885,7 @@ mod range_argument_kill_tests {
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2948,6 +2952,7 @@ mod range_argument_kill_tests {
             let shared = CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             };
             analyzer.reasoning().file_range_image(
                 &carrier,

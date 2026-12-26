@@ -99,11 +99,51 @@ pub(crate) struct SourceNames<'a> {
     /// Whether the judgments a rule makes of the written body are made at
     /// another instance of a function's declaration and not at it [FN-2].
     pub(crate) judged_at_template: &'a (dyn Fn(super::model::FunctionId) -> bool + Sync),
+    /// The name each const generic of the unit is declared with.
+    pub(crate) const_generics: &'a ConstGenericNames,
 }
 
+/// Const generics' names, by declaration.
+pub(crate) type ConstGenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
+
 /// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or what stopped them.
-pub(crate) type DraftRun = Result<super::kernel::sources::Sources, DraftStop>;
+/// fact sources judged by the one derivation, or what stopped them, and the
+/// invariants it owes that only the new checker judges.
+#[derive(Clone, Debug)]
+pub(crate) struct DraftRun {
+    pub(crate) sources: Result<super::kernel::sources::Sources, DraftStop>,
+    /// Each carried invariant the function owes with no record of the active
+    /// checker's: where the function keeps the active verdict, nothing else
+    /// judged them.
+    pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
+    /// The verdict of each separation certificate, by its loop [PAR-3].
+    pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
+}
+
+/// The verdict of each separation certificate of `function`, by its loop; a
+/// function without one is not walked for it.
+fn certificates(
+    function: &CheckedFunction,
+    form: &IrFunction,
+    inputs: &AnalysisInputs<'_>,
+) -> std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart> {
+    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+        return std::collections::BTreeMap::new();
+    }
+    super::kernel::permission::layers::certificates(super::kernel::permission::Read {
+        function,
+        form,
+        contracts: inputs.contracts,
+        names: &super::kernel::sources::Names::of(function, form, inputs),
+        callees: inputs.callees,
+        types: super::kernel::state::Types {
+            nominals: inputs.nominals,
+            elements: inputs.elements,
+            derived_consts: inputs.derived_consts,
+            constants: inputs.constants,
+        },
+    })
+}
 
 /// Why the new checker formed no fact sources of a function.
 #[derive(Clone, Debug)]
@@ -142,11 +182,19 @@ pub(crate) fn check_form(
     super::kernel::permission::recording::observe(function, &form, inputs);
     Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
         if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
-            return Err(DraftStop::OverLimit(Box::new(over)));
+            return DraftRun {
+                sources: Err(DraftStop::OverLimit(Box::new(over))),
+                unrecorded: Vec::new(),
+                certificates: std::collections::BTreeMap::new(),
+            };
         }
-        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY)
-            .map(|(sources, _)| sources)
-            .map_err(|_| DraftStop::State)
+        let judged =
+            super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
+        DraftRun {
+            sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
+            unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
+            certificates: certificates(function, &form, inputs),
+        }
     }))
 }
 
@@ -223,6 +271,7 @@ impl<'a> ProgramAnalysis<'a> {
                     module: &|_: crate::ModuleId| -> Option<String> { None },
                     supplied: &|_: super::model::FunctionId| false,
                     judged_at_template: &|_: super::model::FunctionId| false,
+                    const_generics: &ConstGenericNames::default(),
                 },
             },
         )
@@ -297,6 +346,9 @@ struct Builder<'a> {
     initializers: Vec<Vec<Edge>>,
     /// Obligation records not yet placed, by site.
     sites: HashMap<&'a NodePath, Vec<u32>>,
+    /// The judgments of places not yet placed, by site: those answered
+    /// before their call or write, and those answered after their call.
+    separations: [HashMap<&'a NodePath, Vec<u32>>; 2],
     /// The postcondition records, owed at every return.
     postconditions: Vec<u32>,
     /// Where in the entry block records with no body site are placed.
@@ -332,6 +384,7 @@ impl<'a> Builder<'a> {
             loops: Vec::new(),
             initializers: Vec::new(),
             sites,
+            separations: proof::separation_sites(function),
             postconditions,
             entry_records: 0,
             targets: HashMap::new(),

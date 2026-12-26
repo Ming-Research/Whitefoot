@@ -58,7 +58,7 @@ def statics (tc : TypeCells T) (L : Lowered) : Bool :=
 def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
-    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog &&
     entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
@@ -68,10 +68,11 @@ def realized (tc : TypeCells T) (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
     realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
-    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+    (Created.next L tc L.prog fun p => some p) (fun a _ => a.ok) 40
+    (Created.start L tc L.prog fun p => some p) (Machine.start L)
 
-/-- Whether the row the root strand's first frame is about to run fails
-realization's check of the open state at the row's exit (`openStateFit`). -/
+/-- Whether the row the root strand's first frame is about to run fails the
+check of the open state at the row's exit (`openStateFit`). -/
 def stateUnfit (tc : TypeCells T) (L : Lowered) (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.frames.head?.any fun f =>
     match nodeAt? tc L.prog L.pr f.point.1 f.point.2,
@@ -246,8 +247,8 @@ def waitingCaller (whole : Bool) : Bool :=
 #guard rejectedGraph (outsideBlock false skippedEnd)
 #guard waitingCaller false
 
-/-- The end's row fails realization in its check of the state handed
-back, which has no case for an end where the forward pass leaves no
+/-- The end's row fails the check of the state handed
+back (`openStateFit`), which has no case for an end where the forward pass leaves no
 statement open. -/
 def endRefused (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins

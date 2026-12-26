@@ -84,7 +84,8 @@ instance : Code (LinkedCode P) (CallPoint P) where
 /-- The same point table supplies the non-host entries and the ownership
 of every internal continuation to L6. -/
 def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
-    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation) :
+    (valuation : Machine (CallPoint P) → Frame (CallPoint P) → Valuation)
+    (targets : Machine (CallPoint P) → Frame (CallPoint P) → Nat × String → Option Sel := fun _ _ _ => none) :
     Realization Ty (CallPoint P) where
   site
     | .source pt => src.site pt
@@ -99,6 +100,7 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
     | .resume i => c.definitions[i]?.bind fun d => d.after.map fun _ => d.fn.name
   states := src.states
   val := valuation
+  targets := targets
   variantOf t v :=
     match t with
     | .named (.prelude owner) .. => do
@@ -109,7 +111,9 @@ def LinkedCode.realization (c : LinkedCode P) (src : Realization Ty P)
   okTag := Prelude.okTag
   errTag := Prelude.errTag
 
-def resultPlace (a : ActId) := Place.binding a "%prelude"
+abbrev resultName := "%prelude"
+
+def resultPlace (a : ActId) := Place.binding a resultName
 
 def ret (v : Owned) : Row P := .finish (.ret [v])
 
@@ -191,7 +195,7 @@ def frozenInner (handle : Held) (k : Place → Row P) : Row P :=
   | .owned (.handle o) => k ⟨.frozen o, []⟩
   | _ => .outside "expected a frozen handle"
 
--- spec PRE-1 14e413f0394f42ed
+-- spec PRE-1 af5af84bcb982632
 /-- Keep the map allocation at its current place. Only the detached
 contents go to the leaving edge, with the map's derived traversal. -/
 def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) : Row P :=
@@ -203,7 +207,7 @@ def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) :
       | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) .nil))) =>
         .write p (.owned (.emptyMap cap.toNat))
           (.write (resultPlace a) (.owned (.agg false 0 ps))
-            (.finish (.scopeExit [(resultPlace a).root] [(resultPlace a, walk)] next)))
+            (.finish (.scopeExit [resultName] [(resultPlace a, walk)] next)))
       | _ => .outside "malformed map contents"
     | _ => .outside "expected a map"
   | _ => .outside "expected a map reference"
@@ -267,7 +271,7 @@ def supplyObject (tc : TypeCells Ty) (fn : Fn Ty RelClause) (p : BoundaryParam T
     else if fn.name == "release" then
       some (leaving fn entry fun a =>
         let q := Place.binding a p.name
-        .finish (.scopeExit [q.root] [(q, walk)] next))
+        .finish (.scopeExit [p.name] [(q, walk)] next))
     else if fn.name == "map_clear" then
       some (leaving fn entry fun a => .read (Place.binding a p.name) fun h => clearMap a h walk next)
     else none
@@ -280,7 +284,7 @@ def supplyWindow (tc : TypeCells Ty) (fn : Fn Ty RelClause) (types : List Ty) (r
   if row.admits tys == fn.boundary.results.head? && operandTypes fn.name tys == some types then
     if row.consumes then
       match ps with
-      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type (Place.binding a p.name) next)
+      | [p] => some (leaving fn entry fun a => freeEmpty tc p.type a p.name next)
       | _ => none
     else
       let first := fun a => takeArgs a ps fun args => window tc row tys a args next
@@ -371,7 +375,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
     (source : List (Definition (CallPoint P)) → P → ActId → Row (CallPoint P)) :
     Option (LinkedCode P) := do
   guard (instances.map (·.id)).Nodup
-  let tc := L3.actualCells inv L3.segmentsLengths
+  let tc := { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)

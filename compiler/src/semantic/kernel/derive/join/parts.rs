@@ -22,12 +22,13 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::super::number::Num;
 use super::super::super::sources::branches;
+use super::super::super::state::fact_chain::FactChain;
 use super::super::super::state::facts::{Fact, Selected};
 use super::super::super::state::values::{Node, Path, Reading, Step, Taken, Unread, ValueId};
 use super::super::super::state::type_parts::{MEASURES, steps_below, type_below};
 use super::super::super::state::{Point, State, StateFailure};
 use super::super::problem::{integer_range, range_of};
-use super::{Affine, AtFork, Inputs, Place, stated};
+use super::{Affine, AtFork, Fork, Inputs, Place, stated};
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::semantic::model::{CheckedType, MeasureCell, NominalId};
 
@@ -60,7 +61,7 @@ impl Holder {
     /// the variant: a routed postcondition [CALL-6], a checked row's `Ok`
     /// result [OP-17] and a bound an earlier join recorded. An input whose
     /// value cannot be of the variant states nothing.
-    pub(super) fn stated(&self, inputs: &[Vec<Fact>]) -> Vec<Vec<Fact>> {
+    pub(super) fn stated(&self, inputs: &[FactChain]) -> Vec<Vec<Fact>> {
         let mut out = vec![Vec::new(); self.arms.len()];
         for arm in &self.remaining {
             let selection = self.selection(self.arms[*arm]);
@@ -76,7 +77,7 @@ impl Holder {
 /// Whether a value an input with `facts` passes may be of `variant`: not one
 /// built as another variant, one a fact selects as another, nor a join's value
 /// made only of such. A value read back is the written one.
-fn may_be(state: &mut State<'_>, facts: &[Fact], value: ValueId, variant: u32) -> Result<bool, StateFailure> {
+fn may_be(state: &mut State<'_>, facts: &FactChain, value: ValueId, variant: u32) -> Result<bool, StateFailure> {
     let another = facts
         .iter()
         .filter_map(|fact| match fact {
@@ -112,14 +113,16 @@ fn is_part(path: &[Step], entered: bool) -> bool {
     path.iter().all(below) && payloads + usize::from(entered) <= 1
 }
 
-/// A fixed order of steps, for paths a hash table listed.
-fn order(step: &Step) -> (u32, u32, u32) {
+/// The order of steps that [STATE-4] compares paths by: a struct's or a
+/// variant's fields as declared, a `Box`'s content, a subscript, the measures.
+/// Subscripts are not told apart.
+pub(super) fn order(step: &Step) -> (u32, u32, u32) {
     match step {
         Step::Field(field) => (0, *field, 0),
         Step::Payload { variant, field } => (1, *variant, *field),
         Step::Deref => (2, 0, 0),
-        Step::Measure(measure) => (3, *measure as u32, 0),
-        _ => (4, 0, 0),
+        Step::Measure(measure) => (4, *measure as u32, 0),
+        _ => (3, 0, 0),
     }
 }
 
@@ -343,9 +346,9 @@ impl Said {
 
     /// Whether only its type bounds the integer `value` here. A value of a
     /// join or a write is none of its cases' to a bound, which opens no
-    /// definition; a `measure` of one is computed from theirs. A window's
-    /// length is at most the capacity beside it [STATE-2], so it has more than
-    /// its type's range where the capacity has.
+    /// definition; a `measure` of one is computed from theirs. A
+    /// measure is at most the one beside it that bounds it [TYPE-12], so it
+    /// has more than its type's range where that one has.
     fn misses(&self, state: &mut State<'_>, value: ValueId, range: &(Num, Num), measure: bool) -> Result<bool, StateFailure> {
         let unknown = match state.node(value) {
             Node::Sub { value, .. } => !matches!(state.node(*value), Node::NamedConst(_)),
@@ -362,8 +365,8 @@ impl Said {
         if !unknown || self.values.contains(&value) || range_of(state, value).is_some_and(|known| known != *range) {
             return Ok(false);
         }
-        match state.capacity_beside(value)? {
-            Some(capacity) => self.misses(state, capacity, range, measure),
+        match state.bound_beside(value)? {
+            Some((_, beside)) => self.misses(state, beside, range, measure),
             None => Ok(true),
         }
     }
@@ -418,6 +421,9 @@ impl Said {
                 (Node::Cond { then, otherwise, .. }, _) => self.each_holds(state, &[*then, *otherwise], &[part, part], entered)?,
                 (Node::Construct { variant, fields, .. }, _) if variant.is_none() || !entered => {
                     self.one_holds(state, fields, part, entered || variant.is_some())?
+                }
+                (Node::Opaque(_), _) if let Some(content) = state.given_content(whole) => {
+                    self.holds(state, content, part, entered)?
                 }
                 (Node::Leaf { .. }, _) => self.computed_holds(state, whole, part, entered)?,
                 (Node::Header { content, path }, _) if state.loop_changes_below(*content, path)? => {
@@ -594,6 +600,9 @@ impl Said {
                     }
                 }
                 found
+            }
+            (Node::Opaque(_), _) if let Some(content) = state.given_content(value) => {
+                self.named(&node, value, entered).or(self.below(state, content, entered)?)
             }
             // A named constant's parts have the bounds of its declaration,
             // which no fact names.
@@ -885,7 +894,12 @@ pub(super) fn places(
     let mut affine = Affine::new(at_fork);
     let mut searched: Option<Search> = None;
     let mut seen = HashSet::new();
+    // What each binding with one joined value held at the fork.
+    let mut held: HashMap<ValueId, Vec<(ValueId, IrRootId)>> = HashMap::new();
     for (root, x0, binding) in joined {
+        held.entry(*root).or_default().extend(x0.zip(*binding));
+    }
+    for (root, _, binding) in joined {
         if state.join_of(*root) != Some(inputs.join) || !seen.insert(*root) {
             continue;
         }
@@ -946,10 +960,22 @@ pub(super) fn places(
                 continue;
             }
             let considered = holder.map_or(inputs.remaining, |holder| holders[holder].remaining.as_slice());
-            let x0 = match x0 {
-                Some(x0) if measure && holder.is_none() => Some(state.sub(*x0, path)?),
-                _ => None,
+            let mut place = Place {
+                value,
+                arms: passed,
+                forks: Vec::new(),
+                truth: false,
+                range: Some(integer_range(ty)),
+                holder,
+                root: Some(*root),
             };
+            if measure && holder.is_none() {
+                for (whole, binding) in &held[root] {
+                    let x0 = state.sub(*whole, path.clone())?;
+                    place.hold(Fork::new(state, x0, *binding, &path));
+                }
+            }
+            let Place { arms: passed, forks, .. } = &place;
             // An input in which only its type bounds the part has the ends of
             // that range as the suprema of v and -v, so these record nothing.
             // A relative form comes from an input that relates the part to
@@ -958,7 +984,8 @@ pub(super) fn places(
             // bounds there, no carried form names it and no input's value is
             // an expression over it.
             let range = integer_range(ty);
-            let moves = x0.is_some_and(|x0| {
+            let moves = forks.iter().any(|Fork { x0, .. }| {
+                let x0 = *x0;
                 !state.carried_at(&[x0], state.fork(inputs.join)).is_empty()
                     || considered.iter().any(|arm| {
                         passed[*arm] != x0
@@ -970,11 +997,10 @@ pub(super) fn places(
             if !moves && !considered.iter().any(|arm| said[*arm].relates(passed[*arm])) {
                 let mut free = false;
                 for arm in considered {
-                    free = said[*arm].misses(state, passed[*arm], &range, measure)?
-                        && match x0 {
-                            Some(x0) => x0 != passed[*arm] && said[*arm].misses(state, x0, &range, measure)?,
-                            None => true,
-                        };
+                    free = said[*arm].misses(state, passed[*arm], &range, measure)?;
+                    for Fork { x0, .. } in forks {
+                        free = free && *x0 != passed[*arm] && said[*arm].misses(state, *x0, &range, measure)?;
+                    }
                     if free {
                         break;
                     }
@@ -983,15 +1009,7 @@ pub(super) fn places(
                     continue;
                 }
             }
-            places.push(Place {
-                value,
-                arms: passed,
-                x0,
-                truth: false,
-                range: Some(range),
-                holder,
-                root: Some(*root),
-            });
+            places.push(place);
         }
     }
     Ok(holders)

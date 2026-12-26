@@ -37,15 +37,6 @@ variable {σ : StateSetting}
 
 /-! ### Tests that two things are one -/
 
-theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
-    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
-  | [], [], _ => rfl
-  | [], _ :: _, h' => by simp [State.listSame] at h'
-  | _ :: _, [], h' => by simp [State.listSame] at h'
-  | a :: as, b :: bs, h' => by
-    simp only [State.listSame, Bool.and_eq_true] at h'
-    rw [h a b h'.1, listSame_eq h as bs h'.2]
-
 theorem listSame_left {α : Type} {eq : α → α → Bool} :
     ∀ l l' : List α, State.listSame eq l l' = true → ∀ a ∈ l, ∃ b ∈ l', eq a b = true
   | [], _, _, _, ha => by cases ha
@@ -118,14 +109,6 @@ theorem rel_same_eq : ∀ a b : Rel, Rel.same a b = true → a = b
       rw [rel_term_beq_eq t t' h]
     | _ => simp [Rel.same] at h
 
-theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
-    a = b := by
-  obtain ⟨x, l, u⟩ := a
-  obtain ⟨x', l', u'⟩ := b
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨h1, h2⟩, h3⟩ := h
-  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
-
 theorem stated_same_eq (a b : Stated) (h : Stated.same a b = true) : a = b := by
   cases a with
   | rel r =>
@@ -151,13 +134,6 @@ theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
   simp only [Fact.same, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
   rw [h1, h2, stated_same_eq s s' h3, h4, h5]
-
-theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
-  obtain ⟨sc, r, t, sel⟩ := a
-  obtain ⟨sc', r', t', sel'⟩ := b
-  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
 
 theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
   obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a
@@ -407,8 +383,17 @@ def versionsOf (j : String) (fork : State σ) (inputs : List (State σ)) (first 
 
 /-- What the join has made once its places are done. -/
 def placesOf (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) : JoinPlaced σ :=
-  joinPlaces j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  joinPlaces j fork (joinRemaining σ inputs) (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
+
+/-- Ordering roots by their declarations keeps them. -/
+theorem mem_declaredOrder {st : State σ} {rs : List (String × String)} {q : String × String} :
+    q ∈ declaredOrder st rs ↔ q ∈ rs :=
+  List.mem_mergeSort
+
+theorem declaredOrder_nodup {st : State σ} {rs : List (String × String)} (h : (rs.map (·.1)).Nodup) :
+    ((declaredOrder st rs).map (·.1)).Nodup :=
+  ((List.mergeSort_perm rs _).map _).nodup_iff.2 h
 
 /-- A join of some inputs, by its stages over the first input it is made
 from. -/
@@ -751,7 +736,8 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
       ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
         (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
-  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
+    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
   refine ⟨k, first, hm, ?_⟩
   rw [he]

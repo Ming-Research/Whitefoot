@@ -2,14 +2,21 @@ import Lean
 import Whitefoot
 
 /-!
-`lake exe theorems`, run from this directory, checks the theorem table of
-the model of `spec/next/`, `Whitefoot/theorems.txt`, against the declarations
-under `Whitefoot`. Each line is `STATEMENT PART proved THEOREM` or
-`STATEMENT PART open`. The check fails when a line has another form or a part
-outside L1 to L14; when a listed statement is not a definition of namespace
-`Kernel` whose type is `Prop`; when a closed `Prop` definition of the draft
-model is not listed; when a `proved` line's theorem is missing or its type is
-not exactly its statement; and when a statement is listed twice.
+`lake exe theorems`, run from this directory, checks which statements of the
+model of `spec/next/` are proved. A statement is a closed `def … : Prop` of
+namespace `Kernel` in the library `Whitefoot`. It is proved when a theorem of
+namespace `Kernel` in that library has exactly the statement as its type, and
+open when the file `Whitefoot/open/STATEMENT` holds its name on one line,
+`STATEMENT` being the name without `Kernel.`. The check fails when a
+statement has neither, when it has both, when a closed `Prop` definition of
+the library is outside `Kernel`, and when a file under `Whitefoot/open/` names
+no statement or holds another text than its name. It prints every statement
+with the module and theorem that prove it, or `open`. So a work that adds an
+unproved statement adds its file, and one that proves it removes the file.
+The build of `StandardAxioms` checks that every theorem uses only Lean's three
+standard axioms, so an open statement has no `sorry` placeholder.
+It also fails while `Whitefoot/theorems.txt`, the table this replaced,
+exists.
 
 It also checks the model's data against the draft's text: each row of TYPE-1's table
 of primitive types against `Kernel.primitiveTable`, cell by cell; each row of the type property
@@ -18,8 +25,9 @@ table in chapter 6 and in appendix B against `Kernel.table` and
 values; and the modifier, the type parameters' bounds and the number of const
 parameters of each opaque struct and prelude enum the appendices declare
 against `Kernel.Prelude.decls` and `Kernel.Host.decls`; and each host opaque
-struct's cell in its module's table of the column Changes by itself in
-appendix B against its `changes` in `Kernel.Host.decls`. It reports every
+struct's cells in its module's table of the columns Changes by itself and
+Settles once in appendix B against its `changes` and `settles` in
+`Kernel.Host.decls`. It reports every
 problem it finds.
 -/
 
@@ -27,9 +35,6 @@ open Lean
 
 def words (line : String) : List String :=
   (line.splitOn " ").filter (· != "")
-
-def validPart (part : String) : Bool :=
-  (List.range 14).any fun k => part == s!"L{k + 1}"
 
 def ofChars (cs : List Char) : String :=
   cs.foldl String.push ""
@@ -199,25 +204,26 @@ def declProblems (appendix : String) : Array String := Id.run do
   return problems
 
 /-- The problems of the model's host declarations against appendix B's
-module tables of the column Changes by itself: each row names one host opaque
-struct whose `changes` is its cell, `yes` or `no`, and each host opaque struct
-has exactly one row. -/
-def changesProblems (appendix : String) : Array String := Id.run do
+module tables of the columns Changes by itself and Settles once: each row names
+one host opaque struct whose `changes` and `settles` are its cells, `yes` or
+`no`, and each host opaque struct has exactly one row. -/
+def hostCellProblems (appendix : String) : Array String := Id.run do
   let mut problems : Array String := #[]
   let mut named : Array String := #[]
-  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself |" do
+  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself | Settles once |" do
     for cells in rows do
       let name := unticked (cells.headD "")
-      let cell := cells.getD 1 ""
       named := named.push name
       match libraryDecl name with
-      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a table of Changes by itself names {name}, which the model does not declare"
+      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a host module's table names {name}, which the model does not declare"
       | some d =>
-        if cell != "yes" && cell != "no" then
-          problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of Changes by itself is `{cell}`, neither yes nor no"
-        else if d.changes != (cell == "yes") then
-          problems := problems.push
-            s!"../spec/next/kernel-appendix.md: {name} changes by itself `{cell}`, the model's `{if d.changes then "yes" else "no"}`"
+        for (column, cell, value) in [("Changes by itself", cells.getD 1 "", d.changes),
+            ("Settles once", cells.getD 2 "", d.settles)] do
+          if cell != "yes" && cell != "no" then
+            problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of {column} is `{cell}`, neither yes nor no"
+          else if value != (cell == "yes") then
+            problems := problems.push
+              s!"../spec/next/kernel-appendix.md: {name}'s cell of {column} is `{cell}`, the model's `{if value then "yes" else "no"}`"
   for (d, _) in Kernel.Host.decls do
     let name := match d with
       | .host p => (p.splitOn "::").getLastD p
@@ -225,7 +231,7 @@ def changesProblems (appendix : String) : Array String := Id.run do
     let rows := (named.filter (· == name)).size
     if rows != 1 then
       problems := problems.push
-        s!"../spec/next/kernel-appendix.md: the tables of Changes by itself have {rows} rows of {name}, not one"
+        s!"../spec/next/kernel-appendix.md: the host modules' tables have {rows} rows of {name}, not one"
   return problems
 
 /-- The problems of the model's primitive types against TYPE-1's table:
@@ -278,10 +284,7 @@ def tableProblems (spec appendix : String) : Array String := Id.run do
           s!"../spec/next/kernel-spec.md: the table of values names a column {column} the model lacks"
   | a =>
     problems := problems.push s!"the draft has {a.size} tables of values, not one"
-  return problems ++ declProblems appendix ++ changesProblems appendix
-
-/-- The name of a declaration of namespace `Kernel`. -/
-def kernelName (s : String) : Name := (`Kernel).append s.toName
+  return problems ++ declProblems appendix ++ hostCellProblems appendix
 
 def main : IO UInt32 := do
   initSearchPath (← findSysroot)
@@ -295,61 +298,67 @@ def main : IO UInt32 := do
         if let some (.defnInfo d) := env.find? n then
           if d.type.isProp && !n.isInternal then
             statements := statements.push n
-  let mut listed : Array Name := #[]
-  let mut number := 0
+  -- For each statement, the theorems of exactly its type.
+  let mut proofs : Std.HashMap Name (Name × Name) := {}
+  for i in [0:env.header.moduleNames.size] do
+    let module := env.header.moduleNames[i]!
+    if (`Whitefoot).isPrefixOf module then
+      for n in env.header.moduleData[i]!.constNames do
+        if (`Kernel).isPrefixOf n then
+          if let some (.thmInfo th) := env.find? n then
+            if let .const statement [] := th.type then
+              proofs := proofs.insert statement (module, n)
+  -- The files of the open statements.
+  let mut openNames : Array String := #[]
+  let openDir : System.FilePath := "Whitefoot/open"
+  if ← openDir.pathExists then
+    for entry in ← openDir.readDir do
+      openNames := openNames.push entry.fileName
+      let text ← IO.FS.readFile entry.path
+      if text != entry.fileName ++ "\n" then
+        problems := problems.push
+          s!"Whitefoot/open/{entry.fileName}: the file does not hold its name on one line"
   let mut proved := 0
-  for line in (← IO.FS.readFile "Whitefoot/theorems.txt").splitOn "\n" do
-    number := number + 1
-    let place := s!"Whitefoot/theorems.txt:{number}"
-    let ws := words line
-    if ws.isEmpty || (ws.head?.getD "").startsWith "#" then continue
-    let parsed : Option (String × String × Option String) :=
-      match ws with
-      | [s, p, "proved", t] => some (s, p, some t)
-      | [s, p, "open"] => some (s, p, none)
-      | _ => none
-    match parsed with
-    | none =>
+  let mut report : Array String := #[]
+  let mut named : Array String := #[]
+  for n in statements.qsort (fun a b => a.toString < b.toString) do
+    if !(`Kernel).isPrefixOf n then
+      problems := problems.push s!"{n} is a closed Prop definition of the draft model outside Kernel"
+      continue
+    let short := (n.replacePrefix `Kernel .anonymous).toString
+    named := named.push short
+    match proofs[n]?, openNames.contains short with
+    | some (module, theoremName), false =>
+      proved := proved + 1
+      report := report.push s!"{short} proved {module} {theoremName}"
+    | none, true => report := report.push s!"{short} open"
+    | some (module, theoremName), true =>
       problems := problems.push
-        s!"{place}: not `STATEMENT PART proved THEOREM` or `STATEMENT PART open`: {line}"
-    | some (stmt, part, proof?) =>
-      if !validPart part then
-        problems := problems.push s!"{place}: {part} is not a part of the model, L1 to L14"
-      let name := kernelName stmt
-      if listed.contains name then
-        problems := problems.push s!"{place}: {stmt} is listed twice"
-      listed := listed.push name
-      match env.find? name with
-      | some (.defnInfo d) =>
-        if !d.type.isProp then
-          problems := problems.push s!"{place}: {name} is a definition whose type is not Prop"
-        else if !statements.contains name then
-          problems := problems.push s!"{place}: {name} is not a definition under Whitefoot"
-      | some _ => problems := problems.push s!"{place}: {name} is not a definition"
-      | none => problems := problems.push s!"{place}: the draft model has no statement {name}"
-      if let some t := proof? then
-        let tname := kernelName t
-        match env.find? tname with
-        | some (.thmInfo th) =>
-          if th.type == mkConst name then
-            proved := proved + 1
-          else
-            problems := problems.push
-              s!"{place}: the theorem {tname} does not have exactly the type {name}"
-        | some _ => problems := problems.push s!"{place}: {tname} is not a theorem"
-        | none => problems := problems.push s!"{place}: the draft model has no theorem {tname}"
-  for n in statements do
-    if !listed.contains n then
-      problems := problems.push s!"{n} is a closed Prop definition of the draft model that Whitefoot/theorems.txt does not list"
+        s!"{short} is proved by {theoremName} in {module}: remove Whitefoot/open/{short}"
+    | none, false =>
+      problems := problems.push
+        s!"{short} has no theorem of its type: prove it, or add Whitefoot/open/{short} holding its name"
+  for name in openNames do
+    if !named.contains name then
+      problems := problems.push s!"Whitefoot/open/{name}: the draft model has no statement {name}"
+  -- The table that listed every statement is gone. A branch that edited it
+  -- meets a conflict that can leave the file behind.
+  if ← System.FilePath.pathExists "Whitefoot/theorems.txt" then
+    problems := problems.push ("Whitefoot/theorems.txt was removed (#1802): delete it. For each " ++
+      "statement your work adds without a proof, add Whitefoot/open/NAME holding NAME on one " ++
+      "line; for each open statement your work proves, delete Whitefoot/open/NAME. NAME is the " ++
+      "statement without `Kernel.`")
   let tables := tableProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
     (← IO.FS.readFile "../spec/next/kernel-appendix.md")
   problems := problems ++ tables
   problems := problems ++ primitiveProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
   if problems.isEmpty then
-    IO.println s!"theorems: {listed.size} statements listed, {proved} proved, {listed.size - proved} open"
+    for line in report do
+      IO.println line
+    IO.println s!"theorems: {report.size} statements, {proved} proved, {report.size - proved} open"
     IO.println (s!"tables: {Kernel.table.length + Kernel.hostTable.length} property table rows, " ++
       s!"{Kernel.columnValues.length} columns, {(Kernel.Prelude.decls ++ Kernel.Host.decls).length} " ++
-      s!"declarations and {Kernel.Host.decls.length} cells of Changes by itself agree with the draft")
+      s!"declarations and {Kernel.Host.decls.length} host modules' rows agree with the draft")
     return 0
   for p in problems do
     IO.eprintln p

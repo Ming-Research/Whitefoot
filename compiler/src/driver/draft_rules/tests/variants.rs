@@ -661,8 +661,7 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
 /// [REL-5] condition 7 is judged of a function with a local invariant, a
 /// parameter's type invariant or a range clause too: the active checker
 /// accepts each, and the draft's rules reject it. With an exit that returns a
-/// `Full`, the new checker decides the first and the last, and the other keeps the
-/// active verdict.
+/// `Full`, the new checker decides and accepts each.
 #[test]
 fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
     let index = "struct Index {
@@ -693,11 +692,7 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
         let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
         let (verdict, decisions) = decisions(|| judge(&source, RuleSet::Draft));
         let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        let expected = match probe.as_slice() {
-            [(_, Decision::Decided { accepted: true })] => name != "a-type-invariant",
-            [(_, Decision::Kept { why: Kept::TypeInvariant(_), .. })] => name == "a-type-invariant",
-            _ => false,
-        };
+        let expected = matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]);
         if verdict.is_err() || !expected {
             wrong.push(format!("{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"));
         }

@@ -15,7 +15,7 @@
 //! In an iteration judged alone [PAR-1] the loop's own invariants are no
 //! facts of its body, and each the walk is told of is one again on the edge
 //! that ends the loop, which every iteration has then completed. One of a
-//! loop inside it is a fact only where it and its bounds are derived there as
+//! loop inside a member judged alone is a fact only where it and its bounds are derived there as
 //! well at each input: the walk lists each it added and did not derive at a
 //! next-header input, and is made again without them.
 //!
@@ -32,7 +32,7 @@ use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
 use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
-use super::super::sources::contracts::{Contract, clause_roots, owed_reads, relation_bounds};
+use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, relation_bounds};
 use super::super::relation::{DomainSide, Root, Subscript, Version, Written};
 
 use super::super::derive::Outcome;
@@ -41,7 +41,7 @@ use super::super::sources::contracts::Binder;
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{self, DraftKind, Formed, RecordKind};
 use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use super::super::state::facts::Fact;
+use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::RelationPlace;
@@ -66,7 +66,7 @@ pub(crate) struct Batch<'c> {
     members: Vec<Member<'c>>,
     inputs: Vec<EdgeId>,
     binder: Option<BindingId>,
-    /// Whether the loop is inside an iteration judged alone.
+    /// Whether the loop is inside a member judged alone.
     alone: bool,
 }
 
@@ -129,19 +129,23 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
 /// the walk cannot form is listed as unformed.
 fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members: &[Member<'_>]) -> Result<Vec<Fact>, StateFailure> {
     let at = Point { block: header, index: 0 };
+    let binder = Binder::Body { at, results: None };
     let mut facts = Vec::new();
     for member in members {
         match member.relation {
-            FormedRelation::Plain(relation) => match (Binder::Body { at, results: None }).instance(state, relation)? {
+            FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
                 Ok(instance) => facts.push(Fact::Relation(instance)),
                 Err(unsupported) => walk.sources.unformed.push(unsupported),
             },
-            FormedRelation::Forall(clause) => facts.push(Fact::Clause {
-                lexical: Some(member.site.clone()),
-                clause: clause.clone(),
-                at,
-                roots: Vec::new(),
-            }),
+            FormedRelation::Forall(clause) => {
+                binder.state_measures(state, clause_measures(clause))?;
+                facts.push(Fact::Clause {
+                    name: ClauseName::Lexical(member.site.clone()),
+                    clause: clause.clone(),
+                    at,
+                    roots: Vec::new(),
+                });
+            }
         }
     }
     Ok(facts)
@@ -290,6 +294,7 @@ fn judge_input(
             clause: Some(member.contract.spelling.clone()),
             relation: Some(member.site.clone()),
             drafts: Vec::new(),
+            stated: None,
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
@@ -307,7 +312,7 @@ fn judge_input(
 
 /// [STATE-5] the base batch of the header `header`, judged on each input
 /// that enters the loop; once every member is derived there, each is a
-/// fact of the header's values. Inside an iteration judged alone each member
+/// fact of the header's values. Inside a member judged alone each of the batch
 /// derived there is one by itself, and the others are left out.
 pub(crate) fn base(
     walk: &mut Walk<'_>,
@@ -317,7 +322,7 @@ pub(crate) fn base(
     plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
     let context = walk.context;
-    let alone = context.judged_alone(state, header);
+    let alone = context.judged_alone(state, Point { block: header, index: 0 });
     if let Some(judged) = context.alone.as_ref().filter(|judged| judged.headers.contains(&header)) {
         return after(walk, state, header, plan.id, &judged.kept_after);
     }

@@ -540,9 +540,10 @@ theorem whole_adds (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : 
   obtain ⟨T1, hT1⟩ : ∃ T1, R.foldl (joinVersion j inputs) B = T1 := ⟨_, rfl⟩
   rw [hT1] at a1 w1 hroots
   have kept1 : ∀ s ∈ inputs, NodesKept s T1 := fun s hs x n hn => a1.kept x n (hBk s hs x n hn)
-  have hP := places_ok hl F I.plain hw w1 kept1 hrem R hroots
+  have hP := places_ok hl F I.plain hw w1 kept1 hrem (declaredOrder first R)
+    fun x hx => hroots x (JoinStages.mem_declaredOrder.1 hx)
   have hPeq : placesOf j fork inputs first =
-      R.foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) := by
+      (declaredOrder first R).foldl (joinPlace j fork (joinRemaining σ inputs)) (T1, [], []) := by
     rw [← hT1, ← hB, ← hR]
     rfl
   rw [← hPeq] at hP

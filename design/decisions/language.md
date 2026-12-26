@@ -15,6 +15,8 @@ Checking one module never takes work exponential in the program or its written p
 ### decision an-accepted-program-has-one-behavior
 An accepted program has one observable behavior fixed by the language; no build mode, flag, optimization or backend changes what it does.
 - rejected: an agent proposed build modes or switches that trade behavior for speed, such as debug and release builds that differ on integer overflow; the owner rejected it, because then the program that was checked is not the program that runs.
+- replaced: licensing each optimization by its own rule, with no general sentence, in the draft, was on main; the owner changed it, because an optimization no rule lists would never have a ground in the text.
+- rejected: an agent proposed dropping the separate licence to merge equal pure calls once a general sentence stands; the owner rejected it, because the condition for which calls may merge would be lost and each compiler writer would derive it anew.
 
 ### decision proved-facts-may-reach-the-backend
 Every fact the checker has discharged may be given to the backend as attributes, flags, metadata or assumptions; a supplied fact adds no runtime branch and changes no verdict [DIAG-2].
@@ -75,3 +77,7 @@ In the redesigned specification a contract's or invariant's subscript whose boun
 ### decision a-rule-lists-its-rejection-conditions
 In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
 - rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.
+
+### decision the-first-refused-part-is-reported
+In the draft `spec/next/`, a type refused at a place is reported at itself where its own cell refuses, and otherwise at its first refused part, depth first in declared field order.
+- rejected: an agent proposed reporting the first refused type argument in written order; the overseer rejected it for the owner, because a field that holds no type parameter would need a further rule, and the checker would change.

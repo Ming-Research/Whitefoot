@@ -22,7 +22,7 @@ structure Executing (c : C) (env : Env) (last m n u : Machine P) (st : Strand P)
   turn : Turn c env last m n st
   frames : st.frames = f :: fs
   pending : st.pending = []
-  quiet : Quiet st.origin [] m u
+  quiet : Quiet Any st.origin [] m u
   operands : Operands env m f.origin ctl
   waits : ctl.waits = true → st.member = false
   launch : ∀ entries cells next, ctl = .overlap entries cells next →
@@ -79,7 +79,7 @@ theorem Turn.contextOfWait (d : Turn c env last m n st) (sites : SitesFaithfulIn
     (wait : ctl.waits = true) : st.member = false :=
   d.state.contextOfWait d.get d.live d.path sites permitted mode pending frames row wait
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- A taken member's self-tail transfer is not from its first frame: the
 transfer's owed drop is of the activation it leaves, so the member's first
 activation `(y, 0)`, whose bindings hold the copies of the cells it
@@ -129,7 +129,7 @@ theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe := d.ok.safe
     rw [origin] at safe
-    obtain ⟨ops, q⟩ := rowQuiet d.state.roots act safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
       ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run

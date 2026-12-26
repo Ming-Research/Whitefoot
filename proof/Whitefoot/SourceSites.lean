@@ -284,7 +284,7 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 
 /-- The view of the statement at a position of a function, when it is a call
 of a function of the source as a whole statement: its accesses, whether it
-may wait [WAIT-1], its boundary nodes and whether it leaves other than by its
+contains a waiting step, a waiting call here [WAIT-1], its boundary nodes and whether it leaves other than by its
 normal continuation, with whether the stand-in proves its obligations. -/
 def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
@@ -328,7 +328,7 @@ def siteCells : TypeCells String where
 /-- The overlap judgment of two resolved places [OWN-7], the derivation
 answering every question no. -/
 def siteSeparate (p q : SitePlace) : Derived :=
-  if overlapsR siteCells (fun _ => false) p q then .notProved else .proved
+  if overlapsR siteCells (fun _ => false) p q then .unproved else .proved
 
 /-- A certificate's steps judged to form and state nothing: no site this file
 derives carries a certificate. -/
@@ -347,7 +347,7 @@ other than a scalar, without which it writes and consumes no such place, has a
 boundary node (`boundaryNodesOf`), and that already refuses it. -/
 def siteJudges (unproved : List (Member SitePlace)) : Judges SitePlace where
   separate := siteSeparate
-  obligations := fun m => if unproved.contains m then .notProved else .proved
+  obligations := fun m => if unproved.contains m then .unproved else .proved
   separateWith := fun _ => siteSeparate
   steps := fun _ => noSteps
   basis := fun p q => !overlapsR siteCells (fun _ => false) p q
@@ -437,8 +437,8 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 /-! ## The code with its sites -/
 
 /-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9 and `afterPartMove` to 14. The member returns
-to the machine, which resumes the site only after all the members have
+source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
+member returns to the machine, which resumes the site only after all the members have
 returned. -/
 def memberReturnPhase : Nat := 10
 
@@ -500,7 +500,7 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
       match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
       | some (g, args) =>
         let resume := pi.next.map fun _ => { fn := pt.fn, pos := pt.pos, phase := memberReturnPhase }
-        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args none resume
+        callRow (fun q _ => q) prm src caller pi.scope pi.fuel g args [] resume
       | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 

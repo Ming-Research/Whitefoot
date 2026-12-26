@@ -16,8 +16,10 @@ state may know more than it did at the start, such as what another join gave.
 `callRejections` checks the requirements of these calls (`SrcCode.owedCalls`),
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
-point and match source calls against the same list. An incomplete
-projection gives no source verdict.
+point, that each join tells its inputs apart (`sharedInputs`), and match
+source calls against the same list. An incomplete projection gives no source
+verdict, and neither does one with a step that is not formed
+(`unformedSteps`).
 -/
 
 namespace Kernel
@@ -33,9 +35,12 @@ value at `testPhase`. A propagation, from the point that has its operand's
 value, needs the edge of a success, and that of a failure where the return
 the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
-first, as does the join of the calls its activation started (phase 9). The
-release that ends an activation (phase 4) has none, and every other point
-must continue. -/
+first, one expression of a result list at a time (`listStage?`), as does the
+join of the calls its activation started (phase 9). Where
+one of these ends the activation, and at the release that ends one (phase 4),
+the end has to be listed among the code's (`SrcCode.exits`) with its point in
+the table, since the returned value and what it is made of are judged there.
+Every other point must continue. -/
 def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
@@ -52,23 +57,36 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         -- The second row of a statement that moves a part is its phase-0 row.
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
-        let goesOn := (leavesVia prm f { p with phase := own }).isSome
-        let outcomes : Option (List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
-          | _, 4 => some []
-          | _, 9 => some (if goesOn then [0] else [])
-          | "for_stmt", 2 => some [0, 1]
-          | "if_stmt", _ => if tests then some [0, 1] else none
-          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length) else none
+        let goesOn := (leavesVia prm f stmt { p with phase := own }
+          (takenAt prm src f.body stmt p.pos own)).isSome
+        -- The edges a point needs, and the ends of its activation.
+        let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
+          | _, 4 => some ([], [0])
+          | _, 9 => some (if goesOn then ([0], []) else ([], [0]))
+          | "for_stmt", 2 => some ([0, 1], [])
+          | "if_stmt", _ => if tests then some ([0, 1], []) else none
+          | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length, []) else none
           | "let_stmt", _ => (propagated? stmt).bind fun e =>
-              if p.phase != valuePhase prm src scope stmt (some e) then none else some (if goesOn then [0, 1] else [0])
+              if p.phase != valuePhase prm src scope stmt (some e) then none
+              else some (if goesOn then ([0, 1], []) else ([0], [1]))
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
                 (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if ends then none else some (if goesOn || first then [0] else [])
+              if (listStage? prm src stmt p.phase).isSome then some ([0], [])
+              else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
           | _, _ => none
         match outcomes with
-        | some ks => !(ks.all fun k => edges.any (·.choice == some k))
+        | some (ks, exits) => !(ks.all fun k => edges.any (·.choice == some k)) ||
+            !(exits.all fun k => c.exits.any fun x =>
+              x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
         | none => edges.isEmpty
+
+/-- The join points that two edges from one point reach [STATE-4], as the
+arms of a `match` do where both do nothing. A join's input is known by the
+point it comes from (`arrivalStep`), which does not tell such edges apart, so
+the symbolic code says of no arrival there which input it took. -/
+def sharedInputs (c : SrcCode σ) : List SourcePt :=
+  (c.joins.map (·.1)).filter fun p => !decide (c.preds p).Nodup
 
 /-- Every continuation of a symbolic code, in the code's order: its point, the
 acts that evaluate the call's arguments and what the call is given. -/
@@ -114,7 +132,8 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
     pending.erase ({ p with phase := if p.phase == afterPartMove then 0 else p.phase }, info.callee)) written
 
 /-- Check the source projection against the targets that `callReadMap`
-actually writes [CALL-6, STATE-3]. Each outgoing edge must record the write,
+actually writes [CALL-6, STATE-3]. Each outgoing edge, one that ends the
+activation among them, must record the write,
 whose roots the arrival finds by the reference's value (`writtenRoots`), one
 root for each of its targets. A write of a selection is recorded as one of the
 whole referent is: the arrival's input is the root's content after the call,
@@ -123,7 +142,8 @@ private def writesRecorded (c : SrcCode σ) (p : SPt) (st : State σ) (info : Ca
   let writes := callWrites σ info st.canon
   if writes.isEmpty then true
   else
-    let edges := c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []
+    let edges := (c.arrivals.flatMap fun (key, es) => if SPt.of key.1 == p then es else []) ++
+      (c.exits.map (·.arrive)).filter fun e => SPt.of e.src == p
     !edges.isEmpty && writes.zipIdx.all fun ((ref, _), i) =>
       let targets := st.targetsOf st.nodes.length ref
       !targets.isEmpty &&
@@ -141,25 +161,50 @@ def unformedCalls (c : SrcCode σ) (states : List (SPt × State σ)) : List (SPt
       st.actsFormed before && info.argumentsFormed here && writesRecorded c p here info
     if formed then none else some (p, info.callee)
 
+/-- The points whose state a step does not give: the transfer into the point
+is not formed in the states before it (`SymCode.formedAt`), so what its state
+holds need not be true at an arrival. Such a program has no verdict. -/
+def unformedSteps (c : SrcCode σ) (derives : State σ → Obligation → Bool) (states : List (SPt × State σ)) :
+    List SPt :=
+  c.order.filter fun p => !SymCode.formedAt c derives (fun q => states.lookup q) p
+
+/-- An ordered symbolic code without an unformed step is formed. -/
+theorem codeFormed_of {c : SrcCode σ} {derives : State σ → Obligation → Bool} (ordered : SymCode.Ordered c)
+    (h : unformedSteps c derives (statesOf c derives) = []) : CodeFormed σ c derives := by
+  refine ⟨ordered, fun p hp => ?_⟩
+  have hn : ¬ (!SymCode.formedAt c derives (stateAt c derives) p) = true := List.filter_eq_nil_iff.1 h p hp
+  cases hb : SymCode.formedAt c derives (stateAt c derives) p with
+  | true => rfl
+  | false =>
+    rw [hb] at hn
+    exact absurd rfl hn
+
+/-- The state with a binding of its own for the value `v`, and the term that
+reads it, the literal itself for a literal: a derivation reads a relation by
+the names in scope. The binding's root and version are named after `root` and
+`ver`, the root apart from every root the state's nodes read, so no node's
+content reads the place of a root that has none. Only a judgment sees it. -/
+def State.bindOperand (st : State σ) (root ver v : String) : State σ × Term :=
+  match st.termOf v with
+  | .name x =>
+    let r := st.unused root (st.names.map (·.1) ++ st.nodeRoots)
+    (st.declare r r x (st.unused ver [r]), .name r)
+  | literal => (st, literal)
+
 /-- The caller's view and the terms substituted at the call [REL-3, REL-6].
 `State.valuesFor` reads binding names. Give each nonliteral a fresh binding
 to its evaluated value, so a later argument can change the original root
 without changing that value. For a reference this preserves the captured
 path and reads its target at the version just before the call. Each
-binding's root is named apart from the roots the state's nodes read, as the
-exit's view names its roots (`exitView`), so no node's content reads the
-place of a root that has none. Only the requirement check sees these
-bindings. -/
+binding's root is named apart from the roots the state's nodes read
+(`State.bindOperand`), as the exit's view names its roots (`exitView`). -/
 def callArgView (st : State σ) (info : CallInfo σ) : State σ × List Term :=
   info.contract.params.foldr (fun x (acc : State σ × List Term) =>
     let (view, args) := acc
-    let actual := info.values.lookup x <|> info.refs.lookup x
-    match actual.map st.termOf with
-    | some (.name v) =>
-      let root := view.unused ("call argument " ++ x) (view.names.map (·.1) ++ view.nodeRoots)
-      let ver := view.unused ("call version " ++ x) [root]
-      (view.declare root root v ver, .name root :: args)
-    | some literal => (view, literal :: args)
+    match info.values.lookup x <|> info.refs.lookup x with
+    | some v =>
+      let (view, arg) := view.bindOperand ("call argument " ++ x) ("call version " ++ x) v
+      (view, arg :: args)
     | none => (view, .name ("%unpassed " ++ x) :: args)) (st, [])
 
 /-- The callee's signature as its caller reads it: a parameter is a reference

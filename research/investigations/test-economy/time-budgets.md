@@ -4150,3 +4150,103 @@ records that passed, under the old labels: the build's 14, 11, 13, 3 and 13
 runs on EPYC 7763, 9V74, 9V45, Xeon 8573C and 6975P-C give 190, 155, 180, 190 and
 155 s. A run stage read 2.6 to 4.5 s on every model, so both runs take the 10 s
 floor.
+
+## Recompute for item 1977, 2026-12-24
+
+Item 1977. `compiler/test-build-corpus` overran 14 times on 2026-12-23 and
+12-24 and `check/runtime` three times. `proof-runs` read up to 42.3 s on Xeon
+8573C against a cell of 40, and 41.9 s against 45 in one reported run.
+
+### Readings
+
+The query of [Recompute from the engine's readings](#recompute-from-the-engines-readings-2026-12-23),
+for readings of jobs that passed, restricted to `command='gate'` for
+`compiler/test-build-corpus` and `check/runtime` (the I/O host job once ran
+under the build's label) and to `command='proof'` for `proof-runs`, latest 50
+of each CPU model. `budget_for` of `.github/recompute-time-budgets.py` gives:
+
+| stage | class | runs | median s | max s | old | rule |
+|---|---|---:|---:|---:|---:|---:|
+| `check/runtime` | epyc-7763 | 21 | 33.8 | 35.1 | 35 | 40 |
+| `check/runtime` | epyc-9v74 | 39 | 28.0 | 32.8 | 40 | 45 |
+| `check/runtime` | epyc-9v45 | 26 | 23.8 | 26.5 | 30 | 35 |
+| `check/runtime` | xeon-8573c | 14 | 33.9 | 35.2 | 35 | 45 |
+| `check/runtime` | xeon-6975p | 34 | 26.8 | 28.2 | 40 | 35 |
+| `proof-runs` | epyc-7763 | 50 | 41.8 | 42.6 | 45 | 50 |
+| `proof-runs` | epyc-9v74 | 50 | 31.3 | 40.7 | 45 | 55 |
+| `proof-runs` | epyc-9v45 | 50 | 22.5 | 24.9 | 45 | 30 |
+| `proof-runs` | xeon-8573c | 50 | 36.0 | 42.3 | 40 | 55 |
+| `proof-runs` | xeon-6975p | 50 | 27.4 | 27.8 | 30 | 35 |
+| `compiler/test-build-corpus` | epyc-7763 | 50 | 170.4 | 185.1 | 180 | not set |
+| `compiler/test-build-corpus` | epyc-9v74 | 50 | 138.4 | 167.8 | 165 | not set |
+| `compiler/test-build-corpus` | epyc-9v45 | 50 | 117.9 | 154.0 | 135 | not set |
+| `compiler/test-build-corpus` | xeon-8573c | 50 | 164.7 | 187.3 | 185 | not set |
+| `compiler/test-build-corpus` | xeon-6975p | 50 | 135.0 | 145.2 | 185 | not set |
+
+`xeon-8573c` of `check/runtime` has fewer than 20 runs and takes, as an owner
+column, the row's largest recomputed cell (45, over 40 from its own runs).
+
+The EPYC 9V74 window of `proof-runs` holds one slow reading, 40.7 s (reading
+32084, commit `7e89c87cf`, item 1917), recorded while this change was under
+review; the next largest is 33.3 s, and without it the rule gave 40 s. Why that
+run was slow was not examined.
+
+The build row keeps its cells. Its readings are of the build with local
+ThinLTO, which the corpus parts
+[no longer make](unit-and-receipt-job-costs.md#result-adopted), so they do
+not describe the step, as with other rows whose content a change altered. The
+largest reading of each class times the highest build ratio of the trial
+(0.759) is 140.5, 127.4, 116.9, 142.2 and 110.2 s, within the cells. These
+are estimates; the class is recomputed once it has 20 runs of the new build.
+
+### What got slower
+
+- **The corpus test build.** The row's cells were last set on 2026-11-25 and
+  26, not by item 1673. Against the medians of that recompute (119.5, 99.1,
+  84.5 and 116.0 s on EPYC 7763, 9V74, 9V45 and Xeon 8573C) the medians above
+  are about 40% longer. Lines of `compiler/src` outside paths naming tests went
+  from 309,926 (`3f87c911e`, 11-26) to 370,113 (`2708877f4`, 12-21) and
+  413,536 (`434aab346`, 12-24). The daily means rose from 151 to 176 s on
+  EPYC 7763 and 120 to 136 s on 6975P-C between 12-22 and 12-24, over many
+  merges with no single step. The gate profile, `Cargo.toml`, `Cargo.lock`,
+  `build.rs` and the LLVM pin did not change from `2708877f4` to `434aab346`.
+  That source growth is the cause is inferred from the two rising together; it
+  was not tested by building both states on one host.
+- **`proof-runs`.** Daily means on EPYC 7763 from 12-21 to 12-24 were 36.0,
+  35.3, 37.2 and 41.6 s, while the files under `proof/Fixtures` went from 135
+  (`2708877f4`) to 230 (`434aab346`). The added cases are the inferred cause.
+- **`check/runtime`** stepped between 11-25 and 11-27 and has been level
+  since. [Run 51564627489](https://github.com/Ming-Research/Whitefoot/actions/runs/51564627489)
+  read the logs of past gate runs, up to five a day: on EPYC 7763 the stage
+  took 25.4 s on 11-25 (`a0a20243e`, one job) and 33.5 s on 11-27 (two jobs),
+  and 32 to 33.6 s on every later day with a reading; 6975P-C medians stayed
+  between 25.9 and 27.7 s, though one 11-25 job before the step read 19.3 s.
+  From the 11-25 EPYC 7763 job to the 11-27 one, the log's gaps of at least
+  0.4 s grew from 10.1 to 13.4 s after compile commands and from 4.6 to 8.4 s
+  after test runs' lines. New at the
+  step are the build of the concurrent map test's
+  `-DWF_CMAP_REFUSAL_CONTINUES` variant (3.5 s) and its runs that must fail,
+  from `4db5e6c1f` (#566, 11-25). The cause is the added tests; how much of the
+  step other test changes of those two days hold, such as `217696517` to the
+  same test, was not separated.
+
+## The runtime model's stages, 2026-12-24
+
+The waits of a map statement now suspend it, so the map's clients have more
+executions and three new cases, and there are more planted faults. The rows of
+the five stages that changed are set again by the rule for a new row, from the
+runs in which every row of the stage passed with the clients as they now are
+(workflow runs 51519712147, 51562385767 and 51581017271, and 51595691402 for
+`model-map-imm-move`, whose client reaches 70,140 blocked executions where it
+reached 19,019):
+
+| stage | runs, s | old | new |
+|---|---|---:|---:|
+| `model-self-test` | 8.7, 7.4 | 10 | 15 |
+| `model-faults` | 9.5, 25.5 | 10 | 40 |
+| `model-map-rc11` | 359.4, 591.2, 934.4 | 405 | 1375 |
+| `model-map-imm` | 609.7, 893.5 | 460 | 1125 |
+| `model-map-imm-move` | 1730.5 | 1365 | 1905 |
+
+The logs name no CPU model, and the spread is that of the hosted machines: the
+counts of executions are the same in every run.

@@ -60,6 +60,7 @@ cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 # and the rule below is applied to the stages' seconds normalized to REFERENCE.
 scale proof-build-cached 30 100
 scale proof-build 30 100
+scale proof-build-part 30 100
 
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
@@ -98,6 +99,9 @@ compiler/test-unit              220        235        140        205         235
 
 # gate.yml, corpus group: the ordinary library, the CLI and corpus harnesses,
 # then their cases
+# The compiler/test-build-corpus cells are of the build with local ThinLTO,
+# which the hosted Linux corpus parts no longer make; a class is recomputed
+# once it has 20 runs of the build without it.
 check/corpus                    460        515        315        480         515         360    -
 compiler/test-build-corpus      180        165        135        185         185         175    -
 compiler/test-corpus            315        360        215        305         360         205    -
@@ -120,11 +124,8 @@ compiler/test-corpus-receipts   265        305        190        230         180
 check/corpus-rest               385        405        285        345         255         -      -
 compiler/test-corpus-rest       220        220        150        185         105         -      -
 
-# gate.yml, runtime group. The epyc-9v45 value was owner-set to 20 s on
-# 2026-10-13 (15 s failed eleven runs that did not touch the runtime, at most
-# 16.84 s); the 2026-10-21 and 2026-10-23 recomputations gave 25 s and the
-# 2026-11-25 one gives 30 s.
-check/runtime                   35         40         30         35          40          30     -
+# gate.yml, runtime group.
+check/runtime                   40         45         35         45          35          30     -
 
 # io-hosts.yml, completion-linux: the corpus test executable's build and the
 # two programs it then runs, each a stage of its own so that neither is held to
@@ -204,7 +205,7 @@ compiler/build                  130        130        100        130         130
 # models or the conformance cases: both Lean models' sentence coverage
 # (building and running its checker), the build of both models, their proofs,
 # the scripts that drive the draft's machine and the harnesses, the draft
-# model's theorem table, the older model's run over the conformance cases, the
+# model's theorem check, the older model's run over the conformance cases, the
 # draft's machine on the cases of that fragment, and the draft model's
 # judgment of the syntax of every case. The coverage, build and
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
@@ -322,23 +323,17 @@ compiler/build                  130        130        100        130         130
 # 105.62 and 96.67 s), and item 1610 recomputed the classes with 20 readings on
 # 2026-12-20. The cells of seconds are replaced by the scaled cells above.
 #
-# The theorems and runs rows are new: each was set once by the rule above from the runs of item 489's temporary
-# workflow, whose logs name no CPU model, so every Linux class has that value:
-# of its four runs, theorems took 0.7 s at the slowest, and runs 15.7 s at the
-# slowest and 10.5 s at the median. The runs row is the owner's raise of
-# 2026-12-07 to 45 s (item 496): with part L8's state monitor on the old
-# fragment the stage took 35.0 s on the hosted runner of one check before a
-# merge and 24.9 s on another, where the same cases took 17.8 s without the
-# monitor; the rule above over those two runs gives 45 s. With the monitor
-# on part L2's construct-table rows the stage took 24.1 s on a runner of the
-# fast workflow (run 47990387193), and in one process the cases took 23.6 s
-# with the monitor and 16.8 s without it (run 47990391070)
-# (research/investigations/spec-redesign/LEAN-L8.md, "Time"). The row kept
-# 45 s pending 20 runs per model. The combined-library sample gives 30 s
-# on 6975P-C (30 exits 0, median 23.19 s, maximum 23.70 s) and 40 s on 8573C
-# (owner column, 6 exits 0, median 30.655 s, maximum 31.27 s). The other cells
-# keep 45 s (research/investigations/test-economy/lean-stage-budgets.md,
-# "Implementation cutoff and later controls").
+# `proof-build-part` is one machine's part of a build that proof.yml divides
+# (item 2038), a scaled row that starts with the cells of `proof-build-cached`:
+# its estimate is made in the same way from the same module times
+# (research/investigations/test-economy/lean-split-build.md). It keeps the
+# cells until a class has 20 of its runs.
+#
+# The theorems row was set once by the rule above from the runs of item 489's
+# temporary workflow, whose logs name no CPU model, so every Linux class has
+# that value: the stage took 0.7 s at the slowest. The runs row is recomputed
+# by the rule from the engine's readings (research/investigations/test-economy/
+# time-budgets.md, "Recompute for item 1977, 2026-12-24").
 #
 # The syntax row covers the draft model's judgment of the overlaid cases
 # by the lexical and grammar rules. It was set
@@ -348,10 +343,11 @@ compiler/build                  130        130        100        130         130
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     245        170        145        245         170         -      -
 proof-build-cached              245        170        145        245         170         -      -
+proof-build-part                245        170        145        245         170         -      -
 proof-build-unestimated         235        205        270        235         290         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
-proof-runs                      45         45         45         40          30          -      -
+proof-runs                      50         55         30         55          35          -      -
 proof-syntax                    10         10         10         10          10          -      -
 
 # fast.yml, the job `tests`: the build of the test programs that hold the names a
@@ -391,13 +387,14 @@ map-asan                        35         35         35         35          35 
 map-tsan                        50         50         50         50          50          55     -
 
 # runtime-model.yml, weekly and on request: set once by the rule for a new row
-# from the runs of 2026-12-22, three of each stage and one of map-imm-move. The
-# logs name no CPU model, so every Linux class has the same value.
-model-self-test                 10         10         10         10          10          -      -
-model-faults                    10         10         10         10          10          -      -
-model-map-rc11                  405        405        405        405         405         -      -
-model-map-imm                   460        460        460        460         460         -      -
-model-map-imm-move              1365       1365       1365       1365        1365        -      -
+# from the runs of 2026-12-22, three of each stage, and the first five
+# rows again on 2026-12-24, when their clients changed. The logs name no CPU
+# model, so every Linux class has the same value.
+model-self-test                 15         15         15         15          15          -      -
+model-faults                    40         40         40         40          40          -      -
+model-map-rc11                  1375       1375       1375       1375        1375        -      -
+model-map-imm                   1125       1125       1125       1125        1125        -      -
+model-map-imm-move              1905       1905       1905       1905        1905        -      -
 model-shared-short              60         60         60         60          60          -      -
 model-shared-guard              385        385        385        385         385         -      -
 model-shared-guards             1025       1025       1025       1025        1025        -      -

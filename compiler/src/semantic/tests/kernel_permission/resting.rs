@@ -4,7 +4,7 @@
 //! another, the two are taken together only where neither rests on what an
 //! iteration before one of them establishes.
 
-use super::{Apart, MAIN, assert_holds, assert_overlaps, certified_loop, concrete, function, grants, judged, kind, report};
+use super::{Apart, MAIN, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
 
 /// Each counted loop of `name` in source order: whether it is granted, and
 /// the function's report with the active checker's outcome. Some programs
@@ -443,42 +443,6 @@ fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {
 }
 "#;
 
-/// `near` alone keeps the two parts of `own` apart: it gives `a <= b` where the
-/// calls are made.
-const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
-  let n = part^.len;
-  for (i in 0_u64..n) {
-    set part^[i] = value;
-  }
-  return unit;
-}
-
-fn nested(count: u64, a: u64, b: u64) -> result: u64 pure contract {
-  requires a <= 16_u64;
-  requires b <= 15_u64;
-  requires count <= 1000_u64;
-  requires a <= b + 1_u64;
-} {
-  for (
-    p in 0_u64..count,
-    invariant near: p + a <= b + 1_u64
-  ) {
-    let own = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
-    if p >= 1_u64 {
-      stamp(part: &own.inner[0_u64..a], value: 1_u64);
-      stamp(part: &own.inner[b..16_u64], value: 2_u64);
-    }
-    let reached = p + a;
-    if reached > b {
-      loop @spin {
-        let idle = 0_u64;
-      }
-    }
-  }
-  return 0_u64;
-}
-"#;
-
 /// Each iteration writes within its own four elements, by the inner loop's
 /// `small`, which the iteration derives itself. Its `bounded` says nothing of the
 /// writes.
@@ -547,26 +511,43 @@ fn looked(goal: &str) -> String {
 }
 
 /// [PAR-1] an obligation that only the loop's header invariant derives rests
-/// on the iterations before, whatever kind it is. No proof of the last body
-/// uses the invariant.
+/// on the iterations before, whatever kind it is. A local invariant is none,
+/// and its relation is no fact where only the header invariant derives it, so
+/// the subscript after it is what rests. No proof of the last body uses the
+/// invariant.
 #[test]
 fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
     for (goal, reason) in [
         ("      let v = data^[at];\n", "the bound of a subscript"),
         ("      let v = at + 1_u64;\n", "the domain of an operation"),
         ("      let v = need(at: at, most: data^.len);\n", "a requirement of a call"),
-        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "a local invariant"),
+        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "the bound of a subscript `[at]`"),
     ] {
         assert_rests(&looked(goal), "looked", reason);
     }
     assert_granted(&looked("      let v = at;\n"), "looked", &[true]);
+    assert_granted(&looked("      invariant mid: at < data^.len;\n      let v = at;\n"), "looked", &[true]);
 }
 
-/// [PAR-1, INV-2] the invariant of a type is owed where a value is built.
+/// [PAR-1, INV-2] the invariant of a type is owed where a value is built, and
+/// the report names the construction, not the type's clause.
 #[test]
 fn a_construction_resting_on_the_header_invariant_is_not_granted() {
-    assert_rests(CONSTRUCTED, "built", "an invariant of a type");
+    assert_rests(CONSTRUCTED, "built", "an invariant of a type `Zeroes(cells: cells)");
     assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
+}
+
+/// [PAR-1, OP-11] the draft's exchange owes no invariant of its operands'
+/// types, so the active checker's records of them deny a loop nothing.
+#[test]
+fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
+    let source = replaced(
+        RANGE_KEPT,
+        "    set out^[k] = here;\n",
+        "    let one = Sealed(value: 1_u64);\n    let two = Sealed(value: 2_u64);\n    swap(first: &one, second: &two);\n    set out^[k] = one.value;\n",
+    );
+    let sealed = "nocopy struct Sealed {\n  value: u64;\n  invariant small(it): it.value <= 30_u64;\n}\n\n";
+    assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
 /// [PAR-1, INV-1] an inner loop's invariant is an obligation of the iteration
@@ -599,6 +580,28 @@ fn a_call_whose_arguments_are_apart_by_the_header_invariant_alone_is_not_granted
     for source in [&guarded, &required] {
         assert_granted(source, "trail", &[true]);
     }
+}
+
+/// [PAR-1, REF-2] so is a reference kept through a write in the iteration:
+/// the walk that judges the iteration answers every question about places,
+/// not a call's two arguments alone.
+#[test]
+fn a_reference_kept_through_a_write_by_the_header_invariant_alone_is_not_granted() {
+    let kept = replaced(
+        &replaced(
+            &replaced(
+                ALIAS,
+                "    let pair = box_array_filled::<u64>(count: 2_u64, value: 0_u64);\n",
+                "    let empty = Item(value: 0_u64);\n    let pair = array_filled::<Item, 2>(value: empty);\n",
+            ),
+            "        both(a: &pair.inner[at], b: &pair.inner[1_u64]);\n",
+            "        let kept = &pair[at].value;\n        put(items: &pair, at: 1_u64);\n        let read = kept^;\n",
+        ),
+        "fn trail(",
+        "struct Item {\n  value: u64;\n}\n\nfn put(items: &Array<Item, 2>, at: u64) -> result: unit writes(items[at]) contract {\n  requires at < 2_u64;\n} {\n  set items^[at] = Item(value: 3_u64);\n  return unit;\n}\n\nfn trail(",
+    );
+    assert_rests(&kept, "trail", "are not proved apart");
+    assert_granted(&replaced(&kept, "if at < 2_u64 {", "if at < 1_u64 {"), "trail", &[true]);
 }
 
 /// [PAR-1, STATE-5] in order the only iteration that runs is at the lower
@@ -638,18 +641,7 @@ fn an_inner_certificate_and_the_loops_it_rests_on_are_not_all_granted() {
     assert_eq!(granted[..3], [true, false, true], "{shown}");
     let (granted, shown) = loops(NESTED_CERTIFICATE, "nested");
     assert_eq!(granted[..2], [false, true], "{shown}");
-    assert!(shown.contains("does not hold without what the members before establish"), "{shown}");
-}
-
-/// [PAR-1] two adjacent calls in an iteration that write parts of one array
-/// which only the loop's `near` keeps apart have no permission. Their accesses
-/// are compared without the function's facts (#480), so the pair is not proved
-/// apart whether or not the loop is overlapped.
-#[test]
-fn adjacent_calls_apart_by_the_header_invariant_alone_are_not_granted() {
-    let functions = concrete(NESTED_PAIR);
-    let (first, second) = ("stamp(part: &own.inner[0_u64..a]", "stamp(part: &own.inner[b..16_u64]");
-    assert!(!grants(&functions, "nested", first, second), "{}", report(&functions, "nested"));
+    assert!(shown.contains("is not derived without what the members before establish"), "{shown}");
 }
 
 /// [PAR-1, PAR-3] the outer certificate holds by an inner loop's invariant,
@@ -676,6 +668,15 @@ fn an_outer_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
     ] {
         assert_granted(source, "spread", expected);
     }
+}
+
+/// [PAR-1, PAR-2] the same of an outer loop with no certificate, whose
+/// accesses are apart by the inner loop's invariant.
+#[test]
+fn a_loop_with_no_certificate_keeps_its_permission_over_the_inner_loop_it_rests_on() {
+    let plain = replaced(INNER_SEPARATES, "(\n    k in 0_u64..count,\n    apart(a, b) {\n    }\n  )", "(k in 0_u64..count)");
+    assert_granted(&plain, "spread", &[true, false]);
+    assert_granted(&replaced(&plain, "if at < 1000000_u64 {", "if at < 4_u64 {"), "spread", &[true, true]);
 }
 
 /// [PAR-1] a loop's invariants hold after it, where its iterations have all
