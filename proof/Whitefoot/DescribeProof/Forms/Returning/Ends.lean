@@ -81,8 +81,10 @@ theorem exit_end (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts :
     exact List.mem_append_right _
       (List.mem_flatMap.2 ⟨_, List.mem_filterMap.2 ⟨e, ending, made⟩, List.mem_singleton.2 rfl⟩)
   rw [← from_]
-  refine ⟨{ point := { SPt.of e.src with tag := s!"exit {e.k}" }, value := x.value, info := x.info,
-    arrive := e.arrive none }, ?_, untagged free s!"exit {e.k}", rfl, into⟩
+  let y : ExitPoint (R.setting src) :=
+    { point := { SPt.of e.src with tag := s!"exit {e.k}" }, value := x.value, info := x.info,
+      arrive := e.arrive none }
+  refine ⟨y, ?_, untagged free s!"exit {e.k}", rfl, into⟩
   rw [Formed.symbolic_exits]
   refine List.mem_flatMap.2 ⟨g, hg, ?_⟩
   show _ ∈ (Formed.partOf R src g).exits
