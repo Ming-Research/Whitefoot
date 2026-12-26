@@ -25,6 +25,7 @@ private def exchanged : Owned → Owned
 /-- The control with its two arguments, or the parts of its result, exchanged. -/
 private def exchangedControl : Control Pt → Control Pt
   | .call entry [(x, a), (y, b)] dests resume => .call entry [(x, b), (y, a)] dests resume
+  | .call entry [first, (x, a), (y, b)] dests resume => .call entry [first, (x, b), (y, a)] dests resume
   | .start entry [(x, a), (y, b)] dest next walk => .start entry [(x, b), (y, a)] dest next walk
   | .ret [v] => .ret [exchanged v]
   | c => c
@@ -62,6 +63,24 @@ def throughCall (bad : Bool) : Lowered :=
         nd [.scopeExit [["h", "g"]]] [4],
         nd [retStatus 0] []] },
     beginsFirst] }
+
+/-- Both handles are later arguments of an atomic in-place update. -/
+def throughUpdate (bad : Bool) : Lowered :=
+  exchangedAt bad (0, 3) { prog := [
+    { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own), ("n", "u64", .own)]
+      nodes := creations ++ [
+        nd [.init "n" (.leaf (lit (u 1)))] [3],
+        nd [.update (B "n") 1 [.own (mv (B "h")), .own (mv (B "g"))] []] [4],
+        nd [.scopeExit [["h", "g", "n"]]] [5],
+        nd [retStatus 0] []] },
+    { params := [("v", "u64", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
+      locals := [("w", "u64", .ref)], result := some "u64"
+      nodes := [
+        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["h", "g"]]] [4],
+        nd [.ret (some (.leaf (bare (B "v")))) none] []] }] }
 
 /-- Both handles are arguments of a started context. -/
 def throughStart (bad : Bool) : Lowered :=
@@ -131,6 +150,52 @@ def throughLiteral : Lowered :=
       | .owned (.agg ..) => .owned (u 0)
       | v => v) id)] }
 
+/-- `r` names the handle in variant 0 of `e` on one branch and `a` on the
+other, and the run takes the second, since `e` holds variant 1. The nodes
+`rest`, from node 6, read the handle `r` names. -/
+private def throughReference (rest : List (Node T)) : Lowered :=
+  { prog := [
+      { locals := [("a", "Shared", .own), ("g", "Shared<u8>", .own), ("e", "HandleChoice", .own),
+          ("r", "Shared", .ref), ("x", "Shared", .own), ("w", "u64", .ref)]
+        nodes := [
+          nd [.share "a" (.leaf (lit (u 7))) "u64"] [1],
+          nd [.share "g" (.leaf (lit (.int 8 false 7))) "u8"] [2],
+          nd [.init "e" (.agg false 1 [mv (B "g")])] [3],
+          nd [.test (B "e") 0] [4, 5],
+          nd [.formRef "r" (at_ "e" [.payload 0 0])] [6],
+          nd [.formRef "r" (B "a")] [6]] ++ rest }] }
+
+/-- A statement begins on the handle `r` names. The patched code reads that
+handle and begins on the object of the handle in `e`. -/
+def throughBegin (bad : Bool) : Lowered :=
+  let l := throughReference [
+    nd [.atomicBegin "w" (via "r") []] [7],
+    nd [.atomicEnd "w"] [8],
+    nd [.scopeExit [["w"]]] [9],
+    nd [.scopeExit [["a", "g", "e", "r", "x"]]] [10],
+    nd [retStatus 0] []]
+  if bad then
+    { l with patch := [((0, 6), patchRow (fun _ _ => .ref ⟨.state ([], 1), []⟩) fun
+        | .atomicBegin _ guard next => .atomicBegin ([], 1) guard next
+        | c => c)] }
+  else l
+
+/-- A further handle is made from the handle `r` names. The patched code
+reads that handle and shares the object of the handle in `e`. -/
+def throughShare (bad : Bool) : Lowered :=
+  let l := throughReference [
+    nd [.handle "x" (via "r")] [7],
+    nd [.atomicBegin "w" (B "x") []] [8],
+    nd [.atomicEnd "w"] [9],
+    nd [.scopeExit [["w"]]] [10],
+    nd [.scopeExit [["a", "g", "e", "r", "x"]]] [11],
+    nd [retStatus 0] []]
+  if bad then
+    { l with patch := [((0, 6), patchRow (fun _ v => v) fun
+        | .share _ dest next => .share ([], 1) dest next
+        | c => c)] }
+  else l
+
 /-- Whether the program meets the premises on it, and what the run finds
 against the realization and the row premises, each finding once: a run checks
 a strand again after every step of another. -/
@@ -152,6 +217,18 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
 
 #eval expectEq "a literal handle is found where a statement begins"
   (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [])
+
+#eval expectEq "an update's later arguments, kept and exchanged"
+  ([false, true].map fun bad => report (throughUpdate bad))
+  [(true, some 0, [], []), (true, some 0, ["function 1 node 0: creation type"], [])]
+
+#eval expectEq "a statement on another object than the handle read names"
+  ([false, true].map fun bad => report (throughBegin bad))
+  [(true, some 0, [], []), (true, some 0, ["function 0 node 6: creation type"], [])]
+
+#eval expectEq "a further handle to another object than the handle read names"
+  ([false, true].map fun bad => report (throughShare bad))
+  [(true, some 0, [], []), (true, some 0, ["function 0 node 7: creation type"], [])]
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
   ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it writes")

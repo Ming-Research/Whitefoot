@@ -168,7 +168,8 @@ def rows : List TRow := [
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
-  { name := "HandlePair", fields := ["Shared", "Shared<u8>"] }]
+  { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
