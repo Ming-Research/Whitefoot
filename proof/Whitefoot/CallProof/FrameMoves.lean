@@ -95,6 +95,39 @@ def Born [Code C P] (c : C) (new : ActId → Prop) (fs : List (Frame P)) (y : St
       ∃ members cells next, Ends c f (.overlap members cells next) ∧ g.point ∈ members.map (·.1) ∧
         y.resultTo = none)
 
+/-- What a row that ended with the control `ctl` does to the frames `f :: fs` of
+its strand and to the mode it ran in: the moves of a `Move` that a row makes. -/
+inductive RowMove (new : ActId → Prop) (ctl : Control P) (f : Frame P) (fs : List (Frame P)) :
+    List (Frame P) → Mode P → Prop where
+  | next {n : P} {kids : List StrandId} :
+      n ∈ ctl.continuations → RowMove new ctl f fs ({ f with point := n, children := kids } :: fs) .run
+  | enter {md : Mode P} {n p : P} {kids : List StrandId} :
+      n ∈ ctl.continuations → next? md = some n →
+      (hosting md = true → ∃ fn args dest writes next, ctl = .host fn args true dest writes next) →
+      (∀ h, header? md = some h → ∃ o next, ctl = .atomicBegin o h next) →
+      (p = f.point ∨ p = n) → RowMove new ctl f fs ({ f with point := p, children := kids } :: fs) md
+  | call {entry resume : P} {args : List (String × Held)} {dests : List Place} {act : ActId} :
+      ctl = .call entry args dests resume → new act →
+      RowMove new ctl f fs
+        ({ point := entry, act, dests, origin := f.origin } :: { f with point := resume } :: fs) .run
+  | inOrder {members : List (P × List (String × Held))} {cells : List Cell} {n : P} {gs : List (Frame P)} :
+      ctl = .overlap members cells n → (∀ g ∈ gs, g.point ∈ members.map (·.1) ∧ g.dests = [] ∧ new g.act) →
+      RowMove new ctl f fs (gs ++ { f with point := n } :: fs) .run
+  | ret {results : List Owned} : ctl = .ret results → RowMove new ctl f fs fs .run
+  | tail {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))} {act : ActId} :
+      ctl = .tail entry args rel → new act →
+      RowMove new ctl f fs ({ point := entry, act, dests := f.dests, origin := f.origin } :: fs) .run
+
+theorem RowMove.move [Code C P] {c : C} {new : ActId → Prop} {ctl : Control P} {f : Frame P} {fs gs : List (Frame P)}
+    {md : Mode P} (h : RowMove new ctl f fs gs md) (ends : Ends c f ctl) : Move c new (f :: fs) .run gs md := by
+  cases h with
+  | next mem => exact .next ends mem
+  | enter mem goes waits begins place => exact .enter ends mem goes waits begins place
+  | call eq opened => exact .call (eq ▸ ends) opened
+  | inOrder eq all => exact .inOrder (eq ▸ ends) all
+  | ret eq => exact .ret (eq ▸ ends)
+  | tail eq opened => exact .tail (eq ▸ ends) opened
+
 /-- A strand after a step of the strand `x`: a strand there was, `x` moved,
 or one the step began. -/
 def Moved [Code C P] (c : C) (new : ActId → Prop) (x y : Strand P) : Prop :=
@@ -147,13 +180,19 @@ theorem inOrder_points (o : StrandId) (site : Nat) :
       exact ⟨List.mem_cons_of_mem _ mem, d, fun h =>
         fresh (FrameReach.grown (FrameReach.inOrderNext_counts m o site i args) h)⟩
 
+/-- A strand after the control `ctl` of a row of the strand `st`, whose frames are
+`f :: fs`: `st` moved as the control says, or one the control began. -/
+def RowMoved [Code C P] (c : C) (new : ActId → Prop) (ctl : Control P) (st : Strand P) (f : Frame P)
+    (fs : List (Frame P)) (y : Strand P) : Prop :=
+  (RowMove new ctl f fs y.frames y.mode ∧ y.resultTo = st.resultTo) ∨ Born c new st.frames y
+
 /-- A control's step: every strand after it is one there was, the strand
 `st` moved, or one the control began. -/
-theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
+theorem control_ran {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
     {eff es : List Effect} (frames : st.frames = f :: fs) (run : st.mode = .run) (ends : Ends c f ctl)
     (fresh : ∀ act, ¬ FrameStep.Allocated m act → new act)
     (ok : applyControl env m st f fs ctl accs eff = .next n es) :
-    ∀ t ∈ n.strands, t ∈ m.strands ∨ Moved c new st t := by
+    ∀ t ∈ n.strands, t ∈ m.strands ∨ RowMoved c new ctl st f fs t := by
   have next : new (f.origin, (m.counts f.origin).acts) := fresh _ fun al => Nat.lt_irrefl _ al.1
   -- The site's own count reserves no strand.
   have site : ∀ {g : ActId}, ¬ Lineage.Reserved (m.setCounts f.origin
@@ -168,22 +207,22 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
     · exact Nat.le_refl _
   have goes : ∀ {X : Strand P} {p : P} {kids : List StrandId}, p ∈ ctl.continuations →
       X.frames = { f with point := p, children := kids } :: fs → X.mode = st.mode → X.resultTo = st.resultTo →
-      Moved c new st X := by
+      RowMoved c new ctl st f fs X := by
     intro X p kids mem hf hm hr
     refine .inl ⟨?_, hr⟩
-    rw [frames, hf, hm, run]
-    exact .next ends mem
+    rw [hf, hm, run]
+    exact .next mem
   have enters : ∀ {X : Strand P} {p q : P} {kids : List StrandId}, p ∈ ctl.continuations →
       X.frames = { f with point := q, children := kids } :: fs → next? X.mode = some p →
       (hosting X.mode = true → ∃ fn args dest writes next, ctl = .host fn args true dest writes next) →
       (∀ h, header? X.mode = some h → ∃ o next, ctl = .atomicBegin o h next) →
-      X.resultTo = st.resultTo → (q = f.point ∨ q = p) → Moved c new st X := by
+      X.resultTo = st.resultTo → (q = f.point ∨ q = p) → RowMoved c new ctl st f fs X := by
     intro X p q kids mem hf hm hh hg hr place
     refine .inl ⟨?_, hr⟩
-    rw [frames, hf, run]
-    exact .enter ends mem hm hh hg place
-  have one : ∀ {X : Strand P}, n.strands = Strands.setL m.strands X → Moved c new st X →
-      ∀ t ∈ n.strands, t ∈ m.strands ∨ Moved c new st t := by
+    rw [hf]
+    exact .enter mem hm hh hg place
+  have one : ∀ {X : Strand P}, n.strands = Strands.setL m.strands X → RowMoved c new ctl st f fs X →
+      ∀ t ∈ n.strands, t ∈ m.strands ∨ RowMoved c new ctl st f fs t := by
     intro X e h t ht
     rw [e] at ht
     rcases out_set ht with rfl | old
@@ -193,10 +232,9 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
   | goto p => exact one (Strands.goto_strands ok) (goes List.mem_cons_self rfl rfl rfl)
   | call entry args dests resume =>
     refine one (Strands.call_strands ok) (.inl ⟨?_, rfl⟩)
-    rw [frames]
-    show Move c new (f :: fs) st.mode _ st.mode
+    show RowMove new _ f fs _ st.mode
     rw [run]
-    exact .call ends next
+    exact .call rfl next
   | ret results =>
     rcases Strands.ret_strands ok with same | ⟨rfl, _, _, e⟩ | ⟨rfl, _, _, e⟩ | ⟨g, rest, rfl, e⟩
     · intro t ht
@@ -204,16 +242,14 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
       exact .inl ht
     all_goals
       refine one e (.inl ⟨?_, rfl⟩)
-      rw [frames]
-      show Move c new (f :: _) st.mode _ st.mode
+      show RowMove new _ f _ _ st.mode
       rw [run]
-      exact .ret ends
+      exact .ret rfl
   | tail entry args rel =>
     refine one (ReplaySteps.tail_strands ok) (.inl ⟨?_, rfl⟩)
-    rw [frames]
-    show Move c new (f :: fs) st.mode _ st.mode
+    show RowMove new _ f fs _ st.mode
     rw [run]
-    exact .tail ends next
+    exact .tail rfl next
   | start entry args dest next walk =>
     obtain ⟨S, e, id, hf, to, mode, _⟩ := Strands.start_strands ok
     intro t ht
@@ -238,10 +274,9 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
     cases choice : env.overlap f.origin (m.counts f.origin).sites with
     | false =>
       refine one (ReplaySteps.inOrder_strands choice ok) (.inl ⟨?_, rfl⟩)
-      rw [frames]
-      show Move c new (f :: fs) st.mode _ st.mode
+      show RowMove new _ f fs _ st.mode
       rw [run]
-      refine .inOrder ends fun g hg => ?_
+      refine .inOrder rfl fun g hg => ?_
       obtain ⟨mem, d, no⟩ := inOrder_points _ _ _ _ _ g hg
       exact ⟨mem, d, site no⟩
     | true =>
@@ -297,6 +332,19 @@ theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl :
       intro t ht
       rw [Strands.setCounts_strands, Machine.emit_strands] at ht
       exact .inl ht
+
+theorem control_moves {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
+    {eff es : List Effect} (frames : st.frames = f :: fs) (run : st.mode = .run) (ends : Ends c f ctl)
+    (fresh : ∀ act, ¬ FrameStep.Allocated m act → new act)
+    (ok : applyControl env m st f fs ctl accs eff = .next n es) :
+    ∀ t ∈ n.strands, t ∈ m.strands ∨ Moved c new st t := by
+  intro t ht
+  rcases control_ran frames run ends fresh ok t ht with old | ⟨moved, to⟩ | born
+  · exact .inl old
+  · refine .inr (.inl ⟨?_, to⟩)
+    rw [frames, run]
+    exact moved.move ends
+  · exact .inr (.inr born)
 
 /-- A step of a strand moves it and begins strands, and leaves the others. -/
 theorem strand_moves {x : Strand P} {es : List Effect} (here : a.strand? s = some x)

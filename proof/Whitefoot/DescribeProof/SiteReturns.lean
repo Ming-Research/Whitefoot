@@ -149,7 +149,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })
     (a' := R.reading src m (made :: earlier) s f) (inputs := to_) (fun state found => wf _ state found) entry place
     tookOne stored (constants_kept (newest_reached earlierRun) (newest_reached ex))
-    fun x q found => by
+    fun _ _ _ _ q found => by
       have near := placed_local (R := R) (src := src) (stores_local rows earlierRun) s g found
       rw [own] at near
       exact near

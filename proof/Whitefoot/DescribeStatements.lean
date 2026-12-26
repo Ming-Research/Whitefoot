@@ -654,12 +654,19 @@ def ValidFrom (src : SourceProgram) (act : ActId) (p : SPt) (a a' : ArrivalAt (R
   ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots, (R.setting src).refValid a'.history (.binding act r.1) = true →
     (R.setting src).refValid a.history (.binding act r.1) = true
 
+/-- Strand `s` waits in frame `f` at the guard of an atomic statement, whose row
+began in an earlier machine: its next step tests the guard. -/
+def WaitsAtGuard (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∃ st callers o header seen next, m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .atomic o header seen next ∧
+    st.frames = f :: callers
+
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at the activation's entry in one of its machines (`BeginsAt`), goes on by
 transfers and returns (`CallEnded`), each reaching a run (`Run`), and changes by other
 sources (`SymRun.others`) only to the reading of a machine at which the strand
-executes the activation's row next, whose valid references the arrival had
-(`ValidFrom`). A run in general may change to any
+executes the activation's row next, or waits at the guard of the atomic
+statement whose row it executed (`WaitsAtGuard`), whose valid references the
+arrival had (`ValidFrom`). A run in general may change to any
 arrival its state reads alike, one no machine holds among them; this one
 passes what the activation passed, so an earlier passage of a loop's header is
 part of it. -/
@@ -683,7 +690,7 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Traced src s act ms p a inputs → Traced src s act (m :: ms) p a inputs
   | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
       (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
-      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f → f.readAct = act →
+      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
@@ -843,6 +850,11 @@ end of those already left (`ValidIn`).
   machine.
 - Of a row that ends scopes or leaves releases it is what the row's own events
   and those consumptions leave (`leftView`).
+- Of a row that joins every context the activation started it is the machine
+  right after the row. The strand waits there and holds what it held, so what
+  it can read stays the same until it runs again
+  (`DescribeProof.joined_since`). The state of an object it does not hold can
+  change, and an arrival has to agree there too (`holdsAt`).
 - Of any other row it is the first machine after it at which the strand runs in
   the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -852,6 +864,7 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
     match c with
     | .scopeExit names rel _ => ends = names.map (Root.binding f.readAct) ∧
         t = R.leftView src n s f strand.reach store events ends rel
+    | .join _ => ends = [] ∧ ∃ n1, (n1 :: n :: earlier) <:+ (m :: prior) ∧ t = n1.view
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.readAct ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.readAct) ∧ t = n'.view
@@ -922,6 +935,13 @@ there.
   entry, at the reading of the newest machine.
 - `row`: after a row that makes no call, at the point of the row and the
   reading of the machine that ran it, the row `Moment` names.
+- `guarded`: after the wait of an atomic statement, at the point of its row, which
+  is the one `Moment` names, and the reading of the machine that tested the guard,
+  the last before the newest: the way ends at the arrival itself, the machine the
+  strand's step into the block made (`Arrives`), and not at a later one that finds
+  the strand ready still. What the statement's edge reads is what holds when the
+  strand comes into the block: while it waited, other strands may have written the
+  object's state and what it refers to.
 - `returned`: after a call, at its continuation, where the return leads from
   the reading of the machine that made the call, with what the machine in
   which that call ended and the one it goes on from give the arrival after it
@@ -938,6 +958,11 @@ inductive Begins (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mac
       (store : Store) (events : List RowEvent) (c : Control SourcePt) (inputs : SValuation → Prop) :
       CallRow R src prior s f.readAct made earlier g strand store events c →
       Begins src m prior s f (SPt.of g.point) (R.reading src made earlier s g) inputs
+  | guarded (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
+      (n : Machine SourcePt) (later : List (Machine SourcePt)) (inputs : SValuation → Prop) :
+      CallRow R src prior s f.readAct made earlier g strand store events c → prior = n :: later →
+      WaitsAtGuard n s g → Begins src m prior s f (SPt.of g.point) (R.reading src n later s g) inputs
   | returned (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
       (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt)
       (atEnd : Machine SourcePt) (start : SPt) (a1 a2 b : ArrivalAt (R.setting src))
@@ -1135,7 +1160,16 @@ def AcceptedCodeFormed : Prop :=
   strand holds, the object's state is a value of the type the statement's act
   gives it, and satisfies the invariants that type carries. The act adds both
   to the state at the block's entry, and `ObjectStatesHold` speaks of the type
-  the object was made with. -/
+  the object was made with.
+- `placed`: a root of the state at a ready strand's point that is placed in a
+  binding of the activation the point is read in, or where the store holds a
+  reference, is that whole binding, and has its name. So no two names of the
+  state are of one place there, and a row that writes one of its bindings changes
+  no other root. Of a reference parameter's referent and of an atomic
+  statement's state it says that they are placed outside the activation, as the
+  parameter's reference is the caller's, whatever the body assigns to the
+  parameter later; and that they hold no reference, as no reference refers to
+  one. -/
 structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   others : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
@@ -1172,6 +1206,10 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
             { entry := m.store, now := m.store, history := R.history src m.trace,
               roots := [{ name := ((R.setting src).carriedClause k).1, root := .state o, held := .owned w, ty }] }
             ((R.setting src).carriedClause k).2
+  placed : ∀ s f, Ready m s f → ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ r ∈ state.roots, ∀ p,
+    (R.reading src m prior s f).place r.1 = some p →
+      (∃ x, p.root = .binding f.readAct x) ∨ (∃ h, m.store.get? p = some h ∧ h.targets.isNone = false) →
+      p = Place.binding f.readAct r.1
 
 /-- Of every ready strand of an execution in which no overlap site's permission
 is taken, one that ran a site's members in order among them. A member reads the
