@@ -112,29 +112,35 @@ private theorem set_at {n : Nat} {w : Option Owned} (path : Path) {v v' : Owned}
 
 /-! ## Roots and work still owed
 
-All frames run at the root origin. A state can hold handles of smaller
-numbers only, and a named constant holds none (`Code.consts_static`). Its
-own handle count can reach zero while its end of life or the ensuing release
-of the entire state is still in the queue. -/
+All frames run at the root origin. An object's state or value can hold
+handles of smaller numbers only, and a named constant holds none
+(`Code.consts_static`). Its own handle count can reach zero while its end of
+life or the ensuing release of the entire state or value is still in the
+queue. -/
 
-private def Owed (ps : List Pending) (o : ObjId) : Prop :=
-  .endOfLife o none ∈ ps ∨ ∃ w, Pending.release ⟨.state o, []⟩ w ∈ ps
+private def Owed (ps : List Pending) (k : ObjKind) (o : ObjId) : Prop :=
+  .endOfLife o none ∈ ps ∨ ∃ w, Pending.release ⟨k.root o, []⟩ w ∈ ps
 
 private def Unreceived (ps : List Pending) : Prop :=
   ∀ o r, Pending.endOfLife o r ∈ ps → r = none
 
-private def AtRoot (live : ObjId → Prop) (fs : List (Frame P)) (r : Root) (v : Held) : Prop :=
+private def AtRoot (live : ObjKind → ObjId → Prop) (fs : List (Frame P)) (r : Root) (v : Held) : Prop :=
   match r with
   | .binding a _ => a ∈ fs.map Frame.act
-  | .state q => live q ∧ Below q.2 v.handleList
+  | .state q => live .shared q ∧ Below q.2 v.handleList
+  | .frozen q => live .frozen q ∧ Below q.2 v.handleList
+  | .word q => live .word q ∧ Below q.2 v.handleList
   | .constant _ => Below 0 v.handleList
-  | _ => False
 
-private structure Roots (live : ObjId → Prop) (fs : List (Frame P)) (s : Store) : Prop where
+private theorem at_object {live : ObjKind → ObjId → Prop} {fs : List (Frame P)} {k : ObjKind} {q : ObjId} {v : Held}
+    (h : live k q ∧ Below q.2 v.handleList) : AtRoot live fs (k.root q) v := by
+  cases k <;> exact h
+
+private structure Roots (live : ObjKind → ObjId → Prop) (fs : List (Frame P)) (s : Store) : Prop where
   acts : ∀ a ∈ s.acts, a ∈ fs.map Frame.act
   entries : ∀ r v, (r, v) ∈ s.roots → AtRoot live fs r v
 
-variable {fs : List (Frame P)} {s s' : Store} {live live' : ObjId → Prop} {n : Nat}
+variable {fs : List (Frame P)} {s s' : Store} {live live' : ObjKind → ObjId → Prop} {n : Nat}
 
 private theorem root_mem {r : Root} {v : Held} (h : s.root? r = some v) : (r, v) ∈ s.roots := by
   unfold Store.root? at h
@@ -145,15 +151,16 @@ private theorem root_mem {r : Root} {v : Held} (h : s.root? r = some v) : (r, v)
   exact List.mem_of_find?_eq_some he
 
 private theorem Roots.mono {gs : List (Frame P)} (hs : Roots live fs s)
-    (hl : ∀ q, live q → live' q) (ha : ∀ a ∈ fs.map Frame.act, a ∈ gs.map Frame.act) :
+    (hl : ∀ k q, live k q → live' k q) (ha : ∀ a ∈ fs.map Frame.act, a ∈ gs.map Frame.act) :
     Roots live' gs s := by
   refine ⟨fun a h => ha a (hs.acts a h), ?_⟩
   intro r v h
   have hr := hs.entries r v h
   cases r <;> simp only [AtRoot] at hr ⊢
-  · exact ha _ hr
-  · exact ⟨hl _ hr.1, hr.2⟩
-  all_goals exact hr
+  all_goals first
+    | exact ha _ hr
+    | exact ⟨hl _ _ hr.1, hr.2⟩
+    | exact hr
 
 private theorem keep_root {r : Root} {v : Held} {w : Option Held}
     (h : (r, v) ∈ (s.setRoot r w).roots) : w = some v := by
@@ -229,30 +236,51 @@ private theorem Roots.put_binding {d : Place} {w : Option Held} (hs : Roots live
     · obtain ⟨u, _, rfl⟩ := Option.map_eq_some_iff.mp hp; exact ok _
     · cases hp
 
-private theorem binding_of_access {a : Access} (hs : Roots live fs s)
-    (hd : a.defined s [] = true) (hk : a.kind ≠ .read)
-    (hc : a.claim = true → ∃ v, s.get? a.place = some v) :
-    ∃ b x, a.place.root = .binding b x ∧ b ∈ fs.map Frame.act := by
+/-- What a row of a strand that holds no object writes: a frame's binding, or
+an object's word where it claims it. -/
+private theorem root_of_access {a : Access} (acts : ∀ b ∈ s.acts, b ∈ fs.map Frame.act)
+    (hd : a.defined s [] = true) (hk : a.kind ≠ .read) :
+    (∃ b x, a.place.root = .binding b x ∧ b ∈ fs.map Frame.act) ∨ ∃ o, a.place.root = .word o := by
   simp only [Access.defined, Store.placeExists, Bool.and_eq_true] at hd
   have ha := hd.2
   have hr := hd.1.1.1.1
   cases h : a.place.root with
   | binding b x =>
     simp [Store.rootExists, h] at hr
-    exact ⟨b, x, rfl, hs.acts b hr⟩
-  | word o =>
-    simp [Access.admitted, h, hk] at ha
-    obtain ⟨v, hv⟩ := hc ha.2
-    have hm : s.root? (.word o) = none := by
-      cases hq : s.root? (.word o) with
-      | none => rfl
-      | some z => exact False.elim (hs.entries _ _ (root_mem hq))
-    cases hp : a.place.path <;> simp [Store.get?, hp, h, hm] at hv
+    exact .inl ⟨b, x, rfl, acts b hr⟩
+  | word o => exact .inr ⟨o, rfl⟩
   | _ => simp [Access.admitted, h, hk] at ha
 
-private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
-    {acc evs : List RowEvent} {ctl : Control P} (hs : Roots live fs s)
-    (h : execRow r row s acc = .ok s' evs ctl) : Roots live fs s' := by
+private theorem binding_of_write {d : Place} (hs : Roots live fs s)
+    (hd : ({kind := .write, place := d} : Access).defined s [] = true) :
+    ∃ b x, d.root = .binding b x ∧ b ∈ fs.map Frame.act := by
+  refine (root_of_access hs.acts hd (by simp)).resolve_right ?_
+  rintro ⟨o, word⟩
+  have admitted := (Bool.and_eq_true_iff.mp hd).2
+  have word : d.root = .word o := word
+  simp [Access.admitted, word] at admitted
+
+/-- What a row keeps of the roots at each of its instructions: all but the
+words, which it may claim. -/
+private structure RowRoots (live : ObjKind → ObjId → Prop) (fs : List (Frame P)) (s : Store) : Prop where
+  acts : ∀ a ∈ s.acts, a ∈ fs.map Frame.act
+  entries : ∀ r v, (r, v) ∈ s.roots → (∀ o, r ≠ .word o) → AtRoot live fs r v
+
+private theorem RowRoots.put {a : Access} {w : Option Held} (hs : RowRoots live fs s)
+    (hd : a.defined s [] = true) (hk : a.kind ≠ .read) (hp : s.put a.place w = some s') : RowRoots live fs s' := by
+  obtain ⟨u, rfl, _⟩ := HandleCount.put_root_value hp
+  refine ⟨?_, fun r v h off => ?_⟩
+  · cases u <;> exact hs.acts
+  · by_cases eq : r = a.place.root
+    · rcases root_of_access hs.acts hd hk with ⟨b, x, root, mem⟩ | ⟨o, root⟩
+      · rw [eq, root]
+        exact mem
+      · exact (off o (eq.trans root)).elim
+    · exact hs.entries r v (old_root eq h) off
+
+private theorem row_roots (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
+    {acc evs : List RowEvent} {ctl : Control P} (hs : RowRoots live fs s)
+    (h : execRow r row s acc = .ok s' evs ctl) : RowRoots live fs s' := by
   induction row generalizing s acc with
   | read p k ih =>
     simp only [execRow] at h
@@ -263,28 +291,41 @@ private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
     simp only [execRow, hr] at h
     split at h
     · rename_i _ _ hd _ hp
-      exact ih _ (hs.put_binding (binding_of_access hs hd (by simp) (by simp)) hp) h
+      exact ih _ (hs.put hd (by simp) hp) h
     · cases h
   | write p v next ih =>
     simp only [execRow, hr] at h
     split at h
     · rename_i _ hd hp
-      exact ih (hs.put_binding (binding_of_access hs hd (by simp) (by simp)) hp) h
+      exact ih (hs.put hd (by simp) hp) h
     · cases h
   | claim p u k ih =>
     simp only [execRow, hr] at h
     split at h
     · rename_i old hd hg
-      have hb := binding_of_access hs hd (by simp) (fun _ => ⟨old, hg⟩)
       split at h
       · exact ih _ hs h
       · split at h
         · rename_i _ hp
-          exact ih _ (hs.put_binding hb hp) h
+          exact ih _ (hs.put hd (by simp) hp) h
         · cases h
     · cases h
   | outside => cases h
   | finish => cases h; exact hs
+
+/-- A row that leaves each object's word as it was keeps the roots. -/
+private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Row P)
+    {acc evs : List RowEvent} {ctl : Control P} (hs : Roots live fs s)
+    (h : execRow r row s acc = .ok s' evs ctl) (unique : HandleCount.Unique s')
+    (words : ∀ o, s'.root? (.word o) = s.root? (.word o)) : Roots live fs s' := by
+  have all := row_roots r hr row ⟨hs.acts, fun r v mem _ => hs.entries r v mem⟩ h
+  refine ⟨all.acts, fun q v mem => ?_⟩
+  by_cases word : ∃ o, q = .word o
+  · obtain ⟨o, rfl⟩ := word
+    have here := Store.root?_of_mem unique mem
+    rw [words] at here
+    exact hs.entries _ _ (root_mem here)
+  · exact all.entries q v mem fun o eq => word ⟨o, eq⟩
 
 
 /-! ## The invariant at a step
@@ -300,11 +341,10 @@ private structure Clean (st : Strand P) : Prop where
   within : st.within = []
   result : st.result = none
 
-private def Retained (m : Machine P) (ps : List Pending) (q : ObjId) : Prop :=
-  0 < m.outstanding q ∨ Owed ps q
+private def Retained (m : Machine P) (ps : List Pending) (k : ObjKind) (q : ObjId) : Prop :=
+  (∃ ob, m.obj? q = some ob ∧ ob.kind = k) ∧ (0 < m.outstanding q ∨ Owed ps k q)
 
-private def SoundObj (ob : Obj) : Prop :=
-  ob.kind = .shared ∧ (0 < ob.handles → ob.live = true)
+private def SoundObj (ob : Obj) : Prop := 0 < ob.handles → ob.live = true
 
 private structure Safe (m : Machine P) (fs : List (Frame P)) (ps : List Pending)
     (extra : Nat := 0) : Prop where
@@ -350,7 +390,7 @@ private theorem Safe.emit (h : Safe m fs ps extra) (ks : List EvKind) :
 
 private theorem Safe.replace {o : ObjId} {ob : Obj} (h : Safe m fs ps extra)
     (_ho : m.obj? o = some ob) (v : Obj) (hv : SoundObj v) (hs : Unreceived more)
-    (hk : ∀ q, Retained m ps q → Retained (m.setObj o v) more q) :
+    (hk : ∀ k q, Retained m ps k q → Retained (m.setObj o v) more k q) :
     Safe (m.setObj o v) fs more extra := by
   refine ⟨h.running, h.one, h.solo, h.origins, hs, ?_, ?_,
     h.roots.mono hk (fun _ ha => ha), h.below⟩
@@ -377,6 +417,18 @@ private theorem count_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : 
   · subst q; simp [ho]
   · simp [hq]
 
+private theorem kind_set {o q : ObjId} {ob v : Obj} {k : ObjKind} (ho : m.obj? o = some ob) (same : v.kind = ob.kind)
+    (h : ∃ x, m.obj? q = some x ∧ x.kind = k) : ∃ x, (m.setObj o v).obj? q = some x ∧ x.kind = k := by
+  obtain ⟨x, hx, kind⟩ := h
+  have he : (m.setObj o v).obj? q =
+      (m.obj? q).map (fun x => if q = o then v else x) := ReleaseTrace.lookup_set _ _ _ _
+  rw [he, hx]
+  by_cases eq : q = o
+  · rw [eq, ho] at hx
+    obtain rfl := Option.some.inj hx
+    exact ⟨v, by simp [eq], same.trans kind⟩
+  · exact ⟨x, by simp [eq], kind⟩
+
 private theorem Safe.claims (h : Safe m fs ps) (as : List Access) :
     Safe (m.noteClaims as) fs ps := by
   induction as generalizing m with
@@ -388,8 +440,8 @@ private theorem Safe.claims (h : Safe m fs ps) (as : List Access) :
     split <;> (try split) <;> try exact h
     rename_i ob ho
     apply h.replace ho {ob with claims := ob.claims + 1} (h.table _ ob ho) h.jobs
-    intro q hq
-    unfold Retained at hq ⊢
+    intro k q ⟨kinds, hq⟩
+    refine ⟨kind_set ho rfl kinds, ?_⟩
     rw [count_set ho]
     split
     · rename_i eq
@@ -406,7 +458,7 @@ private theorem Safe.write (h : Safe m fs ps extra) {d : Place} {v : Held}
     cases hw
     apply Safe.emit
     exact ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older,
-      h.roots.put_binding (binding_of_access h.roots hd (by simp) (by simp)) hp,
+      h.roots.put_binding (binding_of_write h.roots hd) hp,
       below_put h.below (fun _ he => by cases he; exact hv) hp⟩
   · cases hw
 
@@ -446,46 +498,50 @@ private theorem Safe.set_counts (h : Safe m fs ps extra) (c : Counts)
   · rw [hc, he, Nat.add_zero]; exact h.older
   · rw [hc, he, Nat.add_zero]; exact h.below
 
-private theorem Safe.create (h : Safe m fs []) (v : Owned) (walk : Owned → List ObjId) (d : Place)
+private theorem Safe.create (h : Safe m fs []) {k : ObjKind} (v : Owned) (walk : Owned → List ObjId) (d : Place)
     (hv : Below (m.counts []).creations v.handles)
-    (hc : create m [] [] ([], (m.counts []).creations) .shared walk v d = .ok m') :
+    (hc : create m [] [] ([], (m.counts []).creations) k walk v d = .ok m') :
     Safe (m'.setCounts [] {m.counts [] with creations := (m.counts []).creations + 1}) fs [] := by
   let o : ObjId := ([], (m.counts []).creations)
-  let ob : Obj := {kind := .shared, handles := 1}
+  let ob : Obj := {kind := k, handles := 1}
   let x : Machine P := {m with
-    store := m.store.setRoot (.state o) (some (.owned v))
+    store := m.store.setRoot (k.root o) (some (.owned v))
     objects := m.objects ++ [(o, ob)]
     walks := m.walks ++ [(o, walk)]}
   have hf : ∀ b, (o, b) ∉ m.objects := fun b hb => Nat.lt_irrefl _ (h.older _ b hb)
   have look : ∀ q, x.obj? q = if q = o then some ob else m.obj? q :=
     fun q => ReleaseTrace.lookup_new _ _ _ _ hf
   have new : 0 < x.outstanding o := by simp [Machine.outstanding, look, ob]
-  have hk : ∀ q, Retained m [] q → Retained x [] q := by
-    intro q hq
-    by_cases he : q = o
-    · subst q; exact .inl new
-    · simpa [Retained, Machine.outstanding, look, he] using hq
+  have hk : ∀ k' q, Retained m [] k' q → Retained x [] k' q := by
+    intro k' q ⟨⟨z, here, kind⟩, hq⟩
+    have he : q ≠ o := by
+      intro eq
+      obtain ⟨⟨i, y⟩, hi, _⟩ := Option.map_eq_some_iff.mp here
+      have key : i = q := by simpa using List.find?_some hi
+      exact hf y (eq ▸ key ▸ List.mem_of_find?_eq_some hi)
+    refine ⟨⟨z, by simpa [look, he] using here, kind⟩, ?_⟩
+    simpa [Machine.outstanding, look, he] using hq
   have hx : Safe x fs [] 1 := by
     refine ⟨h.running, h.one, h.solo, h.origins, h.jobs, ?_, ?_, ?_, ?_⟩
     · intro q z hz
       rw [look] at hz
       split at hz
-      · cases hz; exact ⟨rfl, fun _ => rfl⟩
+      · cases hz; exact fun _ => rfl
       · exact h.table _ _ hz
     · intro q z hz
       rcases List.mem_append.mp hz with old | fresh
       · exact Nat.lt_succ_of_lt (h.older _ _ old)
       · cases List.mem_singleton.mp fresh; exact Nat.lt_succ_self _
     · refine (h.roots.mono (gs := fs) hk (fun _ ha => ha)).set
-        (r := .state o) (w := some (.owned v)) ?_
+        (r := k.root o) (w := some (.owned v)) ?_
       intro u hu
       cases hu
-      exact ⟨Or.inl new, hv⟩
-    · refine below_set (s := m.store) ?_ (.state o) (some (.owned v)) ?_
+      exact at_object ⟨⟨⟨ob, by simp [look], rfl⟩, Or.inl new⟩, hv⟩
+    · refine below_set (s := m.store) ?_ (k.root o) (some (.owned v)) ?_
       · intro a ha; exact Nat.lt_succ_of_lt (h.below a ha)
       · intro u hu; cases hu
         exact fun a ha => Nat.lt_succ_of_lt (hv a ha)
-  let ks : List EvKind := [.create o, .access {kind := .write, place := ⟨.state o, []⟩}]
+  let ks : List EvKind := [.create o, .access {kind := .write, place := ⟨k.root o, []⟩}]
   have hcount : ∀ z : Machine P, ∀ es, ((z.emit [] es).counts []) = z.counts [] := by
     intro z es; unfold Machine.emit; split <;> rfl
   have hb : Below (((x.emit [] ks).counts []).creations + 1) (Held.owned (.handle o)).handleList := by
@@ -515,7 +571,7 @@ private theorem Safe.end_one (h : Safe m fs ps) {o : ObjId}
     · cases he
     · let v := {ob with handles := ob.handles - 1, ended := ob.ended + 1}
       have old := h.table _ _ ho
-      have hv : SoundObj v := ⟨old.1, fun hp => old.2 (by change 0 < ob.handles - 1 at hp; omega)⟩
+      have hv : SoundObj v := fun hp => old (by change 0 < ob.handles - 1 at hp; omega)
       have update (l : List Pending) (hl : Unreceived l)
           (hz : v.handles = 0 → Pending.endOfLife o none ∈ l) :
           Safe ((m.setObj o v).emit [] [.handleEnd o]) fs (l ++ ps) := by
@@ -523,10 +579,10 @@ private theorem Safe.end_one (h : Safe m fs ps) {o : ObjId}
         refine h.replace ho v hv ?_ ?_
         · intro q r hr
           exact (List.mem_append.mp hr).elim (hl q r) (h.jobs q r)
-        · intro q hq
+        · intro k q ⟨kinds, hq⟩
+          refine ⟨kind_set ho rfl kinds, ?_⟩
           rcases hq with pos | life | ⟨w, release⟩
-          · unfold Retained
-            rw [count_set ho]
+          · rw [count_set ho]
             split
             · rename_i eq
               subst q
@@ -566,7 +622,8 @@ private theorem Safe.end_many (h : Safe m fs ps) {os : List ObjId}
         refine {hb with
           jobs := fun i r hr => hb.jobs i r ((heq _).mpr hr)
           roots := hb.roots.mono ?_ (fun _ ha => ha)}
-        intro i hi
+        intro k i ⟨kinds, hi⟩
+        refine ⟨kinds, ?_⟩
         rcases hi with pos | life | ⟨w, hw⟩
         · exact .inl pos
         · exact .inr (.inl ((heq _).mp life))
@@ -579,19 +636,17 @@ private theorem Safe.life {o : ObjId} {r : Option Place}
   obtain ⟨ob, ho, zero, alive⟩ := hz
   have hr := h.jobs o r (by simp)
   subst r
-  have kind := (h.table _ _ ho).1
-  simp only [endOfLife, ho, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte, kind,
-    ObjKind.root] at he
+  simp only [endOfLife, ho, alive, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at he
   split at he
   · rename_i walk _
     cases he
     apply Safe.emit
-    refine h.replace ho _ ⟨rfl, fun hp => by change 0 < ob.handles at hp; omega⟩ ?_ ?_
+    refine h.replace ho _ (fun hp => by change 0 < ob.handles at hp; omega) ?_ ?_
     · intro i d hd
       apply h.jobs i d
       exact List.mem_cons_of_mem _ (by simpa using hd)
-    · intro q hq
-      unfold Retained
+    · intro k q ⟨kinds, hq⟩
+      refine ⟨kind_set ho rfl kinds, ?_⟩
       rw [count_set ho]
       rcases hq with pos | life | ⟨w, hw⟩
       · split
@@ -601,7 +656,9 @@ private theorem Safe.life {o : ObjId} {r : Option Place}
         · exact .inl pos
       · rcases List.mem_cons.mp life with eq | rest
         · cases eq
-          exact .inr (.inr ⟨walk, by simp⟩)
+          obtain ⟨z, here, kind⟩ := kinds
+          obtain rfl := Option.some.inj (ho.symm.trans here)
+          exact .inr (.inr ⟨walk, by simp [kind]⟩)
         · exact .inr (.inl (List.mem_cons_of_mem _ rest))
       · exact .inr (.inr ⟨w, List.mem_cons_of_mem _ (by simpa using hw)⟩)
   · cases he
@@ -609,8 +666,10 @@ private theorem Safe.life {o : ObjId} {r : Option Place}
 private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
     (h : Safe m fs (.release p walk :: ps)) (hp : m.store.put p none = some s') :
     Safe {m with store := s'} fs ps := by
-  have pass (q : ObjId) (hne : p ≠ ⟨.state q, []⟩)
-      (hq : Retained m (.release p walk :: ps) q) : Retained m ps q := by
+  have pass (k : ObjKind) (q : ObjId) (hne : p ≠ ⟨k.root q, []⟩)
+      (hq : Retained m (.release p walk :: ps) k q) : Retained m ps k q := by
+    obtain ⟨kinds, hq⟩ := hq
+    refine ⟨kinds, ?_⟩
     rcases hq with pos | life | ⟨w, hw⟩
     · exact .inl pos
     · exact .inr (.inl (by simpa using life))
@@ -620,8 +679,11 @@ private theorem Safe.consume {p : Place} {walk : Owned → List ObjId}
   have keep (r : Root) (v : Held) (hne : p ≠ ⟨r, []⟩) (hv : (r, v) ∈ m.store.roots) :
       AtRoot (Retained m ps) fs r v := by
     have hh := h.roots.entries r v hv
-    cases r <;> try exact hh
-    exact ⟨pass _ hne hh.1, hh.2⟩
+    cases r with
+    | state q => exact ⟨pass .shared q hne hh.1, hh.2⟩
+    | frozen q => exact ⟨pass .frozen q hne hh.1, hh.2⟩
+    | word q => exact ⟨pass .word q hne hh.1, hh.2⟩
+    | _ => exact hh
   refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
     h.table, h.older, ?_, below_put h.below (by simp) hp⟩
   obtain ⟨r,path⟩ := p
@@ -733,7 +795,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
     | none => simp [Machine.outstanding, hx] at pos
     | some ob =>
       have hp : 0 < ob.handles := by simpa [Machine.outstanding, hx] using pos
-      rw [count o ob ((ho o).trans hx) ((h.table o ob hx).2 hp), held] at hp
+      rw [count o ob ((ho o).trans hx) (h.table o ob hx hp), held] at hp
       have mem : o ∈ storeHandles m.store := by
         by_cases mem : o ∈ storeHandles m.store
         · exact mem
@@ -751,11 +813,10 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
           have hz : z.handles = [] := by simpa [Owned.releaseWork] using (Bool.or_eq_false_iff.mp hc).1
           simp [Held.handleList, hz] at hm
         | ref | range => cases hm
-      | state q =>
+      | state q | frozen q | word q =>
         refine ⟨q, hr.2 o hm, ?_⟩
-        exact hr.1.resolve_right (by simp [Owed])
+        exact hr.1.2.resolve_right (by simp [Owed])
       | constant _ => exact False.elim (Nat.not_lt_zero _ (hr o hm))
-      | _ => exact False.elim hr
   intro o
   change t.outstanding o = 0
   have hz := no_increase _ _ step o
@@ -773,7 +834,7 @@ private theorem Safe.install {st : Strand P} (h : Safe m st.frames st.pending) (
 private theorem Safe.pendingDrop {a : ActId} (h : Safe m fs (.drop a :: ps)) :
     Safe (m.dropActivation a) fs ps := by
   have roots : Roots (Retained m ps) fs m.store :=
-    h.roots.mono (fun _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
+    h.roots.mono (fun _ _ hq => by simpa [Retained, Owed] using hq) (fun _ ha => ha)
   refine ⟨h.running, h.one, h.solo, h.origins, fun i r hr => h.jobs i r (List.mem_cons_of_mem _ hr),
     h.table, h.older, ⟨?_, ?_⟩, ?_⟩
   · intro b hb
@@ -823,7 +884,7 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
 private theorem Safe.advance {f : Frame P} (h : Safe m (f :: fs) []) (next : P) :
     Safe m ({f with point := next} :: fs) [] := by
   refine ⟨h.running, h.one, h.solo, ?_, h.jobs, h.table, h.older, h.roots.mono
-    (fun _ hx => hx) (fun _ hx => hx), h.below⟩
+    (fun _ _ hx => hx) (fun _ hx => hx), h.below⟩
   intro g hg
   rcases List.mem_cons.mp hg with rfl | hg
   · exact h.origins f List.mem_cons_self
@@ -836,8 +897,8 @@ private theorem Safe.queue (h : Safe m fs []) (rel : List (Place × (Owned → L
   · intro o r hr
     obtain ⟨⟨p,w⟩, _, he⟩ := List.mem_map.mp hr
     cases he
-  · intro q hq
-    exact Or.inl (hq.resolve_right (by simp [Owed]))
+  · intro k q hq
+    exact ⟨hq.1, Or.inl (hq.2.resolve_right (by simp [Owed]))⟩
 
 private theorem bind_ok (args : List (String × Held)) (a : ActId)
     (ha : a ∈ fs.map Frame.act) (hs : Roots live fs s)
@@ -858,7 +919,7 @@ private theorem Safe.call (h : Safe m fs []) (g : Frame P) (hg : g.origin = [])
   have act : g.act ∈ (g :: fs).map Frame.act := List.mem_cons_self
   have start : Roots (Retained m []) (g :: fs) (m.store.beginActivation g.act) := by
     refine ⟨?_, (h.roots.mono (gs := g :: fs) (live' := Retained m [])
-      (fun _ hx => hx) (fun _ hx => List.mem_cons_of_mem _ hx)).entries⟩
+      (fun _ _ hx => hx) (fun _ hx => List.mem_cons_of_mem _ hx)).entries⟩
     intro a ha
     rcases List.mem_cons.mp ha with rfl | ha
     · exact act
@@ -951,7 +1012,6 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       exact h3
     · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
   case create k w v d next =>
-    cases k <;> try cases hr
     simp only [applyControl, hc.id, hc.writes, origin] at he
     split at he
     · rename_i z hz
@@ -1094,7 +1154,15 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
     have hb : Below (m.counts []).creations (storeHandles store ++ ctl.carriedHandles) :=
       fun o ho => h.below o (perm.mem_iff.mp ho)
     obtain ⟨hb₁, hb₂⟩ := below_append.mp hb
-    have roots := roots_row st.reach hc.writes _ h.roots hx
+    -- the row claims no word, so the values of the objects are what they were
+    have roots : Roots (Retained m []) (f :: fs) store := by
+      have reached := Realized.reached_of_premises prem
+      obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reached run hx
+      have wf := reachableWellFormed C P R.code R.env m run.1
+      refine roots_row st.reach hc.writes _ h.roots hx
+        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 fun o => ?_
+      exact BinderSet.row_keeps reached run hx rf.point rf.body rf.hn (r := .word o) (fun _ => rfl)
+        (fun _ eq => nomatch eq) fun _ eq => nomatch eq
     let x : Machine P := {m with store}
     have hx' : Safe x (f :: fs) [] :=
       ⟨h.running, h.one, h.solo, h.origins, h.jobs, h.table, h.older, roots, hb₁⟩

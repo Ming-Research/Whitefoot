@@ -181,8 +181,8 @@ theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node 
   exact T.onward (T.moves.trans mv) strands (fun o => by simp [Control.carriedHandles]) back
 
 /-- A row that creates an object ends in the event that shares it. -/
-theorem Taken.creation {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
-    (T : Taken R m st f callers u evs (.create .shared w v dest n) M1 fn j b node hist hist' m₂) :
+theorem Taken.creation {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
+    (T : Taken R m st f callers u evs (.create k w v dest n) M1 fn j b node hist hist' m₂) :
     ∃ x src t, node.evs.getLast? = some (.share x src t) ∧ dest = Place.binding f.act x ∧
       Creates R m st.id (f.origin, (m.counts f.origin).creations) t := by
   obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
@@ -197,18 +197,9 @@ theorem Taken.creation {w : Owned → List ObjId} {v : Owned} {dest : Place} {n 
   split at hk
   · rename_i x src t last
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
-    exact ⟨x, src, t, last, hk.1.2, st, f, u, evs, .shared, w, v, dest, n, fn, j, b, node, x, src, T.running, T.res,
+    exact ⟨x, src, t, last, hk.1.2, st, f, u, evs, k, w, v, dest, n, fn, j, b, node, x, src, T.running, T.res,
       J.point, J.body, J.atNode, last, rfl⟩
   · contradiction
-
-/-- A further handle's type names the state type of the handle it is made
-from. -/
-theorem further_state {tc : TypeCells Ty} {t h : Ty} (typed : (t == h || readOnlyHandleOf tc t h) = true) :
-    tc.state t = tc.state h := by
-  rcases Bool.or_eq_true_iff.mp typed with same | read
-  · rw [eq_of_beq same]
-  · simp only [readOnlyHandleOf, Bool.and_eq_true] at read
-    exact eq_of_beq read.2
 
 /-- A row that gives a further handle ends in the event that reads the handle,
 whose state type the new binding's type names. -/
@@ -234,19 +225,18 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     split at typed
     · rename_i tx th decl place
       simp only [Bool.and_eq_true] at typed
-      obtain ⟨⟨_, some_⟩, kind⟩ := typed
-      obtain ⟨ty, state⟩ := Option.isSome_iff_exists.mp some_
+      obtain ⟨_, kind⟩ := typed
       rw [(named.decl T.reach T.row.rf.body decl).1]
-      refine goodHeld_handle ((further_state kind).trans state) (T.handed H eq _ last _ ?_)
-      show (o, ty) ∈ (((b.placeTy R.tc h).bind R.tc.state).map (o, ·)).toList
-      simp [place, state]
+      refine goodHeld_handle fun u state => T.handed H eq _ last _ ?_
+      show (o, u) ∈ (((b.placeTy R.tc h).bind R.tc.state).map (o, ·)).toList
+      simp [place, (further_state kind).symm.trans state]
     · cases typed
   · contradiction
 
-theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
-    (T : Taken R m st f callers u evs (.create .shared w v dest n) M1 fn j b node hist hist' m₂)
+theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
+    (T : Taken R m st f callers u evs (.create k w v dest n) M1 fn j b node hist hist' m₂)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.create .shared w v dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
+      (.create k w v dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlCreate_strands hss
   rw [T.row.hM1s] at strands
@@ -257,13 +247,13 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
   -- the state's type and the handle's are those of the creation
   obtain ⟨x, src, ty, last, dest_, made_⟩ := T.creation
   have typed := T.lastTyped last
-  have state : ∀ t, Named R fn x t → R.tc.state t = some ty := fun t named => by
+  have state : ∀ t, Named R fn x t → ∀ u, R.tc.state t = some u → u = ty := fun t named u state => by
     simp only [evTyped] at typed
     split at typed
     · rename_i tx mode decl
       simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      rw [(named.decl T.reach T.row.rf.body decl).1]
-      exact typed.2.1
+      rw [(named.decl T.reach T.row.rf.body decl).1] at state
+      exact TypeCells.state_type typed.2.1 state
     · cases typed
   simp only [applyControl] at hss
   split at hss
@@ -272,30 +262,34 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     obtain rfl := (StrandStep.next.inj hss).1
     rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred] at made
     obtain ⟨ks, wrote⟩ : ∃ ks, lifecycleWrite
-        ((created M1 (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) st.id
+        ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) st.id
         ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes dest
         (.owned (.handle (f.origin, (m.counts f.origin).creations))) = .ok M2 := ⟨_, made⟩
     have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
       Nat.lt_irrefl _ (T.objects _ ob mem)
     have new := T.moves.trans (Moves.create (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
       (creation_visits T.reach T.running T.res) (says_root fun H eq t mem => by
+        cases k <;> try exact False.elim mem
+        have mem : ((f.origin, (m.counts f.origin).creations), t) ∈ H := mem
         obtain ⟨_, grows⟩ := T.grows H eq
         obtain rfl := grows.once _ _ _ mem (grows.made _ _ made_)
         exact fun o u held => T.handed H eq _ last (o, u) held))
     have before : Moves st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
-        ((created M1 (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
+        ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
       (new.trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
         show 0 + v.handles.count q + 0 + _ = 0 + (v.handles.count q + _ + 0)
         omega
     have after := T.write before wrote (fun a x eq => T.act_of root eq) (by
       rw [Machine.emit_store]
       refine quiet_back (fun z hz => ?_) quiet
-      have hz : (M1.store.setRoot (.state _) (some (.owned v))).root? dest.root = some z := hz
-      rw [Store.root?_setRoot_other _ _ (by rw [root]; exact fun h => nomatch h), T.row.hM1] at hz
+      have hz : (M1.store.setRoot (k.root _) (some (.owned v))).root? dest.root = some z := hz
+      rw [Store.root?_setRoot_other _ _ (by rw [root]; exact fun h => root_binding h.symm), T.row.hM1] at hz
       exact hz) (fun t put before => T.binding back (x := x) (fun H eq t named => by
         obtain ⟨_, grows⟩ := T.grows H eq
-        exact goodHeld_handle (state t named) (grows.made _ _ made_)) (dest_ ▸ put) before)
+        exact goodHeld_handle fun u is => by
+          rw [state t named u is]
+          exact grows.made _ _ made_) (dest_ ▸ put) before)
     refine T.onward ((after.trans (.setCounts _ _ _)).trans (.setStrand _ _)) strands (fun q => ?_) back
     simp [Held.handleList, Owned.handles]
   · cases hss
@@ -555,7 +549,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     (T.linked (congrArg awaited mode) fun g hg => by
       rw [def_] at hg
       exact (List.mem_cons.mp hg).elim (fun h => .inr (.inr (by rw [h]; exact ⟨rfl, fun _ h => h⟩))) .inl)
-    (fun _ _ _ h => .inl (by rw [def_] at h; exact h))
+    (fun _ _ _ h => .inl (by rw [def_] at h; exact h)) (fun q hq => by rw [holding] at hq; cases hq)
   · have all := hands_keep T.nodup T.row.hmem id (by
       rw [T.kids_eq, def_]
       simp [kids, awaited, T.row.hmode]) (by rw [def_]) q
@@ -570,10 +564,13 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     omega
   · rw [holds] at hq
     obtain rfl := List.mem_singleton.mp hq
-    refine ⟨by rw [store]; exact fits.1, fun w v hw root => ?_⟩
+    refine ⟨⟨.shared, by rw [store]; exact fits.1⟩, fun k w v hw root => ?_⟩
     rw [mv.walks q _ walk] at hw
     obtain rfl := Option.some.inj hw
     rw [store] at root
+    obtain rfl := (T.moves.registry T.count.registry).shared (k := k)
+      (T.moves.shared (T.count.shared st T.row.hmem q (by rw [holds]; exact List.mem_cons_self)))
+      (by rw [T.row.hM1]; exact root)
     exact ReleaseWalks.releaseWalk_perm (cells_lawful T.reach) (fits.2 v root)
   · rw [owes, ← List.append_nil pend]
     exact ready_ends ends.only trivial
@@ -837,7 +834,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     (fun i hi => ?_) (.empty T.row.hpend0) back ⟨fun S hS => ?_, fun a i link => ?_⟩ (fun _ _ _ h => .inl h)
   rotate_right 2
   · rw [List.mem_singleton.mp hS]
-    refine ⟨rfl, fun a i link => ?_⟩
+    refine ⟨rfl, rfl, fun a i link => ?_⟩
     rcases link with ⟨_, _, _, _, hi⟩ | ⟨g, hg, _, hi⟩
     · cases hi
     · rw [List.mem_singleton.mp hg] at hi

@@ -145,7 +145,7 @@ theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.R
     · exact (typed.roots r t old).mono grows.keeps
     · exact good_root fun v here => absurd (active _ _ _ here) new
     · refine good_root fun v here => ?_
-      have there := registry.state o v here
+      obtain ⟨_, there, _⟩ := registry.state .shared o v here
       rw [(creates_fresh new).1] at there
       cases there
   · rcases names o d h with old | ⟨t, _, eq, _, walk, _, one⟩
@@ -209,19 +209,17 @@ theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames 
     exact absurd (StrandOrigins.frameLive reach.2.2.1 found hf) new.2
 
 omit [DecidableEq Ty] in
-/-- A handle has one pair, its object's with the type of the state its own type
-names. -/
-theorem goodHeld_handle {tc : TypeCells Ty} {ty u : Ty} {o : ObjId} (state : tc.state ty = some u)
-    (mem : (o, u) ∈ H) : GoodHeld tc H ty (.owned (.handle o)) := by
+/-- A handle has one pair at most, its object's with the type of the state its
+own type names. -/
+theorem goodHeld_handle {tc : TypeCells Ty} {ty : Ty} {o : ObjId}
+    (mem : ∀ u, tc.state ty = some u → (o, u) ∈ H) : GoodHeld tc H ty (.owned (.handle o)) := by
   intro o' u' h
   obtain ⟨l, e, at_, type_, _, state'⟩ := mem_typed.mp (show (o', u') ∈ typedHandles tc ty (.handle o) from h)
   cases l with
   | nil =>
     obtain rfl : o = o' := by simpa [Owned.at?] using at_
     obtain rfl : ty = e := by simpa [typeAtPath] using type_
-    rw [state] at state'
-    rw [← Option.some.inj state']
-    exact mem
+    exact mem u' state'
   | cons _ _ => simp [Owned.at?] at at_
 
 /-! ## What a control writes -/
