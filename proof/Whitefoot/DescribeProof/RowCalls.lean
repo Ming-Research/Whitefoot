@@ -516,7 +516,7 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
       · rename_i second_
         exact value _ _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte])
       · exact (holdRow_quiet (ph := 0)).mono fun c h => by
-          cases c <;> first | exact True.intro | exact h.elim | exact absurd h (by decide)
+          cases c <;> first | exact True.intro | exact h.elim | exact absurd (show (0 : Nat) = 5 from h) (by decide)
 
 end Rows
 
