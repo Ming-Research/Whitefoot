@@ -294,9 +294,10 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
           fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) (acts ++ ws) none [] := by
         simp only [stmtEdges, early0, test, kind, target, expr, declared, object, gives, writes, Option.getD_none,
           Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      have rootless := rootless_append (expr_rootless gives) (target_rootless writes)
       have edge_ : OnEdge R src f st0 (acts ++ ws) :=
         onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
-          (plain_append (expr_rootless gives).plain (target_rootless writes).plain)
+          rootless.plain
       unfold Takes
       have stood := begun.stood
       revert stood
@@ -317,16 +318,17 @@ theorem set_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
       · intro stood
         refine does_write row.writes row.ready row.at_ row.plain along' edge' written stood
-          fun d last' acc along'' stood _ => ?_
+          fun d last' acc along'' stood _ _ => ?_
         have valid := stood.valid
         rw [eq] at along'' valid
-        exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along'' valid (.refl _) fun _ mem => mem
+        exact row.goes (fun _ h => by cases h) rootless.plain (row.places along'' edge_ rootless) along'' valid (.refl _)
       · intro stood
         refine does_displaced row along' edge' written (spare _ before c last acc along' edge'.before stood)
           (by have := unnamed _ edge'; rw [State.applyAll_append] at this; exact this) stood
           fun d last' t acc along'' valid beside => ?_
         rw [eq] at along'' valid
-        exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along'' valid beside fun _ mem => mem
+        exact row.goes (fun x mem => by rw [List.mem_singleton.1 mem]) rootless.plain
+          (row.places along'' edge_ rootless) along'' valid beside
 
 /-! ## A delivery to an initializer -/
 
@@ -337,7 +339,7 @@ theorem give_after_takes {phase : Nat}
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, phase, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  refine jump_takes row.toAtPoint (target := followingWith fn.body q) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body q) (fun _ h => by cases h) ?_ ?_ begun
   · rcases at_ with rfl | rfl <;>
       simp only [stmtEdges, early1, early13, test, kind, init, Option.getD_none, Option.bind_some, ↓reduceIte]
   · rcases at_ with rfl | rfl <;> simp [stmtRow, early1, early13, kind, init, expr]
@@ -376,8 +378,10 @@ theorem give_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
       edge_.before stood ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ kept => ?_
+    exact row.goes (fun _ h => by cases h) (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
+      (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
+      (.refl _)
 
 /-! ## A branch on a condition's value -/
 
@@ -407,11 +411,13 @@ theorem valid_branch {acts : List (Act (R.setting src))} {v site : String} {trut
 theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting src))} {v yes no : String}
     {first other : Option Arrival} {es : List (SymEdge (R.setting src))}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase k) [] = [])
     (made : ∀ e ∈ mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] stmt 0 first) (acts ++ [.branch v true yes])
           none [] ++
         mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] stmt 1 other) (acts ++ [.branch v false no]) none [],
       e ∈ es)
     (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
+    (plain : Plain acts) (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (along : Along R src m prior s f st0 inputs acts a held)
     (valid : ValidAs m s f.readAct acc (st0.applyAll acts) a) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll acts) a w →
@@ -422,9 +428,11 @@ theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting sr
   revert value
   unfold branchRow
   split <;> intro value
-  · exact does_goOn (valid_branch valid) (stays 0) (along.step (taken_branch (truth := true) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 0) (quiet 0) (plain_append plain (plain_cons rfl plain_nil))
+      places (along.step (taken_branch (truth := true) typed value)) fun e mem =>
       made e (List.mem_append_left _ mem)
-  · exact does_goOn (valid_branch valid) (stays 1) (along.step (taken_branch (truth := false) typed value)) fun e mem =>
+  · exact does_goOn (valid_branch valid) (stays 1) (quiet 1) (plain_append plain (plain_cons rfl plain_nil))
+      places (along.step (taken_branch (truth := false) typed value)) fun e mem =>
       made e (List.mem_append_right _ mem)
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
@@ -434,6 +442,7 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 st
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel tag c =
       some (acts, v)) {first other : Option Arrival}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn P.pos P.phase P.pos (leavePhase k) [] = [])
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn P pi.stmt rd fuel =
       mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] pi.stmt 0 first) (acts ++ [.branch v true yes]) none [] ++
         mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] pi.stmt 1 other) (acts ++ [.branch v false no]) none [])
@@ -469,7 +478,8 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 st
   rw [edges, steps]
   refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
   intro h b out acc along _ stood value
-  exact does_branch stays (fun _ mem => mem) typed along stood.valid value
+  exact does_branch stays quiet (fun _ mem => mem) typed (expr_rootless gives).plain
+    (row.places along edge_ (expr_rootless gives)) along stood.valid value
 
 theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
@@ -480,6 +490,7 @@ theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 
       tag c = some (acts, v) →
         (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [])
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
@@ -495,7 +506,7 @@ theorem if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 
     refine condition_takes row inside gives
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
-      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays ?_ ?_ (typed _ _ _ gives) begun
+      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ (typed _ _ _ gives) begun
     · simp only [stmtEdges, early0, test, form, expr, declared, gives, Option.getD_none, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
     · simp only [stmtRow, early0, kind, expr, call, object, next, row.scope, row.fuels, BEq.rfl,
@@ -513,6 +524,7 @@ theorem value_if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
       tag c = some (acts, v) →
         (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k) [] = [])
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test' : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, test]
@@ -527,7 +539,7 @@ theorem value_if_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
     refine condition_takes row inside gives
       (first := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 0)
       (other := testEdge fn.body pos pi.stmt (followingWith fn.body pos) 1)
-      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays ?_ ?_ (typed _ _ _ gives) begun
+      (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ (typed _ _ _ gives) begun
     · simp only [stmtEdges, early0, test', form, expr, declared, gives, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
     · simp only [stmtRow, early0, kind, bound, form, test, expr, call, object, next, row.scope, row.fuels, BEq.rfl,

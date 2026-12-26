@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Expressions.Listed
 
 /-!
@@ -228,7 +229,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
   have caller := Others.ready_plain h free reach ready
   obtain ⟨inputs, traced, follows, slots, started⟩ := described.1 s f ready
   have formed := acceptedCodeFormed R src h.accepts h.reads
-  obtain ⟨st0, v, state, holds, covers, wellFormed⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
+  obtain ⟨st0, v, state, holds, covers, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) _ _
     inputs h.laws h.sound h.accepts.headers formed (traced_run traced)
   obtain ⟨fn, mem, named, s0, stands, _⟩ := Formed.point_edge h.accepts h.reads caller state
   obtain ⟨running, strand, at_, live, owes, mode, callers, frames⟩ := ready
@@ -239,8 +240,8 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := Others.ready_own h free reach ready
-    wellFormed := wellFormed
-    formed := fun acts => transfers_formed R src h.accepts h.reads _ _ _
+    wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
+    formed := fun acts => DescribeProof.transfers_formed R src h.accepts h.reads _ _ _
     admits := ⟨v, holds, covers⟩
     row := ?_ }⟩
   show (R.code src).rowAt f.point f.act = _ ∨ (R.code src).rowAt f.point f.act = _
@@ -251,7 +252,8 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
       simp only [SiteCode.rowAt, site, caller]
       rfl
     obtain ⟨_, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
-    obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (entries f.act)
+    obtain ⟨ms, all, _⟩ := RowReasons.mapM_ok_each (entries f.act)
+    have launch : z.positions.mapM (siteMember (R.params src) (R.source src) z g f.act) = .ok ms := all
     have never := Others.never_launches h free reach s strand f callers
     right
     rw [row]
@@ -261,10 +263,11 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     | none => rfl
     | some x =>
       simp only [next] at row
-      exact absurd ⟨_, _, _, rfl⟩ (never s strand f callers m.store [] _ running at_ owes mode frames (by
-        show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
-        rw [row]
-        rfl))
+      refine absurd (⟨_, _, _, rfl⟩ : Control.Launches (.overlap ms [] _)) (never m.store [] _ running at_ owes mode
+        frames ?_)
+      show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
+      rw [row]
+      rfl
 
 namespace Here
 
@@ -277,7 +280,7 @@ theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : stran
 
 theorem along (h : Here R src m prior s f strand fn s0 st0 inputs) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
-  .start h.state ⟨_, h.traced, .inl rfl⟩
+  .start h.state ⟨_, h.traced, .inl rfl⟩ h.admits
 
 /-- The code has a transfer for each edge of the point, which has one, and the
 statement is at one of the function's positions. -/

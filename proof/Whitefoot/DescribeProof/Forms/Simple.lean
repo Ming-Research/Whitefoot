@@ -30,7 +30,7 @@ theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  refine jump_takes row.toAtPoint (target := enterWith fn.body pos 0) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := enterWith fn.body pos 0) (fun _ h => by cases h) ?_ ?_ begun
   · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early0, kind, ↓reduceIte]
 
@@ -39,7 +39,7 @@ theorem loop_empty_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  refine jump_takes row.toAtPoint (target := enterWith fn.body pos 0) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := enterWith fn.body pos 0) (fun _ h => by cases h) ?_ ?_ begun
   · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early1, kind, ↓reduceIte]
 
@@ -49,7 +49,7 @@ theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
-  refine jump_takes row.toAtPoint (target := followingWith fn.body pos) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body pos) (fun _ h => by cases h) ?_ ?_ begun
   · simp only [stmtEdges, early0, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early0, kind, next, ↓reduceIte]
 
@@ -59,7 +59,7 @@ theorem expr_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 1, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
-  refine jump_takes row.toAtPoint (target := followingWith fn.body pos) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body pos) (fun _ h => by cases h) ?_ ?_ begun
   · simp only [stmtEdges, early1, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early1, kind, next, ↓reduceIte]
 
@@ -69,7 +69,7 @@ theorem atomic_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨n
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 8, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
   have next : pi.next = followingWith fn.body pos := row.next
-  refine jump_takes row.toAtPoint (target := followingWith fn.body pos) ?_ ?_ begun
+  refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body pos) (fun _ h => by cases h) ?_ ?_ begun
   · simp only [stmtEdges, early8, test, kind, Option.getD_none, ↓reduceIte]
   · simp only [stmtRow, early8, kind, next, ↓reduceIte]
 
@@ -84,7 +84,7 @@ theorem break_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, po
     rcases at_ with rfl | rfl <;>
       simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
   | some q =>
-    refine jump_takes row.toAtPoint (target := followingWith fn.body q) ?_ ?_ begun
+    refine jump_takes row.toAtPoint (hidden := []) (target := followingWith fn.body q) (fun _ h => by cases h) ?_ ?_ begun
     · rcases at_ with rfl | rfl <;>
       simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
     · rcases at_ with rfl | rfl <;>
@@ -101,8 +101,9 @@ theorem continue_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
     rcases at_ with rfl | rfl <;>
       simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte]
   | some q =>
-    refine jump_takes row.toAtPoint (target := if (stmtAt fn.body q).map (·.stmt.prod) == some "for_stmt" then some ((q, 3), [])
-      else enterWith fn.body q 0) ?_ ?_ begun
+    refine jump_takes row.toAtPoint (hidden := [])
+      (target := if (stmtAt fn.body q).map (·.stmt.prod) == some "for_stmt" then some ((q, 3), [])
+        else enterWith fn.body q 0) (fun _ h => by cases h) ?_ ?_ begun
     · rcases at_ with rfl | rfl <;>
       simp only [stmtEdges, early0, early13, test, kind, loop, Option.getD_none, ↓reduceIte] <;> split <;> rfl
     · rcases at_ with rfl | rfl <;>
@@ -144,7 +145,7 @@ theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
     intro h b out acc along _ stood _
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along stood.valid (.refl _) fun _ mem => mem
+    exact row.goes (fun _ h => by cases h) (expr_rootless gives).plain (row.places along edge_ (expr_rootless gives)) along stood.valid (.refl _)
 
 /-! ## A binding of an expression's value -/
 
@@ -230,8 +231,10 @@ theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos,
       edge_.before stood ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_
-      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ => ?_
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along' stood.valid (.refl _) fun _ mem => mem
+      (fun _ => declares along (expr_rootless gives) (binder_own _ _) value) stood fun c last acc along' stood _ kept => ?_
+    exact row.goes (fun _ h => by cases h) (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil))
+      (fun r => (congrFun kept r).trans (row.places along edge_.before (expr_rootless gives) r)) along' stood.valid
+      (.refl _)
 
 end Simple
 
