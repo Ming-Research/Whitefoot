@@ -197,9 +197,10 @@ def transferring : String := program ("fn down(n: u64, r: &u64) -> made: u64 rea
 def unformed (tree : Tree) (change : SPt → List (Act (Fixture.sourceStateSettingOf (Fixture.typeDeclsOf tree))) →
     List (Act (Fixture.sourceStateSettingOf (Fixture.typeDeclsOf tree)))) : List String :=
   let c := symOf tree
-  let c := { c with table := c.table.map fun (q, i) => (q, match i with
-    | .step p acts => .step p (change q acts)
-    | i => i) }
+  let c : SrcCode (Fixture.sourceStateSettingOf (Fixture.typeDeclsOf tree)) :=
+    { c with table := c.table.map fun (q, i) => (q, match i with
+      | .step p acts => .step p (change q acts)
+      | i => i) }
   let states := Kernel.statesOf c Fixture.srcDerives
   (c.premiseProblems Fixture.srcDerives fun q => states.lookup q).1
 
