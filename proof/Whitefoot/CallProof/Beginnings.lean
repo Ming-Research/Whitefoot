@@ -238,7 +238,7 @@ theorem Laid.move_known (h : Laid prog c r env)
   have head : ∀ {f : Frame P} {fs' : List (Frame P)}, fs = f :: fs' → Known prog r c env ms n f.point f.act :=
     fun e => frames _ (by rw [e]; exact List.mem_cons_self)
   cases move with
-  | still same _ => exact ⟨fun g hg => (frames g hg).later path, fun p e f rest eq =>
+  | still same _ _ => exact ⟨fun g hg => (frames g hg).later path, fun p e f rest eq =>
       (next p (same.symm.trans e) f rest eq).later path⟩
   | leave to =>
     refine run fun g hg => ?_
@@ -251,7 +251,7 @@ theorem Laid.move_known (h : Laid prog c r env)
     rcases List.mem_cons.mp hg with rfl | hg
     · exact (h.goes_known (head rfl) ends mem).later path
     · exact rest rfl g hg
-  | enter ends mem to _ place =>
+  | enter ends mem to _ _ place =>
     refine ⟨fun g hg => ?_, fun p e f' rest' eq => ?_⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · rcases place with rfl | rfl
