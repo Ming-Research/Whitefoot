@@ -71,3 +71,33 @@ in an interface member's postcondition.
 The implication between a parameter's contract and the actual's [REL-6], range
 clauses in either contract, the product as a term, and a payload disequality
 in a range clause.
+
+## Against the draft's fourth condition of FN-4
+
+Item 1841 added to FN-4 that each place an actual's contract reads through a
+reference parameter lies at or below a path the formal's row or contract
+names. Read against main at 93a8c69c5, not run:
+
+- The thirteen `fn4-neg-*` cases whose actual fails or was held to fail the
+  formal's contract break none of the four conditions: no actual among them
+  reads a place in its contract. Their verdict is REL-6's alone.
+- The condition is judged first and gives what judging a binding as one call
+  needs: every place the actual's contract speaks of is one that each call
+  through the formal compares, so two reference parameters stay roots of their
+  own [STATE-6] in that judgment.
+- That judgment must not compare the actual's effects in pairs [EFF-5]. A row
+  that reads `v[i]` and writes `v[j]` needs the two apart at each call, which
+  the call through the formal asks with the formal's wider row.
+
+## A contract read inside a subscript, passed on
+
+`requires a^[rows^[i].len].len <= 3_u64` stops as `CompositeValues` where the
+caller passes places below its own reference parameters on (item 1841, the
+program "two literal rows, the outer rows passed on" of
+`contract_subscript_corners.rs`; standard library and downstream programs hold
+none, run 51531124033). From reading the code: the contract-read footprint
+states a position only where it is a constant, a value parameter or an integer
+that no subscript or measure selects (`stated_position` in
+`check/contract_reads.rs`). At any other position the path ends with the
+clause's stop, and the question whether the caller names the place [EFF-5,
+clause 1], or the formal does [FN-4], returns that stop.
