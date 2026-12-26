@@ -94,14 +94,14 @@ theorem literalOf_content {v : SValuation} {T : String → Option σ.Ty} :
     unfold literalOf at h
     split at h
     · rename_i hxn
-      rw [if_pos hxn] at hx
+      rw [ite_eq_left hxn] at hx
       split at h
       · rename_i b s z hk
         cases h
         exact ⟨b, s, evalNode_literal hk hx⟩
       · cases h
     · rename_i hxn
-      rw [if_neg hxn] at hx
+      rw [ite_eq_right hxn] at hx
       exact literalOf_content ns h hx
 
 end Refute
