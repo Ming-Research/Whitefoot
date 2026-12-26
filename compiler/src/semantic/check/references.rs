@@ -1150,7 +1150,16 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)
+        let mut formed = self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && formed.expression.formation_reads_place()
+            && let Some(reference) = &formed.reference
+        {
+            for path in self.effect_paths_for_place(&reference.paths, bindings) {
+                formed.effects.add_read(path);
+            }
+        }
+        Ok(formed)
     }
 
     /// The [REF-1, REF-4] judgment of `&place`, for the `place` under
@@ -1870,8 +1879,8 @@ impl<'unit> Checker<'_, 'unit> {
     /// Segment i is named as the `Segments` place extended by an index step,
     /// so two segments with distinct offsets are distinct storage exactly as
     /// two array elements are [OWN-7]. The run of every element is named by
-    /// a range step whose bounds no program states, so it overlaps every
-    /// segment.
+    /// a range step whose bounds no relation names, so it overlaps every
+    /// segment; one formation's run is one run wherever it is used.
     #[allow(clippy::too_many_arguments)]
     fn check_segment_borrow(
         &mut self,
@@ -1912,14 +1921,9 @@ impl<'unit> Checker<'_, 'unit> {
                     crate::semantic::CheckedSegmentSelect::One(index)
                 }
             } else {
-                // Bounds no program states: two unknown values never prove
-                // equality or order, so no range or index is proved apart from
-                // this one [OWN-7].
-                crate::semantic::CheckedSegmentSelect::All(CapturedRange {
-                    start: CapturedValue::unknown(),
-                    end: CapturedValue::unknown(),
-                    all: true,
-                })
+                crate::semantic::CheckedSegmentSelect::All(CapturedRange::every_element(
+                    carrier, suffix,
+                )?)
             };
         let step = segment.place_step();
         let (root, path) = base.place();

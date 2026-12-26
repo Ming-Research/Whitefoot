@@ -251,7 +251,8 @@ program execution.
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
   archives, the draft specification's form, its rule map and its verdict
-  ledger, the README and its translation changed together, prose
+  ledger, the table of the cases that show which events end a reference against
+  the draft and those cases, the README and its translation changed together, prose
   integrity, guidance references, the manual's size limits (an example of 20
   lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
   sources under `compiler/src/` over
@@ -371,9 +372,13 @@ program execution.
   asked for, Lean's rejection of the code in one of the eight ends the check
   without that job. A waiting work's
   check before its turn builds on one machine, to leave runners to the lots.
-  A fast one estimated at 600 s or more builds on six while machines are free
-  and few others are divided, and its job `proof` joins the products and judges
+  A fast one estimated at 600 s or more builds on six or three, by the jobs the
+  runs of `fast.yml` hold, and its job `proof` joins the products and judges
   it.
+  The engine tells each full workflow the kind of its run in the input `kind`
+  (`check`, `precheck` or `ahead`; `check` by default, so a run by hand is one),
+  which `fast.yml` and the runs of `run_tests` never carry. `proof.yml` tells a
+  check before a work's turn by it.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

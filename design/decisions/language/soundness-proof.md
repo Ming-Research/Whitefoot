@@ -89,8 +89,8 @@ The Lean state reads a call's type invariants as postconditions over the result 
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
 
 ### decision l8-lookup-lengths-are-left-out-between-arguments
-The Lean state compares no length word an element's lookup reads between a call's arguments, and a computable limit leaves out calls whose write of such a word `PlaceApart` refuses.
-- rejected: an agent proposed correcting `PlaceApart` too and keeping no limit; the architect rejected it for the owner, because finished proofs that use it would be proved again while five works wait for the corrected statements.
+A Lean call comparison takes of an element's length only whether it admits the index; a limit leaves out window parts, pages, segments, and elements beside another written measure.
+- replaced: comparing the length as a word of an element's lookup, with a limit leaving those calls out, was on main; the architect changed it for the owner, because the specification holds a length and an element apart and accepts such calls [WIN-2].
 
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
@@ -536,7 +536,7 @@ Part L4 records a field move's remaining owner last with its original type, and 
 - rejected: an agent proposed recording the end of the remaining owner separately from releases; the architect rejected it for the owner, because keeping one record preserves release order and the proof interfaces while still excluding every declared `nodrop` type.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-Outside `RealizesProgram`, release, counts, `HandleStopsExcluded`, `ReleaseStopsExcluded` and `OwnershipStepsProgress` take L2's row and walk facts; counts and handles take no `programReleasesOwners`.
+Outside `RealizesProgram`, release, count and ownership stop statements take L2's row and walk facts; those using `programReleasesOwners` also take that copied values left at a return own nothing.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.
@@ -587,7 +587,8 @@ Part L4's premise `rowsCover` asks that a written path of a non-primitive declar
 - rejected: an agent proposed checking only the layout of a call's written paths and proving that a reference's targets have its declared type; the architect rejected it for the owner, because that needs a new induction of unknown size, delaying every proof of the waiting frames.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
-Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer, join, atomic begin or end stands alone, rows name only reference parameters.
+L4's program form: scopes agree at joins, updates move or copy their target, other results land on dead or primitive places, transfers, joins, atomic begins and ends stand alone, rows name ref params.
+- replaced: allowing an update to overwrite a value it does not move only where its type is primitive was on main; the architect changed it for the owner, because the draft allows it for every type with copy, and the theorems said nothing of a program updating such a value.
 - rejected: an agent proposed allowing other operations before a transfer in its node and checking the old parameter targets just before handoff; the architect rejected it for the owner, because this adds an intermediate store check and a preservation proof that the modeled transfers do not need.
 - rejected: an agent proposed having the checker reject such graphs, extending the draft's rule that liveness agrees at a join; the owner rejected it, because it changes the specification and the checker while no real source program can write these graphs.
 - rejected: an agent proposed moving the release statement's tail-call premise here in place of the transfer's clause; the architect rejected it for the owner, because it admits a function with no parameter releasing a value in its transfer's node, and the release block would move its premise.
@@ -627,7 +628,7 @@ L4's event typing types what an initialization, assignment or share writes; real
 - rejected: an agent proposed realization check the shape at every event boundary once exchanges, takes and destructurings were found unchecked; the architect rejected it for the owner, because the conclusion would become an assumption and the evidence weaker.
 
 ### decision l4-checks-primitive-destinations-before-overwrite
-Where the graph relies on a primitive type to allow overwriting a pending destination, L4 checks that any value still present there at the end of the row fits that type.
+Where a primitive type, or copy at an update's target, lets a result overwrite a value, L4 checks at the row's end that the value there fits its type and that a copied target's owns nothing.
 - rejected: an agent proposed checking the shape of every intermediate write in the row; the architect rejected it for the owner, because every write would need type information and the machine records and their proofs would change more widely.
 
 ### decision l4-program-form-limits-referent-steps-at-bindings
@@ -711,13 +712,19 @@ L4's facts at a machine take from the machines passed up to it that objects atom
 - replaced: a conjunct of the realization that these objects live at every machine an execution reaches was on main; the architect changed it for the owner, because it asked for later machines before the next step was proved, so the count and this fact could not be proved in one induction.
 
 ### decision l4-row-paths-select-held-storage
-L4 compares the storage each effect path selects, so a captured length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
+L4 compares the storage each effect path selects, so an ordinary range's length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
 - replaced: Appending row steps to every target was on main; the architect changed it for the owner, because a captured length then overlapped a write to an element (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed requiring every effect path to select storage; the architect rejected it for the owner, because that excludes reading a captured length even when the write targets an independent binding.
 - rejected: an agent proposed a separate storage location for each captured length; the architect rejected it for the owner, because that extends the common model of places, overlap and validity and changes the parallel proofs.
+- replaced: leaving the length of selected map entries without a place as well was on main; the architect changed it for the owner, because programs the draft accepts would stay outside the safety proof.
+
+### decision lean-maps-hold-the-numbers-of-selected-entries
+The Lean model's map holds a fixed table whose place n holds the number n, and a selection of n entries has its length there, at the entries' depth.
+- rejected: an agent proposed pointing the length at the selecting key set's own `len`; the architect rejected it for the owner, because a function passed the entries has no name for that set, so the ownership check and the overlap proofs would change widely.
+- rejected: an agent proposed covering only a key set's `len` and `bytes`; the architect rejected it for the owner, because programs the draft accepts would stay outside the safety proof.
 
 ### decision l4-overlap-judgment-overlaps-unformed-places
-Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
+L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word or a map's number table, slot steps of mixed types or a non-injective cell.
 - rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
 
 ### decision l4-cover-prefix-tests-check-both-starting-shapes
@@ -729,7 +736,7 @@ For two reference parameters L4 checks each positive apart answer against the co
 - rejected: an agent proposed checking boundary dependencies only for filled and last slots; the architect rejected it for the owner, because each other use would still need to rule out answers without a caller comparison.
 
 ### decision l4-apart-answers-speak-of-a-range-base
-Part L4's `.apart` answer means that the places two paths select do not overlap and that neither side's place covers the base of a range the other selects, an empty range's too.
+Part L4's `.apart` answer means that what two paths select, map entries with the map's numbers, does not overlap and that neither side covers the base of a range the other selects, an empty one's too.
 - rejected: an agent proposed keeping the meaning, asking the answer only of parameter pairs the row lists, and an invariant conjunct that no place a parameter may write covers another's range base; the architect rejected it for the owner, because every merged block would prove the conjunct kept.
 
 ### decision lean-arrivals-are-read-in-one-pass-from-the-start
@@ -774,6 +781,11 @@ Each arrival of the Lean model's symbolic code lists its edge's values: a call's
 In the Lean machine and symbolic code, a test's edge into a block that runs no statement ends at a point of its own, so that a join's inputs come from distinct points.
 - rejected: an agent proposed that the machine or the arrival record carry the number of the edge taken; the architect rejected it for the owner, because the machine's control and the comparison of machines would change, and many proved theorems with them.
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
+
+### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
+Part L8 reads an overlap member run in order as an arrival, at its statement, of the activation that reached the site; the second member goes on from the state the first left.
+- rejected: an agent proposed keeping the meaning of an arrival and giving each member a symbolic code and state of its own; the architect rejected it for the owner, because one statement would have two states to prove equal and keep equal.
+- rejected: an agent proposed proving a step-by-step correspondence with the program without sites and carrying its conclusions over; the architect rejected it for the owner, because numbering and inputs differ, every chapter's premises would be converted, and it is the most work.
 
 ### decision lean-state-headers-save-a-rebound-reference
 At a loop's header part L8 keeps a rebound run, or a place known only by a prefix, as the iteration's saved reference; it names no endpoint of its own.
@@ -838,6 +850,14 @@ The Lean model gives an overlap site's view by its place in the program, and rea
 - replaced: giving a view by the origin and how many sites it reached before was on main; the architect changed it for the owner, because calls, branches and loops decide which site a count names, so the premise was false of ordinary programs.
 - rejected: an agent proposed the place in the program as the key throughout chapter 12; the architect rejected it for the owner, because nearly every merged statement and proof of the chapter would change, and other concurrency proofs would have to stop and wait.
 - rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
+
+### decision a-views-places-are-read-in-the-launchs-store
+In the Lean model a view's place stands for what it selects in the store of its site's launch, selected map entries with the map's numbers, a last `next` read as `free` and a last `last` as `filled`.
+- rejected: an agent proposed reading each place in the store before the access it covers, under a premise that the site is permitted; the architect rejected it for the owner, because the statement would change, and members' places from two stores need an induction over both members' steps.
+
+### decision view-answers-on-handles-take-two-typings-as-premises
+The Lean proof that sites' views tell where shared handles lie takes two premises: member writes are covered at their types, and shared handles lie only at places of a shared handle's type.
+- rejected: an agent proposed proving both premises in the same work; the architect rejected it for the owner, because the proofs of the views' cover and of what steps do to handles already make the same inductions.
 
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.

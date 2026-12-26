@@ -504,9 +504,9 @@ theorem entry_point (f : SourceFn) : (entryOf f).fn = f.name ∧ (entryOf f).cal
 
 theorem of_inj {a b : SourcePt} (ha : a.caller = none) (hb : b.caller = none) (fn : a.fn = b.fn)
     (h : SPt.of a = SPt.of b) : a = b := by
+  simp only [SPt.of_plain ha, SPt.of_plain hb, SPt.mk.injEq] at h
   obtain ⟨_, ap, aph, ac⟩ := a
   obtain ⟨_, bp, bph, bc⟩ := b
-  simp only [SPt.of, SPt.mk.injEq] at h
   simp_all
 
 /-! ## No point is listed twice -/
@@ -695,7 +695,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
           rw [eq]
           exact tagClass_entryInvariant i
       rw [same] at tagged
-      simp [SPt.of, tagClass_empty] at tagged
+      simp [SPt.of_plain e0caller, tagClass_empty] at tagged
   have n2 : K2.Nodup := by
     refine nodup_flatMap (fun e => (e.src, e.k)) _ _ liveKeys
       (fun e _ => (chain_facts f (sp.localInvariant f) e).2.1) (fun a ha b hb x hxa hxb => ?_)
@@ -703,7 +703,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨t', eq', tag'⟩ := m2of b hb x hxb
     rw [eq] at eq'
     have src' : SPt.of a.src = SPt.of b.src := by
-      simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+      simp only [SPt.of_plain (liveAt a ha).2.1, SPt.of_plain (liveAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
       exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
     have same : t = t' := congrArg SPt.tag eq'
     subst same
@@ -739,17 +739,17 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
               rw [eq]
               exact tagClass_headerInvariant i
           rw [same, hy] at tagged
-          simp [SPt.of, tagClass_empty] at tagged
+          simp [SPt.of_plain (arrives e he).2.2.1, tagClass_empty] at tagged
     · obtain ⟨_, ha⟩ := m3of a x hxa
       obtain ⟨_, hb⟩ := m3of b x hxb
       rcases ha with ⟨pa, ca⟩ | ⟨t, eq, fn, caller, loop⟩
-      · rcases hb with ⟨pb, _⟩ | ⟨t', eq', _⟩
+      · rcases hb with ⟨pb, _⟩ | ⟨t', eq', _, caller', _⟩
         · exact pa.symm.trans pb
         · rw [eq'] at ca
-          simp [SPt.of, tagClass_empty] at ca
+          simp [SPt.of_plain caller', tagClass_empty] at ca
       · rcases hb with ⟨_, cb⟩ | ⟨t', eq', fn', caller', loop'⟩
         · rw [eq] at cb
-          simp [SPt.of, tagClass_empty] at cb
+          simp [SPt.of_plain caller, tagClass_empty] at cb
         · have := of_inj caller caller' (fn.trans fn'.symm) (eq.symm.trans eq')
           subst this
           rw [loop] at loop'
@@ -800,7 +800,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       obtain ⟨t', eq', tag'⟩ := m5of b hb x hxb
       rw [eq] at eq'
       have src' : SPt.of a.src = SPt.of b.src := by
-        simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+        simp only [SPt.of_plain (exitAt a ha).2.1, SPt.of_plain (exitAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
         exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
       have same : t = t' := congrArg SPt.tag eq'
       subst same
@@ -816,14 +816,15 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
         · exact exit_tag (h.symm.trans h')
       rw [of_inj (exitAt a ha).2.1 (exitAt b hb).2.1 ((exitAt a ha).1.trans (exitAt b hb).1.symm) src', k]
   -- No point is in two parts.
-  have zero : ∀ t : SourcePt, tagClass (SPt.of t).tag = 0 := fun _ => tagClass_empty
+  have zero : ∀ {t : SourcePt}, t.caller = none → tagClass (SPt.of t).tag = 0 := fun h =>
+    (congrArg (fun p : SPt => tagClass p.tag) (SPt.of_plain h)).trans tagClass_empty
   have d12 : ∀ x ∈ K1, ∀ y ∈ K2, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hy).2
     rcases (m1 x hx).2 with h | h
     · omega
-    · rw [h, zero] at h2
+    · rw [h, zero e0caller] at h2
       omega
   have d13 : ∀ x ∈ K1, ∀ y ∈ K3, x ≠ y := by
     intro x hx y hy same
@@ -831,10 +832,10 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     rcases (m3 x hy).2 with h | ⟨t, q, eq, fn, caller, loop⟩
     · rcases (m1 x hx).2 with h' | h'
       · omega
-      · rw [h', zero] at h
+      · rw [h', zero e0caller] at h
         omega
     · rcases (m1 x hx).2 with h' | h'
-      · rw [eq, zero] at h'
+      · rw [eq, zero caller] at h'
         omega
       · have := of_inj caller e0caller (fn.trans e0fn.symm) (eq.symm.trans h')
         rw [this, e0loop] at loop
@@ -844,7 +845,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     subst same
     obtain ⟨t, eq, fn, caller, _, ne⟩ := m4 x hy
     rcases (m1 x hx).2 with h | h
-    · rw [eq, zero] at h
+    · rw [eq, zero caller] at h
       omega
     · exact ne (of_inj caller e0caller (fn.trans e0fn.symm) (eq.symm.trans h))
   have d15 : ∀ x ∈ K1, ∀ y ∈ K5, x ≠ y := by
@@ -853,22 +854,22 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     have h5 := (m5 x hy).2
     rcases (m1 x hx).2 with h | h
     · omega
-    · rw [h, zero] at h5
+    · rw [h, zero e0caller] at h5
       omega
   have d23 : ∀ x ∈ K2, ∀ y ∈ K3, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hx).2
-    rcases (m3 x hy).2 with h | ⟨t, q, eq, _⟩
+    rcases (m3 x hy).2 with h | ⟨t, q, eq, _, caller, _⟩
     · omega
-    · rw [eq, zero] at h2
+    · rw [eq, zero caller] at h2
       omega
   have d24 : ∀ x ∈ K2, ∀ y ∈ K4, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hx).2
-    obtain ⟨t, eq, _⟩ := m4 x hy
-    rw [eq, zero] at h2
+    obtain ⟨t, eq, _, caller, _⟩ := m4 x hy
+    rw [eq, zero caller] at h2
     omega
   have d25 : ∀ x ∈ K2, ∀ y ∈ K5, x ≠ y := by
     intro x hx y hy same
@@ -879,7 +880,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨t', eq', tag'⟩ := m5of b hb x hxb
     rw [eq] at eq'
     have src' : SPt.of a.src = SPt.of b.src := by
-      simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+      simp only [SPt.of_plain (liveAt a ha).2.1, SPt.of_plain (exitAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
       exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
     have same : t = t' := congrArg SPt.tag eq'
     subst same
@@ -900,7 +901,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     subst same
     obtain ⟨t', eq', fn', caller', loop', _⟩ := m4 x hy
     rcases (m3 x hx).2 with h | ⟨t, q, eq, fn, caller, loop⟩
-    · rw [eq', zero] at h
+    · rw [eq', zero caller'] at h
       omega
     · have := of_inj caller caller' (fn.trans fn'.symm) (eq.symm.trans eq')
       rw [this, loop'] at loop
@@ -909,16 +910,16 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     intro x hx y hy same
     subst same
     have h5 := (m5 x hy).2
-    rcases (m3 x hx).2 with h | ⟨t, q, eq, _⟩
+    rcases (m3 x hx).2 with h | ⟨t, q, eq, _, caller, _⟩
     · omega
-    · rw [eq, zero] at h5
+    · rw [eq, zero caller] at h5
       omega
   have d45 : ∀ x ∈ K4, ∀ y ∈ K5, x ≠ y := by
     intro x hx y hy same
     subst same
     have h5 := (m5 x hy).2
-    obtain ⟨t, eq, _⟩ := m4 x hx
-    rw [eq, zero] at h5
+    obtain ⟨t, eq, _, caller, _⟩ := m4 x hx
+    rw [eq, zero caller] at h5
     omega
   refine ⟨?_, fun x hx => ?_⟩
   · rw [keys, List.nodup_append, List.nodup_append, List.nodup_append, List.nodup_append]
@@ -1104,14 +1105,67 @@ theorem fn_fed (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
 
 theorem settledFn_built (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
     (f : SourceFn) : ∃ settled, (settledFn prm sp src steps f).table = (buildFn prm sp src f settled).table ∧
-      (settledFn prm sp src steps f).arrivals = (buildFn prm sp src f settled).arrivals := by
+      (settledFn prm sp src steps f).arrivals = (buildFn prm sp src f settled).arrivals ∧
+      (settledFn prm sp src steps f).nexts = (buildFn prm sp src f settled).nexts := by
   unfold settledFn
   dsimp only
   split
-  · exact ⟨[], rfl, rfl⟩
+  · exact ⟨[], rfl, rfl, rfl⟩
   · split
-    · exact ⟨_, rfl, rfl⟩
-    · exact ⟨[], rfl, rfl⟩
+    · exact ⟨_, rfl, rfl, rfl⟩
+    · exact ⟨[], rfl, rfl, rfl⟩
+
+/-- A function lists the next-header inputs of points of its table, each
+once. -/
+theorem nexts_in_table (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
+    ((buildFn prm sp src f settled).nexts.map (·.1)).Sublist
+      ((buildFn prm sp src f settled).table.map (·.1)) := by
+  have nexts : (buildFn prm sp src f settled).nexts =
+      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1) := by
+    unfold buildFn
+    rw [entry]
+    rfl
+  have head : ∀ q part, fnHeaderPart prm sp src f settled q = some part →
+      ∃ into tail, part.1 = (part.2.1.1, into) :: tail := by
+    intro q part h
+    unfold fnHeaderPart headerPartOf at h
+    dsimp only at h
+    split at h
+    · rename_i e0 vs0 entering header0 rest found
+      cases o : Kernel.headerOf prm sp src f q e0.dst (liveEdges prm sp src f) with
+      | none => rw [o] at h; cases h
+      | some opened =>
+        rw [o] at h
+        simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
+        subst h
+        exact ⟨_, _, rfl⟩
+    · cases h
+  have parts : ∀ l : List (HeaderPart σ), (∀ part ∈ l, ∃ into tail, part.1 = (part.2.1.1, into) :: tail) →
+      ((l.map (·.2.1)).map (·.1)).Sublist ((l.flatMap (·.1)).map (·.1)) := by
+    intro l
+    induction l with
+    | nil => intro _; exact List.Sublist.slnil
+    | cons part rest ih =>
+      intro each
+      obtain ⟨into, tail, shape⟩ := each part List.mem_cons_self
+      rw [List.flatMap_cons, shape]
+      simp only [List.map_cons, List.cons_append, List.map_append]
+      exact ((ih fun x hx => each x (List.mem_cons_of_mem _ hx)).trans
+        (List.sublist_append_right _ _)).cons_cons _
+  rw [buildFn_table prm sp src f settled entry, nexts]
+  refine (parts _ fun part hp => ?_).trans (List.Sublist.map _ ?_)
+  · obtain ⟨q, _, hq⟩ := List.mem_filterMap.1 hp
+    exact head q part hq
+  · exact ((List.sublist_append_right _ _).trans (List.sublist_append_left _ _)).trans
+      (List.sublist_append_left _ _)
+
+theorem flatMap_sublist {α β : Type} {F G : α → List β} : ∀ l : List α, (∀ a ∈ l, (F a).Sublist (G a)) →
+    (l.flatMap F).Sublist (l.flatMap G)
+  | [], _ => List.Sublist.slnil
+  | a :: l, h => by
+    rw [List.flatMap_cons, List.flatMap_cons]
+    exact (h a List.mem_cons_self).append (flatMap_sublist l fun b hb => h b (List.mem_cons_of_mem _ hb))
 
 /-- The code of one function of a source, as the source's code takes it. -/
 abbrev partOf (R : Reader) (src : SourceProgram) (f : SourceFn) : FnCode (R.setting src) :=
@@ -1132,7 +1186,7 @@ theorem part_built (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
       (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
       (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals := by
   intro f hf
-  obtain ⟨settled, t, a⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+  obtain ⟨settled, t, a, _⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   exact ⟨settled, sig, entry, t, a⟩
 
@@ -1171,14 +1225,29 @@ theorem entered_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts s
     rw [found] at none'
     exact absurd rfl none'
 
-/-- The order of an accepted program's symbolic code is ordered. -/
-theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
-    SymCode.Ordered (R.symbolic src) := by
+/-- The headers with next-header inputs are listed once, as points of the
+table. -/
+theorem nexts_listed (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
+    ((R.symbolic src).nexts.map (·.1)).Sublist ((R.symbolic src).table.map (·.1)) := by
+  have nexts : (R.symbolic src).nexts = (R.source src).fns.flatMap fun f => (partOf R src f).nexts := by
+    change ((R.source src).fns.map (partOf R src)).flatMap (·.nexts) = _
+    rw [List.flatMap_map]
+  rw [nexts, symbolic_table, List.map_flatMap, List.map_flatMap]
+  refine flatMap_sublist _ fun f hf => ?_
+  obtain ⟨settled, t, _, n⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  rw [t, n]
+  exact nexts_in_table _ _ _ f settled entry
+
+/-- The table of an accepted program's symbolic code takes states only from
+points of the order, which so has every point of the table. -/
+theorem table_fed (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    ∀ x ∈ (R.symbolic src).table, ∀ d ∈ x.2.deps, d ∈ (R.symbolic src).order := by
+  intro x hx d hd
   let c := R.symbolic src
   have table : c.table = _ := symbolic_table R src
   have nodup : (c.table.map (·.1)).Nodup := table_nodup R src reads
   have order : c.order = topo c.table := rfl
-  refine ordered_of order nodup fun x hx d hd => ?_
   have maximal : Maximal c.order c.table := fun y hy deps => by
     rw [order] at deps ⊢
     exact (topo_spec c.table nodup).2.2.2 y hy deps
@@ -1200,6 +1269,11 @@ theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (re
   obtain ⟨here, deps⟩ := states_fed c (R.derives src) (SPt.of m) st found
   refine ⟨here, fun i hi d hd => ?_⟩
   exact deps d (by rw [into_entry nodup (sub _ hi)]; exact hd)
+
+/-- The order of an accepted program's symbolic code is ordered. -/
+theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
+    SymCode.Ordered (R.symbolic src) :=
+  ordered_of rfl (table_nodup R src reads) (table_fed R src accepts reads)
 
 end Kernel.DescribeProof.Formed
 

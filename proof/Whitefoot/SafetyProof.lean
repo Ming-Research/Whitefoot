@@ -4,6 +4,7 @@ import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.LaunchPlacesProof
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.ConcurrencyProof.SourceStops
 
@@ -38,7 +39,9 @@ records (#762). Three things stand between them.
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
 premise of `ChapterPremises`, and the item that owes it;
-`S5-PREMISES/1882.md` beside it does so for chapter 12.
+`S5-PREMISES/1882.md` and `S5-PREMISES/2067.md` beside it do so for chapter 12,
+and `S5-PREMISES/1915.md` has the rows that parallel groups concern; each holds
+where it differs from the list.
 -/
 
 namespace Kernel
@@ -61,9 +64,9 @@ the views read at its launches. -/
 theorem ContextPremises.faithful (h : ContextPremises w src env) :
     AfterRaceFree (R.code src) env fun m =>
       StepsFaithful (R.code src) env (R.judges src) (viewsAt (R.code src) (R.views src) m)
-        (denotesAt (R.code src) env w.denotes m) m :=
-  .of_parts h.covered (siteCode_launchesFit h.sites h.views w.denotes) h.waits h.places h.counted
-    (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names)
+        (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m) m :=
+  .of_parts h.covered (siteCode_launchesFit h.sites h.views (launchDenotes (w.launchReading src))) h.waits
+    h.places h.counted (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed h.names)
 
 /-- No execution has a race, by induction on its steps: the start's trace is
 empty, and a step from a machine with no race is faithful, so chapter 12's
@@ -71,6 +74,9 @@ statement gives the next machine none. -/
 theorem racesExcluded (races : ChapterTwelveRaceFree)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env) : RaceFreeRuns (R.code src) env := by
+  have separate : LaunchesSeparate (R.code src) env (R.judges src) (R.views src)
+      (launchDenotes (w.launchReading src)) :=
+    launchesSeparate (r := w.launchReading src) h.views h.own7 h.facts h.apart
   have along : ∀ m n : Machine SourcePt, Reaches (R.code src) env m n →
       Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach
@@ -80,8 +86,9 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
       intro start free
       have next := start.tail hs
       exact ih next (races SiteCode SourcePt R.OverlapPlace (R.code src) env (R.judges src)
-        (viewsAt (R.code src) (R.views src) m') (denotesAt (R.code src) env w.denotes m') m'
-        (h.separation m m' s start free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (viewsAt (R.code src) (R.views src) m')
+        (denotesAt (R.code src) env (launchDenotes (w.launchReading src)) m') m'
+        (separate m m' s start free hs) (LaunchViews.permittedChoice_viewsAt choice next)
         (siteCode_startArgsAreValues _) next (h.faithful m m' s start free hs))
   intro m reach
   refine along _ m reach (.refl _) ?_
@@ -92,7 +99,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
   cases race
 
 /-- The symbolic code describes the code: every execution has a newest
-machine, which is of one of the three kinds. -/
+machine, which is of one of the two kinds. -/
 theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : RaceFreeRuns (R.code src) env) :
     Describes (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of := by
@@ -100,8 +107,7 @@ theorem StatePremises.describes (h : StatePremises (R := R) src env) (free : Rac
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    rcases memberKinds m with kind | kind | kind
-    · exact h.noMember.describes free m prior ex kind
+    rcases memberKinds m with kind | kind
     · exact h.inOrder.describes free m prior ex kind
     · exact h.overlapped.describes free m prior ex kind
 
@@ -113,8 +119,7 @@ theorem StatePremises.stops (h : StatePremises (R := R) src env) (free : RaceFre
     StopsExcluded (R.code src) env .operations := by
   intro m s why reach stuck
   obtain ⟨prior, ex⟩ := execution_of_reaches reach
-  rcases memberKinds m with kind | kind | kind
-  · exact h.noMember.stops free m prior ex kind (cov _ ex) s why stuck
+  rcases memberKinds m with kind | kind
   · exact h.inOrder.stops free m prior ex kind (cov _ ex) s why stuck
   · exact h.overlapped.stops free m prior ex kind (cov _ ex) s why stuck
 
@@ -166,7 +171,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners h.ownership.waits (h.ownership.contents free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with

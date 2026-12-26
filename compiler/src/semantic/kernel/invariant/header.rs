@@ -24,16 +24,17 @@
 //! walked, judge those inputs in source order, before any shared update.
 //!
 //! The active checker records a loop's affine header invariants; one
-//! written as a range clause its range judgment judges with no record, so
-//! the walk owes it as a draft-only goal ([`DraftKind::RangeHeaderInvariant`])
-//! in the same batch.
+//! written as a range clause its range judgment judges with no record, and one
+//! it has no form of nothing of it judges, so the walk owes each as a
+//! draft-only goal ([`DraftKind::RangeHeaderInvariant`],
+//! [`DraftKind::MovedHeaderInvariant`]) in the same batch.
 
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
 use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
-use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, relation_bounds};
-use super::super::relation::{DomainSide, Root, Subscript, Version, Written};
+use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, selection_goal};
+use super::super::relation::{DomainSide, Root, Selection, Version, Written};
 
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
@@ -50,14 +51,14 @@ use crate::semantic::model::CheckedLoopId;
 
 /// One member of a loop's batch: its record, where the active checker
 /// forms one, the node it is owed at, the contract that writes it, its
-/// relation, and the record of each subscript it reads.
+/// relation, and each subscript it reads with its record, where it has one.
 #[derive(Clone, Debug)]
 pub(crate) struct Member<'c> {
     record: Option<u32>,
     site: &'c NodePath,
     contract: &'c Contract,
     relation: &'c FormedRelation<Read>,
-    bounds: Vec<(u32, &'c Subscript)>,
+    bounds: Vec<(Option<u32>, Selection<'c>)>,
 }
 
 /// The inputs of one batch are the cleaned-up, unmerged predecessors
@@ -71,8 +72,8 @@ pub(crate) struct Batch<'c> {
 }
 
 /// The header invariants the header `header` of the loop `id` owes, in
-/// written order: each record's, and each range invariant's, which has
-/// none. One whose relation the walk cannot form is stopped with why, or
+/// written order: each record's, and each range or moved invariant's, which
+/// has none. One whose relation the walk cannot form is stopped with why, or
 /// counted as unformed where it has no record.
 fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: CheckedLoopId) -> Vec<Member<'c>> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
@@ -99,24 +100,35 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
                     site: &entry.site,
                     contract,
                     relation,
-                    bounds: owed_reads(function, contract, RelationPlace::LoopHeaderInvariant, &entry.site),
+                    bounds: owed_reads(function, contract, RelationPlace::LoopHeaderInvariant, &entry.site)
+                        .into_iter()
+                        .map(|(record, subscript)| (Some(record), Selection::Subscript(subscript)))
+                        .collect(),
                 }),
             },
         }
     }
     let at = Point { block: header, index: 0 };
-    let ranges = function.range_facts.loops.get(&id);
-    for clause in ranges.into_iter().flat_map(|range| &range.invariants) {
-        match contracts.header_invariant(function.id, &clause.node) {
+    let unrecorded = function.range_facts.loops.get(&id);
+    let nodes = unrecorded
+        .into_iter()
+        .flat_map(|counted| counted.invariants.iter().map(|clause| &clause.node).chain(&counted.moved));
+    for node in nodes {
+        match contracts.header_invariant(function.id, node) {
             None => walk.open(at, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
                 Err(why) => walk.open(at, Unsupported::Unformed(why.clone())),
                 Ok(relation) => members.push(Member {
                     record: None,
-                    site: &clause.node,
+                    site: node,
                     contract,
                     relation,
-                    bounds: Vec::new(),
+                    // A range clause's reads owe nothing beside its own claim
+                    // [REL-4].
+                    bounds: match relation {
+                        FormedRelation::Plain(_) => contract.selections().into_iter().map(|selection| (None, selection)).collect(),
+                        FormedRelation::Forall(_) => Vec::new(),
+                    },
                 }),
             },
         }
@@ -263,9 +275,13 @@ fn judge_input(
     let mut proved = Vec::with_capacity(members.len());
     for member in members {
         let mut bounded = true;
-        for (record, subscript) in &member.bounds {
+        for (record, selection) in &member.bounds {
             let place = RelationPlace::LoopHeaderInvariant;
-            let formed = relation_bounds(walk, state, &binder, place, member.contract, subscript, &assuming)?;
+            let formed = selection_goal(walk, state, &binder, place, member.contract, *selection, &assuming)?;
+            let Some(record) = record else {
+                bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedHeaderReads, (member.site, formed))?;
+                continue;
+            };
             let answer = walk.answered(state, derivation, point, *record, formed)?;
             bounded &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
             if let Some(answer) = answer {
@@ -293,11 +309,14 @@ fn judge_input(
             site: Some(member.site.clone()),
             clause: Some(member.contract.spelling.clone()),
             relation: Some(member.site.clone()),
-            drafts: Vec::new(),
             stated: None,
         };
         let Some(record) = member.record else {
-            let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
+            let kind = match member.relation {
+                FormedRelation::Plain(_) => DraftKind::MovedHeaderInvariant,
+                FormedRelation::Forall(_) => DraftKind::RangeHeaderInvariant,
+            };
+            let outcome = walk.draft(state, derivation, point, kind, formed)?;
             proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };

@@ -1,0 +1,23 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn keep(old: Own, seen: &u64) -> result: Own pure {
+  return move old;
+}
+
+fn probe(start: Own, other: Own) -> result: u64 pure {
+  doc "REF-2, GRAM-13: The update takes w before its later argument is evaluated, and that argument uses a field reference through a reference into w.";
+  let w = move start;
+  let o = move other;
+  let p = &w;
+  set w = keep(old: move w, seen: &p^.n);
+  return w.n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

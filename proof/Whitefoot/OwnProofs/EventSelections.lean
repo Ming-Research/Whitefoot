@@ -68,12 +68,36 @@ theorem covers_sibling {z : Sel} (sibs : SibsO (some z)) {P a b : Place} (ha : a
       omega
 
 /-- A place that is equal to or apart from each place selected below those of
-`z` is strictly above none of the places of `z`. -/
+`z` is strictly above none of the places of `z`, where it is not the row of
+slots `z` is in. -/
 theorem not_above {X Y z : Sel} (sibs : SibsO (some z)) (below : Joins.Encloses (some z) Y.places Y.base?)
     (each : EqOrApart (some X) (some Y)) {P Q q : Place} (hP : P ∈ X.places) (hQ : Q ∈ Y.places) (hq : q ∈ z.places)
-    (over : P.covers q = true) : q.path.length ≤ P.path.length := by
+    (slots : ∀ b es, z = .elems b es → P ≠ b.below [Layout.slots]) (over : P.covers q = true) : q.path.length ≤ P.path.length := by
   refine Nat.le_of_not_lt fun strict => ?_
   obtain ⟨r, hr, above⟩ := below.1 Q hQ
+  rcases hr with hr | ⟨b, es, n, eq, _, rfl⟩
+  rotate_left
+  · -- `Q` is at or under the length of the entries `z` holds
+    obtain rfl := Option.some.inj eq
+    obtain ⟨k, rfl⟩ := sibs q hq
+    obtain ⟨root, inside⟩ := ov_covers_iff.mp over
+    have inside : P.path <+: (b.path ++ [Layout.slots]) ++ [k] := by simpa [Place.below] using inside
+    rcases List.prefix_concat_iff.mp inside with same | inside
+    · simp [Place.below, same] at strict
+    rcases List.prefix_concat_iff.mp inside with same | inside
+    · refine slots b es rfl ?_
+      have parts := congr (congrArg Place.mk root.symm) same
+      exact parts
+    have cover : P.covers (b.below [Layout.lengths, n]) = true :=
+      ov_covers_iff.mpr ⟨root, inside.trans (List.prefix_append _ _)⟩
+    have all := ov_covers_trans cover above
+    rcases each P hP Q hQ with eq | apart
+    · subst eq
+      have le := (ov_covers_iff.mp above).2.length_le
+      have small := inside.length_le
+      simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at le
+      omega
+    · simp [Place.overlaps, all] at apart
   obtain ⟨cover, strict⟩ := covers_sibling sibs hq hr over strict
   have all := ov_covers_trans cover above
   rcases each P hP Q hQ with eq | apart
@@ -122,6 +146,21 @@ def Begins (I : Inside d pre post e) (p : RPlace Ty) (z : Sel) : Prop :=
   (∃ r held, holderOf d.context p = some r ∧ I.s₁.root? (.binding d.f.act r) = some held ∧ held.sel? = some z) ∨
     (holderOf d.context p = none ∧ ∃ R, z = .one ⟨R, []⟩ ∧
       ((∃ y, p.root = .binding y ∧ R = .binding d.f.act y) ∨ ∃ y, p.root = .constant y ∧ R = .constant y))
+
+/-- The base of a range a valid reference variable holds at the boundary is a
+storage. -/
+theorem held_storage (I : Inside d pre post e) {r : String} (valid : FirstEvent.Valid (d.after pre).holders r) {held : Held}
+    (root : I.s₁.root? (.binding d.f.act r) = some held) {b : RunBase} {es : List Place}
+    (sel : held.sel? = some (.elems b es)) :
+    ∃ t, RowEdit.storageAt d.R.tc I.s₁ (d.R.rootTy d.st.frames I.s₁) b = some t := by
+  obtain ⟨g, found, ok⟩ := valid
+  have name : g.name = r := by simpa using List.find?_some found
+  subst name
+  obtain ⟨w, selected, qualified, _⟩ := I.B.held g (List.mem_of_find?_eq_some found) ok
+  obtain ⟨stored, places, _⟩ := selectedIn_iff.mp selected
+  have stored : I.s₁.root? (.binding d.f.act g.name) = some w.held := stored
+  obtain rfl := Option.some.inj (stored.symm.trans root)
+  exact (RowEditAccess.targets_typed (h := g) places qualified).2 b (RowFormedStep.held_parts sel).2
 
 theorem Begins.same {I : Inside d pre post e} {p : RPlace Ty} {z z' : Sel} (h : Begins I p z) (h' : Begins I p z') :
     z = z' := by
@@ -286,7 +325,7 @@ theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nm : ∀ 
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
   simp only [accessHeld] at held
   split at held
-  · have typed := (Bool.and_eq_true_iff.mp held).2
+  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [nonread])] at typed
     split at typed
@@ -311,8 +350,8 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
   simp only [accessHeld] at held
   split at held
   · rename_i x fresh
-    have within : acc.place ∈ x.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1
-    obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp held).2 nm ty).rooted
+    have within : acc.place ∈ x.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+    obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2 nm ty).rooted
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
     exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid within
       (Option.isSome_iff_exists.mpr ⟨T, by rw [← types]; exact top⟩), within⟩
@@ -331,10 +370,10 @@ theorem args_apart (I : Inside d pre post e) : argumentsApart d.context (d.after
   exact RowShares.nodeArgs_split d.context pre d.input e _ aj
 
 /-- What the judgment answers of two locations holds of what they select. -/
-theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
+theorem chosen_compared (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
     (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
-    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y)
-    (apart : overlapsLoc d.R.tc d.context.proves l r = false) : x.beside y := by
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y) :
+    RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
   have answers := RowKeyEdits.answers_under I.S.row (KeyVals.refl _)
   have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
@@ -342,7 +381,13 @@ theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {
   have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.S.store d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩
-  exact (RowComparison.compare facts hx hy).2.2 apart
+  exact RowComparison.compare facts hx hy
+
+theorem chosen_beside (I : Inside d pre post e) {G : TargetMap} {l r : Loc Ty} {x y : Sel}
+    (hx : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G l x)
+    (hy : RowComparison.Selected d.R.tc (d.R.val d.m d.f) I.S.store d.f.act G r y)
+    (apart : overlapsLoc d.R.tc d.context.proves l r = false) : x.beside y :=
+  (chosen_compared I hx hy).2.2 apart
 
 /-- The places an exchange's two operands select are equal or apart. -/
 theorem exchange_chosen {p q : RPlace Ty} (I : Inside d pre post (.swap p q)) {G : TargetMap} {x y : Sel}

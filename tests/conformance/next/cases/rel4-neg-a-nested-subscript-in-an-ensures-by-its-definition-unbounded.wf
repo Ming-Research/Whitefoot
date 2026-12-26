@@ -1,0 +1,12 @@
+fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  define width = a^[b^[i].len].len;
+  requires i < b^.len;
+  ensures r <= width;
+} {
+  doc "The postcondition names a definition of a length below a nested subscript, and nothing bounds the outer subscript.";
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
