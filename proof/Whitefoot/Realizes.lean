@@ -1593,15 +1593,24 @@ def RPlace.lengthBeside (p : RPlace Ty) : Option (RPlace Ty) :=
 
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
-parameter in the row, a `writes` entry where `write`. A read of the word `cap`
-also lies under an entry over the `len` of the same storage: a run's length is
-the element total it holds there, which forming `&s^.all` reads
-(`StepR.positionWords`), and a row that states it states `s.len` [EFF-2]. A remaining referent
+parameter in the row, a `writes` entry where `write`. A remaining referent
 step could select a different root from the one the row judges [EFF-2]. A
 location rooted at a named constant is only read: no row writes a path rooted
 at a const item [CONST-2], and such a place is never writable [SET-1], so a
 write, a consumption, an update's target or a substituted `writes` entry there
 is refused. -/
+def underEntry (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
+    Bool :=
+  !l.known.hasDeref &&
+    match l.root with
+    | .refParam x => row.any (entryCovers tc pr x write l.known)
+    | .constant _ => !write
+    | _ => true
+
+/-- `underEntry`, where a read of the word `cap` also lies under an entry over
+the `len` of the same storage. This holds of every access `rowsCover` accepts,
+whatever the storage; `rowsCover` itself takes an entry over `len` for the word
+`cap` of segmented storage only (`accessUnderRow`). -/
 def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
   !l.known.hasDeref &&
@@ -1651,6 +1660,53 @@ theorem underRow_of {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List Row
   · refine .inl (Bool.and_eq_true_iff.mpr ⟨rfl, ?_⟩)
     rw [hp]
     exact List.any_eq_true.mpr beside
+
+/-- A resolved location at a reference parameter is under an entry that covers
+it. -/
+theorem underEntry_of {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (resolved : l.known.hasDeref = false) (root : l.root = .refParam x)
+    (h : ∃ e ∈ row, entryCovers tc pr x write l.known e = true) : underEntry tc pr row write l = true := by
+  unfold underEntry
+  rw [resolved, root, Bool.not_false, Bool.true_and]
+  exact List.any_eq_true.mpr h
+
+theorem underRow_of_entry {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool}
+    {l : Loc Ty} (h : underEntry tc pr row write l = true) : underRow tc pr row write l = true := by
+  unfold underEntry at h
+  obtain ⟨resolved, h⟩ := Bool.and_eq_true_iff.mp h
+  cases root : l.root with
+  | refParam x =>
+    rw [root] at h
+    exact underRow_of ((Bool.not_eq_true' _).mp resolved) root (.inl (List.any_eq_true.mp h))
+  | constant c =>
+    rw [root] at h
+    unfold underRow
+    rw [resolved, root]
+    exact h
+  | binding y => unfold underRow; rw [resolved, root]; rfl
+  | state y => unfold underRow; rw [resolved, root]; rfl
+
+/-- Whether an access is of the word `cap` of segmented storage. The word holds
+the run's element total, which the draft calls the run's `len`, and forming
+`&s^.all` reads it (`StepR.positionWords`). The word `cap` of any other storage
+is its capacity, which `len` does not name. -/
+def SAccess.ofTotal (c : Ctx Ty) (a : SAccess Ty) : Bool :=
+  a.place.any fun p => p.lengthBeside.isSome &&
+    (c.body.placeTy c.tc { p with steps := p.steps.dropLast }).any c.tc.segmented
+
+/-- Whether each location of an access lies under an entry of the row
+(`underEntry`), or, for a read of a run's element total (`SAccess.ofTotal`),
+under one over the run's `len` [EFF-2]. -/
+def accessUnderRow (c : Ctx Ty) (row : List RowEntry) (a : SAccess Ty) : Bool :=
+  a.locs.all fun l => underEntry c.tc c.proves row (a.kind != .read) l ||
+    (a.ofTotal c && underRow c.tc c.proves row (a.kind != .read) l)
+
+theorem accessUnderRow_loc {c : Ctx Ty} {row : List RowEntry} {a : SAccess Ty} (h : accessUnderRow c row a = true)
+    {l : Loc Ty} (hl : l ∈ a.locs) : underRow c.tc c.proves row (a.kind != .read) l = true := by
+  unfold accessUnderRow at h
+  rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp h l hl) with own | total
+  · exact underRow_of_entry own
+  · exact (Bool.and_eq_true_iff.mp total).2
 
 /-- The paths behind an answer must themselves select, including a
 range's base when its element list is empty. -/
@@ -1748,16 +1804,15 @@ Each path or cover anchor must be resolved in the state before its event
 types of written places (`writtenStructural`). -/
 def rowsCover (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   structuralWritesCovered tc pr prog && programEvsAll tc pr prog fun _ b c st e =>
-    let under := fun (write : Bool) (l : Loc Ty) => underRow c.tc c.proves b.row write l
     -- A node's temporaries are bindings, which no row covers, so their index does not matter.
-    (evAccesses oneRead c st 0 e).all (fun acc => acc.locs.all (under (acc.kind != .read))) &&
+    (evAccesses oneRead c st 0 e).all (accessUnderRow c b.row) &&
     (match e.calledRow prog with
-     | some (sub, _) => sub.all fun (_, k, p) => (resolve st p).all (under (k == .writes))
+     | some (sub, _) => sub.all fun (_, k, p) => (resolve st p).all (underEntry c.tc c.proves b.row (k == .writes))
      | none => true) &&
     (match e with
-     | .update p .. => (resolve st p).all (under true)
+     | .update p .. => (resolve st p).all (underRow c.tc c.proves b.row true)
      | .atomicBegin x h g =>
-       (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all fun acc => acc.locs.all (under false)
+       (Ev.guardAccesses oneRead c st (.atomicBegin x h g)).all (accessUnderRow c b.row)
      | _ => true)
 
 /-- Whether every call and atomic update records as its written paths
