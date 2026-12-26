@@ -2476,7 +2476,9 @@ theorem hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P
     {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
     (res : R.result m st f = .ok t evs (.host name args waits dest writes n)) :
-    ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := pushed_at h run res
+    ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root :=
+  have pushed : ∀ q ∈ dest :: writes, Before f.act q.root := pushed_at h run res
+  fun q hq => (pushed q hq).accessible
 
 /-- The places the call a strand waits for the host at names are ones its
 first frame's activation reaches. -/
