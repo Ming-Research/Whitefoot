@@ -68,8 +68,9 @@ theorem complete_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.cod
   refine ⟨?_, ?_, _, found, run.2.2.2.2.1, ?_, rfl⟩
   · rw [eq]
     exact (StackOrder.complete_store [o] ok).trans (Machine.afterRow_store m st.id store evs)
-  · rw [eq]
-    exact complete_trace ((Machine.afterRow_record _ _ _ _).trans hfrom.2.1.1) ok
+  · have traced := complete_trace ((Machine.afterRow_record _ _ _ _).trans hfrom.2.1.1) ok
+    rw [eq]
+    exact traced
   · show List.filterMap _ (pend ++ st.pending) = []
     rw [run.2.2.2.1, List.append_nil]
     refine List.filterMap_eq_nil_iff.2 fun it mem => ?_
@@ -108,8 +109,11 @@ theorem valid_completed (g : StrandId) (mine : r.strand? = some s)
       obtain ⟨i, last⟩ := last valid
       exact Creation.valid_push last valid _ (last_unbinding quiet) (fun ev h => by simp [invEvOf] at h)
         (completes.trans spared)
-  rw [Creation.append_cons, Creation.append_nil, Creation.append_cons, Creation.append_nil,
-    valid_after_quiet (fun _ _ _ h => nomatch h) (by simp [invEvOf]) (fun _ h => nomatch h), first]
+  have ends : refValid ((t.push ⟨s, .atomicEnd o, g, false⟩).push ⟨s, .handleEnd o, g, false⟩) r =
+      refValid (t.push ⟨s, .atomicEnd o, g, false⟩) r :=
+    valid_after_quiet (e := ⟨s, .handleEnd o, g, false⟩) (fun _ _ _ h => nomatch h) (by simp [invEvOf])
+      fun _ h => nomatch h
+  rw [Creation.append_cons, Creation.append_nil, Creation.append_cons, Creation.append_nil, ends, first]
 
 /-- With that trace as its history an arrival is one the root of the object's
 state has left. -/
