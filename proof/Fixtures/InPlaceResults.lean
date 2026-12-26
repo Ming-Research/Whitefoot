@@ -112,9 +112,10 @@ def programs : List (String × String) :=
    ("a written type", program "" ["  let x = narrowed::<u64, u32>(a: 4294967301_u64);", "  let y = x;"]),
    ("returned", returned []), ("returned, with a release", returned ["let keep = 1_u64;"])]
 
-/-- The programs whose code reads the result at no arrival: one drops it, and
-the row of each other ends the activation with it. -/
-def unread : List String := ["failure", "dropped", "returned"]
+/-- The programs whose code has the result in no root at an arrival: one drops
+it, the row of two others ends the activation with it, and the last keeps it in
+the hidden slot its return gives, which no root is. -/
+def unread : List String := ["failure", "dropped", "returned", "returned, with a release"]
 
 #eval show IO Unit from
   let found := programs.filterMap fun x => if (failures x.2).isEmpty then none else some (x.1, failures x.2)

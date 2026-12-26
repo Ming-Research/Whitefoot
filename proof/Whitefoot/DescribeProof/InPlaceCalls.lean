@@ -117,7 +117,8 @@ theorem args_alike {params' : List (RootEntry σ.toRelSetting)} (args : ReturnAr
   have both := named.trans args.1.symm
   have names : params.map (·.name) = params'.map (·.name) := by
     have h := congrArg (List.map Prod.fst) both
-    simpa only [List.map_map] using h
+    rw [List.map_map, List.map_map] at h
+    exact h
   refine ⟨named, by rw [names]; exact args.2.1, fun e he => ?_⟩
   obtain ⟨e', mem, name, ty, same⟩ := entries_alike both held e he
   have one := args.2.2 e' mem
@@ -156,19 +157,20 @@ theorem entryRoots_known {sig : EntrySig σ} (plain : ∀ p ∈ sig.params, p.2.
   obtain ⟨x, ty, isRef⟩ := p
   have value : isRef = false := plain _ hp
   subst value
-  rfl
+  show ((b.addNode (entryVerName x) (.ver .base) ty).setRoot x (entryVerName x)).known = b.known
+  exact StateProof.Extend.addNode_known b _ _ _
 
 theorem compared_none (accesses : info.valueAccesses = []) (plain : ∀ p ∈ info.ctx.params, σ.referent p.2 = none)
     (s : Store) : callCompared σ st info v s params = true := by
-  have known := entryRoots_known (sig := { fn := info.callee, contract := info.contract, ctx := info.ctx,
-      params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }) fun p hp => by
+  have known := entryRoots_known (sig :=
+      { fn := info.callee, contract := info.contract, ctx := info.ctx,
+        params := info.ctx.params.map fun (x, ty) => (x, ty, (σ.referent ty).isSome) }) fun p hp => by
     obtain ⟨⟨x, ty⟩, mem, rfl⟩ := List.mem_map.1 hp
     show (σ.referent ty).isSome = false
     rw [plain _ mem]
     rfl
   unfold callCompared
-  simp only [accesses, List.mapM_nil, comparedApart, comparisonParts, known]
-  rfl
+  simp only [accesses, List.mapM_nil, comparedApart, comparisonParts, known] <;> rfl
 
 /-! ## The store the arguments leave -/
 
@@ -599,7 +601,8 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePr
   cases declared.symm.trans declared'
   have tys : params.map (·.ty) = d.ctx.params.map (·.2) := by
     have same := congrArg (List.map Prod.snd) (args_.1.trans (by rw [ctx]))
-    simpa only [List.map_map] using same
+    rw [List.map_map] at same
+    exact same
   have resultTyped : (R.setting src).typed r d.resultTy = true := by
     refine typed ws r ?_ ran
     rw [← tys]

@@ -120,14 +120,14 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Startless (edge k q acts call owns) :=
     fun _ _ _ _ _ => startless_mk
-  have hWith : ∀ est (k : Nat) q dc after holder, Startless (callEdgeWith est k q dc after holder) := by
-    intro est k q dc after holder
+  have hWith : ∀ est (k : Nat) q dc after, Startless (callEdgeWith est k q dc after) := by
+    intro est k q dc after
     simp only [callEdgeWith]
     split
     · exact startless_mk
     · exact startless_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Startless (callEdge k q dc after holder) :=
-    fun k q dc after holder => hWith [] k q dc after holder
+  have hCall : ∀ (k : Nat) q dc after, Startless (callEdge k q dc after) :=
+    fun k q dc after => hWith [] k q dc after
   have hBranches : ∀ acts c, Startless (branches acts c) :=
     fun _ _ => startless_append (hEdge _ _ _ _ _) (hEdge _ _ _ _ _)
   have hArms : ∀ acts after v m, Startless (armEdges acts after v m) := by
@@ -145,8 +145,8 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact hEnding _ _ _
     · exact startless_flat fun x hx => hEdge _ _ _ _ _
-  have hReturningCall : ∀ (k : Nat) dc after holder, Startless (returningCall k dc after holder) := by
-    intro k dc after holder
+  have hReturningCall : ∀ (k : Nat) dc after, Startless (returningCall k dc after) := by
+    intro k dc after
     simp only [returningCall]
     split
     · split
