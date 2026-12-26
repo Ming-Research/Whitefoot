@@ -81,9 +81,28 @@ structure Failure where
 def Failure.text (f : Failure) : String :=
   s!"{f.edge}, after {f.taken}: {f.ref}, {if f.valid then "valid" else "unheld"}{if f.ended then ", ended" else ""}"
 
-/-- What fails along the run of a program's `main` in activation after
-activation: the edge, how many of its acts are taken, and the references. -/
-def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
+/-- The run of a program with what the check of facts carries at each machine. -/
+structure Followed where
+  d : TypeDecls
+  prm : RowParams
+  params : SourceStateParams (tracedOf d)
+  src : Source
+  sym : SrcCode (tracedOf d)
+  carries : List FactsCarry
+
+/-- The arrival a frame reads at a machine. -/
+def Followed.read (r : Followed) (k : FactsCarry) (f : Frame SourcePt) : ArrivalAt (tracedOf r.d) :=
+  arrivalRead (tracedOf r.d) (fun t => t) referentBinding (some k.records) [] f k.prev
+
+def Followed.value (r : Followed) (k : FactsCarry) (f : Frame SourcePt) : SValuation :=
+  witnessValuation r.src (r.read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+
+def Followed.stateOf (r : Followed) (f : Frame SourcePt) : Except String (State (tracedOf r.d)) :=
+  match stateAt r.sym (ObligationProblem.derives (σ := tracedOf r.d)) (SPt.of f.point) with
+  | some st => .ok st
+  | none => .error s!"no state at {f.point.fn} {f.point.pos} {f.point.phase}"
+
+def followRun (prm : RowParams) (text : String) : Except String Followed :=
   match treeOf text with
   | none => .error "the text derives no tree"
   | some tree =>
@@ -101,31 +120,88 @@ def failures (prm : RowParams) (text : String) : Except String (List Failure) :=
             let arrivals := stepArrivals k.prev m
             factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
           | [] => []).reverse
-    let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
-      arrivalRead σ F.hist F.referent (some k.records) [] f k.prev
-    let value := fun (k : FactsCarry) (f : Frame SourcePt) =>
-      witnessValuation src (read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
     let ended := (ks.getLast?.bind (·.prev.ended)).bind statusOf
     if ended != some 0 then .error s!"the run ends with {ended}" else
-    (ks.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
-      let some f := atPoint k.prev | return []
-      let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
-      let some st := stateAt sym derives (SPt.of f.point) | .error s!"no state at {at_}"
-      let some fn := src.fn? f.point.fn | .error s!"no function at {at_}"
-      let some (k', g) := (ks.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
-        (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
-      let edges := (symEdgesOf prm (tracedParams tree) src fn f.point).filter fun (e : SymEdge σ) => e.dst == g.point
-      let found ← edges.mapM fun (e : SymEdge σ) => do
-        let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
-        let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
-          match takeActsWith followed (value k' g) st (e.acts.take n) (read k f) (value k f) with
-          | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
-          | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
-        return passed.flatMap fun (n, now, b, w) => (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
-          let ended := ((passed.take n).zip e.acts).any fun ((_, before, c, u), act) =>
-            before.has ref && (endOf before c u act).any h.endedBy
-          ({ edge, taken := n, ref, valid, ended } : Failure)
-      return found.flatten).map List.flatten
+    .ok { d := typeDeclsOf tree, prm, params := tracedParams tree, src, sym, carries := ks }
+
+/-- What fails along the run of a program's `main` in activation after
+activation: the edge, how many of its acts are taken, and the references. -/
+def failures (prm : RowParams) (text : String) : Except String (List Failure) := do
+  let r ← followRun prm text
+  let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) => do
+    let some f := atPoint k.prev | return []
+    let at_ := s!"{f.point.fn} {f.point.pos} {f.point.phase}"
+    let st ← r.stateOf f
+    let some fn := r.src.fn? f.point.fn | .error s!"no function at {at_}"
+    let some (k', g) := (r.carries.drop (i + 1)).findSome? (fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (k', g) else none) | return []
+    let edges := (symEdgesOf r.prm r.params r.src fn f.point).filter fun (e : SymEdge (tracedOf r.d)) =>
+      e.dst == g.point
+    let found ← edges.mapM fun (e : SymEdge (tracedOf r.d)) => do
+      let edge := s!"{at_} to {g.point.pos} {g.point.phase}"
+      let passed ← (List.range (e.acts.length + 1)).mapM fun n =>
+        match takeActsWith followed (r.value k' g) st (e.acts.take n) (r.read k f) (r.value k f) with
+        | none => Except.error s!"{edge}: act {n} of {e.acts.length} is not taken"
+        | some (b, w) => .ok (n, st.applyAll (e.acts.take n), b, w)
+      return passed.flatMap fun (n, now, b, w) => (unselected st now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
+        let ended := ((passed.take n).zip e.acts).any fun ((_, before, c, u), act) =>
+          before.has ref && (endOf before c u act).any h.endedBy
+        ({ edge, taken := n, ref, valid, ended } : Failure)
+    return found.flatten
+  return found.flatten
+
+/-! ## The version a reference variable holds now -/
+
+/-- The reference variables whose binding is valid and whose current version
+reads a target. With each: whether `referenceValid` counts the version itself
+as held, and whether the version selects one target, the place it holds. -/
+def bound {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+    List (String × Bool × Bool) :=
+  let memo := evalAll σ v st
+  st.roots.filterMap fun (root, ver) => do
+    let ty ← (st.tyOf ver).bind σ.referent
+    guard (st.readsTarget ver)
+    let p ← a.place root
+    guard (σ.refValid a.history p.root)
+    let h ← contentIn memo ver
+    let selects := match (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo) with
+      | [t] => targetAt σ st v a.store t h ty
+      | _ => false
+    return (root, referenceValid st a v ver, selects)
+
+/-- `bound` at each point where the run's `main` executes a row next. -/
+def boundAlong (prm : RowParams) (text : String) : Except String (List (String × String × Bool × Bool)) := do
+  let r ← followRun prm text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return (bound st (r.read k f) (r.value k f)).map fun x => (s!"{f.point.fn} {f.point.pos} {f.point.phase}", x)
+  return found.flatten
+
+/-! ## The end of another passage's call -/
+
+/-- At each arrival after a call that ran a body, for each such arrival at the
+same point: whether the history is the arrival's own, and how many references
+the statement speaks of have no target there, with the history of the other
+arrival put in place of its own. The numbers are of the values a valid binding
+holds and of the current versions (`bound`). `CallEnded` admits the end of any call the activation made
+at the point, so also these histories. -/
+def acrossCalls (prm : RowParams) (text : String) : Except String (List (Bool × Nat × Nat)) := do
+  let r ← followRun prm text
+  let after := r.carries.zipIdx.filterMap fun ((k, i) : FactsCarry × Nat) => do
+    let f ← atPoint k.prev
+    let k1 ← r.carries[i + 1]?
+    let inner ← atPoint k1.prev
+    guard (inner.act != f.act)
+    (r.carries.drop (i + 1)).findSome? fun (k' : FactsCarry) =>
+      (atPoint k'.prev).bind fun g => if g.act == f.act then some (i, f.point, k', g) else none
+  let found ← after.mapM fun (i, call, k, g) => do
+    let st ← r.stateOf g
+    return (after.filter fun (_, call', _, _) => call' == call).map fun (j, _, k', g') =>
+      let a := { r.read k g with history := (r.read k' g').history }
+      let v := r.value k g
+      (i == j, (unselected st st a v).length, ((bound st a v).filter fun x => !x.2.2).length)
+  return found.flatten
 
 /-- A block whose last statement puts a reference to a binding of the block
 into `p`: one edge forms the reference and ends the binding. -/
@@ -159,6 +235,18 @@ def rebound : String := program (pairDecl ++ "fn bump(slot: &u64) -> made: u64 w
    "  for (i in 0_u64..2_u64) {", "    let b = q^;", "    set q = &s.left;", "    let c = bump(slot: q);", "  }",
    "  let d = q^;", "  set p^ = d;", "  let e = p^;"]
 
+/-- A loop that ends the target of `r` in its second passage alone, before a
+call. In the first program `r` is bound once and the value it refers into moves
+away; in the second the passage puts a reference to its own binding into `r`. -/
+def movedLater : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let r = &s.left;", "  for (i in 0_u64..2_u64) {",
+   "    if i == 1_u64 {", "      let q = move s;", "    }", "    let c = four();",
+   "    set s = Pair(left: 3_u64, right: 4_u64);", "  }", "  let e = 1_u64;"]
+
+def reboundLater : String := program "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n"
+  ["  let k = 1_u64;", "  let r = &k;", "  for (i in 0_u64..2_u64) {", "    if i == 1_u64 {", "      let t = 3_u64;",
+   "      set r = &t;", "    }", "    let c = four();", "  }", "  let e = k;"]
+
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
   match found with
@@ -190,5 +278,17 @@ def atomicParams : RowParams := LeavingAtomic.withVariants [("main", binderName 
 #eval expect "released" (·.isEmpty) (failures (releasing ["b", "c"]) released)
 #eval expect "parted" (·.isEmpty) (failures DeclaredPlaces.params parted)
 #eval expect "propagated" (·.isEmpty) (failures (releasing ["b", "c"]) propagated)
+
+/-! ## Probe: joined versions, and the end of another passage's call -/
+
+def showing {α : Type} [Repr α] (what : String) (found : Except String α) : IO Unit :=
+  match found with
+  | .error e => throw (IO.userError s!"{what}: {e}")
+  | .ok x => throw (IO.userError s!"{what}: {repr x}")
+
+#eval showing "bound rebound" (boundAlong DeclaredPlaces.params rebound)
+#eval showing "bound reboundLater" (boundAlong DeclaredPlaces.params reboundLater)
+#eval showing "across movedLater" (acrossCalls DeclaredPlaces.params movedLater)
+#eval showing "across reboundLater" (acrossCalls DeclaredPlaces.params reboundLater)
 
 end SelectedReferences
