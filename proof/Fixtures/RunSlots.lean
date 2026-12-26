@@ -117,7 +117,7 @@ def slot (k : Nat) : Place := (pl "w").below [Layout.slots, k]
 def within (q : Place) : Bool :=
   target.inSlot ring (fun _ => none) (some (pl "w")) none (some (T.arr u64)) q
 
--- Of a ring of capacity four with its head at the third slot, the offsets 0, 1
+-- Of a ring of capacity four that begins at slot 3, the offsets 0, 1
 -- and 2 are the slots 3, 0 and 1.
 #guard ([0, 1, 2].map fun z => ring.slot (T.arr u64) (Windows.window [5, 6, 7] 4 3) z) == [some 3, some 0, some 1]
 #guard [3, 0, 1].all fun k => within (slot k)
