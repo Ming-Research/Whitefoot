@@ -253,7 +253,7 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
         ("a query, unbound", "RelationForm"),
         ("a query promised", "RelationForm"),
         ("a query required", "UnjudgedBinding"),
-        ("an operation promised", "UnjudgedBinding"),
+        ("an operation promised", "UnjudgedClause"),
         ("an operation required", "UnjudgedBinding"),
     ];
     assert_eq!(stops, expected.map(|(name, kind)| (name, Some(kind.to_owned()))));
