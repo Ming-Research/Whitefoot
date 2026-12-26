@@ -1,10 +1,10 @@
-import Whitefoot.MemberRows
+import Whitefoot.StatementCover
 
 /-! # An operand's row apart from the row that uses its value
 
 The row of a statement evaluates its operands and goes on from their values. An
-operand's own row returns its value (`operandValue`), and `Row.graft` puts what
-goes on from it in place of the return: the statement's row is the operand's
+operand's own row goes to its value (`back`), and `graft` puts what goes on from it
+in place of that: the statement's row is the operand's
 with the rest grafted on (`withAtom_graft`), and it runs as the two do one after
 the other (`execRow_graft`). The rewriting of a member's names passes through
 (`row_graft`).
@@ -16,12 +16,12 @@ over part L2's rows, for part L12.
 namespace Kernel
 namespace Operand
 
-variable {P Q : Type}
+variable {Q : Type}
 
-/-- A row with `k` in place of the return of its one value. Any other end stops
+/-- An operand's row with `k` in place of going to its value. Any other end stops
 the row, for the reason a member's row gives a tail transfer
 (`MemberAt.whyTail`), so that `row_graft` holds of every row. -/
-def graft (k : Held → Row Q) : Row P → Row Q
+def graft (k : Held → Row Q) : Row Held → Row Q
   | .read p g => .read p fun h => graft k (g h)
   | .consume p g mark => .consume p (fun h => graft k (g h)) mark
   | .write p v n => .write p v (graft k n)
@@ -29,16 +29,16 @@ def graft (k : Held → Row Q) : Row P → Row Q
   | .outside why => .outside why
   | .finish c =>
     match c with
-    | .ret [h] => k h
+    | .goto h => k h
     | _ => .outside MemberAt.whyTail
 
-/-- The end of an operand's own row: it returns the value. -/
-def back (h : Held) : Row SourcePt := .finish (.ret [h])
+/-- The end of an operand's own row: it goes to the value. -/
+def back (h : Held) : Row Held := .finish (.goto h)
 
 /-! ## Running the two parts -/
 
-theorem execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row P} {s t : Store} {acc mid : List RowEvent}
-    {h : Held} (first : execRow r R s acc = .ok t mid (.ret [h])) :
+theorem execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row Held} {s t : Store} {acc mid : List RowEvent}
+    {h : Held} (first : execRow r R s acc = .ok t mid (.goto h)) :
     execRow r (graft k R) s acc = execRow r (k h) t mid := by
   induction R generalizing s acc with
   | read p g ih =>
@@ -79,9 +79,9 @@ theorem execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row P} {s t : 
     rfl
 
 /-- A grafted row that ends ran the operand's to a value, then the rest. -/
-theorem of_execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row P} {s s' : Store} {acc evs : List RowEvent}
+theorem of_execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row Held} {s s' : Store} {acc evs : List RowEvent}
     {ctl : Control Q} (all : execRow r (graft k R) s acc = .ok s' evs ctl) :
-    ∃ t mid h, execRow r R s acc = .ok t mid (.ret [h]) ∧ execRow r (k h) t mid = .ok s' evs ctl := by
+    ∃ t mid h, execRow r R s acc = .ok t mid (.goto h) ∧ execRow r (k h) t mid = .ok s' evs ctl := by
   induction R generalizing s acc with
   | read p g ih =>
     simp only [graft, execRow] at all
@@ -117,31 +117,21 @@ theorem of_execRow_graft {r : StrandReach} {k : Held → Row Q} {R : Row P} {s s
   | outside why => simp [graft, execRow] at all
   | finish c =>
     cases c with
-    | ret vs =>
-      match vs, all with
-      | [h], all => exact ⟨s, acc, h, rfl, all⟩
-      | [], all => simp [graft, execRow] at all
-      | _ :: _ :: _, all => simp [graft, execRow] at all
+    | goto h => exact ⟨s, acc, h, rfl, all⟩
     | _ => simp [graft, execRow] at all
 
 /-! ## A member's names -/
 
-theorem row_graft (w : MemberAt) (own : ActId) (k : Held → Row SourcePt) (R : Row SourcePt) :
-    w.row own (graft k R) = graft (fun h => w.row own (k h)) (w.row own R) := by
+theorem row_graft (w : MemberAt) (own : ActId) (k : Held → Row SourcePt) (R : Row Held) :
+    w.row own (graft k R) = graft (fun h => w.row own (k h)) (w.operand own R) := by
   induction R with
-  | read p g ih => simp only [graft, MemberAt.row, ih]
-  | consume p g mark ih => simp only [graft, MemberAt.row, ih]
-  | write p v n ih => simp only [graft, MemberAt.row, ih]
-  | claim p u g ih => simp only [graft, MemberAt.row, ih]
+  | read p g ih => simp only [graft, MemberAt.row, MemberAt.operand, ih]
+  | consume p g mark ih => simp only [graft, MemberAt.row, MemberAt.operand, ih]
+  | write p v n ih => simp only [graft, MemberAt.row, MemberAt.operand, ih]
+  | claim p u g ih => simp only [graft, MemberAt.row, MemberAt.operand, ih]
   | outside why => rfl
   | finish c =>
-    cases c with
-    | ret vs =>
-      match vs with
-      | [_] => rfl
-      | [] => rfl
-      | _ :: _ :: _ => rfl
-    | _ => rfl
+    cases c <;> rfl
 
 /-! ## The operand of a statement -/
 
@@ -149,21 +139,21 @@ section Operands
 
 variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
 
-theorem graft_runBase (k : Held → Row Q) (held : Bool) (p : Place) (g : Held → Row P) :
+theorem graft_runBase (k : Held → Row Q) (held : Bool) (p : Place) (g : Held → Row Held) :
     graft k (withRunBase held p g) = withRunBase held p fun h => graft k (g h) := by
   cases held <;> rfl
 
-theorem graft_count (k : Held → Row Q) (g : Held → Row P) (h : Held) :
+theorem graft_count (k : Held → Row Q) (g : Held → Row Held) (h : Held) :
     graft k (withCount g h) = withCount (fun h => graft k (g h)) h := by
   unfold withCount
   split <;> rfl
 
-theorem graft_entries (k : Held → Row Q) (g : Place → List Place → Row P) (h : Held) :
+theorem graft_entries (k : Held → Row Q) (g : Place → List Place → Row Held) (h : Held) :
     graft k (withEntriesLength g h) = withEntriesLength (fun p ks => graft k (g p ks)) h := by
   unfold withEntriesLength
   split <;> rfl
 
-theorem graft_slot (k : Held → Row Q) (sub : Subscript) (p : Place) (i : Nat) (g : Place → Row P) :
+theorem graft_slot (k : Held → Row Q) (sub : Subscript) (p : Place) (i : Nat) (g : Place → Row Held) :
     graft k (withSlot sub p i g) = withSlot sub p i fun q => graft k (g q) := by
   unfold withSlot
   dsimp only
@@ -179,7 +169,7 @@ theorem graft_slot (k : Held → Row Q) (sub : Subscript) (p : Place) (i : Nat) 
     · rfl
   · rfl
 
-theorem graft_run (k : Held → Row Q) (sub? : Option Subscript) (base lo hi : Held) (g : Held → Row P) :
+theorem graft_run (k : Held → Row Q) (sub? : Option Subscript) (base lo hi : Held) (g : Held → Row Held) :
     graft k (withRun sub? base lo hi g) = withRun sub? base lo hi fun h => graft k (g h) := by
   unfold withRun
   split
@@ -207,17 +197,17 @@ theorem graft_run (k : Held → Row Q) (sub? : Option Subscript) (base lo hi : H
 /-- The walks over atoms, places, steps and runs go on alike from any rest. -/
 private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (k : Held → Row Q) (fuel : Nat) :
-    (∀ n (g : Held → Row P), graft k (withAtom prm src act scope fuel n g) =
+    (∀ n (g : Held → Row Held), graft k (withAtom prm src act scope fuel n g) =
       withAtom prm src act scope fuel n fun h => graft k (g h)) ∧
-    (∀ n (g : Place → Row P), graft k (withPlace prm src act scope fuel n g) =
+    (∀ n (g : Place → Row Held), graft k (withPlace prm src act scope fuel n g) =
       withPlace prm src act scope fuel n fun q => graft k (g q)) ∧
-    (∀ p ss (g : Place → Row P), graft k (withSteps prm src act scope fuel p ss g) =
+    (∀ p ss (g : Place → Row Held), graft k (withSteps prm src act scope fuel p ss g) =
       withSteps prm src act scope fuel p ss fun q => graft k (g q)) ∧
-    (∀ r (g : Held → Row P), graft k (withRunOf prm src act scope fuel r g) =
+    (∀ r (g : Held → Row Held), graft k (withRunOf prm src act scope fuel r g) =
       withRunOf prm src act scope fuel r fun h => graft k (g h)) ∧
-    (∀ h s ss (g : Place → Row P), graft k (withRangeStep prm src act scope fuel h s ss g) =
+    (∀ h s ss (g : Place → Row Held), graft k (withRangeStep prm src act scope fuel h s ss g) =
       withRangeStep prm src act scope fuel h s ss fun q => graft k (g q)) ∧
-    (∀ h ss (g : Place → Row P), graft k (withElement prm src act scope fuel h ss g) =
+    (∀ h ss (g : Place → Row Held), graft k (withElement prm src act scope fuel h ss g) =
       withElement prm src act scope fuel h ss fun q => graft k (g q)) := by
   induction fuel with
   | zero =>
@@ -336,7 +326,7 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
         · rfl
 
 /-- An atom's row goes on from its value as the row of the atom alone, which
-returns that value, does with the rest grafted on. -/
+goes to that value, does with the rest grafted on. -/
 theorem withAtom_graft (fuel : Nat) (n : Tree) (k : Held → Row Q) :
     withAtom prm src act scope fuel n k = graft k (withAtom prm src act scope fuel n back) :=
   ((graft_operands prm src act scope k fuel).1 n back).symm

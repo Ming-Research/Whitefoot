@@ -175,10 +175,20 @@ def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine Sou
         (u.place = none ∨ ∃ r z, u.place = some r ∧ den k.origin k.site k.index r z ∧
           z.covers (m.standsFor a.place) = true)
 
-/-- The row that evaluates one atom of the statement at `pt` alone, in the member
-`w`, as the statement's row evaluates it among its operands. -/
-def SiteCode.operandRow (c : SiteCode) (w : MemberAt) (act : ActId) (pi : PosInfo) (atom : Tree) : Row SourcePt :=
-  w.row act (withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom fun h => .finish (.ret [h]))
+/-- The row of an operand, which goes to the value it evaluates to, as a member
+runs it: each binding in the activation it belongs to (`MemberAt.row`). -/
+def MemberAt.operand (w : MemberAt) (own : ActId) : Row Held → Row Held
+  | .read p k => .read (w.place own p) fun h => w.operand own (k h)
+  | .consume p k mark => .consume (w.place own p) (fun h => w.operand own (k h)) mark
+  | .write p v n => .write (w.place own p) (w.held own v) (w.operand own n)
+  | .claim p u k => .claim (w.place own p) (fun h => (u h).map (w.held own)) fun h => w.operand own (k h)
+  | .outside why => .outside why
+  | .finish c => .finish c
+
+/-- The row that evaluates one atom of a statement alone, in the member `w`, as
+the statement's row evaluates it among its operands. -/
+def SiteCode.operandRow (c : SiteCode) (w : MemberAt) (act : ActId) (pi : PosInfo) (atom : Tree) : Row Held :=
+  w.operand act (withAtom c.marking.base.params c.base.source act pi.scope pi.fuel atom fun h => .finish (.goto h))
 
 /-- Where strand `s` runs the row of a statement that accumulates a cell by an
 operation next, each access that evaluates the operand beside the old value is of
@@ -188,7 +198,7 @@ def OperandCovers (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt
     (k : MemberKey) : Prop :=
   ∀ (q : SourcePt) (x : MemberCtx) (t : Tree) (z : MemberCtx.Accumulation) (r : String) (how : CellBy) (atom : Tree)
       (st : Strand SourcePt) (f : Frame SourcePt) (fs : List (Frame SourcePt)) (w : MemberAt) (pi : PosInfo)
-      (s' : Store) (evs : List RowEvent) (ctl : Control SourcePt),
+      (s' : Store) (evs : List RowEvent) (ctl : Control Held),
     m.ownRow? y s = some q → c.ctxOf? m y = some x → x.stmt? q.pos = some t → x.accumulates q.pos t = some z →
     x.cellWriteAt q.pos t = some (r, how, some atom) → m.strand? s = some st → st.frames = f :: fs →
     q.caller = some (.member w) → posInfo x.f q.pos = some pi →
