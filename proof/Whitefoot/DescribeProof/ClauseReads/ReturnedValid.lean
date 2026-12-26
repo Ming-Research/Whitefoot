@@ -91,8 +91,8 @@ private theorem returned_of (h : DescribePremises w permits src env start receiv
     (param : x ∈ sig.params.map (·.1))
     (apart : ∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x)
     (reads : ∀ boundary, boundaryOf (R.functions src) (w.views.name W.call.fn) = some boundary →
-      ∀ i p, boundary.params[i]? = some p → p.mode ≠ .owned → ∀ c ∈ boundary.requires ++ boundary.ensures,
-        ∀ rd ∈ ContractReads.reads c, rd.param = p.name → ∀ u ts, (entryName p.name, u) ∈ args →
+      ∀ (i : Nat) (p : BoundaryParam R.BodyTy), boundary.params[i]? = some p → p.mode ≠ .owned →
+        ∀ c ∈ boundary.requires ++ boundary.ensures, ∀ rd ∈ ContractReads.reads c, rd.param = p.name → ∀ u ts, (entryName p.name, u) ∈ args →
           u.targets = some ts → ∀ c, W.chosen c →
             (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ u.support.places, c.covers q = false)
     {held : Held} (root : n₁.store.root? (.binding k.act x) = some held) (refers : ∀ a, held ≠ .owned a) :
