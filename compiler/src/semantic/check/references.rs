@@ -1150,7 +1150,16 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)
+        let mut formed = self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && formed.expression.formation_reads_place()
+            && let Some(reference) = &formed.reference
+        {
+            for path in self.effect_paths_for_place(&reference.paths, bindings) {
+                formed.effects.add_read(path);
+            }
+        }
+        Ok(formed)
     }
 
     /// The [REF-1, REF-4] judgment of `&place`, for the `place` under
