@@ -334,7 +334,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
     (some_ : armedSteps prm src s pos nm after v m ≠ []) :
     ∃ pats, (armsOf s).mapM (patternOf prm src) = some pats ∧
       (∀ (k : Nat) (a : Tree), (armsOf s)[k]? = some a → ∃ x, (armedSteps prm src s pos nm after v m)[k]? = some x) ∧
-      ∀ (k : Nat) x, (armedSteps prm src s pos nm after v m)[k]? = some x → ∃ (a : Tree) hold drop zs,
+      ∀ (k : Nat) (x : _), (armedSteps prm src s pos nm after v m)[k]? = some x → ∃ (a : Tree) hold drop zs,
         (armsOf s)[k]? = some a ∧ ArmAdds s pos nm after v m pats a k hold drop zs x := by
   generalize is : armedSteps prm src s pos nm after v m = l at some_ ⊢
   unfold armedSteps at is
