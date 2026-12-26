@@ -262,7 +262,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
       x.store.root? (.word o) = none := fun x hx hn =>
     ((absent C P Q c env J V den T m facts o).2 y k start hms x hx hn).2
   have nd := inputs.launched.distinct
-  have apart : ∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false :=
+  have apart : ∀ cl : CellPart, b.Uses c env cl → p.overlaps (b.starter.reached cl.cell) = false :=
     fun cl hcl => apart_of hp (starterRoot inputs.available hcl).2
   -- Steps outside a child that holds the word private leave it as it was.
   have outside : ∀ z' ∈ ids, z' <+: o.1 → OutsidePreserves c env b.start m z' p := by
