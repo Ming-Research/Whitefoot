@@ -377,6 +377,12 @@ fn a_certified_loop_keeps_what_one_iteration_alone_does() {
         ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
         ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
         ("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7),
+        ("reset", "reads(out.len)", "set total = 9_u64;", "total", 9),
+        ("record", "reads(out.len)", "set one = Cell(x: 7_u64, y: 1_u64);", "one.x", 7),
+        // Written in place through a reference the iteration forms, with no
+        // `set` of the binding itself.
+        ("referred", "reads(out.len)", "let named = &total;\n      set named^ = 9_u64;", "total", 9),
+        ("field_referred", "reads(out.len)", "let named = &one.x;\n      set named^ = 7_u64;", "one.x", 7),
     ]);
     assert_eq!(status, Ok(Some(0)), "one bit for each wrong value: {splits:#?}");
 }
