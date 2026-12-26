@@ -406,8 +406,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   std::fs::close_directory(factory: &factory, directory: move directory_read);
   let form = argument_count -wrap 1_u64;
   let a = &names[0_u64..1_u64];
-  let map = shared_map_new::<u64>(capacity: 2_u64);
-  let other = shared_map_new::<u64>(capacity: 2_u64);
+  let map_map = map_new::<u64>(capacity: 2_u64);
+  let map = shared_new::<ConcurrentHashMap<u64>>(value: move map_map);
+  let other_map = map_new::<u64>(capacity: 2_u64);
+  let other = shared_new::<ConcurrentHashMap<u64>>(value: move other_map);
   atomic slot = &map[a] {
     set slot^ = Some<u64>(value: 0_u64);
   }

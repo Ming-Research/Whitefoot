@@ -342,7 +342,7 @@ fn splitting(source: &str, rules: RuleSet) -> Vec<String> {
 fn a_loop_that_selects_entries_of_a_held_map_to_write_is_not_split() {
     let active = LOOPS
         .replace("OTHERS", HELD)
-        .replace("STORE", "  let store = shared_map_new::<u64>(capacity: 1_u64);\n");
+        .replace("STORE", "  let store_map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move store_map);\n");
     assert_eq!(splitting(&active, RuleSet::Active), ["formed_before", "read_each_round"]);
 }
 
@@ -492,7 +492,7 @@ fn active_reads(targets: &str, body: &str) -> String {
         .replace("ROW", "reads(left), reads(right)")
         .replace("TARGETS", targets)
         .replace("BODY", body)
-        .replace("MAIN", "  let left = shared_map_new::<u64>(capacity: 1_u64);\n  let right = shared_map_new::<u64>(capacity: 1_u64);\n  let sum = read_in_rounds(left: &left, right: &right);\n")
+        .replace("MAIN", "  let left_map = map_new::<u64>(capacity: 1_u64);\n  let left = shared_new::<ConcurrentHashMap<u64>>(value: move left_map);\n  let right_map = map_new::<u64>(capacity: 1_u64);\n  let right = shared_new::<ConcurrentHashMap<u64>>(value: move right_map);\n  let sum = read_in_rounds(left: &left, right: &right);\n")
 }
 
 /// A round that reads an entry of the one or the other of two maps.

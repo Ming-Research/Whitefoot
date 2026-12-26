@@ -2405,7 +2405,8 @@ fn both(store: Shared<ConcurrentHashMap<u8>>, first: &[u8], again: &[u8]) -> res
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let zero = 0_u64;
   let initial = Meta(count: zero);
   let meta = shared_new::<Meta>(value: initial);

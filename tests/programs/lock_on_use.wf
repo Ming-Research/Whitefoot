@@ -103,7 +103,8 @@ fn check_key(space: &Keyspace, key_byte: u8, kept: Bool) -> result: u8 reads(spa
 
 fn main() -> status: ExitStatus pure waits {
   doc "Four contexts write two hundred times each to distinct keys in one shared map. Logging and timing cover all four Boolean combinations. One atomic statement updates an entry and uses the separate metadata object only when either flag is true. The commit sequence and count must be six hundred, every key must have two hundred writes, and only held writes may publish a positive commit sequence.";
-  let keys = shared_map_new::<Entry>(capacity: 4_u64);
+  let keys_map = map_new::<Entry>(capacity: 4_u64);
+  let keys = shared_new::<ConcurrentHashMap<Entry>>(value: move keys_map);
   let initial = Meta(commit_sequence: 0_u64, commits: 0_u64);
   let meta = shared_new::<Meta>(value: initial);
   let no = False();

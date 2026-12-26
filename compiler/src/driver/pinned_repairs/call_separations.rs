@@ -1350,7 +1350,8 @@ fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: u
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 3_u64);
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let keys = key_set_new(capacity: 3_u64);
   for @each (i in 0_u64..3_u64) {
     let end = i + 1_u64;
@@ -1407,7 +1408,8 @@ fn work(t: &ConcurrentHashMap<Pair>, keys: &KeySet, i: u64, j: u64) -> result: u
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 3_u64);
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let keys = key_set_new(capacity: 3_u64);
   for @each (i in 0_u64..3_u64) {
     let end = i + 1_u64;
@@ -1464,7 +1466,8 @@ fn run(store: &Shared<ConcurrentHashMap<Pair>>, keys: &KeySet, i: u64, j: u64) -
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 3_u64);
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let keys = key_set_new(capacity: 3_u64);
   for @each (i in 0_u64..3_u64) {
     let end = i + 1_u64;
@@ -1520,7 +1523,8 @@ fn run(store: &Shared<ConcurrentHashMap<Pair>>, keys: &KeySet, i: u64, j: u64) -
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 3_u64);
+  let store_map = map_new::<Pair>(capacity: 3_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let keys = key_set_new(capacity: 3_u64);
   for @each (i in 0_u64..3_u64) {
     let end = i + 1_u64;
@@ -1549,7 +1553,8 @@ fn copy_across(source: &u64, destination: &u64) -> result: unit reads(source), w
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 2_u64);
+  let store_map = map_new::<Pair>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let k = &names[0_u64..1_u64];
   atomic e = &store[k], f = &store[k] {
     match &e^ {
@@ -1589,7 +1594,8 @@ fn copy_across(source: &u64, destination: &u64) -> result: unit reads(source), w
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Pair>(capacity: 2_u64);
+  let store_map = map_new::<Pair>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<Pair>>(value: move store_map);
   let k = &names[0_u64..1_u64];
   atomic e = &store[k], f = &store[k] {
     match &e^ {

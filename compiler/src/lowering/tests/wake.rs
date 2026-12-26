@@ -1223,7 +1223,8 @@ fn guarded_entry_write(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let map = shared_map_new::<u64>(capacity: 1_u64);
+  let map_map = map_new::<u64>(capacity: 1_u64);
+  let map = shared_new::<ConcurrentHashMap<u64>>(value: move map_map);
   let first = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let second = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let third = shared_share::<ConcurrentHashMap<u64>>(shared: &map);

@@ -41,7 +41,8 @@ fn bump_keys(store: Shared<Totals>, store_map: Shared<ConcurrentHashMap<u64>>) -
 fn reset(store: Shared<Totals>, store_map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   doc "Replaces the table with an empty one and zeroes the total, in one statement, two hundred times.";
   for @again (index in 0_u64..200_u64) {
-    let fresh = shared_map_new::<u64>(capacity: 0_u64);
+    let fresh_map = map_new::<u64>(capacity: 0_u64);
+    let fresh = shared_new::<ConcurrentHashMap<u64>>(value: move fresh_map);
     atomic t = &store_map, f = &fresh, s = &store {
       swap(first: t, second: f);
       set s^.total = 0_u64;
@@ -53,7 +54,8 @@ fn reset(store: Shared<Totals>, store_map: Shared<ConcurrentHashMap<u64>>) -> re
 
 fn trade(store: Shared<Totals>, store_map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   doc "Exchanges the state's table with a map of its own a hundred times, adjusting the total by what each table held, in one statement.";
-  let mine = shared_map_new::<u64>(capacity: 0_u64);
+  let mine_map = map_new::<u64>(capacity: 0_u64);
+  let mine = shared_new::<ConcurrentHashMap<u64>>(value: move mine_map);
   let observed = 0_u64;
   let keys = prefixes();
   for @again (index in 0_u64..100_u64) {
@@ -128,7 +130,8 @@ fn run(store: &Shared<Totals>, store_map: &Shared<ConcurrentHashMap<u64>>, misma
 
 fn main() -> status: ExitStatus pure waits {
   doc "A shared map is swapped with a fresh map and exchanged with another while other contexts lock its entries one key at a time: four contexts add to eight entries and a total, one swaps the map with an empty one and zeroes the total two hundred times, one exchanges it with a map of its own and moves the total by the difference a hundred times, and two compare the entries' sum with the total. A statement that locked the map contents it read before the replacement or the exchange would add to displaced map contents and leave the sum and the total apart. Every order of the statements keeps them equal, so the status is 0 and names the first disagreement otherwise.";
-  let store_map = shared_map_new::<u64>(capacity: 0_u64);
+  let store_map_map = map_new::<u64>(capacity: 0_u64);
+  let store_map = shared_new::<ConcurrentHashMap<u64>>(value: move store_map_map);
   let state = Totals(total: 0_u64, resets: 0_u64);
   let store = shared_new::<Totals>(value: state);
   let mismatches = shared_new::<u64>(value: 0_u64);

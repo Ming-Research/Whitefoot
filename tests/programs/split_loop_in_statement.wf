@@ -91,8 +91,10 @@ fn total(map: &Shared<ConcurrentHashMap<u64>>) -> sum: u64 reads(map) waits {
 
 fn main() -> status: ExitStatus pure waits {
   doc "Loops inside a statement that may run in parts at the same time, and whose rounds are the first to use what the statement names, read under its locks while two other contexts write. The status is 0, 1 or 2 where a statement on two entries or on two maps saw another's write half done, or 3 or 4 when a map's count is wrong at the end.";
-  let left = shared_map_new::<u64>(capacity: 1_u64);
-  let right = shared_map_new::<u64>(capacity: 1_u64);
+  let left_map = map_new::<u64>(capacity: 1_u64);
+  let left = shared_new::<ConcurrentHashMap<u64>>(value: move left_map);
+  let right_map = map_new::<u64>(capacity: 1_u64);
+  let right = shared_new::<ConcurrentHashMap<u64>>(value: move right_map);
   let finished = shared_new::<u64>(value: 0_u64);
   let left_one = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
   let right_one = shared_share::<ConcurrentHashMap<u64>>(shared: &right);

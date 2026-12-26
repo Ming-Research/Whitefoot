@@ -190,7 +190,8 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         name: "concurrent-map-taken-apart.wf",
         rejected: br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let count = 0_u64;
   atomic state = &store {
     let ConcurrentHashMap() = move state^;
@@ -205,7 +206,8 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
         repaired: &[
             br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let count = 0_u64;
   atomic state = &store {
     set count = map_count::<u8>(map: state);

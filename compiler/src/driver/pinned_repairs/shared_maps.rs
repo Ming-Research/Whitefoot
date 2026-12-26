@@ -52,7 +52,8 @@ pub(super) const SHARED_MAPS: &[RepairPair] = &[
             br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let name = &names[0_u64..1_u64];
   let second = &names[1_u64..2_u64];
   let n = 0_u64;
@@ -188,7 +189,8 @@ fn main() -> status: std::process::ExitStatus pure {
             br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let tally = shared_new::<u8>(value: 0_u8);
   let name = &names[0_u64..1_u64];
   let second = &names[1_u64..2_u64];
@@ -219,7 +221,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
             br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let name = &names[0_u64..1_u64];
   let second = &names[1_u64..2_u64];
   let n = 0_u64;
@@ -247,7 +250,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
         repaired: &[br#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let name = &names[0_u64..1_u64];
   let second = &names[1_u64..2_u64];
   let n = 0_u64;

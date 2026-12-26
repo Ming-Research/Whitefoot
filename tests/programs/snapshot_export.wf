@@ -112,7 +112,8 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
   std::fs::close_directory(factory: &factory, directory: move reader);
   let argument_count = std::text::args_count(args: &arguments);
   let live_control = argument_count > 1_u64;
-  let table = shared_map_new::<u64>(capacity: 2_u64);
+  let table_map = map_new::<u64>(capacity: 2_u64);
+  let table = shared_new::<ConcurrentHashMap<u64>>(value: move table_map);
   let journal = shared_new::<u64>(value: 7_u64);
   let key_a_bytes = array_filled::<u8, 1>(value: 97_u8);
   let key_b_bytes = array_filled::<u8, 1>(value: 98_u8);

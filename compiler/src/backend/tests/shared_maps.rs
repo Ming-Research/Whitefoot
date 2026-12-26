@@ -42,7 +42,8 @@ BODY
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let keys = shared_map_new::<u8>(capacity: 1_u64);
+  let keys_map = map_new::<u8>(capacity: 1_u64);
+  let keys = shared_new::<ConcurrentHashMap<u8>>(value: move keys_map);
   let initial = INITIAL;
   let meta = shared_new::<STATE>(value: initial);
   let kept = True();
@@ -460,7 +461,8 @@ fn an_entries_reference_carries_its_count() {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   let counted = 0_u64;
   atomic t = &store {
@@ -493,7 +495,8 @@ pub(super) fn two_entries_program(definitions: &str, call: &str, expected: u64) 
 
 {definitions}
 fn main() -> status: std::process::ExitStatus pure waits {{
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
@@ -545,8 +548,10 @@ fn carry(bytes: &Entries<u8>, words: &Entries<u16>) -> result: unit reads(bytes)
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let bytes = shared_map_new::<u8>(capacity: 2_u64);
-  let words = shared_map_new::<u16>(capacity: 2_u64);
+  let bytes_map = map_new::<u8>(capacity: 2_u64);
+  let bytes = shared_new::<ConcurrentHashMap<u8>>(value: move bytes_map);
+  let words_map = map_new::<u16>(capacity: 2_u64);
+  let words = shared_new::<ConcurrentHashMap<u16>>(value: move words_map);
   let first = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &first, key: &names[0_u64..1_u64]);
   let second = key_set_new(capacity: 1_u64);
@@ -656,7 +661,8 @@ fn run(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, left: u64) ->
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   let other = key_set_new(capacity: 1_u64);
@@ -719,8 +725,10 @@ struct NeighborBytes {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<NeighborBytes>(capacity: 2_u64);
-  let fresh = shared_map_new::<NeighborBytes>(capacity: 2_u64);
+  let store_map = map_new::<NeighborBytes>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<NeighborBytes>>(value: move store_map);
+  let fresh_map = map_new::<NeighborBytes>(capacity: 2_u64);
+  let fresh = shared_new::<ConcurrentHashMap<NeighborBytes>>(value: move fresh_map);
   let first = &tag_names[0_u64..1_u64];
   let second = &tag_names[1_u64..2_u64];
   let value = NeighborBytes(first: 129_u8, second: 193_u8, third: 251_u8);

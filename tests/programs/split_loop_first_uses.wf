@@ -182,8 +182,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
       }
     }
   } else if form == 4_u64 {
-    let left = shared_map_new::<u64>(capacity: 1_u64);
-    let right = shared_map_new::<u64>(capacity: 1_u64);
+    let left_map = map_new::<u64>(capacity: 1_u64);
+    let left = shared_new::<ConcurrentHashMap<u64>>(value: move left_map);
+    let right_map = map_new::<u64>(capacity: 1_u64);
+    let right = shared_new::<ConcurrentHashMap<u64>>(value: move right_map);
     let keys = key_set_new(capacity: 1_u64);
     key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
     let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);

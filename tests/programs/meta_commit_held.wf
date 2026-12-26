@@ -118,7 +118,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   let std::fs::Directory(read: read_directory, write: write_directory) = move directory;
   std::fs::close_directory_write(factory: &factory, directory: move write_directory);
   std::fs::close_directory(factory: &factory, directory: move read_directory);
-  let table = shared_map_new::<u64>(capacity: 0_u64);
+  let table_map = map_new::<u64>(capacity: 0_u64);
+  let table = shared_new::<ConcurrentHashMap<u64>>(value: move table_map);
   let log = slots_new::<Record, 4>();
   let initial = Meta(next: 0_u64, log: move log);
   let meta = shared_new::<Meta>(value: move initial);

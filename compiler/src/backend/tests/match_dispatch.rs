@@ -3047,7 +3047,8 @@ fn handler_independent_run(value: &HandlerIndependent, count: u64) -> result: u6
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<HandlerMapInner>(capacity: 2_u64);
+  let store_map = map_new::<HandlerMapInner>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<HandlerMapInner>>(value: move store_map);
   let absent = 0_u64;
   let fresh = 0_u64;
   let present = 0_u64;
@@ -3209,7 +3210,8 @@ fn bounded_scan_results_initialize_handler_words() {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 0_u64);
   let key = array_filled::<u8, 1>(value: 255_u8);
   let code = 1_u8;

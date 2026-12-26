@@ -114,10 +114,12 @@ fn count_pairs(first: &Shared<u64>, second: &Shared<u64>) -> result: unit reads(
 
 fn main() -> status: ExitStatus pure waits {
   doc "Contexts reach a shared map and its separate counts in opposite block orders. Map entries precede counts in the global type order, and the log object is reached only on the logging tail. Every driver count must observe equal entry and count totals and exactly the logging statements in the log.";
-  let ledger_map = shared_map_new::<u64>(capacity: 0_u64);
+  let ledger_map_map = map_new::<u64>(capacity: 0_u64);
+  let ledger_map = shared_new::<ConcurrentHashMap<u64>>(value: move ledger_map_map);
   let ledger_state = LedgerCounts(count: 0_u64, log: 0_u64);
   let ledger = shared_new::<LedgerCounts>(value: ledger_state);
-  let store_map = shared_map_new::<u64>(capacity: 0_u64);
+  let store_map_map = map_new::<u64>(capacity: 0_u64);
+  let store_map = shared_new::<ConcurrentHashMap<u64>>(value: move store_map_map);
   let store_state = Log(log: 0_u64);
   let store = shared_new::<Log>(value: store_state);
   run(ledger: &ledger, ledger_map: &ledger_map, store: &store, store_map: &store_map);

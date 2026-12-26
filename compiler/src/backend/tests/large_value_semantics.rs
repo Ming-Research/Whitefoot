@@ -696,7 +696,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
   }
 ";
     main += &expect(7, "later", 1);
-    main += "  let map = shared_map_new::<Big>(capacity: 2_u64);
+    main += "  let map_map = map_new::<Big>(capacity: 2_u64);
+  let map = shared_new::<ConcurrentHashMap<Big>>(value: move map_map);
   let key = &key_bytes[0_u64..1_u64];
   atomic slot = &map[key] {
     set slot^ = Some<Big>(value: one);

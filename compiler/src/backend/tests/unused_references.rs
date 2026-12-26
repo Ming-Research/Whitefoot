@@ -184,7 +184,8 @@ fn form(m: &ConcurrentHashMap<u8>, key: &[u8]) -> result: unit reads(key) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let code = 0_u8;
   atomic t = &store {
     set t^[&name[0_u64..1_u64]] = Some<u8>(value: 9_u8);
@@ -223,7 +224,8 @@ fn form(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &name[0_u64..1_u64]);
   let code = 0_u8;
@@ -509,7 +511,8 @@ fn f(m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8], c: u64) -> result: u64
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 4_u64);
+  let store_map = map_new::<u8>(capacity: 4_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);

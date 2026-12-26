@@ -55,7 +55,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   }
   let wrong = 0_u64;
   for (round in 0_u64..20_u64) {
-    let store = shared_map_new::<u64>(capacity: 1_u64);
+    let store_map = map_new::<u64>(capacity: 1_u64);
+    let store = shared_new::<ConcurrentHashMap<u64>>(value: move store_map);
     atomic t = &store {
       let entries = &t^[keys];
       for (i in 0_u64..keys.len) {

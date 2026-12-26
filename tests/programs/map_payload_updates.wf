@@ -26,7 +26,8 @@ fn bump(store: Shared<ConcurrentHashMap<Counter>>) -> result: unit pure waits {
 }
 
 fn main() -> status: ExitStatus pure waits {
-  let store = shared_map_new::<Counter>(capacity: 2_u64);
+  let store_map = map_new::<Counter>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<Counter>>(value: move store_map);
   for @seed (at in 1_u64..3_u64) {
     let key = &names[0_u64..at];
     atomic slot = &store[key] {

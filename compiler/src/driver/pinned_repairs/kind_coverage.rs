@@ -1955,7 +1955,8 @@ fn main() -> status: ExitStatus pure {
         repaired: &[br##"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 0_u64);
+  let store_map = map_new::<u8>(capacity: 0_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let name = &names[0_u64..1_u64];
   atomic slot = &store[name] {
     set slot^ = Some<u8>(value: 1_u8);
@@ -2558,7 +2559,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: read handles and keys before the statement: copy a handle held in a state out with `shared_share` in an earlier atomic statement, and compute a key that comes from a state into a local the same way; a statement reads its handles and keys when it begins, before it holds any state\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let name = array_filled::<u8, 2>(value: 97_u8);
   atomic slot = &store[&name[0_u64..1_u64]] {
     set slot^ = Some<u8>(value: 1_u8);

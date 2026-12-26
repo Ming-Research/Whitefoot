@@ -89,7 +89,8 @@ fn collect(map: &ConcurrentHashMap<unit>, keys: &KeySet) -> result: unit reads(m
 
 fn main() -> status: ExitStatus pure waits {
   doc "Four contexts share one set of two-byte keys held as a map whose values are unit: each marks the sixteen keys of its own row twice, unmarks the odd columns and checks every key of its row. The set then holds the thirty-two even-column keys, a scan reports exactly those, and clearing it empties it. Status 0 when all of that holds; each other status names the first check that failed.";
-  let store = shared_map_new::<unit>(capacity: 4_u64);
+  let store_map = map_new::<unit>(capacity: 4_u64);
+  let store = shared_new::<ConcurrentHashMap<unit>>(value: move store_map);
   let missing = shared_new::<u64>(value: 0_u64);
   run(store: &store, missing: &missing);
   let wrong = 1_u64;

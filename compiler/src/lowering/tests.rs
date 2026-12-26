@@ -2380,7 +2380,8 @@ fn present(slot: &Option<Counter>) -> result: Bool reads(slot) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<Counter>(capacity: 1_u64);
+  let store_map = map_new::<Counter>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<Counter>>(value: move store_map);
   let k = &key[0_u64..1_u64];
   atomic t = &store[k] {
     match t^ {
@@ -2451,7 +2452,8 @@ fn main() -> status: std::process::ExitStatus pure waits {
   atomic t = &store[k] when present(slot: t) {
     let ref_value = &t^;
   }
-  let wrappers = shared_map_new::<Option<Counter>>(capacity: 1_u64);
+  let wrappers_map = map_new::<Option<Counter>>(capacity: 1_u64);
+  let wrappers = shared_new::<ConcurrentHashMap<Option<Counter>>>(value: move wrappers_map);
   atomic t = &store[k], u = &wrappers[k] {
     let value = Counter(stamp: 1_u64);
     set t^ = Some<Counter>(value: value);
@@ -2552,7 +2554,8 @@ fn key_set(map: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(key
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   atomic t = &store {
     one_entry(map: t);
@@ -2604,7 +2607,8 @@ fn read(store: &Shared<ConcurrentHashMap<u8>>, keys: &KeySet) -> result: unit re
 
 fn main() -> status: std::process::ExitStatus pure waits {
   doc "A whole-entry write retains its materializing selector before the read-only helper.";
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   let first = &names[0_u64..1_u64];
   key_set_insert(keys: &keys, key: first);
@@ -2708,7 +2712,8 @@ fn rebound(table: &ConcurrentHashMap<u8>, replacement: &ConcurrentHashMap<u8>, k
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 1_u64);
+  let store_map = map_new::<u8>(capacity: 1_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let count = 0_u8;
   let key = &names[0_u64..1_u64];
   atomic t = &store {

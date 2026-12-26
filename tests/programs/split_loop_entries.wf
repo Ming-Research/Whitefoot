@@ -107,8 +107,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   }
   let wrong = 0_u64;
   if form == 0_u64 {
-    let left = shared_map_new::<u64>(capacity: 1_u64);
-    let right = shared_map_new::<u64>(capacity: 1_u64);
+    let left_map = map_new::<u64>(capacity: 1_u64);
+    let left = shared_new::<ConcurrentHashMap<u64>>(value: move left_map);
+    let right_map = map_new::<u64>(capacity: 1_u64);
+    let right = shared_new::<ConcurrentHashMap<u64>>(value: move right_map);
     let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
     let right_two = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
     spawn raise_entries(left: move left_two, right: move right_two);
@@ -120,8 +122,10 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
     }
   } else {
     for (round in 0_u64..20_u64) {
-      let first = shared_map_new::<u64>(capacity: 1_u64);
-      let second = shared_map_new::<u64>(capacity: 1_u64);
+      let first_map = map_new::<u64>(capacity: 1_u64);
+      let first = shared_new::<ConcurrentHashMap<u64>>(value: move first_map);
+      let second_map = map_new::<u64>(capacity: 1_u64);
+      let second = shared_new::<ConcurrentHashMap<u64>>(value: move second_map);
       if form == 1_u64 {
         atomic t = &first {
           let entries = &t^[keys];

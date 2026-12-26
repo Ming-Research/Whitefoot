@@ -1816,7 +1816,8 @@ fn apart_sets(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> resul
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   let other = key_set_new(capacity: 1_u64);
   let sum = 0_u64;
@@ -1880,7 +1881,8 @@ fn both(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: u
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   let other = key_set_new(capacity: 1_u64);
