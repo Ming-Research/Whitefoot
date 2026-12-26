@@ -182,6 +182,7 @@ theorem siblings {ls : List (Leaf Ty)} (use : Leaf.use p .move ∈ ls)
         split at ok <;> try contradiction
         split at ok <;> try contradiction
         split at ok <;> try contradiction
+        split at ok <;> try contradiction
         exact List.all_eq_true.mp (by assumption : (leftBehind c.tc t p.steps).all c.tc.drop = true) _ h
       · rw [List.mem_singleton.mp hm]
         refine ⟨consumeRejection_noDeclaredNodrop c p root decl (by simpa using nonempty) ok,
@@ -1229,8 +1230,8 @@ theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Crossed} {z : Lo
         cases m <;> cases c <;> cases m' <;> cases c' <;> first
           | exact absurd rfl differ
           | decide
-          | exact absurd (measure rfl) nofun
-          | exact absurd (content rfl) nofun
+          | (cases measure rfl; done)
+          | (cases content rfl; done)
       simp only [locScore, he]
       omega
     have lt : p.steps.length < q.steps.length := by

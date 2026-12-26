@@ -531,7 +531,7 @@ theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r
 
 private theorem slot_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (step : StepR Ty) : RowEdit.slotBase tc u rt z step = RowEdit.slotBase tc s rt z step := by
-  cases step <;> cases z <;> simp [RowEdit.slotBase, StepR.baseTy?, storage_eq same]
+  cases step <;> cases z <;> simp [RowEdit.slotBase, StepR.baseTy?, storage_eq same, address_eq same]
 
 theorem selection_type_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (z : Sel) (want : Ty) : RowEdit.selectionTyped tc u rt want z = RowEdit.selectionTyped tc s rt want z := by
@@ -581,6 +581,13 @@ private theorem step_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.ro
       simp only [selStep, Sel.stepBound, Sel.stepShaped, get, and_self]
     case keys i =>
       have get := keyed typed
+      simp only [selStep, Sel.stepBound, Sel.stepShaped, get, and_self]
+    case content =>
+      -- a content step reads a handle at a declared root
+      have get : u.get? q = s.get? q := by
+        cases h : rt q.root with
+        | some _ => exact declared_get same (by simp [h])
+        | none => simp [RowEdit.slotBase, RowEdit.addressTy, h] at typed
       simp only [selStep, Sel.stepBound, Sel.stepShaped, get, and_self]
     all_goals
       obtain ⟨get, desc, len⟩ := observe rfl
@@ -657,8 +664,8 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
 theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {act : ActId} {l : Loc Ty} {places : List Place} {base : Option RunBase}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
-    (nd : .deref ∉ l.known.steps) (typed : l.knownTyped tc val s rt act = true)
-    (holds : locHolds tc val s act l places base = true) :
+    (nd : .deref ∉ l.known.steps) (out : ∀ q, q ∈ places ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (typed : l.knownTyped tc val s rt act = true) (holds : locHolds tc val s act l places base = true) :
     l.knownTyped tc val u rt act = true ∧ locHolds tc val u act l places base = true := by
   let p := l.known
   let start := rootSel s act p.root
@@ -741,25 +748,18 @@ theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     | some step =>
       obtain ⟨z, before, _, shaped⟩ := stepInfo atStep
       simpa only [atStep, prefixEq i, before, Option.all_some, shaped] using old
-  have selection' : locSelects tc val u act l places base = true := by
-    cases l with
-    | path q =>
-      simp only [p, Loc.known] at conc
-      simpa only [locSelects, conc] using selection
-    | cover anchor id steps crossed =>
-      simp only [p, Loc.known] at conc
-      have sameCover : concretizesB tc val u act (.cover anchor id steps crossed) =
-          concretizesB tc val s act (.cover anchor id steps crossed) := by
-        funext q
-        simp only [concretizesB, conc]
-      simpa only [locSelects, sameCover, conc] using selection
+  have selection' : locSelects tc val u act l places base = true :=
+    Joins.selects_moved_outside conc out selection
   exact ⟨by unfold Loc.knownTyped; rw [root]; exact typedAfter,
     Bool.and_eq_true_iff.mpr ⟨selection', Bool.and_eq_true_iff.mpr ⟨bounds', shape'⟩⟩⟩
 
 private theorem slot_of_parent (z : Sel) (a : StepR Ty)
     (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
   cases z with
-  | one q => cases a <;> first | rfl | exact parent
+  | one q =>
+    cases a with
+    | content => exact (Bool.and_eq_true_iff.mp parent).1
+    | _ => first | rfl | exact parent
   | elems b es =>
     cases a with
     | measure i => exact length_base (measure_length parent)
@@ -919,9 +919,30 @@ private theorem TypedLocation.extend (h : TypedLocation tc val s rt act G l sel)
       exact bases_append tail steps (G id) head
         (by rw [map, raw]; exact fresh_bases_prefix steps (Sel.matchesCapture_prefix captured) nd fresh)
 
+/-- A placed selection lies outside every frozen value where the roots of such
+values have no type. -/
+theorem selection_outside {t : Ty} {sel : Sel} (closed : RowEdit.ClosedTypes rt)
+    (placed : RowEdit.selectionPlaced tc s rt t sel = true) :
+    ∀ q, q ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some q → q.root.isFrozen = false := by
+  cases sel with
+  | one p =>
+    rintro q (hq | hq)
+    · obtain rfl : q = p := by simpa [Sel.places] using hq
+      exact closed.rooted (RowEdit.placed_of_selection placed).rooted
+    · simp [Sel.base?] at hq
+  | elems b es =>
+    have typed : RowEdit.selectionTyped tc s rt t (.elems b es) = true := by
+      simpa [RowEdit.selectionPlaced] using placed
+    obtain ⟨_, _, base, _, _, _, slots⟩ := RowEdit.range_types typed
+    rintro q (hq | hq)
+    · exact closed.outside (slots q hq)
+    · obtain rfl : b.toPlace = q := by simpa [Sel.base?] using hq
+      exact closed.outside (RowEdit.storage_facts base).1
+
 private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
+    (out : ∀ q, q ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some q → q.root.isFrozen = false)
     {b : Body Ty} {holder : Holder Ty} {t : Ty} (decl : b.decl? holder.name = some (t, .ref))
     (typed : RowEdit.selectionTyped tc s rt t sel = true ∨
       (holder.targets.any (Loc.mayWord b) = true ∧ RowEdit.selectionPlaced tc s rt t sel = true))
@@ -929,7 +950,7 @@ private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     {ks : List Place} (stored : u.root? (.binding act holder.name) = some (sel.capture ks)) :
     RowSelection.Witness tc val act G u rt b holder ⟨sel.capture ks, sel.places, l⟩ := by
   have nd : .deref ∉ l.known.steps := fun mem => h.selection.resolved _ mem rfl
-  have ⟨known, holds⟩ := known_eq same root nd h.known h.selection.holds
+  have ⟨known, holds⟩ := known_eq same root nd out h.known h.selection.holds
   have targets : (sel.capture ks).targets = some sel.places := by cases sel <;> rfl
   have base : (sel.capture ks).base = sel.base? := by cases sel <;> rfl
   have selection : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
@@ -2052,7 +2073,8 @@ private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {p
     simp at ht
   have roots := symbolic_root_kept before.1 he place chosen kept
   rw [sameTypes]
-  exact witness.finish same roots decl layout mem stored
+  exact witness.finish same roots (selection_outside (fun _ => rfl) (layout.elim placed_of_typed And.right))
+    decl layout mem stored
 
 /-- The coherent witness after a binding event for one new holder. -/
 private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}

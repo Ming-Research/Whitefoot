@@ -120,7 +120,7 @@ theorem across_row (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : s
   · intro y hy valid ⟨a', state, z, hz, zvalid, name⟩
     have states := (stateRootsHeld C P Ty R m' s X reached ended own f'
       stack).2 fn k b a' next at'.body state
-    refine (holder_of_frame shared hy valid).kept (output_paths d at'.output y hy) after.ranges
+    refine (holder_of_frame shared hy valid).kept (fun _ => rfl) (output_paths d at'.output y hy) after.ranges
       (.of_same (bindings f top)) ?_ fun r _ _ => congrFun types r
     rintro r ⟨held, ts, root, targets, sel⟩
     have now : m'.store.root? (.binding f'.act z.name) = some held := by

@@ -554,7 +554,7 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
   have foot : ∀ x, ExitHistory.Selects w.targets w.held.base x → Foot d.R (g :: rest) x := fun x sel =>
     holder_foot d.reached d.running h.suf h.waits.point h.waits.body h.waits.state mem valid before.1 before.2.1
       (.inl sel)
-  refine ⟨w, RowShares.known_moved after (fun bad => h.resolved z mem w.loc after.2.2.1 _ bad rfl)
+  refine ⟨w, RowShares.known_moved after (RowEdit.known_outside after fun _ => rfl) (fun bad => h.resolved z mem w.loc after.2.2.1 _ bad rfl)
     (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2 ?_ ?_ (k.binding h)⟩
   · intro x hx
     refine k.types (h.outside (foot x.root ?_))

@@ -206,7 +206,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     refine ⟨edge_lands (G := G) reach hfrom.2.2.2.1 hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
       (fun a' state y hy valid kept => ?_) apart, ?_⟩
-    · exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
+    · exact (tops y hy valid ⟨a', state, kept⟩).kept (fun _ => rfl) (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)
         (fun _ _ => rfl) fun r _ typed => tall r typed
     · have idle : Idle (commit m1 e).store f.act :=
         (Idle.of_empty (row.noPreparedRefs_of_noTail quiet)).kept

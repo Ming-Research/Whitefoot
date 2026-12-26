@@ -347,6 +347,47 @@ omit [DecidableEq Ty] in
 theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base = true) :
     Encloses (concretize tc v st act l.known) ts base := (enclosed_of_selects hs).outside
 
+omit [DecidableEq Ty] in
+/-- A location keeps selecting what it selected where its known path selects the
+same, in another store or activation, and what it selected in a frozen value is
+still reached from there. -/
+theorem selects_moved {l : Loc Ty} {v' : Valuation} {u : Store} {act' : ActId}
+    (same : concretize tc v' u act' l.known = concretize tc v st act l.known)
+    (reached : ∀ q, q ∈ ts ∨ (∃ b, base = some b ∧ b.toPlace = q) → EnteredO st (concretize tc v st act l.known) q →
+      EnteredO u (concretize tc v st act l.known) q)
+    (hs : locSelects tc v st act l ts base = true) : locSelects tc v' u act' l ts base = true := by
+  cases l with
+  | path p =>
+    simp only [Loc.known] at same
+    simpa only [locSelects, same] using hs
+  | cover a t s crossed =>
+    simp only [Loc.known] at same reached
+    have h := cover_iff.mp hs
+    refine cover_iff.mpr ?_
+    rw [same]
+    exact ⟨fun q hq => (h.1 q hq).imp_right (reached q (.inl hq)),
+      fun b hb => (h.2 b hb).imp_left (·.imp_right (reached b (.inr ⟨b, hb, rfl⟩)))⟩
+
+omit [DecidableEq Ty] in
+/-- `selects_moved` of a selection outside every frozen value. -/
+theorem selects_moved_outside {l : Loc Ty} {v' : Valuation} {u : Store} {act' : ActId}
+    (same : concretize tc v' u act' l.known = concretize tc v st act l.known)
+    (out : ∀ q, q ∈ ts ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (hs : locSelects tc v st act l ts base = true) : locSelects tc v' u act' l ts base = true := by
+  refine selects_moved same (fun q hq entered => ?_) hs
+  have inside := entered.frozen
+  rw [out q (hq.imp_right fun ⟨b, hb, eq⟩ => by rw [hb, ← eq]; rfl)] at inside
+  cases inside
+
+omit [DecidableEq Ty] in
+/-- Every place and base of a selection outside every frozen value lies there. -/
+theorem _root_.Kernel.RowSelection.Outside.all {w : RowSelection Ty} (out : w.Outside) :
+    ∀ q, q ∈ w.targets ∨ w.held.base.map RunBase.toPlace = some q → q.root.isFrozen = false := by
+  rintro q (hq | hq)
+  · exact out.1 q hq
+  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
+    exact out.2 b hb
+
 theorem under_step {o : Option Sel} {s : StepR Ty} (hs : s ≠ .deref) {q : Place} (nf : q.root.isFrozen = false)
     (h : Under (ovStep tc v st o s) q) : Under o q := by
   obtain ⟨x, hx, hxq⟩ := h
@@ -460,6 +501,51 @@ theorem enclose_prefix (ss : List (StepR Ty)) (o : Option Sel)
     have h' := ih (ovStep tc v st o s) (fun x hx => hd x (by simp [hx])) h
     have hs := hd s (by simp)
     exact ⟨fun q hq nf => under_step hs nf (h'.1 q hq nf), fun q hq nf => base_step hs nf (h'.2 q hq nf)⟩
+
+omit [DecidableEq Ty] in
+/-- A walk encloses what is captured of it. -/
+theorem encloses_of_capture {steps : List (StepR Ty)} {walk : Sel}
+    (cap : walk.matchesCapture steps ts base = true) : Encloses (some walk) ts base := by
+  cases walk with
+  | one q =>
+    simp [Sel.matchesCapture] at cap
+    obtain ⟨rfl, rfl⟩ := cap
+    exact ⟨fun x hx _ => .of_mem hx (ov_covers_refl x), fun _ e => by cases e⟩
+  | elems b es =>
+    have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cap).2
+    have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+      (steps := steps) (by simpa only [Sel.places, Sel.base?, ← hb] using cap)
+    refine ⟨fun x hx _ => .of_mem (hprefix.places_subset hx) (ov_covers_refl x), fun q hq _ => ?_⟩
+    rw [hb] at hq
+    cases hq
+    exact .inr ⟨_, rfl⟩
+
+/-- Steps that enter a frozen object's value enclose nothing outside one. -/
+theorem no_content {ss : List (StepR Ty)} {o : Option Sel} (hd : ∀ s ∈ ss, s ≠ .deref)
+    (h : Encloses (ss.foldl (ovStep tc v st) o) ts base)
+    {q : Place} (hq : q ∈ ts ∨ base.map RunBase.toPlace = some q) (nf : q.root.isFrozen = false) :
+    .content ∉ ss := by
+  intro mem
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  rw [List.foldl_append, List.foldl_cons] at h
+  have h := enclose_prefix post _ (fun s hs => hd s (by simp [hs])) h
+  generalize pre.foldl (ovStep tc v st) o = z at h
+  have no {q : Place} (nf : q.root.isFrozen = false) (u : Under (ovStep tc v st z .content) q) : False := by
+    obtain ⟨p, hp, cover⟩ := u.reach
+    have inside := ov_content_frozen (tc := tc) (val := v) (st := st) (o := z) hp
+    rw [← ov_frozen_covers cover, nf] at inside
+    cases inside
+  rcases hq with hq | hq
+  · exact no nf (h.1 q hq nf)
+  · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp hq
+    rcases h.2 b hb nf with u | ⟨es, eq⟩
+    · exact no nf u
+    · cases z with
+      | none => cases eq
+      | some sel =>
+        rw [ov_step_some] at eq
+        rcases ov_content_shape (tc := tc) (val := v) (st := st) sel with e | ⟨_, _, _, _, e⟩ <;>
+          rw [e] at eq <;> cases eq
 
 /-- What a selection encloses, one that encloses the selection does. -/
 theorem EnclosesIn.trans {o : Option Sel} {x : Sel} (h : EnclosesIn st o x.places x.base?)
@@ -2031,7 +2117,7 @@ theorem crossed_atHeader (h : Nat) (g : String) (l : Loc Ty) : (l.atHeader h g).
     | cover a t suf crossed =>
       simp only [Loc.atHeader, Loc.crossed, Loc.throughContent, RPlace.atHeader, List.append_nil, List.any_append,
         headerSteps_content]
-        cases crossed.content <;> cases a.steps.any StepR.isContent <;> cases suf.any StepR.isContent <;> rfl
+      cases crossed.content <;> cases a.steps.any StepR.isContent <;> cases suf.any StepR.isContent <;> rfl
   unfold Loc.crossed
   rw [measured_atHeader, content]
 
@@ -2083,7 +2169,10 @@ theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : Stabl
     show headerSteps h g p.root [] p.steps <+: headerSteps h g l.known.root [] l.known.steps
     rw [hr]
     exact headerSteps_prefix hpre
-  exact hs hp hroot hsteps (by rw [crossed_atHeader]; exact hm)
+  exact hs hp hroot hsteps (by
+    rw [crossed_atHeader]
+    exact ⟨fun m => by simp [Loc.crossed, Loc.throughMeasure, hm.measure m],
+      fun c => by simp [Loc.crossed, Loc.throughContent, hm.content c]⟩)
 
 theorem has_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} {ls : List (Loc Ty)} :
     Has P ((ls.map (Loc.atHeader h g)).eraseDups) ↔ Has (fun l => P (l.atHeader h g)) ls := by

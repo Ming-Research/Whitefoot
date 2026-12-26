@@ -233,7 +233,7 @@ theorem types_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.
     have agree : ∀ r, (∀ o, r ≠ .state o) →
         d.R.rootTy d.st.frames x.after r = d.R.rootTy d.st.frames x.before r :=
       fun r hr => RowShares.rootTy_off_state d.R d.st.frames x.before x.after hr
-    refine ⟨RowShares.known_moved known nd wf (fun q hq => agree _ (outside q hq))
+    refine ⟨RowShares.known_moved known (RowEdit.known_outside known fun _ => rfl) nd wf (fun q hq => agree _ (outside q hq))
       (fun _ _ => rfl) (fun _ => rfl), ?_, ?_⟩
     · exact .inr (.inl (by rw [(RowShares.begin_write d only x nr).1]; rfl))
     · refine RowKept.typed_held before.root before.root ?_ ?_ before.typed <;> rw [before.places]
@@ -373,7 +373,8 @@ theorem rowSelectionKept : RowSelectionKept := by
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.after) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance resolved
-    (RowKept.bindings_kept before hput words) pathTests).1 known classified
+    (RowKept.bindings_kept before hput words) pathTests
+    (RowEdit.known_outside known fun _ => rfl)).1 known classified
   obtain ⟨root, places, member, selection, qualified, knownAfter⟩ := after
   have safe := fun q (m : q ∈ w.targets) => RowKept.protected_targets pathTests wr m
   refine RowSelected.intro root places member selection ?_ trace ?_

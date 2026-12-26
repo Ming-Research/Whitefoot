@@ -53,6 +53,7 @@ structure Step (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : S
     ∃ a ∈ k.under, a.covers p = true ∧ ∃ ty, typedAt tc s rt ty a = true
   form : p.path = [] ∨ (∃ t, RowEdit.addressTy tc s rt p = some t) ∨
     ∃ q t, p = q.below [Layout.len] ∧ RowEdit.storageAt tc s rt q = some t ∧ ∀ z, k.kept z → Protected q z
+  closed : RowEdit.ClosedTypes rt
 
 /-- Finitely many edits within the limits. -/
 inductive Chain (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Store → Prop
@@ -208,7 +209,7 @@ theorem Step.effect (st : Step k tc rt s p t) :
   · exact .inr ⟨v, put, by decide⟩
 
 private theorem no_known_storage {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation}
-    {w : RowSelection Ty} {q : Place} (away : ∀ z, k.kept z → Protected q z)
+    {w : RowSelection Ty} {q : Place} (out : w.Outside) (away : ∀ z, k.kept z → Protected q z)
     (hd : .deref ∉ w.loc.known.steps) (targets : ∀ q ∈ w.targets, k.kept q)
     (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) (old : w.Known tc val act s rt b h)
     (a : StepR Ty) : ¬ w.loc.knownStorageStep tc val s act q a := by
@@ -216,7 +217,7 @@ private theorem no_known_storage {b : Body Ty} {h : Holder Ty} {act : ActId} {va
   obtain ⟨_, held, _, holds, _⟩ := old
   have enclose := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at enclose hq
-  obtain ⟨above, aboveBase⟩ := RowEdit.projected_encloses (val := val) hd enclose held hn hq
+  obtain ⟨above, aboveBase⟩ := RowEdit.projected_encloses (val := val) hd out enclose held hn hq
   exact no_storage away held targets base above aboveBase
 
 /-- An edit is none the selection's own storages are read through. -/
@@ -225,14 +226,15 @@ private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Va
     (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
     (old : w.Known tc val act s rt b h) : w.Known tc val act t rt b h := by
+  have out := RowEdit.known_outside old st.closed
   have form : RowEdit.classified tc s rt { kind := .write, place := p }
       (w.loc.knownStorageStep tc val s act) := by
     rcases st.form with whole | typed | ⟨q, T, len, storage, away⟩
     · exact .inr (.inl whole)
     · exact .inr (.inr (.inl typed))
-    · exact .inr (.inr (.inr ⟨q, T, rfl, len, storage, no_known_storage away hd targets base old⟩))
+    · exact .inr (.inr (.inr ⟨q, T, rfl, len, storage, no_known_storage out away hd targets base old⟩))
   exact (RowEdit.known_kept (a := { kind := .write, place := p }) law st.wf hd binds
-    (st.tests targets base) old st.effect form (fun _ _ h => h)).2.2
+    (st.tests targets base) out old st.effect form (fun _ _ h => h)).2.2
 
 /-- An edit is none the storages of the selection's anchor or suffix are read through. -/
 private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
@@ -241,6 +243,7 @@ private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : 
     (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
     (old : w.Witness tc val act G s rt b h) : w.Witness tc val act G t rt b h := by
+  have out := RowEdit.known_outside old.1 st.closed
   have form : RowEdit.classified tc s rt { kind := .write, place := p }
       (w.loc.storageStep tc val s act G) := by
     rcases st.form with whole | typed | ⟨q, T, len, storage, away⟩
@@ -248,11 +251,11 @@ private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : 
     · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q, T, rfl, len, storage, ?_⟩))
       rintro a (known | ⟨_, r, id, ss, _, start, n, loc, mapped, step, atStep⟩)
-      · exact no_known_storage away hd targets base old.1 a known
-      · obtain ⟨above, aboveBase⟩ := RowEdit.suffix_encloses old.1.2.1 suffix old.2 loc mapped step atStep
+      · exact no_known_storage out away hd targets base old.1 a known
+      · obtain ⟨above, aboveBase⟩ := RowEdit.suffix_encloses old.1.2.1 out suffix old.2 loc mapped step atStep
         exact no_storage away old.1.2.1 targets base above aboveBase
   exact (RowEdit.witness_kept (a := { kind := .write, place := p }) law st.wf hd suffix binds
-    (st.tests targets base) old st.effect form).2.2
+    (st.tests targets base) out old st.effect form).2.2
 
 /-! ## The chain -/
 

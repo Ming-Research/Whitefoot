@@ -167,6 +167,7 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
   have step := walk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames k.x.before) d.b d.f.act d.strand
     (d.m.originOf d.strand) d.st.reach k.x.row k.x.next k.x.before k.x.after k.x.access k.x.added k.h k.w
     (lawful d) k.ranges k.x.advance noDeref binds tests
+    (RowEdit.known_outside k.witness.1 fun _ => rfl)
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
   have roots : d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before := by
     by_cases read : k.x.access.kind = .read
@@ -657,7 +658,8 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
   obtain ⟨_, _, _, events, _⟩ := k.atEvent
   rcases k.place_cases cert nr with ⟨t, ad⟩ | ⟨y0, hplace, clause⟩
   · have binds := typed_bindings_kept events k.member known rfl ad
-    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
+    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests
+      (RowEdit.known_outside known fun _ => rfl) known
       (Or.inr (Or.inr (Or.inl ⟨t, ad⟩)))).1
     exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) proper base⟩
   · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr clause
@@ -680,7 +682,8 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
         | binding x => exact trivial
         | constant x => exact trivial
     have whole : k.x.access.place.path = [] := by rw [hplace]; rfl
-    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
+    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests
+      (RowEdit.known_outside known fun _ => rfl) known
       (Or.inr (Or.inl whole))).1
     exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper base⟩
 

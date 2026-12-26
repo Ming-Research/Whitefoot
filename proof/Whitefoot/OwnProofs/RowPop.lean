@@ -329,7 +329,7 @@ private theorem no_projection {q : Place} {w : RowSelection Ty}
 the window when the entry comparison excludes its targets and base there. -/
 theorem known_storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
     {act : ActId} {w : RowSelection Ty} {q : Place}
-    (held : w.held.targets = some w.targets)
+    (held : w.held.targets = some w.targets) (out : w.Outside)
     (holds : locHolds tc val now act w.loc w.targets w.held.base = true)
     (hd : .deref ∉ w.loc.known.steps)
     (aside : Aside q w) :
@@ -338,13 +338,13 @@ theorem known_storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Stor
   obtain ⟨slot, n, atStep, atBase⟩ := use
   have encloses := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encloses atBase
-  exact no_projection held aside ⟨RowEdit.projected_slots hd encloses atStep slot atBase,
-    (RowEdit.projected_encloses hd encloses held atStep atBase).2⟩
+  exact no_projection held aside ⟨RowEdit.projected_slots hd out encloses atStep slot atBase,
+    (RowEdit.projected_encloses hd out encloses held atStep atBase).2⟩
 
 /-- The same of both walks of a location that reads what a selection holds. -/
 theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
     {act : ActId} {w : RowSelection Ty} {q : Place}
-    (held : w.held.targets = some w.targets)
+    (held : w.held.targets = some w.targets) (out : w.Outside)
     (holds : locHolds tc val now act w.loc w.targets w.held.base = true)
     (below : w.loc.readsBelow tc val now G w.held = true)
     (hd : .deref ∉ w.loc.known.steps) (nd : w.loc.suffixResolved)
@@ -352,7 +352,7 @@ theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
     ∀ step, ¬ w.loc.storageStep tc val now act G q step := by
   intro step use
   rcases use with known | ⟨slot, path, id, ss, _, start, n, loc, map, atStep, atBase⟩
-  · exact known_storage_excluded held holds hd aside step known
+  · exact known_storage_excluded held out holds hd aside step known
   obtain ⟨y, _, places, baseEq, selected⟩ := RowEditAccess.selected_reads held holds below hd nd
   rw [loc] at selected
   obtain ⟨resolved, start', map', _, final, run, capture⟩ := selected.2.2
@@ -361,16 +361,16 @@ theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : Store}
   have yPrefix := Sel.matchesCapture_prefix capture
   have enclosure : Encloses (some final) w.targets w.held.base := by
     rw [← places, ← baseEq]
-    refine ⟨fun z hz => .of_mem (yPrefix.places_subset hz) (ov_covers_refl _), ?_⟩
-    intro b hb
+    refine ⟨fun z hz _ => .of_mem (yPrefix.places_subset hz) (ov_covers_refl _), ?_⟩
+    intro b hb _
     rw [yPrefix.base_eq] at hb
     cases final with
     | one => cases hb
     | elems b es => cases hb; exact .inr ⟨es, rfl⟩
   rw [← (ov_stepsFrom run (shaped run)).1] at enclosure
   have before := (ov_stepsFrom atBase (shaped atBase)).1
-  exact no_projection held aside ⟨RowEdit.projected_slots resolved enclosure atStep slot before,
-    (RowEdit.projected_encloses resolved enclosure held atStep before).2⟩
+  exact no_projection held aside ⟨RowEdit.projected_slots resolved out enclosure atStep slot before,
+    (RowEdit.projected_encloses resolved out enclosure held atStep before).2⟩
 
 omit [DecidableEq Ty] in
 /-- The length write of an end take covers no descriptor word of a storage with
@@ -436,6 +436,7 @@ theorem rowPopShares : RowPopShares := by
     have step := RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before)
       d.b d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added h w
       (RowEditAccess.lawful d) ranges x.advance hd binds tests
+      (RowEdit.known_outside witness.1 fun _ => rfl)
     obtain ⟨kept, observed, after⟩ := step.2 G witness nd classified
     exact ⟨⟨tests, kept, slots⟩, observed, by rw [roots.1]; exact after⟩
   rcases indices with take | shorten
@@ -470,7 +471,7 @@ theorem rowPopShares : RowPopShares := by
       (RowEditAccess.typed_bindings_kept (a := k.window) events member witness.1 sameRoot typed)
       (slots_aside eq aside)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage,
-        storage_excluded witness.1.2.1 witness.1.2.2.2.1 witness.reads hd nd aside⟩)))
+        storage_excluded witness.1.2.1 (RowEdit.known_outside witness.1 fun _ => rfl) witness.1.2.2.2.1 witness.reads hd nd aside⟩)))
 
 /-- An end take's two window edits keep every selection of a holder the take
 leaves valid whose known path takes no referent step, beside the witness the
@@ -502,7 +503,8 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
       (classified : RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
         (w.loc.knownStorageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act)) :
       x.KeepsPath h w := by
-    have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d) ranges x.advance hd binds tests known
+    have kept := (RowEdit.rowEditKnown (RowEditAccess.lawful d) ranges x.advance hd binds tests
+      (RowEdit.known_outside known fun _ => rfl) known
       classified).1
     exact ⟨tests, kept, slots⟩
   rcases indices with take | shorten
@@ -537,6 +539,6 @@ theorem keeps_selected (events : d.node.evs = pre ++ .pop p dest :: post) (bound
       (RowEditAccess.typed_bindings_kept (a := k.window) events member known sameRoot typed)
       (slots_aside eq aside)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage,
-        known_storage_excluded known.2.1 known.2.2.2.1 hd aside⟩)))
+        known_storage_excluded known.2.1 (RowEdit.known_outside known fun _ => rfl) known.2.2.2.1 hd aside⟩)))
 
 end Kernel.RowPop

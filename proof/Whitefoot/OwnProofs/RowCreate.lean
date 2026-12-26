@@ -351,9 +351,29 @@ theorem RootsAt.elems {p : RunBase} (hb : pred p.root) (hs : ∀ x ∈ ts, pred 
   · cases he
     exact hb
 
-theorem RootsAt.step (h : RootsAt pred sel) {step : StepR Ty} (hd : step ≠ .deref) :
-    RootsAt pred (ovStep tc val u sel step) :=
-  fun q hq => h q (base_step hd hq)
+theorem RootsAt.step (h : RootsAt pred sel) (frozen : ∀ i, pred (.frozen i)) {step : StepR Ty}
+    (hd : step ≠ .deref) : RootsAt pred (ovStep tc val u sel step) := by
+  intro q hq
+  cases r : q.root with
+  | frozen i => exact frozen i
+  | _ =>
+    have := h q (base_step hd (by rw [r]; rfl) hq)
+    rwa [r] at this
+
+/-- What such a selection reaches has a root of the kind too. -/
+theorem RootsAt.reach (h : RootsAt pred sel) : ∀ p ∈ ovReach sel, pred p.root := by
+  intro p hp
+  cases sel with
+  | none => exact absurd hp ov_reach_none
+  | some y =>
+    cases y with
+    | one q =>
+      rw [ov_reach_one.mp hp]
+      exact h q.run (.inl (.of_mem (ov_mem_one.mpr rfl) (ov_covers_refl q)))
+    | elems b es =>
+      rcases ov_reach_elems.mp hp with mem | ⟨_, rfl⟩
+      · exact h p.run (.inl (.of_mem (ov_mem_elems.mpr mem) (ov_covers_refl p)))
+      · exact h b (.inr ⟨es, rfl⟩)
 
 variable {evs : List (Ev Ty)}
 
@@ -509,6 +529,10 @@ theorem creation_trace {walk : Owned → List ObjId} {x : Owned} {holding : List
 
 def Untouched (o : ObjId) (act : ActId) (name : String) (r : Root) : Prop :=
   r ≠ .state o ∧ r ≠ .binding act name
+
+/-- A frozen value is neither the created object's state nor a binding. -/
+theorem untouched_frozen {o : ObjId} {act : ActId} {name : String} (i : ObjId) :
+    Untouched o act name (.frozen i) := ⟨by simp, by simp⟩
 
 def Apart (o : ObjId) (act : ActId) (name : String) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, Untouched o act name q.root) ∧ ∀ q, base = some q → Untouched o act name q.root
@@ -679,7 +703,7 @@ theorem select_steps (steps : List (StepR Ty)) (hd : ∀ s ∈ steps, s ≠ .der
   | nil => exact ⟨rfl, hs⟩
   | cons x xs ih =>
     rw [List.foldl_cons, List.foldl_cons, h.select_step hs]
-    exact ih (fun y hy => hd y (List.mem_cons_of_mem _ hy)) (hs.step (hd x List.mem_cons_self))
+    exact ih (fun y hy => hd y (List.mem_cons_of_mem _ hy)) (hs.step untouched_frozen (hd x List.mem_cons_self))
 
 theorem select {p : RPlace Ty} (hs : p.root ≠ .state name) (hn : p.root ≠ .binding name)
     (hd : ∀ s ∈ p.steps, s ≠ .deref) :
@@ -758,7 +782,7 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
   · -- A join can give a cover even when its actual target is the
     -- binding. A nonempty resolved anchor could not cover that root.
     obtain ⟨rfl, rfl⟩ := he hn
-    have hg := (encloses_of_selects (Bool.and_eq_true_iff.mp hl).1).1 _ List.mem_cons_self
+    have hg := (encloses_of_selects (Bool.and_eq_true_iff.mp hl).1).1 _ List.mem_cons_self rfl
     have empty : l.known.steps = [] := by
       obtain ⟨q, hq, hc⟩ := hg.reach
       have hp : q.path = [] := by simpa [Place.binding] using (ov_covers_iff.mp hc).2.length_le
@@ -771,30 +795,33 @@ theorem location {l : Loc Ty} (hr : Joins.Resolved l) (hs : l.known.root ≠ .st
           have deep := ov_deep_step (tc := tc) (val := val) (st := u)
             (o := some (.one (Place.binding act name))) trivial nd
           exact (ov_fold_deep (tc := tc) (val := val) (st := u) steps _ deep).1
-        exact (hd q hq hp).elim
+        rcases hd q hq with ne | inside
+        · exact (ne hp).elim
+        · rw [← (ov_covers_iff.mp hc).1] at inside
+          exact Bool.noConfusion (show false = true from inside)
     refine ⟨?_, .inr ⟨rfl, rfl⟩⟩
     cases l <;> simp only [Loc.known] at hn empty <;>
       simp [locHolds, locSelects, Sel.matchesCapture, concretizesB, Loc.boundedAt, Loc.known,
         concretize, boundedIn, shapedAlong, empty, hn, rootSel, Sel.places, Sel.holds, ov_covers_refl]
   obtain ⟨eq, roots⟩ := h.select (tc := tc) (val := val) (p := l.known) hs hn hr
   have encl := encloses_of_selects (Bool.and_eq_true_iff.mp hl).1
-  refine ⟨?_, .inl ⟨fun q hq => roots q.run (.inl (encl.1 q hq)), fun q hq => roots q (encl.2 q hq)⟩⟩
+  have away {q : Place} (at' : q.root.isFrozen = false → Untouched o act name q.root) :
+      Untouched o act name q.root := by
+    cases r : q.root with
+    | frozen i => exact untouched_frozen i
+    | _ =>
+      have := at' (by rw [r]; rfl)
+      rwa [r] at this
+  refine ⟨?_, .inl ⟨fun q hq => away fun nf => roots q.run (.inl (encl.1 q hq nf)),
+    fun q hq => away (q := q.toPlace) fun nf => roots q (encl.2 q hq nf)⟩⟩
   have boundedEq : l.boundedAt tc val v act = l.boundedAt tc val u act := by
     unfold Loc.boundedAt
     rw [h.bounded (p := l.known) hs hn hr, h.shaped (p := l.known) hs hn hr]
   unfold locHolds at hl ⊢
   rw [boundedEq]
-  cases l with
-  | path p =>
-    change concretize tc val v act p = concretize tc val u act p at eq
-    simpa only [locSelects, eq] using hl
-  | cover p token suffix crossed =>
-    change concretize tc val v act p = concretize tc val u act p at eq
-    have covers : concretizesB tc val v act (.cover p token suffix crossed) =
-        concretizesB tc val u act (.cover p token suffix crossed) := by
-      funext q
-      simp only [concretizesB, eq]
-    simpa only [locSelects, covers, eq] using hl
+  have ⟨selects, bounds⟩ := Bool.and_eq_true_iff.mp hl
+  exact Bool.and_eq_true_iff.mpr ⟨Joins.selects_moved eq (fun q _ entered =>
+    entered.kept (fun p hp => h.root (roots.reach p hp)) fun x => h.root (untouched_frozen x)) selects, bounds⟩
 
 /-! ## Types and shapes after the binding write -/
 

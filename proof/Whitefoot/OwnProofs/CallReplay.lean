@@ -188,6 +188,26 @@ private theorem slot_uncovered (put : s.put d none = some u)
       Bool.eq_false_iff.mp outside (ov_covers_trans h (ov_covers_below q _))
   · contradiction
 
+/-- A take leaves a handle that the store after it still reads. -/
+private theorem handle_before (put : s.put d none = some u)
+    (ok : formationStep tc val u (.one q) (.content : StepR Ty) = some y) : s.get? q = u.get? q := by
+  have edit : RowKept.Edit s u d := .inr ⟨_, put⟩
+  have read : ∃ o, u.get? q = some (.owned (.handle o)) := by
+    unfold formationStep at ok
+    split at ok
+    · simp only [selStep] at ok
+      split at ok
+      · rename_i o get
+        exact ⟨o, get⟩
+      · cases ok
+    · cases ok
+  obtain ⟨o, get⟩ := read
+  have head := edit.head (q := q) (Bool.eq_false_iff.mp (uncovered put get))
+  rw [get] at head ⊢
+  generalize s.get? q = w at head ⊢
+  cases head
+  rfl
+
 /-- An ordinary move cannot be inside a descriptor-bearing parent.
 No address type is needed in this case. -/
 private theorem whole_observed (put : s.put d none = some u) (whole : d.path = [])
@@ -239,6 +259,9 @@ theorem steps_before_move (law : LawfulCells tc) (put : s.put d none = some u) (
     | none => rw [first, ov_formation_none] at ok; contradiction
     | some z =>
       have before := RowEdit.replay_step (u := s) law first (by rintro rfl; simp at nd)
+        (fun e q eq => by
+          subst x e
+          exact handle_before put first)
         (fun q eq slot => by
           subst x
           exact whole_observed put whole (slot_uncovered put first slot) first)
@@ -327,8 +350,10 @@ private theorem length_before (put : s.put d none = some u) (h : RowEdit.lengthP
 
 theorem Projection.before [DecidableEq Ty] (law : LawfulCells tc) (take : Clear tc rt s u d)
     (h : Projection tc val u rt x a y) : Projection tc val s rt x a y := by
-  refine ⟨RowEdit.replay_step law h.formed h.direct ?_, h.direct, ?_, ?_,
+  refine ⟨RowEdit.replay_step law h.formed h.direct ?_ ?_, h.direct, ?_, ?_,
     fun i b es ha hx => length_before take.put (h.length i b es ha hx)⟩
+  · rintro rfl q rfl
+    exact handle_before take.put h.formed
   · rintro q rfl slot
     have safe := slot_uncovered take.put h.formed slot
     rcases take.source with whole | ⟨w, t, read, typed⟩

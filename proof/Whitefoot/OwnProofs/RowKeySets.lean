@@ -328,7 +328,8 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
       | constant _ => rfl
     refine ⟨k, hk, state, v, vals, reads_iff.mpr ?_⟩
     rw [types]
-    exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
+    exact RowKeyEdits.reads_store same start
+      (RowKeyEdits.reads_outside (reads_iff.mp reads) fun _ => rfl) (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
       rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩

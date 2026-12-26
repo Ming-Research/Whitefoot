@@ -250,8 +250,10 @@ theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : Li
     have stateless := begin_stateless d only mem valid before hq
     obtain ⟨T, address, _⟩ := RowKeyEdits.reads_typed reads
     obtain ⟨_, typed⟩ := rooted_type address
+    have nf : q.root.isFrozen = false := RowEdit.ClosedTypes.outside (fun _ => rfl) address
     obtain ⟨z, start, lies⟩ := reads_start wf reads
-    refine .inr ⟨k, hk, inside, v, vals, KeySets.reads_iff.mpr (RowKeyEdits.reads_on wf (roots _ fun eq => ?_)
+    have lies := lies nf
+    refine .inr ⟨k, hk, inside, v, vals, KeySets.reads_iff.mpr (RowKeyEdits.reads_on wf nf (roots _ fun eq => ?_)
       (rootTy_off_state d.R d.st.frames d.m.store d.store stateless) ?_ reads)⟩
     · rw [eq, binder_untyped (d := d.toRowRun) binder] at typed
       cases typed
@@ -321,7 +323,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
       (shared.2.1 h member valid)⟩) after.apart
     obtain ⟨w, hw⟩ := witness_of_shared shared.1 member valid
     obtain ⟨resolved, suffix⟩ := paths h member w.loc hw.1.2.2.1
-    refine ⟨w, witness_moved (n := x) hw resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
+    refine ⟨w, witness_moved (n := x) hw (RowEdit.known_outside hw.1 fun _ => rfl) resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩
     · intro q hq o'
       exact atomicSources_holder (d.toRowWhole.outside_state d.reached).1 (by simp [Node.beginsAtomic, only]) member valid

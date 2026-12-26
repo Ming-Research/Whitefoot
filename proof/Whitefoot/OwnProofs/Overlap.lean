@@ -1252,6 +1252,7 @@ theorem ov_sel_elems {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Val
   | field _ => cases ht
   | payload _ _ => cases ht
   | measure _ => cases ht
+  | content => cases ht
   | key _ | keys _ => cases ht
   | index _ _ => cases he
   | segment t' i => exact absurd rfl (hs t' i)
@@ -1276,6 +1277,7 @@ theorem ov_one_slot_none {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val :
   | field _ => cases ht
   | payload _ _ => cases ht
   | measure _ => cases ht
+  | content => cases ht
   | segment t' i => exact absurd rfl (hs t' i)
   | key _ | keys _ => cases ht
   | index _ _ => simp only [selStep, hd] <;> rfl
@@ -1292,6 +1294,7 @@ theorem ov_one_slot_places {q : Place} {n hh c : Nat} (hd : descriptor st q = so
   | field _ => cases ht
   | payload _ _ => cases ht
   | measure _ => cases ht
+  | content => cases ht
   | segment t' i => exact absurd rfl (hs t' i)
   | key _ | keys _ => cases ht
   | index t' i =>
@@ -1754,6 +1757,7 @@ theorem ov_deep_step {o : Option Sel} (ho : SibsO o) {s : StepR Ty} (hs : s ≠ 
     · obtain ⟨k, rest, rfl⟩ := ov_below_step (tc := tc) (val := val) (st := st) ho hs hc x hx
       exact .inl (ov_below_ne_nil _ k rest)
 
+omit [DecidableEq Ty] in
 /-- Whether a place outside every frozen value, or steps that enter none, put
 the place under where the steps start. -/
 theorem ov_out_back {x y : Place} {s : StepR Ty} {l : List (StepR Ty)} (hyx : y.covers x = true)
@@ -2026,6 +2030,7 @@ theorem ov_ovOffs_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : 
   | payload _ _ => exact List.Pairwise.nil
   | key _ | keys _ | segment _ _ => exact List.Pairwise.nil
   | measure _ => exact List.Pairwise.nil
+  | content => exact List.Pairwise.nil
 
 /-- The offsets a step selects lie below the capacity, where `len` is at most
 it for a step that reads `len` (`ovLenSlot`) and the step's own bound
@@ -2069,6 +2074,7 @@ theorem ov_offs_lt {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
   | payload _ _ => simp [ovOffs] at hk
   | key _ | keys _ | segment _ _ => simp [ovOffs] at hk
   | measure _ => simp [ovOffs] at hk
+  | content => simp [ovOffs] at hk
 
 theorem ov_okN_one {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
     {q : Place} {n hh c : Nat} {s : StepR Ty} (ho : OkO tc val st (some (.one q)) s)
@@ -3473,7 +3479,7 @@ theorem ov_under_measure {q₀ : Place} {o₁ o₂ : Option Sel} (h₁ : SlotsUn
   have deep (n : Nat) : DeepO (some (.one (q₀.below [Layout.lengths, n]))) := by
     intro x hx
     rw [ov_reach_one.mp hx]
-    exact ov_below_ne_nil q₀ _ _
+    exact .inl (ov_below_ne_nil q₀ _ _)
   rcases shape h₁ with e₁ | ⟨n, e₁⟩ <;> rcases shape h₂ with e₂ | ⟨k, e₂⟩ <;> rw [e₁, e₂]
   · exact .inl ⟨rfl, trivial⟩
   · exact .inr (.inr ⟨fun x hx => absurd hx ov_reach_none, fun x hx => absurd hx ov_reach_none, deep k⟩)

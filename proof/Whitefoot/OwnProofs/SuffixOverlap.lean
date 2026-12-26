@@ -256,6 +256,17 @@ theorem ov_fold_frozen (hwf : rangesWellFormed st = true) (hs : SibsO (some sel)
         · exact .inl (ov_step_frozen hs ha hstep (.inr e.symm))
         · exact .inr h
 
+theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
+    machineRel.properPrefix p q = false ∧ p.covers q = false := by
+  have hc : p.covers q = false := (Bool.or_eq_false_iff.mp h).1
+  refine ⟨?_, hc⟩
+  cases hp : machineRel.properPrefix p q with
+  | false => rfl
+  | true =>
+    simp only [machineRel, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at hp
+    have ht : p.covers q = true := ov_covers_iff.mpr ⟨hp.1.1.symm, hp.2⟩
+    exact ht.symm.trans hc
+
 /-- Where one of two selections lies in a frozen value, nothing the first
 selects is above what the second does outside such a value. -/
 theorem ov_frozen_beside (sx : SibsO (some x)) (sy : SibsO (some y))
@@ -510,17 +521,6 @@ theorem ov_base_of_apart (ha : ApartBaseO (some x) (some y))
     have eq : some p = some b := hb
     cases eq
     exact ha.2 w (ov_places_reach hw) b es rfl
-
-theorem ov_no_prefix_of_apart {p q : Place} (h : p.overlaps q = false) :
-    machineRel.properPrefix p q = false ∧ p.covers q = false := by
-  have hc : p.covers q = false := (Bool.or_eq_false_iff.mp h).1
-  refine ⟨?_, hc⟩
-  cases hp : machineRel.properPrefix p q with
-  | false => rfl
-  | true =>
-    simp only [machineRel, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at hp
-    have ht : p.covers q = true := ov_covers_iff.mpr ⟨hp.1.1.symm, hp.2⟩
-    exact ht.symm.trans hc
 
 /-- The same of two places compared outside the value of a frozen object. -/
 theorem ov_no_prefix_of_clear {p q : Place} (h : p.clashes q = false) :

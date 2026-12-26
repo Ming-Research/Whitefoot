@@ -2509,6 +2509,10 @@ def slotBase (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (z : Sel)
     match z with
     | .one _ => true
     | .elems q _ => (storageAt tc s rt q).any tc.keyed
+  | .content =>
+    match z with
+    | .one q => (addressTy tc s rt q).any fun t => (stepTy tc t (.content : StepR Ty)).isSome
+    | .elems .. => false
   | _ =>
     match a.baseTy? with
     | none => true

@@ -245,7 +245,8 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
         exact states z hr (Root.binding.inj eq).2
       | binding z => exact trivial
       | constant z => exact trivial
-  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests known
+  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests
+    (RowEdit.known_outside known fun _ => rfl) known
     (Or.inr (Or.inl whole))).1
   exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
 
@@ -339,7 +340,7 @@ theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
         exact ⟨z, .inl (by rw [← Option.some.inj places]; simp)⟩
       | range b es => exact ⟨b, .inr rfl⟩
     have notState := (knownTyped_rt (rt' := d.R.rootTy d.st.frames x.before) hd wf known.2.2.2.1 outside hz0
-      (fun _ _ => rfl)).2
+      ((RowEdit.known_outside known fun _ => rfl).all z0 hz0) (fun _ _ => rfl)).2
     exact keeps_binding_write known hd wf place (binder_untyped binders x.before) named
       (entries_of hdecl) (fun z hr _ => notState z (by rw [← RowEditAccess.loc_root_known]; exact hr))
   · have bound : e.boundRefs ≠ [] := by

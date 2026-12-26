@@ -2084,6 +2084,17 @@ def RowSelection.Witness (tc : TypeCells Ty) (val : Valuation) (act : ActId) (G 
     (now : Store) (rt : Root → Option Ty) (b : Body Ty) (h : Holder Ty) (w : RowSelection Ty) : Prop :=
   w.Known tc val act now rt b h ∧ w.loc.typedBelow tc val now rt G w.held = true
 
+/-- A selection that lies outside every frozen object's value [SHARE-1]. The
+edits of a row are of such places, so what a row keeps of a reference is said
+of these selections, and a reference into a frozen value stands on the handle
+it was formed through. -/
+def RowSelection.Outside (w : RowSelection Ty) : Prop :=
+  (∀ q ∈ w.targets, q.root.isFrozen = false) ∧ ∀ b ∈ w.held.base, b.root.isFrozen = false
+
+/-- Declared types of roots that give a frozen object's value none: such a value
+is typed from the handle that leads to it [SHARE-1]. -/
+def RowEdit.ClosedTypes (rt : Root → Option Ty) : Prop := ∀ o, rt (.frozen o) = none
+
 theorem RowSelection.Witness.reads {tc : TypeCells Ty} {val : Valuation} {act : ActId} {G : TargetMap}
     {s : Store} {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
     (hw : w.Witness tc val act G s rt b h) : w.loc.readsBelow tc val s G w.held = true :=
@@ -2600,7 +2611,7 @@ def RowEditWalk : Prop :=
     (h : Holder Ty) (w : RowSelection Ty),
     LawfulCells tc → rangesWellFormed s = true → RowAdvance r row s a added next u →
     .deref ∉ w.loc.known.steps → RowEdit.bindingsKept act h.name w.loc.root a →
-    keepsPathTests strand origin a w = true →
+    keepsPathTests strand origin a w = true → w.Outside →
     (w.Known tc val act s rt b h →
       RowEdit.classified tc s rt a (w.loc.knownStorageStep tc val s act) →
       wordsKept tc val s act h.name a w = true ∧

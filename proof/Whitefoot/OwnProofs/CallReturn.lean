@@ -773,11 +773,11 @@ theorem wholeTargets_of_clear {allow : SRoot → Prop} {a : AState Ty} {act : Ac
     cases hit
   cases x with
   | owned => cases ht
-  | range q es => exact (avoid (roots q (start.2 q rfl))).elim
+  | range q es => exact (avoid (roots q (start.2 q rfl (unfrozen q rfl)))).elim
   | ref q =>
     have eq : [q] = ts := Option.some.inj ht
     subst ts
-    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self))
+    have hr : q.root = _ := roots q.run (.inl (start.1 q List.mem_cons_self (typed_outside q List.mem_cons_self)))
     have hp : q.path = [] := Classical.byContradiction fun ne => avoid ⟨hr, ne⟩
     obtain ⟨r, path⟩ := q
     change r = Root.binding act name at hr

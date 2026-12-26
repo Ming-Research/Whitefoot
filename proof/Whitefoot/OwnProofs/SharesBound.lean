@@ -292,7 +292,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       rw [← output]
       exact hy
     rw [types]
-    refine shared.put law (paths y hy valid) wf put plain (fun c eq => by cases eq) place (fun held root => ?_)
+    refine shared.put (fun _ => rfl) law (paths y hy valid) wf put plain (fun c eq => by cases eq) place (fun held root => ?_)
       (fun held root k hk _ => surviving_missed (c := ctxAt R.tc (R.pr fn) b j) law decl mem valid shared.2 apart wf
         typed outside root k hk) free
     obtain ⟨w, hw⟩ := shared.1

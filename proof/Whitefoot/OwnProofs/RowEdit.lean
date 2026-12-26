@@ -385,6 +385,12 @@ theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : Step
         · cases step
         · split at step <;> cases step
       · cases step
+    | content =>
+      simp only [selStep] at step
+      split at step
+      · cases step
+        simp [wordPos] at word
+      · cases step
     | segment t i =>
       simp only [selStep] at step
       split at step
@@ -430,7 +436,12 @@ theorem fresh_slots [DecidableEq Ty] {rt : Root → Option Ty} {z y : Sel} {a : 
   case isFalse => cases step
   cases z with
   | one q =>
-    rcases ov_one_shape (tc := tc) (val := val) (st := s) q a nd with e | ⟨k, rest, e⟩ | ⟨_, es, e, slots⟩ <;>
+    by_cases enters : a = .content
+    · subst enters
+      rcases ov_content_shape (tc := tc) (val := val) (st := s) (.one q) with e | ⟨_, _, _, _, e⟩ <;>
+        rw [e] at step <;> cases step
+      trivial
+    rcases ov_one_shape (tc := tc) (val := val) (st := s) q a nd enters with e | ⟨k, rest, e⟩ | ⟨_, es, e, slots⟩ <;>
       rw [e] at step <;> cases step
     · trivial
     · exact slots
@@ -581,12 +592,16 @@ def Observed (s u : Store) (q : Place) (a : StepR Ty) : Prop :=
 
 theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
     (ok : formationStep tc val s z a = some y) (hd : a ≠ .deref)
+    (handle : a = .content → ∀ q, z = .one q → u.get? q = s.get? q)
     (obs : ∀ q, z = .one q → a.isSlot = true → Observed s u q a) :
     formationStep tc val u z a = some y := by
   cases z with
   | elems b es =>
     cases a <;> exact ok
   | one q =>
+    by_cases enters : a = .content
+    · subst enters
+      simpa [formationStep, Sel.stepBound, Sel.stepShaped, selStep, handle rfl q rfl] using ok
     by_cases slot : a.isSlot = true
     · obtain ⟨len, head, cap, base, seg⟩ := obs q rfl slot
       have desc : descriptor u q = descriptor s q := by rw [descriptor, len, head, cap, descriptor]
@@ -613,7 +628,7 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
           have he := edit.extent law ht (val i)
           cases hdsc : descriptor s q <;>
             simp [Sel.stepBound, Sel.len?, Sel.stepShaped, selStep, len, desc, hdsc, h, h', ← he]
-        | deref => contradiction
+        | deref | content => contradiction
         | _ => simp [Sel.stepBound, Sel.len?, Sel.pageBound, Sel.stepShaped, Sel.lenShaped, selStep, len, desc]
     · cases a <;> first | contradiction | exact ok
 
@@ -621,7 +636,7 @@ theorem replay_step (law : LawfulCells tc) {z y : Sel} {a : StepR Ty}
 selection the map gives. Indices and slices from captured elements need
 no storage observation. -/
 theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
-    (hd : .deref ∉ ss) (ok : stepsFrom tc val s z ss = some y)
+    (hd : .deref ∉ ss) (hc : .content ∉ ss) (ok : stepsFrom tc val s z ss = some y)
     (obs : ∀ n q a, ss[n]? = some a → stepsFrom tc val s z (ss.take n) = some (.one q) →
       a.isSlot = true → Observed s u q a) :
     stepsFrom tc val u z ss = some y := by
@@ -643,9 +658,10 @@ theorem replay (law : LawfulCells tc) (ss : List (StepR Ty)) {z y : Sel}
     | some x =>
       rw [ha] at ok
       have head := replay_step (u := u) law ha (by rintro rfl; simp at hd)
+        (fun e => (hc (List.mem_cons.mpr (.inl e.symm))).elim)
         (fun q h => obs 0 q a rfl (by rw [h]; rfl))
       rw [head]
-      apply ih (z := x) (fun h => hd (List.mem_cons_of_mem a h)) ok
+      apply ih (z := x) (fun h => hd (List.mem_cons_of_mem a h)) (fun h => hc (List.mem_cons_of_mem a h)) ok
       intro n q b hb hq
       apply obs (n + 1) q b (by simpa using hb)
       simpa only [stepsFrom, List.take_succ_cons, List.foldl_cons, Option.bind_some, ha] using hq
@@ -1214,7 +1230,7 @@ private theorem checked_to_bound {s : Store} {x y : Sel} {a : StepR Ty}
   · contradiction
 
 private theorem replay_prefixes (law : LawfulCells tc) {ss : List (StepR Ty)} {start : Option Sel}
-    (hd : .deref ∉ ss) (checks : Checks tc val s start ss)
+    (hd : .deref ∉ ss) (hc : .content ∉ ss) (checks : Checks tc val s start ss)
     (obs : ∀ n q a, ss[n]? = some a → rawFrom tc val s start (ss.take n) = some (.one q) →
       a.isSlot = true → Observed s u q a) :
     ∀ n, rawFrom tc val u start (ss.take n) = rawFrom tc val s start (ss.take n) := by
@@ -1226,6 +1242,7 @@ private theorem replay_prefixes (law : LawfulCells tc) {ss : List (StepR Ty)} {s
     | some x =>
       obtain ⟨y, old⟩ := checks 0 a x rfl rfl
       have new := replay_step (u := u) law old (by rintro rfl; simp at hd)
+        (fun e => (hc (List.mem_cons.mpr (.inl e.symm))).elim)
         (fun q eq slot => obs 0 q a rfl (by rw [← eq]; rfl) slot)
       have before := (formation_ok old).1
       have after := (formation_ok new).1
@@ -1238,7 +1255,7 @@ private theorem replay_prefixes (law : LawfulCells tc) {ss : List (StepR Ty)} {s
       | zero => rfl
       | succ n =>
         simp only [rawFrom, List.take_succ_cons, List.foldl_cons, before, after]
-        exact ih (fun he => hd (List.mem_cons_of_mem a he)) checksTail
+        exact ih (fun he => hd (List.mem_cons_of_mem a he)) (fun he => hc (List.mem_cons_of_mem a he)) checksTail
           (fun i q b hi hq => obs (i + 1) q b (by simpa using hi)
             (by simpa only [rawFrom, List.take_succ_cons, List.foldl_cons, before] using hq)) n
 
@@ -1278,8 +1295,68 @@ private theorem encloses_at_prefix {ss p tail : List (StepR Ty)} {start : Option
   exact Joins.enclose_prefix _ _ (fun a ha eq => hd (eq ▸ List.mem_append.mpr (.inr ha))) hen
 
 omit [DecidableEq Ty] in
+/-- A selection holds a place or, where its range is empty, a base. -/
+private theorem holds_some {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
+    ∃ q, q ∈ w.targets ∨ w.held.base.map RunBase.toPlace = some q := by
+  cases x : w.held with
+  | owned => simp [x, Held.targets] at held
+  | ref p =>
+    have ht : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using held
+    exact ⟨p, .inl (by simp [ht])⟩
+  | range b es => exact ⟨b, .inr rfl⟩
+
+omit [DecidableEq Ty] in
+/-- An addressed place is outside every frozen value where the roots of such
+values have no type. -/
+theorem ClosedTypes.outside {rt : Root → Option Ty} (closed : ClosedTypes rt) {q : Place} {t : Ty}
+    (typed : addressTy tc s rt q = some t) : q.root.isFrozen = false := by
+  obtain ⟨r, path⟩ := q
+  cases r with
+  | frozen o => simp [addressTy, closed o] at typed
+  | _ => rfl
+
+omit [DecidableEq Ty] in
+theorem ClosedTypes.rooted {rt : Root → Option Ty} (closed : ClosedTypes rt) {r : Root}
+    (typed : ∃ T, rt r = some T) : r.isFrozen = false := by
+  obtain ⟨T, typed⟩ := typed
+  cases r with
+  | frozen o => rw [closed o] at typed; cases typed
+  | _ => rfl
+
+/-- So does a qualified reference select places outside every frozen value. -/
+theorem known_outside {rt : Root → Option Ty} {act : ActId} {b : Body Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (known : w.Known tc val act s rt b h) (closed : ClosedTypes rt) : w.Outside := by
+  obtain ⟨_, held, _, _, qualified, _⟩ := known
+  obtain ⟨t, z, _, sel, placed⟩ := qualified_placed qualified
+  cases x : w.held with
+  | owned => simp [x, Held.targets] at held
+  | ref p =>
+    have ht : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using held
+    obtain rfl : Sel.one p = z := by simpa [x, Held.sel?] using sel
+    refine ⟨fun q hq => ?_, fun b hb => by simp [x, Held.base] at hb⟩
+    rw [ht] at hq
+    obtain rfl := List.mem_singleton.mp hq
+    exact closed.rooted (placed_of_selection placed).rooted
+  | range b es =>
+    have ht : es = w.targets := by simpa [x, Held.targets] using held
+    obtain rfl : Sel.elems b es = z := by simpa [x, Held.sel?] using sel
+    have typed : selectionTyped tc s rt t (.elems b es) = true := by simpa [selectionPlaced] using placed
+    obtain ⟨_, _, base, _, _, _, slots⟩ := range_types typed
+    refine ⟨fun q hq => closed.outside (slots q (ht ▸ hq)), fun c hc => ?_⟩
+    obtain rfl : b = c := by simpa [x, Held.base] using hc
+    exact closed.outside (storage_facts base).1
+
+/-- The steps to such a selection enter no frozen value. -/
+theorem no_content {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
+    (hd : .deref ∉ ss) (out : w.Outside)
+    (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
+    (held : w.held.targets = some w.targets) : .content ∉ ss := by
+  obtain ⟨q, hq⟩ := holds_some held
+  exact Joins.no_content (fun _ ha eq => hd (eq ▸ ha)) hen hq (out.all q hq)
+
+omit [DecidableEq Ty] in
 private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
-    (hen : Joins.Encloses o w.targets w.held.base)
+    (out : w.Outside) (hen : Joins.Encloses o w.targets w.held.base)
     (strict : ∀ p, ovCell o p → q.covers p = true ∧ q.path.length < p.path.length)
     (base : ∀ b es, o = some (.elems b es) → q.covers b = true) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
@@ -1288,19 +1365,19 @@ private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
     obtain ⟨x, hx, hxp⟩ := h
     have ⟨hq, hlt⟩ := strict x hx
     exact ⟨ov_covers_trans hq hxp, Nat.lt_of_lt_of_le hlt (ov_covers_iff.mp hxp).2.length_le⟩
-  refine ⟨fun p hp => below p (hen.1 p hp), ?_⟩
+  refine ⟨fun p hp => below p (hen.1 p hp (out.1 p hp)), ?_⟩
   intro b hb
   have eq : w.held.base = some b := by simpa using hb
-  rcases hen.2 b eq with under | ⟨es, he⟩
+  rcases hen.2 b eq (out.2 b hb) with under | ⟨es, he⟩
   · exact (below _ under).1
   · exact base b es he
 
 omit [DecidableEq Ty] in
 private theorem encloses_slots {q : RunBase} {es : List Place} {w : RowSelection Ty}
-    (hen : Joins.Encloses (some (.elems q es)) w.targets w.held.base) (slots : SlotsOf q es) :
+    (out : w.Outside) (hen : Joins.Encloses (some (.elems q es)) w.targets w.held.base) (slots : SlotsOf q es) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
-  apply encloses_one hen
+  apply encloses_one out hen
   · intro p hp
     rcases ov_cell_elems.mp hp with mem | ⟨_, n, rfl⟩
     · obtain ⟨k, rfl⟩ := slots p mem
@@ -1311,24 +1388,25 @@ private theorem encloses_slots {q : RunBase} {es : List Place} {w : RowSelection
     exact ov_covers_refl _
 
 private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection Ty}
-    (hd : a ≠ .deref) (hen : Joins.Encloses (selStep tc val s (.one q) a) w.targets w.held.base)
+    (hd : a ≠ .deref) (hc : a ≠ .content) (out : w.Outside)
+    (hen : Joins.Encloses (selStep tc val s (.one q) a) w.targets w.held.base)
     (held : w.held.targets = some w.targets) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
-  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h | ⟨k, rest, h⟩ | ⟨_, es, h, slots⟩
+  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd hc with h | ⟨k, rest, h⟩ | ⟨_, es, h, slots⟩
   · rw [h] at hen
     cases x : w.held with
     | owned => simp [x, Held.targets] at held
     | ref p =>
       have ht : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using held
-      obtain ⟨_, hm, _⟩ := hen.1 p (by simp [ht])
+      obtain ⟨_, hm, _⟩ := hen.1 p (by simp [ht]) (out.1 p (by simp [ht]))
       exact (ov_cell_none hm).elim
     | range b es =>
-      rcases hen.2 b (by simp [x, Held.base]) with ⟨_, hm, _⟩ | ⟨_, eq⟩
+      rcases hen.2 b (by simp [x, Held.base]) (out.2 b (by simp [x, Held.base])) with ⟨_, hm, _⟩ | ⟨_, eq⟩
       · exact (ov_cell_none hm).elim
       · cases eq
   · rw [h] at hen
-    apply encloses_one hen
+    apply encloses_one out hen
     · intro p hp
       have eq := ov_cell_one.mp hp
       subst p
@@ -1336,7 +1414,7 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
     · intro b es eq
       cases eq
   · rw [h] at hen
-    exact encloses_slots hen slots
+    exact encloses_slots out hen slots
 
 omit [DecidableEq Ty] in
 private theorem protected_ancestor {a : Access} {w : RowSelection Ty}
@@ -1386,7 +1464,7 @@ private def Uses (tc : TypeCells Ty) (val : Valuation) (s : Store)
 it and keeps every captured range base at or below it. -/
 theorem projected_encloses {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
     {q : Place} {a : StepR Ty} {n : Nat}
-    (hd : .deref ∉ ss)
+    (hd : .deref ∉ ss) (out : w.Outside)
     (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
     (held : w.held.targets = some w.targets)
     (step : ss[n]? = some a)
@@ -1399,7 +1477,8 @@ theorem projected_encloses {start : Option Sel} {ss : List (StepR Ty)} {w : RowS
   change Joins.Encloses (ovStep tc val s ((ss.take n).foldl (ovStep tc val s) start) a)
     w.targets w.held.base at after
   rw [base, ov_step_some] at after
-  exact encloses_after_step (fun he => hd (he ▸ List.mem_of_getElem? step)) after held
+  exact encloses_after_step (fun he => hd (he ▸ List.mem_of_getElem? step))
+    (fun he => no_content hd out hen held (he ▸ List.mem_of_getElem? step)) out after held
 
 /-- What a step that selects slots of a storage at one place selects: nothing,
 or places among the slots. -/
@@ -1411,8 +1490,11 @@ private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
   have nd : a ≠ .deref := by
     rintro rfl
     cases slot
+  have nc : a ≠ .content := by
+    rintro rfl
+    cases slot
   cases a with
-  | deref | field | payload | measure => cases slot
+  | deref | field | payload | measure | content => cases slot
   | key i =>
     rcases ov_sel_key (tc := tc) (val := val) (st := s) q i with e | e
     · exact .inl e
@@ -1424,7 +1506,7 @@ private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
       obtain ⟨n, hh, c⟩ := d
       exact .inr (.inl ⟨_, ov_sel_index hd t i⟩)
   | _ =>
-    rcases ov_one_shape (tc := tc) (val := val) (st := s) q _ nd with e | ⟨k, rest, e⟩ | e
+    rcases ov_one_shape (tc := tc) (val := val) (st := s) q _ nd nc with e | ⟨k, rest, e⟩ | e
     · exact .inl e
     · simp only [selStep, entriesAt] at e
       repeat' split at e
@@ -1437,7 +1519,7 @@ private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
 /-- A step into the slots of the storage at one place puts the selected
 targets among them, or, of entries a key set selects, among the map's lengths. -/
 theorem projected_slots {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
-    {q : Place} {a : StepR Ty} {n : Nat} (hd : .deref ∉ ss)
+    {q : Place} {a : StepR Ty} {n : Nat} (hd : .deref ∉ ss) (out : w.Outside)
     (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
     (step : ss[n]? = some a) (slot : a.isSlot = true)
     (base : (ss.take n).foldl (ovStep tc val s) start = some (.one q)) :
@@ -1449,7 +1531,7 @@ theorem projected_slots {start : Option Sel} {ss : List (StepR Ty)} {w : RowSele
     w.targets w.held.base at after
   rw [base, ov_step_some] at after
   intro p hp
-  obtain ⟨x, hx, covers⟩ := after.1 p hp
+  obtain ⟨x, hx, covers⟩ := after.1 p hp (out.1 p hp)
   have among {i k : Nat} (part : Layout.slots ≤ i) (eq : x = q.below [i, k]) :
       ∃ i, Layout.slots ≤ i ∧ (q.below [i]).covers p = true := by
     rw [eq, below_two] at covers
@@ -1469,7 +1551,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
     {uses : Place → StepR Ty → Prop}
     (law : LawfulCells tc) (typed : basesTyped tc val s rt start ss = true)
-    (hd : .deref ∉ ss) (checks : Checks tc val s start ss)
+    (hd : .deref ∉ ss) (out : w.Outside) (checks : Checks tc val s start ss)
     (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
     (held : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
@@ -1483,7 +1565,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
       ((∃ p ∈ w.targets, q.covers p = true) ∨ ∃ b ∈ w.held.base, q.covers b = true) ∧
       SlotObserved tc val s u a q step := by
     obtain ⟨slot, n, hn, hq⟩ := use
-    obtain ⟨ht, hb⟩ := projected_encloses hd hen held hn hq
+    obtain ⟨ht, hb⟩ := projected_encloses hd out hen held hn hq
     have ⟨covers, safe⟩ := protected_ancestor keep ht hb held
     have bt : ∃ t, storageAt tc s rt q = some t := by
       have base := typed_at_step typed hn hq
@@ -1542,7 +1624,8 @@ private theorem typed_replay {rt : Root → Option Ty} {ss : List (StepR Ty)} {s
 private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
     {ss : List (StepR Ty)} {w : RowSelection Ty} {a : Access} {strand origin : StrandId}
     (wf : rangesWellFormed s = true) (startSibs : SibsO start)
-    (hd : .deref ∉ ss) (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
+    (hd : .deref ∉ ss) (out : w.Outside)
+    (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
     (hold : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (safe : ∀ q step, Uses tc val s start ss q step → a.kind ≠ .read → a.place.covers q = false)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read) :
@@ -1559,7 +1642,7 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
       (start := start) (show ss = ss.take n ++ ss.drop n from (List.take_append_drop _ _).symm)
       hd hen
     rw [hz] at hp
-    obtain ⟨ht, hb⟩ := encloses_slots hp hs
+    obtain ⟨ht, hb⟩ := encloses_slots out hp hs
     have hq := (protected_ancestor keep ht hb hold).2 wr
     exact storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
   cases hty : step.baseTy? with
@@ -1589,7 +1672,7 @@ private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {
     {uses : Place → StepR Ty → Prop}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true) (sibs : SibsO start)
     (typed : basesTyped tc val s rt start ss = true)
-    (hd : .deref ∉ ss) (checks : Checks tc val s start ss)
+    (hd : .deref ∉ ss) (out : w.Outside) (checks : Checks tc val s start ss)
     (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
     (hold : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
@@ -1600,14 +1683,16 @@ private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {
     w.observedAt tc val act (Uses tc val s start ss) s u a ∧
     basesTyped tc val u rt start ss = true ∧ Checks tc val u start ss ∧
     (∀ n, rawFrom tc val u start (ss.take n) = rawFrom tc val s start (ss.take n)) := by
-  obtain ⟨safe, obs⟩ := observe_walk law typed hd checks hen hold keep effect root classified included
+  have hc : .content ∉ ss := no_content hd out hen hold
+  obtain ⟨safe, obs⟩ := observe_walk law typed hd out checks hen hold keep effect root classified included
   have step := observed_step obs
-  have eq := replay_prefixes law hd checks step
-  refine ⟨safe, obs, typed_replay typed eq (slot_types_kept wf sibs hd hen hold keep safe effect), ?_, eq⟩
+  have eq := replay_prefixes law hd hc checks step
+  refine ⟨safe, obs, typed_replay typed eq (slot_types_kept wf sibs hd out hen hold keep safe effect), ?_, eq⟩
   intro n a x hn hx
   rw [eq] at hx
   obtain ⟨y, ok⟩ := checks n a x hn hx
   exact ⟨y, replay_step law ok (fun e => hd (e ▸ List.mem_of_getElem? hn))
+    (fun e => (hc (e ▸ List.mem_of_getElem? hn)).elim)
     (fun q e slot => step n q a hn (e ▸ hx) slot)⟩
 
 private theorem raw_eq_steps {ss : List (StepR Ty)} {x : Sel}
@@ -1773,7 +1858,7 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
             contradiction
           cases step with
           | deref => exact hd (List.mem_of_getElem? hk)
-          | field | payload | measure => simp [eq, hk] at hp
+          | field | payload | measure | content => simp [eq, hk] at hp
           | key k =>
             simp only [eq, hk, List.mem_append] at hp
             rcases hp with pm | pm
@@ -1812,24 +1897,13 @@ private theorem selects_iff {h : Held} {x : Sel} : h.selects x = true ↔ h.sel?
   cases h <;> cases x <;> simp [Held.selects, Held.sel?, beq_iff_eq]
 
 omit [DecidableEq Ty] in
-private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
+private theorem location_of_replay {act : ActId} {w : RowSelection Ty} (out : w.Outside)
     (held : locHolds tc val s act w.loc w.targets w.held.base = true)
     (same : concretize tc val u act w.loc.known = concretize tc val s act w.loc.known)
     (bound : w.loc.boundedAt tc val u act = true) :
     locHolds tc val u act w.loc w.targets w.held.base = true := by
   have selects := (Bool.and_eq_true_iff.mp held).1
-  refine Bool.and_eq_true_iff.mpr ⟨?_, bound⟩
-  cases eq : w.loc with
-  | path p =>
-    simp only [eq, Loc.known] at same
-    simpa only [eq, locSelects, same] using selects
-  | cover p t steps crossed =>
-    simp only [eq, Loc.known] at same
-    have covers : concretizesB tc val u act (.cover p t steps crossed) =
-        concretizesB tc val s act (.cover p t steps crossed) := by
-      funext q
-      simp only [concretizesB, same]
-    cases hb : w.held.base <;> simpa only [eq, hb, locSelects, covers, same] using selects
+  exact Bool.and_eq_true_iff.mpr ⟨Joins.selects_moved_outside same out.all selects, bound⟩
 
 /-- One edit keeps the known path of a selection it protects, whatever its
 place's activation. -/
@@ -1838,7 +1912,7 @@ theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
     {uses : Place → StepR Ty → Prop}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (hd : .deref ∉ w.loc.known.steps) (bindings : RowEdit.bindingsKept act h.name w.loc.root a)
-    (keep : keepsPathTests strand origin a w = true) (before : w.Known tc val act s rt b h)
+    (keep : keepsPathTests strand origin a w = true) (out : w.Outside) (before : w.Known tc val act s rt b h)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (classified : RowEdit.classified tc s rt a uses)
     (included : ∀ q step, w.loc.knownStorageStep tc val s act q step → uses q step) :
@@ -1853,11 +1927,12 @@ theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
   have enclose := Joins.encloses_of_selects sel
   obtain ⟨x, _, hp, hb⟩ := held_selection targets
   obtain ⟨last, finish⟩ := RowComparison.present
-    (show Joins.Encloses (concretize tc val s act w.loc.known) x.places x.base? by rw [hp, hb]; exact enclose)
+    (show Joins.EnclosesIn s (concretize tc val s act w.loc.known) x.places x.base? by
+      rw [hp, hb]; exact Joins.enclosed_of_selects sel)
   obtain ⟨bounds, shapes⟩ := Bool.and_eq_true_iff.mp bound
   have checks := checks_of_known bounds shapes finish
   obtain ⟨safe, obs, typedAfter, checksAfter, same⟩ := walk_kept law wf
-    (ov_root_sibs (act := act) wf w.loc.known.root).1 typed hd checks enclose targets keep effect
+    (ov_root_sibs (act := act) wf w.loc.known.root).1 typed hd out checks enclose targets keep effect
     rootEq classified included
   have lastEq : concretize tc val u act w.loc.known = concretize tc val s act w.loc.known := by
     simp only [ov_conc_fold, ← startEq]
@@ -1866,7 +1941,7 @@ theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
     (show Checks tc val u (rootSel u act w.loc.known.root) w.loc.known.steps by
       rw [← startEq]; exact checksAfter)
   exact ⟨words_of_known bindings hd safe obs, obs, bindingEq.trans holder, targets, member,
-    location_of_replay holds lastEq boundAfter, held_qualified_kept keep targets effect qualified,
+    location_of_replay out holds lastEq boundAfter, held_qualified_kept keep targets effect qualified,
     by simpa only [Loc.knownTyped, ← startEq] using typedAfter⟩
 
 private theorem edit_effect {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
@@ -1884,12 +1959,12 @@ theorem rowEditKnown {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (step : RowAdvance reach row s a added next u)
     (hd : .deref ∉ w.loc.known.steps) (bindings : RowEdit.bindingsKept act h.name w.loc.root a)
-    (keep : keepsPathTests strand origin a w = true) (before : w.Known tc val act s rt b h)
+    (keep : keepsPathTests strand origin a w = true) (out : w.Outside) (before : w.Known tc val act s rt b h)
     (classified : RowEdit.classified tc s rt a (w.loc.knownStorageStep tc val s act)) :
     wordsKept tc val s act h.name a w = true ∧
       w.observedAt tc val act (w.loc.knownStorageStep tc val s act) s u a ∧
       w.Known tc val act u rt b h :=
-  known_kept law wf hd bindings keep before (edit_effect step) classified (fun _ _ h => h)
+  known_kept law wf hd bindings keep out before (edit_effect step) classified (fun _ _ h => h)
 
 /-- The walk of a cover's suffix from the selection its identity stands for:
 its steps are checked, its slot bases are typed, and it ends at what the
@@ -1921,7 +1996,7 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
     have pre : x.IsPrefix y := Sel.matchesCapture_prefix captured
     refine ⟨well, y, rfl, checks, raw, rd, tst, ?_⟩
     rw [raw, ← hp, ← hb]
-    refine ⟨fun q hq => ⟨q, .inl (pre.places_subset hq), ov_covers_refl _⟩, fun q hq => ?_⟩
+    refine ⟨fun q hq _ => ⟨q, .inl (pre.places_subset hq), ov_covers_refl _⟩, fun q hq _ => ?_⟩
     rw [pre.base_eq] at hq
     cases y with
     | one => cases hq
@@ -1932,7 +2007,7 @@ strictly below that place, and a range's base at or below it. -/
 theorem suffix_encloses {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
     {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Crossed}
     {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
-    (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
+    (hold : w.held.targets = some w.targets) (out : w.Outside) (resolved : w.loc.suffixResolved)
     (old : w.loc.typedBelow tc val s rt G w.held = true)
     (hl : w.loc = .cover p id ss crossed) (hm : G id = some start) (step : ss[n]? = some a)
     (base : stepsFrom tc val s start (ss.take n) = some (.one q)) :
@@ -1940,12 +2015,12 @@ theorem suffix_encloses {rt : Root → Option Ty} {w : RowSelection Ty} {G : Tar
       ∀ b ∈ w.held.base, q.covers b = true := by
   obtain ⟨_, _, _, _, _, _, _, hen⟩ := suffix_walk hold hl hm old
   have hd : .deref ∉ ss := by simpa [hl, Loc.suffixResolved] using resolved
-  exact projected_encloses hd hen hold step ((raw_eq_steps (checks_from_steps base)).trans base)
+  exact projected_encloses hd out hen hold step ((raw_eq_steps (checks_from_steps base)).trans base)
 
 private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSelection Ty} {a : Access}
     {strand origin : StrandId} {G : TargetMap}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
-    (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
+    (hold : w.held.targets = some w.targets) (out : w.Outside) (resolved : w.loc.suffixResolved)
     (keep : keepsPathTests strand origin a w = true)
     (old : w.loc.typedBelow tc val s rt G w.held = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
@@ -1981,7 +2056,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
           · simpa [List.getElem?_take, lt] using hi
           · simpa [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)] using hz
         exact .inr ⟨slot, p, id, ss, _, start, n, hl, hm, hn, (raw_eq_steps tailChecks).symm.trans hq⟩
-      obtain ⟨_, obs, typed, checksAfter, same⟩ := walk_kept law wf sibs tst hd checks hen
+      obtain ⟨_, obs, typed, checksAfter, same⟩ := walk_kept law wf sibs tst hd out checks hen
         hold keep effect root classified incl
       have routed : stepsFrom tc val u start ss = some y := by
         rw [← raw_eq_steps checksAfter]
@@ -2008,14 +2083,15 @@ theorem witness_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty} {a 
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (hd : .deref ∉ w.loc.known.steps) (suffix : w.loc.suffixResolved)
     (bindings : RowEdit.bindingsKept act h.name w.loc.root a)
-    (keep : keepsPathTests strand origin a w = true) (before : w.Witness tc val act G s rt b h)
+    (keep : keepsPathTests strand origin a w = true) (out : w.Outside)
+    (before : w.Witness tc val act G s rt b h)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (classified : RowEdit.classified tc s rt a (w.loc.storageStep tc val s act G)) :
     wordsKept tc val s act h.name a w = true ∧ w.observations tc val act G s u a ∧
       w.Witness tc val act G u rt b h := by
-  obtain ⟨words, obsKnown, known⟩ := known_kept law wf hd bindings keep before.1 effect classified
+  obtain ⟨words, obsKnown, known⟩ := known_kept law wf hd bindings keep out before.1 effect classified
     (fun _ _ h => .inl h)
-  obtain ⟨obs, suffixAfter⟩ := suffix_kept law wf before.1.2.1 suffix keep before.2
+  obtain ⟨obs, suffixAfter⟩ := suffix_kept law wf before.1.2.1 out suffix keep before.2
     effect obsKnown.1 classified obsKnown
   exact ⟨words, obs, known, suffixAfter⟩
 
@@ -2059,7 +2135,7 @@ theorem selection_edit {a : Access} {rt : Root → Option Ty} {act : ActId} {str
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (hd : .deref ∉ w.loc.known.steps) (nd : w.loc.suffixResolved)
-    (hold : w.held.targets = some w.targets)
+    (hold : w.held.targets = some w.targets) (out : w.Outside)
     (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
     (keep : keepsPathTests strand origin a w = true)
     (holds : locHolds tc val s act w.loc w.targets w.held.base = true)
@@ -2074,11 +2150,12 @@ theorem selection_edit {a : Access} {rt : Root → Option Ty} {act : ActId} {str
   have enclose := Joins.encloses_of_selects sel
   obtain ⟨x, _, hp, hb⟩ := held_selection hold
   obtain ⟨last, finish⟩ := RowComparison.present
-    (show Joins.Encloses (concretize tc val s act w.loc.known) x.places x.base? by rw [hp, hb]; exact enclose)
+    (show Joins.EnclosesIn s (concretize tc val s act w.loc.known) x.places x.base? by
+      rw [hp, hb]; exact Joins.enclosed_of_selects sel)
   obtain ⟨bounds, shapes⟩ := Bool.and_eq_true_iff.mp bound
   have checks := checks_of_known bounds shapes finish
   obtain ⟨_, obs, typedAfter, checksAfter, same⟩ := walk_kept law wf
-    (ov_root_sibs (act := act) wf w.loc.known.root).1 typed hd checks enclose hold keep effect
+    (ov_root_sibs (act := act) wf w.loc.known.root).1 typed hd out checks enclose hold keep effect
     root classified (fun _ _ h => .inl h)
   have lastEq : concretize tc val u act w.loc.known = concretize tc val s act w.loc.known := by
     simp only [ov_conc_fold, ← startEq]
@@ -2086,9 +2163,9 @@ theorem selection_edit {a : Access} {rt : Root → Option Ty} {act : ActId} {str
   have boundAfter := bounded_of_checks rfl (lastEq.trans finish)
     (show Checks tc val u (rootSel u act w.loc.known.root) w.loc.known.steps by
       rw [← startEq]; exact checksAfter)
-  exact ⟨location_of_replay holds lastEq boundAfter,
+  exact ⟨location_of_replay out holds lastEq boundAfter,
     by simpa only [Loc.knownTyped, ← startEq] using typedAfter,
-    (suffix_kept law wf hold nd keep below effect root classified obs).2⟩
+    (suffix_kept law wf hold out nd keep below effect root classified obs).2⟩
 
 /-- One row advance keeps what a location selects (`selection_edit`). -/
 theorem selection_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : Access}
@@ -2097,7 +2174,7 @@ theorem selection_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : 
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (step : RowAdvance reach row s a added next u)
     (hd : .deref ∉ w.loc.known.steps) (nd : w.loc.suffixResolved)
-    (hold : w.held.targets = some w.targets)
+    (hold : w.held.targets = some w.targets) (out : w.Outside)
     (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
     (keep : keepsPathTests strand origin a w = true)
     (holds : locHolds tc val s act w.loc w.targets w.held.base = true)
@@ -2106,16 +2183,16 @@ theorem selection_kept {P : Type} {reach : StrandReach} {row next : Row P} {a : 
     (classified : RowEdit.classified tc s rt a (w.loc.storageStep tc val s act G)) :
     locHolds tc val u act w.loc w.targets w.held.base = true ∧
       w.loc.knownTyped tc val u rt act = true ∧ w.loc.typedBelow tc val u rt G w.held = true :=
-  selection_edit law wf (edit_effect step) hd nd hold root keep holds typed below classified
+  selection_edit law wf (edit_effect step) hd nd hold out root keep holds typed below classified
 
 /-- One row advance preserves the known path and the same mapped witness
 under the physical edit and protection conditions. -/
 theorem rowEditWalk : RowEditWalk := by
   intro P Ty _ tc val rt b act strand origin r row next s u a added h w
-    law wf step hd binds keep
-  refine ⟨rowEditKnown law wf step hd binds keep, ?_⟩
+    law wf step hd binds keep out
+  refine ⟨rowEditKnown law wf step hd binds keep out, ?_⟩
   intro G witness suffix classified
-  exact witness_kept law wf hd suffix binds keep witness (edit_effect step) classified
+  exact witness_kept law wf hd suffix binds keep out witness (edit_effect step) classified
 
 end
 

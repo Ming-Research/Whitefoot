@@ -256,13 +256,13 @@ theorem reads_refs (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Reso
 
 /-- A witness is kept by a store, and root types, that agree at the roots of
 what it selects, where the activation's references are kept. -/
-theorem witness_kept (hw : w.Witness tc val act G s rt b h) (resolved : Joins.Resolved w.loc)
+theorem witness_kept (hw : w.Witness tc val act G s rt b h) (out : w.Outside) (resolved : Joins.Resolved w.loc)
     (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true) (refs : RefsKept s u act)
     (same : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → u.root? q.root = s.root? q.root)
     (types : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → rt' q.root = rt q.root) :
     w.Witness tc val act G u rt' b h := by
   obtain ⟨z, start⟩ := start_known hw resolved wf
-  exact witness_on hw resolved suffix wf same types
+  exact witness_on hw out resolved suffix wf same types
     ((refs.keep _ _ _ hw.1.1 hw.1.2.1).trans hw.1.1.symm) ((rootSel_kept refs start).trans start.symm)
 
 /-- A place a reference selects nothing strictly inside of, at a typed
@@ -327,7 +327,7 @@ theorem protected_of_clear {q : Place} {v : Held} {ts : List Place}
 def putLimits (q : Place) : StoreEdits.Limits :=
   { kept := RowKept.Protected q, apart := fun z => q.overlaps z = false, under := [q] }
 
-theorem put_step (wf : rangesWellFormed s = true) {q : Place} {x : Option Held} (put : s.put q x = some u)
+theorem put_step (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = true) {q : Place} {x : Option Held} (put : s.put q x = some u)
     (fixed : ∀ c, q.root ≠ .constant c) {T : Ty} (typed : typedAt tc s rt T q = true) :
     StoreEdits.Step (putLimits q) tc rt s q u where
   edit := .inr ⟨x, put⟩
@@ -337,10 +337,11 @@ theorem put_step (wf : rangesWellFormed s = true) {q : Place} {x : Option Held} 
   clear _ away := away
   under _ _ _ := ⟨q, List.mem_singleton_self q, ov_covers_refl q, T, typed⟩
   form := .inr (.inl ⟨T, CallFill.address_of_typed fixed typed⟩)
+  closed := closed
 
 /-- A witness is kept by a put at a typed place its reference selects nothing
 strictly inside of, in no binding that holds a reference. -/
-theorem witness_put (law : LawfulCells tc) (hw : w.Witness tc val act G s rt b h)
+theorem witness_put (closed : RowEdit.ClosedTypes rt) (law : LawfulCells tc) (hw : w.Witness tc val act G s rt b h)
     (resolved : Joins.Resolved w.loc) (suffix : w.loc.suffixResolved) (wf : rangesWellFormed s = true)
     {q : Place} {x : Option Held} (put : s.put q x = some u) (fixed : ∀ c, q.root ≠ .constant c) {T : Ty}
     (typed : typedAt tc s rt T q = true) (clear : w.held.selectsInside q = false)
@@ -348,7 +349,7 @@ theorem witness_put (law : LawfulCells tc) (hw : w.Witness tc val act G s rt b h
     w.Witness tc val act G u rt b h := by
   obtain ⟨targets, base⟩ :=
     protected_of_clear hw.1.2.1 hw.1.2.2.2.2.1 ⟨T, CallFill.address_of_typed fixed typed⟩ clear
-  refine (StoreEdits.Chain.refl.step (put_step wf put fixed typed)).witness law (fun m => resolved _ m rfl) suffix ?_
+  refine (StoreEdits.Chain.refl.step (put_step closed wf put fixed typed)).witness law (fun m => resolved _ m rfl) suffix ?_
     targets base hw
   intro n mem
   obtain ⟨v, ts, root, held⟩ := reads_refs hw resolved wf n mem
@@ -451,22 +452,23 @@ theorem HolderKeys.moved (keys : HolderKeys tc val s rt b act G h) {v0 : Held} {
 
 /-- A key set lies in the root its location starts in. -/
 theorem reads_start {v : Valuation} {q : Place} {l : Loc Ty} (wf : rangesWellFormed s = true)
-    (reads : KeySets.Reads tc v s rt act G q l) : ∃ z, rootSel s act l.known.root = some z ∧ q.root = selRoot z := by
+    (reads : KeySets.Reads tc v s rt act G q l) : ∃ z, rootSel s act l.known.root = some z ∧
+      (q.root.isFrozen = false → q.root = selRoot z) := by
   obtain ⟨z, start, roots⟩ := known_start (RowKeyEdits.deref_free reads.known) (fun _ hz => start_rooted wf hz)
     reads.selects (q0 := q) (.inl (List.mem_singleton_self q))
   exact ⟨z, start, roots q (.inl (List.mem_singleton_self q))⟩
 
 /-- A location selects the key set it did where the activation's references
 are kept and the store and the root types agree at the key set's root. -/
-theorem reads_kept {v : Valuation} {q : Place} {l : Loc Ty} (wf : rangesWellFormed s = true)
-    (refs : RefsKept s u act) (same : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
+theorem reads_kept {v : Valuation} {q : Place} {l : Loc Ty} (nf : q.root.isFrozen = false)
+    (wf : rangesWellFormed s = true) (refs : RefsKept s u act) (same : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
     (reads : KeySets.Reads tc v s rt act G q l) : KeySets.Reads tc v u rt' act G q l := by
   obtain ⟨z, start, _⟩ := reads_start wf reads
-  exact RowKeyEdits.reads_on wf same types ((rootSel_kept refs start).trans start.symm) reads
+  exact RowKeyEdits.reads_on wf nf same types ((rootSel_kept refs start).trans start.symm) reads
 
 /-- A reference reads as it did where the store and the root types agree at
 every root it names. -/
-theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h)
+theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h) (closed : RowEdit.ClosedTypes rt)
     (paths : ∀ l ∈ h.targets, Joins.Resolved l ∧ l.suffixResolved) (wf : rangesWellFormed s = true)
     (refs : RefsKept s u act) (same : ∀ r, ExitHistory.RootPoints s act h.name r → u.root? r = s.root? r)
     (types : ∀ r, ExitHistory.RootPoints s act h.name r → (∃ T, rt r = some T) → rt' r = rt r) :
@@ -480,18 +482,19 @@ theorem HolderShared.kept (shared : HolderShared tc val s rt b act G h)
       .inr ⟨b, hb, congrArg Place.root same⟩
   have named : ∀ q, (q ∈ w.targets ∨ w.held.basePlace = some q) → ExitHistory.RootPoints s act h.name q.root :=
     fun q hq => ⟨w.held, w.targets, hw.1.1, hw.1.2.1, .inl (points q hq)⟩
-  refine ⟨⟨w, witness_kept hw resolved suffix wf refs (fun q hq => same _ (named q hq))
+  refine ⟨⟨w, witness_kept hw (RowEdit.known_outside hw.1 closed) resolved suffix wf refs (fun q hq => same _ (named q hq))
     fun q hq => types _ (named q hq) (selects_typed hw.1.2.1 sel typed (points q hq))⟩, ?_⟩
   refine keys.moved hw.1.1 hw.1.2.1 refs fun q hq d _ _ v _ reads => ?_
   have point : ExitHistory.RootPoints s act h.name q.root :=
     ⟨w.held, w.targets, hw.1.1, hw.1.2.1, .inr ⟨q, hq, rfl⟩⟩
   obtain ⟨T, address, _⟩ := RowKeyEdits.reads_typed reads
-  exact reads_kept wf refs (same _ point) (types _ point (rooted_type address)) reads
+  exact reads_kept (closed.outside address) wf refs (same _ point) (types _ point (rooted_type address)) reads
 
 /-- A reference reads as it did after a put at a typed place that it selects
 nothing strictly inside of and that covers no typed key set of it, in no
 binding that holds a reference. -/
-theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (law : LawfulCells tc)
+theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (closed : RowEdit.ClosedTypes rt)
+    (law : LawfulCells tc)
     (paths : ∀ l ∈ h.targets, Joins.Resolved l ∧ l.suffixResolved) (wf : rangesWellFormed s = true)
     {q : Place} {x : Option Held} (put : s.put q x = some u) (plain : ∀ y, x = some y → y.targets = none)
     (fixed : ∀ c, q.root ≠ .constant c) {T : Ty} (typed : typedAt tc s rt T q = true)
@@ -502,12 +505,12 @@ theorem HolderShared.put (shared : HolderShared tc val s rt b act G h) (law : La
     HolderShared tc val u rt b act G h := by
   obtain ⟨⟨w, hw⟩, keys⟩ := shared
   obtain ⟨resolved, suffix⟩ := paths w.loc hw.1.2.2.1
-  refine ⟨⟨w, witness_put law hw resolved suffix wf put fixed typed (clear _ hw.1.1) free⟩, ?_⟩
+  refine ⟨⟨w, witness_put closed law hw resolved suffix wf put fixed typed (clear _ hw.1.1) free⟩, ?_⟩
   have refs : RefsKept s u act := .of_put put plain free
   refine keys.moved hw.1.1 hw.1.2.1 refs fun k hk d _ _ v _ reads => ?_
   have miss := missed _ hw.1.1 k hk (RowKeyEdits.reads_typed reads)
   obtain ⟨z, start, _⟩ := reads_start wf reads
-  refine KeySets.step_reads law (put_step wf put fixed typed) (RowKept.protect fun cover => ?_)
+  refine KeySets.step_reads law (put_step closed wf put fixed typed) (RowKept.protect fun cover => ?_)
     ((rootSel_kept refs start).trans start.symm) reads
   rcases cover_one cover with above | place
   · rw [miss] at above
@@ -619,7 +622,7 @@ theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs 
   · have named : ∀ r, ExitHistory.RootPoints u g.act z.name r → Named R u g r := by
       rintro r ⟨x, ts, root, targets, sel⟩
       exact ⟨z.name, x, ts, root, targets, sel, fn, j, b, a, point, body, state, .inl ⟨z, mem, valid, rfl⟩⟩
-    exact (holder_of_frame held mem valid).kept (paths z mem) wf refs (fun r points => same r (named r points))
+    exact (holder_of_frame held mem valid).kept (fun _ => rfl) (paths z mem) wf refs (fun r points => same r (named r points))
       fun r points => types r (named r points)
   · intro fn' j' b' point' body'
     have at' := point'
@@ -659,7 +662,7 @@ theorem Keeps.put (reach : R.Reached m) (law : LawfulCells R.tc) (wf : rangesWel
     (idle.kept refs).prepared⟩
   have reads : Reads R g z.name := ⟨fn, j, b, a, point, body, state, .inl ⟨z, mem, valid, rfl⟩⟩
   rw [types]
-  exact (holder_of_frame held mem valid).put law (paths z mem) wf put plain fixed typed (fun x => clear z.name x reads)
+  exact (holder_of_frame held mem valid).put (fun _ => rfl) law (paths z mem) wf put plain fixed typed (fun x => clear z.name x reads)
     (fun x => missed z.name x reads) free
 
 /-! ## What a frame names at a reached machine -/
@@ -956,7 +959,7 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
     obtain ⟨keptTargets, keptBase⟩ := h.holder_kept hz valid hw.1
     have moved := (WaitingKept.chain d).witness (RowEdits.lawful d.toRowWhole) (fun bad => resolved _ bad rfl) suffix
       (h.still_read hz hw.1) keptTargets keptBase hw
-    refine ⟨w, witness_root moved resolved suffix (fun _ start => start_rooted (ranges_after d) start)
+    refine ⟨w, witness_root moved (RowEdit.known_outside moved.1 fun _ => rfl) resolved suffix (fun _ start => start_rooted (ranges_after d) start)
       fun q hq => ?_⟩
     by_cases stateful : ∃ o, q.root = .state o
     · obtain ⟨o, root⟩ := stateful
@@ -969,7 +972,8 @@ theorem here_below {d : RowDone C P Ty} {callers rest : List (Frame P)} {above g
       (fun n => ⟨fun _ => h.still (h.machine_dead (Creation.entry_machine n)), fun eq => by
         obtain ⟨t, decl⟩ := Guards.binder_ref d.reached.1.2.2.2.1 h.waits.body (inside n eq)
         exact h.still (h.ref_dead (.inl ⟨t, decl⟩))⟩) reads
-    refine RowKeyEdits.reads_retype (fun _ start => start_rooted (ranges_after d) start) ?_ moved
+    refine RowKeyEdits.reads_retype (fun _ start => start_rooted (ranges_after d) start)
+      ((RowKeyEdits.reads_outside moved fun _ => rfl).1 q List.mem_cons_self) ?_ moved
     by_cases stateful : ∃ o, q.root = .state o
     · -- a statement begins only while the strand holds no state
       obtain ⟨o, root⟩ := stateful

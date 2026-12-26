@@ -37,6 +37,7 @@ theorem step_reads (law : LawfulCells tc) (st : StoreEdits.Step k tc rt s p t)
     (reads : Reads tc v s rt act G q l) : Reads tc v t rt act G q l := by
   have clear {z : Place} (away : RowKept.Protected z (q.below [Layout.slots])) : z.covers q = false :=
     StoreEdits.not_covers away (ov_covers_below q _) StoreEdits.below_lt
+  have out := reads_outside reads st.closed
   have misses : p.covers q = false := clear (st.protect _ kept)
   have none (z : Place) : ∀ b ∈ (keySelection q l).held.base, z.covers b = false := by
     intro b hb
@@ -47,14 +48,14 @@ theorem step_reads (law : LawfulCells tc) (st : StoreEdits.Step k tc rt s p t)
     · exact .inr (.inl whole)
     · exact .inr (.inr (.inl typed))
     · refine .inr (.inr (.inr ⟨q', T, rfl, len, storage, ?_⟩))
-      refine RowPop.storage_excluded (w := keySelection q l) rfl reads.selects
+      refine RowPop.storage_excluded (w := keySelection q l) rfl out reads.selects
         (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
         ⟨fun z hz => .inl ?_, none q'⟩
       rw [List.mem_singleton.mp hz]
       exact RowEditClass.proper_of_covers (clear (away _ kept))
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_edit (a := { kind := .write, place := p })
     (strand := ([] : StrandId)) (origin := ([] : StrandId)) (w := keySelection q l) (G := G.atKey q)
-    law st.wf st.effect (deref_free reads.known) (suffix_resolved reads) rfl
+    law st.wf st.effect (deref_free reads.known) (suffix_resolved reads) rfl out
     (by rw [RowEditAccess.loc_root_known]; exact root.symm)
     (RowEditAccess.keeps_write (.inl rfl) _ _ _ (fun z hz => by
       rw [List.mem_singleton.mp hz]

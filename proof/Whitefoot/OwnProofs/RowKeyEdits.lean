@@ -135,12 +135,21 @@ theorem reads_typed (h : Reads tc v s rt act G q l) :
   | none => simp [ht] at key
   | some t => exact ⟨t, rfl, by simpa [ht] using key⟩
 
+/-- A selected key set lies outside every frozen value where the roots of such
+values have no type. -/
+theorem reads_outside (h : Reads tc v s rt act G q l) (closed : RowEdit.ClosedTypes rt) :
+    (keySelection q l).Outside := by
+  obtain ⟨_, typed, _⟩ := reads_typed h
+  refine ⟨fun z hz => ?_, fun b hb => by simp [Held.base] at hb⟩
+  rw [List.mem_singleton.mp hz]
+  exact closed.outside typed
+
 /-- A location selects the same key set in a store that agrees at every typed
 root and at what the location's root reads. -/
 theorem reads_store {u : Store} (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
-    (root : rootSel u act l.known.root = rootSel s act l.known.root) (reads : Reads tc v s rt act G q l) :
-    Reads tc v u rt act G q l := by
-  obtain ⟨known, holds⟩ := RowBinding.known_eq same root (deref_free reads.known) reads.typed reads.selects
+    (root : rootSel u act l.known.root = rootSel s act l.known.root) (out : (keySelection q l).Outside)
+    (reads : Reads tc v s rt act G q l) : Reads tc v u rt act G q l := by
+  obtain ⟨known, holds⟩ := RowBinding.known_eq same root (deref_free reads.known) out.all reads.typed reads.selects
   refine ⟨reads.known, reads.suffix, holds, known, typedBelow_store same (suffix_resolved reads) reads.below, ?_⟩
   rw [RowBinding.address_eq same]
   exact reads.key
@@ -149,11 +158,12 @@ theorem reads_store {u : Store} (same : ∀ r, (rt r).isSome = true → u.root? 
 key set's root. -/
 theorem reads_retype {rt' : Root → Option Ty}
     (rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z)
-    (agree : rt' q.root = rt q.root) (reads : Reads tc v s rt act G q l) : Reads tc v s rt' act G q l := by
+    (nf : q.root.isFrozen = false) (agree : rt' q.root = rt q.root) (reads : Reads tc v s rt act G q l) :
+    Reads tc v s rt' act G q l := by
   refine ⟨reads.known, reads.suffix, reads.selects, ?_,
-    typedBelow_root (suffix_resolved reads) (q0 := q) (.inl (by simp [Held.targets])) agree reads.below, ?_⟩
+    typedBelow_root (suffix_resolved reads) (q0 := q) (.inl (by simp [Held.targets])) nf agree reads.below, ?_⟩
   · rw [knownTyped_root (deref_free reads.known) rooted reads.selects (q0 := q)
-      (.inl (List.mem_singleton_self q)) agree]
+      (.inl (List.mem_singleton_self q)) nf agree]
     exact reads.typed
   · have key := reads.key
     unfold RowEdit.addressTy at key ⊢
@@ -163,21 +173,21 @@ theorem reads_retype {rt' : Root → Option Ty}
 /-- A location selects the same key set in a store, and under root types, that
 agree at the key set's root and at what the location's root reads. -/
 theorem reads_on {u : Store} {rt' : Root → Option Ty} (wf : rangesWellFormed s = true)
-    (same : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
+    (nf : q.root.isFrozen = false) (same : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
     (root : rootSel u act l.known.root = rootSel s act l.known.root) (reads : Reads tc v s rt act G q l) :
     Reads tc v u rt' act G q l := by
   classical
   let rt0 : Root → Option Ty := fun r => if r = q.root then rt r else none
   have here : rt0 q.root = rt q.root := ite_eq_left rfl
   have rooted : ∀ z, rootSel s act l.known.root = some z → Rooted (selRoot z) z := fun _ hz => start_rooted wf hz
-  have before := reads_retype (rt' := rt0) rooted here reads
+  have before := reads_retype (rt' := rt0) rooted nf here reads
   have after := reads_store (u := u) (fun r some => by
     by_cases eq : r = q.root
     · rw [eq]
       exact same
     · rw [show rt0 r = none from ite_eq_right eq] at some
-      cases some) root before
-  exact reads_retype (fun z hz => rooted z (root.symm.trans hz)) (types.trans here.symm) after
+      cases some) root ⟨fun _ hz => by rw [List.mem_singleton.mp hz]; exact nf, fun _ hb => by cases hb⟩ before
+  exact reads_retype (fun z hz => rooted z (root.symm.trans hz)) nf (types.trans here.symm) after
 
 omit [DecidableEq Ty] in
 /-- A place whose root has no type covers no typed place. -/
@@ -399,7 +409,8 @@ theorem reads_after (x : RowAccess d.toRowRun) {v : Valuation} {G : TargetMap} {
     rw [RowEditAccess.loc_root_known]
     exact rooted n)
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_kept (w := keySelection q l) (G := G.atKey q)
-    (RowEditAccess.lawful d) wf x.advance (deref_free reads.known) (suffix_resolved reads) rfl root tests
+    (RowEditAccess.lawful d) wf x.advance (deref_free reads.known) (suffix_resolved reads) rfl
+    (reads_outside reads fun _ => rfl) root tests
     reads.selects reads.typed reads.below classified
   refine ⟨reads.known, reads.suffix, holds, typed, below, ?_⟩
   rw [RowEdit.address_kept x.advance (.inr misses)]
@@ -610,7 +621,7 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
     exact ⟨misses, reads_after x reads wf roots (by rw [kind]; decide) misses
       (typed_rooted events state (a := take.window) sameRoot (RowEdit.storage_facts storage).1)
       (.inr (.inr (.inr ⟨take.window, t, kind, eq, storage,
-        RowPop.storage_excluded (w := keySelection q k.selector) rfl reads.selects
+        RowPop.storage_excluded (w := keySelection q k.selector) rfl (reads_outside reads fun _ => rfl) reads.selects
           (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
           ⟨fun z hz => .inl (targets z hz), base⟩⟩)))⟩
 

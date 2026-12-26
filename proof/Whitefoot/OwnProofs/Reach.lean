@@ -164,7 +164,10 @@ theorem entered_iff : p.enters st q = true ↔ Entered st p q := by
   | frozen o =>
     rw [show (leadsTo st (st.roots.length + 1) p o = true) = _ from propext Leads.iff_found]
     exact ⟨fun ⟨xs, h⟩ => ⟨xs, o, rfl, h⟩, fun ⟨xs, _, eq, h⟩ => by cases eq; exact ⟨xs, h⟩⟩
-  | _ => exact ⟨fun h => by cases h, fun ⟨_, _, eq, _⟩ => by cases eq⟩
+  | _ =>
+    refine ⟨fun h => by cases h, fun h => ?_⟩
+    obtain ⟨_, _, eq, _⟩ := h
+    cases eq
 
 theorem Entered.frozen (h : Entered st p q) : q.root.isFrozen = true := by
   obtain ⟨_, _, eq, _⟩ := h
@@ -228,6 +231,17 @@ def EnteredO (st : Store) (o : Option Sel) (q : Place) : Prop := ∃ p ∈ ovRea
 theorem EnteredO.frozen {o : Option Sel} {q : Place} (h : EnteredO st o q) : q.root.isFrozen = true := by
   obtain ⟨_, _, h⟩ := h
   exact h.frozen
+
+/-- What a selection reaches is still reached in a store that agrees at the
+roots the selection lies in and at every frozen value. -/
+theorem EnteredO.kept {u : Store} {o : Option Sel} {q : Place}
+    (same : ∀ p ∈ ovReach o, u.root? p.root = st.root? p.root)
+    (frozen : ∀ x, u.root? (.frozen x) = st.root? (.frozen x)) (h : EnteredO st o q) : EnteredO u o q := by
+  obtain ⟨p, hp, entered⟩ := h
+  refine ⟨p, hp, entered.carry (fun x held => ?_) fun x v root _ => (frozen x).trans root⟩
+  obtain ⟨v, get, mem⟩ := held
+  have eq : u.get? p = st.get? p := by simp only [Store.get?, same p hp]
+  exact ⟨v, eq.trans get, mem⟩
 
 /-- What a step other than a referent step selects lies under what the
 selection it steps from reaches, or in a frozen value reached from there. -/
