@@ -244,13 +244,6 @@ def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
     | .write _ _ .consumed _ => false
     | _ => true
 
-/-- The acts without the last binding they make. -/
-def unbound {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
-  let binds : Act σ → Bool := fun
-    | .declare .. => true
-    | _ => false
-  (acts.reverse.eraseP binds).reverse
-
 -- The row consumes the binding and writes one for each field.
 #guard stepsOf DeclaredPlaces.params apart "main" [1] 0 == [some parted]
 -- Without the consumption the acts leave a value where the row leaves none.
@@ -279,12 +272,6 @@ def unleft {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
 -- With that root left in the state, the machine's store has nothing there.
 #guard stepsOf DeclaredPlaces.params forwarded "go" [1] 0 (acts := unleft) ==
   [some { succeeded with state := false, versions := false }]
-#eval stepsOf DeclaredPlaces.params apart "main" [1] 0 (acts := unconsumed)
-#eval stepsOf DeclaredPlaces.params apart "main" [1] 0
-#eval stepsOf DeclaredPlaces.params apart "main" [1] 0 (acts := unbound)
-#eval stepsOf DeclaredPlaces.params forwarded "go" [1] 0
-#eval stepsOf DeclaredPlaces.params forwarded "go" [1] 0 (acts := unleft)
-#eval stepsOf DeclaredPlaces.params forwarded "go" [1] 0 (acts := unbound)
 
 /-! ## An object, a context and an atomic block -/
 
