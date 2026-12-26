@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Closing
+import Whitefoot.DescribeProof.Forms.EndedOwners
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.StateProof.DomainAtom
 
