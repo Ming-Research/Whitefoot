@@ -93,12 +93,6 @@ theorem sel_targets {v : Held} {z : Sel} (sel : v.sel? = some z) : ∃ ts, v.tar
   | ref p _ => exact ⟨_, rfl⟩
   | range b es _ => exact ⟨_, rfl⟩
 
-theorem targets_sel {v : Held} {ts : List Place} (targets : v.targets = some ts) : ∃ z, v.sel? = some z := by
-  cases v with
-  | owned x => cases targets
-  | ref p _ => exact ⟨_, rfl⟩
-  | range b es _ => exact ⟨_, rfl⟩
-
 /-- The root of a held selection is one the reference names. -/
 theorem sel_selects {v : Held} {z : Sel} {ts : List Place} (targets : v.targets = some ts)
     (sel : v.sel? = some z) : ExitHistory.Selects ts v.base (selRoot z) := by

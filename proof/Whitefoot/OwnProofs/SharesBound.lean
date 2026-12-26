@@ -214,7 +214,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     (top : ∀ y ∈ out.holders, y.invalid = none → (∃ a, R.stateAt fn k = some a ∧
         ∃ x ∈ a.holders, x.invalid = none ∧ x.name = y.name) →
       HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y)
-    (apart : entryKeysApart u b f.act) 
+    (apart : entryKeysApart u b f.act)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
     (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
     (outside : passedRefsOutside u f.act = true) (names : ReferenceNames.Names u f.act b) {v : Owned}

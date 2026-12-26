@@ -326,17 +326,6 @@ theorem edges_of_formed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → B
   simp only [programFormed, Bool.and_eq_true] at hf
   exact List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
 
-/-- A statement's binding is no parameter. -/
-theorem binder_not_param {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
-    {fn : Nat} {b : Body Ty} (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
-    {x : String} (hx : x ∈ b.atomicBinders) {t : Ty} {m : BindMode} (hp : (x, t, m) ∈ b.params) : False := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have shape := List.all_eq_true.mp hf.2.2.1 b (List.mem_of_getElem? hb)
-  simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
-  have one := List.all_eq_true.mp shape.1.1.1.2 x hx
-  have param : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, hp, by simp⟩
-  simp [param] at one
-
 end Labels
 
 /-! ## One row -/

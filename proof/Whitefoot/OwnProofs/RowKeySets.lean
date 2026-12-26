@@ -103,15 +103,6 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
 
 /-! ## The key sets a place inherits, and the selecting set itself -/
 
-/-- A typed place rooted at a binding names a declared one. -/
-theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some t) {x : String}
-    (root : p.root = .binding x) : machineName x = false := by
-  unfold Body.placeTy at typed
-  simp only [root] at typed
-  cases hd : d.b.decl? x with
-  | none => simp [hd] at typed
-  | some m => exact RowOperands.decl_not_machine d.toRowRun hd
-
 /-- Each key set a place inherits at an event boundary is an argument's or is
 selected by a dependency of the place. -/
 theorem inherited {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}

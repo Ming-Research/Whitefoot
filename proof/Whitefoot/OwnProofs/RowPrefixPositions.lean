@@ -185,44 +185,6 @@ theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List 
 
 /-! ## Checks that relate two positions in an event -/
 
-private theorem enabled_check {α : Type} {xs : List α} {p : α → Bool} {b : Bool} {x : α}
-    (check : (!xs.any p || b) = true) (mem : x ∈ xs) (hit : p x = true) : b = true := by
-  have active : xs.any p = true := List.any_eq_true.mpr ⟨x, mem, hit⟩
-  rw [active, Bool.not_true, Bool.false_or] at check
-  exact check
-
-/-- The suffix is nonempty at every step through `pre`, even if
-the event we are looking for is the last one. -/
-private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
-    (before : Nat → Option Store) (accs : List Access) (s : CaptureState Ty)
-    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
-    (h : eventSelectionsMatch c val accs s.input s.index s.accesses (pre ++ e :: post) = true) :
-    let a := pre.foldl (captureEvent c val act before) s
-    eventSelectionsMatch c val accs a.input a.index a.accesses (e :: post) = true := by
-  induction pre generalizing s with
-  | nil => exact h
-  | cons first pre ih =>
-    rw [List.cons_append, eventSelectionsMatch.eq_def] at h
-    have rest := (Bool.and_eq_true_iff.mp h).2
-    have ne : (pre ++ e :: post).isEmpty = false := by cases pre <;> rfl
-    rw [ne, Bool.false_or] at rest
-    exact ih (captureEvent c val act before s first) rest
-
-private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
-    (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
-    (kind : e.checksSavedSelections = true)
-    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true) :
-    let a := d.captures pre
-    eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
-      a.input a.index a.accesses (e :: post) = true := by
-  refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-    ⟨d.input, 0, 0, []⟩ pre e post ?_
-  rw [← events]
-  have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check checked mem kind
-
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d
   exact ⟨d.boundary_exists, d.position_of_boundary, fun x => x.positions⟩

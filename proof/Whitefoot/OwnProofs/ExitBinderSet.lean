@@ -1,4 +1,9 @@
-import Whitefoot.OwnProofs.ExitBinderRows
+import Whitefoot.OwnProofs.ExitRowKept
+import Whitefoot.OwnProofs.ExitGuards
+import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.ExitLabels
 import Whitefoot.OwnProofs.RowNext

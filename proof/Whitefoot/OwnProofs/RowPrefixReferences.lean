@@ -238,32 +238,6 @@ private theorem formation_shape {val : Valuation} {s : Store} {act : ActId}
 
 end
 
-private theorem entry_outside {s : Store} {act : ActId} {name : String}
-    (outside : passedRefsOutside s act = true) {ts : List Place} {base : Option RunBase}
-    (enclosed : Joins.Encloses (rootSel s act (.refParam name)) ts base) :
-    ts.all (outsideAct act) = true ∧ (base.all (fun b => outsideAct act b.toPlace)) = true := by
-  have away : ∀ r : Root, (∀ n, r ≠ .binding act n) → ∀ path, outsideAct act ⟨r, path⟩ = true := by
-    intro r ne path
-    cases r with
-    | binding a n =>
-      simp only [outsideAct, bne_iff_ne]
-      rintro rfl
-      exact ne n rfl
-    | _ => rfl
-  have places : ∀ q, Joins.Under (rootSel s act (.refParam name)) q → outsideAct act q = true := by
-    intro q under
-    obtain ⟨p, hp, covers⟩ := under.reach
-    have ok := ov_root_ok outside (.refParam name) p hp
-    rw [← (ov_covers_iff.mp covers).1] at ok
-    exact away q.root ok q.path
-  refine ⟨List.all_eq_true.mpr fun q hq => places q (enclosed.1 q hq), ?_⟩
-  cases hb : base with
-  | none => rfl
-  | some q =>
-    rcases enclosed.2 _ hb with under | ⟨es, eq⟩
-    · exact places q under
-    · exact away q.root (RowComparison.root_base outside (.refParam name) eq) q.path
-
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
 
@@ -562,23 +536,6 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
 
-/-- The arguments of a self-tail call are typed as the parameters are. -/
-theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : List String}
-    (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
-  obtain ⟨_, _, _, typed, _⟩ := d.reached.1
-  have check := (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole mem)).1
-  simp only [evTyped] at check
-  split at check
-  · rename_i callee lookup
-    have call := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp check).1)
-    have eq : fn = d.fn := by simpa using call.2
-    subst fn
-    rw [d.body] at lookup
-    obtain rfl := Option.some.inj lookup
-    exact call.1
-  · contradiction
-
 theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
     (first : tailCallArgs c a es = some (st, args)) :
     ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
@@ -618,9 +575,6 @@ theorem formed_range {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {val : Valuati
   obtain ⟨siblings, distinct⟩ := formation_shape cells held
     (fun _ _ found => by simp [List.lookup] at found) (selector_injective cells parts ranges selectors) formed
   exact shape_of_held eq siblings distinct
-
-private theorem selects_eq {h : Held} {sel : Sel} (ok : h.selects sel = true) : h.sel? = some sel := by
-  cases h <;> cases sel <;> simp_all [Held.selects, Held.sel?]
 
 private theorem record_eq {h : Held} {ts : List Place} (targets : h.targets = some ts) :
     ∃ sel, recordSel ts h.base = some sel ∧ h.sel? = some sel := by

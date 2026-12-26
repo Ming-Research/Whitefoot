@@ -2011,13 +2011,6 @@ private theorem result_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) {e : Ev Ty} 
     simp [nodeAccessesFrom, evAccesses] at hz
 
 omit [DecidableEq Ty] in
-/-- Such an event writes its binding whole with a value. -/
-private theorem result_writes {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
-  rcases he with ⟨f, args, ws, ds, rfl, hy⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl | ⟨t, rfl⟩
-  · exact hy
-  all_goals simp [Ev.valueWrites]
-
-omit [DecidableEq Ty] in
 private theorem result_not_exit {e : Ev Ty} {y : String} (he : ResultEv e y) : ∀ sc, e ≠ .scopeExit sc := by
   intro sc h
   subst h

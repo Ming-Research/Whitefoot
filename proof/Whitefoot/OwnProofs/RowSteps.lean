@@ -946,13 +946,6 @@ theorem RowWhole.stepChecks (d : RowWhole C P Ty) :
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
 
-/-- The check of the selections the node's events were given. -/
-theorem RowWhole.savedSelections (d : RowWhole C P Ty) :
-    (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true :=
-  (stepLeaves_parts d.stepChecks.2).eventSelections
-
 /-- The analysis's state after the row's node. -/
 theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body

@@ -65,19 +65,6 @@ private theorem advance_ref {P : Type} {r : StrandReach} {row next : Row P} {s t
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- A statement's binding has a source name. -/
-private theorem binder_name (d : RowRun C P Ty) {y : String} (hy : y ∈ d.b.atomicBinders) :
-    machineName y = false := by
-  obtain ⟨n, hn, inNode⟩ := List.mem_flatMap.mp hy
-  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp inNode
-  have inNames : y ∈ e.names := by
-    cases e <;> simp_all [Ev.names]
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-  have h : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-    List.mem_flatMap.mpr ⟨n, hn, List.mem_flatMap.mpr ⟨e, he, inNames⟩⟩
-  simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 y (List.mem_append.mpr (.inr h))
-
 /-- In a row that begins no statement, an access leaves in a statement's
 binding only a reference that was there before it. -/
 theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)

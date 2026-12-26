@@ -1651,56 +1651,6 @@ theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
       exact ih (cap s hd) (Bool.and_eq_true_iff.mp h).2
   exact suffix pre (d.captures []) all
 
-omit [DecidableEq Ty] in
-private theorem formed_name {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty}
-    (hp : e.formedPlace c x = some p) {name : String} (root : p.root = .binding name) :
-    name ∈ e.names := by
-  cases e with
-  | formRef x' q =>
-    simp only [Ev.formedPlace] at hp
-    split at hp
-    · cases hp
-      simp [Ev.names, root, SRoot.name?]
-    · contradiction
-  | formRange x' q lo hi =>
-    simp only [Ev.formedPlace] at hp
-    split at hp
-    · obtain ⟨t, _, eq⟩ := Option.map_eq_some_iff.mp hp
-      subst p
-      simp [RPlace.extend] at root
-      simp [Ev.names, root, SRoot.name?]
-    · contradiction
-  | selectRef q v bs =>
-    obtain ⟨y, _, eq⟩ := Option.map_eq_some_iff.mp hp
-    subst p
-    simp [RPlace.extend] at root
-    simp [Ev.names, root, SRoot.name?]
-  | formEntries x' q keys i =>
-    simp only [Ev.formedPlace] at hp
-    split at hp
-    · cases hp
-      simp [RPlace.extend] at root
-      simp [Ev.names, root, SRoot.name?]
-    · contradiction
-  | _ => cases hp
-
-/-- No name an event of the node writes is the machine's. -/
-private theorem RowRun.name_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
-    {name : String} (mem : name ∈ e.names) : machineName name = false := by
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
-  have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
-  have named := (Bool.and_eq_true_iff.mp body).2
-  have src : name ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
-    List.mem_flatMap.mpr ⟨d.whole, List.mem_of_getElem? d.atWhole,
-      List.mem_flatMap.mpr ⟨e, d.mem_whole he, mem⟩⟩
-  simpa using List.all_eq_true.mp named name (List.mem_append.mpr (.inr src))
-
-theorem RowRun.formed_root_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs)
-    {x : String} {p : RPlace Ty} (hp : e.formedPlace d.context x = some p)
-    {name : String} (root : p.root = .binding name) :
-    machineName name = false :=
-  d.name_written he (formed_name hp root)
-
 private theorem RowRun.no_entry_binding (d : RowRun C P Ty) {source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (name : String) (ts : List Place) (base : RefSupport) :
     RowEvent.refBind (.binding d.f.act (entryName name)) ts base ∉ d.events := by

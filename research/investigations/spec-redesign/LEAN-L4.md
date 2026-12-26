@@ -12220,7 +12220,7 @@ step writes, consumes or ends the root of an open or awaited statement's
 binding (`Pr`), which holds a reference. The original plan expected this to be
 a lemma about rows. It needed new facts, which the invariant carries:
 
-1. *Names* (`ExitWholeNames`, `ExitBinderRows`, `ExitBinderSet`): a
+1. *Names* (`ExitWholeNames`, `ExitBinderSet`): a
    whole-binding access of a realized row names a binding of `valueWrites`,
    a bound reference, a parameter or a machine temporary, none a binder of
    an open node; an access at a path has a typed root, which a binding that
@@ -16347,21 +16347,18 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   the place's own root, its reference variable, its subscripts' bindings and the
   references its map keys are read through (`Ground`), so they serve an operand and the target of a write too, also where
   an earlier access of the event has emptied something else.
-- Every access of a transfer is defined (`transferAccessesDefined`,
-  `FirstAccess.lean`, #1937). It writes a whole binding, or takes an argument
-  temporary that held a value at the start of the row
-  (`TransferArguments.prepared`). Only a consumption of the temporary removes
-  the value, and the transfer consumes each once.
 - The facts of the frame hold at every event boundary a partial row reaches
   (`partBoundariesHold`, `PartBoundaries.lean`, #1935;
   [LEAN-L4/1935.md](LEAN-L4/1935.md)).
 - Within an event of an ordinary node, each access past its first is defined,
   given those facts (`laterAccessesDefined`, `LaterAccesses.lean`, #1936;
   [LEAN-L4/1936.md](LEAN-L4/1936.md)).
-- These four statements of `RowPart.lean`, on the boundaries, the later
-  accesses, the transfer and the guard, together give `RowStopsExcluded`
+- The three statements of `RowPart.lean`, on the boundaries, the later
+  accesses and the guard, together give `RowStopsExcluded`
   (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
-  proved (`rowStopsExcluded`).
+  proved (`rowStopsExcluded`). The fourth part (#1937) was of the accesses of a
+  self-tail transfer, which makes none since #1889: the reads of its arguments
+  are accesses of the call's row.
 
 None of the statements assumes that the row completed, and none takes from a
 premise that an access is defined, a read of a byte of a map's key included

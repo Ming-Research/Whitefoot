@@ -264,11 +264,6 @@ theorem quiet_append {xs ys : List (SAccess Ty)} (hx : NoWrites xs) (hy : NoWrit
 
 variable [DecidableEq Ty]
 
-omit [DecidableEq Ty] in
-theorem quiet_args (as : List (Arg Ty)) : NoWrites (as.flatMap (argAccesses kw c st)) := by
-  rw [← args_flat]
-  exact RowOwners.noWrites_args c st as
-
 /-- Every event reads what it writes before its first write. -/
 theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty}
     (hi : (evAccesses kw c st k e)[m]? = some sa) (hk : sa.kind = .write) (len : n + m ≤ part.length) :

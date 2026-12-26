@@ -2842,7 +2842,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
           have hf := own st mem f (by rw [hfr]; exact .head _)
           have now : FrameStep.Inv (y.afterRow st.id store evs) :=
             ((FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) hex).now
-          refine control_keeps (m := y.afterRow st.id store evs) 
+          refine control_keeps (m := y.afterRow st.id store evs)
             (st := {st with steps := st.steps + 1, frames := f :: callers})
             now (by rw [hstr]; exact own) ?_ hf rfl form.redirect mine.to ?_ hn ?_
             facts.route hss

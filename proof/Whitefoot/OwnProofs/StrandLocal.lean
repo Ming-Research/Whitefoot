@@ -203,10 +203,6 @@ theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.sele
   | ref p ks => exact h.2
   | range b es ks => exact h.2
 
-theorem selectorRootsLive_congr (h : SameOn Z s s') {held : Held} (hk : ∀ q ∈ held.selectors, Z q.root) :
-    selectorRootsLive s' held = selectorRootsLive s held :=
-  selectorRootsLive_same fun q hq => h.get? q.path (hk q hq)
-
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) =
       (match st.root? (.binding act (entryName x)) with
