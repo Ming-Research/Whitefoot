@@ -188,11 +188,11 @@ theorem stepEvent {u u' : Machine P} {es : List Event} (trace : u'.trace.toList 
 
 /-! ## An older object's root on one side alone -/
 
-/-- Each target of the site is a binding or the state of an object the
-statement around the site holds. -/
-def TargetRoots (b : MemberSite P) (holding : List ObjId) : Prop :=
-  ∀ cl ∈ b.cells, (∃ a name, (b.starter.reached cl.cell).root = .binding a name) ∨
-    ∃ o ∈ holding, (b.starter.reached cl.cell).root = .state o
+/-- Each target of the site, of the parts `uses`, is a binding or the state of
+an object the statement around the site holds. -/
+def TargetRoots (b : MemberSite P) (uses : CellPart → Prop) (holding : List ObjId) : Prop :=
+  ∀ x, uses x → (∃ a name, (b.starter.reached x.cell).root = .binding a name) ∨
+    ∃ o ∈ holding, (b.starter.reached x.cell).root = .state o
 
 /-- The roots an edit changes from `m` to `m'`: each is a root of an object
 older than the replay of child `z`, outside `holding`, whose life has ended
@@ -244,28 +244,28 @@ theorem keptWord {z : StrandId} {holding : List ObjId} {m m' : Machine P}
   rw [dead] at live
   cases live
 
-variable {b : MemberSite P} {z : StrandId} {v q : Machine P} {current : Strand P}
+variable {C : Type} [Code C P] {c : C} {env : Env} {b : MemberSite P} {z : StrandId} {v q : Machine P}
+  {current : Strand P}
 
 /-- The starter's cleanup of an older object, which the child does not owe. -/
-theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w)
-    (targets : TargetRoots b current.reach.holding)
+theorem starterOlder {u w w' : Machine P} (S : ReplayStorage c env b z v q current u w)
+    (targets : TargetRoots b (b.Uses c env) current.reach.holding)
     (roots : OlderRoots z current.reach.holding w w') (side : OneSide z w w') :
-    ReplayStorage b z v q current u w' := by
+    ReplayStorage c env b z v q current u w' := by
   have exists' : ∀ r, w'.store.rootExists r = w.store.rootExists r := rootExists_acts side.acts
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i cl hi
-    have mem : cl ∈ b.cells := List.mem_of_getElem? hi
-    have keep : w'.store.root? (b.starter.reached cl.cell).root =
-        w.store.root? (b.starter.reached cl.cell).root := by
+  · intro x hx
+    have keep : w'.store.root? (b.starter.reached x.cell).root =
+        w.store.root? (b.starter.reached x.cell).root := by
       refine Classical.byContradiction fun ne => ?_
       obtain ⟨_, o, _, out, _, root⟩ := roots _ ne
-      rcases targets cl mem with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
+      rcases targets x hx with ⟨a, name, hr⟩ | ⟨o', ho', hr⟩
       · rw [hr] at root
         rcases root with h | h | h <;> cases h
       · rw [hr] at root
         rcases root with h | h | h <;> cases h
         exact out ho'
-    exact projects_left keep (exists' _) (S.copies i cl hi)
+    exact projects_left keep (exists' _) (S.copies x hx)
   · intro i e a le found kind rel copies cmp
     have keep := kept roots cmp (fun _ h => h.2)
     exact agrees_left keep (exists' _)
@@ -298,25 +298,25 @@ theorem starterOlder {u w w' : Machine P} (S : ReplayStorage b z v q current u w
 /-- The child's cleanup of an older object, which the starter does not owe:
 the step appends events whose writes reach only the roots it changes, and
 keeps every earlier release of an object's root one. -/
-theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z v q current u w)
+theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage c env b z v q current u w)
     (roots : OlderRoots z current.reach.holding u u') (side : OneSide z u u')
     (trace : u'.trace.toList = u.trace.toList ++ es)
     (events : ∀ e ∈ es, ∀ a, e.kind = .access a → a.writes = true →
       u'.store.root? a.place.root ≠ u.store.root? a.place.root)
     (release : ∀ i, u.objectReleaseAt i = true → u'.objectReleaseAt i = true) :
-    ReplayStorage b z v q current u' w := by
+    ReplayStorage c env b z v q current u' w := by
   have exists' : ∀ r, u'.store.rootExists r = u.store.rootExists r := rootExists_acts side.acts
   have size : u.trace.size ≤ u'.trace.size := by
     have h := congrArg List.length trace
     simp only [Array.length_toList, List.length_append] at h
     omega
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i cl hi
-    have keep : u'.store.root? (copyPlace (z, 0) i).root = u.store.root? (copyPlace (z, 0) i).root := by
+  · intro x hx
+    have keep : u'.store.root? (x.copy (z, 0)).root = u.store.root? (x.copy (z, 0)).root := by
       refine Classical.byContradiction fun ne => ?_
       obtain ⟨_, o, _, _, _, root⟩ := roots _ ne
       rcases root with h | h | h <;> cases h
-    exact projects_right keep (exists' _) (S.copies i cl hi)
+    exact projects_right keep (exists' _) (S.copies x hx)
   · intro i e a le found kind rel copies cmp
     have keep := kept roots cmp (fun _ h => h.1)
     exact agrees_right keep (exists' _)
@@ -360,19 +360,19 @@ theorem childOlder {u u' w : Machine P} {es : List Event} (S : ReplayStorage b z
 
 /-- The same drop on both sides of an activation `act` of the child's
 subtree: no target is one of its bindings, it is not the child's first
-where the site has a cell, and `q` holds it only if it is. The drop ends its
+where the site has a part to combine, and `q` holds it only if it is. The drop ends its
 bindings on both sides and appends events that access nothing. -/
 theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
-    (S : ReplayStorage b z v q current u w)
-    (copiesKept : b.cells ≠ [] → act ≠ (z, 0))
+    (S : ReplayStorage c env b z v q current u w)
+    (copiesKept : (∃ x, b.Uses c env x) → act ≠ (z, 0))
     (entry : act ≠ (z, 0) → act ∉ q.store.acts ∧ ∀ n, q.store.root? (.binding act n) = none)
-    (targets : ∀ cl ∈ b.cells, ∀ n, (b.starter.reached cl.cell).root ≠ .binding act n)
+    (targets : ∀ x, b.Uses c env x → ∀ n, (b.starter.reached x.cell).root ≠ .binding act n)
     (storeU : u'.store = u.store.dropActivation act) (storeW : w'.store = w.store.dropActivation act)
     (objU : ∀ o, u'.obj? o = u.obj? o) (objW : ∀ o, w'.obj? o = w.obj? o)
     (walkU : ∀ o, u'.walk? o = u.walk? o) (walkW : ∀ o, w'.walk? o = w.walk? o)
     (trace : u'.trace.toList = u.trace.toList ++ es) (events : ∀ e ∈ es, ∀ x, e.kind ≠ .access x)
     (release : ∀ i, u.objectReleaseAt i = true → u'.objectReleaseAt i = true) :
-    ReplayStorage b z v q current u' w' := by
+    ReplayStorage c env b z v q current u' w' := by
   have size : u.trace.size ≤ u'.trace.size := by
     have h := congrArg List.length trace
     simp only [Array.length_toList, List.length_append] at h
@@ -396,15 +396,15 @@ theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
     rw [storeU, FrameStep.mem_drop]
     exact ⟨fun h => h.1, fun h => ⟨h, ne⟩⟩
   refine ⟨?_, ?_, ?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
-  · intro i cl hi
-    have ne : act ≠ (z, 0) := copiesKept (fun e => by rw [e] at hi; simp at hi)
-    have tgt := targets cl (List.mem_of_getElem? hi)
-    have cpy : ∀ n, (copyPlace (z, 0) i).root ≠ .binding act n := by
+  · intro x hx
+    have ne : act ≠ (z, 0) := copiesKept ⟨x, hx⟩
+    have tgt := targets x hx
+    have cpy : ∀ n, (x.copy (z, 0)).root ≠ .binding act n := by
       intro n h
-      have h' : Root.binding (z, 0) (copyName i) = Root.binding act n := h
+      have h' : Root.binding (z, 0) (copyName x.index) = Root.binding act n := h
       exact ne (Root.binding.inj h').1.symm
     exact projects_right (both cpy).1.1 (both cpy).1.2
-      (projects_left (both tgt).2.1 (both tgt).2.2 (S.copies i cl hi))
+      (projects_left (both tgt).2.1 (both tgt).2.2 (S.copies x hx))
   · intro i e x le found kind rel copies cmp
     by_cases hb : ∃ n, x.place.root = .binding act n
     · obtain ⟨n, hr⟩ := hb
@@ -473,7 +473,7 @@ theorem bothDrop {u u' w w' : Machine P} {es : List Event} {act : ActId}
 subtree: its two records, equal before, change alike, every other object
 keeps its record, the stores do not change, and the events access nothing. -/
 theorem bothLife {u u' w w' : Machine P} {es : List Event} {o : ObjId}
-    (S : ReplayStorage b z v q current u w) (pre : z <+: o.1)
+    (S : ReplayStorage c env b z v q current u w) (pre : z <+: o.1)
     (storeU : u'.store = u.store) (storeW : w'.store = w.store)
     (objU : ∀ k, k ≠ o → u'.obj? k = u.obj? k) (objW : ∀ k, k ≠ o → w'.obj? k = w.obj? k)
     (same : w'.obj? o = u'.obj? o)
@@ -482,16 +482,16 @@ theorem bothLife {u u' w w' : Machine P} {es : List Event} {o : ObjId}
     (walkU : ∀ k, u'.walk? k = u.walk? k) (walkW : ∀ k, w'.walk? k = w.walk? k)
     (trace : u'.trace.toList = u.trace.toList ++ es) (events : ∀ e ∈ es, ∀ x, e.kind ≠ .access x)
     (release : ∀ i, u.objectReleaseAt i = true → u'.objectReleaseAt i = true) :
-    ReplayStorage b z v q current u' w' := by
+    ReplayStorage c env b z v q current u' w' := by
   have size : u.trace.size ≤ u'.trace.size := by
     have h := congrArg List.length trace
     simp only [Array.length_toList, List.length_append] at h
     omega
   have acts : u'.store.acts = u.store.acts := by rw [storeU]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro i cl hi
+  · intro x hx
     rw [storeU, storeW]
-    exact S.copies i cl hi
+    exact S.copies x hx
   · intro i e x le found kind rel copies cmp
     rw [storeU, storeW]
     exact S.ahead i e x (Nat.le_trans size le) found kind rel copies

@@ -449,6 +449,16 @@ private theorem lands_of {u : Store} {t : History} {h : List ObjId} {f : Frame P
     | exact ⟨land.1, wait_of pt hb ha land.2⟩
     | trivial
 
+omit [DecidableEq Ty] in
+/-- A reference the start holds uses no object's state. -/
+theorem start_uses_none {c : C} {r : Root} {held : Held} {ts : List Place}
+    (get : (Machine.start c : Machine P).store.root? r = some held) (ht : held.targets = some ts) (o : ObjId) :
+    ¬ UsesState ts held.support o := by
+  rintro ((⟨q, hq, root⟩ | ⟨q, hq, root⟩) | ⟨q, hq, root⟩)
+  · exact StartState.no_state get ht (.inl hq) o root
+  · exact StartState.no_state get ht (.inr (List.mem_append_left _ (by rw [hq]; exact List.mem_singleton_self _))) o root
+  · exact StartState.no_state get ht (.inr (List.mem_append_right _ hq)) o root
+
 /-- The origins of state selections as a fact of the induction over a run. -/
 def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOriginsLanding) (R : Realized C P Ty) :
     FrameSteps.Tracking R K where
@@ -476,13 +486,11 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
     refine ⟨fun h _ _ o sel => ?_, fun _ _ _ _ o sel => ?_, binders_closed reach hb ha,
       fun h _ _ o sel => ?_⟩
     rotate_left 2
-    · obtain ⟨⟨held, ts, get, ht, _⟩, _⟩ := sel
-      obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
-      cases ht
+    · obtain ⟨⟨held, ts, get, ht, uses⟩, _⟩ := sel
+      exact absurd uses (start_uses_none get ht o)
     all_goals
-      obtain ⟨held, ts, get, ht, _⟩ := sel
-      obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
-      cases ht
+      obtain ⟨held, ts, get, ht, uses⟩ := sel
+      exact absurd uses (start_uses_none get ht o)
   landing reach run stack res _ input := by
     obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res
     exact lands_of pt hb ha (L H _ _ _ R _ _ _ _ _ fn j b a _ _ _ reach run stack pt hb ha

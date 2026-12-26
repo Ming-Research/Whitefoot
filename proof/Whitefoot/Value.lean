@@ -33,6 +33,29 @@ abbrev ActId := StrandId × Nat
 /-- A path from a root: the index of the part taken at each level. -/
 abbrev Path := List Nat
 
+/-- What an absent entry of a member's copy of a family of cells holds
+[WAIT-2]: the accumulation identity of an operation, which the operation table
+gives at integer types and `Bool` only [OP-17], or, for a mark, no value. It
+holds no handle and owns no allocation. -/
+inductive EntryFill where
+  | hole
+  | int (bits : Nat) (signed : Bool) (value : Int)
+  | bool (b : Bool)
+  deriving DecidableEq, Repr
+
+/-- What the indices of a keyed component that no cell stores read as. `map`
+is a map's: None in its slots, and each index's own number, where `numbers`
+holds, in its lengths. `filled w` is a copy's: `Some` holding `w`, or `Some`
+whose payload holds no value (`Sparse.absent`). No map of a program has a
+`filled` default (`Sparse.fits`). -/
+inductive EntryDefault where
+  | map (numbers : Bool)
+  | filled (w : EntryFill)
+  deriving DecidableEq, Repr
+
+/-- A map's default is written by its `Bool`. -/
+instance : Coe Bool EntryDefault := ⟨EntryDefault.map⟩
+
 mutual
 -- spec EXEC-1 8839b646d2b318e4
 -- spec EXEC-1 095cbe38de2d13e3
@@ -60,7 +83,8 @@ inductive Owned where
   | handle (o : ObjId)
   | agg (heap : Bool) (tag : Nat) (parts : Parts)
   /-- A part with a child at every index: the slots of a map, one for each
-  key, including at capacity zero, or its lengths (`Layout.lengths`). -/
+  key, including at capacity zero, or its lengths (`Layout.lengths`); or a
+  member's copy of a family of cells. -/
   | keyed (entries : Sparse)
 
 /-- The parts of an aggregate in order, each holding a value (`full`) or no
@@ -74,10 +98,9 @@ inductive Parts where
 entries, stores one entry and leaves the following indices to its tail. This
 makes keys distinct by construction. The stored parts are the payload of
 Some, or the empty sequence for a consumed entry. The default needs no cell:
-it is None, or each index's own number where `numbers` holds at the end
-(`Sparse.absent`). -/
+`numbers` at the end says what it is (`Sparse.absent`). -/
 inductive Sparse where
-  | nil (numbers : Bool)
+  | nil (numbers : EntryDefault)
   | cell (gap : Nat) (payload : Parts) (tail : Sparse)
 end
 
@@ -211,32 +234,77 @@ def find? : Sparse → Nat → Option Parts
   | .cell k ps tail, i =>
     if i < k then none else if i = k then some ps else tail.find? (i - (k + 1))
 
-/-- Whether an index with no cell holds its own number. -/
-def numbers : Sparse → Bool
+/-- What an index with no cell holds: `true` where it is its own number,
+`false` where it is None, and a copy's default otherwise. -/
+def numbers : Sparse → EntryDefault
   | .nil b => b
   | .cell _ _ tail => tail.numbers
 
-/-- The value at an index with no cell: the index as a `u64`, or None. -/
-def absent (numbers : Bool) (i : Nat) : Owned :=
-  if numbers then .int 64 false i else .agg false 0 .nil
+end Sparse
+
+/-- The default whose value is `v`, where a default can hold it. -/
+def EntryFill.of : Owned → Option EntryFill
+  | .int bits signed value => some (.int bits signed value)
+  | .agg false 0 .nil => some (.bool false)
+  | .agg false 1 .nil => some (.bool true)
+  | _ => none
+
+/-- The payload of the `Some` that a filled default reads as. -/
+def EntryFill.parts : EntryFill → Parts
+  | .hole => .vacant .nil
+  | .int k s v => .full (.int k s v) .nil
+  | .bool b => .full (.agg false (if b then 1 else 0) .nil) .nil
+
+namespace Sparse
+
+/-- The value at an index with no cell: the index as a `u64`, None, or `Some`
+with a filled default's payload. -/
+def absent (numbers : EntryDefault) (i : Nat) : Owned :=
+  match numbers with
+  | .map b => if b then .int 64 false i else .agg false 0 .nil
+  | .filled w => .agg false 1 w.parts
+
+/-- The value of an entry that stores a payload: `Some` with it. Under a filled
+default that value is the absent entry's where the payload is the default's, so
+that payload stands for None there, and no two entries that read alike are
+stored differently. -/
+def present (numbers : EntryDefault) (ps : Parts) : Owned :=
+  match numbers with
+  | .map _ => .agg false 1 ps
+  | .filled w => if ps = w.parts then .agg false 0 .nil else .agg false 1 ps
 
 /-- Absence, a genuine hole, or Some with its payload (possibly itself
 partly moved). In a map's slots the first case is the value the program can
 match. -/
-def unpack (numbers : Bool) (i : Nat) : Option Parts → Option Owned
+def unpack (numbers : EntryDefault) (i : Nat) : Option Parts → Option Owned
   | none => some (absent numbers i)
   | some .nil => none
-  | some ps => some (.agg false 1 ps)
+  | some ps => some (present numbers ps)
 
 def get (s : Sparse) (i : Nat) := unpack s.numbers i (s.find? i)
 
+/-- What an entry stores for `Some` with a nonempty payload: the payload, or
+nothing where that is the default. -/
+def stored (numbers : EntryDefault) (ps : Parts) : Option Parts :=
+  match numbers with
+  | .map _ => some ps
+  | .filled w => if ps = w.parts then none else some ps
+
+/-- What an entry stores for a value that is no `Some` with a payload: a map's
+default nothing, and None under a filled default the default's payload
+(`present`). It takes no other value. -/
+def packOther (numbers : EntryDefault) (i : Nat) (v : Owned) : Option (Option Parts) :=
+  match numbers with
+  | .map b => if v = absent (.map b) i then some none else none
+  | .filled w => if v = .agg false 0 .nil then some (some w.parts) else none
+
 /-- Refuse attempts to put a value at an index that is neither its default
 nor a payload of Some. -/
-def pack (numbers : Bool) (i : Nat) : Option Owned → Option (Option Parts)
+def pack (numbers : EntryDefault) (i : Nat) : Option Owned → Option (Option Parts)
   | none => some (some .nil)
-  | some (.agg false 1 (.full v rest)) => some (some (.full v rest))
-  | some (.agg false 1 (.vacant rest)) => some (some (.vacant rest))
-  | some v => if v = absent numbers i then some none else none
+  | some (.agg false 1 (.full v rest)) => some (stored numbers (.full v rest))
+  | some (.agg false 1 (.vacant rest)) => some (stored numbers (.vacant rest))
+  | some v => packOther numbers i v
 
 /-- Removing a cell returns the entire distance to its successor. -/
 def skip (n : Nat) : Sparse → Sparse
@@ -266,6 +334,11 @@ def cells : Sparse → Nat → List (Nat × Parts)
   | .nil _, _ => []
   | .cell gap ps rest, start =>
     (start + gap, ps) :: rest.cells (start + gap + 1)
+
+/-- The keys of the stored entries, in order. -/
+def keys : Sparse → List Nat
+  | .nil _ => []
+  | .cell gap _ tail => gap :: tail.keys.map (· + gap + 1)
 
 end Sparse
 

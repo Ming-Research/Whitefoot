@@ -6,7 +6,7 @@ use super::types::Named;
 use super::values::{Node, Step, ValueId};
 use super::{State, StateFailure, truth_tag};
 use crate::DeclarationId;
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedNominalKind, CheckedType, CheckedValue};
 
 /// One step the source writes below a named constant's name.

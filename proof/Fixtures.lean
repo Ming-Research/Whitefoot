@@ -43,6 +43,8 @@ import Fixtures.ArgumentPathsTesting
 import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.ElementCells
+import Fixtures.ElementCellsTesting
 import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
@@ -309,6 +311,8 @@ import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.EntryArguments
+import Fixtures.EntryStartTesting
 import Fixtures.SiteViews
 import Fixtures.SourceHandles
 import Fixtures.ContextParts

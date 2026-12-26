@@ -29,9 +29,9 @@
 //! - [`report`] writes the permissions a function was given.
 //!
 //! Under the draft's rules the verdict of each separation certificate
-//! ([`layers::certificates`]) decides acceptance. The permissions run beside
-//! the active ones, which lowering reads; until the new checker becomes
-//! active the compiler's tests are their only consumer.
+//! ([`layers::certificates`]) decides acceptance, and lowering reads the
+//! permissions of the accepted functions. Under the active rules only the
+//! compiler's tests run them, beside the active checker's.
 
 pub(crate) mod accumulate;
 pub(crate) mod alone;
@@ -45,8 +45,7 @@ pub(crate) mod members;
 pub(crate) mod recording;
 pub(crate) mod report;
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::borrow::Cow;
 
 use super::certificate::rejection::Rejection;
 use super::derive::instances::Ceiling;
@@ -58,7 +57,7 @@ use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::overlap::storage::{CallStoragePair, CalleeBoundary};
 use crate::semantic::overlap::{Permitted, PermittedLoop, SharedWrite};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 
 /// What the permission reads of one analyzed inventory: its callee rows, its
@@ -67,8 +66,8 @@ use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue};
 pub(crate) struct Program<'p> {
     pub(crate) callees: &'p [EntailmentCallee],
     pub(crate) types: Types<'p>,
-    /// Each function's checked form and analysis phase, by function id.
-    pub(crate) bodies: &'p BTreeMap<u32, Body>,
+    /// The body of each function an accumulation is followed into [PAR-4].
+    pub(crate) bodies: &'p (dyn Bodies + Sync),
     /// Each function's boundary, by function id.
     pub(crate) boundaries: &'p [Boundary],
     /// Whether a value of each nominal type is or holds a handle of a shared
@@ -98,51 +97,30 @@ impl Program<'_> {
     }
 }
 
-/// One function's checked form and analysis phase.
-#[derive(Clone, Debug)]
-pub(crate) struct Body {
-    pub(crate) function: CheckedFunction,
-    pub(crate) form: IrFunction,
-    /// What the fact sources of the function read: its permissions are judged
-    /// in a state the sources have been run over [PAR-1, PAR-3].
-    pub(crate) sourced: Sourced,
+/// The bodies of one analyzed inventory.
+pub(crate) trait Bodies {
+    /// The checked form and analysis phase of `function`; none where it has no
+    /// body.
+    fn body(&self, function: u32) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure>;
 }
 
-/// What the fact sources of one function read beside its analysis phase.
-#[derive(Clone, Debug)]
-pub(crate) struct Sourced {
-    /// The unit's contract table: the relations and certificates written in
-    /// the function, and those of the types it uses.
-    pub(crate) contracts: Arc<ContractTable>,
-    /// The source text the sources' keys and payloads name things by.
-    pub(crate) names: Names,
-}
-
-/// What the judgment of one function's members reads of it.
+/// What the judgment of one function's members reads of it: its permissions
+/// are judged in a state its fact sources have been run over [PAR-1, PAR-3].
 #[derive(Clone, Copy)]
 pub(crate) struct Read<'f> {
     pub(crate) function: &'f CheckedFunction,
     /// Its analysis phase.
     pub(crate) form: &'f IrFunction,
+    /// The unit's contract table: the relations and certificates written in
+    /// the function, and those of the types it uses.
     pub(crate) contracts: &'f ContractTable,
+    /// The source text the sources' keys and payloads name things by.
     pub(crate) names: &'f Names,
     pub(crate) callees: &'f [EntailmentCallee],
     pub(crate) types: Types<'f>,
 }
 
 impl<'f> Read<'f> {
-    /// What the function of `body` is judged by.
-    fn of(program: &Program<'f>, body: &'f Body) -> Self {
-        Self {
-            function: &body.function,
-            form: &body.form,
-            contracts: &body.sourced.contracts,
-            names: &body.sourced.names,
-            callees: program.callees,
-            types: program.types,
-        }
-    }
-
     /// Its state, which no fact source has added to.
     fn state(&self) -> Result<State<'f>, StateFailure> {
         State::new(self.form, self.function.id, self.callees, self.types)
@@ -251,7 +229,7 @@ pub(crate) enum Verdict {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Resting {
     /// An obligation of a member: where it is owed or written, and what it is.
-    Obligation { at: NodePath, what: &'static str },
+    Obligation { at: NodePath, what: Cow<'static, str> },
     /// The separation of two paths an instruction of a member at `at` takes
     /// [OWN-7], each as the active checker's refusal spells it.
     Paths {
@@ -266,8 +244,11 @@ pub(crate) enum Resting {
         of: NodePath,
         overlapping: Option<Overlapping>,
     },
-    /// The members alone could not be judged, for the reason given.
-    Unjudged(String),
+    /// The members alone could not be judged, for the reason given: a fixed
+    /// sentence, which names nothing by an id of this check.
+    Unjudged(Cow<'static, str>),
+    /// The judgment of the members alone failed, for the reason given.
+    Failed(String),
 }
 
 /// A pair of accesses of two members that is not disjoint, and why.
