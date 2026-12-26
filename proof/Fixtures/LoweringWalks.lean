@@ -270,13 +270,17 @@ theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActI
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
         ⟨x, s, t, by simp [he], hw⟩, hc.2⟩
   | i, st, e :: e' :: es => by
-    rw [evsRow]
-    split
-    · exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-    · exact fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
+    have other : RowFinishes
+        (fun ctl => CreatesLast (e :: e' :: es) ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+        (evRow c b act st i e (evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es))) :=
+      fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
         fun _ hc => ⟨fun k w v d n h =>
           let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
           ⟨x, s, t, by first | exact he | simpa using he, hw⟩, hc.2⟩)
+    unfold evsRow
+    split
+    · exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    · exact other
 
 /-- What a creation or start at a node's row carries, from its events' last. -/
 theorem walkAt_of_last (L : Lowered) (fn j : Nat) {b : Body T} {node : Node T}

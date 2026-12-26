@@ -7,15 +7,14 @@ import Whitefoot.OwnProofs.Common
 # The controls no node of a realized program ends with
 
 `controlMatches` (`Whitefoot/Realizes.lean`) admits no overlap site and no
-self-tail transfer, whatever the node. So code that reaches a step ending with
+close of an object, whatever the node. So code that reaches a step ending with
 one of them realizes no ownership body at all, and chapter 7's statements about
 runs say nothing of it. Each program below runs to its end on the machine; the
 first two reach such a step on the way: the overlap site is the one the
 judgment derives for the conformance case
-`par1-pos-two-calls-write-two-bindings`, and the self-tail transfer is a
-script, since the construct table gives no source statement that control. The
-rest are the contrast: the search finds no such step in a program that calls
-the host, takes an input or ends by a host call.
+`par1-pos-two-calls-write-two-bindings`, and the close is a script. The rest
+are the contrast: the search finds no such step in a program that makes a
+self-tail transfer, calls the host, takes an input or ends by a host call.
 -/
 
 namespace Probe.RealizationControls
@@ -28,7 +27,7 @@ variable {C P : Type} [Code C P]
 /-- The name of a control this fixture is about. -/
 def refusedName : Control P → Option String
   | .overlap .. => some "overlap"
-  | .tail .. => some "tail"
+  | .close .. => some "close"
   | _ => none
 
 /-- The control of that kind the root context's row ends with at a machine. -/
@@ -111,6 +110,13 @@ def tails : Script := ⟨[
       | _ => .finish (.tail (1, 0) [("n", .owned (u8 0))] []) ]
 ]⟩
 
+/-- An object is created and its one handle closed, which takes its state. -/
+def closes : Script := ⟨[
+  [ fun a => .finish (.create .shared Owned.handles (u8 1) (v a "cell") (0, 1)),
+    fun a => .finish (.close (v a "cell") (v a "got") (0, 2)),
+    fun _ => .finish (.ret [statusOwned 0]) ]
+]⟩
+
 /-- A host call, which waits or does not, then a return. -/
 def calls (waits : Bool) : Script := ⟨[
   [ fun a => .finish (.host "read" [] waits (v a "x") [] (0, 1)),
@@ -135,7 +141,7 @@ def plain : Script := ⟨[
 def three : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 3), inputValue := fun _ _ => .owned (u8 3) } }
 
 -- Each program runs to its end.
-#guard [tails, calls true, calls false, takesInput, ends, plain].all fun c => exitOf (run c three) == some 0
+#guard [tails, closes, calls true, calls false, takesInput, ends, plain].all fun c => exitOf (run c three) == some 0
 
 section
 variable {Ty : Type} [DecidableEq Ty]
@@ -150,13 +156,13 @@ theorem overlap_refused (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat →
 variable (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
   (nodeOf : Pt → Option (Nat × Nat)) (val : Machine Pt → Frame Pt → Valuation)
 
-theorem tail_refused : ¬ RealizesProgram tails three tc pr prog nodeOf val :=
-  realizes_nothing (name := "tail") (k := 8) (by decide +kernel) tc pr prog nodeOf val
+theorem close_refused : ¬ RealizesProgram closes three tc pr prog nodeOf val :=
+  realizes_nothing (name := "close") (k := 8) (by decide +kernel) tc pr prog nodeOf val
 
 end
 
 #guard (firstRefused plain three 8 (Machine.start plain)).isNone
-#guard [calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
+#guard [tails, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
 
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/

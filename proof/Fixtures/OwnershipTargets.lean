@@ -254,7 +254,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
     let kept : List Finding :=
       match res, ((analyzeBody tc (L.pr fn) b).pass.outs[j]?).bind id with
       | .ok store _ _, some o =>
-        if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
+        if targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
     let validThrough := fun (p : RPlace T) =>
       (holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)
@@ -1940,7 +1940,7 @@ private def exchangeAddresses (L : Lowered) : Option (Bool × Bool) := do
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 1
   return (stepActs c 0 L.prog (fun p => some p) st.frames Sym.own m.store f.act (stepStoreBefore L m) a node
       store events ctl,
-    eventSelectionsMatch c Sym.own f.act (stepStoreBefore L m) (RowEvent.accesses events) a 0 0 node.evs)
+    eventSelectionsMatch c Sym.own (RowEvent.accesses events) a 0 0 node.evs)
 
 /-- For the exchange at node 1: whether the program misses its equal types and
 its targets' exclusion of ancestry, both of which OP-11 needs, and nothing

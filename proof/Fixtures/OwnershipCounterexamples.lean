@@ -1031,10 +1031,10 @@ def slotsAsArray : Lowered :=
 A check of a premise, not an instance. `f(more, r: &Box<u64>)` passes `&x`, a
 local box of its own, through its self-tail call; the transfer releases `x`
 and ends the activation that holds it, and `r` of the next activation selects
-the place. The code is the lowering, unchanged. Every step realizes its node,
-since at the transfer `x` is still there and the argument names it, and after
-the release the frame of the new activation does not agree: `r` refers to a
-place holding no value (`fitsIn`), and the read through it at node 3 is not
+the place. The code is the lowering, unchanged. The steps up to the transfer
+realize their nodes, since there `x` is still there and the argument names it.
+After the release the frame of the new activation does not agree: `r` refers to
+a place holding no value (`fitsIn`), and the read through it at node 3 is not
 defined. The obligations prove the invariant one step at a time, so the one
 for that release needs a premise that excludes it: `RealizesProgram` takes
 self-tail calls that pass only places under the function's reference
@@ -1066,7 +1066,8 @@ def ownArgThroughTail : Lowered :=
 #guard ((checkRunUntil ownArgThroughTail (· == (1, 2))).of "FrameAgrees").isEmpty
 #eval expectEq "ownArgThroughTail's first frame that does not agree"
   (((checkRun ownArgThroughTail).of "FrameAgrees").head?) (some "function 1 node 0")
-#eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail) none
+#eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail)
+  (some "function 1 node 0: what it leaves")
 #guard (checkRun ownArgThroughTail).stuck ownArgThroughTail
 #eval expectEq "where ownArgThroughTail stops" ((rootFrame (checkRun ownArgThroughTail).machine).map (·.2.point))
   (some (1, 3))
@@ -9977,7 +9978,7 @@ example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v :=
-  releaseWalkOrder_edges hr hres hb hn ha
+  releaseWalkOrder_edges hr hres rfl hb hn ha
 
 example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
   releaseFixedPerEdge_of_parts
@@ -9989,7 +9990,7 @@ example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Stran
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
     ∀ pw ∈ rel, store.holds pw.1 = true :=
-  occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs ends rel n hres
+  occupiedReleases_of_framesAgree frames C P Ty R m st f fn j hr inputs store evs _ rel hres rfl
 
 example : FramesAgree → FirstEventReady → NoHoleObserved :=
   noHoleObserved_of_framesAgree
@@ -10034,7 +10035,7 @@ def finalFit (L : Lowered) (pr : Nat → Nat → Query T → Bool) (fn j : Nat) 
     Option (Bool × Bool × Bool) := do
   let (m, f, .ok s es ctl) ← stepAt L (fn, j) | none
   let (st, _) ← rootFrame m
-  let (c, a, node) ← nodeAt? cells L.prog pr fn j
+  let (c, a, _) ← nodeAt? cells L.prog pr fn j
   let b := c.body
   let some out ← (analyzeBody cells (pr fn) b).pass.outs[j]? | none
   let h ← out.holders.find? (·.name == x)
@@ -10854,7 +10855,7 @@ All locations are exact and the graph uses only literal positions. -/
 private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
   let some (m, f, .ok ..) := stepAt l (1, j) | return false
   let some (st, _) := rootFrame m | return false
-  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 j | return false
+  let some (c, a, _) := nodeAt? cells l.prog l.pr 1 j | return false
   let ty := frameTypes l st.frames m.store
   let val := valOf [] f.act
   return m.record && !races m.trace &&
@@ -10869,7 +10870,7 @@ private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
 /-- Does the second reference argument point to the sole element
 of the first one? Does a projected length select any machine place? -/
 private def tailLengthTargets (l : Lowered) : Option (Bool × Bool) := do
-  let (_, f, res) ← stepAt l (1, 1) | none
+  let (_, f, res) ← stepAt l (1, 1)
   let .ok s _ _ := res | none
   let .range base [z] ← tailArg "p" res | none
   let .ref q ← tailArg "q" res | none

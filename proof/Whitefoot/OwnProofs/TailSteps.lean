@@ -535,7 +535,7 @@ end Lands
 
 theorem _root_.Kernel.tailStepAgrees : TailStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs entry args rel h hp hm hs hr
-  refine RowControl.ofRow h hp hm hs hr fun d hd stack before ctl => ?_
+  refine RowControl.ofRow (Q := fun R _ => R.AllAgree m') h hp hm hs hr fun d hd stack before ctl => ?_
   have res := d.ran
   rw [ctl] at res
   obtain ⟨stored, traced, X, strands, id, mode, _, frames⟩ :=

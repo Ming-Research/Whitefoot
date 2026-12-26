@@ -139,9 +139,10 @@ def misfits {A : Type} (stopOf : A → Option (String × StopSite)) (es : List (
 def met : List (String × StopSite) :=
   scripts.map (fun e => (e.1, e.2.1)) ++ lowerings.map (fun e => (e.1, e.2.1)) ++ machines.map fun e => (e.1, e.2.1)
 
--- They are chapter 7's twenty-four reasons, each at a site the table lists.
+-- They are chapter 7's twenty-four reasons, each at a site the table lists, one
+-- of them at two.
 #guard StopSitesTest.difference StopSitesTest.owned (met.map (.exact ·.1)) == []
-#guard met.length == 24
+#guard (met.map (·.1)).eraseDups.length == 24 && met.length == 25
 #guard met.all fun (why, site) => stopSites.any fun e => e.why == why && e.site == site
 
 /-! ## The rows of the accepted cases attempt their nodes' accesses -/

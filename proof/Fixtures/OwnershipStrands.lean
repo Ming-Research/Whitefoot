@@ -120,21 +120,21 @@ def f4 : Lowered := { prog := [
       nd [retStatus 0] []] },
   echo] }
 
-/-- F5: function 1 starts `echo` into `x`, makes a self transfer with the
-start unjoined, and joins `x` after it. -/
+/-- F5: function 1 starts `echo`, makes a self transfer with the start
+unjoined, and joins it in the activation the transfer enters. -/
 def f5 : Lowered := { prog := [
   { locals := [("r", "u64", .own)],
     nodes := [
       nd [.call 1 [.own (lit (bool true))] [] ["r"] false] [1],
       nd [.scopeExit [["r"]]] [2],
       nd [retStatus 0] []] },
-  { params := [("more", "bool", .own)], locals := [("x", "u64", .own)], results := ["u64"],
+  { params := [("more", "bool", .own)], results := ["u64"],
     nodes := [
       nd [.branch (B "more")] [1, 3],
-      nd [.start 2 [lit (u 3)] (some "x")] [2],
+      nd [.start 2 [lit (u 3)] none] [2],
       nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [],
-      nd [.joinOne "x"] [4],
-      nd [.ret [.leaf (bare (B "x"))] none] []] },
+      nd [.join] [4],
+      nd [.ret [.leaf (lit (u 3))] none] []] },
   echo] }
 
 /-- F6: `x` is live and `r` references it when the join binds it again: the

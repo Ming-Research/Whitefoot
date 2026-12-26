@@ -23,6 +23,7 @@ jobs:
           sparse-checkout: |
             .github
             proof
+            tests/programs
       - name: Install Lean
         working-directory: proof
         run: |
@@ -93,6 +94,7 @@ jobs:
           sparse-checkout: |
             .github
             proof
+            tests/programs
       - name: Install Lean
         working-directory: proof
         run: |

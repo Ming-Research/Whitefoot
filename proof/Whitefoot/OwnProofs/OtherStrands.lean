@@ -1174,7 +1174,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
         OwedRetire.evApart_of_harmless (d := p.root) (kinds e he) (release_unread reach live found ne hother due)⟩
     | drop a =>
       obtain ⟨_, own, _⟩ := origin
-      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found due
+      obtain ⟨X, e, _, _, _, after⟩ := OwedRetire.drop_step_shape step found due
       obtain ⟨new, trace, kinds⟩ := ExitSeparate.emit_new m s (activationEnd m a) record
       refine ⟨new, by rw [after]; exact trace, fun x hx => ?_⟩
       obtain ⟨roots, eq, mine⟩ := OwedRetire.activationEnd_own (kinds x hx)

@@ -407,9 +407,9 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     have tails : ∀ entry args rel, c ≠ .tail entry args rel := by
       rintro entry args rel rfl
       have from_ := step_from (R := w.realized src env) good reach found mine
-      have numbered : Allocated n1 g.act := by
+      have numbered : FrameStep.Allocated n1 g.act := by
         refine allocated_step (R := w.realized src env) (from_ := .strand s) reach mine
-          ((inv_reaches reach (inv_start (R.code src))).acts _ ?_)
+          ((FrameStep.inv_reaches reach (FrameStep.inv_start (R.code src))).acts _ ?_)
         exact frameActivationsExist _ _ (R.code src) env n s strand reach found g
           (by rw [frames]; exact List.mem_cons_self)
       exact Retired.apart (R := w.realized src env) (good y reachy).1 reachy
