@@ -1,0 +1,17 @@
+struct Cell {
+  f: Box<u64>;
+  n: u64;
+}
+
+fn probe(start: Cell, fresh: Cell) -> result: u64 pure {
+  doc "REF-2: The owner is moved and its name then holds a new value, which the reference does not follow.";
+  let w = move start;
+  let r = &w.n;
+  let v = move w;
+  set w = move fresh;
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -37,15 +37,6 @@ variable {σ : StateSetting}
 
 /-! ### Tests that two things are one -/
 
-theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
-    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
-  | [], [], _ => rfl
-  | [], _ :: _, h' => by simp [State.listSame] at h'
-  | _ :: _, [], h' => by simp [State.listSame] at h'
-  | a :: as, b :: bs, h' => by
-    simp only [State.listSame, Bool.and_eq_true] at h'
-    rw [h a b h'.1, listSame_eq h as bs h'.2]
-
 theorem listSame_left {α : Type} {eq : α → α → Bool} :
     ∀ l l' : List α, State.listSame eq l l' = true → ∀ a ∈ l, ∃ b ∈ l', eq a b = true
   | [], _, _, _, ha => by cases ha
@@ -118,14 +109,6 @@ theorem rel_same_eq : ∀ a b : Rel, Rel.same a b = true → a = b
       rw [rel_term_beq_eq t t' h]
     | _ => simp [Rel.same] at h
 
-theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
-    a = b := by
-  obtain ⟨x, l, u⟩ := a
-  obtain ⟨x', l', u'⟩ := b
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨h1, h2⟩, h3⟩ := h
-  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
-
 theorem stated_same_eq (a b : Stated) (h : Stated.same a b = true) : a = b := by
   cases a with
   | rel r =>
@@ -151,13 +134,6 @@ theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
   simp only [Fact.same, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
   rw [h1, h2, stated_same_eq s s' h3, h4, h5]
-
-theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
-  obtain ⟨sc, r, t, sel⟩ := a
-  obtain ⟨sc', r', t', sel'⟩ := b
-  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
 
 theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
   obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a
@@ -633,6 +609,21 @@ theorem bindingPlace_grows (j : String) (fork : State σ) (remaining : List (Nat
     · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
+theorem lengthPlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) :
+    Grows acc.1 (lengthPlace j fork remaining r acc).1 ∧
+      NewNamed j acc.1 (lengthPlace j fork remaining r acc).1 := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · have hname := unused_prefixed acc.1 (prefixed_more (joinedVer_prefixed j r) " value") []
+      exact ⟨(readInto_grows _ _ _ _).trans (addValue_grows _ _ _ _),
+        (readInto_newNamed _ hname _ _).trans
+          (addValue_newNamed _ (unused_prefixed _ (prefixed_more hname _) _) _ _)⟩
+    · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+  · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
+
 theorem measurePlace_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
     (acc : JoinPlaced σ) (pm : SPath × String) :
     Grows acc.1 (measurePlace j fork remaining r acc pm).1 ∧
@@ -666,8 +657,9 @@ theorem joinPlace_grows (j : String) (fork : State σ) (remaining : List (Nat ×
   · next ty _ =>
     obtain ⟨h1, h2⟩ := bindingPlace_grows j fork remaining acc rv.1 ty
     obtain ⟨h3, h4⟩ := foldl_placed_grows (measurePlace_grows j fork remaining rv.1)
-      (measuredPlaces remaining rv.1 ty) (bindingPlace j fork remaining acc rv.1 ty)
-    exact ⟨h1.trans h3, h2.trans h4⟩
+      (measuredPlaces remaining rv.1 ty) (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty))
+    obtain ⟨h5, h6⟩ := lengthPlace_grows j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)
+    exact ⟨h1.trans (h5.trans h3), h2.trans (h6.trans h4)⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
 theorem joinPlaces_grows (j : String) (fork : State σ) (remaining : List (Nat × State σ))

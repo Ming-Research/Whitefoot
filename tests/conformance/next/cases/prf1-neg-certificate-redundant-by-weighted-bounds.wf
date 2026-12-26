@@ -1,0 +1,36 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const two: u8 = 2_u8;
+
+const three: u8 = 3_u8;
+
+const four: u8 = 4_u8;
+
+fn choose(p: u8, pc: u8, q: u8, qc: u8, r: u8, rc: u8) -> result: u64 pure contract {
+  requires p <= pc;
+  requires q <= qc;
+  requires r <= rc;
+} {
+  doc "Three weighted bounds of the entering state decide the invariant, so its certificate is redundant.";
+  let a = cvt::<u8, u64>(p);
+  let ac = cvt::<u8, u64>(pc);
+  let b = cvt::<u8, u64>(q);
+  let bc = cvt::<u8, u64>(qc);
+  let c = cvt::<u8, u64>(r);
+  let cc = cvt::<u8, u64>(rc);
+  invariant ap: a <= ac;
+  invariant bp: b <= bc;
+  invariant cp: c <= cc;
+  invariant total: 2_u64 * a + 3_u64 * b + 4_u64 * c <= 2_u64 * ac + 3_u64 * bc + 4_u64 * cc {
+    use two times (a <= ac);
+    use three times (b <= bc);
+    use four times (c <= cc);
+  }
+  return 0_u64;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The checker judges every body.";
+  return exit_status(code: 0_u8);
+}

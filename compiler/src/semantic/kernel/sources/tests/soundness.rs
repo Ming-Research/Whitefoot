@@ -382,8 +382,11 @@ impl At<'_, '_> {
                     other => return Err(format!("{operation:?} is no domain query: {other:?}")),
                 }
             }
+            // The programs here compare integers and hold no aggregate.
+            Relation::Atom(Atom::Whole(atom)) => return Err(format!("a whole equality of {:?}", atom.operands())),
             Relation::Not(inner) => !self.relation(inner)?,
             Relation::And(parts) => parts.iter().try_fold(true, |all, part| Ok::<_, String>(all && self.relation(part)?))?,
+            Relation::Xor(sides) => self.relation(&sides[0])? != self.relation(&sides[1])?,
             Relation::Or(parts) => parts.iter().try_fold(false, |any, part| Ok::<_, String>(any || self.relation(part)?))?,
         })
     }

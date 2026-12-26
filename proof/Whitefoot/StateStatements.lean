@@ -9,7 +9,8 @@ The sentences of chapter 11's state that state a consequence, each a closed
 derivation (`derives`, part L9) and every symbolic code, so that the parts
 that define them later make each an instance. Where the state a statement
 is about asks the derivation, it takes as premises that the derivation is
-sound where the obligation's reads hold values (`DerivesSound`) and that
+sound where the obligation's reads hold values and point where the state
+records (`DerivesSound`) and that
 the obligations are derived; a transfer that reads names in scope for
 clauses it adds takes that those reads hold values at the arrival
 (`ReadsHeld`, `HeldAt`), which part L4 gives.
@@ -43,11 +44,13 @@ says which are proved.
 namespace Kernel
 
 /-- STATE-1, second sentence: a state a sound derivation finds contradictory
-has no arrival. Proved in `StateProof/Basics.lean`. -/
+has no arrival whose stores hold the named constants as the setting folds
+them. A state computes with the folded values, so it says nothing of an
+arrival whose stores hold others. Proved in `StateProof/Basics.lean`. -/
 def ContradictoryHasNoArrival : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ),
     DerivesSound σ derives →
-    contradictoryIn derives st = true → ∀ a : ArrivalAt σ, ¬ Covers σ st a
+    contradictoryIn derives st = true → ∀ a : ArrivalAt σ, StoresFold a → ¬ Covers σ st a
 
 /-- STATE-1, third sentence: along one path facts are only added, so every
 state a step, a loop's header, a call's continuation or a local invariant
@@ -100,7 +103,7 @@ def SourceFactsHold : Prop :=
 
 /-- STATE-2's local invariant row: a local invariant's relation, once
 derived by a sound derivation, holds at its point, where what it reads holds
-values there. Use the same input constraint for the read sources and
+values there and the stores hold the named constants as folded. Use the same input constraint for the read sources and
 the witness that the preceding acts delivered to this point. -/
 def LocalInvariantHolds : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (st : State σ) (inv : LocalInvariant)
@@ -108,7 +111,7 @@ def LocalInvariantHolds : Prop :=
     StateLaws σ → DerivesSound σ derives → st.WellFormed = true →
     st.bindingsApart (Stated.rel inv.rel).names = true →
     ReadsAvailable σ st a [.rel inv.rel] out →
-    ReadsHeld σ st a (st.readsFor [.rel inv.rel]) →
+    ReadsHeld σ st a (st.readsFor [.rel inv.rel]) → StoresFold a →
     ∀ v, out v → CoversUnder σ st a v →
       ∃ w, CoversUnder σ (st.localInvariant derives inv site) a w ∧ KeepsInputs st v w
 
@@ -174,7 +177,8 @@ endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
 An expired binding keeps its contents without a usable path. The reads
 of the endpoints and of the invariants hold values where each batch is
-derived. -/
+derived, the references the invariants read through point where that batch's
+state records, and the stores hold the named constants as folded. -/
 inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ)) :
     State σ → ArrivalAt σ → SValuation → Prop
   | base (a : ArrivalAt σ) (v : SValuation) :
@@ -182,6 +186,7 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       BinderHolds σ h entering a false → SummaryInputs σ entering entering h v a →
       ReadsHeld σ entering a (entering.valueReads h.endpoints) →
       ReadsHeld σ (baseBatchState entering h) a ((baseBatchState entering h).readsFor h.stated) →
+      StoresFold a → ReadSources σ (baseBatchState entering h) v a (h.stated.flatMap Stated.readUses) →
       HeaderArrival σ entering h nexts entering a v
   | next (previous : State σ) (prev a : ArrivalAt σ) (st : State σ) (u v : SValuation) :
       HeaderArrival σ entering h nexts previous prev u → st ∈ nexts →
@@ -191,21 +196,22 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       SummaryInputs σ entering st h v a →
       ReadsHeld σ (nextBatchState st h) a
         ((nextBatchState st h).readsFor h.stated ++ (nextBatchState st h).valueReads h.endpoints) →
+      StoresFold a → ReadSources σ (nextBatchState st h) v a (h.stated.flatMap Stated.readUses) →
       HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
-arbitrary iteration of a loop. Where its invariants' formation, base batch
-and every next-header batch are derived by a sound derivation, the header's
+arbitrary iteration of a loop. Where its invariants' base batch and every
+next-header batch are derived by a sound derivation, the header's
 state covers the arrival at the header in every iteration. The invariant
 reads use the output constraint of this edge, including the choices
 already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
+    (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
       ReadsAvailable σ (headerValues σ derives entering h) a h.stated
         (FromHeader entering input h a out) →
@@ -259,6 +265,20 @@ def ExitReturnFrame (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r :
   result.name = sig.contract.result ∧ contentIn (evalAll σ v st) (st.canon r) = some result.held ∧
   st.tyOf (st.canon r) = some result.ty ∧ typedHeld σ result.held result.ty = true
 
+/-- The sources of what an owed obligation reads at a return: in the frame
+the exit's state describes for it, the frame of the return or of its route's
+fields, each read is available and each reference points where that state
+records. The valuation keeps the join choices, the values and the places the
+exit's own state gives, so an assembly reads the sources in that state. -/
+def ExitSources (σ : StateSetting) (sig : EntrySig σ) (st : State σ) (r : String) (v : SValuation)
+    (ret : RelFrame σ.toRelSetting) (o : Obligation) : Prop :=
+  ∀ w g, w.took = v.took → (∀ x, (st.rootVer x).isSome = true → w.place x = v.place x) →
+    (∀ n ∈ st.nodes, contentIn (evalAll σ w (exitState sig st r o)) n.name = contentIn (evalAll σ v st) n.name) →
+    ModelsUnder σ (exitState sig st r o) g w →
+    ((exitRoute sig.contract o = none ∧ g = ret) ∨
+      ∃ i rt, exitRoute sig.contract o = some (i, rt) ∧ payloadFrame σ ret sig.contract.result rt = some g) →
+    FrameSources σ (exitState sig st r o) w g o.readUses
+
 /-- CALL-6's written postconditions at a return, for a function whose body
 the program gives, which `CallContinuationCovered` takes as holding: where a
 sound derivation derives each obligation an exit owes [REL-6] in the state
@@ -268,8 +288,9 @@ postcondition's with `r` on its route), the exit's state covers the
 arrival at the exit under a valuation that keeps the activation's entry,
 `variantOf` numbers every route of the contract, each route's variant number
 is its variant's in the result's type, the reads of roots each owed
-obligation makes reach what the frame of the return holds, and the returned
-value holds a
+obligation makes reach what the frame of the return holds, the references it
+reads through point where that state records (`ExitSources`), the stores hold
+the named constants as folded, and the returned value holds a
 variant the exit admits, every written postcondition holds in the frame of
 the return read at that exit, between the activation's entry store and its
 store at the exit; a routed one the exit does not select holds because the
@@ -292,6 +313,8 @@ def ExitDerivedGivesReturn : Prop :=
     (∀ o ∈ owedAtExit sig.contract ex false variantOf, derives (exitState sig st r o) o = true) →
     (∀ o ∈ owedAtExit sig.contract ex false variantOf,
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
+    (∀ o ∈ owedAtExit sig.contract ex false variantOf, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     (∀ e ∈ sig.contract.ensures, ∀ rt, e.route = some rt → (variantOf rt).isSome = true) →
@@ -330,16 +353,19 @@ def ExitDerivedGivesInvariants : Prop :=
     (∀ o ∈ invariantsOwedAtExit info, derives (exitState sig st r o) o = true) →
     (∀ o ∈ invariantsOwedAtExit info,
       exitReads σ sig.contract (returnFrame σ params result a.entry a.store a.history) o = true) →
+    (∀ o ∈ invariantsOwedAtExit info, ExitSources σ sig st r v (returnFrame σ params result a.entry a.store a.history) o) →
+    StoresFold a →
     CoversUnder σ st a v → EntryKept σ sig st a v →
     ExitReturnFrame σ sig st r a v params result →
     InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
 
 /-- A symbolic code's obligations at its loop headers are derived: the
-judgment of each header's invariants rejects nothing. -/
+judgment of each header's batches rejects nothing. That the invariants are
+formed is `formationRejections`' to judge. -/
 def HeadersAccepted {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   ∀ q e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
-    headerRejection derives h (SymCode.formed c q) (est.applyAll eacts)
+    headerRejection derives h (est.applyAll eacts)
       ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts)) = none
 
 /-- The skeleton's statement that a step stays covered by the symbolic state:
@@ -347,7 +373,7 @@ every arrival a symbolic run reaches is covered by the state its point
 holds, for a sound derivation whose header obligations are derived, over a
 formed symbolic code (`CodeFormed`). Its two instances are
 `HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`Describes`, every ready strand of every execution is covered, part L8's
+`ArrivalsDescribedIn`, every ready strand of an execution is covered, part L8's
 share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
@@ -357,34 +383,34 @@ def StepStaysCovered : Prop :=
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
 
-/-- A symbolic code that describes a program's code (`Describes`) covers
-every ready strand of every execution of it (`CoveredRuns`), where a step
+/-- A symbolic code that describes an execution (`ArrivalsDescribedIn`) covers
+every ready strand of it (`ArrivalsCoveredIn`), where a step
 stays covered (`StepStaysCovered`) and the code meets that statement's
 premises. Proved in `StateProof/Described.lean`. -/
 def DescribedRunsCovered : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
-    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
+    (sym : C) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
-    CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
+    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
 
 /-- What a join says at an execution's arrivals: under the premises of
-`DescribedRunsCovered`, each ready strand of every execution is covered by
+`DescribedRunsCovered`, each ready strand of the execution is covered by
 the state at its point under a valuation that makes true each bound a join
 recorded there, where the bound's condition holds, and each form the joins
 carry to there. `JoinBoundsHold` is of one join, whose inputs it takes as
 covered; this is of every join an execution reaches, whose inputs' cover
 `StepStaysCovered` gives. Proved in `StateProof/Described.lean`. -/
 def JoinBoundsAtArrivals : Prop :=
-  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
-    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+  ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
+    (sym : C) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
-    ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
+    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
@@ -1013,11 +1039,11 @@ under which the header's state, with the invariants, covers it. Proved in
 `StateProof/Header/Invariants.lean`. -/
 def HeaderInvariantsCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
+    (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
     (out : SValuation → Prop),
     DerivesSound σ derives → ArrivesAtHeader σ entering h nexts input a v →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ReadsAvailable σ (headerValues σ derives entering h) a h.stated (FromHeader entering input h a out) →
     FromHeader entering input h a out w →
     CoversUnder σ (headerValues σ derives entering h) a w →

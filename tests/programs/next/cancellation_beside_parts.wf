@@ -1,0 +1,349 @@
+alias ExitStatus = std::process::ExitStatus;
+alias Instant = std::time::Instant;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Board {
+  left: ConcurrentHashMap<u64>;
+  count: u64;
+  ready: Bool;
+  right: ConcurrentHashMap<u64>;
+  shelf: Array<ConcurrentHashMap<u64>, 2>;
+}
+
+struct Outcome {
+  finished: u64;
+  wrong: u8;
+}
+
+fn new_board() -> result: Board pure {
+  let left = map_new::<u64>(capacity: 2_u64);
+  let right = map_new::<u64>(capacity: 2_u64);
+  let slots = slots_new::<ConcurrentHashMap<u64>, 2>();
+  let zero = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move zero);
+  let one = map_new::<u64>(capacity: 1_u64);
+  place_back(window: &slots, value: move one);
+  let shelf = slots_into_array::<ConcurrentHashMap<u64>, 2>(values: move slots);
+  let no = False();
+  let board = Board(left: move left, count: 0_u64, ready: no, right: move right, shelf: move shelf);
+  return move board;
+}
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn counted(count: &u64, stopped: &Bool) -> result: Bool reads(count), reads(stopped) {
+  let enough = count^ >= 3_u64;
+  return bor(enough, stopped^);
+}
+
+fn any(slot: &Option<u64>, count: &u64, stopped: &Bool) -> result: Bool reads(slot), reads(count), reads(stopped) {
+  let found = worth(slot: slot);
+  let made = found != 0_u64;
+  let many = count^ >= 100_u64;
+  let either = bor(made, many);
+  return bor(either, stopped^);
+}
+
+fn finish(outcome: Shared<Outcome>, wrong: u8) -> result: unit pure waits {
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+    if o^.wrong == 0_u8 {
+      set o^.wrong = wrong;
+    }
+  }
+  return unit;
+}
+
+fn wait_for_field(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "The guard reads one field beside the flag. The flag is not fired before this context has finished.";
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop when bor(b^.ready, state^.fired) {
+    if state^.fired {
+      set wrong = 1_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn wait_for_count(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "The same with a helper that takes references to both states.";
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop when counted(count: &b^.count, stopped: &state^.fired) {
+    if state^.fired {
+      set wrong = 2_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn wait_for_entry(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "The same with an entry of a map beside a field and the flag.";
+  let key = &names[0_u64..1_u64];
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop when any(slot: &b^.right[key], count: &b^.count, stopped: &state^.fired) {
+    if state^.fired {
+      set wrong = 3_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn wait_for_flag(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "The same with an entry nobody makes, so that only the firing ends it.";
+  let key = &names[1_u64..2_u64];
+  let wrong = 4_u8;
+  atomic b = &board, state = &stop when any(slot: &b^.right[key], count: &b^.count, stopped: &state^.fired) {
+    if state^.fired {
+      set wrong = 0_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn pause(deadline: Instant) -> result: unit pure waits {
+  let never = std::time::cancel_never();
+  std::time::sleep_until(deadline: deadline, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  return unit;
+}
+
+fn wakes(deadline: Instant) -> result: u8 pure waits {
+  doc "Four contexts wait, each for another part of the board or the flag, and are parked before the first write. Each write comes in a statement of its own. A write that fails to wake its waiter leaves the program stuck.";
+  let key = &names[0_u64..1_u64];
+  let start = new_board();
+  let board = shared_new::<Board>(value: move start);
+  let nothing = Outcome(finished: 0_u64, wrong: 0_u8);
+  let outcome = shared_new::<Outcome>(value: nothing);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let field_board = shared_share::<Board>(shared: &board);
+  let field_stop = std::time::cancel_state(watch: &watch);
+  let field_outcome = shared_share::<Outcome>(shared: &outcome);
+  let count_board = shared_share::<Board>(shared: &board);
+  let count_stop = std::time::cancel_state(watch: &watch);
+  let count_outcome = shared_share::<Outcome>(shared: &outcome);
+  let entry_board = shared_share::<Board>(shared: &board);
+  let entry_stop = std::time::cancel_state(watch: &watch);
+  let entry_outcome = shared_share::<Outcome>(shared: &outcome);
+  let flag_board = shared_share::<Board>(shared: &board);
+  let flag_stop = std::time::cancel_state(watch: &watch);
+  let flag_outcome = shared_share::<Outcome>(shared: &outcome);
+  spawn wait_for_field(board: move field_board, stop: move field_stop, outcome: move field_outcome);
+  spawn wait_for_count(board: move count_board, stop: move count_stop, outcome: move count_outcome);
+  spawn wait_for_entry(board: move entry_board, stop: move entry_stop, outcome: move entry_outcome);
+  spawn wait_for_flag(board: move flag_board, stop: move flag_stop, outcome: move flag_outcome);
+  pause(deadline: deadline);
+  for (turn in 0_u64..3_u64) {
+    atomic b = &board {
+      set b^.count = b^.count +wrap 1_u64;
+    }
+  }
+  atomic b = &board {
+    set b^.right[key] = Some<u64>(value: 1_u64);
+  }
+  atomic b = &board {
+    set b^.ready = True();
+  }
+  atomic o = &outcome when o^.finished == 3_u64 {
+  }
+  std::time::cancel_fire(source: &source);
+  let wrong = 0_u8;
+  atomic o = &outcome when o^.finished == 4_u64 {
+    set wrong = o^.wrong;
+  }
+  return wrong;
+}
+
+fn leave(board: &Shared<Board>, stop: &SharedRead<std::time::CancelState>, how: u64) -> result: u64 reads(board), reads(stop) waits {
+  doc "A statement in a loop, left by a break, a continue, a return or its end, after it used another part of the board on each way.";
+  let key = &names[0_u64..1_u64];
+  for @turns (turn in 0_u64..3_u64) {
+    atomic b = &board^, state = &stop^ {
+      if state^.fired {
+        return 9_u64;
+      }
+      if how == 0_u64 {
+        let before = worth(slot: &b^.right[key]);
+        let after = before +wrap 1_u64;
+        set b^.right[key] = Some<u64>(value: after);
+        break @turns;
+      }
+      if how == 1_u64 {
+        set b^.count = b^.count +wrap 1_u64;
+        continue @turns;
+      }
+      if how == 2_u64 {
+        let before = worth(slot: &b^.left[key]);
+        let after = before +wrap 1_u64;
+        set b^.left[key] = Some<u64>(value: after);
+        return 2_u64;
+      }
+      let before = worth(slot: &b^.shelf[1_u64][key]);
+      let after = before +wrap 1_u64;
+      set b^.shelf[1_u64][key] = Some<u64>(value: after);
+    }
+  }
+  return how;
+}
+
+fn churn(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  let wrong = 0_u8;
+  for (round in 0_u64..200_u64) {
+    for (how in 0_u64..4_u64) {
+      let left = leave(board: &board, stop: &stop, how: how);
+      if left != how {
+        set wrong = 5_u8;
+      }
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn exits() -> result: u8 pure waits {
+  doc "Two contexts leave such statements in every way. An update made without its lock is lost from a count, and a lock kept leaves the program stuck.";
+  let key = &names[0_u64..1_u64];
+  let start = new_board();
+  let board = shared_new::<Board>(value: move start);
+  let nothing = Outcome(finished: 0_u64, wrong: 0_u8);
+  let outcome = shared_new::<Outcome>(value: nothing);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let one_board = shared_share::<Board>(shared: &board);
+  let one_stop = std::time::cancel_state(watch: &watch);
+  let one_outcome = shared_share::<Outcome>(shared: &outcome);
+  let two_board = shared_share::<Board>(shared: &board);
+  let two_stop = std::time::cancel_state(watch: &watch);
+  let two_outcome = shared_share::<Outcome>(shared: &outcome);
+  spawn churn(board: move one_board, stop: move one_stop, outcome: move one_outcome);
+  spawn churn(board: move two_board, stop: move two_stop, outcome: move two_outcome);
+  let wrong = 0_u8;
+  atomic o = &outcome when o^.finished == 2_u64 {
+    set wrong = o^.wrong;
+  }
+  if wrong != 0_u8 {
+    return wrong;
+  }
+  let right = 0_u64;
+  let count = 0_u64;
+  let left = 0_u64;
+  let shelf = 0_u64;
+  atomic b = &board {
+    set right = worth(slot: &b^.right[key]);
+    set count = b^.count;
+    set left = worth(slot: &b^.left[key]);
+    set shelf = worth(slot: &b^.shelf[1_u64][key]);
+  }
+  if right != 400_u64 {
+    return 6_u8;
+  }
+  if count != 1200_u64 {
+    return 7_u8;
+  }
+  if left != 400_u64 {
+    return 8_u8;
+  }
+  if shelf != 1200_u64 {
+    return 9_u8;
+  }
+  return 0_u8;
+}
+
+fn write_pairs(board: Shared<Board>, source: std::time::CancelSource, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Raises one entry of each map in one statement, again and again, and fires halfway.";
+  let key = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic b = &board {
+      let next = round +wrap 1_u64;
+      set b^.left[key] = Some<u64>(value: next);
+      set b^.right[key] = Some<u64>(value: next);
+    }
+    if round == 200_u64 {
+      std::time::cancel_fire(source: &source);
+    }
+  }
+  finish(outcome: move outcome, wrong: 0_u8);
+  return unit;
+}
+
+fn fold(board: &Shared<Board>, stop: &SharedRead<std::time::CancelState>) -> sum: u64 reads(board), reads(stop) waits {
+  doc "Each round of the loop adds the difference of the two entries, which is 0 in every statement, and 1 if the flag is true.";
+  let key = &names[0_u64..1_u64];
+  let sum = 0_u64;
+  atomic b = &board^, state = &stop^ {
+    for (i in 0_u64..256_u64) {
+      let one = worth(slot: &b^.left[key]);
+      let other = worth(slot: &b^.right[key]);
+      let v = one -wrap other;
+      if state^.fired {
+        set v = v +wrap 1_u64;
+      }
+      set sum = sum +wrap v;
+    }
+  }
+  return sum;
+}
+
+fn folds() -> result: u8 pure waits {
+  let start = new_board();
+  let board = shared_new::<Board>(value: move start);
+  let nothing = Outcome(finished: 0_u64, wrong: 0_u8);
+  let outcome = shared_new::<Outcome>(value: nothing);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let writer_board = shared_share::<Board>(shared: &board);
+  let writer_outcome = shared_share::<Outcome>(shared: &outcome);
+  spawn write_pairs(board: move writer_board, source: move source, outcome: move writer_outcome);
+  for (round in 0_u64..100_u64) {
+    let sum = fold(board: &board, stop: &stop);
+    let unfired = sum == 0_u64;
+    let fired = sum == 256_u64;
+    let whole = bor(unfired, fired);
+    if bnot(whole) {
+      return 10_u8;
+    }
+  }
+  atomic o = &outcome when o^.finished == 1_u64 {
+  }
+  let last = fold(board: &board, stop: &stop);
+  if last != 256_u64 {
+    return 11_u8;
+  }
+  return 0_u8;
+}
+
+fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
+  doc "Statements that name a cancellation state beside an object with maps, other fields and maps in an array. The status is 0, or names the first wrong reading: 1 to 4 a guard ended for another reason than its own, 5 a statement was left by another way than its own, 6 to 9 an update was lost, 10 a loop in a statement saw a write half done or the flag change, 11 a loop missed the flag.";
+  let std::process::Inputs(cwd: directory, handles: factory, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = std::time::now(clock: &clock);
+  let deadline = std::time::instant_after(instant: start, nanoseconds: 5000000_u64);
+  let woken = wakes(deadline: deadline);
+  if woken != 0_u8 {
+    return exit_status(code: woken);
+  }
+  let left = exits();
+  if left != 0_u8 {
+    return exit_status(code: left);
+  }
+  let folded = folds();
+  return exit_status(code: folded);
+}

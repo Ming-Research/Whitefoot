@@ -16,5 +16,5 @@ The six integer comparison symbols are integer-only rows like `+`, and type appl
 - rejected: an agent proposed strong four-token lookahead to keep `<` overloaded; the owner rejected it, because it commits a comparison with a nested right operand to the call arm and turns two-token diagnostic attribution into a four-token case analysis.
 
 ### decision use-multiplicity-is-n-times
-A `use` cites one premise with its multiplicity written `N times` before it, a relation premise always in parentheses and a named premise never.
+A `use` step writes a multiplicity as `N times` before its premise: under the active rules a number or a name before any premise, under the draft's only a name, before a comparison in parentheses.
 - replaced: The spelling `use 3 * p` was on main; the owner changed it, because `*` claimed a multiplication whose right operand is a relation, which two tokens of lookahead could not decide, and a whitespace rule had to carry a difference the parser cannot see.

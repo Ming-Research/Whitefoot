@@ -7,7 +7,7 @@ fn tick(value: u64) -> result: u64 pure waits {
   return value;
 }
 
-fn ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.written), reads(progress.notice) {
+fn ready(progress: &Progress, sequence: u64) -> ready: Bool reads(progress.notice), reads(progress.written) {
   let reached = progress^.written >= sequence;
   if reached {
     return True();

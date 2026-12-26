@@ -2,11 +2,15 @@
 """Tests for compiler-independent conformance coverage plumbing."""
 
 import contextlib
+import copy
 import io
+import json
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import runner
 
@@ -143,6 +147,33 @@ class ManifestValidationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "orphan case sources"):
                 runner.validate_manifest([self.case()], [], directory, cases)
+
+    def test_duplicate_case_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+            (cases / "sample.wf").write_text("")
+
+            with self.assertRaisesRegex(ValueError, "duplicate case ids: sample"):
+                runner.validate_manifest([self.case(), self.case()], [], directory, cases)
+
+    def test_missing_case_source_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+
+            with self.assertRaisesRegex(ValueError, "missing case sources: sample.wf"):
+                runner.validate_manifest([self.case()], [], directory, cases)
+
+    def test_duplicate_annotation_rule_is_rejected(self):
+        annotation = {"rule": "PROG-2", "covered_by": "policy", "reason": "r"}
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cases = self.make_repository(directory)
+            (cases / "sample.wf").write_text("")
+
+            with self.assertRaisesRegex(ValueError, "duplicate annotations: PROG-2"):
+                runner.validate_manifest([self.case()], [annotation, dict(annotation)], directory, cases)
 
     def test_module_form_case_directory_is_a_source(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -339,6 +370,40 @@ class ManifestValidationTests(unittest.TestCase):
             case["expect"] = {"kind": "reject", "rule": "PROG-2", "span": {"start": 0, "end": 1}}
             with self.assertRaisesRegex(ValueError, "single .wf source"):
                 runner.validate_manifest([case], [], directory, cases)
+
+
+class ManifestFileTests(unittest.TestCase):
+    """Each file holds its own kind of row: cases in the manifest, coverage annotations beside it."""
+
+    CASE = (
+        '{"id": "sample", "rules": ["PROG-2"], "expect": {"kind": "accept"}, '
+        '"status": "runnable", "doc": "d"}\n'
+    )
+    ANNOTATION = '{"rule": "PROG-2", "covered_by": "policy", "reason": "r"}\n'
+
+    def load_from(self, manifest_text, annotations_text):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            manifest = directory / "manifest.jsonl"
+            annotations = directory / "annotations.jsonl"
+            manifest.write_text(manifest_text)
+            annotations.write_text(annotations_text)
+            with mock.patch.object(runner, "MANIFEST", manifest), \
+                    mock.patch.object(runner, "ANNOTATIONS", annotations):
+                return runner.load_manifest()
+
+    def test_each_file_loads_its_own_rows(self):
+        cases, annotations = self.load_from(self.CASE, self.ANNOTATION)
+        self.assertEqual([case["id"] for case in cases], ["sample"])
+        self.assertEqual([annotation["rule"] for annotation in annotations], ["PROG-2"])
+
+    def test_annotation_row_in_the_manifest_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "manifest.jsonl line 2 has no id"):
+            self.load_from(self.CASE + self.ANNOTATION, "")
+
+    def test_case_row_in_the_annotations_file_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "annotations.jsonl line 1 has an id"):
+            self.load_from(self.CASE, self.CASE)
 
 
 class ArrangementTests(unittest.TestCase):
@@ -573,5 +638,184 @@ class DeclaredVerdictDiffTests(unittest.TestCase):
         moved = [k for k in before_map.keys() & after_map.keys()
                  if before_map[k] != after_map[k]]
         self.assertEqual(moved, [])
+
+
+class MergeEnumerationTests(unittest.TestCase):
+    """Pairs of single edits to a small manifest, merged by git's union driver.
+
+    The manifest takes merge=union, so git reports no conflict in it. A merged
+    manifest must therefore be refused by the loader or the validator, or hold
+    exactly the cases and annotations that both edits describe. The expected state
+    is computed here from the edits, not by runner code. Each edit is one a branch
+    can pass the checks with on its own: a row deletion that keeps its source is
+    refused on its own branch, so it is not enumerated here.
+    """
+
+    HEADER = "# merge enumeration fixture"
+    ANNOTATION_HEADER = "# annotation enumeration fixture"
+    ANNOTATION = '{"rule":"PROG-2","covered_by":"fixture","reason":"fixture"}'
+    IDS = ("xc0", "xc1", "xc2", "xc3")
+    RULES = runner.spec_rule_ids(runner.ROOT)
+    VALID_EDITS = [("keep", None), *[("doc", c) for c in IDS],
+                   *[("delete_source", c) for c in IDS], ("append", None)]
+
+    @classmethod
+    def base(cls, post):
+        """post: the annotation row is in annotations.jsonl; otherwise it is still in the manifest."""
+        return {"cases": {c: f"doc {c}" for c in cls.IDS},
+                "sources": set(cls.IDS),
+                "manifest_rows": [] if post else [cls.ANNOTATION],
+                "annotations": [cls.ANNOTATION] if post else []}
+
+    @classmethod
+    def manifest_text(cls, state):
+        rows = [json.dumps({"id": c, "rules": ["FORM-7"],
+                            "expect": {"kind": "reject", "rule": "FORM-7"},
+                            "status": "runnable", "doc": doc},
+                           separators=(",", ":"), ensure_ascii=False)
+                for c, doc in sorted(state["cases"].items())]
+        return "\n".join([cls.HEADER, *rows, *state["manifest_rows"]]) + "\n"
+
+    @classmethod
+    def annotation_text(cls, state):
+        return "\n".join([cls.ANNOTATION_HEADER, *state["annotations"]]) + "\n"
+
+    @classmethod
+    def apply(cls, state, edit, side):
+        kind, target = edit
+        state = copy.deepcopy(state)
+        if kind == "doc":
+            state["cases"][target] = f"[{side}] " + state["cases"][target]
+        elif kind == "delete_source":
+            del state["cases"][target]
+            state["sources"].discard(target)
+        elif kind == "append":
+            state["cases"][f"xn{side}"] = f"new row from {side}"
+            state["sources"].add(f"xn{side}")
+        elif kind == "annotation_in":
+            state["annotations"].remove(cls.ANNOTATION)
+            state["manifest_rows"].append(cls.ANNOTATION)
+        elif kind == "annotation_out":
+            state["manifest_rows"].remove(cls.ANNOTATION)
+            state["annotations"].append(cls.ANNOTATION)
+        return state
+
+    @classmethod
+    def expected(cls, base, a, b):
+        """The state both edits describe, or None when they change one row in different ways."""
+        if a[1] is not None and a[1] == b[1]:
+            if a[0] == b[0] == "delete_source":
+                return cls.apply(base, a, "ours")
+            return None
+        if a == b and a[0].startswith("annotation"):
+            return cls.apply(base, a, "ours")
+        return cls.apply(cls.apply(base, a, "ours"), b, "theirs")
+
+    @staticmethod
+    def rows(text):
+        return sorted(line for line in text.splitlines() if line.strip() and not line.startswith("#"))
+
+    @classmethod
+    def key(cls, manifest, annotations, sources):
+        return cls.rows(manifest), cls.rows(annotations), sorted(sources)
+
+    @staticmethod
+    def union_merge(base, ours, theirs):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+                path = Path(directory, name)
+                path.write_text(text)
+                paths.append(str(path))
+            result = subprocess.run(["git", "merge-file", "-p", "--union", *paths],
+                                    capture_output=True, text=True, check=False)
+        return result.returncode, result.stdout
+
+    def merged_annotations(self, base, ours, theirs):
+        # annotations.jsonl takes no merge attribute; no edit here changes it on both sides.
+        if ours == theirs or theirs == base:
+            return ours
+        if ours == base:
+            return theirs
+        self.fail("both sides changed annotations.jsonl, which no enumerated edit does")
+
+    def accepted(self, manifest, annotations, sources):
+        """The merged state if the loader and the validator accept it, else None."""
+        # Read when called, not at import: renaming this case must not stop the module loading.
+        case_bytes = (runner.CASES / "form7-neg-leading-zero.wf").read_bytes()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cases_dir = root / "cases"
+            cases_dir.mkdir()
+            manifest_path = root / "manifest.jsonl"
+            annotations_path = root / "annotations.jsonl"
+            manifest_path.write_text(manifest)
+            annotations_path.write_text(annotations)
+            for source in sources:
+                (cases_dir / f"{source}.wf").write_bytes(case_bytes)
+            try:
+                with mock.patch.object(runner, "MANIFEST", manifest_path), \
+                        mock.patch.object(runner, "ANNOTATIONS", annotations_path), \
+                        mock.patch.object(runner, "spec_rule_ids", return_value=self.RULES):
+                    cases, annots = runner.load_manifest()
+                    runner.validate_manifest(cases, annots, cases_dir=cases_dir)
+            except ValueError:
+                return None
+        return self.key(manifest, annotations, sources)
+
+    def merge_pairs(self, base, left, right):
+        """Merge each left edit with each right edit; return how many merges were accepted."""
+        accepted_count = 0
+        base_manifest = self.manifest_text(base)
+        base_annotations = self.annotation_text(base)
+        for a in left:
+            for b in right:
+                ours = self.apply(base, a, "ours")
+                theirs = self.apply(base, b, "theirs")
+                code, manifest = self.union_merge(base_manifest, self.manifest_text(ours),
+                                                  self.manifest_text(theirs))
+                self.assertEqual(code, 0, f"git reported a conflict in the manifest for {a} and {b}")
+                annotations = self.merged_annotations(base_annotations, self.annotation_text(ours),
+                                                      self.annotation_text(theirs))
+                sources = ((base["sources"] & ours["sources"] & theirs["sources"])
+                           | ((ours["sources"] | theirs["sources"]) - base["sources"]))
+                merged = self.accepted(manifest, annotations, sources)
+                if merged is None:
+                    continue
+                accepted_count += 1
+                expected = self.expected(base, a, b)
+                self.assertIsNotNone(expected, f"{a} and {b} change one row in different ways, "
+                                               "yet the merge is accepted")
+                self.assertEqual(
+                    merged,
+                    self.key(self.manifest_text(expected), self.annotation_text(expected),
+                             expected["sources"]),
+                    f"{a} and {b}: the merge is accepted with a state neither edit describes")
+        return accepted_count
+
+    def test_valid_edits_merge_to_their_union_or_are_refused(self):
+        base = self.base(post=True)
+        self.assertIsNotNone(self.accepted(self.manifest_text(base), self.annotation_text(base),
+                                           base["sources"]),
+                             "the fixture base must pass the loader and the validator")
+        accepted = self.merge_pairs(base, self.VALID_EDITS, self.VALID_EDITS)
+        self.assertGreater(accepted, 0)
+        self.assertLess(accepted, len(self.VALID_EDITS) ** 2)
+
+    def test_moving_an_annotation_row_into_the_manifest_is_never_accepted(self):
+        base = self.base(post=True)
+        moved = [("annotation_in", None)]
+        self.assertEqual(self.merge_pairs(base, moved, self.VALID_EDITS), 0)
+        self.assertEqual(self.merge_pairs(base, self.VALID_EDITS, moved), 0)
+        self.assertEqual(self.merge_pairs(base, moved, moved), 0)
+
+    def test_moving_an_annotation_row_out_of_the_manifest_merges_to_the_moved_state(self):
+        base = self.base(post=False)
+        moved = [("annotation_out", None)]
+        accepted = (self.merge_pairs(base, moved, self.VALID_EDITS)
+                    + self.merge_pairs(base, self.VALID_EDITS, moved))
+        self.assertGreater(accepted, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

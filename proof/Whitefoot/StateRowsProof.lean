@@ -170,6 +170,12 @@ theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePara
         (rank_down (rank := fun g => order.idxOf g) step back)) (Nat.lt_irrefl _)
   entered := fun _ _ _ _ => by rw [invariantPositions_none carries, invariantPositions_none carries]
   called := fun _ _ _ _ => by rw [invariantPositions_none carries, invariantPositions_none carries]
+  atParameters := by
+    intro d _ _ sig _
+    refine ⟨fun x _ c k h => ?_, fun g _ x _ c k h => ?_⟩
+    all_goals
+      rw [invariantPositions_none carries] at h
+      exact absurd h List.not_mem_nil
   supplied := by
     intro info d hd hn hc
     intros

@@ -19,16 +19,17 @@ that no chain of premises leads back to its start:
 | `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
 | `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
 | `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
-| `StatementUsesOrdered` | #1932, `StateOrder.lean` | `AtomicExclusive` |
-| `StatesOrdered` | #1932, `StateOrder.lean` | `StatementUsesOrdered` |
-| `HandlesMove` | #1949, `HandleMoves.lean` | nothing |
+| `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `HandlesMove` | #1949, `HandleMoves.lean` | nothing; proved |
 | `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
 Every statement the theorem check reports as proved may be used as well,
-`StartedStrandIsolated` and `PermissionSeparates` (`Separation.lean`) among
-them. What each statement gives the others' arguments is in
+`StartedStrandIsolated`, `PermissionSeparates` (both in `Separation.lean`) and
+`AtomicExclusive` (`Holding.lean`) among them. What each statement gives the
+others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
 

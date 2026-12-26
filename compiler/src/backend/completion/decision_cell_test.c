@@ -92,7 +92,7 @@ static void ordered_race(enum schedule order) {
     pthread_t thread;
     CHECK(pthread_create(&thread, NULL, other_context, &race) == 0);
     if (order == KILL_FIRST) meet(&race.killed);
-    wf__shared_take(race.held, 1u);
+    CHECK(wf__shared_try_take(race.held, 1u));
     uint32_t written = WF_DECISION_OPEN;
     unsigned accepted = 0;
     if (order != END_WRITTEN) {

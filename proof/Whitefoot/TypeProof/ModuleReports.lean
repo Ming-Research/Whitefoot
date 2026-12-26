@@ -87,6 +87,7 @@ theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = 
   let inv := Inventory.ofProgram pr l3 p
   have check := List.flatMap_eq_nil_iff.mp per (sc, d, typeDeclState sc inv)
     (List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩)
+  obtain ⟨check, _⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨argsSlots, questions⟩ := List.append_eq_nil_iff.mp check
   obtain ⟨args, slots⟩ := List.append_eq_nil_iff.mp argsSlots
   refine ⟨args, (noTypingOrGroups args).1, List.flatMap_eq_nil_iff.mp slots, ?_⟩

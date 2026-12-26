@@ -1,0 +1,11 @@
+fn probe() -> result: unit pure {
+  let slots = slots_new::<u8, 4>();
+  let own = 0_u64;
+  let word = &slots.len;
+  swap(first: word, second: &own);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -5,23 +5,22 @@ const yes: Bool = True();
 
 const found: Option<u8> = Some<u8>(value: 9_u8);
 
-fn main() -> status: ExitStatus pure {
-  doc "CONST-2 admits the prelude's enums on the same terms as a source enum: Bool and Option<u8> have the Placement cell any, so a const of either is read as a whole copy value and matched. The exit status is the Option payload, 9.";
-  let flag = yes;
-  let slot = found;
-  match flag {
-    True() => {
-      match slot {
-        Some(value: v) => {
-          return exit_status(code: v);
-        }
-        None() => {
-          return exit_status(code: 1_u8);
-        }
+fn code_of(flag: Bool, slot: Option<u8>) -> code: u8 pure {
+  if flag {
+    match slot {
+      Some(value: v) => {
+        return v;
+      }
+      None() => {
+        return 1_u8;
       }
     }
-    False() => {
-      return exit_status(code: 2_u8);
-    }
   }
+  return 2_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "CONST-2 admits the prelude's enums on the same terms as a source enum: Bool and Option<u8> have the Placement cell any, so a const of either is read as a whole copy value, here an argument whose callee branches on it. The exit status is the Option payload, 9.";
+  let code = code_of(flag: yes, slot: found);
+  return exit_status(code: code);
 }

@@ -282,14 +282,18 @@ fn cases_directory() -> PathBuf {
     corpus_directory().join("cases")
 }
 
-/// Reads every case line of the manifest, ignoring coverage annotations.
+/// Reads every case line of the manifest.
 ///
-/// Annotations carry `covered_by` instead of `id` and describe corpus
-/// coverage rather than a program, so they have no verdict to check.
+/// Coverage annotations live in `annotations.jsonl`, so every row read here is a
+/// case with a verdict to check; a row without an id is refused, not skipped.
 pub fn load() -> Vec<Case> {
     let path = corpus_directory().join("manifest.jsonl");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    parse_manifest(&text)
+}
+
+fn parse_manifest(text: &str) -> Vec<Case> {
     let mut cases = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -299,7 +303,10 @@ pub fn load() -> Vec<Case> {
         let value = json::parse(line)
             .unwrap_or_else(|error| panic!("manifest line {}: {error}", number + 1));
         if value.get("id").is_none() {
-            continue;
+            panic!(
+                "manifest line {}: a row without an id is a coverage annotation, which belongs in annotations.jsonl",
+                number + 1
+            );
         }
         cases.push(
             case(&value).unwrap_or_else(|error| panic!("manifest line {}: {error}", number + 1)),
@@ -554,6 +561,12 @@ fn malformed_diagnostic_manifest_rows_are_rejected() {
         let value = json::parse(text).expect("structurally valid JSON");
         assert!(expectation(&value).is_err(), "admitted malformed row {text}");
     }
+}
+
+#[test]
+#[should_panic(expected = "a row without an id is a coverage annotation")]
+fn a_manifest_row_without_an_id_is_refused_not_skipped() {
+    parse_manifest("{\"rule\":\"PROG-2\",\"covered_by\":\"a check\",\"reason\":\"a reason\"}\n");
 }
 
 fn arrangement(value: &Value) -> Result<Arrangement, String> {

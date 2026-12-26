@@ -65,30 +65,13 @@ theorem count_split (G : Root → Bool) (o : ObjId) : ∀ l : List (Root × Held
         List.flatMap_cons, List.count_append]
       omega
 
-/-- The second machine holds the handles of the first and those that are
-gone. -/
-theorem held_less (h : MoreHandles.Fewer g T V a m)
+/-- The store of the second machine holds the handles of the first's and those
+that are gone. -/
+theorem stored_less (h : MoreHandles.Fewer g T V a m)
     (less : g.less o = (g.kept.flatMap fun x => x.2.handleList).count o) :
-    handlesHeld m o = handlesHeld a o + g.less o := by
-  have moved := held_store m a.store o
-  have stripped : ∀ x y : Machine P, x.store = y.store →
-      x.strands.map (MoreHandles.strip g) = y.strands.map (MoreHandles.strip g) → x.ended = y.ended →
-      x.endedByHost = y.endedByHost → handlesHeld x o = handlesHeld y o := by
-    intro x y store strands ended host
-    have one := ReplayOwed.handlesHeld_map (x := x)
-      (y := { x with strands := x.strands.map (MoreHandles.strip g) }) (f := MoreHandles.strip g) o rfl rfl
-      (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) rfl rfl
-    have two := ReplayOwed.handlesHeld_map (x := y)
-      (y := { x with strands := x.strands.map (MoreHandles.strip g) }) (f := MoreHandles.strip g) o
-      (by rw [← store]) strands (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) ended host
-    exact one.symm.trans two
-  have same : handlesHeld ({ m with store := a.store } : Machine P) o = handlesHeld a o :=
-    stripped _ _ rfl h.strands.symm (h.view fun k => k.ended).symm (h.view fun k => k.endedByHost).symm
-  have parts : (storeHandles m.store).count o = (storeHandles a.store).count o + g.less o := by
-    rw [less, ← h.kept, h.store]
-    exact count_split g.root o m.store.roots
-  rw [same, parts] at moved
-  omega
+    (storeHandles m.store).count o = (storeHandles a.store).count o + g.less o := by
+  rw [less, ← h.kept, h.store]
+  exact count_split g.root o m.store.roots
 
 theorem fewer_shares (h : MoreHandles.Fewer g T V a m) (o : ObjId) :
     (a.obj? o).any (fun ob => ob.kind == .shared) = (m.obj? o).any fun ob => ob.kind == .shared := by
@@ -430,7 +413,8 @@ theorem good : n'.Cleanable := by
           rw [e] at lives
           cases lives
       have counted := b.goodM'.counted o b' hm alive'
-      have held := held_less b.after (b.total.less o)
+      have held := stored_less b.after (b.total.less o)
+      show (storeHandles n'.store).count o ≤ ob.handles
       omega
   · -- No shared handle inside a frozen or one-word object.
     have out : g.root r = false := by
@@ -511,9 +495,9 @@ theorem viewed : w = view n' := by
         exact (owed_stays b.total.sound b.stepN b.open_ b.headN good (B.release y _ _ owes)).symm
   · obtain ⟨es, hm, hn⟩ := b.events
     have one : (view m').seen k = (view m).seen k :=
-      (after_events b.soundM b.goodM b.stepM b.open_ b.headM hm).2 k
+      (after_events b.soundM.frame.record b.soundM.other b.goodM.lives b.stepM b.open_ b.headM hm).2 k
     have two : (view n').seen k = (view n).seen k :=
-      (after_events b.total.sound b.total.good b.stepN b.open_ b.headN hn).2 k
+      (after_events b.total.sound.frame.record b.total.sound.other b.total.good.lives b.stepN b.open_ b.headN hn).2 k
     have sum := B.seen k
     omega
 
@@ -531,9 +515,15 @@ theorem same : m'.SameBesideCleanup n' := by
     exact (h.look s).symm
   · rw [show n'.members = m'.members from h.view fun k => k.members]
   · obtain ⟨es, hm, hn⟩ := b.events
-    rw [(after_events b.soundM b.goodM b.stepM b.open_ b.headM hm).1 s,
-      (after_events b.total.sound b.total.good b.stepN b.open_ b.headN hn).1 s]
+    rw [(after_events b.soundM.frame.record b.soundM.other b.goodM.lives b.stepM b.open_ b.headM hm).1 s,
+      (after_events b.total.sound.frame.record b.total.sound.other b.total.good.lives b.stepN b.open_ b.headN hn).1 s]
     exact FrameReads.alike_append (b.total.same.events s) (EventsAlike.refl _)
+
+/-- The cleanups can be done of the machine after the later step. -/
+theorem cleanable : n'.Cleanable := by
+  obtain ⟨os, path⟩ := b.total.path
+  obtain ⟨w, path', B⟩ := CleanupsAfterStep.follow b.kept path (goodView b.goodM) b.start
+  exact b.good B
 
 /-- The machines after both have equivalent drained forms. -/
 theorem drained : Machine.AlikeButCleanup m'.drain n'.drain := by
@@ -730,10 +720,16 @@ theorem unborn_new (sound : Sound m) (h : Total E m n g) (o : ObjId) (new : ¬ o
 end CleanupThenStep
 
 open CleanupOrder CleanupReached CleanedMachines CleanupsDone CleanupThenStep in
-/-- A step that is no cleanup is taken before the cleanups of any objects
-exactly when it is taken after them. -/
-theorem stepBesideCleanup : StepBesideCleanup := by
-  intro C P _ c env m n src premises reached _ chain idle open_
+/-- What `StepBesideCleanup` says of one step, and that the cleanups can be
+done of the machine it leads to after them. -/
+theorem CleanupThenStep.beside {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource}
+    (premises : CleanupPremises c env) (reached : Reaches c env.unordered (Machine.start c) m)
+    (chain : m.CleanedReaches n) (idle : m.sourceCleans src = false) (open_ : src ≠ .terminate) :
+    (∀ m', stepAt c env.unordered m src = some m' →
+      ∃ n', stepAt c env.unordered n src = some n' ∧
+        (drainedLabelOf n n' src).Alike (drainedLabelOf m m' src) ∧
+        Machine.AlikeButCleanup m'.drain n'.drain ∧ n'.Cleanable) ∧
+    ∀ n', stepAt c env.unordered n src = some n' → ∃ m', stepAt c env.unordered m src = some m' := by
   have sound := Sound.reached premises reached
   have good := cleanable_of_reaches premises reached
   have tidy := tidy_reaches reached
@@ -776,7 +772,7 @@ theorem stepBesideCleanup : StepBesideCleanup := by
       { total := h, after := after, stepM := step, stepN := stepN, open_ := open_, headM := idle, headN := headN,
         soundM := sound, goodM := good, soundM' := Sound.reached premises reached',
         goodM' := cleanable_of_reaches premises reached', names := fun _ _ _ => rfl, rooted := rooted }
-    refine ⟨n', stepN, both.labels ?_ clear, both.drained⟩
+    refine ⟨n', stepN, both.labels ?_ clear, both.drained, both.cleanable⟩
     cases src with
     | terminate => exact absurd rfl open_
     | strand s => exact lined s rfl
@@ -801,6 +797,15 @@ theorem stepBesideCleanup : StepBesideCleanup := by
     obtain ⟨⟨g, h⟩, _⟩ := total_of sound good names inv.roots chain
     obtain ⟨m', stepM, _⟩ := (h.fewer.step (unborn_new sound h) c env src open_ (line names h)).1 n' step
     exact ⟨m', stepM⟩
+
+/-- A step that is no cleanup is taken before the cleanups of any objects
+exactly when it is taken after them. -/
+theorem stepBesideCleanup : StepBesideCleanup := by
+  intro C P _ c env m n src premises reached _ chain idle open_
+  obtain ⟨after, before⟩ := CleanupThenStep.beside premises reached chain idle open_
+  refine ⟨fun m' step => ?_, before⟩
+  obtain ⟨n', stepN, label, drained, _⟩ := after m' step
+  exact ⟨n', stepN, label, drained⟩
 
 theorem cleanupProjects : CleanupProjects := CleanupParts.projects cleanupsSettle stepBesideCleanup
 

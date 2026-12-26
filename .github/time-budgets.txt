@@ -60,12 +60,13 @@ cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 # and the rule below is applied to the stages' seconds normalized to REFERENCE.
 scale proof-build-cached 30 100
 scale proof-build 30 100
+scale proof-build-part 30 100
 
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
 # gate.yml, static group
-check/static                    120        120        105        115         120         125    -
-repository-invariants           50         55         40         60          35          30     -
+check/static                    120        120        105        115         120         470    -
+repository-invariants           50         55         40         60          35          165    -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than
@@ -74,13 +75,16 @@ repository-invariants           50         55         40         60          35 
 # 4.9 s, in a form that spent 3.3 s of that sleeping, and the rule gives the
 # 10 s floor on every class.
 test-fast-state                 10         10         10         10          10          10     -
-# test-change-scope, the test of .github/change-scope.sh, has no recorded run
-# yet, and takes the 10 s floor on every class until it has 20.
-test-change-scope               10         10         10         10          10          10     -
-spec-archives                   10         10         10         10          10          10     -
+# test-change-scope, the test of .github/change-scope.sh, takes the 10 s floor
+# on every Linux class until it has 20 runs.
+test-change-scope               10         10         10         10          10          30     -
+spec-archives                   10         10         10         10          10          20     -
 # spec-next, the form check of the draft specification in spec/next/, has no
 # recorded run yet, and takes the 10 s floor on every class until it has 20.
 spec-next                       10         10         10         10          10          10     -
+# reference-table, the check of tests/conformance/reference-table.jsonl, has no
+# recorded run yet, and takes the 10 s floor on every class until it has 20.
+reference-table                 10         10         10         10          10          10     -
 readme-translation              10         10         10         10          10          10     -
 spec-prose-integrity            10         10         10         10          10          10     -
 guidance                        10         10         10         10          10          10     -
@@ -89,7 +93,7 @@ design-lint                     10         10         10         10          10 
 safety-claims                   10         10         10         10          10          10     -
 conformance                     10         10         10         10          10          10     -
 performance-instrument          10         10         10         10          10          10     -
-compiler/lint                   80         85         75         80          85          75     -
+compiler/lint                   80         85         75         80          85          240    -
 
 # gate.yml, unit group: the library in test mode, then its cases
 check/unit                      440        475        295        435         475         425    -
@@ -322,6 +326,12 @@ compiler/build                  130        130        100        130         130
 # 105.62 and 96.67 s), and item 1610 recomputed the classes with 20 readings on
 # 2026-12-20. The cells of seconds are replaced by the scaled cells above.
 #
+# `proof-build-part` is one machine's part of a build that proof.yml divides
+# (item 2038), a scaled row that starts with the cells of `proof-build-cached`:
+# its estimate is made in the same way from the same module times
+# (research/investigations/test-economy/lean-split-build.md). It keeps the
+# cells until a class has 20 of its runs.
+#
 # The theorems row was set once by the rule above from the runs of item 489's
 # temporary workflow, whose logs name no CPU model, so every Linux class has
 # that value: the stage took 0.7 s at the slowest. The runs row is recomputed
@@ -336,6 +346,7 @@ compiler/build                  130        130        100        130         130
 proof-coverage                  10         10         10         10          10          -      -
 proof-build                     245        170        145        245         170         -      -
 proof-build-cached              245        170        145        245         170         -      -
+proof-build-part                245        170        145        245         170         -      -
 proof-build-unestimated         235        205        270        235         290         -      -
 proof-theorems                  10         10         10         10          10          -      -
 proof-conformance               10         10         10         10          10          -      -
@@ -379,13 +390,14 @@ map-asan                        35         35         35         35          35 
 map-tsan                        50         50         50         50          50          55     -
 
 # runtime-model.yml, weekly and on request: set once by the rule for a new row
-# from the runs of 2026-12-22, three of each stage and one of map-imm-move. The
-# logs name no CPU model, so every Linux class has the same value.
-model-self-test                 10         10         10         10          10          -      -
-model-faults                    10         10         10         10          10          -      -
-model-map-rc11                  405        405        405        405         405         -      -
-model-map-imm                   460        460        460        460         460         -      -
-model-map-imm-move              1365       1365       1365       1365        1365        -      -
+# from the runs of 2026-12-22, three of each stage, and the first five
+# rows again on 2026-12-24, when their clients changed. The logs name no CPU
+# model, so every Linux class has the same value.
+model-self-test                 15         15         15         15          15          -      -
+model-faults                    40         40         40         40          40          -      -
+model-map-rc11                  1375       1375       1375       1375        1375        -      -
+model-map-imm                   1125       1125       1125       1125        1125        -      -
+model-map-imm-move              1905       1905       1905       1905        1905        -      -
 model-shared-short              60         60         60         60          60          -      -
 model-shared-guard              385        385        385        385         385         -      -
 model-shared-guards             1025       1025       1025       1025        1025        -      -

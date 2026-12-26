@@ -18,7 +18,8 @@ use super::conformance_walk::{cases_in, over_cases};
 use super::shortcut_study::{answers_of, check_program, outcome_name, shard_of};
 use crate::ir::IrFunction;
 use crate::semantic::AnalysisInputs;
-use crate::semantic::kernel::derive::census::{self, Counts, Level, MAX_LEVEL, PROBE_LEVEL, ProblemCount};
+use crate::semantic::kernel::derive::census::{self, Counts, Level, MAX_LEVEL, ProblemCount};
+use crate::semantic::kernel::derive::search::TRIAL_LEVELS;
 use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::permission::recording::Recording as Permissions;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
@@ -91,7 +92,6 @@ impl Tally {
         }
         self.quantity("open items", problem.items, &place);
         self.quantity("cases", problem.cases, &place);
-        self.quantity("splits", problem.splits, &place);
         self.quantity("inequalities", problem.inequalities, &place);
         for (name, trials) in ["trials with joins kept", "trials with joins nested"].into_iter().zip(problem.trials.into_iter().flatten()) {
             match trials {
@@ -109,7 +109,7 @@ impl Tally {
         match problem.level {
             // By function, since a rejected case leaves many.
             None => self.list("open", function.to_owned()),
-            Some(Level::At(level)) if level > PROBE_LEVEL => self.list("level above 2", format!("{place} level={level}")),
+            Some(Level::At(level)) if level > TRIAL_LEVELS => self.list("level above 2", format!("{place} level={level}")),
             Some(Level::Above) => self.list("level above 2", format!("{place} level above {MAX_LEVEL}")),
             Some(Level::Unknown) => self.list("level unknown", place.clone()),
             Some(Level::At(_)) => {}
@@ -129,8 +129,8 @@ impl Tally {
         self.functions += 1;
         self.names.insert(name.to_owned());
         let key = format!(
-            "{name} {:?} {:?} {:?} {:?} {:?} {:?}",
-            counts.problems, counts.expansions, counts.headers, counts.joins, counts.undescribed, counts.unknown_joins
+            "{name} {:?} {:?} {:?} {:?} {:?}",
+            counts.problems, counts.headers, counts.joins, counts.undescribed, counts.unknown_joins
         );
         if !self.seen.insert(key) {
             return;
@@ -138,11 +138,6 @@ impl Tally {
         let place = format!("{unit}: {name}");
         for problem in &counts.problems {
             self.problem(problem, &place);
-        }
-        for expansion in &counts.expansions {
-            self.quantity("relation nodes", expansion.nodes, &place);
-            self.quantity("alternatives", expansion.alternatives, &place);
-            self.quantity("alternative literals", expansion.literals, &place);
         }
         for ((_, root), paths) in &counts.headers {
             if paths.entering_shapes > 1 || paths.added_shapes > 1 {
@@ -609,7 +604,7 @@ fn census_over_target() {
     let unvisited = library.iter().filter(|name| !tally.names.contains(*name)).cloned().collect::<Vec<_>>();
     println!("CENSUS {target} library functions not built = {}: {}", unvisited.len(), unvisited.join(" "));
     assert!(tally.functions > 0, "no function of {target} was judged");
-    assert!(!tally.listed.contains_key("violation"), "a bounded proof the full search denies");
+    assert!(!tally.listed.contains_key("violation"), "a level answers otherwise than the checker");
 }
 
 mod shapes;

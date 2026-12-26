@@ -12,7 +12,7 @@ a proper part. Every other consumption comes from a written move.
 
 namespace Kernel.CallAccess
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {C P Ty : Type}
 
@@ -24,16 +24,16 @@ def callActuals : Ev Ty → List (Arg Ty)
 
 /-- A snapshot index counts the actual reads and moves of the preceding
 arguments, including the reads needed to resolve a reference. -/
-def earlierAccesses (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
+def earlierAccesses (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
   (xs.take i).flatMap fun
     | .own l => leafAccesses kw c s l
     | .ref q => resolveAccesses kw c s q
 
-def argumentStart (kw : KeyWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
+def argumentStart (kw : ReadWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
   | .update p .. => s.accesses + (resolveAccesses kw c s.input p).length + 1
   | _ => s.accesses
 
-private def operands (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
+private def operands (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
   args.flatMap fun
     | .own l => leafAccesses kw c s l
     | .ref p => resolveAccesses kw c s p
@@ -42,7 +42,7 @@ def targetAccess (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) : SAccess Ty :=
   let take := targetConsumed c p
   ⟨if take then .consume else .read, resolve s p, take, some p, none⟩
 
-private def leading (kw : KeyWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
+private def leading (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
   | .update p .. => resolveAccesses kw c s p ++ [targetAccess c s p]
   | _ => []
 
@@ -63,9 +63,9 @@ private theorem operand_kind (c : Ctx Ty) (s : AState Ty) {args : List (Arg Ty)}
     | lit => cases atArg
     | use p mode =>
       cases mode <;> simp only [leafAccesses, List.mem_append, List.mem_singleton] at atArg
-      · rcases atArg with rd | rfl
+      · rcases atArg with rd | rd
         · exact .inl (RowBinding.resolution_reads c s p rd)
-        · exact .inl rfl
+        · exact .inl (valueRead_read rd)
       · rcases atArg with rd | eq
         · exact .inl (RowBinding.resolution_reads c s p rd)
         · exact .inr ⟨p, ha, eq⟩
@@ -333,7 +333,7 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
   obtain ⟨sel, _, mem, source, _⟩ := operand p rfl
   rw [before, refs] at source
   have after : r.snapshot (argumentStart r.widths r.context a (.update p fn args ws)) = some x.after := by
-    have hx := (RowPrefix.step x.path x.advance).storeBefore
+    have hx := (RowPrefix.step x.path x.advance).storeBefore (point := r.f.point)
     have one := x.advance.one_access
     unfold RowEvent.accesses at one hx
     rw [List.filterMap_append, one, List.length_append, List.length_singleton] at hx
@@ -381,6 +381,47 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
       rw [matched.2]
       exact get
     · contradiction
+
+/-- An update whose target's type has copy reads the target, and the value
+stays there until the call. The read is at a place of the target's type, or
+the target names a stored measure. -/
+theorem copiedRead {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List RowEvent}
+    {dest : Place} {old : Owned}
+    (last : r.node.evs = r.node.evs.dropLast ++ [.update p fn args ws])
+    (cut : r.boundary r.node.evs.dropLast s prior)
+    (selected : resolvePlace r.R.tc r.b (r.R.val r.m r.f) r.store r.f.act p = some (.one dest))
+    (matched : updateMatches r.context (r.R.val r.m r.f) r.store r.f.act r.input
+      (stateBeforeLast r.context r.input r.node.evs) r.node.evs r.events p [dest] old = true)
+    (read : targetConsumed r.context p = false) :
+    r.store.get? dest = some (.owned old) ∧
+      ((∃ i, p.steps.getLast? = some (.measure i)) ∨
+        ∃ ty, r.b.placeTy r.R.tc p = some ty ∧
+          RowEdit.selectionPlaced r.R.tc s (r.R.rootTy r.st.frames s) ty (.one dest) = true) := by
+  obtain ⟨x, _, event, before, _, _, check, _, operand⟩ := targetAt (r := r) last cut
+  obtain ⟨_, _, _, _, typed⟩ := operand p rfl
+  have chosen : resolvePlace r.context.tc r.context.body (r.R.val r.m r.f) r.store r.f.act p =
+      some (.one dest) := selected
+  simp only [updateMatches, chosen, beq_self_eq_true, Bool.true_and] at matched
+  simp only [accessMatches, targetAccess, Bool.and_eq_true, beq_iff_eq] at check
+  have kind : x.access.kind = .read := by simpa [read] using check.1.1.1
+  have initial : stateBeforeLast r.context r.input r.node.evs = (r.captures r.node.evs.dropLast).input :=
+    (r.capturePositions r.node.evs.dropLast).2.2.1.symm
+  have count := (r.capturePositions r.node.evs.dropLast).2.1
+  simp only [read, Bool.false_eq_true, ↓reduceIte, initial, ← count] at matched
+  split at matched
+  · rename_i access value found get
+    have eq := Option.some.inj (found.symm.trans event)
+    subst access
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at matched
+    refine ⟨by rw [matched.2]; exact get, ?_⟩
+    have isRead : (x.access.kind == .read) = true := by rw [kind]; rfl
+    simp only [RowEdit.editTyped, isRead, ↓reduceIte, matched.1.2, before] at typed
+    split at typed
+    · rename_i i measure
+      exact .inl ⟨i, measure⟩
+    · obtain ⟨ty, type, placed⟩ := any_witness typed
+      exact .inr ⟨ty, type, placed⟩
+  · contradiction
 
 /-- Compare the operand that was actually read or taken. The control
 has already checked its exact single destination. Membership in the

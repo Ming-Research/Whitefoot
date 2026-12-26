@@ -7,9 +7,11 @@ The judgments of acceptance that read part L8's states, beside a call's
 (`callRejections`): the Domain of each operation row an act applies [OP-17],
 the bound of each subscript [OP-4], the endpoints of each run of elements
 [REF-4], what each end of an activation owes [REL-6], each invariant
-statement, each type invariant [INV-2] and the definedness of the reads of
-each function's requirements [REL-4]. Every one asks the one derivation in
-the state before the act, after the acts before it on the same edge. Each
+statement, each type invariant [INV-2], the definedness of the reads of
+each function's requirements [REL-4] and the formation of each invariant's
+relation [REL-5]. Every one but the last asks the one derivation in
+the state before the act, after the acts before it on the same edge; a
+subscript's bound is asked where its offset has its value. Each
 operand of an instance is a binding of its own there (`State.bindOperand`),
 as a call's arguments are, so the relation asked is one over names in scope.
 
@@ -26,12 +28,16 @@ namespace Kernel
 variable {σ : StateSetting}
 
 /-- Why a site is refused: its point has no state, what it does is not read,
-an operation's judgment rejects it, or an obligation is not derived. -/
+an operation's judgment rejects it, an obligation is not derived, or a
+relation written there is not formed. -/
 inductive SiteFault where
   | noState
   | unread (what : String)
   | operation (verdict : Verdict)
   | obligation (o : Obligation)
+  | unformed (failure : Failure)
+  | shadowing (name : String)
+  | repeated (name : String)
 
 /-- A refusal at a point of the symbolic code. -/
 structure SiteRejection where
@@ -160,11 +166,11 @@ def State.bindPlace (st : State σ) (p : ActPath) : Option (State σ × Term × 
     (view, t, ty)
 
 /-- The number of elements the offsets of a place select among, as a term of
-the state with the bindings the term reads: the extent of the run a reference
-to one captured [REF-4], and elsewhere the `len` of the type's Measures cell,
-the literal the cell fixes or the measure of the value there. It is none for
-a base whose cell gives none and for a reference that may be to a run or to
-a whole value. -/
+the state with the bindings the term reads: the length of the run a reference
+to one captured, a value of the reference alone [REF-4], and elsewhere the
+`len` of the type's Measures cell, the literal the cell fixes or the measure
+of the value there. It is none for a base whose cell gives none and for a
+reference that may be to a run or to a whole value. -/
 def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   let captured := match p.base with
     | .root r => st.projectionOf r
@@ -180,22 +186,44 @@ def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   | [], some ref =>
     match ofRun ref with
     | some (true, _) =>
-      let (view, t) := st.bindOperand "the run" "the run's version" ref
-      some (view, .measure (.deref t) "len")
+      let (view, length) := st.lengthNode ref
+      some (view.bindOperand "the length" "the length's version" length)
     | some (_, true) => whole
     | _ => none
   | _, _ => whole
 
+/-- Whether an act gives a value the name `n`. -/
+def Act.gives (n : String) : Act σ → Bool
+  | .lit x .. | .read x .. | .readThrough x .. | .row x .. | .construct x .. | .measureThrough x ..
+  | .measureAt x .. | .lengthOf x .. | .constant x .. | .own x .. | .form x .. | .refPart x .. => x == n
+  | .formRange x len .. | .slice x len .. => x == n || len == n
+  | .declare _ _ _ ver | .write _ _ _ ver | .through _ _ _ ver | .atomic _ ver .. => ver == n
+  | .branch .. | .arm .. | .binder .. | .leave .. => false
+
+/-- The acts up to the last that gives one of `names` its value. -/
+def evaluating (names : List String) (acts : List (Act σ)) : List (Act σ) :=
+  (acts.reverse.dropWhile fun a => !names.any a.gives).reverse
+
+/-- The names a place is read by up to its first `n` steps: the reference it
+goes through, then the offsets of the subscripts among them. -/
+def ActPath.namesTo (p : ActPath) (n : Nat) : List String :=
+  (match p.base with | .root _ => [] | .through ref => [ref]) ++
+    SPath.subscripts (p.path.take n)
+
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
-/-- OP-4 at each subscript of an act's place: its offset is below the length
-of the base it selects in, the place before it. A chain owes one for each
+/-- OP-4 at each subscript of a place an act uses after the acts `done` of its
+edge, `st` being the state before them: the offset is below the length of the
+base it selects in, the place before it. Each is judged where the base and its
+own offset have been evaluated, before the offsets of the subscripts after it:
+a row that stops there has evaluated no more. A chain owes one for each
 subscript, each judged on its own. An assignment's target owes the same. -/
-def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (p : ActPath) : List SiteFault :=
+def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ) (done : List (Act σ)) (p : ActPath) :
+    List SiteFault :=
   p.path.zipIdx.flatMap fun (s, k) =>
     match s with
     | .index i =>
-      match st.lengthAt { p with path := p.path.take k } with
+      match (st.applyAll (evaluating (p.namesTo (k + 1)) done)).lengthAt { p with path := p.path.take k } with
       | some (view, len) =>
         let (view, offset) := view.bindOperand "the offset" "the offset's version" i
         askRel derives view (rLt offset len)
@@ -205,23 +233,29 @@ def judgeSubscripts (derives : State σ → Obligation → Bool) (st : State σ)
 /-- The subscripts of a symbolic code's places whose bound is not derived,
 those of the place a run is formed in among them. -/
 def subscriptRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
-  actRejections c derives (fun a => a.place?.any fun p => !p.path.subscripts.isEmpty) fun st a =>
-    a.place?.toList.flatMap (judgeSubscripts derives st)
+  (c.transfers derives).flatMap fun (p, st, acts) =>
+    match st with
+    | some st => acts.zipIdx.flatMap fun (a, n) =>
+        refusedAt p (a.place?.toList.flatMap (judgeSubscripts derives st (acts.take n)))
+    | none => refusedAt p
+        ((acts.filter fun a => a.place?.any fun q => !q.path.subscripts.isEmpty).map fun _ => .noState)
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
-most the upper one, and the upper at most the length of the base, a run taken
-of another having that one's length; a page's index is below the initialized
-page count and a segment's below the length. A formation of no run is not
-read. -/
+most the upper one, asked before the base is read, as a row tests it, and the
+upper at most the length of the base, a run taken through a reference having
+the length of what that one names; a page's index is below the initialized page
+count and a segment's below the length. A formation of no run is not read. -/
 def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (root : String) (path : SPath) :
     Capture → List SiteFault
   | .interval _ lo hi parent =>
-    match st.lengthAt (match parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
-    | some (view, len) =>
-      let (view, lower) := view.bindOperand "the lower endpoint" "the lower endpoint's version" lo
-      let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
-      askRel derives view (rLe lower upper) ++ askRel derives view (rLe upper len)
-    | none => [.unread "the length a run is formed in"]
+    let (ends, lower) := st.bindOperand "the lower endpoint" "the lower endpoint's version" lo
+    let (ends, upper) := ends.bindOperand "the upper endpoint" "the upper endpoint's version" hi
+    askRel derives ends (rLe lower upper) ++
+      match st.lengthAt (match parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
+      | some (view, len) =>
+        let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
+        askRel derives view (rLe upper len)
+      | none => [.unread "the length a run is formed in"]
   | .page i =>
     match st.bindPlace ⟨.root root, path⟩ with
     | some (view, base, ty) =>
@@ -297,7 +331,7 @@ def invariantRejections (c : SrcCode σ) (derives : State σ → Obligation → 
       refusedAt q faults
     | _ => []
 
--- spec REL-4 cdc646b3fdb4267b
+-- spec REL-4 4c64d03e05a3b335
 /-- The reads of the functions' requirements whose definedness is not derived
 in the entry state after the requirements before theirs [REL-3, REL-4]. -/
 def entryRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
@@ -373,15 +407,94 @@ def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation 
     refusedAt p faults
   formed ++ objects ++ left
 
+/-! ## The invariants' relations -/
+
+-- spec REL-3 8d6169e0b9eb2ddb
+/-- What a state gives a place in a body for a relation written there: each
+name in scope with its root's type, and the named constants the relation
+reads. -/
+def State.placeCtx (st : State σ) (s : Stated) : PlaceCtx σ.toRelSetting :=
+  { live := (st.names.map (·.1)).eraseDups.filterMap fun x =>
+      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).map (x, ·)
+    consts := s.names.filter fun x => (σ.constant x).isSome }
+
+/-- The relations a symbolic code's invariants write, with their place, the
+point they are written at and the state they are read in, `states` giving the
+state at a point: a loop's in the state its header gives the names in scope,
+its counter's among them, and an invariant statement's in the state it stands
+in. -/
+def SrcCode.invariantSites (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (states : SPt → Option (State σ)) : List (SPt × PlaceKind × Option (State σ) × List Stated) :=
+  c.table.filterMap fun (q, into) =>
+    match into with
+    | .header e acts h =>
+      if h.stated.isEmpty then none
+      else some (q, .headerInvariant, (states e).map fun st => headerValues σ derives (st.applyAll acts) h, h.stated)
+    | .invariant p acts inv _ => some (q, .localInvariant, (states p).map (·.applyAll acts), [.rel inv.rel])
+    | _ => none
+
+/-- The names the source gives the bindings in scope at the statement of a
+point [TYPE-6]. A binding a started call will deliver is among them before the
+state has a value for it, since its join decides only when the value is there
+[WAIT-3]. -/
+def Source.namesAt (src : Source) (q : SPt) : List String :=
+  ((src.fn? q.fn).map fun f => (scopeAt f q.pos).map (·.1)).getD []
+
+/-- The bound variables of a relation that have the name of a binding in scope
+or of a named constant, which TYPE-6 refuses as shadowing: a name the state has,
+a loop's counter among them, or one of `scope`, the source's names there. So a
+name the relation reads outside a variable's scope is none of its variables. -/
+def State.shadowed (st : State σ) (s : Stated) (scope : List String) : List String :=
+  match s with
+  | .rel _ => []
+  | .range c => (c.binders.map (·.var)).filter fun x =>
+      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).isSome || (σ.constant x).isSome || scope.contains x
+
+/-- The names of a list that a later one repeats. -/
+def repeatedNames : List String → List String
+  | [] => []
+  | x :: xs => if xs.contains x then x :: repeatedNames xs else repeatedNames xs
+
+/-- The bound variables of a relation that a later one of its clause repeats.
+Each is in scope at those after it [REL-3], so TYPE-6 refuses the later one. -/
+def Stated.repeated : Stated → List String
+  | .rel _ => []
+  | .range c => repeatedNames (c.binders.map (·.var))
+
+-- spec REL-5 4471771a61086c4a
+-- spec MSR-3 40c25f7548a22d8f
+/-- The relations of a list of sites that are not formed at their place
+[REL-5], and the bound variables that shadow a name there or repeat one of their
+clause [TYPE-6]. `scope` gives the source's names at a point. The former
+`entry(..)` is a postcondition's alone [MSR-3], so no invariant reads a
+parameter at the function's entry through it. -/
+def unformedAt (sites : List (SPt × PlaceKind × Option (State σ) × List Stated))
+    (scope : SPt → List String := fun _ => []) : List SiteRejection :=
+  sites.flatMap fun (q, k, st, ss) =>
+    refusedAt q (match st with
+      | none => [.noState]
+      | some st => ss.flatMap fun s =>
+        ((statedFailure σ.toRelSetting (st.placeCtx s) k s).map SiteFault.unformed).toList ++
+          ((st.shadowed s (scope q)).map SiteFault.shadowing ++ s.repeated.map SiteFault.repeated))
+
+/-- The invariants of a symbolic code whose relation is not formed where it is
+written, a loop header's and an invariant statement's. No other judgment
+reads their formation. -/
+def formationRejections (src : Source) (c : SrcCode σ) (derives : State σ → Obligation → Bool) :
+    List SiteRejection :=
+  unformedAt (c.invariantSites derives (stateAt c derives)) src.namesAt
+
 /-! ## Together -/
 
 -- spec ERR-4 2dfbfc6bfeaeb4d0
-/-- Everything the states of a symbolic code refuse but its calls' and its
-loop headers' obligations (`callRejections`, `HeadersAccepted`). -/
+/-- Everything the states of a symbolic code refuse but its calls' obligations
+and those of its loop headers' batches (`callRejections`, `HeadersAccepted`).
+That a header's invariants are formed is judged here, by
+`formationRejections`. -/
 def stateRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List SiteRejection :=
   rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives ++
     exitRejections sp src c derives ++ invariantRejections c derives ++ typeInvariantRejections c derives ++
-    entryRejections c derives
+    entryRejections c derives ++ formationRejections src c derives
 
 end Kernel

@@ -1,0 +1,25 @@
+fn need_equal(left: u64, right: u64) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn probe(a: u64, b: u64, c: u64, d: u64) -> result: unit pure contract {
+  requires a < 3_u64;
+  requires b < 3_u64;
+  requires c < 3_u64;
+  requires d < 3_u64;
+  requires a != b;
+  requires a != c;
+  requires a != d;
+  requires b != c;
+  requires b != d;
+} {
+  doc "Four values below 3 with five of their pairs unequal: the sixth pair is equal.";
+  need_equal(left: c, right: d);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

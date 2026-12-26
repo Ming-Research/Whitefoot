@@ -139,8 +139,8 @@ theorem leaves_of {st S : State σ} {u v : SValuation} (C : Same st S u u) (he :
     (hg : WriteGives st (evalAll σ v st) c w) : Leaves u (evalAll σ u S) name c (st.canonWrite w) := by
   cases w with
   | value x =>
-    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg
-    show c = contentIn (evalAll σ u S) (st.canon x)
+    have h1 : c = contentIn (evalAll σ v st) (st.canon x) := hg.1
+    refine ⟨?_, hg.2⟩
     rw [C.content _ (has_of_isVal (canonWrite_reads hr _ rfl)), he]
     exact h1
   | effect => exact ho
@@ -236,7 +236,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u := by
   have wf := wellFormed_iff.1 hw
   have hS := (perform_addsWF laws wf _ hf).2
-  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, hrooted⟩ := hf
   have hn := fresh_name h1
@@ -801,7 +801,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
     ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
       ActOutput st (.through ref place w ver) v u := by
   have wf := wellFormed_iff.1 hw
-  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1

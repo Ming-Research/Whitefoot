@@ -135,9 +135,11 @@ def sameBindingSource : Source := readSource (.node "program" (CTree.toTreeList 
 def operandReadSource : Source := readSource (.node "program" (CTree.toTreeList operandReadItems))
 
 /-- The parameters the rows and the judgment of the case read: the first
-concurrent case's, each standing in for the part that will give it. The case
-releases no value: its bindings hold `u64`s and `unit`. -/
-def overlapCaseParams : RowParams := firstCaseParams
+concurrent case's, each standing in for the part that will give it. Every
+binding of the case holds a `u64` or `unit`, whose release has no other effect
+[EXEC-6], so an edge lists none: with them listed the walks of the choice that
+takes the site pass 40 328 machines. -/
+def overlapCaseParams : RowParams := { firstCaseParams with release := fun _ _ _ => [] }
 
 /-- The case's code with no site: the construct table's rows over its
 source, its statements executed in order. -/

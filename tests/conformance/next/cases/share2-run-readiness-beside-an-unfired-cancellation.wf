@@ -1,0 +1,25 @@
+fn supply(ready: Shared<Bool>) -> result: unit pure waits {
+  let yes = True();
+  atomic work = &ready {
+    set work^ = yes;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let no = False();
+  let ready = shared_new::<Bool>(value: no);
+  let other = shared_share::<Bool>(shared: &ready);
+  spawn supply(ready: move other);
+  let fired = True();
+  atomic work = &ready, state = &stop when bor(work^, state^.fired) {
+    set fired = state^.fired;
+  }
+  if fired {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

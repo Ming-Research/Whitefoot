@@ -1,0 +1,6 @@
+public struct Row {
+  public readonly width: u64;
+  bytes: Slots<u8, 2>;
+}
+
+public fn make_row(width: u64) -> made: Row pure doc "Builds one Row; a client cannot construct it, because it has a private field.";

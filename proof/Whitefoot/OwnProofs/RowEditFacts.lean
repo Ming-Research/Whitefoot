@@ -34,12 +34,6 @@ section Program
 
 variable {C P : Type} [Code C P]
 
-/-- The node of a run is the one `nodeAt?` gives. -/
-theorem node_at (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
-  rfl
-
 /-- The binders of an atomic statement of the body are reference variables. -/
 theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders) :
     ∃ t, d.b.decl? x = some (t, .ref) := by
@@ -58,14 +52,13 @@ theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinder
 theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (h : d.node.evs = pre ++ e :: post) : EvFacts d.context (d.captures pre).input e := by
   have he : e ∈ d.node.evs := by rw [h]; simp
-  have hn : d.node ∈ d.b.nodes := List.mem_of_getElem? d.atNode
-  obtain ⟨hacc, hform, _, htyped, _, _, _, _, hnames, _⟩ := d.reached.1
-  have hnode : nodeFormed d.context d.input d.node.evs = true :=
-    nodeFormed_of_programFormed hform (node_at d.toRowRun)
+  have hn : d.whole ∈ d.b.nodes := List.mem_of_getElem? d.atWhole
+  obtain ⟨hacc, _, _, htyped, _, _, _, _, hnames, _⟩ := d.reached.1
+  have hnode : nodeFormed d.context d.input d.node.evs = true := d.toRowRun.binding_formed
   have ins := Realized.ins_of_stateAt d.body d.state
   have cap : (d.captures pre).input = pre.foldl (fun st e => (evStep d.context st e).1) d.input :=
     (d.capturePositions pre).2.2.1
-  have chk := measuresUnwritten_of_accepted hacc d.body d.atNode ins h
+  have chk := measuresUnwritten_of_accepted hacc d.body d.atWhole ins (d.whole_split h)
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [nodeFormed, Bool.and_eq_true] at hnode
     have all := List.all_eq_true.mp hnode.1.1.1.2 e he
@@ -91,7 +84,7 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   · exact fun x hx => RowBinding.binding_declared (d := d.toRowRun) he hx
   · intro x hh g eq
     subst eq
-    have typed := (callsTyped_at htyped d.body hn he).1
+    have typed := (callsTyped_at htyped d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
     simp only [evTyped] at typed
     split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
   · intro p s eq

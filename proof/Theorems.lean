@@ -25,8 +25,9 @@ table in chapter 6 and in appendix B against `Kernel.table` and
 values; and the modifier, the type parameters' bounds and the number of const
 parameters of each opaque struct and prelude enum the appendices declare
 against `Kernel.Prelude.decls` and `Kernel.Host.decls`; and each host opaque
-struct's cell in its module's table of the column Changes by itself in
-appendix B against its `changes` in `Kernel.Host.decls`. It reports every
+struct's cells in its module's table of the columns Changes by itself and
+Settles once in appendix B against its `changes` and `settles` in
+`Kernel.Host.decls`. It reports every
 problem it finds.
 -/
 
@@ -203,25 +204,26 @@ def declProblems (appendix : String) : Array String := Id.run do
   return problems
 
 /-- The problems of the model's host declarations against appendix B's
-module tables of the column Changes by itself: each row names one host opaque
-struct whose `changes` is its cell, `yes` or `no`, and each host opaque struct
-has exactly one row. -/
-def changesProblems (appendix : String) : Array String := Id.run do
+module tables of the columns Changes by itself and Settles once: each row names
+one host opaque struct whose `changes` and `settles` are its cells, `yes` or
+`no`, and each host opaque struct has exactly one row. -/
+def hostCellProblems (appendix : String) : Array String := Id.run do
   let mut problems : Array String := #[]
   let mut named : Array String := #[]
-  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself |" do
+  for (_, rows) in tablesHeaded appendix "| Opaque struct | Changes by itself | Settles once |" do
     for cells in rows do
       let name := unticked (cells.headD "")
-      let cell := cells.getD 1 ""
       named := named.push name
       match libraryDecl name with
-      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a table of Changes by itself names {name}, which the model does not declare"
+      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a host module's table names {name}, which the model does not declare"
       | some d =>
-        if cell != "yes" && cell != "no" then
-          problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of Changes by itself is `{cell}`, neither yes nor no"
-        else if d.changes != (cell == "yes") then
-          problems := problems.push
-            s!"../spec/next/kernel-appendix.md: {name} changes by itself `{cell}`, the model's `{if d.changes then "yes" else "no"}`"
+        for (column, cell, value) in [("Changes by itself", cells.getD 1 "", d.changes),
+            ("Settles once", cells.getD 2 "", d.settles)] do
+          if cell != "yes" && cell != "no" then
+            problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of {column} is `{cell}`, neither yes nor no"
+          else if value != (cell == "yes") then
+            problems := problems.push
+              s!"../spec/next/kernel-appendix.md: {name}'s cell of {column} is `{cell}`, the model's `{if value then "yes" else "no"}`"
   for (d, _) in Kernel.Host.decls do
     let name := match d with
       | .host p => (p.splitOn "::").getLastD p
@@ -229,7 +231,7 @@ def changesProblems (appendix : String) : Array String := Id.run do
     let rows := (named.filter (· == name)).size
     if rows != 1 then
       problems := problems.push
-        s!"../spec/next/kernel-appendix.md: the tables of Changes by itself have {rows} rows of {name}, not one"
+        s!"../spec/next/kernel-appendix.md: the host modules' tables have {rows} rows of {name}, not one"
   return problems
 
 /-- The problems of the model's primitive types against TYPE-1's table:
@@ -282,7 +284,7 @@ def tableProblems (spec appendix : String) : Array String := Id.run do
           s!"../spec/next/kernel-spec.md: the table of values names a column {column} the model lacks"
   | a =>
     problems := problems.push s!"the draft has {a.size} tables of values, not one"
-  return problems ++ declProblems appendix ++ changesProblems appendix
+  return problems ++ declProblems appendix ++ hostCellProblems appendix
 
 def main : IO UInt32 := do
   initSearchPath (← findSysroot)
@@ -356,7 +358,7 @@ def main : IO UInt32 := do
     IO.println s!"theorems: {report.size} statements, {proved} proved, {report.size - proved} open"
     IO.println (s!"tables: {Kernel.table.length + Kernel.hostTable.length} property table rows, " ++
       s!"{Kernel.columnValues.length} columns, {(Kernel.Prelude.decls ++ Kernel.Host.decls).length} " ++
-      s!"declarations and {Kernel.Host.decls.length} cells of Changes by itself agree with the draft")
+      s!"declarations and {Kernel.Host.decls.length} host modules' rows agree with the draft")
     return 0
   for p in problems do
     IO.eprintln p

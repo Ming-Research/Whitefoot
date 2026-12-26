@@ -1,0 +1,30 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Payload {
+  value: u64;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "TYPE-9: Box<T> is the prelude's opaque struct opaque struct Box<T> { inner: T; }, whose one field inner is its content, reached by the ordinary field step and never by deref [TYPE-7]. The cell is read as b.inner, written as set b.inner = v, and consumed by let n = move b.inner, which yields the content and frees the cell [WIN-3]; the observed content reaches the exit status.";
+  let first = Payload(value: 40_u64);
+  let b = box_new::<Payload>(value: move first);
+  let seen = b.inner.value;
+  let tested = seen == 40_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let replacement = Payload(value: 42_u64);
+  set b.inner = move replacement;
+  let taken = move b.inner;
+  let final_value = taken.value;
+  let status_code = cvt::<u64, u8>(final_value);
+  return exit_status(code: status_code);
+}

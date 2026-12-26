@@ -15,8 +15,7 @@ whose value holds another variant.
 
 The theory step of this setting gives a form the least bound that one given
 relation over the same atoms states, which is exact for every set of
-relations below; the interval stand-in of `Whitefoot/IntervalTheory.lean`
-gives a difference of two values the bound of their ranges alone.
+relations below, so each expected bound is one that a relation writes.
 -/
 
 namespace JoinPartBounds

@@ -105,6 +105,16 @@ JUnit; this script reads what libtest and cargo print and writes it.
     download, since a second run may pass those. A full workflow's job gives
     the line to the job that writes its results.
 
+  junit.py lean-part --job NAME --proof DIR --out FILE --log FILE...
+
+    The result of one machine's part of a divided Lean build (proof.yml).
+    Where the logs show that Lean rejected the code, as `recurs` reads them, it
+    writes one testsuite with no testcase and an error of `type="recurs"` for
+    each error or warning Lake put at a line and column of a `.lean` file,
+    named by the job and that place, its first line the place, the declaration
+    of DIR's file it falls in and Lean's message, and prints `rejected=true`.
+    Otherwise it writes a file with no testsuite and prints nothing.
+
   junit.py --self-test
 
     The script's own tests.
@@ -197,6 +207,73 @@ def recurs(lines):
         lean_warning = lean_warning or bool(LEAN_WARNING.match(line))
         lean_failed = lean_failed or bool(LEAN_FAILED.match(line))
     return (rust_location and rust_gave_up) or c_error or lean_error or (lean_warning and lean_failed)
+
+
+# A diagnostic of Lake's at a place in a source, and the lines that end its
+# message.
+LEAN_LOCATED = re.compile(r"^(?:error|warning): ([^:\s]+\.lean):(\d+):(\d+):? ?(.*)$")
+LEAN_NEXT = re.compile(r"^(?:(?:error|warning|info|trace): |[✔✖⚠ℹ] |Some required |== |proof-check: )")
+# A word at the start of a line, after attributes and modifiers: a command,
+# which ends the declaration above it, and the name it declares where it has one.
+# Any word counts, the project's own commands among them, so that a command not
+# foreseen here gives no name and never the name above it.
+LEAN_COMMAND = re.compile(
+    r"^(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|partial|unsafe|nonrec|scoped|local)\s+)*"
+    r"(#?[A-Za-z_]\w*)(?![\w'])(?:\s+([^\s:({\[⦃]+))?")
+# The words at the start of a line that go on with the declaration above.
+LEAN_CONTINUING = ("where", "termination_by", "decreasing_by")
+# How a line begins that belongs to the declaration below it.
+LEAN_AHEAD = ("@[", "/--", "/-!")
+LEAN_NAMING = ("theorem", "lemma", "def", "abbrev", "instance")
+# The most lines kept of one Lean message.
+LEAN_MESSAGE_LINES = 40
+
+
+def lean_declaration(path, line):
+    """The name of the declaration that line `line` of the source falls in, or
+    None where the command above it names none or the source cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            source = handle.read().split("\n")
+    except OSError:
+        return None
+    for text in reversed(source[:line]):
+        command = LEAN_COMMAND.match(text)
+        if command and command.group(1) not in LEAN_CONTINUING:
+            if command.group(1) in LEAN_NAMING and command.group(2):
+                return command.group(2).rstrip(".")
+            return None
+        if not command and text.startswith(LEAN_AHEAD):
+            return None
+    return None
+
+
+def lean_part_suites(job, lines, proof):
+    """One unit not built for each diagnostic of Lake's at a place in a source,
+    where the lines show code Lean rejects; none otherwise."""
+    if not recurs(lines):
+        return []
+    found, message = [], None
+    for line in lines:
+        located = LEAN_LOCATED.match(line)
+        if located:
+            path, row, column, said = located.groups()
+            message = [said]
+            found.append((path, int(row), int(column), message))
+        elif LEAN_NEXT.match(line):
+            message = None
+        elif message is not None and len(message) < LEAN_MESSAGE_LINES:
+            message.append(line)
+    suites, named = [], {}
+    for path, row, column, message in found:
+        place = f"{path}:{row}:{column}"
+        named[place] = named.get(place, 0) + 1
+        again = f" #{named[place]}" if named[place] > 1 else ""
+        declaration = lean_declaration(os.path.join(proof, path), row)
+        inside = f" ({declaration})" if declaration else ""
+        said = "\n".join(message).strip()
+        suites.append(suite(f"{job}: {place}{again}", error=f"{place}{inside}: {said}", error_type="recurs"))
+    return suites
 
 
 STOPPED = "stopped: the fast check's time ran out"
@@ -632,6 +709,11 @@ def main(argv):
     again = commands.add_parser("recurs")
     again.add_argument("--log", action="extend", nargs="+", default=[], required=True)
     again.add_argument("--stamped", action="store_true")
+    part = commands.add_parser("lean-part")
+    part.add_argument("--job", required=True)
+    part.add_argument("--proof", required=True)
+    part.add_argument("--out", required=True)
+    part.add_argument("--log", action="extend", nargs="+", default=[], required=True)
     job = commands.add_parser("job")
     job.add_argument("--job", required=True)
     job.add_argument("--out", required=True)
@@ -670,6 +752,12 @@ def main(argv):
     if args.command == "recurs":
         if recurs(lines_of(args.log, args.stamped)):
             print("recurs=true")
+        return 0
+    if args.command == "lean-part":
+        lines = list(lines_of(args.log, False))
+        write(args.out, lean_part_suites(args.job, lines, args.proof))
+        if recurs(lines):
+            print("rejected=true")
         return 0
     named = [name for name in lines_of([args.named], False) if name] if args.named else []
     refused = [tuple(line.split("\t", 1)) for line in lines_of([args.refused], False)
@@ -1099,10 +1187,12 @@ class Tests(unittest.TestCase):
                                       cwd=checkout,
                                       env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": tools,
                                            "GITHUB_SHA": "HEAD", "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
-                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
+                                           "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record,
+                                           "CHOSEN": "skipped", "JOIN": "skipped", "PARTS": "skipped", "SAID": "",
+                                           **env})
 
-            def report(stage, timing, budget, scratch=directory):
-                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch)
+            def report(stage, timing, budget, scratch=directory, **env):
+                result = run(report_step, STAGE=stage, TIMING=timing, BUDGET=budget, RUNNER_TEMP=scratch, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return ET.parse(os.path.join(scratch, "junit", "proof.xml")).find("testsuite/error")
 
@@ -1134,6 +1224,38 @@ class Tests(unittest.TestCase):
             self.assertEqual(overrun.returncode, 0, overrun.stderr)
             self.assertIn("overruns are listed and do not fail the job", overrun.stdout)
             self.assertIsNone(report("success", "success", "success"))
+            self.assertIsNone(report("success", "success", "success", JOIN="success", PARTS="success"))
+            self.assertIn("the step Require the choice of the kept build failed",
+                          report("skipped", "skipped", "skipped", CHOSEN="failure").get("message"))
+
+            # A divided check whose stages all pass fails for a part that did not
+            # pass or whose products are not there, and says which.
+            [require] = [step for step in proof if step[0].strip() == "- name: Require every part"]
+            self.assertLess(proof.index(require), proof.index(report_step))
+            self.assertIn("          RESULT: ${{ needs.proof-part.result }}", require)
+            for result, listed, missing, said in (
+                    ("success", "0 success 70\n1 success 71\n", "", None),
+                    ("cancelled", "0 success 70\n1 cancelled -\n2 failure 72\n", "",
+                     "not every Lean part passed: 1 ended in cancelled, 2 ended in failure"),
+                    ("failure", "", "0\n1\n", "not every Lean part passed: the parts together ended in failure; "
+                                              "the products of these Lean parts were not found: 0 1"),
+                    ("success", "0 success 70\n1 success -\n", "1\n",
+                     "the products of these Lean parts were not found: 1")):
+                with self.subTest(result=result, listed=listed), tempfile.TemporaryDirectory() as scratch:
+                    for name, text in (("parts.txt", listed), ("parts-missing", missing)):
+                        with open(os.path.join(scratch, name), "w", encoding="utf-8") as handle:
+                            handle.write(text)
+                    outputs = os.path.join(scratch, "outputs")
+                    done = run(require, RUNNER_TEMP=scratch, GITHUB_OUTPUT=outputs, RESULT=result)
+                    self.assertEqual(done.returncode, 0 if said is None else 1, done.stdout + done.stderr)
+                    if said is None:
+                        self.assertFalse(os.path.exists(outputs))
+                        continue
+                    self.assertIn("::error::" + said, done.stdout)
+                    with open(outputs, encoding="utf-8") as handle:
+                        self.assertEqual(handle.read(), f"said={said}\n")
+                    self.assertEqual(report("success", "success", "success", JOIN="success", PARTS="failure",
+                                            SAID=said).get("message"), f"the step Require every part ({said}) failed")
 
             failed = os.path.join(directory, "failed-proof")
             check_published("failure", failed)
@@ -1710,6 +1832,154 @@ class Tests(unittest.TestCase):
         """The run's jobs as the jobs listing gives them, each started at `started`
         (earlier than the default creation time of `stage_tools`' artifacts)."""
         return [{"name": name, "started_at": started, "conclusion": "success"} for name in names]
+
+    def proof_jobs(self):
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            body = handle.read().split("\njobs:\n", 1)[1]
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+        return dict(zip(parts[1::2], parts[2::2]))
+
+    LEAN_LOG = ("✖ [3/9] Building Whitefoot.Value (2.1s)\n"
+                "trace: .> LEAN_PATH=x lean Value.lean\n"
+                "error: Whitefoot/Value.lean:6:2: type mismatch\n"
+                "  rfl\n"
+                "warning: Whitefoot/Value.lean:9:0: unused variable `x`\n"
+                "error: Whitefoot/Value.lean:9:0: unknown identifier 'y'\n"
+                "error: Lean exited with code 1\n"
+                "Some required targets logged failures:\n"
+                "- Whitefoot.Value\n"
+                "error: build failed\n")
+    LEAN_SOURCE = ("import Whitefoot.Base\n\ndef first : Nat := 0\n\n"
+                   "@[simp] theorem Value.same (x : Nat) : x = x := by\n  rfl\n\n"
+                   "-- an instance with no name\n"
+                   "instance : Inhabited Nat := y\n")
+
+    def test_a_line_of_another_command_is_given_no_declaration(self):
+        source = ("theorem first : True := trivial\n\n"
+                  "open Missing\n"
+                  "variable {a : Missing}\n"
+                  "set_option maxHeartbeats 0\n"
+                  "kernel_rfl second : True\n"
+                  "/-- Missing. -/\n"
+                  "@[simp]\n"
+                  "def third : Nat → Nat\n"
+                  "| 0 => missing\n"
+                  "| n+1 => third n\n"
+                  "termination_by n => n\n"
+                  "decreasing_by missing\n"
+                  "where\n"
+                  "  helper := missing\n")
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        path = os.path.join(directory, "Value.lean")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        self.assertEqual([lean_declaration(path, line) for line in (1, 3, 4, 5, 6, 7, 8)], ["first"] + [None] * 6)
+        self.assertEqual([lean_declaration(path, line) for line in (10, 12, 13, 15)], ["third"] * 4)
+
+    def lean_part(self, log, out=None):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, "proof", "Whitefoot"))
+        with open(os.path.join(directory, "proof", "Whitefoot", "Value.lean"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_SOURCE)
+        out = os.path.join(directory, "out", "Lean part (3).xml")
+        said = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "lean-part", "--job", "Lean part (3)",
+                               "--proof", os.path.join(directory, "proof"), "--out", out, "--log", self.log(log)],
+                              check=True, capture_output=True, text=True).stdout
+        return said, list(ET.parse(out).getroot())
+
+    def test_a_part_lean_rejected_lists_each_error_as_a_unit_that_recurs(self):
+        said, suites = self.lean_part(self.LEAN_LOG)
+        self.assertEqual(said, "rejected=true\n")
+        self.assertEqual([each.get("name") for each in suites], [
+            "Lean part (3): Whitefoot/Value.lean:6:2",
+            "Lean part (3): Whitefoot/Value.lean:9:0",
+            "Lean part (3): Whitefoot/Value.lean:9:0 #2",
+        ])
+        self.assertTrue(all(each.find("testcase") is None for each in suites))
+        self.assertEqual([each.find("error").get("type") for each in suites], ["recurs"] * 3)
+        self.assertEqual([each.find("error").text for each in suites], [
+            "Whitefoot/Value.lean:6:2 (Value.same): type mismatch\n  rfl",
+            "Whitefoot/Value.lean:9:0: unused variable `x`",
+            "Whitefoot/Value.lean:9:0: unknown identifier 'y'",
+        ])
+
+    def test_a_part_that_failed_for_another_reason_says_nothing_recurs(self):
+        for log in ("", "error: build failed\n",
+                    self.LEAN_LOG + "== END proof-build-part: 900.00 s, exit 124 ==\n",
+                    self.LEAN_LOG + "proof-check: proof-build-part reached its memory limit of 13935 MiB: x\n",
+                    self.LEAN_LOG + "error: failed to download x\n"):
+            self.assertEqual(self.lean_part(log), ("", []), log)
+
+    def test_a_failed_part_writes_its_result_with_the_workflows_script(self):
+        [steps] = results_job_steps("\n  part:\n" + self.proof_jobs()["part"], "part")
+        [step] = [step for step in steps if step[0].strip() == "- name: Say what Lean rejected"]
+        self.assertIn("        if: ${{ failure() && inputs.call }}", step)
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, ".github"))
+        shutil.copy(os.path.abspath(__file__), os.path.join(directory, ".github", "junit.py"))
+        logs = os.path.join(directory, "temp", "proof-logs")
+        os.makedirs(logs)
+        with open(os.path.join(logs, "proof-build-part.log"), "w", encoding="utf-8") as handle:
+            handle.write(self.LEAN_LOG)
+        git = ["git", "-C", directory, "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+               "-c", "commit.gpgsign=false"]
+        for arguments in (["init", "-q"], ["add", ".github"], ["commit", "-q", "-m", "script"]):
+            subprocess.run(git + arguments, check=True)
+        head = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        output = os.path.join(directory, "output")
+        subprocess.run(["bash", "-e", "-c", step_run(step)], check=True, cwd=directory,
+                       env={**os.environ, "PART": "3", "GITHUB_SHA": head, "GITHUB_OUTPUT": output,
+                            "RUNNER_TEMP": os.path.join(directory, "temp")})
+        with open(output, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "rejected=true\n")
+        written = os.path.join(directory, "temp", "stages", "Lean part (3)", "Lean part (3).xml")
+        self.assertEqual(len(list(ET.parse(written).getroot())), 3)
+
+    def test_the_results_wait_for_the_file_of_each_failed_lean_part(self):
+        judge = stage_judge(self.stage_check(("proof",)))
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        os.makedirs(os.path.join(directory, "junit", "Lean part (1)"))
+        jobs = [{"name": "Lean part (0)", "conclusion": "success"},
+                {"name": "Lean part (1)", "conclusion": "failure"},
+                {"name": "Lean part (2)", "conclusion": "cancelled"},
+                {"name": "Cache cleanup self-test", "conclusion": "failure"}]
+        written = os.path.join(directory, "junit", "Lean part (1)", "Lean part (1).xml")
+
+        def run(listed, prefix):
+            with open(os.path.join(directory, "stage-jobs.json"), "w", encoding="utf-8") as handle:
+                json.dump([{"jobs": listed}], handle)
+            env = {**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": "proof", "STAGE_JOBS": "{}"}
+            env.pop("STAGE_FAILED_JOB_FILES", None)
+            if prefix:
+                env["STAGE_FAILED_JOB_FILES"] = prefix
+            return subprocess.run([sys.executable, "-B", "-"], input=judge, env=env, capture_output=True, text=True)
+
+        missed = run(jobs, "Lean part (")
+        self.assertEqual(missed.returncode, 1, missed.stderr)
+        self.assertIn("missing Lean part (1)/Lean part (1).xml\n", missed.stderr)
+        self.assertEqual(run(jobs, None).returncode, 0)
+        with open(written, "w", encoding="utf-8") as handle:
+            handle.write("<testsuites/>\n")
+        self.assertEqual(run(jobs, "Lean part (").returncode, 0)
+        unlisted = run(jobs + [{"name": "Lean part (3)", "conclusion": None}], "Lean part (")
+        self.assertIn("the conclusion of Lean part (3)", unlisted.stderr)
+        results = self.proof_jobs()["results"]
+        self.assertIn("\n          STAGE_FAILED_JOB_FILES: 'Lean part ('\n", results)
+
+    def test_a_rejected_part_ends_an_engines_check_without_the_last_job(self):
+        # What GitHub evaluates cannot run here; a trial run showed it, and the
+        # lines are held as they are.
+        jobs = self.proof_jobs()
+        self.assertIn("\n      rejected: ${{ steps.verdict.outputs.rejected }}\n", jobs["part"])
+        self.assertIn("\n    if: ${{ !cancelled() && needs.scope.outputs.run == 'true'"
+                      " && !(inputs.call && needs.part.outputs.rejected == 'true') }}\n", jobs["proof"])
+        self.assertIn("\n            needs.proof.outputs.recurs || needs.part.outputs.rejected,\n", jobs["results"])
+        self.assertIn("(needs.part.outputs.rejected == 'true' && '{\"result\": \"skipped\"}'"
+                      " || '{\"result\": \"no run\"}')", jobs["results"])
 
     def stage_check(self, workflows):
         scripts = []
@@ -2389,6 +2659,24 @@ class Tests(unittest.TestCase):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
 
+    def test_the_proof_cache_self_test_runs_in_a_job_of_its_own_that_the_results_need(self):
+        # The self-test runs beside the build, not before it, and its failure
+        # must still reach the engine, which reads what `Test results` needs.
+        # Steps are found by name: a script's file name written here would make
+        # the change scope audit take this file's workflows to read it.
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            body = handle.read().split("\njobs:\n", 1)[1]
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
+        self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
+        self.assertNotEqual(testers, builders, "the self-test holds up the build")
+        # It runs the checked commit's scripts, so its token may only read.
+        self.assertIn("\n    permissions:\n      contents: read\n    steps:\n", jobs[testers[0]])
+        [needs] = re.findall(r"^    needs: \[(.*)\]$", jobs["results"], flags=re.M)
+        self.assertEqual(set(needs.split(", ")), set(jobs) - {"results"})
+
     def test_fast_reads_a_local_action_only_where_the_checked_commit_holds_it(self):
         # fast.yml is main's file and checks out the commit asked for, so a
         # `uses: ./` reads that commit's action, which an older one lacks.
@@ -2426,13 +2714,19 @@ class Tests(unittest.TestCase):
         self.assertIn("        continue-on-error: true", upload)
         self.assertNotIn("continue-on-error", "\n".join(failing))
         self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
-        jobs = ["tests", "static", "runtime", "proof"]
+        # `proof` answers for the two jobs before it, which keep no results.
+        jobs = ["tests", "static", "runtime", "proof", "proof-start", "proof-part"]
+        self.assertIn("    needs: [tests, static, runtime, proof-start, proof-part, proof]\n",
+                      workflow[workflow.index("  results:\n"):])
         cases = (
-            ("everything", ["success"] * 4, jobs),
-            ("a skipped job", ["success", "success", "skipped", "success"], ["tests", "static", "proof"]),
-            ("a failed job", ["success", "success", "success", "failure"], jobs[:3]),
-            ("a cancelled job", ["cancelled", "success", "success", "success"], jobs[1:]),
-            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], []),
+            ("everything", ["success"] * 6, jobs[:4]),
+            ("a Lean check of one machine", ["success"] * 5 + ["skipped"], jobs[:4]),
+            ("a Lean part that failed", ["success"] * 3 + ["failure", "success", "failure"], jobs[:3]),
+            ("a skipped job", ["success", "success", "skipped", "success", "success", "skipped"],
+             ["tests", "static", "proof"]),
+            ("a failed job", ["success", "success", "success", "failure", "success", "skipped"], jobs[:3]),
+            ("a cancelled job", ["cancelled", "success", "success", "success", "success", "skipped"], jobs[1:4]),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped", "skipped", "skipped"], []),
         )
         for name, results, required in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:

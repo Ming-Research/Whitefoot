@@ -1,8 +1,7 @@
 diff --git a/compiler/src/backend/concurrent_map.c b/compiler/src/backend/concurrent_map.c
-index c74a02fbf..985f9bd03 100644
 --- a/compiler/src/backend/concurrent_map.c
 +++ b/compiler/src/backend/concurrent_map.c
-@@ -871,8 +871,8 @@ static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at,
+@@ -1015,8 +1015,8 @@
                          const unsigned char *key, uint64_t length, cell **out) {
      cell *claimed = &t->cells[at];
      uint64_t own = (at - start) & t->mask;
@@ -13,14 +12,14 @@ index c74a02fbf..985f9bd03 100644
      unsigned round = 0;
      while (left > 0) {
          cell *c = &t->cells[i];
-@@ -963,16 +963,14 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
+@@ -1107,16 +1107,14 @@
                  }
              } else if (bare == EMPTY && !spared) {
                  WF_CMAP_BEFORE_CLAIM(t, i);
 -                if (!atomic_compare_exchange_weak_explicit(&c->key, &k, tag | LOCKED | PENDING,
 +                if (!atomic_compare_exchange_weak_explicit(&c->key, &k, tag | LOCKED,
                                                             memory_order_seq_cst, memory_order_relaxed)) {
-                     if (impatient(u, 1))
+                     if (impatient(a, 1))
                          return IMPATIENT;
                      continue;
                  }
@@ -33,7 +32,7 @@ index c74a02fbf..985f9bd03 100644
              } else if (k == REMOVED && !spared) {
                  at = i;
                  spared = 1;
-@@ -985,7 +983,7 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
+@@ -1129,7 +1127,7 @@
                  return FULL;
              WF_CMAP_BEFORE_CLAIM(t, at);
              uint64_t removed = REMOVED;

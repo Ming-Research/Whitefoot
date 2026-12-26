@@ -1,0 +1,18 @@
+fn note(part: &[Slots<u64, 4>], out: &u64) -> result: unit writes(out) contract {
+  requires 1_u64 <= part^.len;
+  requires part^[0_u64].len <= 18446744073709551615_u64;
+} {
+  set out^ = 1_u64;
+  return unit;
+}
+
+fn outer(part: &[Slots<u64, 4>], out: &u64) -> result: unit writes(out) contract {
+  requires 1_u64 <= part^.len;
+} {
+  note(part: part, out: out);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

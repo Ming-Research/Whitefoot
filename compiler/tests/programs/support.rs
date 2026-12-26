@@ -28,6 +28,21 @@ pub(super) use crate::support::{ProgramChild, run_command};
 
 static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(0);
 
+/// Waits out `delay` before a case sends its input. macOS delays a sleeping
+/// thread's wake by tens of milliseconds, which a case that measures a
+/// program's lateness would count against the program, so there the wait
+/// spins.
+fn wait_out(delay: std::time::Duration) {
+    if cfg!(target_os = "macos") {
+        let started = std::time::Instant::now();
+        while started.elapsed() < delay {
+            std::hint::spin_loop();
+        }
+    } else {
+        std::thread::sleep(delay);
+    }
+}
+
 fn select_route(command: &mut Command, native: bool) {
     command.env_remove("WF_REQUIRE_WINDOWS_IOCP");
     if native {
@@ -885,7 +900,7 @@ impl CompiledProgram {
                 .recv_timeout(crate::support::PROGRAM_DEADLINE)
                 .is_ok()
             {
-                std::thread::sleep(delay);
+                wait_out(delay);
                 writer.write_all(&bytes)
             } else {
                 Ok(())

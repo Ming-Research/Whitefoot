@@ -1334,9 +1334,7 @@ theorem unshared_root {n : Machine P} {x : ObjId} {ob : Obj} {p : Place} (h : n.
 theorem goodView {n : Machine P} (g : n.Cleanable) : (view n).Good := by
   refine ⟨⟨n.store, g.distinct.roots, fun _ => rfl, fun x ob hx lv => ?_⟩, fun r h hr x hx => ?_,
     fun r h hr un x hx => ?_, g.owned.objects, fun o q owes => ?_⟩
-  · rw [g.counted x ob hx lv]
-    unfold handlesHeld storeHandles
-    omega
+  · exact g.counted x ob hx lv
   · exact g.owned.live _ (StrandLocal.mem_of_root? hr) x hx
   · obtain ⟨ob, ho, _⟩ := g.owned.live _ (StrandLocal.mem_of_root? hr) x hx
     refine ⟨ob, ho, fun k => ?_⟩
@@ -1789,7 +1787,7 @@ theorem Moved.entry (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) {q : P
 theorem Moved.old (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) (s : StrandId) :
     n₀.splitCleanup none (strandEvents n.trace s) = n.splitCleanup none (strandEvents n.trace s) := by
   refine split_same h.unshared _ _ (fun e he y b kind => ?_) (by simp)
-  obtain ⟨ob, found, dead⟩ := g.lives e (List.mem_filter.mp he).1 y b kind
+  obtain ⟨ob, found, dead⟩ := g.lives s e he y b kind
   exact h.dead found dead
 
 theorem Moved.strands (h : Moved n st o x ks pend n₀ w) : n₀.strands = n.strands := by
@@ -1850,22 +1848,6 @@ structure Cleaned (n : Machine P) (st : Strand P) (before : List Pending) (x : P
   entries : ∀ q ∈ pend, n₁.cleanupEntry q = true
   brings : ∀ y r, x = .endOfLife y r → pend ≠ []
   ids : n₁.objects.map (·.1) = n.objects.map (·.1)
-
-theorem held_store (m : Machine P) (t : Store) (y : ObjId) :
-    handlesHeld ({ m with store := t } : Machine P) y + (storeHandles m.store).count y =
-      handlesHeld m y + (storeHandles t).count y := by
-  show ((storeHandles t).count y +
-      ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
-        st.result.toList.flatMap Held.handleList).count y +
-      (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count y) +
-      (m.strands.filter fun st => st.holding.contains y || st.mode.begun y).length) +
-      (storeHandles m.store).count y =
-    ((storeHandles m.store).count y +
-      ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
-        st.result.toList.flatMap Held.handleList).count y +
-      (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count y) +
-      (m.strands.filter fun st => st.holding.contains y || st.mode.begun y).length) + (storeHandles t).count y
-  omega
 
 theorem filter_none {f : Pending → Bool} {L : List Pending} (h : ∀ q ∈ L, f q = true) :
     L.filter (fun q => !f q) = [] :=
@@ -2061,25 +2043,7 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
       ?_, ?_⟩
     · obtain ⟨ob, hob, lv', sum⟩ := h.counted y ob' hy lv
       have was := g.counted y ob hob lv'
-      have moved := held_store (n₀.setStrand new) n.store y
-      have same : handlesHeld ({ n₀.setStrand new with store := n.store } : Machine P) y = handlesHeld n y := by
-        refine ReplayOwed.handlesHeld_map (f := fun t => if t.id == new.id then new else t) y rfl ?_ ?_ ?_ ?_
-        · show n₀.strands.map _ = n.strands.map _
-          rw [h.strands]
-        · intro t ht
-          by_cases e : t.id = st.id
-          · have same : t = st := ReplayOwed.sameId g.distinct.strands ht f.mem e
-            subst same
-            rw [hnew]
-            simp
-          · simp [newId, e]
-        · show n₀.ended = n.ended
-          rw [h.shape]
-        · show n₀.endedByHost = n.endedByHost
-          rw [h.shape]
-      rw [same] at moved
-      have store : (n₀.setStrand new).store = n₀.store := rfl
-      rw [store] at moved
+      show (storeHandles n₀.store).count y ≤ ob'.handles
       omega
     · refine List.any_eq_false.mpr fun y hy => ?_
       obtain ⟨ob, ho, k⟩ := good.inner r v hr un y hy
@@ -2185,10 +2149,11 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
         exact absurd none (by simp)
       · exact g.done t (others t (List.mem_append_right _ ht')).2 completed
     · exact (congrArg Machine.record h.shape).trans g.recorded
-    · intro e he y b kind
+    · intro s e he y b kind
+      obtain ⟨he, own⟩ := List.mem_filter.mp he
       have he' : e ∈ n.trace.toList ++ ks.map (event st.id (n.originOf st.id)) := h.trace ▸ he
       rcases List.mem_append.mp he' with he' | he'
-      · obtain ⟨ob, found, dead⟩ := g.lives e he' y b kind
+      · obtain ⟨ob, found, dead⟩ := g.lives s e (List.mem_filter.mpr ⟨he', own⟩) y b kind
         exact ⟨ob, (h.dead found dead).trans found, dead⟩
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he'
         exact h.lives y b (show EvKind.endOfLife y b ∈ ks from kind ▸ hk)

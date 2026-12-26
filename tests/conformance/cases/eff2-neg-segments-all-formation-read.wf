@@ -1,0 +1,12 @@
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch(s: &Segments<u64>) -> result: unit pure {
+  ignore(run: &s^.all);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

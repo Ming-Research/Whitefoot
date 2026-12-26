@@ -1,4 +1,4 @@
-fn replace_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_last(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {

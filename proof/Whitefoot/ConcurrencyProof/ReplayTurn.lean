@@ -74,6 +74,12 @@ theorem noteSet (S : Stage b z v q current u w m n) {s s₂ : StrandId} {ks ks�
     Stage b z v q current u w ((m.emit s ks).setStrand x) ((n.emit s₂ ks₂).setStrand x₂) :=
   (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
 
+theorem noteSite (S : Stage b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
+    (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) {site site₂ : Nat} {pt pt₂ : P} (x x₂ : Strand P) :
+    Stage b z v q current u w (((m.emit s ks).noteLaunch o site pt).setStrand x)
+      (((n.emit s₂ ks₂).noteLaunch o₂ site₂ pt₂).setStrand x₂) :=
+  (S.note s s₂ (ks₂ := ks₂) silent).same rfl rfl rfl rfl rfl rfl rfl rfl
+
 theorem noteCount (S : Stage b z v q current u w m n) {s s₂ o o₂ : StrandId} {ks ks₂ : List EvKind}
     (silent : ∀ k ∈ ks, ChildEvents.NonAcc k) (c c₂ : Counts) (x x₂ : Strand P) :
     Stage b z v q current u w (((m.emit s ks).setCounts o c).setStrand x)
@@ -229,7 +235,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
       cases yes
     cases stepU
     cases stepW
-    refine noteSet (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
+    refine noteSite (inOrderStage (s := b.starter.id) _ T.young T.below T.originU T.originW T.foundU T.foundW
       members _ _ 0
       (counted S f.origin f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
@@ -278,7 +284,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     case isFalse => cases stepW
     cases stepU
     cases stepW
-    cases he : ends.isEmpty
+    cases he : (ends.map (Root.binding f.act)).isEmpty
     · simp only [Bool.false_eq_true, ↓reduceIte]
       refine noteSet S ?_ _ _
       intro k hk x eq

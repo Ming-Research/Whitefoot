@@ -30,8 +30,9 @@ use std::sync::LazyLock;
 
 mod generated {
     use super::{
-        Capability, Cells, Changes, Droppable, Equality, Form, Layout, Measure, Modifiers, Parts,
-        Placement, ReferenceOrigin, Release, Row, SharedAccess, Storage, Subscript, Table,
+        Capability, Cells, Changes, Droppable, Equality, Form, HostCells, Layout, Measure, Modifiers,
+        Parts, Placement, ReferenceOrigin, Release, Row, Settles, SharedAccess, Storage, Subscript,
+        Table,
     };
 
     include!(concat!(env!("OUT_DIR"), "/type_properties.rs"));
@@ -194,6 +195,15 @@ pub(crate) enum Changes {
     NotApplicable,
 }
 
+/// A Settles once cell.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Settles {
+    Yes,
+    No,
+    ByHostTable,
+    NotApplicable,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SharedAccess {
     None,
@@ -237,6 +247,7 @@ pub(crate) struct Cells {
     pub(crate) measures: Vec<Measure>,
     pub(crate) release: Vec<Release>,
     pub(crate) changes: Vec<Changes>,
+    pub(crate) settles: Vec<Settles>,
     pub(crate) shared_access: Vec<SharedAccess>,
     pub(crate) layout: Vec<Layout>,
     pub(crate) reference_origin: Vec<ReferenceOrigin>,
@@ -255,6 +266,16 @@ pub(crate) struct Modifiers {
     pub(crate) nodrop: bool,
 }
 
+/// A host opaque struct's row of its module's table [PRE-2].
+#[derive(Clone, Debug)]
+pub(crate) struct HostCells {
+    /// The module below `std`.
+    pub(crate) module: String,
+    pub(crate) name: String,
+    pub(crate) changes: Changes,
+    pub(crate) settles: Settles,
+}
+
 /// The type property table, appendix B's row and the facts of the
 /// declarations its cells read.
 #[derive(Clone, Debug)]
@@ -264,9 +285,8 @@ pub(crate) struct Table {
     /// The host structs appendix B's row names, each as its module below
     /// `std` and its name.
     pub(crate) host_row_names: Vec<(String, String)>,
-    /// Each host opaque struct's Changes by itself cell, `yes` or `no`,
-    /// from its module's table [PRE-2].
-    pub(crate) host_changes: Vec<(String, String, Changes)>,
+    /// Each host opaque struct's row of its module's table [PRE-2].
+    pub(crate) host_cells: Vec<HostCells>,
     /// The modifiers of appendix A's opaque structs, by name.
     pub(crate) prelude_modifiers: Vec<(String, Modifiers)>,
 }
@@ -295,10 +315,10 @@ impl Table {
             .unwrap_or_default()
     }
 
-    fn host_changes(&self, module: &str, name: &str) -> bool {
-        self.host_changes
+    fn host_cells_of(&self, module: &str, name: &str) -> Option<&HostCells> {
+        self.host_cells
             .iter()
-            .any(|(m, n, cell)| *cell == Changes::Yes && m == module && n == name)
+            .find(|cells| cells.module == module && cells.name == name)
     }
 
     fn names_host_struct(&self, module: &str, name: &str) -> bool {
@@ -804,6 +824,13 @@ impl<V: Types> Resolver<'_, V> {
         Some(true)
     }
 
+    /// Whether a range step forms a reference over a place of the type
+    /// [REF-4]: its Reference origin cell gives a range kind.
+    pub(crate) fn has_range_kind(&self, ty: V::Ty) -> Option<bool> {
+        let (_, row) = self.described(ty)?;
+        Some(row.cells.reference_origin.iter().any(|origin| *origin != ReferenceOrigin::None))
+    }
+
     /// Whether the type's own storage is on the heap [PROG-5]: its Storage
     /// cell holds a cell's storage.
     pub(crate) fn heap_storage(&self, ty: V::Ty) -> Option<bool> {
@@ -895,15 +922,29 @@ impl<V: Types> Resolver<'_, V> {
         let (kind, row) = self.described(ty)?;
         Some(row.cells.changes.iter().any(|changes| match changes {
             Changes::Yes => true,
-            Changes::ByHostTable => match &kind {
-                Kind::Struct { declared, .. } => declared
-                    .host
-                    .as_ref()
-                    .is_some_and(|(module, name)| self.table.host_changes(module, name)),
-                _ => false,
-            },
+            Changes::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.changes == Changes::Yes),
             _ => false,
         }))
+    }
+
+    /// The type's Settles once cell, `by host table` read from its host
+    /// module's table.
+    pub(crate) fn settles_once(&self, ty: V::Ty) -> Option<bool> {
+        let (kind, row) = self.described(ty)?;
+        Some(row.cells.settles.iter().any(|settles| match settles {
+            Settles::Yes => true,
+            Settles::ByHostTable => self.host_cells_of(&kind).is_some_and(|cells| cells.settles == Settles::Yes),
+            _ => false,
+        }))
+    }
+
+    /// The row a host module's table gives the type, for one it declares.
+    fn host_cells_of(&self, kind: &Kind<V::Ty>) -> Option<&HostCells> {
+        let Kind::Struct { declared, .. } = kind else {
+            return None;
+        };
+        let (module, name) = declared.host.as_ref()?;
+        self.table.host_cells_of(module, name)
     }
 
     /// Whether a part the type reaches, owned or reached through a handle or

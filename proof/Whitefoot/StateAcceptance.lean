@@ -16,10 +16,9 @@ state may know more than it did at the start, such as what another join gave.
 `callRejections` checks the requirements of these calls (`SrcCode.owedCalls`),
 and after them the type invariants each callee's parameters carry [REL-3].
 Before using it for source acceptance, check the flow into each reachable
-point, that each join tells its inputs apart (`sharedInputs`), and match
-source calls against the same list. An incomplete projection gives no source
-verdict, and neither does one with a step that is not formed
-(`unformedSteps`).
+point, and match source calls against the same list. An incomplete
+projection gives no source verdict, and neither does one with a step that is
+not formed (`unformedSteps`).
 -/
 
 namespace Kernel
@@ -29,11 +28,10 @@ variable {σ : StateSetting}
 /-- Points where the symbolic projection stops short [STATE-1, STATE-4].
 Start with every function entry and follow the destinations of the
 reachable edges recorded by `buildFn`. Each needs a state. A test needs an
-edge for each outcome, both of a conditional and every arm of a `match`, even
-when two of them go to the same point. A conditional and a `match` test their
-value at `testPhase`. A propagation, from the point that has its operand's
-value, needs the edge of a success, and that of a failure where the return
-the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
+edge for each outcome, both of a conditional and every arm of a `match`. A
+conditional and a `match` test their value at `testPhase`. A propagation, from
+the point that has its operand's value, needs the edge of a success, and that
+of a failure where the return the failure makes goes on (`leavesVia`) [ERR-3]. A return needs its edge where
 it goes on too, or where its expression enters a function or makes an object
 first, one expression of a result list at a time (`listStage?`), as does the
 join of the calls its activation started (phase 9). Where
@@ -53,11 +51,12 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
         let stmt := s.stmt
         let scope := scopeAt f p.pos
         let edges := c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []
-        let tests := p.phase == testPhase prm src scope stmt
+        let tests := p.phase == testPhase prm src p.fn scope stmt
         -- The second row of a statement that moves a part is its phase-0 row.
         let own := if p.phase == afterPartMove then 0 else p.phase
         let ends := p.phase == 0 && (partMove? scope stmt).isSome
-        let goesOn := (leavesVia prm f { p with phase := own }).isSome
+        let goesOn := (leavesVia prm f stmt { p with phase := own }
+          (takenAt prm src p.fn f.body stmt p.pos own)).isSome
         -- The edges a point needs, and the ends of its activation.
         let outcomes : Option (List Nat × List Nat) := match (testKind? stmt).getD stmt.prod, p.phase with
           | _, 4 => some ([], [0])
@@ -66,12 +65,12 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
           | "if_stmt", _ => if tests then some ([0, 1], []) else none
           | "match_stmt", _ => if tests then some (List.range (armsOf stmt).length, []) else none
           | "let_stmt", _ => (propagated? stmt).bind fun e =>
-              if p.phase != valuePhase prm src scope stmt (some e) then none
+              if p.phase != valuePhase prm src p.fn scope stmt (some e) then none
               else some (if goesOn then ([0, 1], []) else ([0], [1]))
           | "return_stmt", _ =>
               let first := own == 0 && (stmt.kids.filter (·.prod == "expr")).any fun e =>
-                (callOf prm src e).isSome || (objectOf prm src e).isSome
-              if (listStage? prm src stmt p.phase).isSome then some ([0], [])
+                callsFunction prm src p.fn e || (objectOf prm src e).isSome
+              if (listStage? prm src p.fn stmt p.phase).isSome then some ([0], [])
               else if ends then none else some (if goesOn || first then ([0], []) else ([], [0]))
           | _, _ => none
         match outcomes with
@@ -79,13 +78,6 @@ def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : L
             !(exits.all fun k => c.exits.any fun x =>
               x.arrive.src == p && x.arrive.choice == some k && c.table.any (·.1 == x.point))
         | none => edges.isEmpty
-
-/-- The join points that two edges from one point reach [STATE-4], as the
-arms of a `match` do where both do nothing. A join's input is known by the
-point it comes from (`arrivalStep`), which does not tell such edges apart, so
-the symbolic code says of no arrival there which input it took. -/
-def sharedInputs (c : SrcCode σ) : List SourcePt :=
-  (c.joins.map (·.1)).filter fun p => !decide (c.preds p).Nodup
 
 /-- Every continuation of a symbolic code, in the code's order: its point, the
 acts that evaluate the call's arguments and what the call is given. -/
@@ -104,9 +96,10 @@ def SrcCode.owedCalls (c : SrcCode σ) : List (SPt × List (Act σ) × CallInfo 
 /-- Calls missing from the list that `callRejections` visits [REL-3, REL-6].
 Read the sites from each statement's own syntax, independently of the
 edges that argument evaluation can project. A call of a function has to be
-listed even when its declaration could not be read. Operations executed directly
-by the rows owe a check here only if their declaration has requirements or
-type invariants at its boundary.
+listed even when its declaration could not be read, and so has one of a
+function with no source body, whose calls the projection has no edges for.
+Operations executed directly by the rows owe a check here only if their
+declaration has requirements or type invariants at its boundary.
 Match each occurrence once by caller, position and resolved callee, a
 statement that moves a part calling from its second row. -/
 def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
@@ -125,6 +118,7 @@ def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c
             | .operation row =>
               if (sp.declared row).any (fun d => !d.contract.requires.isEmpty ||
                   !(invariantPositions σ.toRelSetting d.ctx).isEmpty) then some (p, row) else none
+            | .external g => some (p, g)
             | .unresolved why => some (p, why)
             | _ => none
   c.owedCalls.foldl (fun (pending : List (SPt × String)) (p, _, info) =>
@@ -182,11 +176,13 @@ theorem codeFormed_of {c : SrcCode σ} {derives : State σ → Obligation → Bo
 reads it, the literal itself for a literal: a derivation reads a relation by
 the names in scope. The binding's root and version are named after `root` and
 `ver`, the root apart from every root the state's nodes read, so no node's
-content reads the place of a root that has none. Only a judgment sees it. -/
+content reads the place of a root that has none, and from every root a name
+reads, so no name but the binding's own comes to have a value. Only a judgment
+sees it. -/
 def State.bindOperand (st : State σ) (root ver v : String) : State σ × Term :=
   match st.termOf v with
   | .name x =>
-    let r := st.unused root (st.names.map (·.1) ++ st.nodeRoots)
+    let r := st.unused root (st.names.map (·.1) ++ st.names.map (·.2) ++ st.nodeRoots)
     (st.declare r r x (st.unused ver [r]), .name r)
   | literal => (st, literal)
 

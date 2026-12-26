@@ -33,7 +33,8 @@ rule OP-4
 outside OP-4 05c9c1145cdb13d6 named consts: outside the first phase
 outside OP-4 12df3ab77b3bf635 run selectors: outside the first phase
 outside OP-4 e06348a505fb4d3a run selectors: outside the first phase
-outside OP-4 289220d54d46656f run selectors: outside the first phase
+outside OP-4 302da2c0843ef441 run selectors: outside the first phase
+outside OP-4 df12ec22157d6592 run selectors: outside the first phase
 outside OP-4 3a8dfb7783938ef2 concurrent maps: outside the first phase
 outside OP-4 c64f316138920ce9 capacity and storage, which the model does not describe
 outside OP-4 a73aa9d4653c60b0 runtime-capacity shapes: outside the first phase

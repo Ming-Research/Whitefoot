@@ -15,19 +15,23 @@ has isolated.
 name ending in `-neg` must be refused; the others say in the text what each rule
 set answers.
 
+[`CHECKER-GAPS.md`](CHECKER-GAPS.md) holds the later work on fourteen gaps of the
+new checker in joins, slices, loops, permission and definitions, with what
+closing them changed over the corpus and these programs.
+
 ## What is left
 
 Everything only the active checker proves or permits, or the new one does not answer, over
 the three programs with the present rules (2026-12-24, run
-51557240617). No obligation
+51557240617; `eval` is from run 51902610785, and unproved since `afd2dcac3`,
+`../checking-growth/README.md`). No obligation
 the active checker refutes is proved by the new one. "Rewrite" is a change of the program;
 "Forms to rewrite at the switch" gives each, and says which can be made now.
 
 | Program | Function | Obligation | Belongs to |
 |---|---|---|---|
 | Firn, Halo | `move_results` | the domain of `dest + i`; the bound of the subscript `[d]` | rewrite, now |
-| Firn | `answer_call` | the postcondition: the log is no shorter than at entry | #1955: the contract of a function-kind parameter |
-| Firn | `answer_call_entries` | the postcondition: `slots` keeps its length | #1955 |
+| Firn | `eval` | `invariant aligned`, `restore_access_entries`' requirement (two), `answer_call_entries`' requirement | bind one object in the `atomic` |
 | Firn | `run_del` | `&slots^[at]` | bind one object in the `atomic` |
 | Firn | `run_exists` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement, `log_group_commit`'s requirement | bind one object in the `atomic` |
 | Firn | `run_msetnx` | `invariant aligned`, `invariant group_offset`, `refresh_access_at`'s requirement (two), `&slots^[rank]`, `invariant stored_group_offset`, `log_group_commit`'s requirement | bind one object in the `atomic` |
@@ -167,9 +171,10 @@ judged by its row alone, so two calls with one row, each accumulating the field
 the other reads, would be permitted wrongly (by reading, not run).
 
 Filling rows of a fixed width (`07-rows`) is permitted by the active checker
-only. The draft's way, a multiplied step in `apart`, is refused by RANGE-4 in
-the front end under both rule sets (`07-rows-apart`). No downstream loop needs it
-once the above are fixed.
+only without a certificate. The draft's way is a multiplied step in `apart`
+(`07-rows-apart`): the draft's rules accept it and the new checker proves the
+rows apart with it, while the active rules refuse it by RANGE-4. No downstream
+loop needs it once the above are fixed.
 
 The 415 loops named in #1704's background are of Snowghost's Paged port, whose
 source is not in the pinned revision. They match the port's own ledger,
@@ -208,8 +213,10 @@ of what #1704 had left open:
   With the first stated as an equality `17-wrap-wrap` is accepted and
   `classify_n_text` is proved (run 51538659372).
 - `answer_call` and `answer_call_entries`: each returns after a call through a
-  function-kind parameter, whose contract the new checker does not read
-  (`Unsupported::FormalContract`); `18-formal-ensures` shows it (run 51538659372).
+  function-kind parameter, whose contract the new checker did not read;
+  `18-formal-ensures` shows it (run 51538659372). It reads it since item 1955, and
+  both postconditions are proved (run 51902610785,
+  `../formal-contracts/README.md`).
 - `match_all`'s loop, and the other loops only the active checker permits: the
   permission is judged without the fact sources, so the exact products that keep
   the ranges apart are unknown. With the sources read, no loop of the three
@@ -310,10 +317,17 @@ such joins: 30,651 to 30,655 forms, 60,889 to 60,897 theory calls, 700,753 to
 
 ## A loop with `apart`
 
-`08-scatter-slices` still stops as unsupported (`RangeOrdinaryGoal`) under both rule
-sets, while the new checker proves its four obligations: under the draft's rules a
-loop with `apart` keeps the active checker's verdict whole. Without `apart` the
-draft's rules accept it (run 51543474835). #1972 owns this, after #1945.
+`08-scatter-slices` stops as unsupported (`RangeOrdinaryGoal`) under the active rules.
+Under the draft's rules the new checker proves its four obligations and judges the
+certificate itself (#1972), and rejects it at PAR-3 (active id RANGE-5). The requirement
+says that no two iterations share both the row and the column, while two places are
+separated only where one of their positions is proved to differ (decision
+`one-proved-separation`), and here neither is. Under a requirement that no two
+iterations share the row, the same loop is accepted, and so is the table as one array
+indexed by `8_u64 * r + c` under a requirement that no two iterations share that offset.
+The conformance cases `par3-neg-two-positions-only-together-separate`,
+`par3-pos-one-position-alone-separates` and `par3-pos-one-offset-of-two-numbers-separates`
+hold the three. Without `apart` the draft's rules accept the program (run 51543474835).
 
 ## Work without a memo
 

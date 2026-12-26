@@ -94,11 +94,13 @@ def objectRead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
 
 /-- What the kernel decides of the types a reading gives a source that
 constructs no value, borrows no run of elements and has no function of
-several results. -/
+several results. `pageTy` gives the type of each page it selects. -/
 structure TypingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (typeAt : Tree → Option σ.Ty)
-    (rootTy : SourceFn → String → Option σ.Ty) (known : KnownRows σ) : Prop where
+    (rootTy : SourceFn → String → Option σ.Ty) (known : KnownRows σ)
+    (pageTy : σ.Ty → Option σ.Ty := fun _ => none) : Prop where
+  pages : PageTypes pageTy
   signatures : (src.decls.all (signatureRead sp typeAt)) = true
-  expressions : (src.fns.all fun f => givesB (typeEquations prm sp src f (rootTy f))) = true
+  expressions : (src.fns.all fun f => givesB (typeEquations prm sp src f (rootTy f) pageTy)) = true
   borrows : (src.fns.all fun f => (typedExprs f).all (borrowRead sp f)) = true
   passed : (src.fns.all fun f => fixesB (passedEquations prm sp src f)) = true
   rows : (src.fns.all fun f => (typedExprs f).all (rowRead known prm sp src f)) = true
@@ -117,7 +119,7 @@ theorem map_some_inj {α : Type} : ∀ {a b : List α}, a.map some = b.map some 
 
 theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {typeAt : Tree → Option σ.Ty}
     {rootTy : SourceFn → String → Option σ.Ty} {known : KnownRows σ}
-    (facts : TypingFacts src prm sp typeAt rootTy known)
+    {pageTy : σ.Ty → Option σ.Ty} (facts : TypingFacts src prm sp typeAt rootTy known pageTy)
     (typed : ∀ k ∈ known, ∀ (ws : List Owned) (w : Owned),
       TypedAs σ k.2.1 ws → σ.apply k.1 ws = some w → σ.typed w k.2.2 = true)
     (handles : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ o, σ.typed (.handle o) t = true)
@@ -132,7 +134,7 @@ theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePar
     unfold signatureRead at h
     simp only [hp, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h
     exact ⟨h.1, fixesB_iff.mp h.2⟩
-  expressions f hf := ⟨rootTy f, gives_of_givesB (List.all_eq_true.mp facts.expressions f hf)⟩
+  expressions f hf := ⟨rootTy f, pageTy, facts.pages, gives_of_givesB (List.all_eq_true.mp facts.expressions f hf)⟩
   borrows := by
     intro f hf x hx p ty hp he
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
@@ -391,6 +393,7 @@ def firstTypeAt (n : Tree) : Option firstCaseStateSetting.Ty := (firstCaseTyOf (
 theorem firstCaseTypingFacts :
     TypingFacts firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstTypeAt
       (fun f b => List.lookup b (firstCaseBindings firstCaseParams firstCaseSource f)) firstRows where
+  pages := PageTypes.none
   signatures := by decide +kernel
   expressions := by decide +kernel
   borrows := by decide +kernel
@@ -526,6 +529,7 @@ def secondTypeAt (n : Tree) : Option secondCaseStateSetting.Ty :=
 theorem secondCaseTypingFacts :
     TypingFacts secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) secondTypeAt
       (fun f b => List.lookup b (secondCaseBindings secondCaseSource f)) secondRows where
+  pages := PageTypes.none
   signatures := by decide +kernel
   expressions := by decide +kernel
   borrows := by decide +kernel

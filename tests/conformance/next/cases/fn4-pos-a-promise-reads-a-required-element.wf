@@ -1,0 +1,20 @@
+interface Width {
+  fn width(rows: &[Slots<u8, 8>], i: u64) -> result: u64 reads(rows) contract {
+    requires i < rows^.len;
+    ensures result <= rows^[i].len;
+  };
+}
+
+fn zero(rows: &[Slots<u8, 8>], i: u64) -> result: u64 pure contract {
+  ensures result == 0_u64;
+} {
+  return 0_u64;
+}
+
+binding Zero : Width {
+  width = zero;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -9,7 +9,7 @@ use super::super::audit::audit;
 use super::super::obligations::{self, RecordKind};
 use super::super::{Slot, separations};
 use super::{KeptForm, forms_of, kept};
-use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedSeparationJudgment};
+use crate::semantic::model::{BindingId, CheckedCallAccess, CheckedReferenceHolder, CheckedSeparationJudgment};
 use crate::semantic::place_graph::counted;
 
 const CELLS: &str = "struct Cell {
@@ -93,7 +93,9 @@ fn a_judgment_of_a_place_the_state_does_not_name_is_listed_as_unresolved() {
             CheckedSeparationJudgment::Call { left, .. } => {
                 *left = CheckedCallAccess::Below { argument: 0, steps: None };
             }
-            CheckedSeparationJudgment::Preserved { holder, .. } => *holder = BindingId(u32::MAX),
+            CheckedSeparationJudgment::Preserved { holder, .. } => {
+                *holder = CheckedReferenceHolder::Variable(BindingId(u32::MAX));
+            },
             other => panic!("{other:?} is not posed by the program"),
         }
         let sources = judged(&unnamed);

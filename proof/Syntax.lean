@@ -1,6 +1,7 @@
 import Overlay
 import Whitefoot.Delivery
 import Whitefoot.Example
+import Whitefoot.Prelude.Cancellation
 import Whitefoot.Prelude.Records
 
 /-!
@@ -17,7 +18,7 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    each decision whose arms share a `SELECT_2` row.
 3. It judges every conformance case of the overlay, which `Overlay.load`
    has `.github/check-spec-next.py --overlay` write from the manifest and the
-   draft's verdict ledger and reads, by the syntactic stages,
+   draft's verdict ledger and ready lines and reads, by the syntactic stages,
    and compares the result with the case's expected verdict. An accept or run case, and a reject case
    whose rule a later stage judges, passes every syntactic stage. A reject
    case whose rule is a lexical or grammar rule fails, in some segment or
@@ -25,12 +26,7 @@ lexical structure and the grammar of `spec/next/` (part L2) three ways.
    lexical formation, terminal membership, the value of a literal,
    derivation or the canonical rendering. Which rule a class's failure cites,
    and which of several defects comes first, attribute a rejection and are
-   not compared. A case `Whitefoot/waiting.txt` lists is compared with the
-   rule that file gives it, the one the draft's text cites, which the
-   ledger does not hold while the draft front end does not reach it; a
-   listed case whose overlay already cites that rule is a difference, so a
-   line leaves the list when its entry enters the ledger or its case
-   changes.
+   not compared.
 
 It exits 1 on any difference, and prints the cases it leaves uncompared.
 -/
@@ -366,6 +362,16 @@ private def preludeMatches (lines : List String) : Bool := Id.run do
       x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
         Tree.sameList x.contract.toList y.contract.toList
 
+/-- Whether the cancellation functions' lines in the model
+(`Prelude/Cancellation.lean`) are appendix B's: the three structs lie in the
+record of `std::time`, and the bodies are the module's one other fence. -/
+private def cancellationMatches (lines : List String) : Bool := Id.run do
+  let marker := "`std::time`, the record `time/module.wfm`:"
+  let section_ := ((lines.dropWhile (· != marker)).drop 1).takeWhile fun l => !(l.startsWith "`std::")
+  let [_, record, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
+  return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
+    (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
+
 def main : IO UInt32 := do
   let mut problems : Array String := #[]
   -- 1. The fences.
@@ -384,6 +390,8 @@ def main : IO UInt32 := do
     problems := problems.push "EX-1: the lines of Whitefoot/Example.lean are not the appendix's fence"
   if !preludeMatches appendix then
     problems := problems.push "PRE-1: the appendix and the modeled declarations differ"
+  if !cancellationMatches appendix then
+    problems := problems.push "PRE-2: the appendix and the modeled bodies of the cancellation functions differ"
   -- 2. Strong LL(2).
   IO.println s!"syntax: {ntNames.length} nonterminals, {bnf.length} lowered rules, {grammarTerms.length} terminal predicates"
   if first2?.isNone then problems := problems.push "grammar: FIRST_2 does not settle"
@@ -396,15 +404,6 @@ def main : IO UInt32 := do
         if !ntNames.contains m then problems := problems.push s!"grammar: {r.lhs} refers to {m}, which no production defines"
   IO.println s!"syntax: strongLL2 = {strongLL2}"
   -- 3. The cases.
-  -- The cases whose draft verdict waits for the draft front end.
-  let mut waiting : List (String × String) := []
-  for line in (← IO.FS.readFile "Whitefoot/waiting.txt").splitOn "\n" do
-    let ws := (line.splitOn " ").filter (· != "")
-    if ws.isEmpty || (ws.headD "").startsWith "#" then continue
-    match ws with
-    | [id, rule] => waiting := waiting ++ [(id, rule)]
-    | _ => problems := problems.push s!"waiting: not `CASE RULE`: {line}"
-  let mut waitingSeen : List String := []
   match ← Overlay.load with
   | .error why => problems := problems.push s!"overlay: {why}"
   | .ok cases =>
@@ -415,14 +414,8 @@ def main : IO UInt32 := do
     for c in cases do
       let id := c.id
       let source := c.source
-      let mut expect := c.kind
-      let mut rejections := c.rejections
-      if let some rule := List.lookup id waiting then
-        waitingSeen := id :: waitingSeen
-        if rejections.any (·.contains rule) then
-          problems := problems.push s!"waiting: the overlay of {id} already cites {rule}; remove its line"
-        expect := "reject"
-        rejections := [[rule]]
+      let expect := c.kind
+      let rejections := c.rejections
       let records ← caseRecords source
       let judged := judgeCase records
       compared := compared + 1
@@ -445,9 +438,6 @@ def main : IO UInt32 := do
     IO.println (s!"syntax: {compared} cases judged, {differences.size} differ; {uncompared.size} cases pass the " ++
       s!"syntactic stages and wait for the context of parts L3 and L13 for {", ".intercalate contextRules}")
     for d in differences do problems := problems.push s!"case {d}"
-    for (id, _) in waiting do
-      if !waitingSeen.contains id then problems := problems.push s!"waiting: {id} is no case of the overlay"
-    IO.println s!"syntax: {waitingSeen.length} cases compared with the rule the draft's text cites (Whitefoot/waiting.txt)"
   if problems.isEmpty then
     IO.println "syntax: no differences"
     return 0

@@ -43,14 +43,14 @@ variable the program declares. -/
 theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : d.b.isRef g.name = true := by
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have declared : FirstEvent.Declared d.b (d.captures pre).input := by
     rw [(d.capturePositions pre).2.2.1]
     apply Joins.fold_inv (FirstEvent.Declared d.b)
     · exact FirstEvent.declared_at names typed d.body hj (Realized.ins_of_stateAt d.body d.state)
     · intro z hz e he
       exact FirstEvent.Declared.event (c := d.context) hz e
-        (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) (hp.subset he)).1
+        (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole (hp.subset he))).1
   exact declared g mem
 
 /-- So its name is no machine name and no argument temporary. -/
@@ -538,21 +538,21 @@ theorem typedAt_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (ex : s.placeExists q = true) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-  obtain ⟨ty, plain, e, el⟩ := RowEdit.storage_facts base
+  obtain ⟨⟨r, p⟩, ws, t, rfl, path, ty⟩ := wordPos_iff.mp word
   unfold RowEdit.addressTy at ty
   cases h0 : rt r with
   | none => simp [h0] at ty
   | some t0 =>
     simp only [h0, Option.bind_some] at ty
-    have owned := owned_prefix (r := r) (p := p ++ [i]) ex
+    have owned := owned_prefix (r := r) (p := p ++ ws) ex
     have w : RowKept.walk tc s ⟨r, []⟩ t0 p = some t :=
       route_walk p.length p (Nat.le_refl _) ⟨r, []⟩ t0 t ty (fun k hk => by
+        have pos := List.length_pos_iff.mpr (wordPath_ne path)
         have here := owned k (by simp only [List.length_append]; omega)
         rw [List.take_append_of_le_length (Nat.le_of_lt hk)] at here
         simpa [below_nil, Place.below] using here)
-    exact wordTyped_iff.mpr ⟨⟨r, p⟩, i, t0, t, rfl, lt, rfl, h0,
-      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el]⟩
+    exact wordTyped_iff.mpr ⟨⟨r, p⟩, ws, t0, t, rfl, path, rfl, h0,
+      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w⟩
 
 /-- A reference to a placed selection which exists is typed there, as a part of its root's type
 or as a word. -/
@@ -579,7 +579,7 @@ theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
     holderTyped tc s rt b act h = true := by
   obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_iff.mp qualified
   simp only [holderTyped, decl]
-  have ranged {c : Place} {es : List Place} (z : sel = .elems c es) :
+  have ranged {c : RunBase} {es : List Place} (z : sel = .elems c es) :
       RowEdit.selectionTyped tc s rt t sel = true := by
     subst z
     rcases typed with typed | ⟨_, placed⟩
@@ -694,7 +694,8 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         omega
     have hsx : s' = x.after := hs.trans xend.symm
     subst hsx
-    have acts := d.toRowRun.stepChecks.1
+    have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+    have acts := (d.toRowRun.asWhole begins).stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
     obtain ⟨o, waiting, state⟩ := atomic_control acts.2 only
     have wroot := wit.1.1
@@ -824,7 +825,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         wit.1.2.2.2.2.1 wit.1.2.2.2.2.2⟩
     intro outside
     have base' : (sel.capture base.selectors).base = base.base := congrArg RefSupport.base hb
-    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (outsideAct d.f.act)) = true := by
+    have outside' : (ts.all (outsideAct d.f.act) && base.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
       rw [← hp, ← base']
       exact outside
     have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
@@ -843,7 +844,7 @@ accesses and the places the formation selects (`rowLastBinding_at`). -/
 theorem rowLastBinding_of (induct : RowSharingInduction) (present : RowFormedPlacesPresent) :
     RowLastBinding := by
   intro C P Ty _ _ d x h matched survives binds
-  exact rowLastBinding_at induct d x h (present C P Ty d x) matched survives binds
+  exact rowLastBinding_at induct d.toRowContext x h (present C P Ty d x) matched survives binds
 
 end Conclusion
 

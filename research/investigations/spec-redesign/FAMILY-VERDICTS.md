@@ -30,7 +30,7 @@ range clauses are not. HOLD-1 is retired in the draft: the 26 HOLD cases are `re
 Each trial commit replaces the selection with a staged one (`TRIAL_STAGE`). It prints one line per function ("decides"
 before, "decided"/"kept" after, the first failure) and appends lines to the ledger files:
 
-- every ready line of the family's records (`T3-READY-LINES.jsonl`, `T4-READY-LINES.jsonl`, the ready lines in
+- every ready line of the family's records (`tests/conformance/next/ready/t3.jsonl`, `tests/conformance/next/ready/t4.jsonl`, the ready lines in
   `T1-TARGETS.md`);
 - the pending lines, entries then out of the ledger because the new checker did not reach them;
 - one line for each implicit manifest case of the family's rules, at its manifest verdict;
@@ -47,7 +47,7 @@ outcome.
 | [50797202675](https://github.com/Ming-Research/Whitefoot/actions/runs/50797202675) | 0d984a809 | stages I and II: also type invariants and carried records | 2717 | 260 |
 | [50795405807](https://github.com/Ming-Research/Whitefoot/actions/runs/50795405807) | b7d12bbad | all: also range clauses and the draft-only goals | 2712 | 296 (60 green entries) |
 
-In every stage, a certified loop keeps the active verdict, as today. Stage I decides 6569 functions where main decides
+In every stage, a certified loop keeps the active verdict, as it did until item 1972. Stage I decides 6569 functions where main decides
 6296. Stages I and II decide 6838.
 
 Item 842's own commits were judged by the fast check (`ledger/<id>`, one entry at a time), and the whole ledger by
@@ -122,7 +122,7 @@ capacity only where the argument is written. Fixed; the entries stay.
 
 ### Lines that moved into the ledger (52)
 
-From `T3-READY-LINES.jsonl` (39): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 13 that #796's
+From `tests/conformance/next/ready/t3.jsonl` (39): the 26 lines this stage reaches (`inv1-neg-l0-*`, `prf1-*`), and 13 that #796's
 later merges had already brought within reach (`call4-pos-*`, `fn10-neg-*`, `fn8-neg-*`, `fn9-neg-return-*`,
 `rel1-*`, four `type11-*`). On a commit with the lines but without the selection change the 26 fail and the others pass
 (run 50807671339). Item 891 moved two more of the latter, `fn8-neg-guard-through-rebound-local-holder` and
@@ -134,8 +134,8 @@ From `T1-TARGETS.md` (13): `ent5-pos-header-real-boundary`, `ent5-neg-offset-der
 fixes, `call4-neg-result-field-stored-in-array-element`, `rel2-pos-cancelling-products-fold-exactly` and the four
 `ent5-pos-header-*-certificate-deleted` new cases (run 50813755215).
 
-`const2-neg-enum-const-with-a-window-payload` (T4) passes but stays a ready line: it reaches its target only because
-the draft front end refuses every enum const (`T4-TARGETS.md`). The five passing pending type11 lines are left to item
+`const2-neg-enum-const-with-a-window-payload` (T4) passed only because the draft front end refused every enum const
+(`T4-TARGETS.md`), so it stayed a ready line here; it is in `t4.jsonl` since #1946 admitted them. The five passing pending type11 lines are left to item
 891. `msr4-pos-shift-quotient-digit-stored-as-byte-certificate-deleted` was not reached then and is in `t1.jsonl` since #1656.
 
 ## Stage II: type invariants
@@ -159,7 +159,7 @@ more green entries. On item 1103's code each reaches its target:
 
 ### Lines that moved into the ledger (40)
 
-32 of `T3-READY-LINES.jsonl`, 5 of `T4-READY-LINES.jsonl`, `ent5-neg-grow-then-element-write-invariant` (T1),
+32 of family T3's ready lines, 5 of T4's, `ent5-neg-grow-then-element-write-invariant` (T1),
 `share1-neg-frozen-range-type-invariant` (T7) and `range3-neg-helper-length-only` (T8). The 9 lines the trial reached
 are among them. The whole ledger reaches its targets with them (2928 entries, run 51362586708), but for
 `type11-neg-shared-close-function-actual`, which stopped as unsupported (run 51350170270) and went back to the ready lines.
@@ -181,20 +181,15 @@ Each of these cases had a target the redesigned rules do not give. The entry's `
 
 ### Lines about a type invariant that wait
 
-These lines of T3 and T4 about a type invariant wait:
+The three arena lines of stage III's table wait for the switch: the active front end refuses the form.
+`type11-neg-shared-close-function-actual` is in the ledger since item 1955.
 
-- `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
-- `type11-neg-payload-field-check-redundant`: no check outside a certificate is judged redundant yet [OP-5]; C8;
-- the three arena lines of stage III's table: the active front end refuses the form; the switch.
+### A constant of an invariant only the new checker forms
 
-### A constant that waits
-
-The new checker judges functions and no constant. A constant whose type declares an invariant that the active checker
-has no form of, one of a generic struct or of a relation wider than TYPE-11's comparison, therefore stops as unsupported
-(`UnjudgedConstantInvariant`), whether or not its value satisfies the invariant. The draft judges it [INV-2, CONST-2].
-It waits for the switch, item 480, which takes constants off the active checker. The test
-`a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported` pins the stop. An invariant inactive at
-the constant's instance [REL-3] is not owed and stops nothing.
+The new checker judges a constant's values against every invariant its type declares, at the declaration [INV-2,
+CONST-2]: one whose values satisfy it is accepted and one whose values do not is rejected at REL-6 (item 1946; the
+`inv2-*-a-constant-*` cases). Until then such a constant stopped as unsupported, whatever its values. An invariant
+inactive at the constant's instance [REL-3] is not owed.
 
 ### An element a function leaves broken
 
@@ -265,9 +260,9 @@ Deciding these functions with no other change broke 36 green entries. What each 
 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` | target corrected to reject PRF-1: the basis decides the invariant, so its certificate is redundant. `-one-object-without-certificate` is accepted, and `share2-pos-binding-named-only-in-needed-inactive-range-use-one-object` keeps the point where the certificate is needed |
 | `type11-neg-range-construction` | rejects, target kept |
 
-Two more entries changed. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
-is a guarded range fact over a write one arm makes, which DER-1 step 4 does not derive, and its run target waits for item
-1749 (T2-TARGETS.md, group G). `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
+Two more entries changed. `range5-pos-children-fresh-values` rejected at [REL-6]: its loop invariant
+is a guarded range fact over a write one arm makes, which DER-1 step 4 did not derive until item 1749 made an
+undecided guard a case to try; it runs since. `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
 postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
 
 70 ready lines reached their targets and moved to the ledger, 66 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
@@ -292,12 +287,10 @@ before item 1825 (run 51525747808), are accepted. The lines that wait, with the 
 | Lines | Stopped by | Waits for |
 | --- | --- | --- |
 | T2 groups B, C, E and `rel1-pos-range-clause-bool-disequality`, `rel2-pos-a-routed-postcondition-reads-one-element`, `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | the active formation refuses the relation at MSR-3, RANGE-1, OP-17 or GRAM-5 before the new checker runs | the switch |
-| `inv1-pos-*-arena-invariant-written-instance` (2), `inv1-neg-arena-invariant-step-names-no-first-value`, `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter`, `inv1-neg-loop-range-invariant-name-before-loop`, `-after-loop` | the active front end refuses at INV-1 or TYPE-11 | the switch |
+| `inv1-pos-*-arena-invariant-written-instance` (2), `prf1-pos-a-step-naming-an-inactive-type-invariant`, `prf1-pos-a-step-naming-an-invariant-over-a-const-parameter` | the active front end refuses at INV-1 or TYPE-11 | the switch |
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
-| `par3-pos-certificate-over-ordered-runs` and `share2-pos-binding-named-only-in-*-apart-use-one-object` (2) of T7, `range5-neg-order-changed-old-inverse` of T2 group F | the active rules judge `apart` | C9 |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |
-| `range5-pos-children-fresh-values` and `der1-pos-a-guarded-range-fact-after-one-arm-writes` of T2 group G | DER-1 step 4 has no case for an undecided guard: REL-6 | item 1749 |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
 argument) read the base's elements, since a read through a slice is a read of its base [REF-4]; each has a control that
@@ -306,7 +299,7 @@ rejects.
 ## Witness programs
 
 Each witness is a new case under `tests/conformance/next/cases/` with its control. Where the head reaches it, it is a
-`t3.jsonl` entry; otherwise it is a ready line in `T3-READY-LINES.jsonl`, whose row in `T3-TARGETS.md` says what it
+`t3.jsonl` entry; otherwise it is a ready line in `tests/conformance/next/ready/t3.jsonl`, whose row in `T3-TARGETS.md` says what it
 waits for. A negative case that reaches its rule only through an earlier refusal of its form waits with its positive
 case.
 
@@ -319,7 +312,7 @@ case.
 | O403 | `state3-pos-a-copy-given-from-both-arms-keeps-its-fields`, `state3-neg-an-arm-giving-a-new-value-keeps-no-equality` | accept; reject REL-6 at the call | a join keeps a value both inputs share [STATE-3, STATE-4]. A read after a move is an ordinary OWN-17 rejection, shown by the existing cases |
 | O415 | `rel1-pos-a-struct-equality-postcondition`, `rel1-neg-a-swapped-struct-equality-postcondition` | ready lines: FN-9 | REL-1 admits value equality of an equality type [OP-16] |
 | O420 | `rel6-pos-a-call-requirement-near-the-i128-maximum`, `-broken` | accept; reject REL-6 at the call | partial sums reaching 2^127 fold to the mathematical integer [REL-2]. Where a merged coefficient passes i128 the relation is unformed and the active verdict stands, which item 1653 takes (O5505) |
-| O434 | `fn4-pos-a-range-guarantee-bound-to-a-function-formal`, `fn4-neg-an-actual-requiring-more-than-the-formal`, `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | ready lines: RANGE-1 at the formal's range clause (run 50811135997) | REL-6 binds a formal's contract [FN-4]; the new checker stops at `Unsupported::FormalContract` |
+| O434 | `fn4-pos-a-range-guarantee-bound-to-a-function-formal`, `fn4-neg-an-actual-requiring-more-than-the-formal`, `fn4-neg-an-actual-guaranteeing-less-than-the-formal` | in the ledger since item 1955 | REL-6 judges a binding as one call of the actual [FN-4] |
 | O435 | `rel3-pos-an-option-route-at-a-bool-instance`, and the ready line of `fn9-neg-enum-generic-nondata-instance` | ready lines: FN-9 | the relation is formed at the symbolic instance and at each concrete one [REL-3]; Bool is an equality type [OP-16]. The active checker refuses at the `retain::<Bool>` call, node `1.0.4.0.0` of `retain` (run 50810345375), which the entry's obligation pair names |
 | O439 | `rel3-pos-a-later-postcondition-after-a-generic-route`, `rel3-neg-no-later-postcondition-after-a-generic-route` | ready lines: FN-9 refuses the routed postcondition over a `copy` parameter first | an unformed postcondition keeps the whole function at the active verdict under Draft (`Kept::Unformed`), so a shifted number cannot change a draft verdict |
 | O447 | `share2-pos-an-element-observed-before-an-append-one-object` | accept | HOLD-1 retires; the reference's use ends before the append |
@@ -342,7 +335,7 @@ case.
 | O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` is judged at its written body, where the step is active and the basis decides the target: redundant, PRF-1. The ledger has that target, and `share2-pos-binding-named-only-in-needed-inactive-range-use-one-object` is the accepted form | stage III |
 | O415 | REL-1 admits a value equality between two values of one non-integer type that has `==`: structs, enums and arrays of equality types [OP-16], and a type parameter at each concrete instance that has `==`, the symbolic instance taking it as an integer [REL-3]. The theory step reads such an equality as its parts' comparisons [DER-1]: a struct's field equalities, an enum's variant and its payload's, an array's elements'. A loop invariant compares with a copy taken before the loop, since `entry(...)` is only in postconditions [MSR-3]. No rule needs adding. The active formation refuses the form under Draft (FN-9), so its witnesses wait for the switch | witness table |
 | O420 | a requirement whose constants' partial sums reach 2^127 is judged exactly at a call, both ways. A merged coefficient beyond i128 makes the relation unformed (`relation/form.rs`, `Limit::BeyondI128`), and the function keeps the active verdict. REL-2 bounds no constant, so this is a remaining deviation, which item 1653 takes (O5505) | witness table, code reading |
-| O434 | REL-6 binds a function formal's contract [FN-4]. The active front end refuses the formal's range clause at RANGE-1, and the new checker stops at `Unsupported::FormalContract`. The three bindings wait for the switch | witness table |
+| O434 | REL-6 binds a function formal's contract [FN-4]. The active front end refuses the formal's range clause at RANGE-1. Under the draft's rules the new checker judges the three bindings since item 1955, each as one call of the actual | witness table |
 | O435 | the active checker refuses the routed postcondition at the Bool instance's call (FN-9). The draft forms it at the symbolic instance and at each concrete one [REL-3], and Bool is an equality type [OP-16], so `fn9-neg-enum-generic-nondata-instance`'s target is run 0. The ledger keeps the reached entry with an obligation pair beside a ready line (decision `a-reached-target-keeps-its-entry-beside-a-ready-line`) | REL-3, OP-16, witness table |
 | O439 | an unformed postcondition makes the whole function keep the active verdict under Draft (`Kept::Unformed`), so a shifted number cannot change a draft verdict. Its witnesses wait for the switch: the active formation refuses their routed postcondition over a `copy` parameter, which is O435 | `draft_acceptance.rs`, witness table |
 | O447 | gone with HOLD-1, which the draft retires: observing the one element and then appending is accepted | witness table |

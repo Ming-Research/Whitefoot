@@ -963,7 +963,9 @@ def terminatedHosts : Env :=
         (history n.trace).any (·.origin == [0])) == some true
 -- Corrected: the statements, and the pieces through `TakenFaithful`, speak of
 -- an execution the host has not terminated (`HostTerminated`), and the trace
--- of every final above holds the termination's event.
+-- of every final above holds the termination's event. Of a terminated one
+-- `TerminatedFollowsInOrder` speaks; `Fixtures/HostTermination.lean` checks
+-- both cases against it.
 #guard (explore localWrite terminatedLocal 80 (Machine.start localWrite)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
@@ -1211,7 +1213,7 @@ theorem copyListedSeparation :
       simpa using eq
   intro o n k k' p q x y _ hp hq proved
   rw [only hp, only hq] at proved
-  rcases proved with sep | ⟨l, _, _, cert, _, _⟩
+  rcases proved with sep | ⟨_, l, _, _, cert, _, _⟩
   · have e : addJudges.separate ["C"] ["C"] = .unproved := by decide +kernel
     rw [e] at sep
     cases sep

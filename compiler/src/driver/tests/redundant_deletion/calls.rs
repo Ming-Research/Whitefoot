@@ -1,7 +1,7 @@
 //! [OP-5, DIAG-3] a decided test whose condition calls a function: deleting
-//! the test would delete the call's writes, waits and postconditions. No fact
-//! source of the tests relates a call's `Bool` result to an edge yet, so the
-//! edges' relations are given here: the true edge's always holds.
+//! the test would delete the call's writes, waits and postconditions. What a
+//! deletion changes does not depend on what decides the test, so each repair
+//! here is the one of its condition decided true.
 //!
 //! A test can be decided for several reasons at once [OP-5], and its repair
 //! makes up for each: the program rewritten as the words direct is compared
@@ -10,20 +10,10 @@
 use super::{Carried, SourceInput, apply, canonical, checker_unit, limits, program, redundancy, span_of, spelled, text, with_main};
 use crate::diagnostic_repairs::redundant::{RedundantWords, redundant_fix};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrEnumType, IrInstruction, IrTerminator};
-use crate::semantic::kernel::redundancy::{Change, EdgeRelations, Instance, Posed, Repair};
-use crate::semantic::kernel::relation::Relation;
+use crate::semantic::kernel::redundancy::{Change, Repair};
+use crate::semantic::kernel::state::Point;
 use crate::semantic::kernel::state::recording::Recording;
-use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::syntax::views::SyntaxView;
-
-struct TrueHolds;
-
-impl EdgeRelations for TrueHolds {
-    fn edge(&mut self, _: &mut State<'_>, _: IrBlockId, tag: u32) -> Result<Option<Relation<ValueId>>, StateFailure> {
-        Ok(Some(if tag == 1 { Relation::True } else { Relation::False }))
-    }
-}
 
 /// A function that writes its argument, and `choose` with `body`, in
 /// which `q` is a local and `flag` a parameter.
@@ -33,8 +23,7 @@ fn takes(body: &str) -> String {
     )))
 }
 
-/// The repair of each condition of `choose` in `source`, judged with the true
-/// edge's relation held.
+/// The repair of each condition of `choose` in `source`, decided true.
 fn judged(source: &str) -> Vec<Repair<super::Span>> {
     let inputs = [SourceInput::new("calls.wf", source.as_bytes())];
     let states = Recording::keeping_all();
@@ -48,12 +37,8 @@ fn judged(source: &str) -> Vec<Repair<super::Span>> {
     for form in &kept {
         for condition in redundancy::conditions(&form.form, &form.function) {
             let mut state = form.state().expect("the state forms");
-            let judged = redundancy::condition(&mut state, &form.form, &form.function, &condition, Instance::Own, &mut TrueHolds)
-                .expect("the judgment runs");
-            let Posed::Judged(Some(judged)) = judged else {
-                panic!("the condition is decided: {judged:?}");
-            };
-            found.push(judged.repair.map(|path| span_of(&view, &path)));
+            let repair = redundancy::repair(&mut state, &form.form, &form.function, &condition, true).expect("the repair forms");
+            found.push(repair.map(|path| span_of(&view, &path)));
         }
     }
     found

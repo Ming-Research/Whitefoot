@@ -19,6 +19,14 @@ off unless started. The level bound is
 `compiler/src/semantic/kernel/derive/search/bounded.rs`, part of the real
 search and compiled only in tests until #1749 turns it on; no verdict changes.
 
+That describes the commits RESULTS.md names. #1749 has since made trials two
+levels deep the checker's rule: the study now asks that rule for each level
+(`derive/search/counted.rs`), a level counts the trials of draft DER-1, the
+checker's own decision takes the place of the full search, and a relation is
+no longer multiplied out, so `splits` and the sizes of expansions are gone.
+The levels under the rule as built are in
+[bounded-case-trials](../bounded-case-trials/README.md#levels-and-work-under-the-rule-as-built).
+
 Targets: the conformance cases under the active rules (`conformance`), the
 draft's cases and ledger under the draft's rules (`next`), `tests/programs`
 (`programs`, which builds every function of `lib/std`), Firn's `firn-test`,

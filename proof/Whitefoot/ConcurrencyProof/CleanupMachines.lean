@@ -10,9 +10,9 @@ Between the two stand the machines some of whose owed cleanups are done
 `Machine.Cleanable` says what of such a machine the cleanups rely on. The
 statements here are of cleanups among themselves (`CleanupsSettle`), of
 cleanups and a step beside them (`StepBesideCleanup`), and of a step where an
-object has more handles (`StepsIgnoreSpareHandles`), which the proofs of the
-exchange of drained steps use. `cleanupTransfers_of` gives `CleanupTransfers`
-from the first two and the three statements of drained steps.
+object has another count of handles (`StepsIgnoreHandleCounts`), which the
+proofs of the exchange of drained steps use. `cleanupTransfers_of` gives
+`CleanupTransfers` from the first two and the three statements of drained steps.
 
 An object's end of life and the release of its root are done as one here
 (`Machine.cleanObject`): `Machine.splitCleanup` reads them as a cleanup where
@@ -53,11 +53,6 @@ theorem Machine.CleanedReaches.tail {n k k₁ : Machine P} (h : n.CleanedReaches
   | refl n => exact .step n k₁ k₁ s clean (.refl k₁)
   | step n n₁ n₂ t first _ ih => exact .step n n₁ k₁ t first (ih clean)
 
-/-- `n` is a machine an execution with every order open reaches and that has
-not ended, with some of its owed cleanups done. -/
-def CleanedFrom [Code C P] (c : C) (env : Env) (n : Machine P) : Prop :=
-  ∃ m, Reaches c env.unordered (Machine.start c) m ∧ m.ended = none ∧ m.CleanedReaches n
-
 /-- Whether an owed step is part of the cleanup of object `o`: its end of
 life, or the release of its root after it. -/
 def Machine.cleans (n : Machine P) (o : ObjId) : Pending → Bool
@@ -65,11 +60,25 @@ def Machine.cleans (n : Machine P) (o : ObjId) : Pending → Bool
   | .release p _ => n.cleanupObject? p == some o
   | .drop _ => false
 
+/-- Every live object counts at least the handles of it the store holds. A
+machine an execution reaches counts all it holds (`HandlesCountedIn`); the
+cleanups of frozen and one-word objects need no more than this. -/
+def StoredHandlesCounted (n : Machine P) : Prop :=
+  ∀ (o : ObjId) (ob : Obj), n.obj? o = some ob → ob.live = true → (storeHandles n.store).count o ≤ ob.handles
+
+theorem HandlesCountedIn.stored {n : Machine P} (h : HandlesCountedIn n) : StoredHandlesCounted n := by
+  intro o ob found live
+  rw [h o ob found live]
+  unfold handlesHeld storeHandles
+  omega
+
 /-- What the cleanups of frozen and one-word objects rely on, of a machine
-that need not be reached. -/
+that need not be reached. Each clause reads only what two equivalent machines
+agree on (`Machine.AlikeButCleanup`), so that a step of the one leads to such
+a machine where the step of the other does (`EquivalentSteps.lean`). -/
 structure Machine.Cleanable (n : Machine P) : Prop where
   distinct : n.Distinct
-  counted : HandlesCountedIn n
+  counted : StoredHandlesCounted n
   noShared : FrozenHoldsNoShared n
   owned : CleanupOwned n
   /-- The cleanup of an object is owed once. -/
@@ -85,12 +94,12 @@ structure Machine.Cleanable (n : Machine P) : Prop where
   done : ∀ st ∈ n.strands, st.completed = true → st.pending = []
   /-- `follows` reads what the cleanups record. -/
   recorded : n.record = true
-  /-- The trace names the end of life of no object that lives. Otherwise the
-  end of that life would make a cleanup of events before it
+  /-- No strand's events name the end of life of an object that lives.
+  Otherwise the end of that life would make a cleanup of events before it
   (`Machine.splitCleanup`), of which `Machine.AlikeButCleanup` compares less
   than of a strand's own. -/
-  lives : ∀ e ∈ n.trace.toList, ∀ (o : ObjId) (toClose : Bool), e.kind = .endOfLife o toClose →
-    ∃ ob, n.obj? o = some ob ∧ ob.live = false
+  lives : ∀ (s : StrandId), ∀ e ∈ strandEvents n.trace s, ∀ (o : ObjId) (toClose : Bool),
+    e.kind = .endOfLife o toClose → ∃ ob, n.obj? o = some ob ∧ ob.live = false
 
 /-! ## The statements of the parts -/
 
@@ -139,34 +148,102 @@ def StepBesideCleanup : Prop :=
         (drainedLabelOf n n' s).Alike (drainedLabelOf m m' s) ∧ Machine.AlikeButCleanup m'.drain n'.drain) ∧
     ∀ n', stepAt c env.unordered n s = some n' → ∃ m', stepAt c env.unordered m s = some m'
 
-/-- Whether `o` is a live frozen or one-word object that has a handle. -/
-def Machine.inUse (n : Machine P) (o : ObjId) : Bool :=
-  (n.obj? o).any fun ob => ob.live && ob.kind != .shared && ob.handles != 0
+/-- An object with `up` more and `down` fewer handles counted. -/
+def Obj.recount (ob : Obj) (up down : Nat) : Obj := { ob with handles := ob.handles + up - down }
 
-/-- `n` with `extra o` more handles counted of each object `o` that `ok`
-admits. -/
-def Machine.withSpare (n : Machine P) (ok : ObjId → Bool) (extra : ObjId → Nat) : Machine P :=
-  { n with objects := n.objects.map fun x =>
-      if ok x.1 then (x.1, { x.2 with handles := x.2.handles + extra x.1 }) else x }
+/-- `n` with `up o` more and `down o` fewer handles counted of each object
+`o`. With `down` the counts themselves, `up` gives any others. -/
+def Machine.recount (n : Machine P) (up down : ObjId → Nat) : Machine P :=
+  { n with objects := n.objects.map fun x => (x.1, x.2.recount (up x.1) (down x.1)) }
 
-/-- `n` without the ends of life owed of the objects `ok` admits. -/
-def Machine.withoutEnds (n : Machine P) (ok : ObjId → Bool) : Machine P :=
-  { n with strands := n.strands.map fun st =>
-      { st with pending := st.pending.filter fun
-          | .endOfLife o _ => !ok o
-          | _ => true } }
+/-- Whether an owed step is no end of life of an object whose count
+changed. -/
+def keepsOwed (up down : ObjId → Nat) : Pending → Bool
+  | .endOfLife o _ => up o == down o
+  | _ => true
 
-/-- *A step where objects have more handles.* A frozen or one-word object in
-use may have any number of further handles: a step is the same but for the
-count and for the end of life its strand would owe where the count reaches
-zero. So whether an end of such an object's handle is the last decides who
-cleans the object up and nothing else. The converse is false: a step may end
-one of the further handles. -/
-def StepsIgnoreSpareHandles : Prop :=
-  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (n k : Machine P) (s : StepSource) (extra : ObjId → Nat),
-    CleanupPremises c env → CleanedFrom c env n → stepAt c env.unordered n s = some k →
-    stepAt c env.unordered (n.withSpare n.inUse extra) s =
-      some ((k.withSpare n.inUse extra).withoutEnds fun o => n.inUse o && extra o != 0)
+/-- How many ends of life a step that ends `ends` handles of an object owes,
+where it had `count`. -/
+def lifeOwed (ends count : Nat) : Nat := if ends ≠ 0 ∧ ends = count then 1 else 0
+
+/-- What a step that ends `ends o` handles of each object `o` queues, `ps`
+from a machine that counts `count o` and `qs` from the one recounted: the
+same but for the ends of life of the objects whose count changed, each owed
+exactly where the step ends the last handle counted. -/
+structure OwedApart (up down count ends : ObjId → Nat) (ps qs : List Pending) : Prop where
+  others : ps.filter (keepsOwed up down) = qs.filter (keepsOwed up down)
+  owed : ∀ o, up o ≠ down o → Reachability.due ps o = lifeOwed (ends o) (count o) ∧
+    Reachability.due qs o = lifeOwed (ends o) (count o + up o - down o)
+
+/-- `k'` is the machine after the step of strand `s` from a recounted machine
+that brings the machine itself, where it counts `count`, to `k`: the same but
+for the counts, and for what a step that ends handles puts at the head of the
+strand's queue. -/
+inductive Recounted (up down count ends : ObjId → Nat) (s : StrandId) (k k' : Machine P) : Prop
+  | same (eq : k' = k.recount up down) (none : ∀ o, ends o = 0)
+  | queued (m : Machine P) (st : Strand P) (ps qs rest : List Pending) (id : st.id = s)
+      (left : k = m.setStrand { st with pending := ps ++ rest })
+      (right : k' = (m.recount up down).setStrand { st with pending := qs ++ rest })
+      (apart : OwedApart up down count ends ps qs)
+
+/-- The handles of object `o` the step from `n` to `k` ended. -/
+def stepEnds (n k : Machine P) (o : ObjId) : Nat := (stepEvents n k).countP (·.kind == .handleEnd o)
+
+/-- *A step where objects have other handle counts.* The count of an object
+that has a handle may be any other that is not zero and covers the ends the
+step makes, more or fewer, of a shared object too: the step is the same but
+for the counts and for the end of the object's life, which its strand owes
+exactly where the new count comes to zero. So whether an end of an object's
+handle is the last decides who owes the end of its life and nothing else in
+the step. -/
+def StepsIgnoreHandleCounts : Prop :=
+  ∀ (C P : Type) [Code C P] (c : C) (env : Env) (n k : Machine P) (s : StepSource) (up down : ObjId → Nat),
+    n.record = true → (∀ x ∈ n.objects, x.1.2 < (n.counts x.1.1).creations) →
+    stepAt c env n s = some k →
+    (∀ o, up o ≠ down o → 0 < n.outstanding o ∧ down o < n.outstanding o + up o ∧
+      down o + stepEnds n k o ≤ n.outstanding o + up o) →
+    ∃ k', stepAt c env (n.recount up down) s = some k' ∧
+      Recounted up down n.outstanding (stepEnds n k) s.concerns k k'
+
+/-! ## The handles a machine counts -/
+
+theorem outstanding_some {m : Machine P} {o : ObjId} {ob : Obj} (h : m.obj? o = some ob) :
+    m.outstanding o = ob.handles := by simp [Machine.outstanding, h]
+
+theorem outstanding_same {m n : Machine P} (h : n.objects = m.objects) (o : ObjId) :
+    n.outstanding o = m.outstanding o := by simp only [Machine.outstanding, Machine.obj?, h]
+
+theorem outstanding_claims (m : Machine P) (xs : List Access) (o : ObjId) :
+    (m.noteClaims xs).outstanding o = m.outstanding o :=
+  congrArg (·.getD 0) (HeldLive.handles_noteClaims xs m o)
+
+/-- The end of a handle counts one off its object. -/
+theorem outstanding_endHandle {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (n, ps)) (i : ObjId) :
+    n.outstanding i + [o].count i = m.outstanding i := by
+  unfold endHandle at h
+  split at h
+  · cases h
+  · rename_i ob hob
+    split at h
+    · cases h
+    · rename_i z
+      have z : ob.handles ≠ 0 := by simpa using z
+      have after : ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
+          [.handleEnd o]).outstanding i + [o].count i = m.outstanding i := by
+        rw [HandleCount.outstanding_emit]
+        unfold Machine.outstanding
+        rw [ReplayOwed.obj_set]
+        by_cases e : i = o
+        · subst e
+          rw [hob]
+          simp
+          omega
+        · have c : [o].count i = 0 := List.count_eq_zero.mpr (by simpa using e)
+          rw [c]
+          cases m.obj? i <;> simp [e]
+      dsimp only at h
+      split at h <;> (cases h; exact after)
 
 /-! ## What a cleanup step keeps -/
 

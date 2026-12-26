@@ -850,12 +850,13 @@ theorem finals_of_doneOrInnerStepB {c : C} {e env : Env} {m : Machine P}
     (h : doneOrInnerStepB c e.unordered m = true) (hno : NoExhaustion env)
     (hstep : ∀ s, stepStrand c env.unordered m s = stepStrand c e.unordered m s) (hf : Final c env m) :
     MembersComplete m ∧ MembersReturned m ∧
-      ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
-        ∀ st ∈ m.strands, st.mode.joins y = false := by
+      (∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+        ∀ st ∈ m.strands, st.mode.joins y = false) ∧ m.OwesNothing := by
   unfold doneOrInnerStepB at h
   simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨⟨hc, hr⟩, hj⟩ | hin
-  · refine ⟨membersComplete_of_test hc, membersReturned_of_test hr, fun y k hmem hk st hst => ?_⟩
+  rcases h with ⟨⟨⟨hc, hr⟩, hj⟩, hp⟩ | hin
+  · refine ⟨membersComplete_of_test hc, membersReturned_of_test hr, fun y k hmem hk st hst => ?_,
+      fun st hst => List.isEmpty_iff.mp (List.all_eq_true.mp hp st hst)⟩
     have hx := List.all_eq_true.mp (List.all_eq_true.mp hj st hst) (y, k) hmem
     simpa [hk] using hx
   · exfalso
@@ -874,15 +875,11 @@ theorem memberResources_of_resourcesB {m : Machine P} (h : resourcesB m = true) 
   unfold resourcesB at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hroots, hpend⟩ := h
-  have hp : st.pending = [] := List.isEmpty_iff.mp (hpend st hst)
-  unfold MemberResources
-  rw [hp]
-  constructor
-  · intro x hx o ho
-    have he := List.isEmpty_iff.mp (hroots x hx)
-    rw [he] at ho
-    cases ho
-  · trivial
+  refine memberResources_of_pendingOwnedB ?_ (hpend st hst)
+  simp only [storedHandlesLiveB, List.all_eq_true]
+  intro x hx o ho
+  rw [List.isEmpty_iff.mp (hroots x hx)] at ho
+  cases ho
 
 theorem ordersCover_of_ordersWithin {env : Env} {m : Machine P} {a b d : Nat} (h : ordersWithin a b d m = true)
     (ha : a ≤ env.inputs.sharedOrder.length) (hb : b ≤ env.inputs.hostOrder.length)

@@ -1,0 +1,24 @@
+fn mark(bits: &[u64], words: u64, count: u64) -> result: unit writes(bits) contract {
+  requires 1_u64 <= words;
+} {
+  for (
+    i in 0_u64..count,
+    apart(a, b) {
+      use words times (a + 1_u64 <= b);
+    }
+  ) {
+    if words <= 1000_u64 {
+      if i <= 1000_u64 {
+        let start = words * i;
+        if start < bits^.len {
+          set bits^[start] = i;
+        }
+      }
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

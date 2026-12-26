@@ -44,7 +44,17 @@
  * WF_CMAP_EXHAUSTED() when memory is short; and WF_CMAP_HEAP_CHANGE(delta)
  * for the live requested bytes outside that pool [PRE-2]. Cell arrays of
  * 2 MiB or more and the chunks entries are carved from are mapped from the
- * host here. It may also supply WF_CMAP_HOST_FIELDS, members of its own
+ * host here. For maps of entries it supplies the waits of a statement, which
+ * suspend it with what it holds: WF_CMAP_SELF(), a name of the running
+ * statement, never NULL while one runs; WF_CMAP_LOCK_TAKE(lock, write,
+ * frame) and WF_CMAP_LOCK_GIVE(lock, write) on the map's lock of
+ * WF_CMAP_LOCK_BYTES, where a take answers 0 once it has the lock and 1 when
+ * the statement is to suspend and to call again, and waiters are granted the
+ * lock in the order they asked; WF_CMAP_PARK(frame), which arms the
+ * statement's suspension and answers a name for WF_CMAP_WAKE(name) to end it
+ * by, WF_CMAP_UNPARK(), which takes that back while no one can have the
+ * name, and WF_CMAP_RESUMED(), called first after such a suspension. It may
+ * also supply WF_CMAP_HOST_FIELDS, members of its own
  * placed in every map,
  * WF_CMAP_CURRENT_USER(map), the user the calling thread holds, whose
  * spare memory a hold's keys then reuse, and WF_CMAP_SPARE_KEYS(), a
@@ -62,6 +72,10 @@
 #endif
 #ifndef WF_CMAP_HEAP_CHANGE
 #error "the includer supplies WF_CMAP_HEAP_CHANGE for storage outside its pool"
+#endif
+#if !defined(WF_CMAP_SELF) || !defined(WF_CMAP_LOCK_TAKE) || !defined(WF_CMAP_LOCK_GIVE) || \
+    !defined(WF_CMAP_PARK) || !defined(WF_CMAP_UNPARK) || !defined(WF_CMAP_RESUMED) || !defined(WF_CMAP_WAKE)
+#error "the includer supplies the waits of a map of entries"
 #endif
 #ifndef WF_CMAP_CURRENT_USER
 #define WF_CMAP_CURRENT_USER(map) ((wf_cmap_user *)NULL)
@@ -109,11 +123,8 @@ static _Noreturn void wf_cmap_refuse(const char *reason) {
 #ifndef WF_CMAP_READ_FOUND
 #define WF_CMAP_READ_FOUND(t) ((void)0)
 #endif
-/* And a statement over the whole map that has taken its place in line, and
- * one that has closed the gate to keyed statements. */
-#ifndef WF_CMAP_HOLD_QUEUED
-#define WF_CMAP_HOLD_QUEUED(u) ((void)0)
-#endif
+/* And a statement over the whole map that has closed the gate to keyed
+ * statements. */
 #ifndef WF_CMAP_HOLD_CLOSED
 #define WF_CMAP_HOLD_CLOSED(u) ((void)0)
 #endif
@@ -140,15 +151,19 @@ static _Noreturn void wf_cmap_refuse(const char *reason) {
 #endif
 
 /* The pauses a keyed statement waits for cells, with each retry it makes
- * counted as one, over every probe and table it tries, past which it holds
- * the whole map instead (wf_cmap_lock_entry): 0.77 ms on the measuring
- * host, far past a statement's usual wait, so that the hold is a bound and
- * not a path the map takes under ordinary contention. A waiting keyed
- * statement does not park, so it counts pauses where a parked object
- * statement counts its vain wakes. The map's test sets it per user. */
+ * counted as one, over every probe and table it tries, past which it asks
+ * for the whole map instead, where it parks (wf_cmap_lock_entry): 0.77 ms on
+ * the measuring host, far past a statement's usual wait, so that the hold is
+ * a bound and not a path the map takes under ordinary contention. The map's
+ * test sets it per user. A mover waits as long over the cells of one block
+ * of a map of entries before it leaves the rest of the block to a whole
+ * hold (move_block). Neither wait yields the processor (wait_for_cell). */
 #define PATIENCE (1ull << 16)
 #ifndef WF_CMAP_PATIENCE
 #define WF_CMAP_PATIENCE(u) PATIENCE
+#endif
+#ifndef WF_CMAP_MOVE_PATIENCE
+#define WF_CMAP_MOVE_PATIENCE PATIENCE
 #endif
 
 /* And each cell or listed node an exclusive write looks at, which the test
@@ -167,8 +182,10 @@ static inline void pause_once(void) {
 #endif
 }
 
-/* Waits a little longer each round, then yields the processor. */
-static inline void back_off(unsigned *round) {
+/* Waits a little longer each round, then yields the processor. Answers the
+ * pauses it waited. For a wait on a step of a running thread, which no
+ * patience bounds: a yield lasts as long as the host likes. */
+static inline unsigned back_off(unsigned *round) {
     unsigned spins = *round < 6 ? 1u << *round : 64u;
     for (unsigned i = 0; i < spins; i++)
         pause_once();
@@ -176,22 +193,24 @@ static inline void back_off(unsigned *round) {
         WF_CMAP_YIELD();
         *round = 6;
     }
+    return spins;
 }
 
-/* A writer that finds its key's cell locked waits 16 pauses, then twice as
+/* The wait that keeps the processor, which every wait that patience bounds
+ * makes, so that a bound counted in pauses bounds how long its thread waits.
+ * A writer that finds its key's cell locked waits 16 pauses, then twice as
  * long each time up to 1024, about 0.2 to 12 microseconds on the measuring
  * host and as long as a sleep and wake by the system: the holder then makes
  * many changes in a row rather than handing the cell's line to a waiter on
  * each. Answers the pauses it waited. A writer of a word's key can be
  * overtaken without bound; a keyed statement that has waited its patience
- * holds the whole map instead (wf_cmap_lock_entry). */
+ * asks for the whole map instead (wf_cmap_lock_entry). */
 static inline unsigned wait_for_cell(unsigned *round) {
     unsigned shift = *round < 6 ? *round + 4 : 10;
     for (unsigned i = 0; i < (1u << shift); i++)
         pause_once();
     if (*round < 6)
         ++*round;
-    WF_CMAP_PAUSED(1u << shift);
     return 1u << shift;
 }
 
@@ -376,13 +395,19 @@ static void totals(wf_cmap *map, int64_t *used, int64_t *live) {
  * last access to this table, and the publication/recheck handshake makes
  * a user publishing it after this scan observe its retirement.
  *
- * For a matching publication, let A be the keyed user's SC active=1 store,
+ * `active` counts the statements that entered as the user, one of which may
+ * be suspended or have resumed on another thread. A cell such a statement
+ * holds keeps its table current (move_block), so no statement holds a part
+ * of a table detached here, and an unlock on another thread publishes the
+ * table as its own user before it frees the cell (pin_table).
+ *
+ * For a matching publication, let A be the keyed user's SC active increment,
  * C its SC current-table read (use_current's fast path or switch_table's
  * recheck), R the SC store that replaces this table as current, and S this
  * scan's SC active load. A user able to access the old table has A<C<R<S.
  * Thus S cannot read the inactive value preceding A: it sees an active
- * value, or a later active=0 release store after the last table access and
- * any move the statement finishes. Reusing a cached publication therefore
+ * value, or the zero a later SC decrement left after the last table access
+ * and the statement's part of any move. Reusing a cached publication therefore
  * needs the SC current read even when no new publication store is needed.
  * If S sees inactivity and the next statement's A follows S, R<S<A<C:
  * that statement's SC current read cannot return the retired table.
@@ -513,17 +538,39 @@ static void place(table *t, uint64_t key, uint64_t value) {
     }
 }
 
-/* Copies one block of t's keys into t's successor, waiting out the writers
- * that hold a cell; a writer that locks a cell after this read sees the
- * move and leaves the cell as it was. */
-static void move_block(wf_cmap *map, table *t, table *nt, uint64_t block) {
+/* Leaves the rest of a block, from the cell at `index` on, to the next
+ * statement that has the map to itself (finish_listed). */
+static void list_block(wf_cmap *map, uint64_t block, uint64_t index) {
+    listed_block *b = take(sizeof *b);
+    b->block = block;
+    b->index = index;
+    b->next = atomic_load_explicit(&map->listed, memory_order_relaxed);
+    while (!atomic_compare_exchange_weak_explicit(&map->listed, &b->next, b, memory_order_release,
+                                                  memory_order_relaxed)) {
+    }
+}
+
+/* Copies one block of t's keys, from the cell at index i on, into t's
+ * successor, waiting out the writers that hold a cell; a writer that locks a
+ * cell after this read sees the move and leaves the cell as it was. A
+ * statement that holds a cell of a map of entries may compute or be
+ * suspended for as long as it likes, so past a bounded wait, which keeps the
+ * mover's processor (wait_for_cell), the mover lists the rest of the block and
+ * answers 0; t then stays the current table, whose cells name every entry,
+ * until the list is done. Answers 1 with the block copied to its end. */
+static int move_block(wf_cmap *map, table *t, table *nt, uint64_t block, uint64_t i) {
     uint64_t end = (block + 1) * BLOCK < t->capacity ? (block + 1) * BLOCK : t->capacity;
-    for (uint64_t i = block * BLOCK; i < end; i++) {
+    uint64_t waited = 0;
+    for (; i < end; i++) {
         cell *c = &t->cells[i];
         uint64_t k = atomic_load_explicit(&c->key, memory_order_seq_cst);
         unsigned round = 0;
         while (k & LOCKED) {
-            back_off(&round);
+            if (map->slot_size != 0 && waited > WF_CMAP_MOVE_PATIENCE) {
+                list_block(map, block, i);
+                return 0;
+            }
+            waited += wait_for_cell(&round);
             k = atomic_load_explicit(&c->key, memory_order_seq_cst);
         }
         if (k == EMPTY || k == REMOVED)
@@ -534,16 +581,38 @@ static void move_block(wf_cmap *map, table *t, table *nt, uint64_t block) {
              * and leaves; one under way reads until it ends. */
             round = 0;
             while (value >> READER_SHIFT) {
-                back_off(&round);
+                if (waited > WF_CMAP_MOVE_PATIENCE) {
+                    list_block(map, block, i);
+                    return 0;
+                }
+                waited += wait_for_cell(&round);
                 value = atomic_load_explicit(&c->value, memory_order_seq_cst);
             }
         }
         place(nt, k, value);
     }
+    return 1;
 }
 
-/* Moves blocks of t until none is left to claim; the mover of the last makes
- * the successor current and retires t. */
+/* Counts a block of t moved; the mover of the last makes the successor
+ * current and retires t. */
+static void block_moved(wf_cmap *map, table *t, table *nt) {
+    uint64_t blocks = (t->capacity + BLOCK - 1) / BLOCK;
+    if (atomic_fetch_add_explicit(&t->moved, 1, memory_order_acq_rel) + 1 != blocks)
+        return;
+    /* Writers wait for the move, so the counts are settled: the new
+     * table's used cells are its live keys. */
+    int64_t used, live;
+    totals(map, &used, &live);
+    nt->base = used - live;
+    atomic_store_explicit(&map->current, nt, memory_order_seq_cst);
+    lock_map(map);
+    t->older = atomic_load_explicit(&map->retired, memory_order_relaxed);
+    atomic_store_explicit(&map->retired, t, memory_order_relaxed);
+    unlock_map(map);
+}
+
+/* Moves blocks of t until none is left to claim. */
 static void help(wf_cmap *map, table *t) {
     table *nt = atomic_load_explicit(&t->next, memory_order_acquire);
     uint64_t blocks = (t->capacity + BLOCK - 1) / BLOCK;
@@ -551,29 +620,44 @@ static void help(wf_cmap *map, table *t) {
         uint64_t block = atomic_fetch_add_explicit(&t->claimed, 1, memory_order_relaxed);
         if (block >= blocks)
             return;
-        move_block(map, t, nt, block);
-        if (atomic_fetch_add_explicit(&t->moved, 1, memory_order_acq_rel) + 1 == blocks) {
-            /* Writers wait for the move, so the counts are settled: the new
-             * table's used cells are its live keys. */
-            int64_t used, live;
-            totals(map, &used, &live);
-            nt->base = used - live;
-            atomic_store_explicit(&map->current, nt, memory_order_seq_cst);
-            lock_map(map);
-            t->older = atomic_load_explicit(&map->retired, memory_order_relaxed);
-            atomic_store_explicit(&map->retired, t, memory_order_relaxed);
-            unlock_map(map);
-        }
+        if (move_block(map, t, nt, block, block * BLOCK))
+            block_moved(map, t, nt);
     }
 }
 
-/* Helps the move out of t and waits until its successor is current. */
-static void finish_move(wf_cmap *map, table *t) {
+/* Helps the move out of t and waits until its successor is current: 1 then,
+ * and 0 when a part of a block is listed, which only a statement that has
+ * the map to itself finishes. The caller holds no cell of t. Other movers
+ * run, so the wait is for their steps alone. */
+static int finish_move(wf_cmap *map, table *t) {
     WF_CMAP_FINISHING(map);
     help(map, t);
     unsigned round = 0;
-    while (atomic_load_explicit(&map->current, memory_order_acquire) == t)
+    while (atomic_load_explicit(&map->current, memory_order_acquire) == t) {
+        if (atomic_load_explicit(&map->listed, memory_order_acquire) != NULL)
+            return 0;
         back_off(&round);
+    }
+    return 1;
+}
+
+/* Finishes a move that a statement began and left unfinished, for a caller
+ * that has the map to itself: no cell is locked or read, so every listed
+ * block moves to its end. */
+static void finish_listed(wf_cmap *map) {
+    table *t = atomic_load_explicit(&map->current, memory_order_relaxed);
+    table *nt = atomic_load_explicit(&t->next, memory_order_acquire);
+    if (__builtin_expect(nt == NULL, 1))
+        return;
+    help(map, t);
+    for (listed_block *b = atomic_exchange_explicit(&map->listed, NULL, memory_order_acquire), *next; b != NULL;
+         b = next) {
+        next = b->next;
+        uint64_t block = b->block, index = b->index;
+        WF_CMAP_GIVE(b, sizeof *b);
+        if (move_block(map, t, nt, block, index))
+            block_moved(map, t, nt);
+    }
 }
 
 /* Cells for keys: the fewest, a power of two, that hold them in at most
@@ -681,7 +765,8 @@ static int lock_key(wf_cmap_user *u, uint64_t key, int claim, cell **out, table 
                     back_off(&round);
             }
         }
-        finish_move(u->map, t);
+        /* A map of words lists no block. */
+        (void)finish_move(u->map, t);
     }
 }
 
@@ -722,13 +807,49 @@ static inline void name_node(cell *c, node *n) {
     atomic_fetch_or_explicit(&c->value, (uint64_t)(uintptr_t)n, memory_order_relaxed);
 }
 
+/* One try of a keyed statement for its entries, as the running thread's
+ * user u: the hold whose cells it locks, which a probe of one of its keys
+ * may meet, NULL for a single entry; and the pauses it has waited and may
+ * wait before it asks for the whole map. */
+typedef struct attempt {
+    wf_cmap_user *u;
+    const wf_cmap_holding *own;
+    uint64_t waited;
+    uint64_t patience;
+} attempt;
+
+/* Counts pauses waited, or a retry as one pause, against the attempt's
+ * patience: 1 once the statement has waited past it. */
+static inline int impatient(attempt *a, uint64_t pauses) {
+    a->waited += pauses;
+    WF_CMAP_PAUSED(pauses != 0);
+    if (a->waited <= a->patience)
+        return 0;
+    WF_CMAP_GAVE_UP(a->u);
+    return 1;
+}
+
+/* A keyed statement's wait for a locked cell, counted against its patience
+ * where the caller then asks impatient(). */
+static inline void wait_on_cell(attempt *a, unsigned *round) {
+    unsigned pauses = wait_for_cell(round);
+    a->waited += pauses;
+    WF_CMAP_PAUSED(pauses);
+}
+
 /* Waits until no reader of a cell its caller has locked is under way: none
- * begins once the lock is set, and one under way runs a block that waits for
- * nothing. */
-static void wait_for_readers(cell *c) {
+ * begins once the lock is set, but one under way may compute or be suspended
+ * for as long as it likes, so the wait counts against the attempt's
+ * patience. Answers 1 with no reader left, and 0 past the patience. */
+static int wait_for_readers(attempt *a, cell *c) {
     unsigned round = 0;
-    while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT)
-        back_off(&round);
+    while (atomic_load_explicit(&c->value, memory_order_seq_cst) >> READER_SHIFT) {
+        unsigned pauses = wait_for_cell(&round);
+        WF_CMAP_PAUSED(pauses);
+        if (impatient(a, pauses))
+            return 0;
+    }
+    return 1;
 }
 
 static node *node_memory(wf_cmap_user *u, uint64_t bytes) {
@@ -820,17 +941,6 @@ static uint64_t tag_of(const unsigned char *key, uint64_t length) {
     return tag;
 }
 
-/* Counts pauses waited, or a retry as one pause, against u's patience: 1
- * once the statement has waited past it. */
-static inline int impatient(wf_cmap_user *u, uint64_t pauses) {
-    u->waited += pauses;
-    WF_CMAP_PAUSED(pauses != 0);
-    if (u->waited <= u->patience)
-        return 0;
-    WF_CMAP_GAVE_UP(u);
-    return 1;
-}
-
 /* Whether a key's bytes are a node's. A key of no bytes may have no address. */
 static inline int same_key(const node *n, const unsigned char *key, uint64_t length) {
     return n->length == length && (length == 0 || memcmp(n->bytes, key, (size_t)length) == 0);
@@ -848,27 +958,27 @@ static int holds_cell(const wf_cmap_holding *hold, const cell *c) {
 /* Locks c, a cell of t, when it holds key, whose hash is tag: 1 and the cell
  * locked when it does, 0 with the cell as it was when it holds another key
  * of that hash, -1 when its key word changed or it waited, counted against
- * u's patience, and must be read again, -2 with the cell as it was when a
- * move out of t has begun, and -3 when it is a cell the hold u is locking
- * holds itself, which it would wait for in vain.
+ * the patience, and must be read again, -2 with the cell as it was when a
+ * move out of t has begun, and -3 when it is a cell the attempt's hold has
+ * locked itself, which it would wait for in vain.
  *
  * The node is read only once the cell is locked and no move has begun: a
  * move that ended before the lock was taken has copied the cell, and a
  * statement in the next table may since have removed the key and freed the
  * node this cell still names. A move that begins after this look waits for
  * the lock, as after keep_cell's. */
-static int try_entry(wf_cmap_user *u, table *t, cell *c, uint64_t k, const unsigned char *key,
+static int try_entry(attempt *a, table *t, cell *c, uint64_t k, const unsigned char *key,
                      uint64_t length, unsigned *round) {
     if (k & LOCKED) {
-        if (u->own != NULL && holds_cell(u->own, c))
+        if (a->own != NULL && holds_cell(a->own, c))
             return -3;
-        u->waited += wait_for_cell(round);
+        wait_on_cell(a, round);
         return -1;
     }
     WF_CMAP_BEFORE_LOCK(c);
     if (!atomic_compare_exchange_weak_explicit(&c->key, &k, k | LOCKED, memory_order_seq_cst,
                                                memory_order_relaxed)) {
-        u->waited += 1;
+        a->waited += 1;
         WF_CMAP_PAUSED(1);
         return -1;
     }
@@ -876,7 +986,10 @@ static int try_entry(wf_cmap_user *u, table *t, cell *c, uint64_t k, const unsig
         unlock(c, k);
         return -2;
     }
-    wait_for_readers(c);
+    if (!wait_for_readers(a, c)) {
+        unlock(c, k);
+        return -1;
+    }
     if (same_key(node_at(c), key, length))
         return 1;
     unlock(c, k);
@@ -895,10 +1008,10 @@ enum { SETTLED = 16, YIELDED };
  * not yet settled, is waited out when it lies after the claimed cell and wins
  * when it lies before it: the claimed cell goes back as removed and the answer
  * is YIELDED. Otherwise the claim settles and the answer is SETTLED. A wait
- * that exhausts u's patience gives the claimed cell back as removed too, and
+ * that exhausts the patience gives the claimed cell back as removed too, and
  * the answer is IMPATIENT; a move out of the table met at a cell of the
  * hash does the same, and the answer is MOVED, and so does a cell of the
- * hash that u's hold has locked itself, and the answer is SHARED.
+ * hash that the attempt's hold has locked itself, and the answer is SHARED.
  *
  * Two writers of one key that each claim a cell both mark it and then read
  * the other's cell, all sequentially consistent, and every cell before a
@@ -906,8 +1019,9 @@ enum { SETTLED = 16, YIELDED };
  * claim: the one behind wins if both see the other pending, the one that
  * settled first otherwise, and a key never holds two cells. A writer waits
  * on a pending claim only after its own, and a settled cell's holder runs a
- * statement that takes no further cell, so writers never wait in a cycle. */
-static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at, uint64_t tag,
+ * statement that takes no further cell of this map, so writers never wait in
+ * a cycle. */
+static int settle_claim(attempt *a, table *t, uint64_t start, uint64_t at, uint64_t tag,
                         const unsigned char *key, uint64_t length, cell **out) {
     cell *claimed = &t->cells[at];
     uint64_t own = (at - start) & t->mask;
@@ -928,9 +1042,9 @@ static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at, 
                         atomic_store_explicit(&claimed->key, REMOVED, memory_order_release);
                         return YIELDED;
                     }
-                    u->waited += wait_for_cell(&round);
+                    wait_on_cell(a, &round);
                 } else {
-                    r = try_entry(u, t, c, k, key, length, &round);
+                    r = try_entry(a, t, c, k, key, length, &round);
                     if (r > 0) {
                         atomic_store_explicit(&claimed->key, REMOVED, memory_order_release);
                         *out = c;
@@ -946,7 +1060,7 @@ static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at, 
                     }
                 }
                 if (r < 0) {
-                    if (impatient(u, 0)) {
+                    if (impatient(a, 0)) {
                         atomic_store_explicit(&claimed->key, REMOVED, memory_order_release);
                         return IMPATIENT;
                     }
@@ -967,11 +1081,11 @@ static int settle_claim(wf_cmap_user *u, table *t, uint64_t start, uint64_t at, 
  * again keeps reusing one cell instead of leaving a removed cell each time in
  * front of the next probe, or else the empty cell that ended the probe; FULL
  * when the whole table holds neither, IMPATIENT, holding no cell, when
- * its waits and retries exhaust u's patience, MOVED, holding no cell,
+ * its waits and retries exhaust the patience, MOVED, holding no cell,
  * when a move out of t has begun, and SHARED, holding no cell, when it meets
- * a cell u's hold has locked itself. A claimed empty cell given back as
+ * a cell the attempt's hold has locked itself. A claimed empty cell given back as
  * removed is counted as used, since it stays taken until the table moves. */
-static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned char *key, uint64_t length,
+static int acquire_entry(attempt *a, table *t, uint64_t tag, const unsigned char *key, uint64_t length,
                          cell **out) {
     uint64_t start = start_of(t, tag);
     for (;;) {
@@ -987,13 +1101,13 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
             uint64_t k = atomic_load_explicit(&c->key, memory_order_acquire);
             uint64_t bare = k & ~(LOCKED | PENDING);
             if (bare == tag) {
-                int r = try_entry(u, t, c, k, key, length, &round);
+                int r = try_entry(a, t, c, k, key, length, &round);
                 if (r == -2)
                     return MOVED;
                 if (r == -3)
                     return SHARED;
                 if (r < 0) {
-                    if (impatient(u, 0))
+                    if (impatient(a, 0))
                         return IMPATIENT;
                     continue;
                 }
@@ -1005,7 +1119,7 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
                 WF_CMAP_BEFORE_CLAIM(t, i);
                 if (!atomic_compare_exchange_weak_explicit(&c->key, &k, tag | LOCKED | PENDING,
                                                            memory_order_seq_cst, memory_order_relaxed)) {
-                    if (impatient(u, 1))
+                    if (impatient(a, 1))
                         return IMPATIENT;
                     continue;
                 }
@@ -1031,29 +1145,29 @@ static int acquire_entry(wf_cmap_user *u, table *t, uint64_t tag, const unsigned
             claimed = 1;
         }
         if (claimed) {
-            int r = settle_claim(u, t, start, at, tag, key, length, out);
+            int r = settle_claim(a, t, start, at, tag, key, length, out);
             if (r == SETTLED)
                 return from_empty ? CLAIMED : REUSED;
             if (from_empty)
-                count(u, 1, 0);
+                count(a->u, 1, 0);
             if (r == FOUND || r == IMPATIENT || r == MOVED || r == SHARED)
                 return r;
         }
         /* A lost claim or one that gave way: the probe starts again. */
-        if (impatient(u, 1))
+        if (impatient(a, 1))
             return IMPATIENT;
     }
 }
 
 /* Locks key's cell in the current table, or claims one, helping any move it
  * meets, as lock_key does for a word's key; IMPATIENT, holding no cell, when
- * u's patience runs out. */
-static int lock_entry(wf_cmap_user *u, uint64_t tag, const unsigned char *key, uint64_t length, cell **out,
+ * the patience runs out or the move needs the whole map. */
+static int lock_entry(attempt *a, uint64_t tag, const unsigned char *key, uint64_t length, cell **out,
                       table **in) {
     for (;;) {
-        table *t = use_current(u);
+        table *t = use_current(a->u);
         if (atomic_load_explicit(&t->next, memory_order_acquire) == NULL) {
-            int r = acquire_entry(u, t, tag, key, length, out);
+            int r = acquire_entry(a, t, tag, key, length, out);
             if (r == IMPATIENT)
                 return r;
             if (r == FOUND || r == CLAIMED || r == REUSED) {
@@ -1062,42 +1176,105 @@ static int lock_entry(wf_cmap_user *u, uint64_t tag, const unsigned char *key, u
                     return r;
                 }
             } else if (r == FULL) {
-                start_move(u->map, t);
+                start_move(a->u->map, t);
                 unsigned round = 0;
                 while (atomic_load_explicit(&t->next, memory_order_acquire) == NULL)
                     back_off(&round);
             }
         }
-        finish_move(u->map, t);
-        if (impatient(u, 1))
+        if (!finish_move(a->u->map, t) || impatient(a, 1))
             return IMPATIENT;
     }
 }
 
-/* Marks u inside a keyed statement, once no statement holds the whole map.
- * The mark and the hold's gate are each written and then the other read,
- * all sequentially consistent: either the hold sees the mark and waits for
- * the statement, or the statement sees the gate and waits for the hold. A
- * statement that waits is counted, and the next hold waits until every
- * counted statement has begun, so that holds one after another do not keep
- * keyed statements out. */
-static void enter_keyed(wf_cmap_user *u) {
-    wf_cmap *map = u->map;
-    atomic_store_explicit(&u->active, 1, memory_order_seq_cst);
-    if (atomic_load_explicit(&map->gate, memory_order_seq_cst) == 0)
+/* How far a statement's take of a part of a map has come, kept in its record
+ * across a suspension: not begun, or trying as a keyed statement; at the
+ * door, waiting for a whole hold to end; waiting for the map's lock, to hold
+ * the map whole; and holding the lock with the gate closed, waiting for the
+ * keyed statements inside to leave. A finished take is at the first again. */
+enum { TAKE_KEYED, TAKE_DOOR, TAKE_LOCK, TAKE_DRAIN };
+
+/* Whether no keyed statement is inside the map. */
+static int drained(wf_cmap *map) {
+    int n = atomic_load_explicit(&map->users_seen, memory_order_seq_cst);
+    for (int i = 0; i < n; i++)
+        if (atomic_load_explicit(&map->users[i].active, memory_order_seq_cst) != 0)
+            return 0;
+    return 1;
+}
+
+/* A keyed statement has left while the gate was closed: the last to leave
+ * wakes the hold that waits for them. The hold publishes its name and then
+ * reads the marks, and a statement takes back its mark and then reads the
+ * name, all sequentially consistent, so of the last one to leave and the
+ * hold at least one sees the other; the exchange gives the name to one. */
+static __attribute__((noinline)) void wake_drained(wf_cmap *map) {
+    if (atomic_load_explicit(&map->draining, memory_order_seq_cst) == NULL || !drained(map))
         return;
-    atomic_store_explicit(&u->active, 0, memory_order_release);
-    atomic_fetch_add_explicit(&map->waiting, 1, memory_order_seq_cst);
-    for (;;) {
-        unsigned round = 0;
-        while (atomic_load_explicit(&map->gate, memory_order_acquire) != 0)
-            back_off(&round);
-        atomic_store_explicit(&u->active, 1, memory_order_seq_cst);
-        if (atomic_load_explicit(&map->gate, memory_order_seq_cst) == 0)
-            break;
-        atomic_store_explicit(&u->active, 0, memory_order_release);
+    void *name = atomic_exchange_explicit(&map->draining, NULL, memory_order_seq_cst);
+    if (name != NULL)
+        WF_CMAP_WAKE(name);
+}
+
+static inline void mark_active(wf_cmap_user *u) {
+    atomic_fetch_add_explicit(&u->active, 1, memory_order_seq_cst);
+}
+
+/* Ends one mark of u, on whichever thread its statement now runs. */
+static inline void leave_keyed(wf_cmap *map, wf_cmap_user *u) {
+    atomic_fetch_sub_explicit(&u->active, 1, memory_order_seq_cst);
+    if (__builtin_expect(atomic_load_explicit(&map->gate, memory_order_seq_cst) != 0, 0))
+        wake_drained(map);
+}
+
+/* Marks a keyed statement inside the map as one of u, or answers 0 when a
+ * statement holds the whole map. The mark and the hold's gate are each
+ * written and then the other read, all sequentially consistent: either the
+ * hold sees the mark and waits for the statement, or the statement sees the
+ * gate and leaves. */
+static inline int enter_open(wf_cmap_user *u) {
+    mark_active(u);
+    if (__builtin_expect(atomic_load_explicit(&u->map->gate, memory_order_seq_cst) == 0, 1))
+        return 1;
+    leave_keyed(u->map, u);
+    return 0;
+}
+
+/* Marks a keyed statement inside the map as one of u, once no statement
+ * holds the whole map, and names u in *marked; or answers 1 when the
+ * statement is to suspend. One that finds the gate closed waits for the
+ * map's lock beside the holds: the lock's turn lets it in, with the gate
+ * open and before the next hold can close it, so holds one after another do
+ * not keep it out. */
+static inline int enter_keyed(wf_cmap_user *u, wf_cmap_user **marked, uint32_t *stage, void *frame) {
+    wf_cmap *map = u->map;
+    if (__builtin_expect(*stage == TAKE_KEYED, 1)) {
+        if (enter_open(u)) {
+            *marked = u;
+            return 0;
+        }
+        *stage = TAKE_DOOR;
     }
-    atomic_fetch_sub_explicit(&map->waiting, 1, memory_order_release);
+    if (WF_CMAP_LOCK_TAKE(map->hold_lock, 0, frame))
+        return 1;
+    mark_active(u);
+    assert(atomic_load_explicit(&map->gate, memory_order_relaxed) == 0);
+    WF_CMAP_LOCK_GIVE(map->hold_lock, 0);
+    *marked = u;
+    *stage = TAKE_KEYED;
+    return 0;
+}
+
+/* A statement may end on another thread than the one it entered on, whose
+ * user may since have entered other tables. Publishes the table whose cells
+ * it holds as u's, the running thread's, so that the table outlives the
+ * unlock; answers whether u was marked for it. */
+static int pin_table(wf_cmap_user *u, const wf_cmap_user *marked) {
+    if (marked == NULL || marked == u)
+        return 0;
+    mark_active(u);
+    (void)use_current(u);
+    return 1;
 }
 
 /* The bytes of a map's `None` slot, whole grains, so the block the pool
@@ -1131,36 +1308,11 @@ wf_cmap_user *wf_cmap_user_at(wf_cmap *map, unsigned index) {
     return u;
 }
 
-/* A keyed statement waits for its entry while other statements hold it. Once
- * it has waited and retried past its patience, it gives back what it
- * claimed, leaves the statements under way and holds the whole map, as a
- * statement over the map does, and then locks its entry, which nothing else
- * holds by then. Its hold waits for the holds before it in line, one for
- * each other user at most, and, after it closes the gate, for the keyed
- * statements already under way, one for each other user at most; keyed
- * statements that begin between two earlier holds are bounded by those
- * holds' own steps. So the statement takes effect [WAIT-2]. A held
- * statement waits for nothing, since its map's holder excludes every other
- * statement. */
-void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
-                         wf_cmap_entry *entry) {
-    if (!held)
-        enter_keyed(u);
+/* Records the entry that lock_entry's answer r found or claimed in c, and
+ * answers its slot's address. */
+static inline void *take_cell(wf_cmap_user *u, const unsigned char *key, uint64_t length, wf_cmap_entry *entry,
+                              int r, cell *c, table *t) {
     wf_cmap *map = u->map;
-    uint64_t tag = tag_of(key, length);
-    cell *c;
-    table *t;
-    u->waited = 0;
-    WF_CMAP_STARTED(u);
-    u->patience = held ? UINT64_MAX : WF_CMAP_PATIENCE(u);
-    int r = lock_entry(u, tag, key, length, &c, &t);
-    entry->upgraded = r == IMPATIENT;
-    if (r == IMPATIENT) {
-        atomic_store_explicit(&u->active, 0, memory_order_release);
-        wf_cmap_hold(u);
-        u->patience = UINT64_MAX;
-        r = lock_entry(u, tag, key, length, &c, &t);
-    }
     node *n;
     if (r == FOUND) {
         n = node_at(c);
@@ -1181,19 +1333,99 @@ void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t len
     return slot_of(map, n);
 }
 
-void wf_cmap_unlock_entry(wf_cmap_user *u, wf_cmap_entry *entry, int held, int present) {
+/* A keyed statement gives up its try: it leaves the map, and its record says
+ * to ask for the whole map next. */
+static void give_up_entry(wf_cmap_user *u, wf_cmap_entry *entry) {
+    entry->marked = NULL;
+    entry->stage = TAKE_LOCK;
+    leave_keyed(u->map, u);
+}
+
+/* A keyed statement waits for its entry while other statements hold it. Once
+ * it has waited and retried past its patience, it gives back what it
+ * claimed, leaves the map and holds it whole, as a statement over the map
+ * does, and then locks its entry, which nothing else holds by then. Its hold
+ * waits in the map's lock, whose waiters are granted it in the order they
+ * asked, and, after it closes the gate, for the keyed statements already
+ * inside. So the statement takes effect [WAIT-2], and every wait past the
+ * patience suspends it. A held statement waits for nothing, since its map's
+ * holder excludes every other statement. */
+static __attribute__((noinline)) void *lock_entry_waiting(wf_cmap_user *u, const unsigned char *key,
+                                                          uint64_t length, int held, wf_cmap_entry *entry,
+                                                          void *frame) {
+    uint64_t tag = tag_of(key, length);
+    cell *c;
+    table *t;
+    int whole = entry->stage > TAKE_DOOR;
+    if (!whole) {
+        entry->upgraded = 0;
+        entry->reads = 0;
+        entry->marked = NULL;
+        if (!held && enter_keyed(u, &entry->marked, &entry->stage, frame))
+            return NULL;
+        WF_CMAP_STARTED(u);
+    }
+    for (;;) {
+        if (whole) {
+            if (wf_cmap_hold(u, &entry->stage, frame))
+                return NULL;
+            entry->upgraded = 1;
+        }
+        attempt a = {u, NULL, 0, held || whole ? UINT64_MAX : WF_CMAP_PATIENCE(u)};
+        int r = lock_entry(&a, tag, key, length, &c, &t);
+        if (whole || held || r != IMPATIENT)
+            return take_cell(u, key, length, entry, r, c, t);
+        give_up_entry(u, entry);
+        whole = 1;
+    }
+}
+
+/* The ordinary way is apart from the ways that wait for the whole map: every
+ * statement on one key goes through here, and what the others keep across
+ * their calls would cost it. */
+void *wf_cmap_lock_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
+                         wf_cmap_entry *entry, void *frame) {
+    if (__builtin_expect(held || entry->stage != TAKE_KEYED, 0))
+        return lock_entry_waiting(u, key, length, held, entry, frame);
+    if (!enter_open(u)) {
+        entry->stage = TAKE_DOOR;
+        return lock_entry_waiting(u, key, length, held, entry, frame);
+    }
+    entry->upgraded = 0;
+    entry->reads = 0;
+    entry->marked = u;
+    cell *c;
+    table *t;
+    WF_CMAP_STARTED(u);
+    attempt a = {u, NULL, 0, WF_CMAP_PATIENCE(u)};
+    int r = lock_entry(&a, tag_of(key, length), key, length, &c, &t);
+    if (__builtin_expect(r == IMPATIENT, 0)) {
+        give_up_entry(u, entry);
+        return lock_entry_waiting(u, key, length, held, entry, frame);
+    }
+    return take_cell(u, key, length, entry, r, c, t);
+}
+
+/* Ends a keyed statement's stay in the map, or the hold it took instead. */
+static inline void end_entry(wf_cmap_user *u, wf_cmap_entry *entry) {
+    if (entry->upgraded)
+        wf_cmap_unhold(u);
+    else if (entry->marked != NULL)
+        leave_keyed(u->map, entry->marked);
+}
+
+void wf_cmap_unlock_entry(wf_cmap_user *u, wf_cmap_entry *entry, int present) {
     wf_cmap *map = u->map;
     cell *c = entry->cell;
     table *t = entry->table;
     if (c == NULL) {
         /* The checker proved that this statement cannot replace None. */
         assert(!present);
-        if (entry->upgraded)
-            wf_cmap_unhold(u);
-        else if (!held)
-            atomic_store_explicit(&u->active, 0, memory_order_release);
+        end_entry(u, entry);
         return;
     }
+    int own = entry->marked == u;
+    int pinned = !own && pin_table(u, entry->marked);
     /* Counted before the unlock: a mover waiting for this cell sums the
      * counts once it has the cell, into the next table's base. */
     count(u, 0, (int64_t)(present != 0) - (int64_t)(entry->fresh == 0));
@@ -1204,10 +1436,10 @@ void wf_cmap_unlock_entry(wf_cmap_user *u, wf_cmap_entry *entry, int held, int p
         free_node(u, n, node_bytes(map, n->length));
         unlock(c, REMOVED);
     }
-    /* A claim may cross the threshold, as an insert's may. A move it starts
-     * ends before the statement leaves the map, so that a hold of the whole
-     * map, which waits the statement out, finds no move under way and may
-     * swap the map's entries (wf_cmap_swap). */
+    /* A claim may cross the threshold, as an insert's may. The statement
+     * helps the move it starts before it leaves the map, but waits for no
+     * cell another statement holds past its bound: what is left of the move
+     * is finished by the next hold of the whole map (finish_listed). */
     if (entry->fresh &&
         (t->capacity <= (1ull << 16) || (atomic_load_explicit(&u->used, memory_order_relaxed) & 31) == 0)) {
         int64_t used, live;
@@ -1215,18 +1447,21 @@ void wf_cmap_unlock_entry(wf_cmap_user *u, wf_cmap_entry *entry, int held, int p
         if (used - t->base > (int64_t)(t->capacity / 2)) {
             start_move(map, t);
             if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-                finish_move(map, t);
+                (void)finish_move(map, t);
         }
     }
-    if (entry->upgraded)
-        wf_cmap_unhold(u);
-    else if (!held)
-        atomic_store_explicit(&u->active, 0, memory_order_release);
+    if (__builtin_expect(own, 1)) {
+        leave_keyed(map, u);
+        return;
+    }
+    if (pinned)
+        leave_keyed(map, u);
+    end_entry(u, entry);
 }
 
 /* Finds key, whose hash is tag, without claiming an absent entry: FOUND
  * with a reader counted on *out, or its cell locked when exclusive, ABSENT,
- * or IMPATIENT once its waits and retries exhaust u's patience. A reader
+ * or IMPATIENT once its waits and retries exhaust the patience. A reader
  * counts itself and then reads the key word again, and a writer locks the
  * key word and then waits for the count to fall to zero, all sequentially
  * consistent, so either the reader sees the lock and leaves or the writer
@@ -1236,7 +1471,7 @@ void wf_cmap_unlock_entry(wf_cmap_user *u, wf_cmap_entry *entry, int held, int p
  * was counted: the cell's node may be freed through the next table, so it
  * is read only when no move had, and a move that begins later waits for the
  * count. */
-static int read_in(wf_cmap_user *u, table *t, uint64_t tag, const unsigned char *key, uint64_t length,
+static int read_in(attempt *a, table *t, uint64_t tag, const unsigned char *key, uint64_t length,
                    cell **out, int exclusive) {
     uint64_t i = start_of(t, tag);
     uint64_t left = t->capacity;
@@ -1249,11 +1484,11 @@ static int read_in(wf_cmap_user *u, table *t, uint64_t tag, const unsigned char 
             return ABSENT;
         if (bare == tag && (k & PENDING) == 0) {
             if (exclusive) {
-                int r = try_entry(u, t, c, k, key, length, &round);
+                int r = try_entry(a, t, c, k, key, length, &round);
                 if (r == -2)
                     return MOVED;
                 if (r < 0) {
-                    if (impatient(u, 0))
+                    if (impatient(a, 0))
                         return IMPATIENT;
                     continue;
                 }
@@ -1266,15 +1501,23 @@ static int read_in(wf_cmap_user *u, table *t, uint64_t tag, const unsigned char 
                 continue;
             }
             if (k & LOCKED) {
-                u->waited += wait_for_cell(&round);
-                if (impatient(u, 0))
+                wait_on_cell(a, &round);
+                if (impatient(a, 0))
                     return IMPATIENT;
                 continue;
             }
-            atomic_fetch_add_explicit(&c->value, READER_ONE, memory_order_seq_cst);
+            if (__builtin_expect((atomic_fetch_add_explicit(&c->value, READER_ONE, memory_order_seq_cst)
+                                  & READERS_FULL) != 0, 0)) {
+                /* Suspended readers are as many as the program has contexts. */
+                atomic_fetch_sub_explicit(&c->value, READER_ONE, memory_order_release);
+                wait_on_cell(a, &round);
+                if (impatient(a, 0))
+                    return IMPATIENT;
+                continue;
+            }
             if (atomic_load_explicit(&c->key, memory_order_seq_cst) != k) {
                 atomic_fetch_sub_explicit(&c->value, READER_ONE, memory_order_release);
-                if (impatient(u, 1))
+                if (impatient(a, 1))
                     return IMPATIENT;
                 continue;
             }
@@ -1298,12 +1541,12 @@ static int read_in(wf_cmap_user *u, table *t, uint64_t tag, const unsigned char 
 /* Reads key's entry in the current table, helping any move it meets: an
  * answer stands only if no move began before it was given, since a writer
  * may change the key in the next table once a move has begun. */
-static int read_entry(wf_cmap_user *u, uint64_t tag, const unsigned char *key, uint64_t length, cell **out,
+static int read_entry(attempt *a, uint64_t tag, const unsigned char *key, uint64_t length, cell **out,
                       table **in, int exclusive) {
     for (;;) {
-        table *t = use_current(u);
+        table *t = use_current(a->u);
         if (atomic_load_explicit(&t->next, memory_order_acquire) == NULL) {
-            int r = read_in(u, t, tag, key, length, out, exclusive);
+            int r = read_in(a, t, tag, key, length, out, exclusive);
             if (r == IMPATIENT)
                 return r;
             if (r == FOUND)
@@ -1319,93 +1562,155 @@ static int read_entry(wf_cmap_user *u, uint64_t tag, const unsigned char *key, u
                     atomic_fetch_sub_explicit(&(*out)->value, READER_ONE, memory_order_release);
             }
         }
-        finish_move(u->map, t);
-        if (impatient(u, 1))
+        if (!finish_move(a->u->map, t) || impatient(a, 1))
             return IMPATIENT;
     }
 }
 
-/* Both kinds of existing-entry access share retries and stable-absence
- * upgrade. An exclusive hit uses exactly the writer's cell lock. */
-static void *access_existing_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
-                                   wf_cmap_entry *entry, int exclusive, int stable_absence) {
-    if (!held)
-        enter_keyed(u);
-    uint64_t tag = tag_of(key, length);
-    cell *c = NULL;
-    table *t;
-    u->waited = 0;
-    WF_CMAP_STARTED(u);
-    u->patience = held ? UINT64_MAX : WF_CMAP_PATIENCE(u);
-    int r = read_entry(u, tag, key, length, &c, &t, exclusive);
-    entry->upgraded = r == IMPATIENT || (r == ABSENT && stable_absence && !held);
-    if (entry->upgraded) {
-        atomic_store_explicit(&u->active, 0, memory_order_release);
-        wf_cmap_hold(u);
-        u->patience = UINT64_MAX;
-        r = read_entry(u, tag, key, length, &c, &t, exclusive);
-    }
+/* Records what read_entry's answer r found, and answers its slot's address
+ * or the map's None. */
+static inline void *take_existing(wf_cmap_user *u, wf_cmap_entry *entry, int r, cell *c, table *t) {
     entry->cell = r == FOUND ? c : NULL;
     entry->table = t;
     entry->fresh = 0;
     return r == FOUND ? slot_of(u->map, node_at(c)) : u->map->none;
 }
 
+/* Both kinds of existing-entry access share retries and stable-absence
+ * upgrade. An exclusive hit uses exactly the writer's cell lock. They wait
+ * for the whole map as lock_entry_waiting does. */
+static __attribute__((noinline)) void *access_entry_waiting(wf_cmap_user *u, const unsigned char *key,
+                                                            uint64_t length, int held, wf_cmap_entry *entry,
+                                                            int exclusive, int stable_absence, void *frame) {
+    uint64_t tag = tag_of(key, length);
+    cell *c = NULL;
+    table *t;
+    int whole = entry->stage > TAKE_DOOR;
+    if (!whole) {
+        entry->upgraded = 0;
+        entry->reads = !exclusive;
+        entry->marked = NULL;
+        if (!held && enter_keyed(u, &entry->marked, &entry->stage, frame))
+            return NULL;
+        WF_CMAP_STARTED(u);
+    }
+    for (;;) {
+        if (whole) {
+            if (wf_cmap_hold(u, &entry->stage, frame))
+                return NULL;
+            entry->upgraded = 1;
+        }
+        attempt a = {u, NULL, 0, held || whole ? UINT64_MAX : WF_CMAP_PATIENCE(u)};
+        int r = read_entry(&a, tag, key, length, &c, &t, exclusive);
+        if (whole || held || (r != IMPATIENT && (r != ABSENT || !stable_absence)))
+            return take_existing(u, entry, r, c, t);
+        give_up_entry(u, entry);
+        whole = 1;
+    }
+}
+
+/* The ordinary way, apart from the ways that wait, as in wf_cmap_lock_entry. */
+static inline void *access_existing_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
+                                          wf_cmap_entry *entry, int exclusive, int stable_absence,
+                                          void *frame) {
+    if (__builtin_expect(held || entry->stage != TAKE_KEYED, 0))
+        return access_entry_waiting(u, key, length, held, entry, exclusive, stable_absence, frame);
+    if (!enter_open(u)) {
+        entry->stage = TAKE_DOOR;
+        return access_entry_waiting(u, key, length, held, entry, exclusive, stable_absence, frame);
+    }
+    entry->upgraded = 0;
+    entry->reads = !exclusive;
+    entry->marked = u;
+    cell *c = NULL;
+    table *t;
+    WF_CMAP_STARTED(u);
+    attempt a = {u, NULL, 0, WF_CMAP_PATIENCE(u)};
+    int r = read_entry(&a, tag_of(key, length), key, length, &c, &t, exclusive);
+    if (__builtin_expect(r == IMPATIENT || (r == ABSENT && stable_absence), 0)) {
+        give_up_entry(u, entry);
+        return access_entry_waiting(u, key, length, held, entry, exclusive, stable_absence, frame);
+    }
+    return take_existing(u, entry, r, c, t);
+}
+
 const void *wf_cmap_read_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
-                               wf_cmap_entry *entry) {
-    return access_existing_entry(u, key, length, held, entry, 0, 0);
+                               int stable_absence, wf_cmap_entry *entry, void *frame) {
+    return access_existing_entry(u, key, length, held, entry, 0, stable_absence, frame);
 }
 
 void *wf_cmap_lock_present_entry(wf_cmap_user *u, const unsigned char *key, uint64_t length, int held,
-                                 int stable_absence, wf_cmap_entry *entry) {
-    return access_existing_entry(u, key, length, held, entry, 1, stable_absence);
+                                 int stable_absence, wf_cmap_entry *entry, void *frame) {
+    return access_existing_entry(u, key, length, held, entry, 1, stable_absence, frame);
 }
 
-void wf_cmap_unread_entry(wf_cmap_user *u, wf_cmap_entry *entry, int held) {
+void wf_cmap_unread_entry(wf_cmap_user *u, wf_cmap_entry *entry) {
     if (entry->cell != NULL)
         atomic_fetch_sub_explicit(&((cell *)entry->cell)->value, READER_ONE, memory_order_release);
-    if (entry->upgraded)
-        wf_cmap_unhold(u);
-    else if (!held)
-        atomic_store_explicit(&u->active, 0, memory_order_release);
+    if (__builtin_expect(entry->marked == u, 1))
+        leave_keyed(u->map, u);
+    else
+        end_entry(u, entry);
 }
 
-/* Statements over the whole map take turns by ticket, so that one that
- * holds the map again and again does not keep another out [WAIT-2]. On its
- * turn a statement waits for the keyed statements a hold before it kept
- * waiting, then closes the gate, once the hold before it has opened it, and
- * waits out the keyed statements under way. */
-void wf_cmap_hold(wf_cmap_user *u) {
-    wf_cmap *map = u->map;
-    uint64_t ticket = atomic_fetch_add_explicit(&map->hold_next, 1, memory_order_relaxed);
-    WF_CMAP_HOLD_QUEUED(u);
-    unsigned round = 0;
-    while (atomic_load_explicit(&map->hold_serving, memory_order_acquire) != ticket)
-        back_off(&round);
-    round = 0;
-    while (atomic_load_explicit(&map->waiting, memory_order_acquire) != 0)
-        back_off(&round);
-    for (int open = 0; !atomic_compare_exchange_weak_explicit(&map->gate, &open, 1, memory_order_seq_cst,
-                                                              memory_order_relaxed);
-         open = 0)
-        back_off(&round);
-    WF_CMAP_HOLD_CLOSED(u);
-    int n = atomic_load_explicit(&map->users_seen, memory_order_seq_cst);
-    for (int i = 0; i < n; i++) {
-        round = 0;
-        while (atomic_load_explicit(&map->users[i].active, memory_order_seq_cst) != 0)
-            back_off(&round);
+/* Rounds a hold waits for the statements inside the map before it parks. */
+#ifndef WF_CMAP_DRAIN_ROUNDS
+#define WF_CMAP_DRAIN_ROUNDS 64u
+#endif
+
+/* Waits, with the gate closed, until no keyed statement is inside the map,
+ * or answers 1 when the hold is to suspend. A statement that meets the
+ * closed gate marks itself for a moment, which may only delay the answer. */
+static int drain(wf_cmap *map, void *frame) {
+    for (unsigned round = 0; round < WF_CMAP_DRAIN_ROUNDS;) {
+        if (drained(map))
+            return 0;
+        (void)back_off(&round);
     }
-    u->holding = 1;
+    void *name = WF_CMAP_PARK(frame);
+    atomic_store_explicit(&map->draining, name, memory_order_seq_cst);
+    if (!drained(map) || atomic_exchange_explicit(&map->draining, NULL, memory_order_seq_cst) == NULL)
+        return 1;
+    WF_CMAP_UNPARK();
+    return 0;
+}
+
+/* Statements over the whole map hold the map's lock for writing, which
+ * grants it in the order they asked, so that one that holds the map again
+ * and again keeps neither another nor a keyed statement out [WAIT-2]. With
+ * the lock a statement closes the gate, waits out the keyed statements
+ * inside, and finishes any move one of them left. */
+int wf_cmap_hold(wf_cmap_user *u, uint32_t *stage, void *frame) {
+    wf_cmap *map = u->map;
+    if (*stage == TAKE_DRAIN) {
+        WF_CMAP_RESUMED();
+    } else {
+        *stage = TAKE_LOCK;
+        if (WF_CMAP_LOCK_TAKE(map->hold_lock, 1, frame))
+            return 1;
+        *stage = TAKE_DRAIN;
+        atomic_store_explicit(&map->gate, 1, memory_order_seq_cst);
+        WF_CMAP_HOLD_CLOSED(u);
+    }
+    if (drain(map, frame))
+        return 1;
+    *stage = TAKE_KEYED;
+    atomic_store_explicit(&map->holder, WF_CMAP_SELF(), memory_order_relaxed);
+    finish_listed(map);
+    return 0;
 }
 
 void wf_cmap_unhold(wf_cmap_user *u) {
-    u->holding = 0;
-    atomic_store_explicit(&u->map->gate, 0, memory_order_seq_cst);
-    atomic_fetch_add_explicit(&u->map->hold_serving, 1, memory_order_release);
+    wf_cmap *map = u->map;
+    atomic_store_explicit(&map->holder, NULL, memory_order_relaxed);
+    atomic_store_explicit(&map->gate, 0, memory_order_seq_cst);
+    WF_CMAP_LOCK_GIVE(map->hold_lock, 1);
 }
 
-int wf_cmap_holds_whole(const wf_cmap_user *u) { return u->holding; }
+int wf_cmap_holds_whole(const wf_cmap *map) {
+    void *holder = atomic_load_explicit(&map->holder, memory_order_relaxed);
+    return holder != NULL && holder == WF_CMAP_SELF();
+}
 
 /* Key sets: an array of items in the order their keys were first inserted,
  * each naming its key's bytes in an arena of the set's own and carrying the
@@ -1803,6 +2108,7 @@ static wf_cmap_held *reserve_keys(wf_cmap_holding *hold, uint64_t more) {
 void wf_cmap_hold_begin(wf_cmap_holding *hold, wf_cmap *map) {
     hold->map = map;
     hold->user = NULL;
+    hold->stage = TAKE_KEYED;
     hold->keys = NULL;
     hold->count = 0;
     hold->room = WF_CMAP_HOLD_INLINE;
@@ -2013,16 +2319,16 @@ static void fill_slots(wf_cmap_user *u, wf_cmap_holding *hold) {
 
 /* Locks every leading key of an ordered hold in the current table: 1 with
  * all of them locked and every slot set, or 0, holding no cell, once the
- * waits and retries exhaust u's patience, the table has no cell left for
+ * waits and retries exhaust the patience, the table has no cell left for
  * one of them, or a probe meets a cell the hold has locked itself. A move
  * met on the way cannot be helped while cells are held, since a mover waits
  * for every locked cell, so the cells go back first and the hold is locked
  * again in the next table. */
-static int lock_set(wf_cmap_user *u, wf_cmap_holding *hold) {
-    wf_cmap *map = u->map;
+static int lock_set(attempt *a, wf_cmap_holding *hold) {
+    wf_cmap *map = a->u->map;
     wf_cmap_held *keys = held_keys(hold);
     for (;;) {
-        table *t = use_current(u);
+        table *t = use_current(a->u);
         uint64_t i = 0;
         if (atomic_load_explicit(&t->next, memory_order_acquire) == NULL) {
             for (; i < hold->count; i++) {
@@ -2031,32 +2337,31 @@ static int lock_set(wf_cmap_user *u, wf_cmap_holding *hold) {
                     continue;
                 uint64_t tag = e->tag;
                 cell *c;
-                int r = acquire_entry(u, t, tag, e->key, e->length, &c);
+                int r = acquire_entry(a, t, tag, e->key, e->length, &c);
                 if (r == IMPATIENT || r == FULL || r == SHARED) {
                     /* A move sizes the next table for the live keys, which
                      * may be no more room than this one had for the hold's
                      * new keys; under the whole map the hold grows the table
                      * for them (lock_whole). */
-                    give_back(u, hold, 1);
+                    give_back(a->u, hold, 1);
                     return 0;
                 }
                 /* A move met inside the probe, which holds no cell for this
                  * key, or met after it, which gives the cell back. */
                 if (r == MOVED || !keep_cell(t, c, r, tag)) {
-                    give_back(u, hold, 0);
+                    give_back(a->u, hold, 0);
                     break;
                 }
                 e->cell = c;
                 e->fresh = r == FOUND ? 0 : (uint32_t)r;
             }
             if (i == hold->count) {
-                fill_slots(u, hold);
+                fill_slots(a->u, hold);
                 hold->table = t;
                 return 1;
             }
         }
-        finish_move(map, t);
-        if (impatient(u, 1))
+        if (!finish_move(map, t) || impatient(a, 1))
             return 0;
     }
 }
@@ -2098,7 +2403,8 @@ static int acquire_whole(const wf_cmap_holding *hold, table *t, uint64_t tag, co
                         unlock(c, k);
                         return MOVED;
                     }
-                    wait_for_readers(c);
+                    /* The statements that read left before the hold began. */
+                    assert(atomic_load_explicit(&c->value, memory_order_relaxed) >> READER_SHIFT == 0);
                     if (same_key(node_at(c), key, length)) {
                         *out = c;
                         return FOUND;
@@ -2173,7 +2479,7 @@ static void lock_whole(wf_cmap_user *u, wf_cmap_holding *hold, uint64_t leaders)
                     back_off(&round);
             }
         }
-        finish_move(map, t);
+        (void)finish_move(map, t);
     }
 }
 
@@ -2188,10 +2494,10 @@ static void unread_set(wf_cmap_holding *hold) {
     }
 }
 
-static int read_set(wf_cmap_user *u, wf_cmap_holding *hold) {
+static int read_set(attempt *a, wf_cmap_holding *hold) {
     wf_cmap_held *keys = held_keys(hold);
     for (;;) {
-        table *t = use_current(u);
+        table *t = use_current(a->u);
         if (atomic_load_explicit(&t->next, memory_order_acquire) == NULL) {
             uint64_t i = 0;
             wf_cmap_held *leader = NULL;
@@ -2199,8 +2505,8 @@ static int read_set(wf_cmap_user *u, wf_cmap_holding *hold) {
                 wf_cmap_held *e = ranked(keys, i);
                 if (!e->leads) { e->slot = leader->slot; continue; }
                 cell *c = NULL;
-                int r = read_in(u, t, e->tag, e->key, e->length, &c, 0);
-                if (r == FOUND) { e->cell = c; e->slot = slot_of(u->map, node_at(c)); leader = e; }
+                int r = read_in(a, t, e->tag, e->key, e->length, &c, 0);
+                if (r == FOUND) { e->cell = c; e->slot = slot_of(a->u->map, node_at(c)); leader = e; }
                 if (r == ABSENT || r == IMPATIENT) { unread_set(hold); return 0; }
                 if (r == MOVED) break;
             }
@@ -2210,8 +2516,8 @@ static int read_set(wf_cmap_user *u, wf_cmap_holding *hold) {
             }
             unread_set(hold);
         }
-        finish_move(u->map, t);
-        if (impatient(u, 1)) return 0;
+        if (!finish_move(a->u->map, t) || impatient(a, 1))
+            return 0;
     }
 }
 
@@ -2224,60 +2530,53 @@ static void read_whole(wf_cmap_holding *hold) {
     }
 }
 
-void wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold) {
+/* As a single entry's take does: the added keys as a keyed statement first,
+ * and the whole map when it was asked for or the patience ran out. The keys
+ * are ordered again on each call, since none is locked across a
+ * suspension. */
+int wf_cmap_hold_take(wf_cmap_user *u, wf_cmap_holding *hold, void *frame) {
+    wf_cmap *map = u->map;
     uint64_t leaders = order_hold(hold);
-    hold->user = u;
+    int whole = hold->wants != 0;
     hold->whole = 0;
-    hold->held = (uint8_t)(u->holding != 0);
+    hold->held = (uint8_t)wf_cmap_holds_whole(map);
     hold->table = NULL;
-    u->own = hold;
-    if (hold->read) {
-        if (!hold->held && hold->wants) { wf_cmap_hold(u); hold->whole = 1; }
-        if (!hold->held && !hold->whole && hold->count != 0) {
-            enter_keyed(u);
-            u->waited = 0;
+    if (!hold->held) {
+        if (hold->stage >= TAKE_LOCK) {
+            whole = 1;
+        } else if (!whole && hold->count != 0) {
+            if (enter_keyed(u, &hold->user, &hold->stage, frame))
+                return 1;
             WF_CMAP_STARTED(u);
-            u->patience = WF_CMAP_PATIENCE(u);
-            if (!read_set(u, hold)) {
-                atomic_store_explicit(&u->active, 0, memory_order_release);
-                wf_cmap_hold(u);
-                hold->whole = 1;
+            attempt a = {u, hold, 0, WF_CMAP_PATIENCE(u)};
+            if (hold->read ? read_set(&a, hold) : lock_set(&a, hold)) {
+                /* Read once the hold keeps every other statement from
+                 * swapping the map's entries (wf_cmap_swap). */
+                hold->generation = map->generation;
+                return 0;
             }
+            hold->user = NULL;
+            hold->stage = TAKE_LOCK;
+            leave_keyed(map, u);
+            whole = 1;
         }
-        if (hold->held || hold->whole) read_whole(hold);
-        u->own = NULL;
-        if (hold->whole) u->map->whole_hold = hold;
-        if (hold->whole || hold->held || hold->count != 0)
-            hold->generation = u->map->generation;
-        return;
-    }
-    if (hold->held) {
-        if (hold->count != 0)
-            lock_whole(u, hold, leaders);
-    } else if (hold->wants) {
-        wf_cmap_hold(u);
-        hold->whole = 1;
-        if (hold->count != 0)
-            lock_whole(u, hold, leaders);
-    } else if (hold->count != 0) {
-        enter_keyed(u);
-        u->waited = 0;
-        WF_CMAP_STARTED(u);
-        u->patience = WF_CMAP_PATIENCE(u);
-        if (!lock_set(u, hold)) {
-            atomic_store_explicit(&u->active, 0, memory_order_release);
-            wf_cmap_hold(u);
+        if (whole) {
+            if (wf_cmap_hold(u, &hold->stage, frame))
+                return 1;
             hold->whole = 1;
-            lock_whole(u, hold, leaders);
         }
     }
-    u->own = NULL;
+    hold->user = u;
+    if (hold->held || hold->whole) {
+        if (hold->read)
+            read_whole(hold);
+        else if (hold->count != 0)
+            lock_whole(u, hold, leaders);
+        hold->generation = map->generation;
+    }
     if (hold->whole)
-        u->map->whole_hold = hold;
-    /* Read once the hold keeps every other statement from swapping the map's
-     * entries (wf_cmap_swap). */
-    if (hold->whole || hold->held || hold->count != 0)
-        hold->generation = u->map->generation;
+        map->whole_hold = hold;
+    return 0;
 }
 
 /* A position past the keys added is one the compiler's own counting gave,
@@ -2439,7 +2738,7 @@ static int find_own(table *t, uint64_t tag, const unsigned char *key, uint64_t l
 static void move_own(wf_cmap_user *u, uint64_t extra) {
     table *t = use_current(u);
     start_move_for(u->map, t, extra);
-    finish_move(u->map, t);
+    (void)finish_move(u->map, t);
     (void)use_current(u);
     lock_map(u->map);
     table *left = atomic_load_explicit(&u->map->retired, memory_order_relaxed);
@@ -2454,6 +2753,9 @@ static void begin_own(wf_cmap *map, uint32_t access) {
         abort(); /* Only a map made with its tag's place is written this way. */
     if (hold != NULL && hold->read)
         WF_CMAP_REFUSED(WF_CMAP_WRITE_UNDER_READ);
+    /* A map may become its caller's alone with a move its last statements
+     * left unfinished: a write goes to the one table every entry is in. */
+    finish_listed(map);
 #ifdef WF_CMAP_OWN_RETAINS
     /* The negative tests keep a record of every write and look through them
      * on each, as a whole hold's own records do. */
@@ -2622,7 +2924,7 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
             e->cell = NULL;
         }
         start_move_for(map, t, 1);
-        finish_move(map, t);
+        (void)finish_move(map, t);
         t = use_current(u);
         for (uint64_t i = 0; i < saved; i++) {
             wf_cmap_held *e = &keys[i];
@@ -2655,22 +2957,21 @@ void *wf_cmap_held_entry(wf_cmap *map, const unsigned char *key, uint64_t length
     return e->slot;
 }
 
-void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
-    wf_cmap_user *u = hold->user;
-    if (u != NULL && hold->read) {
+void wf_cmap_hold_release(wf_cmap_user *u, wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width,
+                          uint64_t none_tag) {
+    wf_cmap *map = hold->map;
+    /* The user a hold of entries alone entered the map as. */
+    wf_cmap_user *marked = hold->whole || hold->held || hold->count == 0 ? NULL : hold->user;
+    if (hold->user != NULL && hold->read) {
         if (!hold->held && !hold->whole) unread_set(hold);
         if (hold->whole) {
-            if (hold->map->whole_hold == hold) hold->map->whole_hold = NULL;
+            if (map->whole_hold == hold) map->whole_hold = NULL;
             wf_cmap_unhold(u);
-        } else if (!hold->held && hold->count != 0) {
-            atomic_store_explicit(&u->active, 0, memory_order_release);
+        } else if (marked != NULL) {
+            leave_keyed(map, marked);
         }
-        if (hold->keys != NULL) give_keys(u, hold->keys, hold->room);
-        wf_cmap_hold_begin(hold, hold->map);
-        return;
-    }
-    if (u != NULL) {
-        wf_cmap *map = u->map;
+    } else if (hold->user != NULL) {
+        int pinned = pin_table(u, marked);
         /* Swapped since the take, the hold's entries were settled by the
          * swap and went with the other map; they are not this map's to keep
          * or count. */
@@ -2679,9 +2980,8 @@ void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t t
         table *t = hold->table;
         if (hold->count != 0 && !swapped)
             fresh = settle_entries(u, hold, tag_offset, tag_width, none_tag);
-        /* A claim may cross the threshold, as an insert's may. A move it
-         * starts ends before the statement leaves the map, so that a hold of
-         * the whole map finds no move under way. */
+        /* A claim may cross the threshold, as an insert's may
+         * (wf_cmap_unlock_entry). */
         if (fresh &&
             (t->capacity <= (1ull << 16) || (atomic_load_explicit(&u->used, memory_order_relaxed) & 31) == 0)) {
             int64_t used, live;
@@ -2689,7 +2989,7 @@ void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t t
             if (used - t->base > (int64_t)(t->capacity / 2)) {
                 start_move(map, t);
                 if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-                    finish_move(map, t);
+                    (void)finish_move(map, t);
             }
         }
         if (hold->whole) {
@@ -2699,16 +2999,19 @@ void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t t
             if (map->whole_hold == hold)
                 map->whole_hold = NULL;
             wf_cmap_unhold(u);
-        } else if (!hold->held && hold->count != 0)
-            atomic_store_explicit(&u->active, 0, memory_order_release);
+        }
+        if (pinned)
+            leave_keyed(map, u);
+        if (marked != NULL)
+            leave_keyed(map, marked);
     }
     if (hold->keys != NULL)
-        give_keys(u != NULL ? u : WF_CMAP_CURRENT_USER(hold->map), hold->keys, hold->room);
-    wf_cmap_hold_begin(hold, hold->map);
+        give_keys(u, hold->keys, hold->room);
+    wf_cmap_hold_begin(hold, map);
 }
 
 /* Swaps: what follows a map's entries, exchanged by wf_cmap_swap, and what
- * stays with the map, its identity: the gate and the tickets of whole holds,
+ * stays with the map, its identity: the gate and the lock of whole holds,
  * the users with their marks, and the host's own members. */
 
 /* Moves every user's counts and entry memory into the map itself, where
@@ -2735,7 +3038,7 @@ static void fold_users(wf_cmap *map) {
         u->cursor = NULL;
         u->room = 0;
         memset(u->free, 0, sizeof u->free);
-        /* Release: the whole holder running this acquired u's active=0,
+        /* Release: the whole holder running this read u's active at zero,
          * which follows u's last table access, so a reserve scan that reads
          * this zero and skips u's activity still frees after that access. */
         atomic_store_explicit(&u->in, (uintptr_t)0, memory_order_release);
@@ -2771,6 +3074,10 @@ static void settle_whole_hold(wf_cmap *map, uint64_t tag_offset, uint32_t tag_wi
 void wf_cmap_swap(wf_cmap *a, wf_cmap *b, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag) {
     if (a->slot_size != b->slot_size || a->slot_align != b->slot_align)
         abort();
+    /* A map no statement reaches may still have a move under way, whose
+     * tables and list would not follow its entries. */
+    finish_listed(a);
+    finish_listed(b);
     settle_whole_hold(a, tag_offset, tag_width, none_tag);
     settle_whole_hold(b, tag_offset, tag_width, none_tag);
     settle_own(a);
@@ -2897,11 +3204,10 @@ uint64_t wf_cmap_scan(wf_cmap *map, uint64_t cursor, uint64_t count, wf_key_set 
                       uint32_t tag_width, uint64_t none_tag) {
     if (map->slot_size == 0)
         abort();
+    /* The current table names every entry once, also while a move that a
+     * statement left unfinished waits for a write of the map: a scan only
+     * reads, beside other readers, so it finishes none. */
     table *t = atomic_load_explicit(&map->current, memory_order_acquire);
-    /* Every statement that starts a move finishes it before it leaves the
-     * map, and the caller holds the map, so no move is under way. */
-    if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-        abort();
     uint64_t live = wf_cmap_count_held(map, tag_offset, tag_width, none_tag);
     if (live == 0)
         return 0;
@@ -3080,8 +3386,6 @@ uint64_t wf_cmap_scan_within(wf_cmap *map, uint64_t cursor, uint64_t count, uint
     if (map->slot_size == 0)
         abort();
     table *t = atomic_load_explicit(&map->current, memory_order_acquire);
-    if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-        abort();
     *needs = 0;
     if (wf_cmap_count_held(map, tag_offset, tag_width, none_tag) == 0)
         return 0;
@@ -3256,8 +3560,10 @@ wf_cmap *wf_cmap_create(uint64_t capacity) {
     wf_cmap *map = (wf_cmap *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);
     memset(map, 0, sizeof *map);
     map->raw = raw;
-    for (int i = 0; i < WF_CMAP_MAX_USERS; i++)
+    for (int i = 0; i < WF_CMAP_MAX_USERS; i++) {
         map->users[i].map = map;
+        map->users[i].index = (unsigned)i;
+    }
     /* Half full when it holds capacity keys, as dense as a table gets
      * before it moves, since reads cost less in a smaller table. The capacity
      * only sizes the first table, which a map outgrows by moving, so a hint
@@ -3277,9 +3583,14 @@ void wf_cmap_destroy(wf_cmap *map) {
         while (wf_cmap_drain(map) != NULL) {
         }
     table *t = atomic_load(&map->current);
+    /* The parts of a move no statement finished. */
     table *pending = atomic_load(&t->next);
     if (pending)
         free_table(pending);
+    for (listed_block *b = atomic_load(&map->listed), *next; b != NULL; b = next) {
+        next = b->next;
+        WF_CMAP_GIVE(b, sizeof *b);
+    }
     free_table(t);
     for (table *r = atomic_load(&map->retired); r;) {
         table *older = r->older;
@@ -3385,7 +3696,7 @@ int wf_cmap_insert(wf_cmap_user *u, uint64_t key, uint64_t value) {
         if (used - t->base > (int64_t)(t->capacity / 2)) {
             start_move(u->map, t);
             if (atomic_load_explicit(&t->next, memory_order_acquire) != NULL)
-                finish_move(u->map, t);
+                (void)finish_move(u->map, t);
         }
     }
     return 1;

@@ -198,7 +198,7 @@ fn probe(cells: &Array<Cell, 4>, i: u64, j: u64) -> result: u64 writes(cells) co
   return unit;
 }
 
-fn push(window: &Slots<u64, 8>) -> result: unit writes(window.next), writes(window.len) contract {
+fn push(window: &Slots<u64, 8>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 } {
@@ -231,7 +231,7 @@ fn probe(one: &Slots<u64, 8>, two: &Slots<u64, 8>, c: Bool, k: u64) -> result: u
   return unit;
 }
 
-fn push(window: &Slots<u64, 8>) -> result: unit writes(window.next), writes(window.len) contract {
+fn push(window: &Slots<u64, 8>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
 } {
   place_back(window: window, value: 7_u64);
@@ -267,7 +267,7 @@ fn probe(rows: &Array<Held, 4>, i: u64, j: u64, k: u64) -> result: u64 writes(ro
   return unit;
 }
 
-fn push(window: &Slots<u64, 8>) -> result: unit writes(window.next), writes(window.len) contract {
+fn push(window: &Slots<u64, 8>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 } {
@@ -297,7 +297,7 @@ fn probe(window: &Slots<u64, 8>, k: u64) -> result: u64 writes(window) contract 
   return unit;
 }
 
-fn push(window: &Slots<u64, 8>) -> result: unit writes(window.next), writes(window.len) contract {
+fn push(window: &Slots<u64, 8>) -> result: unit writes(window.len), writes(window.next) contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 } {
@@ -328,7 +328,7 @@ fn probe(window: &Slots<u64, 8>, k: u64) -> result: u64 writes(window) contract 
   return unit;
 }
 
-fn fill(from: &[u64], into: &Paged<u64>) -> result: unit reads(from), writes(into.next), writes(into.len) contract {
+fn fill(from: &[u64], into: &Paged<u64>) -> result: unit reads(from), writes(into.len), writes(into.next) contract {
   requires into^.len < into^.cap;
   requires 0_u64 < from^.len;
 } {
