@@ -329,13 +329,17 @@ fn a_type_s_unformed_invariant_stops_before_a_later_read_is_judged() {
         "struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n  invariant scaled(v): n * v.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n\n{}",
         unit_fn("keep", "row: Row<4>", "", "")
     );
-    let equality = "struct Held {\n  rows: Array<Array<u32, 5000>, 4>;\n  row: Array<u32, 5000>;\n  cells: Array<u64, 4>;\n  at: u64;\n  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.row: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}\n".to_owned();
+    let equality = "struct Held {\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.rows[0_u64]: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}\n".to_owned();
+    let mut wrong = Vec::new();
     for (stated, items) in [("invariant scaled(v)", product), ("invariant(v): forall zero", equality)] {
-        stops(stated, &items);
         let source = program(&items);
-        let failure = judge(&source, RuleSet::Draft).expect_err(stated);
-        assert!(source[super::span(&failure)].starts_with(stated), "{failure}");
+        match judge(&source, RuleSet::Draft) {
+            Err(failure) if failure.kind_name() == Some("UnjudgedClause") && source[super::span(&failure)].starts_with(stated) => {}
+            Err(failure) => wrong.push(format!("== {stated}: {failure}")),
+            Ok(_) => wrong.push(format!("== {stated}: accepted")),
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// [FN-4] a binding whose formal or actual states a form only the new
