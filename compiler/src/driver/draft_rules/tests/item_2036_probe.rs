@@ -343,3 +343,79 @@ fn item_2036_certificates() {
     }
     panic!("\n{table}");
 }
+
+/// A loop whose certificate needs its first step, with `step` beside it, after
+/// `boxed` moved and `w` was cleared or, with `live`, before.
+fn needed(step: &str, live: bool) -> String {
+    let release = "  release::<Box<Array<u64>>>(value: move boxed);\n  clear(window: w);\n";
+    let (before, after) = if live { ("", release) } else { (release, "") };
+    let step = if step.is_empty() { String::new() } else { format!("      use {step};\n") };
+    format!("fn fill(out: &[u64], value: u64) -> r: unit writes(out) {{
+  for (at in 0_u64..out^.len) {{
+    set out^[at] = value;
+  }}
+  return unit;
+}}
+
+fn probe(bits: &[u64], order: &[u64], w: &Slots<u64, 4>, words: u64, count: u64) -> r: unit writes(bits), writes(w) contract {{
+  requires words <= 65536_u64;
+  requires count <= 4294967296_u64;
+  requires w^.len == 1_u64;
+  requires forall inv(k in 0_u64..order^.len): 0_u64 <= order^[k];
+}} {{
+  let total = words * count;
+  if bits^.len == total {{
+  }} else {{
+    return unit;
+  }}
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+  let slot = &w^[0_u64];
+{before}  for (
+    i in 0_u64..count,
+    apart(a, b) {{
+      use words times (a + 1_u64 <= b);
+{step}    }}
+  ) {{
+    let start = words * i;
+    let end = start + words;
+    invariant within: end <= total {{
+      use words times (i + 1_u64 <= count);
+    }}
+    fill(out: &bits^[start..end], value: i);
+  }}
+{after}  return unit;
+}}
+")
+}
+
+#[test]
+fn item_2036_needed_certificates() {
+    let mut table = String::new();
+    let mut steps = vec![String::new()];
+    for place in ["boxed.inner", "old^"] {
+        steps.extend([
+            format!("({place}[0_u64] <= {place}[0_u64])"),
+            format!("({place}.len <= {place}.len)"),
+            format!("({place}.len == 2_u64)"),
+            format!("words times ({place}.len <= {place}.len)"),
+            format!("inv({place}[0_u64])"),
+        ]);
+    }
+    steps.extend(["(slot^ <= slot^)".to_owned(), "(w^[0_u64] <= w^[0_u64])".to_owned(), "inv(slot^)".to_owned()]);
+    for step in steps {
+        for live in [false, true] {
+            let source = format!("{}{MAIN}", needed(&step, live));
+            for rules in [RuleSet::Active, RuleSet::Draft] {
+                let (verdict, made) = decisions(|| judge(&source, rules));
+                let text = verdict.err().map_or_else(
+                    || "accepted".to_owned(),
+                    |failure| failure.to_string().replace('\n', " / ").chars().take(420).collect(),
+                );
+                let made = made.iter().filter(|(function, _)| function.starts_with("probe")).map(|(_, made)| made).collect::<Vec<_>>();
+                table.push_str(&format!("== {step} | {} | {rules:?} | {text} | {made:?}\n", if live { "still valid" } else { "ended" }));
+            }
+        }
+    }
+    panic!("\n{table}");
+}
