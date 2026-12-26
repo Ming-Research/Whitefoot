@@ -4,7 +4,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.Untouched
-import Whitefoot.ConcurrencyProof.PlainPoints
+import Whitefoot.ConcurrencyProof.SourceStops
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.OtherStrands
@@ -580,22 +580,60 @@ theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremi
     h.ownership.literals m reach
   exact ⟨all.1, all.2.2.1⟩
 
-/-- A frame of an accepted program's execution is read in its own activation:
-no row of the program begins an overlap site (`plainPoints`). -/
-theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+/-- No row of an execution begins an overlap site where the program realizes its
+node view: the view has no control for one (`controlMatches`). -/
+theorem never_launches {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {st : Strand SourcePt}
-    (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
-  (SourcePt.reading_plain (plainPoints h.rows.texts (codeRealizes h.accepts h.ownership free) reach st
-    (List.mem_of_find?_eq_some found) f frame)).1 f.act
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
+    SourceStops.Never (R.code src) m Control.Launches := by
+  rintro s st f callers store events _ live found owes runs frames row ⟨ms, cells, next, rfl⟩
+  obtain ⟨fn, j, _, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
+    (show RunningFrame (R.code src) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
+  rw [row] at real
+  unfold stepRealizes stepRealizesAt at real
+  split at real
+  · cases real
+  · have acts := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp real).1).1
+    simp only [stepActs, Bool.and_eq_true] at acts
+    have control := acts.2
+    simp [controlMatches] at control
 
-/-- `read_own` of the frame a strand executes a row of next. -/
-theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+/-- So no point of a strand saves a caller: a member's alone do. A program with
+an overlap site meets the premises only once its members have a node view
+(#1890), and what uses this is to be proved of members then. -/
+theorem points_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
+    m.SettledIn fun q : SourcePt => q.caller = none := by
+  refine reaches_invariant (c := R.code src) (env := env) (m₀ := Machine.start (R.code src))
+    (fun m => m.SettledIn fun q : SourcePt => q.caller = none) ?_ ?_ reach
+  · intro st hst
+    obtain rfl := List.mem_singleton.mp hst
+    refine ⟨fun f mem => ?_, True.intro⟩
+    obtain rfl := List.mem_singleton.mp mem
+    show (R.code src).base.source.entryPt.caller = none
+    unfold Source.entryPt
+    split
+    · exact RowReasons.entryWith_caller _
+    · rfl
+  · intro m n from_ before kept step
+    exact SourceStops.settled_step (fun _ act plain => SiteCode.rowAt_noCaller h.contexts.sites h.rows.texts plain act)
+      (never_launches h free before) kept step
+
+/-- So the frame of a ready strand is at a point without a caller, and is read
+in its own activation. -/
+theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
-    (ready : Ready m s f) : f.readAct = f.act := by
+    (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+  exact (points_plain h free reach st (List.mem_of_find?_eq_some found)).1 f (by rw [frames]; exact List.mem_cons_self)
+
+theorem ready_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) : f.readAct = f.act :=
+  (SourcePt.reading_plain (ready_plain h free reach ready)).1 f.act
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
@@ -628,7 +666,7 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
-  obtain ⟨live0, st', found', _, _, _, rest, frames⟩ := ready0
+  obtain ⟨live0, st', found', _, _, _, rest, frames⟩ := id ready0
   have busy : st.frames ≠ [] := by
     rw [Option.some.inj (found.symm.trans found'), frames]
     exact List.cons_ne_nil _ _
@@ -639,8 +677,8 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
     (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
     ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
   refine ⟨settles, fun state _ x _ valid => ?_, took, follows⟩
-  rw [read_ready h free reach' ready] at valid ⊢
-  have own : f.act.1 = s := by
+  have own : f.readAct.1 = s := by
+    rw [ready_own h free reach ready0]
     refine (ExitHistory.frame_ids owned live0 (List.mem_of_find?_eq_some found') f ?_).trans
       (ExitOthers.strand_id found')
     rw [frames]
@@ -654,14 +692,14 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
       cases now
       exact absurd count (by omega)
   obtain ⟨new, trace, apart⟩ := source_elsewhere owned run (owned_reached h free reach').1 step ready.1 other found busy
-  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.act x.1) = true := valid
-  rw [(h.validity m.trace (.binding f.act x.1)).1] at valid
-  show (R.setting src).refValid (R.history src m0.trace) (.binding f.act x.1) = true
-  rw [(h.validity m0.trace (.binding f.act x.1)).1]
-  have valid : refValid (m0.trace ++ new.toArray) (.binding f.act x.1) = true := by
+  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := valid
+  rw [(h.validity m.trace (.binding f.readAct x.1)).1] at valid
+  show (R.setting src).refValid (R.history src m0.trace) (.binding f.readAct x.1) = true
+  rw [(h.validity m0.trace (.binding f.readAct x.1)).1]
+  have valid : refValid (m0.trace ++ new.toArray) (.binding f.readAct x.1) = true := by
     rw [← show m.trace = m0.trace ++ new.toArray from trace]
     exact valid
-  exact (valid_since new _ (fun e he q ts b kind => apart e he f.act own q ts b kind x.1) valid).1
+  exact (valid_since new _ (fun e he q ts b kind => apart e he f.readAct own q ts b kind x.1) valid).1
 
 end Others
 end DescribeProof

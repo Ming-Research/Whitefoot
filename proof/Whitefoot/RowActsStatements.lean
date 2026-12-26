@@ -420,11 +420,6 @@ def Strand.owedPlaces {P : Type} (st : Strand P) : List Place :=
     | .release p _ => some p
     | _ => none
 
-/-- The store with each of these places emptied, where it can be: what a
-machine holds once the releases of them are done. -/
-def Store.emptied (s : Store) (ps : List Place) : Store :=
-  ps.foldl (fun s p => (s.put p none).getD s) s
-
 /-- The frame a strand goes on by, at the point it executes next: its running
 frame, after the wait where it waits for contexts it started or for the host.
 At the guard of an atomic statement it has not gone on yet. -/
@@ -467,8 +462,11 @@ def Reader.StartGives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) 
 edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
 The edge ends with the acts `gone`, by which bindings leave scope. Those before
-them leave the validity of the trace `t`, and each arrival from there on has it
-with the ends of `ends` so far (`LeavesIn`). `gone` is every such act at the
+them leave the validity of the moment `t` and, at each ordinary root the state
+there has, what the moment's store holds (`Reader.holdsAt`); the bindings that
+leave change no store, so one comparison serves every arrival from there on.
+Each of these has the validity with the ends of `ends` so far (`LeavesIn`).
+`gone` is every such act at the
 edge's end, since the way may pass an invariant statement between any two of
 them. An earlier one is among `made`: a failed propagation ends the root that
 holds its outcome before it constructs what it returns and consumes the owners
@@ -486,11 +484,11 @@ empties a hidden slot, or makes an object or a context, and no act does. What
 the hidden slots of the next point hold in `m1` is therefore said apart. The
 run at the row has the arguments of the calls the activation started before
 (`StartedHold`), and a row that starts one gives those of its own
-(`StartGives`). -/
-def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : Array Event)
-    (ends : List Root) : Prop :=
-  ∃ fn e st0 inputs made gone a mid b out, (R.source src).fn? f.point.fn = some fn ∧
+(`StartGives`). `inputs` are the valuations the run at the row admits. -/
+def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : MomentView)
+    (ends : List Root) (inputs : SValuation → Prop) : Prop :=
+  ∃ fn e st0 made gone a mid b out, (R.source src).fn? f.point.fn = some fn ∧
     e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ∧
     e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
     R.stateAt src (SPt.of f.point) = some st0 ∧
@@ -500,7 +498,8 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
     ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
     (∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }) ∧
     (∀ root, .leave root ∈ gone → ∀ o, a.place root ≠ some { root := .state o, path := [] }) ∧
-    LeavesIn g.readAct t ends (st0.applyAll made) gone a mid b out ∧
+    Reader.holdsAt (st0.applyAll made) t.store a = true ∧
+    LeavesIn g.readAct t.trace ends (st0.applyAll made) gone a mid b out ∧
     (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, b.place r.1 = some { root := .state o, path := [] }) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll e.acts) b v →
@@ -511,15 +510,34 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
           (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true
 
+/-- `EdgeTakenBy` of some run at the row. -/
+def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : MomentView)
+    (ends : List Root) : Prop :=
+  ∃ inputs, R.EdgeTakenBy src m prior s f g m1 st1 t ends inputs
+
+/-- The run that admits `inputs` is one at the machine that executed the row of
+frame `f`, from which the strand `s` has waited since: the last machine of
+`prior` at which the strand executes a row, whose reading the run stands at.
+`Reader.Described` gives the run there, and `OthersKeep.waits` that it stands at
+the later readings of the wait (`Reader.Standing`). -/
+def Reader.RunAtRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (inputs : SValuation → Prop) : Prop :=
+  ∃ made earlier, (made :: earlier) <:+ prior ∧ Ready made s f ∧
+    (∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g, ¬ Ready n s g) ∧
+    R.Traced src s f.readAct (made :: earlier) (SPt.of f.point) (R.reading src made earlier s f) inputs
+
 /-- What one step of a strand is of the edges of its point, but for a call.
 
 - `goes`: a row at a point that makes no call, after which the strand goes on
   in the same activation, took an edge to the point it goes on at. Of a row
-  that ends scopes or leaves releases, the arrivals have the validity of
-  `Reader.leftTrace`, and of any other that of the machine after the step.
+  that ends scopes or leaves releases, the arrivals agree with
+  `Reader.leftView`, and of any other with the machine after the step.
 - `enters`: a strand that waits at the guard of an atomic statement and whose
   step lets it into the block took the edge into it, from the reading of the
-  machine that tested the guard.
+  machine that tested the guard. The run it stands at is the one at the machine
+  that executed the statement's row (`Reader.RunAtRow`), from which the way to
+  the next arrival begins (`Reader.Begins`).
 - `ends`, `stops`: as in `FormsTake`; each speaks of one step already. -/
 structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -531,12 +549,12 @@ structure StepsTakeEdges (R : Reader) (src : SourceProgram) (env : Env) (m : Mac
         match c with
         | .scopeExit names rel _ =>
           let gone := names.map (Root.binding f.act)
-          R.EdgeTaken src m prior s f g m1 st1 (R.leftTrace src m s g strand.reach store events gone rel) gone
-        | _ => R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+          R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
+        | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
   enters : R.Described src env (m :: prior) → ∀ s f st callers o header seen next, m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
-      R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+      ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
   ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
     f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
@@ -650,8 +668,8 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
         match c with
         | .scopeExit names rel _ =>
           let gone := names.map (Root.binding f.act)
-          R.EdgeTaken src m prior s f g m1 st1 (R.leftTrace src m s g strand.reach store events gone rel) gone
-        | _ => R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+          R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach store events gone rel) gone
+        | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view []
   ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → R.rowGroup src f.point = group →
     m.strand? s = some st → f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
@@ -663,7 +681,7 @@ structure GroupTakesEdges (group : RowGroup) (R : Reader) (src : SourceProgram) 
   enters : group = .sharing → R.Described src env (m :: prior) → ∀ s f st callers o header seen next,
     m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next → st.frames = f :: callers →
     ∀ m1 st1 g, stepBy (R.code src) env m s = some m1 → m1.strand? s = some st1 → st1.goesOn = some g →
-      R.EdgeTaken src m prior s f g m1 st1 m1.trace []
+      ∃ inputs, R.RunAtRow src prior s f inputs ∧ R.EdgeTakenBy src m prior s f g m1 st1 m1.view [] inputs
   guards : group = .sharing → R.Described src env (m :: prior) → ∀ s st o header seen next why,
     m.strand? s = some st → st.completed = false → st.pending = [] → st.mode = .atomic o header seen next →
     evalTest [o] (header.test (seen.map (·.1))) m.store [] = .error why → stuckOwner why = some .operations →
@@ -689,8 +707,8 @@ def SharingFormsReachEdges : Prop := GroupReachesEdges .sharing
 def ReturningFormsReachEdges : Prop := GroupReachesEdges .returning
 
 /-- `FormsTake.arrives` alone: an arrival after a point that makes no call is
-reached from a run there. The step of an overlap member's return is
-`SiteStepsTake.returns`'. -/
+reached from a run there, at the reading of the machine that ran the row
+(`Reader.Begins`). -/
 def ArrivalsReached (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
@@ -711,8 +729,8 @@ def FormsReachEdges : Prop :=
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
 acts left, wherever the state at the next point reads; and the way to that point
-passes the joins, headers and invariant statements between, its arrivals reading
-the trace of the moment (`Moment`). -/
+passes the joins, headers and invariant statements between, its arrivals agreeing
+with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached

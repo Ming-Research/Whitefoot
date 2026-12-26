@@ -793,13 +793,35 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
       simp only [SiteCode.rowAt, site, called]
       exact siteRow_ends formed hs act
 
-theorem SiteCode.entry_caller (c : SiteCode) : (Code.entry c : SourcePt).caller = none := by
+/-- A control that launches the members of a site. -/
+def Control.Launches (k : Control P) : Prop := ∃ ms cells next, k = .overlap ms cells next
+
+/-- A row of a source's code at a point without a saved caller goes on at such
+points, but for a site's, which launches its members. -/
+theorem SiteCode.rowAt_noCaller {c : SiteCode} (formed : SitesFormed c)
+    (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (plain : pt.caller = none) (act : ActId) :
+    RowEnds (fun k => k.Settled (fun q : SourcePt => q.caller = none) ∨ k.Launches) Fine (Code.rowAt c pt act) := by
+  show RowEnds _ Fine (c.rowAt pt act)
+  cases site : c.siteAt pt with
+  | none =>
+    simp only [SiteCode.rowAt, site]
+    exact (sourceRowWith_ends (G := fun q : SourcePt => q.caller = none) (mk := fun q _ => q) texts
+      (fun _ _ none => none) posInfo plain act).weaken fun _ => .inl
+  | some s =>
+    simp only [SiteCode.rowAt, site, plain]
+    obtain ⟨_, f, fn, entries⟩ := formed s (List.mem_of_find?_eq_some site)
+    obtain ⟨ms, launch, _⟩ := mapM_ok_each (entries act)
+    simp only [siteRow, fn, launch]
+    split
+    · exact .outside _ (by decide +kernel)
+    · exact .finish _ (.inr ⟨_, _, _, rfl⟩)
+
+theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := by
+  left
   show c.base.source.entryPt.caller = none
   unfold Source.entryPt
   split
   · exact entryWith_caller _
   · rfl
-
-theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := .inl c.entry_caller
 
 end Kernel

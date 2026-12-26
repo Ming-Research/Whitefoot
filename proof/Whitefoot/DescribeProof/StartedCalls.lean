@@ -439,7 +439,7 @@ theorem edge_of_step {p q : SPt} {a b : ArrivalAt (R.setting src)} {before after
 theorem leads_of_way {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt} {a b : ArrivalAt (R.setting src)}
     {before after : SValuation → Prop} (way : R.StepWay src passes p a before q b after) : R.Leads src p q := by
   induction way with
-  | here p a inputs _ _ => exact .here p
+  | here p a inputs _ => exact .here p
   | last p q a b before after step _ => exact .on p q q (edge_of_step step) (.inl rfl) (.here q)
   | more p q r a b d before here after step _ tag _ ih => exact .on p q r (edge_of_step step) (.inr (.inl tag)) ih
 
