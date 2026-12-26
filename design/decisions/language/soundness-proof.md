@@ -75,7 +75,7 @@ A loop header whose counted binder has a known formal's referent root is refused
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
 ### decision lean-join-premises-are-asked-at-the-join
-The Lean model's join formation asks more than well-formed inputs: no bound's id or entry version's name taken, `u64` measures, no whole content of a projected root, no alias among the fork's nodes.
+The Lean model's join formation asks more than well-formed inputs: free bound and entry version names, `u64` measures, each known parameter's root, no whole projected root, no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
 - rejected: an agent proposed taking the fork's condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and a merged piece's statement and proof would be reopened.
 
@@ -590,6 +590,15 @@ L4's frame invariant holds, beside `heldFits`, that a reference selects a place 
 - rejected: an agent proposed a frame invariant conjunct typing each reached entry target by its physical address; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove a second typing kept.
 - rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
 
+### decision l4-fit-judges-the-exact-type
+Chapter 7's fit judges that a value is of its exact type, a scalar's width, sign and range included, and chapter 9 reads the same judgment.
+- replaced: a fit that asked of a scalar only that its type be primitive was on main; the architect changed it for the owner, because machine steps stop on a width or a sign the fit did not tell apart.
+- rejected: an agent proposed a second invariant for exact types beside the shape; the architect rejected it for the owner, because the merged proofs that each step keeps the shape would be done again for it.
+
+### decision lean-source-rows-are-typed-by-a-walk-over-types
+Whether a source's rows are typed is judged by a walk that follows the machine's order of reads over the types alone, beside the acceptance judgment.
+- rejected: an agent proposed adding the missing requirements to the fact chapter's type table; the architect rejected it for the owner, because the order of a row's reads would still have to be written apart and the finished composition proved again.
+
 ### decision l4-creation-keeps-waiting-frames-by-a-statement-of-its-own
 Part L4's `CreateStepAgrees` takes `CreateKeepsSuspended` as a premise for the waiting frames after both creation writes, separate from the row's preservation obligation.
 - rejected: an agent proposed that the creation's item prove the waiting frames' part itself, adding two clauses to the shared frame invariant; the architect rejected it for the owner, because every block keeping the invariant would prove them, and the waiting frames' item likely needs them too.
@@ -885,6 +894,15 @@ The Lean proof that sites' views tell where shared handles lie takes two premise
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
 - rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
+### decision lean-state-says-where-references-lead
+In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.
+- rejected: an agent proposed that the derivation's soundness take as a premise that each past reference leads where the state records it; the architect rejected it for the owner, because forming a reference already proves it, and kept in the state it needs no premise.
+
+### decision lean-range-elements-hold-typed-values
+The Lean model takes, of a range reference a clause reads through, that each element of the range holds a value of the element type.
+- replaced: taking that each element holds a typed value or nothing was on main; the architect changed it for the owner, because the draft guarantees that elements have values, and a reference to a single place is stated the same way.
+- rejected: an agent proposed using only what holds at a function's entry; the architect rejected it for the owner, because after a call that changes elements the model would still refuse reads the draft accepts.
+
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.
 - rejected: an agent proposed one shared resolved body from which both views are computed; the architect rejected it for the owner, because it would change both chapters' proofs, fix now how source is read, and wait for unfinished work that dependent items would then wait for too.
@@ -894,7 +912,7 @@ An execution's faithfulness in the Lean model includes that no step names a memb
 - rejected: an agent proposed asking only that a site's listed cells are no copies; the architect rejected it for the owner, because it saves almost nothing of what is proved in the end.
 
 ### decision joins-and-guards-are-defined-by-acceptance
-The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and of the reader's overlap sites that they are formed and no join stands between two members.
+The Lean proof that no join or guard is stuck takes WAIT-3's and SHARE-2's judgments of the source, and that the reader's overlap sites are formed, which leaves no join between two members.
 - rejected: an agent proposed that the reader also give, as conditions of its own, that a start calls a function of the source and a guard only reads; the architect rejected it for the owner, because acceptance already judges both.
 
 ### decision lean-warnings-fail-the-proof-check
@@ -902,10 +920,14 @@ The Lean build of the proof check fails on any warning, a module not rebuilt inc
 - replaced: A proof check that passed beside warnings was on main; the architect changed it for the owner, because they had piled up to about 160 lines while a passing fast check printed no log.
 
 ### decision lean-callee-paths-are-judged-in-the-present-store
-The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, through the argument paths, which still select what was passed.
+The Lean proof that two reference parameters stay apart applies the call's judgment to the present store, where argument paths still select what was passed; after an overlap, those the row names do.
 - rejected: an agent proposed an invariant that parameters stay apart, kept by every step; the architect rejected it for the owner, because each kind of step would need its own proof.
 - rejected: an agent proposed one statement that paths apart at a call select apart places throughout it; the architect rejected it for the owner, because it largely repeats what the ownership chapter has proved.
 - replaced: a premise that a callee's path selects the places it selected at the call was on main; the architect changed it for the owner, because it is false of a correct function that appends to a window twice.
+
+### decision lean-overlapped-arguments-follow-the-row
+Where an execution overlapped members, the Lean statements on arguments speak only of parameters the callee's row names; in any other execution, of every parameter.
+- rejected: an agent proposed still proving, where members overlap, that a parameter only a contract reads stays apart from the others; the architect rejected it for the owner, because the owner had decided that the facts a state records need not hold while members overlap.
 
 ### decision l4-host-calls-are-ordinary-calls
 Chapter 7's Lean model describes a host call as the call of a body with no node, which carries the host function's name and whether it waits.
@@ -923,7 +945,16 @@ In the Lean model `refValid` ends a reference into an atomic statement's state w
 In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
 
+### decision lean-invariant-formation-is-judged-by-acceptance
+The Lean model's acceptance judges that the relation of each loop invariant and invariant statement is formed in the state it is read in.
+- rejected: an agent proposed to take formation as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because every use of that statement would have to prove it, and the model would accept relations the draft refuses.
+- rejected: an agent proposed to ask it in the model's formation of a step, as a header's other conditions are; the architect rejected it for the owner, because that formation says the model cannot express a step, while an unformed relation is one the draft refuses.
+
+### decision lean-header-formation-judges-what-an-iteration-keeps
+The Lean model's formation of a loop header judges that each further iteration keeps the version of every reference the loop does not bind again.
+- rejected: an agent proposed to take it as a premise of the proof that what invariants read is there; the architect rejected it for the owner, because it would stay unproved until an induction over every path of the loop's body gave it, while the check gives it for each accepted program.
+
 ### decision lean-ownership-check-judges-invariant-reads
-The Lean model's ownership check judges what an invariant reads by the rule for any other access: each node of a body lists the places its invariants read and where among its events they stand.
+The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.
 - rejected: an agent proposed no judgment and a premise that what invariants read is live and valid; the architect rejected it for the owner, because the model would accept programs the draft refuses, and the safety proof would say nothing of them.

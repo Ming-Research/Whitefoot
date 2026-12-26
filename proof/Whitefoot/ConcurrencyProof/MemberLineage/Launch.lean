@@ -122,15 +122,19 @@ def New (s : StrandId) (cells : List Cell) (r : StrandReach) (st : Strand P) : P
 def Inputs (o : StrandId) (entries : List (P × List (String × Held))) : Prop :=
   ∀ e ∈ entries, Args o e.2
 
-theorem bindKinds (a : ActId) (args : List (String × Held)) (near : a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) :
+theorem bindKinds (a : ActId) (args : List (String × Held)) (ok : Args a.1 args)
+    (near : a.1 = o ∨ (∃ i, a.1 = o ++ [i]) ∧ N a.1) :
     ∀ k ∈ bindEvents a args, Kind N o [] k := by
   intro k hk
-  obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
+  obtain ⟨⟨name, v⟩, passed, eq⟩ := List.mem_filterMap.mp hk
   simp only [Option.map_eq_some_iff] at eq
-  obtain ⟨_, _, rfl⟩ := eq
+  obtain ⟨ts, targets, rfl⟩ := eq
   intro b other eq
   cases eq
-  exact near
+  refine ⟨near, fun p hp => ok _ passed p ?_⟩
+  show p ∈ v.targets.getD [] ++ v.support.places
+  rw [targets]
+  exact hp
 
 def Children (o : StrandId) (base len : Nat) (s : StrandId) (cells : List Cell)
     (r : StrandReach) (m n : Machine P) (ids : List StrandId) : Prop :=
@@ -193,7 +197,7 @@ theorem startBatch {s : StrandId} {cells : List Cell} {r : StrandReach}
         intro k hk
         rcases List.mem_cons.mp hk with rfl | tail
         · exact ⟨⟨_, rfl⟩, anew x .first⟩
-        · exact bindKinds _ _ (.inr ⟨⟨_, rfl⟩, anew x .first⟩) k tail
+        · exact bindKinds _ _ (fun d hd => ok d (List.mem_append_left _ hd)) (.inr ⟨⟨_, rfl⟩, anew x .first⟩) k tail
       have ns : (u.counts o).started = (m.counts o).started + 1 := by
         rw [q.count]
         simp [counted, countsSet]
