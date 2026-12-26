@@ -771,7 +771,7 @@ also reach finals with incomplete members.
 | `ChoiceFaithful` | every execution under a choice that takes no more sites, whatever its orders | proved with `NoExhaustion` (`overlapCaseChoiceFaithful`): the members' facts from `overlapCaseMemberFacts`, and that no strand is stuck from `overlapCaseSafe` by `safeRunsUnderEnv`; both hold under every such environment |
 | `Machine.Settled` | every final the host did not terminate | proved with `NoExhaustion` (`overlapCaseSettled`) |
 | `ObligationsSound`, `MemberFacts` (`sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
-| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap control. `siteRow_finishes` proves that its cell list is empty. |
+| `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | `CellsLawfulIn` is proved of the case (`overlapCaseCellsLawful`), and no statement here takes `CellsAccumulate`. Of a source whose sites list a cell, #2186 owes them ([2115.md](../spec-redesign/LEAN-L12/2115.md#for-the-proof-about-runs-2186)). |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
 
@@ -871,9 +871,8 @@ the statement, `NoExhaustion env` and, where the statement takes it,
 `OrdersCover env m` and an execution the host did not terminate
 (`¬ HostTerminated m`, [below](#the-hosts-termination-of-the-premises-494)),
 and nothing else of the case. #1260 merged during the
-work, so `StartArgsAreValues` and `CellsAccumulate` come from
-`siteCode_startArgsAreValues` and `siteCode_cellsAccumulate` instead of
-hypotheses.
+work, so `StartArgsAreValues` comes from `siteCode_startArgsAreValues` instead
+of a hypothesis.
 
 ### The route
 

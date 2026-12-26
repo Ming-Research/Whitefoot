@@ -4734,8 +4734,9 @@ calls and the members of a site can take references.
 For every `SiteCode`, [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean)
 proves `StartArgsAreValues` on the rows for every point and store. Only
 [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap
-control. `siteRow_finishes` proves that its cell list is empty, which gives
-`CellsAccumulate` and `CellsLawfulIn` for these codes.
+control, and it lists the cells the site's members accumulate, of which
+`CellsAccumulate` and `CellsLawfulIn` are owed
+([2115.md](LEAN-L12/2115.md#for-the-proof-about-runs-2186)).
 It leaves `SitesFaithfulIn` to the correspondence between sites and views.
 The scripts in `proof/Fixtures/Concurrency.lean` also exercise sites with
 listed cells.

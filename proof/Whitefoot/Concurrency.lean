@@ -1111,7 +1111,7 @@ def Cell.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machin
 is of a lawful family at its type's values `T cl.cell` and holds, as the
 strand that reaches the site reaches it, a value of that type (part L3).
 For `SiteCode` it is owed (#2186); the laws of each listed cell's family are
-proved (`CellBy.family_lawful`). -/
+proved (`Varied.family_lawful`). -/
 def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
