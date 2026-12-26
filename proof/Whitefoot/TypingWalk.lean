@@ -106,14 +106,19 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
 def tapeOf (c : Ctx T) (runs : String → Option Bool) (accs : List (SAccess T)) : Tape T :=
   (accs.filter (·.kind != .write)).map (accessKind c runs)
 
+/-- How many reads each captured key's bytes take. The reads the walk is told
+of leave out the read of a captured length, as realization lists them
+(`keyWidths`): the read of the reference gives it. -/
+abbrev KeyWidths := Sym → Nat
+
 /-- What the reads and consumptions of a node's row give, in order. -/
 def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (nodeAccesses kw c st0 node.evs)
+  tapeOf c runs (nodeAccesses ⟨kw, false⟩ c st0 node.evs)
 
 /-- What the reads of the guard of a node's atomic statement give, in
 order. -/
 def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (guardReads kw c st0 node)
+  tapeOf c runs (guardReads ⟨kw, false⟩ c st0 node)
 
 /-! ## What the walk reads of typing -/
 

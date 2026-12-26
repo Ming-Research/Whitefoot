@@ -105,7 +105,7 @@ end Start
 /-! ## Events that read nothing past their accesses -/
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty}
 
 /-- Events none of which ends its step or is a self-tail call make their
 accesses before any index past them. -/
@@ -635,7 +635,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
   · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
     let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
-    exact ⟨fn, j, d.context, input, node, d.widths, point, d.nodeAtRow, row_answers core d boundaries transfers named
+    exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers core d boundaries transfers named
       ((refs m s x f fs fn j b reach live look none_ frames point body).2 run) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
@@ -657,7 +657,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
       shared := ⟨G, shared⟩ }
     have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
       found
-    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, keyWidths (R.val m f), point, found,
+    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2

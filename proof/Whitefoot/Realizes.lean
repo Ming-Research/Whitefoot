@@ -3622,9 +3622,10 @@ def leftAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Opti
   s.get? a.place
 
 /-- The length a range reference captured: the number of its elements, a
-`u64` [REF-4]. -/
+`u64` [REF-4]. A number that no `u64` holds is no value of the word, so a row
+that reads it is not realized. -/
 def capturedCount : Held → Option Held
-  | .range _ es _ => some (.owned (.int 64 false es.length))
+  | .range _ es _ => if es.length < 2 ^ 64 then some (.owned (.int 64 false es.length)) else none
   | _ => none
 
 /-- What a use gives of the value its last access found: the value, or where
@@ -3645,10 +3646,21 @@ def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → 
     givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
 
 omit [DecidableEq Ty] in
-theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
+    ∃ n, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
   cases h with
-  | range base es ks => exact ⟨_, (Option.some.inj e).symm⟩
+  | range base es ks =>
+    have e : (if es.length < 2 ^ 64 then some (Held.owned (.int 64 false es.length)) else none) = some v := e
+    split at e
+    · rename_i bound
+      exact ⟨_, bound, (Option.some.inj e).symm⟩
+    · cases e
   | _ => cases e
+
+omit [DecidableEq Ty] in
+theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
+  obtain ⟨n, _, eq⟩ := capturedCount_bound e
+  exact ⟨n, eq⟩
 
 omit [DecidableEq Ty] in
 /-- A use makes the access at its place after those that resolve it, and gives

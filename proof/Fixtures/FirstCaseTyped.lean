@@ -250,6 +250,6 @@ theorem first_typed :
 
 -- The nodes are not interchangeable: the header reads its binder and its
 -- endpoint, and the preheader's node only the lower capture.
-#guard !typedAt ([], 0) (keyWidths firstCaseValues) { fn := "main", pos := [1], phase := 2 } 0 1
+#guard !typedAt ([], 0) (keyWidths firstCaseValues).key { fn := "main", pos := [1], phase := 2 } 0 1
 
 end Probe.FirstCaseTyped

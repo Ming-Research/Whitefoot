@@ -1001,9 +1001,9 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         fun v h => (by cases h), fun w t hw typed => ?_⟩
       rw [value] at hw
       obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp hw
-      obtain ⟨n, rfl⟩ := capturedCount_some counted
+      obtain ⟨n, bound, rfl⟩ := capturedCount_bound counted
       obtain rfl := measure_ty last (beq_iff_eq.mp typed)
-      exact ⟨_, 1, rfl, by simp [fitsF, (RowEditAccess.lawful d).word_primitive]⟩
+      exact ⟨_, 1, rfl, number_fits (RowEditAccess.lawful d) bound _⟩
     obtain ⟨sa, hsa⟩ : ∃ sa : SAccess Ty, sa = ⟨kind, resolve (d.captures pre).input p, false, some p, none⟩ := ⟨_, rfl⟩
     have hplace : sa.place = some p := by rw [hsa]
     have hlocs : sa.locs = resolve (d.captures pre).input p := by rw [hsa]
