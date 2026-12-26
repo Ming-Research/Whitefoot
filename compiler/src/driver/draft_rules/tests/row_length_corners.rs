@@ -222,6 +222,8 @@ fn the_repair_of_a_written_page_count_leaves_no_covered_read() {
         ("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)"),
         ("&Paged<u64>", "reads(w.pages.len), writes(w.pages[k].len)"),
         ("&Box<Paged<u64>>", "reads(w.inner.pages.len), writes(w.inner.next), writes(w.inner.pages[k].len)"),
+        // The new entry lies in a part, so the repair names a length as well.
+        ("&Slots<Box<Paged<u64>>, 4>", "reads(w.last.inner.pages.len), writes(w.last.inner.pages[k].len)"),
     ] {
         let repaired = with_the_replacement(ty, row, "reads");
         if let Err(failure) = judge(&formals(ty, std::slice::from_ref(&repaired)), RuleSet::Draft) {
