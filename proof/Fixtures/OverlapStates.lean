@@ -30,8 +30,8 @@ activation's. The checks here run programs with sites in order to their end:
   members.
 
 The programs are the first overlap case, a site at the end of a conditional's
-arm, one that is a loop's body, one that ends a scope, and one in a function
-that a member calls. Each runs again with statements that release their calls'
+arm, one that is a loop's body, one that ends a scope, one that begins where the
+arms of a conditional join, and one in a function that a member calls. Each runs again with statements that release their calls'
 results.
 The controls read a member in its own activation, begin the second member in
 the store before the first, alter a state, and count a strand's activations by
@@ -404,6 +404,12 @@ def scopeText : String := text [] ["  let one = 0_u64;", "  if one == 0_u64 {", 
   "    let right = 0_u64;", "    store(slot: &left, value: 3_u64);", "    store(slot: &right, value: 5_u64);", "  }",
   "  let sum = one +wrap one;"]
 
+/-- A site whose first statement is at a join: at both of that member's points
+the record keeps the edge the join took. -/
+def joinText : String := text [] ["  let left = 0_u64;", "  let right = 0_u64;", "  if left == 0_u64 {",
+  "    set right = 1_u64;", "  }", "  store(slot: &left, value: 3_u64);", "  store(slot: &right, value: 5_u64);",
+  "  let sum = left +wrap right;"]
+
 /-- A site in a function that the members of another call. -/
 def nestedText : String := text ["fn both(out: &u64, first: u64) -> result: unit writes(out) {", "  let left = 0_u64;",
     "  let right = 0_u64;", "  store(slot: &left, value: first);", "  store(slot: &right, value: 5_u64);",
@@ -452,6 +458,7 @@ def bothFrom (p : SPos) : List (String × SPos × Nat) :=
     check "a site that is a loop's body" loopText
       (member "main" [2, 0, 0] ++ member "main" [2, 0, 1] ++ member "main" [2, 0, 0] ++ member "main" [2, 0, 1]) ++
     check "a site that ends a scope" scopeText (member "main" [1, 0, 2] ++ member "main" [1, 0, 3]) ++
+    check "a site at a join" joinText (member "main" [3] ++ member "main" [4]) ++
     check "a site in a member's callee" nestedText (bothFrom [2] ++ bothFrom [3])
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
@@ -526,7 +533,8 @@ def failuresReleasing (what source : String) : List String :=
 
 #eval show IO Unit from do
   let bad := failuresReleasing "case" caseText ++ failuresReleasing "arm" armText ++ failuresReleasing "loop" loopText ++
-    failuresReleasing "nested" nestedText ++ failuresReleasing "scope" scopeText
+    failuresReleasing "nested" nestedText ++ failuresReleasing "scope" scopeText ++
+    failuresReleasing "join" joinText
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end OverlapStatesProbe
