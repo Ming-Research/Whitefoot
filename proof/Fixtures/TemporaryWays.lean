@@ -26,17 +26,21 @@ instance : DecidableEq cx.Ty := inferInstanceAs (DecidableEq T)
 
 theorem steps_fields (ty : cx.Ty) (f : String) (i : Nat) (el : cx.Ty) (h : cx.field ty f = some (i, el)) :
     (.field f, el) ∈ cx.partSteps ty := by
-  have h : tField ty f = some (i, el) := h
-  show (SStep.field f, el) ∈ tPartSteps ty
-  unfold tField at h
-  split at h <;> simp_all [tPartSteps]
+  have listed : ∀ (ty : T) (f : String) (i : Nat) (el : T), tField ty f = some (i, el) →
+      (SStep.field f, el) ∈ tPartSteps ty := by
+    intro ty f i el h
+    unfold tField at h
+    split at h <;> cases h <;> decide
+  exact listed ty f i el h
 
 theorem steps_payloads (ty : cx.Ty) (vn f : String) (i : Nat) (el : cx.Ty)
     (h : cx.payloadField ty vn f = some (i, el)) : (.payload vn f, el) ∈ cx.partSteps ty := by
-  have h : tPayloadField ty vn f = some (i, el) := h
-  show (SStep.payload vn f, el) ∈ tPartSteps ty
-  unfold tPayloadField at h
-  split at h <;> simp_all [tPartSteps]
+  have listed : ∀ (ty : T) (vn f : String) (i : Nat) (el : T), tPayloadField ty vn f = some (i, el) →
+      (SStep.payload vn f, el) ∈ tPartSteps ty := by
+    intro ty vn f i el h
+    unfold tPayloadField at h
+    split at h <;> cases h <;> decide
+  exact listed ty vn f i el h
 
 /-- Whether a reference that no binding holds, with a content and a type, does not resolve
 as `TemporaryResolves` asks. -/
@@ -80,9 +84,9 @@ def recorded : HistoryOf cx := fun act _ _ (t : List Root) =>
   | .write "op" _ _ _ => (t.filter fun x => decide (x ≠ rootOf "r") : List Root)
   | _ => t
 
-/-- The reference formed from `r`, and `op` written, where a value is given. -/
+/-- A reference formed from the one `r` holds, and `op` written, where a value is given. -/
 def before (written : Option String) : List (Act cx) :=
-  .refPart "tmp" "r" [] (T.ref u64) :: written.toList.map fun x => .write "op" [] (.value x) "op1"
+  .refPart "tmp" "h" [] (T.ref u64) :: written.toList.map fun x => .write "op" [] (.value x) "op1"
 
 /-- After those acts: whether the reference selects its target, whether steps lead to its
 place, and whether the write through it is taken. None where an act before it is not. -/
