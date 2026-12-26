@@ -756,6 +756,7 @@ import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.StackCalls
 import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
@@ -779,6 +780,7 @@ import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.RowDests
@@ -1040,6 +1042,7 @@ import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.EntryReports
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.CopiedValues
 import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
@@ -1199,6 +1202,7 @@ import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
+import Whitefoot.OwnProofs.ReferenceReads
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.GuardReads
 import Whitefoot.OwnProofs.CutRowChecks
@@ -1252,6 +1256,7 @@ import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
+import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.ClauseReadStatements
@@ -1275,6 +1280,7 @@ import Whitefoot.DescribeProof.ClauseReads.AtHeader
 import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
+import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Taken
@@ -1300,6 +1306,7 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations

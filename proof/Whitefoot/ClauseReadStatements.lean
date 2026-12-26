@@ -100,7 +100,7 @@ true of the machine there (`OwnershipPremises.holds`). That what a reference
 refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
 has types of its own for the bindings of a body. -/
 def InvariantRootsLive : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → ReferencesSelect →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
     EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
@@ -110,8 +110,8 @@ has the one target it selects, what the invariant reads is there. A loop's
 summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs → JoinsAndHeaders → ReferencesSelect →
-    InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
+    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 
@@ -119,7 +119,7 @@ def InvariantsReadThere : Prop :=
 it was passed that a postcondition reads, since EFF-5 holds what the other
 arguments write apart from it. -/
 def ReturnsReadThere : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => ReturnReads R src m prior
 
 end Kernel

@@ -167,6 +167,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps included, which chapter 7 judges
   there (`InvariantReadsListed`; #762).
+- `copies`: what a return leaves in a binding of a copied type owns nothing
+  (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
+  live at a return, since a returned copy is read and not moved.
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -200,6 +203,7 @@ structure OwnershipPremises : Prop where
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
+  copies : RaceFreeRuns (R.code src) env → ReturnedCopiesOwnNothing (w.realized src env)
   handles : RaceFreeRuns (R.code src) env → RowsKeepHandles (w.realized src env)
   walks : RaceFreeRuns (R.code src) env → ExitsWalkTheirType (w.realized src env)
   starts : RaceFreeRuns (R.code src) env → StartsWalkTheirType (w.realized src env)
@@ -302,7 +306,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   same statements). What a sound derivation asks of an arrival is among them:
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
-  `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
+  `ClauseReadsAvailable`, #2029), and each that an exit's clauses read through
   (`ExitSources`, #2063); that each write leaves a value (`WriteGives`, #2033
   and #2025 for a row's writes, #2063 and #1995 about a call); and that each
   value whose measure a relation of the state reads has its type

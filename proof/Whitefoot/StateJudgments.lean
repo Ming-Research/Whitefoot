@@ -241,9 +241,9 @@ def subscriptRejections (c : SrcCode σ) (derives : State σ → Obligation → 
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
 most the upper one, asked before the base is read, as a row tests it, and the
-upper at most the length of the base, a run taken of another having that one's
-length; a page's index is below the initialized page count and a segment's
-below the length. A formation of no run is not read. -/
+upper at most the length of the base, a run taken through a reference having
+the length of what that one names; a page's index is below the initialized page
+count and a segment's below the length. A formation of no run is not read. -/
 def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (root : String) (path : SPath) :
     Capture → List SiteFault
   | .interval _ lo hi parent =>
