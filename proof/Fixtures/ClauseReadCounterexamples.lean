@@ -22,7 +22,8 @@ what its statement needs to say so:
   `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
   derived, and what it reads holds no value.
 - `Listing`: the premise that the body lists those reads. It fails of the body
-  that lists none, and asks for the reads of a range clause too.
+  that lists none and of one that leaves out what a certificate's step reads,
+  and asks for the reads of a range clause too.
 - `Counts`: the premise that a range's count is a `u64`.
 -/
 
@@ -373,8 +374,8 @@ def nodeOf (p : SourcePt) : Option (Nat × Nat) := some (0, p.pos.headD 0)
 theorem fails_unlisted :
     ¬ InvariantReadsListed code (fun _ => some named) [] nodeOf InBody.ended.prog := by
   intro h
-  have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl _
-    (List.mem_singleton.2 rfl) through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl
+    through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat; cases hb; cases hn; cases mem
   · cases hat; cases hb; cases hn; cases mem
@@ -391,14 +392,86 @@ theorem holds_listed :
   | 0 =>
     simp only [edge, List.getElem?_cons_zero, Option.some.injEq] at hr
     subst hr
-    intro st hst s hs u hu _ x hx _
+    intro st hst u hu _ x hx _
     cases hst
-    obtain rfl := List.mem_singleton.1 hs
     have hu' : u ∈ [through, through] := hu
     have : u = through := by simpa using hu'
     subst this
     cases hx
     exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl⟩
+
+/-! `invariant low: x == x { use (r^ <= 3_u64); }` in the place of that
+invariant: its relation reads only the live binding `x`, and its step reads
+through the ended reference. -/
+
+def both : Cx := { names := [("r", "r"), ("x", "x")] }
+
+def readX : ReadUse := ⟨[], "x", .name "x", none⟩
+
+def site : ReadSite cx :=
+  { input := (SPt.of start, []), clauses := [.rel (.cmp .eq (.name "x") (.name "x"))]
+    steps := [.cmp .le (.deref (.name "r")) (.lit 64 false 3)] }
+
+def stepEdge : Arrive cx := { src := start, choice := none, reads := [site] }
+
+def stepCode : SrcCode cx := { table := [], nexts := [], order := [], arrivals := [((start, next), [stepEdge])] }
+
+/-- The reads of the relation alone, and those of the step with them. -/
+def relationOnly : Lowered := InBody.listing InBody.ended 3 [{ place := B "x" }]
+def withStep : Lowered := InBody.listing InBody.ended 3 [{ place := B "x" }, { place := via "r" }]
+
+theorem site_uses : site.readUses = [readX, readX, through] := rfl
+
+theorem fails_without_step :
+    ¬ InvariantReadsListed stepCode (fun _ => some both) [] nodeOf relationOnly.prog := by
+  intro h
+  have mem_ : through ∈ site.readUses := by
+    rw [site_uses]
+    simp
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) stepEdge (List.mem_singleton.2 rfl)).1 0 site rfl both rfl
+    through mem_ (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    have e := congrArg (fun r : ClauseRead T => r.place.steps.length) (List.mem_singleton.1 mem)
+    exact absurd e (by decide)
+  · cases hat
+    obtain rfl := Option.some.inj hb
+    obtain rfl := Option.some.inj hn
+    cases mem
+
+theorem holds_with_step :
+    InvariantReadsListed stepCode (fun _ => some both) [] nodeOf withStep.prog := by
+  refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
+  obtain rfl := List.mem_singleton.1 he
+  obtain rfl := List.mem_singleton.1 ha
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  match i with
+  | i + 1 => simp [stepEdge] at hr
+  | 0 =>
+    simp only [stepEdge, List.getElem?_cons_zero, Option.some.injEq] at hr
+    subst hr
+    intro st hst u hu _ x hx _
+    cases hst
+    rw [site_uses] at hu
+    have hu' : u = readX ∨ u = through := by simpa using hu
+    rcases hu' with rfl | rfl
+    · have at_ : both.names.lookup "x" = some "x" := by decide
+      obtain rfl := Option.some.inj (at_.symm.trans hx)
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_self⟩
+    · have at_ : both.names.lookup "r" = some "r" := by decide
+      obtain rfl := Option.some.inj (at_.symm.trans hx)
+      exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_cons_of_mem _ List.mem_cons_self⟩
+
+-- The body that leaves the step out is accepted, and the one that lists it is
+-- refused.
+#guard InBody.ok relationOnly
+#guard InBody.rules withStep == [("REF-2", 3)]
+-- A multiplicity and the values of a named step are reads too.
+#guard ([ProofUse.scaled "n" .le (.deref (.name "r")) (.name "b"), .named "kept" [.name "k", .deref (.name "r")]].map
+    fun s => s.readUses.map fun u => (u.root, u.selection.isSome)) ==
+  [[("n", false), ("r", true), ("b", false)], [("k", false), ("r", true)]]
 
 /-- `forall kept(k in 0_u64..n^): r^[k] == b`. -/
 def ranged : Stated := .range {

@@ -8,8 +8,9 @@ Chapter 7 judges a read of an invariant as any other access: its binding is
 live [OWN-17] and a reference it goes through is valid [REF-2]. It takes the
 reads from the body (`Node.reads`), since a relation is erased and no event of
 a row stands for it. `InvariantReadsListed` says that the body lists each read
-the symbolic code makes for an invariant, at a position of the node that the
-relation is judged at. What a body lists beyond them can refuse a program and
+the symbolic code makes for an invariant, the steps of a local invariant's
+certificate included [PRF-1], at a position of the node that the relation is
+judged at. What a body lists beyond them can refuse a program and
 admits none.
 -/
 
@@ -20,6 +21,18 @@ binding `x`: the binding, or what the reference in it selects. The steps below
 it are the relation's own [REL-4]. -/
 def ReadUse.placeOf {Ty : Type} (u : ReadUse) (x : String) : RPlace Ty :=
   { root := .binding x, steps := if u.selection.isSome then [.deref] else [] }
+
+/-- The reads of a certificate's step: both sides of its comparison, with the
+binding a multiplicity names, or the values a named step is applied to
+[PRF-1]. A step's own variables are bound in the fact it names, not in it. -/
+def ProofUse.readUses : ProofUse → List ReadUse
+  | .cmp _ a b => a.readUses [] ++ b.readUses []
+  | .named _ args => args.flatMap (Term.readUses [])
+  | .scaled m _ a b => (Term.name m).readUses [] ++ a.readUses [] ++ b.readUses []
+
+/-- What a site's relations and their steps read. -/
+def ReadSite.readUses {σ : StateSetting} (r : ReadSite σ) : List ReadUse :=
+  r.clauses.flatMap Stated.readUses ++ r.steps.flatMap ProofUse.readUses
 
 /-- The body lists the read of `p` at the node `at_`, judged in its entry
 state. -/
@@ -58,16 +71,17 @@ the last of those read up to it. -/
 def Arrive.counterAt (a : Arrive σ) (i : Nat) : Option String :=
   if i + 1 = a.reads.length then a.counter else none
 
-/-- Each binding a site's relations read is `listed`. A bound variable is no
+/-- Each binding a site's relations and their steps read is `listed`. A bound variable is no
 binding, a named constant has none, and `counter`, the counter of a loop
 whose header the relations stand at, holds its value there by the loop's own
 rule (`BinderHolds`). -/
 def ReadSite.Listed (state : SPt → Option (State σ)) (r : ReadSite σ) (counter : Option String)
     (listed : RPlace Ty → Prop) : Prop :=
-  ∀ st, state r.input.1 = some st → ∀ s ∈ r.clauses, ∀ u ∈ s.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) →
+  ∀ st, state r.input.1 = some st → ∀ u ∈ r.readUses, (∀ b ∈ u.scope, b.var ≠ u.root) →
     ∀ x, (st.applyAll r.input.2).names.lookup u.root = some x → counter ≠ some x → listed (u.placeOf x)
 
-/-- The bodies list what the invariants of the symbolic code read. `nodeOf`
+/-- The bodies list what the invariants of the symbolic code read, and what
+the steps of their certificates read, at the same position. `nodeOf`
 gives a machine point its node.
 
 - A relation an edge passes is listed at the node the edge goes to, judged
