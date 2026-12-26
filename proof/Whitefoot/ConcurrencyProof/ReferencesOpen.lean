@@ -58,18 +58,14 @@ theorem flat {A : Type} {f : A → List EvKind} {l : List A} (h : ∀ a ∈ l, �
   obtain ⟨a, ha, hk⟩ := List.mem_flatMap.mp hk
   exact h a ha k hk
 
-/-- One event more, where the machine records its trace. -/
-theorem pushed {e : Event} (eq : n.trace = if m.record then m.trace.push e else m.trace) (h : e.kind.Open) :
-    RefsOpen m n := by
+/-- One event more. -/
+theorem pushed {e : Event} (eq : n.trace = m.trace.push e) (h : e.kind.Open) : RefsOpen m n := by
   intro old x hx
-  rw [eq] at hx
-  split at hx
-  · rw [Array.toList_push] at hx
-    rcases List.mem_append.mp hx with hx | hx
-    · exact old x hx
-    · obtain rfl := List.mem_singleton.mp hx
-      exact h
+  rw [eq, Array.toList_push] at hx
+  rcases List.mem_append.mp hx with hx | hx
   · exact old x hx
+  · obtain rfl := List.mem_singleton.mp hx
+    exact h
 
 /-- The parameters of an activation bound to plain values. -/
 theorem binds {act : ActId} {args : List (String × Held)} (plain : ∀ a ∈ args, a.2.Plain) :

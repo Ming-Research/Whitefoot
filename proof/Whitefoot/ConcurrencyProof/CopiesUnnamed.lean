@@ -265,7 +265,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     simp only [applyControl] at h
     cases h
     have bound : ∀ a ∈ args, a.2.Plain := fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
-    refine set (emit (counted ?_ _ _) _ _ (RefsOpen.more True.intro (RefsOpen.binds bound))) ⟨result, mode⟩
+    refine set (emit (counted ?_ _ _) _ _ (RefsOpen.more (by exact True.intro) (RefsOpen.binds bound))) ⟨result, mode⟩
     exact append hm rfl (hm.store.bind bound) (new rfl rfl)
   | join next =>
     simp only [applyControl] at h
@@ -432,7 +432,7 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
             rw [count]
             exact received
           refine remade hm ?_ ?_ fun old =>
-            KindsAll.claims (KindsAll.emit (fun k hk => ?_) (KindsAll.of_trace rfl old)) _
+            KindsAll.claims (KindsAll.emit (m := { m with store }) (fun k hk => ?_) (KindsAll.of_trace rfl old)) _
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]
             exact plain
@@ -535,7 +535,8 @@ theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)
     repeat' split at step
     all_goals first
       | (cases step; done)
-      | (cases step; exact keep hm rfl rfl (RefsOpen.pushed rfl True.intro))
+      | (cases step; exact keep hm rfl rfl (RefsOpen.same rfl))
+      | (cases step; exact keep hm rfl rfl (RefsOpen.pushed rfl (by exact True.intro)))
   | host s =>
     simp only [stepAt] at step
     split at step
