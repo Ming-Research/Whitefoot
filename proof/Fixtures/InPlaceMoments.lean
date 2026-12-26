@@ -32,15 +32,17 @@ open Kernel Fixture DeclaredPlaces StatementInstances
   `more` records after it.
 - `reads`: each root an act after the call reads, with whether its reference is
   valid after the evaluation, and after the whole row.
-- `taken`: the acts after one of the call's continuations are taken from the
-  evaluation's end, and leave at each root what the row leaves. -/
+- `left`: how many acts after the call are not taken from the evaluation's end,
+  on the way the row went.
+- `leaves`: the acts taken leave at each root what the activation goes on with. -/
 structure Moment where
   evaluated : Bool
   given : Bool
   first : Bool
   more : Nat
   reads : List (String × Bool × Bool)
-  taken : Bool
+  left : Option Nat
+  leaves : Bool
   deriving BEq, Repr
 
 /-- Where a root's place holds a reference, whether its binding is valid after a
@@ -80,7 +82,23 @@ def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine Sourc
     return (store, own, r, (e.kids.head?.map fun c => callTargs c.kids).getD [])
   | _ => none
 
+/-- The point the acts of a row's edge lead to, from which the code goes on to
+`q` past invariant statements alone. -/
+def wayTo (c : SrcCode σ) : Nat → SPt → SPt
+  | 0, q => q
+  | n + 1, q =>
+    match SymCode.into c q with
+    | .step r _ | .invariant r _ _ _ => if r.tag == "" then q else wayTo c n r
+    | _ => q
+
 variable [DecidableEq σ.Ty]
+
+/-- The acts taken from an arrival, as far as they are, with how many are left. -/
+def takenFar (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ) (v : SValuation) :
+    Option (Nat × ArrivalAt σ × State σ) :=
+  (List.range (acts.length + 1)).findSome? fun left =>
+    let first := acts.take (acts.length - left)
+    (takeActs later st first a v).map fun x => (left, x.1, st.applyAll first)
 
 /-- Each call made in place along a run of `main`, by the point of its row.
 `change` changes the result the operation is taken to have given. -/
@@ -97,16 +115,24 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
     let (store, own, r, targs) ← evaluated code sp k.prev strand f
     let .ok last events _ := execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
     let ways := F.sym.table.filterMap fun
-      | (_, .continuation p before info after) => if p == SPt.of f.point then some (before, info, after) else none
+      | (q, .continuation p before info after) =>
+        let went := if f'.act == f.act then q == wayTo F.sym 6 (SPt.of f'.point) else F.sym.exits.any (·.point == q)
+        if p == SPt.of f.point && went then some (before, info, after) else none
       | _ => none
-    let (before, info, _) ← ways.head?
+    -- An activation that goes on does so when its strand has made the releases the row left.
+    let last := if f'.act == f.act then k'.prev.store else last
+    let [(before, info, after)] := ways | none
     let st ← stateAt F.sym F.derives (SPt.of f.point)
     let trace := fun (es : List RowEvent) => (k.prev.emit [] (es.map RowEvent.toEvKind)).trace
     let r := change r
     let there := takeActs (value k' f') st before (read k f) (value k f)
-    let roots := (ways.flatMap (·.2.2)).filterMap fun
+    let roots := after.filterMap fun
       | .read _ root _ => some root
       | _ => none
+    let far := there.bind fun x =>
+      let u := (renewed (st.applyAll before) x.2 (value k' f')).supply [(info.result, some (.owned r))]
+      let next := callContinuation σ (st.applyAll before) info
+      if coversB next x.1 u then takenFar (value k' f') next after x.1 (placed u x.1) else none
     return ((f.point.fn, f.point.pos), {
       evaluated := there.any fun x => EntryReturnInstances.sameStore x.1.store store
       given := there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
@@ -116,12 +142,9 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
       first := decide (RowEvent.accesses own = (RowEvent.accesses events).take (RowEvent.accesses own).length)
       more := events.length - own.length
       reads := roots.map fun root => (root, holder store (trace own) f.act root, holder store (trace events) f.act root)
-      taken := there.any fun x => ways.any fun (_, info, after) =>
-        let u := (renewed (st.applyAll before) x.2 (value k' f')).supply [(info.result, some (.owned r))]
-        let next := callContinuation σ (st.applyAll before) info
-        coversB next x.1 u && (takeActs (value k' f') next after x.1 (placed u x.1)).any fun y =>
-          (next.applyAll after).roots.all fun z => (y.1.place z.1).all fun p =>
-            sameHeld (y.1.store.get? p) (last.get? p) })
+      left := far.map (·.1)
+      leaves := far.any fun (_, b, st) => st.roots.all fun z => (b.place z.1).all fun p =>
+        sameHeld (b.store.get? p) (last.get? p) })
 
 end Run
 
@@ -137,7 +160,7 @@ def seen (text : String) (change : Owned → Owned := id) : List ((String × SPo
 
 /-- Whether a call is as the three statements say. -/
 def Moment.agrees (x : Moment) : Bool :=
-  x.evaluated && x.given && x.first && x.reads.all (·.2.1) && x.taken
+  x.evaluated && x.given && x.first && x.reads.all (·.2.1) && x.left == some 0 && x.leaves
 
 /-- Another result of the same type. -/
 def other : Owned → Owned
@@ -158,17 +181,21 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- goes by the result, or puts it at a root, then leaves what the row did not.
 #eval expect "a call with another result" (InPlaceResults.programs.filterMap fun x =>
   let found := seen x.2 other
-  if found.length == 1 && found.all (!·.2.given) && (x.1 == "dropped" || found.all (!·.2.taken)) then none
+  if found.length == 1 && found.all (!·.2.given) && (x.1 == "dropped" || found.all fun y => !(y.2.left == some 0 && y.2.leaves)) then none
   else some (x.1, found)) []
 
 /-! ## A write that ends what an act before it read through -/
 
 -- The subscript of the target is read after the call. Its binding is valid where
--- the call ended, and not after the row, whose write ends it.
-#eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.agrees, x.2.reads))
-  [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)])]
-#eval expect "a target that reads nothing" ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.agrees, x.2.reads))
-  [(("main", [2, 0, 0]), true, [])]
+-- the call ended, and not after the row, whose write ends it. So each act before
+-- the write is taken from the one end, and the read is not from the other
+-- (`read_holds`). The fixture's setting reads no history, so it does not take the
+-- write, which has to end the reference (`historyAfter`): one act is left.
+#eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
+  [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 1)]
+#eval expect "a target that reads nothing"
+  ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
+  [(("main", [2, 0, 0]), true, [], some 1)]
 
 /-! ## A return of what the call gave -/
 
