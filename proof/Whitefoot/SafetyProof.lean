@@ -226,7 +226,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites h.contexts.follow h.rows.texts reach
+    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites
+      (sitesFollow_of_formed h.contexts.sites) h.rows.texts reach
       (noMemberWaits choice h.contexts free reach s) stuck).1 owner
   | some o =>
     cases o with
