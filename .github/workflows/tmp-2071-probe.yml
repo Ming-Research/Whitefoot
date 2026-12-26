@@ -1,0 +1,39 @@
+name: tmp-2071-probe
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version > /dev/null
+      - uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: none-${{ github.sha }}
+          restore-keys: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build
+        working-directory: proof
+        run: |
+          timeout 900 lake build +Fixtures.KeptFactsCornersTesting > "$RUNNER_TEMP/build.txt" 2>&1 || { grep -v '^✔' "$RUNNER_TEMP/build.txt" | cut -c1-600 | grep -v '•' | tail -80; exit 1; }
+          tail -2 "$RUNNER_TEMP/build.txt"
+      - name: Ask
+        working-directory: proof
+        run: |
+          for f in KeptProbe0; do
+            timeout 600 lake lean Fixtures/$f.lean > "$RUNNER_TEMP/$f.txt" 2>&1 &
+          done
+          wait
+          cat "$RUNNER_TEMP"/KeptProbe*.txt
+          grep -h error "$RUNNER_TEMP"/KeptProbe*.txt | head -20 || true
