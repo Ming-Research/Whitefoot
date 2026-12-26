@@ -434,7 +434,7 @@ def endOnBackedge : Body T :=
 statement and is read after it, bound again to a local first or not [SHARE-2,
 REF-2]. The analysis and the machine agree on which references are valid at every
 machine of every interleaving. -/
-def outlives (again : Bool) : Lowered := { prog := [
+def outlives (again : Bool) : Lowered := { guards := [((1, valueW), nonzero)], prog := [
   { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("k", "unit", .own), ("z", "u64", .own), ("y", "u64", .own),
       ("v", "u64", .ref), ("r", "u64", .ref)],
     nodes := [
@@ -451,7 +451,7 @@ def outlives (again : Bool) : Lowered := { prog := [
       nd [.init "y" (.leaf (bare (via "r")))] [11],
       nd [.joinOne "k"] [12],
       nd [.scopeExit [["h", "g", "k", "z", "y", "r"]]] [13],
-      nd [retStatus 0] []] }, firstWait], guards := [((1, valueW), nonzero)] }
+      nd [retStatus 0] []] }, firstWait] }
 
 #eval expectNone "a reference into the state that outlives the statement"
   (walksClean "bound again" (outlives true) ++
