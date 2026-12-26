@@ -74,6 +74,14 @@ def callee (src : Source) (path : List String) : Callee :=
     | [n], .unresolved why => if (Prelude.function? n).isSome then .external n else .unresolved why
     | _, c => c
 
+/-- The index of a field name that every struct of the source declaring it
+places at one index: what a field step selects where the provisional typing
+has no type for the place before it, as below a reference parameter. -/
+def fieldByName (src : Source) (f : String) : Option Nat :=
+  match (src.structs.filterMap fun s => s.2.idxOf? f).eraseDups with
+  | [i] => some i
+  | _ => none
+
 /-- The rows' parameters, releasing at each scope end the values the
 bindings `handles` hold, each a function and a binding, with the end of every
 handle in them. A whole-statement start's result is released so as well. -/
@@ -83,7 +91,9 @@ def params (handles : List (String × String)) : Kernel.RowParams :=
     -- `Fixture.params` gives a supplied function's result no type, so the one
     -- field of a box is found by its name, which no program here declares.
     step := fun src s => match s.kids with
-      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else Fixture.params.step src s
+      | [.leaf _, .leaf f] =>
+        if f.text == "inner" then some 0 else
+          (Fixture.params.step src s).orElse fun _ => fieldByName src f.text
       | _ => Fixture.params.step src s
     readOnlyTarget := fun _ _ _ => some false
     release := fun pt act gone =>
