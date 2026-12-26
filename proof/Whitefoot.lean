@@ -1352,6 +1352,7 @@ import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.ClauseReads.EntryFree
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.ClauseReads.RootsExit
 import Whitefoot.DescribeProof.ClauseReads.RootsHeld
@@ -1389,6 +1390,7 @@ import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.EntryCalls
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.StateProof.StoresAlike
+import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals

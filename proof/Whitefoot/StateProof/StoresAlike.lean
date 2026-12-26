@@ -253,7 +253,7 @@ theorem names_agree {f : RelFrame σ} (h : Agree f s1 s2) (y : String) : NameSim
   ty := rfl
   val := by
     show (match List.lookup y f.bound with
-        | some z => some (.int z)
+        | some z => some (Val.int z)
         | none => match f.lookup y with
           | some e => match e.held with
             | .owned v => some (Val.ofOwned v)
@@ -262,7 +262,7 @@ theorem names_agree {f : RelFrame σ} (h : Agree f s1 s2) (y : String) : NameSim
             | some (c, _, _) => c.value?.map Val.ofOwned
             | none => ((σ.constant y).bind (·.2)).map Val.int) =
       (match List.lookup y f.bound with
-        | some z => some (.int z)
+        | some z => some (Val.int z)
         | none => match f.lookup y with
           | some e => match e.held with
             | .owned v => some (Val.ofOwned v)
@@ -380,7 +380,7 @@ theorem available_agree {σ : StateSetting} {f : RelFrame σ.toRelSetting} (h : 
     simp only [within, ite_self] at there ⊢
     obtain ⟨e, ty, w, look, valid, referent, contents, shape, below⟩ := there
     have held : HeldAgree s1 s2 e.held := h.held e (List.mem_of_find?_eq_some look)
-    refine ⟨e, ty, w, look, valid, referent, (captureContents_agree _ held).symm.trans contents, ?_, ?_⟩
+    refine ⟨e, ty, w, look, valid, referent, (StateProof.captureContents_agree _ held).symm.trans contents, ?_, ?_⟩
     · cases kind : e.held with
       | owned => rw [kind] at shape; exact shape
       | ref => rw [kind] at shape; exact shape
