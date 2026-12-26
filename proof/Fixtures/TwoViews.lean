@@ -62,6 +62,31 @@ of `r` itself. -/
       .byValue true (some (Probe.Calls.loc "x")) [] "x"] }).isSome
 #guard !programArgsApart cells refThenMove.pr refThenMove.prog
 
+/-! ## A range whose length alone a contract reads
+
+`fn f(r: &[u64], v: &Array<u64>) writes(v^)` whose postcondition names
+`len(r^)`, called as `f(&a[0..2], &a)`. The length is the one the range's
+formation captured [REF-4], so EFF-5 compares nothing with the write of `a`,
+which ends the reference to `a[0..2]` [REF-2]. -/
+
+/-- The callee, with a postcondition that reads `r` at `steps`. -/
+def rangeCallee (steps : List FootStep) : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
+  { Probe.Calls.bnd [{ Probe.Calls.refP "r" with mode := .rangeRef }, Probe.Calls.refP "v"]
+      [Probe.Calls.ent .writes "v" []] with
+    ensures := [⟨[⟨"r", steps⟩]⟩] }
+
+def rangeCall : CallSite :=
+  { callee := "f", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]], .ref [Probe.Calls.loc "x"]] }
+
+def rangeLength : Boundary Probe.Calls.FTy Probe.Calls.Clause := rangeCallee [.plain (.measure "len")]
+
+#guard (eff5Check (Probe.Calls.overlapAt []) rangeLength rangeCall).isNone
+#guard rangeLength.lengthsNamed == ["r"]
+#guard !cutCallOk rangeLength (Probe.Calls.overlapAt []) [] rangeCall
+-- A read of the elements is one EFF-5 compares.
+#guard (eff5Check (Probe.Calls.overlapAt []) (rangeCallee []) rangeCall).isSome
+#guard (rangeCallee []).lengthsNamed.isEmpty
+
 /-! ## A cover resolved to a path
 
 A loop-carried reference may name `x.**`, and a projection of it

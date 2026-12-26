@@ -22,6 +22,11 @@ At every machine of the call, each event since the call (`Ongoing.Spares`)
   paths select in the store the calling row leaves, and strictly under it where
   it takes the value away (`At.steps`, `At.row`).
 
+The call's written paths are chapter 7's, each ended before its first position
+or window part (`RowStep`). The places they select are thus the ones the
+truncated paths select, the whole array for a row `writes(v[i])`, and not the
+one element chapter 9's path names.
+
 So a write or a consumption of the call under no such place is at one of the
 other roots: a binding of an activation made since the call or of another
 strand, the state of an object created since the call, of one an atomic

@@ -151,6 +151,20 @@ omit [DecidableEq T] [ContractReads K] in
 theorem row_accesses {callee : Boundary T K} {args : List CallArg} {x : CallEffect} (h : x ∈ callee.substRow args) :
     x ∈ callAccesses callee args := List.mem_append_left _ h
 
+omit [DecidableEq T] in
+/-- The cut boundary with its contract's reads has the cut one's effects. -/
+theorem cutRead_accesses {callee : Boundary T K} {args : List CallArg} {x : CallEffect}
+    (h : x ∈ callAccesses callee.cut args) : x ∈ callAccesses callee.cutRead args := by
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨e, he, i, hi, paths, hp, p, mem, eq⟩ := mem_substRow.mp h
+    refine List.mem_append_left _
+      (mem_substRow.mpr ⟨e, List.mem_append_left _ he, i, hi, paths, hp, p, mem, ?_⟩)
+    obtain ⟨e₀, _, rfl⟩ := List.mem_map.mp he
+    rw [eq]
+    dsimp only
+    rw [substStep_static, substStep_static]
+  · exact List.mem_append_right _ h
+
 omit [DecidableEq T] [ContractReads K] in
 theorem place_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {move : Bool} {place : Option CodePath}
     {offsets : List CodePath} {v : String} {a : CodePath} (h : args[i]? = some (.byValue move place offsets v))

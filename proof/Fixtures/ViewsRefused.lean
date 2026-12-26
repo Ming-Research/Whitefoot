@@ -7,7 +7,7 @@ import Whitefoot.Judgments
 Each altered pair of views is refused by the clauses of `viewsAgree` that
 speak of the alteration, and by no other. Each program of the second part agrees in both
 views and passes chapter 9, and is outside the limit (`coarseCallsOk`,
-`RowAloneSeparates`), which #1891 removes.
+`RowAloneSeparates`), which #2018 and #1891 remove.
 -/
 
 namespace ViewsFixture
@@ -157,6 +157,48 @@ def required : Both where
       fn 1 boundary [(callTo 2 [.ref [par "v"], .ref [par "w"]], [1], []), done],
       fn 2 boundary [step 1 [wr (par "v" [.field "0"])], done]]
   nodes := [[0, 1, 2, 3, 4], [0, 1], [0, 1]]
+
+/-- `f(x: &a[1], v: &a, i: 0)`, whose row is `writes(v[i])` and whose contract
+is `gives`: chapter 9 holds `a[1]` and `a[0]` apart. Cut before the position,
+the row writes `a`, which lies above what `x` refers to, so that `x` is still
+valid at the return does not follow from it. -/
+def elementNamed (gives : List Clause) : Both where
+  low := { prog := [{
+      locals := [("a", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" (.at 104)]), .ref (B "a"), .own (lit (u 0))] [B "a"]
+          none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("x", "u64", .ref), ("v", "Array<u64>", .ref), ("i", "u64", .own)],
+        row := [rowWrites "v"], syms := [(.at 100, "i")],
+        nodes := [
+          nd [.assign (via "v" [.index "Array<u64>" (.at 100)]) (.leaf (lit (u 7)))] [1],
+          nd [.scopeExit [["i"]]] [2],
+          nd [retUnit] []] }],
+           facts := [(0, .ltLen (.at 104) (B "a")), (0, .ne (.at 103) (.at 104)), (1, .ltLen (.at 100) (via "v"))] }
+  prog := [
+    fn 0 (bnd [] []) [step 1,
+      (callTo 1 [.ref [own "a" [.index "one"]], .ref [own "a"], litArg], [2], []), step 3, done],
+    fn 1 { bnd [refP "x" "u64", refP "v" "Array<u64>", valP "i" "u64"] [ent .writes "v" [.index "i"]] with
+        ensures := gives }
+      [step 1 [wr (par "v" [.index "i"])], step 2, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2]]
+
+/-- `ensures` a relation of `x^`. -/
+def readsX : List Clause := [⟨[⟨"x", []⟩]⟩]
+
+/-- Whether each call passes EFF-5 with the callee's row cut and no contract. -/
+def Both.cutAlone (x : Both) : Bool :=
+  callsAll x.prog x.states fun callee o _ site => (eff5Check o callee.cut site).isNone
+
+#eval expectEq "an element a postcondition reads" (elementNamed readsX).standing (true, true, true, true)
+#eval expectEq "an element a postcondition reads, by the cut row alone" (elementNamed readsX).cutAlone true
+#eval expectEq "an element a postcondition reads, coarser judgments" (elementNamed readsX).coarse (false, true)
+#eval expectEq "the same with no contract, coarser judgments" (elementNamed []).coarse (true, true)
+-- The place the cut row writes lies strictly above the one `x` refers to.
+#guard machineRel.properPrefix ⟨.binding ([], 0) "a", []⟩ ⟨.binding ([], 0) "a", [1]⟩
 
 #eval expectEq "one array twice" oneArray.standing (true, true, false, true)
 #eval expectEq "one array twice, coarser judgments" oneArray.coarse (false, true)

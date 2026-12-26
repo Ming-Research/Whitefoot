@@ -19,9 +19,11 @@ its premises on a call's arguments compare a reference argument whole where
 the callee's row does not name it. So two judgments of a call are asked of
 coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
-`Fixtures/TwoViews.lean` shows such calls. #1891 gives chapter 7's rows
-positions, after which neither limit is needed. A program with a function of
-several results is outside too (`signaturesAgree`), until #1891.
+`Fixtures/TwoViews.lean` and `Fixtures/ViewsRefused.lean` show such calls.
+#2018 gives chapter 7's rows positions, after which the first is needed for the
+captured lengths of ranges alone (`Boundary.lengthsNamed`), and #1891 removes
+the second. A program with a function of several results is outside too
+(`signaturesAgree`), until #1891.
 -/
 
 namespace Kernel
@@ -50,10 +52,23 @@ none. -/
 def anchorSteps (steps : List RStep) : List RStep := steps.takeWhile fun s => !s.isBelow
 
 /-- The boundary with each row path ended before its first position or window
-part, and no contract: chapter 9's own judgment of the call has compared what
-the contract reads. -/
+part, and no contract: the row chapter 7 states. -/
 def Boundary.cut (b : Boundary T K) : Boundary T K :=
   { b with row := b.row.map fun e => { e with steps := staticSteps e.steps }, requires := [], ensures := [] }
+
+/-- The range parameters whose captured length [REF-4] a contract reads. EFF-5
+compares no such read, since no write changes the length. -/
+def Boundary.lengthsNamed [ContractReads K] (b : Boundary T K) : List String :=
+  (b.params.filter fun p => p.mode == .rangeRef && (b.requires ++ b.ensures).any fun k =>
+    (ContractReads.reads k).any fun r => r.param == p.name && r.isCapturedLength b.params).map (·.name)
+
+/-- The boundary cut (`Boundary.cut`), with its contract, and with a read of
+each range the contract names the length of. A postcondition is read through
+the reference the call passed, so the reference has to be valid at the return,
+and a write above what it names ends it [REF-2] though it changes no captured
+length. -/
+def Boundary.cutRead [ContractReads K] (b : Boundary T K) : Boundary T K :=
+  { b with row := b.cut.row ++ b.lengthsNamed.map fun x => { cat := .reads, root := x, steps := [] } }
 
 /-- The boundary with a row that reads each reference parameter whole, and no
 contract. -/
@@ -71,11 +86,11 @@ def CallArg.sparing (kept : List CodePath) : CallArg → CallArg
 def BodyView.written (b : BodyView T) (i : Nat) : List CodePath :=
   ((b.contributes i).filter (·.write)).map (·.path)
 
-/-- EFF-5 of the call with the boundary `Boundary.cut` and copied arguments
+/-- EFF-5 of the call with the boundary `Boundary.cutRead` and copied arguments
 spared. -/
 def cutCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (kept : List CodePath)
     (site : CallSite) : Bool :=
-  (eff5Check o callee.cut { site with args := site.args.map (CallArg.sparing kept) }).isNone
+  (eff5Check o callee.cutRead { site with args := site.args.map (CallArg.sparing kept) }).isNone
 
 /-- EFF-5 of the call with the boundary `Boundary.wholeRefs`. -/
 def wholeCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) :
@@ -100,9 +115,11 @@ def callsAll [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : Strin
 
 /-- The limit of what is proved of a program's calls: EFF-5 accepts each call
 under the two coarser boundaries as well. An array passed twice whose callee
-writes one element and reads another, and a value moved beside a reference
-into it that the callee's row does not name, pass chapter 9 and fail this
-(`Fixtures/TwoViews.lean`). #1891 removes it. -/
+writes one element and reads another, by its row or by its contract, a range
+whose length the contract names beside a write of the whole array, and a value
+moved beside a reference into it that the callee's row does not name, pass
+chapter 9 and fail this (`Fixtures/TwoViews.lean`, `Fixtures/ViewsRefused.lean`).
+#2018 gives chapter 7's rows the positions, and #1891 removes the last. -/
 def coarseCallsOk [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
   callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
