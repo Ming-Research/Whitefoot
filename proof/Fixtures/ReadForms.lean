@@ -34,7 +34,7 @@ def recordOf (src : String) : RecordView :=
 /-- The items a text gives, without their spans. -/
 def reads (src : String) : List ItemView := (Records.siteless (recordOf src)).items
 
-def unread (src : String) : List Form := ((itemsOf src).flatMap (unreadIn file)).map (·.form)
+def unread (src : String) : List ReadRecords.Form := ((itemsOf src).flatMap (unreadIn file)).map (·.form)
 
 /-- Stops the build, naming each problem. -/
 def demand (problems : List String) : IO Unit :=
