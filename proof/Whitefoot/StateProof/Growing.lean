@@ -822,27 +822,22 @@ theorem olderAt_spec (hl : StateLaws σ) {st : State σ} (hr : Readable st) {ver
           exact beq_iff_eq.1 h1
       · cases h
     · cases h
-  · cases hfind : st.nodes.find? (fun m =>
-      match m.kind with
-      | .val (.read u q) => u == ver && q == p && σ.sameTy ty m.ty
-      | _ => false) with
-    | none => rw [hfind] at h; cases h
-    | some n =>
-      rw [hfind] at h
-      have hname : n.name = x := Option.some.inj h
-      have hprop := List.find?_some hfind
-      split at hprop
-      · next u q hk =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hprop
-        obtain ⟨⟨h1, h2⟩, h3⟩ := hprop
-        subst h1
-        subst h2
-        exact ⟨n, List.mem_of_find?_eq_some hfind, hname, hl.same_ty _ _ h3, ⟨_, hk⟩, .read hk⟩
-      · cases hprop
+  · obtain ⟨n, hfind, hname⟩ := Option.map_eq_some_iff.1 h
+    have hprop := List.find?_some hfind
+    try dsimp only at hprop
+    split at hprop
+    · next u q hk =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hprop
+      obtain ⟨⟨h1, h2⟩, h3⟩ := hprop
+      subst h1
+      subst h2
+      exact ⟨n, List.mem_of_find?_eq_some hfind, hname, hl.same_ty _ _ h3, ⟨_, hk⟩, .read hk⟩
+    · cases hprop
 
 theorem node_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) :
-    n ∈ st.nodes ∧ n.name = x :=
-  ⟨List.mem_of_find?_eq_some h, beq_iff_eq.1 (List.find?_some h)⟩
+    n ∈ st.nodes ∧ n.name = x := by
+  have h1 := List.find?_some h
+  exact ⟨List.mem_of_find?_eq_some h, beq_iff_eq.1 h1⟩
 
 theorem node_of_type (hl : StateLaws σ) {st : State σ} {x : String} {ty : σ.Ty}
     (h : (st.tyOf x).any (σ.sameTy ty) = true) : ∃ m ∈ st.nodes, m.name = x ∧ m.ty = ty := by
@@ -1083,11 +1078,11 @@ theorem readContent_look {memo : List (String × Option Held)} {tyOf : String �
   obtain ⟨t, rest, rfl⟩ := List.exists_cons_of_ne_nil hp
   unfold readContent Writes.look
   cases hV : contentValue memo ver with
-  | none => simp [hV]
+  | none => simp
   | some V =>
     cases hr : walkPath σ (contentIndex memo) V ty (t :: rest) with
-    | none => simp [hV, hty, hr]
-    | some r => simp [hV, hty, hr]
+    | none => simp [hty, hr]
+    | some r => simp [hty, hr]
 
 /-- A version whose write puts a value in a place holds the older version
 with that value there. -/
@@ -1127,7 +1122,7 @@ theorem write_parts {s : State σ} (hw : s.WellFormed = true) (v : SValuation) {
           rw [hx] at h1
           cases z with
           | owned y =>
-            refine ⟨o, q, tq, some y, rfl, rfl, done h1, fun x' he => ?_⟩
+            refine ⟨o, q, tq, some y, rfl, hwk, done h1, fun x' he => ?_⟩
             cases he
             exact ⟨(contentValue_of hx).symm, rfl⟩
           | _ => simp at h1
@@ -1136,13 +1131,13 @@ theorem write_parts {s : State σ} (hw : s.WellFormed = true) (v : SValuation) {
         cases hx : v.own ver with
         | none =>
           rw [hx] at h1
-          exact ⟨o, q, tq, none, rfl, rfl, done h1, fun _ he => by cases he⟩
+          exact ⟨o, q, tq, none, rfl, hwk, done h1, fun _ he => by cases he⟩
         | some z =>
           rw [hx] at h1
           cases z with
-          | owned y => exact ⟨o, q, tq, some y, rfl, rfl, done h1, fun _ he => by cases he⟩
+          | owned y => exact ⟨o, q, tq, some y, rfl, hwk, done h1, fun _ he => by cases he⟩
           | _ => simp at h1
-      | consumed => exact ⟨o, q, tq, none, rfl, rfl, done h1, fun _ he => by cases he⟩
+      | consumed => exact ⟨o, q, tq, none, rfl, hwk, done h1, fun _ he => by cases he⟩
 
 theorem apart_place {lit : String → Option Int} {p place : SPath} (h : SPath.apart lit p place = true) :
     place ≠ [] := by
@@ -1208,7 +1203,9 @@ theorem cond_content {s : State σ} (hw : s.WellFormed = true) (v : SValuation) 
       else contentIn (evalAll σ v s) b := node_content hw v h
   unfold contentValue
   rw [h1]
-  split <;> rfl
+  by_cases hc : (v.holds c && choiceHolds (evalAll σ v s) ch) = true
+  · rw [ite_eq_left hc, ite_eq_left hc]
+  · rw [ite_eq_right hc, ite_eq_right hc]
 
 theorem readContent_same {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {ver old : String}
     {p : SPath} {ty : σ.Ty} (hp : p ≠ []) (h : contentValue memo ver = contentValue memo old)
