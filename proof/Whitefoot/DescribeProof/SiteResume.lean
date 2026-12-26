@@ -396,11 +396,12 @@ theorem call_edge {rd : ActReads σ} {fuel : Nat} (at_ : stmtAt f.body pos = som
   have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
   cases declared : declaredCall? prm sp src (.node "expr" [c]) with
   | some dc =>
-    have enters : dc.enters = true := by
+    have applies : dc.applies = none := by
       simp only [declaredCall?, call] at declared
       obtain ⟨d, _, eq⟩ := Option.map_eq_some_iff.1 declared
       rw [← eq]
-    simp only [stmtEdges, early0, test, kind, kids, declared, enters, call, kept, next, Option.getD_none,
+    have enters : dc.enters = true := by simp [DeclaredCall.enters, applies]
+    simp only [stmtEdges, early0, test, kind, kids, declared, enters, applies, call, kept, next, Option.getD_none,
       Option.bind_some, Option.bind_none, ↓reduceIte] at he
     split at he
     · rename_i acts info _

@@ -184,7 +184,7 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- goes by the result, or puts it at a root, then leaves what the row did not.
 #eval expect "a call with another result" (InPlaceResults.programs.filterMap fun x =>
   let found := seen x.2 other
-  if found.length == 1 && found.all (!·.2.given) && (x.1 == "dropped" || found.all fun y => !(y.2.left == some 0 && y.2.leaves)) then none
+  if found.length == 1 && found.all (!·.2.given) && (InPlaceResults.unread.contains x.1 || found.all fun y => !(y.2.left == some 0 && y.2.leaves)) then none
   else some (x.1, found)) []
 
 /-! ## A write that ends what an act before it read through -/
@@ -202,12 +202,8 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 
 /-! ## A return of what the call gave -/
 
-def returned : String :=
-  program "fn total(n: u64) -> made: u64 pure {\n  return wrapped(a: n, b: 1_u64);\n}\n\n" ["  let t = total(n: 4_u64);"]
-
-#guard (InPlaceResults.failures returned).isEmpty
 -- The row does nothing after the call, so the machine in which the call ended is
 -- the one after the row, which `EndReads` reads the result in.
-#eval expect "a returned call" ((seen returned).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
+#eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
 
 end InPlaceMoments
