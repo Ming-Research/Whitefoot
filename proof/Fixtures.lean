@@ -64,6 +64,7 @@ import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
+import Fixtures.HeaderFactsTesting
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -197,7 +198,7 @@ import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
-import Fixtures.SharedInputs
+import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
 import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
@@ -209,6 +210,7 @@ import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
 import Fixtures.SerialOwed
+import Fixtures.SerialRows
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
@@ -257,6 +259,9 @@ import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls
+import Fixtures.SiteViews
+import Fixtures.ContextParts
+import Fixtures.ReaderConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting
@@ -268,6 +273,7 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
