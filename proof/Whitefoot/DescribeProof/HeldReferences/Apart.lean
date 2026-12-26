@@ -192,7 +192,9 @@ theorem target_root {st : State σ} {v : SValuation} {a : ArrivalAt σ} (cover :
       | none => simp [formal] at proj
       | some d =>
         rw [formal] at proj
-        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 proj
+        obtain ⟨_, same, eq⟩ := Option.bind_eq_some_iff.1 proj
+        obtain rfl := Option.some.inj same
+        obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
         obtain rfl := Option.some.inj eq
         obtain ⟨p', h', ty, place, content, _, typed⟩ := formal_captured cover (mem_of_lookup _ hr) formal
         obtain rfl := Option.some.inj (placeEq.symm.trans place)

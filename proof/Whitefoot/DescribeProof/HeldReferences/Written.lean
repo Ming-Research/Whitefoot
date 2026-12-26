@@ -118,6 +118,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     show (placeUnder σ S u root place).map wk.event = _
     rw [under]
     rfl
+  unfold After
   generalize S.perform (.write root place wk ver) = T at *
   have sub := rooted.adds.nodes
   have formals : ∀ r, T.formal? r = S.formal? r := formal?_of_eq rooted.known rooted.names
@@ -371,6 +372,7 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     rfl
   change Past S (S.perform (.through ref place wk ver)) all at P
   change Stage S (S.perform (.through ref place wk ver)) ver _ at I
+  unfold After
   generalize S.perform (.through ref place wk ver) = T at *
   have rooted := I.inv.rooted
   have sub := rooted.adds.nodes

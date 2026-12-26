@@ -217,7 +217,6 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
         | some ty' =>
           obtain ⟨tv, typedV', refV⟩ := Option.bind_eq_some_iff.1 typedV
           rw [contentV, typedV] at spot
-          dsimp only at spot
           split at spot
           · next t'' oneV =>
             split at spot
@@ -272,9 +271,12 @@ theorem through_led (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
   obtain ⟨ty, typed, at_⟩ := Option.bind_eq_some_iff.1 at_
   obtain ⟨tr, typed, ref'⟩ := Option.bind_eq_some_iff.1 typed
   obtain ⟨p', sel, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨q, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
-  obtain rfl : p' = p := Option.some.inj at_
+  obtain rfl : p' = p := by
+    dsimp only at at_
+    split at at_ <;>
+    · obtain ⟨q, _, at_⟩ := Option.bind_eq_some_iff.1 at_
+      obtain ⟨_, _, at_⟩ := Option.bind_eq_some_iff.1 at_
+      exact Option.some.inj at_
   obtain ⟨y, mem, el, way⟩ := source_led sel
   rcases reference_spots laws wf cover al has valid resolves known one content typed ref' y mem with
     ⟨u, tu, spot, way'⟩ | ⟨_, only⟩
