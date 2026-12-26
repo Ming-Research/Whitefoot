@@ -56,7 +56,7 @@ theorem called_row {prog : OwnProgram Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPl
 
 /-- What a row path selects below a reference lies strictly above nothing the
 reference selects, and covers no base of its range. -/
-private theorem below_passed {v : Held} {path : RowPath} {c : Place} {ts : List Place}
+theorem below_passed {v : Held} {path : RowPath} {c : Place} {ts : List Place}
     (whole : ∀ r : Root, rangeHeldOk (r, v) = true) (ht : v.targets = some ts)
     (hc : c ∈ heldRowPlaces path (some v)) :
     (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ b, v.base = some b → c.covers b = false := by

@@ -868,6 +868,7 @@ import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.OwnProofs.CallMoves
 import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.OwnProofs.PassedApart
+import Whitefoot.OwnProofs.PassedFits
 import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowAgrees
 import Whitefoot.Numeric

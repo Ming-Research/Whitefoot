@@ -238,7 +238,7 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
         (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound
       refine ⟨fun r hr => ?_, fun a _ => by rw [acts]⟩
       refine Classical.byContradiction fun ne => ?_
-      obtain ⟨a, value, he, writes, over⟩ := changed ⟨r, []⟩ ne
+      obtain ⟨_, _, ⟨a, value, he, writes, rfl, _⟩, over⟩ := (changed r).changes (q := ⟨r, []⟩) rfl ne
       have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Granted u u y a.place) :=
         checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
       refine free a.place (.inl (ok.2 writes).1) ?_

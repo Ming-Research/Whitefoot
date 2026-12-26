@@ -78,7 +78,7 @@ theorem typed_after [DecidableEq Ty] (ed : Edits (Under chosen) r s t) (root : z
   induction ed with
   | refl => exact old
   | put _ under _ put ih => exact RowKept.Edit.typed (.inr ⟨_, put⟩) (spared.write under) ih
-  | same _ eq ih => rw [typedAt_same (by rw [root]; exact eq)]; exact ih
+  | @same t u _ eq ih => exact (typedAt_same (t := u) (s := t) (by rw [root]; exact eq)).trans ih
 
 theorem address_after (ed : Edits (Under chosen) r s t) (root : z.root = r)
     (spared : Spared chosen z) : RowEdit.addressTy tc t rt z = RowEdit.addressTy tc s rt z := by
@@ -173,7 +173,7 @@ private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c
     (top : ∀ a ∈ holes, a.covers x = true → a = x) : slotFilled tc u rt x = slotFilled tc s rt x := by
   rcases EntryOccupancy.slot_cases (tc := tc) x with always | ⟨w, j, rfl⟩
   · rw [always, always]
-  have root : w.root = r := h.root _ hx
+  have root : w.root = r := h.root (w.below [Layout.slots, j]) hx
   have spared := h.spared _ hx
   induction ed with
   | refl => rfl
@@ -318,8 +318,8 @@ theorem word_after (law : LawfulCells tc) (fixed : ∀ c, r ≠ .constant c) (ed
       rw [holds_above ed root spared over lt']
       exact ancestors value over lt'
     exact RowHeldFit.word_fit law path (RowHeldFit.project law last
-      ((address_after ed (h.root a ha) (h.spared a ha)).trans address) ((address_after ed root kept).trans base) high
-      pre (.inl whole))
+      ((address_after ed (h.root a ha) (h.spared a ha)).trans address)
+      ((address_after (z := z) ed root kept).trans base) high pre (.inl whole))
   · have free : ∀ c, chosen c → c.covers q = false := by
       intro c hc
       refine Bool.eq_false_iff.mpr fun cover => ?_
