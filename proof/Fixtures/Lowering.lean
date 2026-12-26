@@ -513,12 +513,23 @@ def releasePlace (act : ActId) : Loc T → Option Place
   | .path ⟨.binding x, s⟩ => (stepsPath s).map fun p => ⟨.binding act x, p⟩
   | _ => none
 
-/-- The place of object `o`'s state a guard's place names through the atomic
-statement's binding `x`, whose reference is to the whole state [SHARE-2]. -/
-def guardPlace (x : String) (o : ObjId) (p : RPlace T) : Option Place :=
+/-- The place of the state a guard's place names through a binding of the
+atomic statement: `named` pairs each binding with the object whose whole state
+it refers to [SHARE-2]. -/
+def guardPlace (named : List (String × ObjId)) (p : RPlace T) : Option Place :=
   match p.root, p.steps with
-  | .binding y, .deref :: rest => if y == x then (stepsPath rest).map fun path => ⟨.state o, path⟩ else none
+  | .binding y, .deref :: rest => (named.lookup y).bind fun o => (stepsPath rest).map fun path => ⟨.state o, path⟩
   | _, _ => none
+
+/-- Go on from the objects the handles at `ps` name, read in order. -/
+def handlesRow (b : Body T) (act : ActId) : List (RPlace T) → (List ObjId → Row Pt) → Row Pt
+  | [], k => k []
+  | p :: ps, k =>
+    resolveRow b act p fun sel => onePlace sel fun q =>
+      .read q fun hv =>
+        match hv with
+        | .owned (.handle o) => handlesRow b act ps fun os => k (o :: os)
+        | _ => .outside "an atomic statement's handle place that holds no handle"
 
 /-- A guard's test: a read of each of its places in order, then `test` of the
 values read. -/
@@ -650,16 +661,16 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         | .owned (.handle o) => .finish (.share o (Place.binding act x) next)
         | _ => .outside "a further handle of a place that holds no handle"
   | .atomicBegin x h g =>
-    resolveRow b act h fun sel => onePlace sel fun q =>
-      .read q fun hv =>
-        match hv with
-        | .owned (.handle o) =>
-          match g.guard.mapM (guardPlace x o) with
-          | some ps =>
-            .write (Place.binding act x) (.ref ⟨.state o, []⟩)
-              (.finish (.atomicBegin o { test := fun _ => guardTest ps (L.guardOf fn x) } next))
-          | none => .outside "a guard's place this lowering does not resolve"
-        | _ => .outside "an atomic statement's handle place that holds no handle"
+    let named := g.named x h
+    handlesRow b act (named.map (·.2)) fun os =>
+      let binds := (named.map (·.1)).zip os
+      let at_ := min g.before g.beside.length
+      match os[at_]?, g.guard.mapM (guardPlace binds) with
+      | some o, some ps =>
+        writesRow act (binds.map fun (y, i) => (y, .ref ⟨.state i, []⟩))
+          (.finish (.atomicBegin o { beside := os.eraseIdx at_, test := fun _ => guardTest ps (L.guardOf fn x) } next))
+      | none, _ => .outside "an atomic statement that names no target"
+      | _, none => .outside "a guard's place this lowering does not resolve"
   | .atomicEnd _ => .finish (.atomicEnd next)
   | .branch p =>
     resolveRow b act p fun sel => onePlace sel fun q =>
@@ -1776,7 +1787,7 @@ def atomicWaitB (prog : OwnProgram T) (g : Frame Pt) (next : Pt) : Bool :=
 /-- `Strands.StrandShape` for the lowering's points, where every point is at
 a node. -/
 def strandShapeB (cells : TypeCells T) (prog : OwnProgram T) (xs : List (Strand Pt)) (x : Strand Pt) : Bool :=
-  x.redirect.isEmpty && x.within.isEmpty && decide (x.holding.length ≤ 1) && (!x.completed || x.frames.isEmpty) &&
+  x.redirect.isEmpty && x.within.isEmpty && decide x.holding.Nodup && (!x.completed || x.frames.isEmpty) &&
     (match x.mode, x.frames with
      | .run, _ => true
      | .joining ids [] next, g :: _ => joiningB cells prog xs g ids next
