@@ -38,6 +38,7 @@ theorem declare_lookup {st : State σ} {x r v ver y : String} (other : y ≠ x) 
     (st.declare x r v ver).names.lookup y = st.names.lookup y := by
   have hb : (y == x) = false := by simpa using other
   unfold State.declare
+  dsimp only
   split
   · simp only [List.lookup, hb]
   · rfl
@@ -100,12 +101,13 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
       · exact apart y hy
       · rw [Option.isNone_iff_eq_none.1 (madeName_not_const laws made)] at hy
         cases hy
-    rw [hV.lookup_kept, point_none (apart y hy)]
-    intro mem
-    obtain ⟨b, hb, e⟩ := List.mem_map.1 mem
-    obtain ⟨r, _, _, bound, -⟩ := hV.bound b hb
-    rw [e, none] at bound
-    cases bound
+    have outside : y ∉ bs.map (·.1) := by
+      intro mem
+      obtain ⟨b, hb, e⟩ := List.mem_map.1 mem
+      obtain ⟨r, _, _, bound, -⟩ := hV.bound b hb
+      rw [e, none] at bound
+      cases bound
+    rw [OperandView.lookup_kept outside, point_none (apart y hy)]
   rcases read with ⟨n, is, hn⟩ | ⟨b, bits, z, u, -, lit⟩
   rotate_left
   · have e := lit_content hV lit cx
@@ -186,7 +188,8 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
   have here : Holds σ.toRelSetting
       { entry := a.entry, now := a.store, history := a.history,
         roots := [{ name := binder, root, held := .owned w, ty }] } s := by
-    refine holds_named (m := [(binder, .name n)]) ⟨rfl, rfl, rfl⟩ (fun y hy => ?_) s over held
+    refine holds_named (F2 := viewFrame σ st (st.bindOperand "the value" "the value's version" x).1 v a (fun _ => root) bs)
+      (m := [(binder, .name n)]) ⟨rfl, rfl, rfl⟩ (fun y hy => ?_) s over held
     by_cases e : y = binder
     · rw [e]
       exact ⟨nrt_congr imgB (nrt_root rfl rfl (by simp [RelFrame.lookup]) found), n, imgB⟩
@@ -194,10 +197,6 @@ theorem carried_met (laws : StateLaws σ) {derives : State σ → Obligation →
       refine ⟨nrt_congr (imgO y e) (nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_), y, imgO y e⟩
       rw [hidden y (hy.resolve_left e)]
       simp [RelFrame.lookup, e']
-  show Holds σ.toRelSetting
-      { entry := a.store, now := a.store, history,
-        roots := [{ name := (σ.carriedClause k).1, root, held := .owned w, ty }] } (σ.carriedClause k).2
-  rw [hb, hs]
   refine (ValueFrames.holds_values ⟨rfl, rfl, kept, fun _ _ _ _ => rfl⟩ (fun en mem => ?_) s).mp here
   rw [List.mem_singleton.1 mem]
   exact ⟨w, rfl⟩
