@@ -50,7 +50,7 @@ theorem secondCase_calls :
   callReading_sound (by decide +kernel)
 
 /-- The program is within the limit on lookups beside a measure. -/
-theorem secondCase_lengths : LookupLengthsRead secondCaseSource functions = true := by
+theorem secondCase_lengths : LookupLengthsRead secondCaseStateSetting secondCaseSource functions = true := by
   decide +kernel
 
 /-- So the two views of each function agree. -/
@@ -180,6 +180,10 @@ def beside (step : RStep) (m : String) : Bool :=
 #guard beside (.index "i") "len" && beside (.range "i" "j") "len"
 -- A window part and a page name their slots by the length.
 #guard [.part .last, .part .filled, .part .next, .part .free, .page "i"].all fun step => !beside step "len"
+-- So does a segment, which is written as an element is: the setting's row tells the two apart.
+#guard [(({ path := [], selection := .segment "i" } : RowRegion), false), ({ path := [.index "i"] }, true)].all
+  fun (r, within) => within == (twoWindows [⟨.reads, "a", [.index "i"]⟩, ⟨.writes, "b", [.measure "len"]⟩]).lengthsRead
+    (segmentAt (CallViews.LengthBesideElement.windows [r]) "grow")
 -- Each other measure an element is looked up by is compared.
 #guard ["cap", "head"].all fun m => !beside (.index "i") m && !beside (.range "i" "j") m && !beside (.part .last) m
 

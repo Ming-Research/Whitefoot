@@ -365,19 +365,29 @@ section Limit
 variable {T K : Type}
 
 /-- Whether a step's lookup is compared by the value of the measure `m`: a
-window part's and a page's by every measure, an element's and a run's by each
-but the length, of which only whether it admits the position is taken
-(`lookupOf`) [REF-4, WIN-1, WIN-2]. -/
-def RStep.looksUp (m : String) : RStep → Bool
+window part's, a page's and a segment's by every measure, an element's and a
+run's by each but the length, of which only whether it admits the position is
+taken (`lookupOf`) [REF-4, WIN-1, WIN-2]. A step does not say whether its index
+selects a segment: `segment` does. -/
+def RStep.looksUp (m : String) (segment : Bool) : RStep → Bool
   | .part _ | .page _ => true
-  | .index _ | .range _ _ => m != "len"
+  | .index _ => segment || m != "len"
+  | .range _ _ => m != "len"
   | .field _ | .payload _ _ | .measure _ | .below _ _ => false
 
 /-- The places a path looks something up in by the measure `m`, each by the
-steps to it. -/
-def lookupBases (m : String) : List RStep → List (List RStep)
-  | [] => []
-  | s :: rest => (if s.looksUp m then [[]] else []) ++ (lookupBases m rest).map (s :: ·)
+steps to it, `segment` being the places of which an index selects a segment. -/
+def lookupBases (m : String) (segment : List RStep → Bool) (steps : List RStep) : List (List RStep) :=
+  (List.range steps.length).filterMap fun k =>
+    if (steps[k]?).any (RStep.looksUp m (segment (steps.take k))) then some (steps.take k) else none
+
+/-- Whether an entry of `fn`'s row selects a segment of the place `steps` of
+the parameter `x`, which the setting's rows tell by the place's type
+(`SRowSelection.SelectsAt`). -/
+def segmentAt (σ : StateSetting) (fn x : String) (steps : List RStep) : Bool :=
+  (σ.rowPaths fn x ++ ((σ.rowWrites fn).filter (·.1 == x)).map (·.2)).any fun r => match r.selection with
+    | .segment _ => r.path.flatMap SStep.rowTokens == stepTokens steps
+    | _ => false
 
 /-- The measures a row writes through the parameter `y` [MSR-1]. -/
 def Boundary.measuresWritten (b : Boundary T K) (y : String) : List String :=
@@ -393,21 +403,23 @@ measures another one's row may write: for each measure `m` written through
 another parameter, and each place `p` a path of `x` that EFF-5 compares looks
 something up in by `m`, `x` has a compared path that is `p.m`, or `p` or a place
 around it as a whole. A call that passes one window for both is then refused
-by EFF-5 [EFF-5]. -/
-def Boundary.lengthsRead [ContractReads K] (b : Boundary T K) : Bool :=
+by EFF-5 [EFF-5]. `segment` says of which places of a parameter an index
+selects a segment. -/
+def Boundary.lengthsRead [ContractReads K] (b : Boundary T K)
+    (segment : String → List RStep → Bool := fun _ _ => false) : Bool :=
   b.refParams.all fun x => b.refParams.all fun y => x == y || (b.measuresWritten y).all fun m =>
     let paths := (b.row.filter (·.root == x)).map (·.steps) ++ b.contractSteps x
-    (paths.flatMap (lookupBases m)).all fun p => paths.any fun q => q.isPrefixOf p || q == p ++ [.measure m]
+    (paths.flatMap (lookupBases m (segment x))).all fun p => paths.any fun q => q.isPrefixOf p || q == p ++ [.measure m]
 
 /-- The limit until #2070: every function of the source reads openly the
 measure its lookups are compared by where another parameter's row may write it.
-`PlaceApart` refuses a write of a measure beside a window part or a page another
-root shows, and of a measure but the length beside an element, though the
-two overlap nowhere [WIN-2], so of a function outside the limit the store after
-a call is not described. Only the proof of `CallWritesApart` (#1993) may use
-it. -/
-def LookupLengthsRead [ContractReads K] (src : Source) (functions : Prog T K) : Bool :=
-  src.fns.all fun f => (boundaryOf functions f.name).all Boundary.lengthsRead
+`PlaceApart` refuses a write of a measure beside a window part, a page or a
+segment another root shows, and of a measure but the length beside an element,
+though the two overlap nowhere [WIN-2], so of a function outside the limit the
+store after a call is not described. Only the proof of `CallWritesApart`
+(#1993) may use it. -/
+def LookupLengthsRead [ContractReads K] (σ : StateSetting) (src : Source) (functions : Prog T K) : Bool :=
+  src.fns.all fun f => (boundaryOf functions f.name).all fun b => b.lengthsRead (segmentAt σ f.name)
 
 end Limit
 
