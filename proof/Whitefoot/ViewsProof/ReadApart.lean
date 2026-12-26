@@ -32,9 +32,9 @@ theorem footprint_mem {callee : Boundary T K} {args : List CallArg} {k : K} {rd 
     (hi : callee.params.findIdx? (·.name == rd.param) = some i) (ha : args[i]? = some (.ref paths))
     (hq : q ∈ paths) :
     ({ arg := i, declared := none,
-       access := { write := false,
-                   path := { q with steps := q.steps ++
-                     keepOrWiden (rd.steps.map (FootStep.rename (substName callee args))) } } } : CallEffect) ∈
+       access := { write := false, path := { q with
+         steps := q.steps ++ keepOrWiden (rd.steps.map (FootStep.rename (substName callee args))) } } } :
+        CallEffect) ∈
       footprint callee args := by
   unfold footprint
   refine List.mem_flatMap.mpr ⟨k, hk, List.mem_flatMap.mpr
