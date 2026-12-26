@@ -202,7 +202,7 @@ read premise of `DerivesSound`.
   parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
   piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
-  from the open statements of #1992 to #1995
+  from the open statements of #1992, #2178, #2179, #2063 and #1995
   ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
@@ -2377,7 +2377,7 @@ every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
-(#1993 and #2063, open), and one a row makes in place, of an operation table's
+(#2179 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #2010, #2025, #2026, #2161, #2153 and #2154) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
@@ -2403,9 +2403,12 @@ reports the code that keeps an object's state after its atomic statement.
 
 A part a call shows for the first time is then alike in the version and the
 store, unless a write through another root changed it. The comparison of the
-argument paths that EFF-5 asks has to exclude that. For the window part `last`
-this needs L6's `rowSlots` to give every filled slot, since WIN-2 has one entry
-of `last` cover successive removals.
+argument paths that EFF-5 asks has to exclude that. WIN-2 has one entry of
+`last` cover successive removals, so at a call that runs a body the state reads
+the part as every filled slot, and `next` as every free one
+(`RowRegion.reached`, `StateCall.lean`). L6's `rowSlots` gives the slots of
+`filled` and `free`, and for `last` and `next` the one slot, which a call of an
+operation table row and a function's own write take.
 
 `PlaceApart` after the call says more than before it only of a part that a
 formal shows for the first time. The positions a formal observes are those of
@@ -3128,7 +3131,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
 of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1993 and #2063, open):
+`EntriesAndReturns` (#2179 and #2063, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,

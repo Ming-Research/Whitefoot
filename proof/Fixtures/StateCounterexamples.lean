@@ -10406,10 +10406,10 @@ it that lacks the premise and whose returned store no input of the versions
 covers. -/
 namespace CallWriteGaps
 
-/-- One entry of the row of a call that writes the places `written`: it has one selected target, its places resolve
-before the call, and each is attributed, apart from what the other roots read
-before the call and, where `later` says so, after it, and below kept
-ancestors. -/
+/-- One entry of the row of a call that writes the places `written`: it has one
+selected target, its places resolve before the call, and each is attributed,
+apart from what the other roots read before the call and, where `later` says
+so, after it, and below kept ancestors. -/
 def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (later : Bool)
     (written : List (String × Place)) (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with

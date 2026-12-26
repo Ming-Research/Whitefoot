@@ -9,8 +9,9 @@ One entry `writes(w.last)` covers every slot the callee's successive removals
 reach [WIN-2, EFF-2], and one entry `writes(w.next)` every slot its successive
 appends do. At a call that runs a body the state reads the one as every filled
 slot and the other as every free slot (`RowRegion.reached`); a call of an
-operation table row takes or fills the one slot the part names. #1993 made
-both this and the second correction below.
+operation table row takes or fills the one slot the part names. What the
+state read before is in
+`research/investigations/spec-redesign/S5-PREMISES/1993.md`.
 
 - `Refilled`: `refill` takes both elements of a window and appends two others.
   The obligation of the conformance case
