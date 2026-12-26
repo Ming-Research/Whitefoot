@@ -429,8 +429,8 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
   intro x hx
   obtain ⟨i, v, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   obtain ⟨more, before, eq, size⟩ := machine_at _ i v at_
-  obtain ⟨front, back, split_, rfl, eq⟩ := List.map_eq_append_iff.mp eq
-  obtain ⟨m, prior, rfl, rfl, rfl⟩ := List.map_eq_cons_iff.mp eq
+  obtain ⟨front, back, split_, rfl, rest⟩ := List.map_eq_append_iff.mp eq
+  obtain ⟨m, prior, rfl, rfl, rfl⟩ := List.map_eq_cons_iff.mp rest
   have size : prior.length = i := by rw [← size, List.length_map]
   have there : (fromStart ms)[i]? = some m := by
     have whole : fromStart ms = fromStart prior ++ m :: fromStart front := by simp [fromStart, split_]
