@@ -375,7 +375,9 @@ fn classify_node(
         Production::ProofUse | Production::UsePremise => {
             let multiplied = direct.iter().any(|terminal| {
                 classified.tokens().get(*terminal).is_some_and(|token| {
-                    token.terminals().contains(TerminalPredicate::Fixed(FixedTerminal::Times))
+                    token
+                        .terminals()
+                        .contains(TerminalPredicate::Fixed(FixedTerminal::Times))
                 })
             });
             let role = if multiplied {

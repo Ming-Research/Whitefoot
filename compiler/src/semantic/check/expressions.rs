@@ -498,8 +498,13 @@ impl<'unit> Checker<'_, 'unit> {
             RelationForm::Affine(side) => {
                 self.check_clause_affine(context, side, None, bindings, loop_depth, place_context)
             }
-            RelationForm::Truth { operation, operands } => {
-                self.types.declarations.truth_operand_count(node, operation, &operands)?;
+            RelationForm::Truth {
+                operation,
+                operands,
+            } => {
+                self.types
+                    .declarations
+                    .truth_operand_count(node, operation, &operands)?;
                 let mut arguments = Vec::with_capacity(operands.len());
                 for operand in operands {
                     let argument = self.check_expression(context, operand, bindings, loop_depth)?;
@@ -511,8 +516,16 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .declarations
                 .unsupported(UnsupportedSemanticFeature::RelationForm, node),
-            RelationForm::Comparison { left, operator, right }
-            | RelationForm::Domain { left, operator, right } => {
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            }
+            | RelationForm::Domain {
+                left,
+                operator,
+                right,
+            } => {
                 let operation = self.types.declarations.infix_operation(operator)?;
                 self.types.preflight_value_equality(
                     context,
@@ -705,8 +718,14 @@ impl<'unit> Checker<'_, 'unit> {
             Production::Call => self.check_call(context, node, bindings, loop_depth),
             Production::TruthApply => {
                 let operation = self.types.declarations.tree.truth_operation(node)?;
-                let atoms = self.types.declarations.tree.children_with(node, Production::Atom)?;
-                self.types.declarations.truth_operand_count(node, operation, &atoms)?;
+                let atoms = self
+                    .types
+                    .declarations
+                    .tree
+                    .children_with(node, Production::Atom)?;
+                self.types
+                    .declarations
+                    .truth_operand_count(node, operation, &atoms)?;
                 self.check_boolean_operation(context, node, operation, &atoms, bindings, loop_depth)
             }
             _ => Err(SemanticCompilerFailure::InvalidCanonicalTree.into()),

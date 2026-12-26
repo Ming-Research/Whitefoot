@@ -13,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
-use crate::syntax::views::{PlaceSuffix, RelationForm, SyntaxView, SyntaxViewFailure, TruthOperation};
+use crate::syntax::views::{
+    PlaceSuffix, RelationForm, SyntaxView, SyntaxViewFailure, TruthOperation,
+};
 use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
@@ -574,7 +576,12 @@ impl<'env> Former<'env> {
     /// A step's comparison: its operator, and for two integer sides the
     /// comparison as DER-1 writes it.
     fn written_comparison(&mut self, node: NodeId) -> Formation<WrittenComparison<Read>> {
-        let RelationForm::Comparison { left, operator, right } = self.tree().relation_form(node)? else {
+        let RelationForm::Comparison {
+            left,
+            operator,
+            right,
+        } = self.tree().relation_form(node)?
+        else {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         let written = self.written(operator)?;
@@ -626,15 +633,21 @@ impl Former<'_> {
                 if let Some(range) = self.tree().first_child_with(node, Production::RangeClause)? {
                     return Ok(Formed::Forall(self.range_clause(range)?));
                 }
-                self.tree().relation(node)?.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?
+                self.tree()
+                    .relation(node)?
+                    .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?
             }
-            Production::InvariantStmt => self.tree().relation(node)?.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?,
+            Production::InvariantStmt => self
+                .tree()
+                .relation(node)?
+                .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?,
             // A step's comparison in parentheses forms as a local
             // invariant's relation forms [PRF-1]; a named premise is no
             // relation of its own.
-            Production::UsePremise | Production::ProofUse => {
-                self.tree().relation(node)?.ok_or_else(|| Failure::malformed(node))?
-            }
+            Production::UsePremise | Production::ProofUse => self
+                .tree()
+                .relation(node)?
+                .ok_or_else(|| Failure::malformed(node))?,
             // Formation is asked only at the five places' nodes and at a
             // step's comparison.
             _ => return Err(Failure::malformed(node)),
@@ -643,7 +656,13 @@ impl Former<'_> {
     }
 
     /// `left operator right`, the comparison written at `node`.
-    fn comparison_parts(&mut self, node: NodeId, left: NodeId, operator: NodeId, right: NodeId) -> Formation<Vec<Part>> {
+    fn comparison_parts(
+        &mut self,
+        node: NodeId,
+        left: NodeId,
+        operator: NodeId,
+        right: NodeId,
+    ) -> Formation<Vec<Part>> {
         let written = self.written(operator)?;
         let left = self.expression(left)?;
         let right = self.expression(right)?;
@@ -699,25 +718,43 @@ impl Former<'_> {
     fn relation_value(&mut self, node: NodeId) -> Formation<Value> {
         let relation = match self.tree().relation_form(node)? {
             RelationForm::Affine(expression) => return self.expression(expression),
-            RelationForm::Domain { left, operator, right } => {
+            RelationForm::Domain {
+                left,
+                operator,
+                right,
+            } => {
                 let operands = vec![self.expression(left)?, self.expression(right)?];
                 return self.infix_applied(node, operator, &[left, right], operands);
             }
-            RelationForm::Comparison { left, operator, right } => {
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            } => {
                 let parts = self.comparison_parts(node, left, operator, right)?;
                 self.joined(parts)
             }
             RelationForm::Unchanged(selection) => self.unchanged(node, selection)?,
-            RelationForm::Variant { operand, named, negated } => {
+            RelationForm::Variant {
+                operand,
+                named,
+                negated,
+            } => {
                 let value = self.expression(operand)?;
                 self.count(node)?;
                 self.variant_relation(node, value, named, negated)?.0
             }
-            RelationForm::Truth { operation, operands } => {
+            RelationForm::Truth {
+                operation,
+                operands,
+            } => {
                 let count = operation.operand_count();
                 if operands.len() != count {
                     let node = operands.get(count).copied().or(Some(node));
-                    return Err(Failure { node, kind: FailureKind::Untyped(None) });
+                    return Err(Failure {
+                        node,
+                        kind: FailureKind::Untyped(None),
+                    });
                 }
                 let outer = (self.in_truth, self.in_conclusion);
                 (self.in_truth, self.in_conclusion) = (true, false);
@@ -922,7 +959,11 @@ impl Former<'_> {
         is_guard: bool,
     ) -> Formation<Vec<Relation<Read>>> {
         match self.tree().relation_form(node)? {
-            RelationForm::Variant { operand, named, negated } => {
+            RelationForm::Variant {
+                operand,
+                named,
+                negated,
+            } => {
                 let value = self.expression(operand)?;
                 self.count(node)?;
                 let (relation, key, number) = self.variant_relation(node, value, named, negated)?;
@@ -935,7 +976,11 @@ impl Former<'_> {
                 }
                 Ok(vec![relation])
             }
-            RelationForm::Comparison { left, operator, right } => {
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            } => {
                 let parts = self.comparison_parts(node, left, operator, right)?;
                 if is_guard {
                     // A guard is one condition: its parts hold together.
@@ -1845,12 +1890,18 @@ impl Former<'_> {
 
 /// The relation the truth operation `operation`, written at `node`, states
 /// over the relations `formed`.
-fn connected(node: NodeId, operation: TruthOperation, formed: Vec<Relation<Read>>) -> Formation<Relation<Read>> {
+fn connected(
+    node: NodeId,
+    operation: TruthOperation,
+    formed: Vec<Relation<Read>>,
+) -> Formation<Relation<Read>> {
     Ok(match (operation, <[Relation<Read>; 2]>::try_from(formed)) {
         (TruthOperation::And, Ok(both)) => Relation::And(both.into()),
         (TruthOperation::Or, Ok(both)) => Relation::Or(both.into()),
         (TruthOperation::ExclusiveOr, Ok([left, right])) => Relation::xor(left, right),
-        (TruthOperation::Not, Err(mut one)) if one.len() == 1 => Relation::Not(Box::new(one.remove(0))),
+        (TruthOperation::Not, Err(mut one)) if one.len() == 1 => {
+            Relation::Not(Box::new(one.remove(0)))
+        }
         _ => return Err(Failure::malformed(node)),
     })
 }

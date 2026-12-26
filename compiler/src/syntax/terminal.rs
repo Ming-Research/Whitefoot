@@ -902,7 +902,10 @@ mod tests {
             assert_eq!(
                 [RuleSet::Active, RuleSet::Draft]
                     .into_iter()
-                    .find_map(|rules| FixedTerminal::from_spelling(rules, terminal.spelling_bytes())),
+                    .find_map(|rules| FixedTerminal::from_spelling(
+                        rules,
+                        terminal.spelling_bytes()
+                    )),
                 Some(terminal)
             );
         }

@@ -391,7 +391,11 @@ mod tests {
     #[test]
     fn a_free_spelling_has_no_repair() {
         for free in ["value", "len", "box_new", "Copy"] {
-            assert_eq!(reserved_name_fix(RuleSet::Active, free, |_| false), None, "{free}");
+            assert_eq!(
+                reserved_name_fix(RuleSet::Active, free, |_| false),
+                None,
+                "{free}"
+            );
         }
     }
 }

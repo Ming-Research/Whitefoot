@@ -488,7 +488,11 @@ impl Arena {
                 Kind::Terminal(preds) => {
                     let start = self.terminals.len();
                     self.terminals.extend(preds.iter().map(|pred| pred.rust()));
-                    ("GrammarNodeKind::TerminalSequence".to_string(), start, preds.len())
+                    (
+                        "GrammarNodeKind::TerminalSequence".to_string(),
+                        start,
+                        preds.len(),
+                    )
                 }
                 Kind::Production(target) => (
                     format!(
@@ -514,7 +518,11 @@ impl Arena {
                         Kind::RepeatOne => "RepeatOne",
                         Kind::Terminal(_) | Kind::Production(_) => unreachable!("matched above"),
                     };
-                    (format!("GrammarNodeKind::{kind}"), start, node.children.len())
+                    (
+                        format!("GrammarNodeKind::{kind}"),
+                        start,
+                        node.children.len(),
+                    )
                 }
             };
             let decision = match node.decision {
@@ -601,12 +609,16 @@ fn emit(specifications: &[Specification<'_>; 2], grammars: &[Derived; 2]) -> Str
         out.push_str(&format!("    /// The `{name}` production.\n"));
         out.push_str(&format!("    {},\n", camel(name)));
     }
-    out.push_str("}\n\nimpl Production {\n    /// The number of productions of the two grammars together.\n");
+    out.push_str(
+        "}\n\nimpl Production {\n    /// The number of productions of the two grammars together.\n",
+    );
     out.push_str(&format!(
         "    pub(crate) const COUNT: usize = {};\n\n",
         ENUM_ORDER.len()
     ));
-    out.push_str("    pub(crate) const fn index(self) -> usize {\n        self as usize\n    }\n}\n\n");
+    out.push_str(
+        "    pub(crate) const fn index(self) -> usize {\n        self as usize\n    }\n}\n\n",
+    );
 
     let mut arena = Arena::default();
     let mut tables = Vec::new();
@@ -668,7 +680,13 @@ fn emit(specifications: &[Specification<'_>; 2], grammars: &[Derived; 2]) -> Str
         arena.atoms.len() < usize::from(ABSENT_ATOM),
         "the atom table must leave the absent index free"
     );
-    static_table(&mut out, "GRAMMAR_TABLES", "GrammarTables", &tables, String::clone);
+    static_table(
+        &mut out,
+        "GRAMMAR_TABLES",
+        "GrammarTables",
+        &tables,
+        String::clone,
+    );
     for (name, element, items) in [
         ("GRAMMAR_CHILDREN", "GrammarNodeId", &arena.children),
         ("GRAMMAR_TERMINALS", "LookaheadPredicate", &arena.terminals),
@@ -687,12 +705,20 @@ fn emit(specifications: &[Specification<'_>; 2], grammars: &[Derived; 2]) -> Str
             format!("[{start}, {len}]")
         });
     }
-    static_table(&mut out, "GRAMMAR_PREFIXES", "[u16; 2]", &arena.prefixes, |word| {
-        format!("[{}, {}]", word[0], word[1])
-    });
-    static_table(&mut out, "SELECT_FIRST_ROWS", "u16", &arena.first_rows, |row| {
-        row.to_string()
-    });
+    static_table(
+        &mut out,
+        "GRAMMAR_PREFIXES",
+        "[u16; 2]",
+        &arena.prefixes,
+        |word| format!("[{}, {}]", word[0], word[1]),
+    );
+    static_table(
+        &mut out,
+        "SELECT_FIRST_ROWS",
+        "u16",
+        &arena.first_rows,
+        |row| row.to_string(),
+    );
     out.push_str(&format!(
         "pub(super) static SELECT_FIRST_INDEX: [[[u16; 2]; ALL_TERMINAL_PREDICATES.len() + 1]; {}] = {{\n    let mut ranges = [[[0; 2]; ALL_TERMINAL_PREDICATES.len() + 1]; {}];\n",
         arena.decisions.len(), arena.decisions.len()

@@ -928,11 +928,7 @@ impl<'unit> Checker<'_, 'unit> {
             check_context,
             function,
         } = context;
-        let expression = self
-            .types
-            .declarations
-            .tree
-            .definition(definition)?;
+        let expression = self.types.declarations.tree.definition(definition)?;
         self.types
             .check_range_referent_places(check_context, expression, bindings)?;
         self.types

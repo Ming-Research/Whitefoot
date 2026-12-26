@@ -47,8 +47,8 @@ use super::number::Num;
 
 pub(crate) use equality::{NoParts, Part, Parts, equality_parts, in_one_order};
 pub(crate) use form::{
-    Arguments, CallForm, Env, Literal, Name, Operand, Selected, StepForm, Subscript,
-    Unanswered, Untyped, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
+    Arguments, CallForm, Env, Literal, Name, Operand, Selected, StepForm, Subscript, Unanswered,
+    Untyped, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
 pub(crate) use shared::Shared;
 

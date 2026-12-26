@@ -285,11 +285,7 @@ impl Checker<'_, '_> {
                         owed: true,
                     });
                 }
-            } else if let Some(expression) = self
-                .types
-                .declarations
-                .tree
-                .relation(clause)?
+            } else if let Some(expression) = self.types.declarations.tree.relation(clause)?
                 && let Some(clause) = self.range_relation_clause(context, expression, bindings)?
             {
                 out.push(CheckedRangePostcondition {
@@ -318,11 +314,21 @@ impl Checker<'_, '_> {
             ..RangeNames::default()
         };
         let tree = &self.types.declarations.tree;
-        let RelationForm::Comparison { left, operator, right } = tree.relation_form(expression)? else {
+        let RelationForm::Comparison {
+            left,
+            operator,
+            right,
+        } = tree.relation_form(expression)?
+        else {
             return Ok(None);
         };
-        let relation = match self.range_comparison(context, expression, [left, operator, right], bindings, &names)
-        {
+        let relation = match self.range_comparison(
+            context,
+            expression,
+            [left, operator, right],
+            bindings,
+            &names,
+        ) {
             Ok(relation) => relation,
             Err(CheckStop::Issue(_)) => return Ok(None),
             Err(stop) => return Err(stop),
@@ -785,7 +791,11 @@ impl Checker<'_, '_> {
         names: &RangeNames,
     ) -> Result<Vec<CheckedRangeRelation>, CheckStop> {
         match self.types.declarations.tree.relation_form(node)? {
-            RelationForm::Variant { operand, named, negated } => {
+            RelationForm::Variant {
+                operand,
+                named,
+                negated,
+            } => {
                 let operand = self.range_expression(context, operand, bindings, names)?;
                 let name = self
                     .types
@@ -797,14 +807,19 @@ impl Checker<'_, '_> {
                 // declaration-order number.
                 operand.variant_relation(self, node, &name, negated)
             }
-            RelationForm::Unchanged(selection) => self.range_unchanged(context, node, selection, bindings, names),
-            RelationForm::Comparison { left, operator, right } => {
-                self.range_comparison(context, node, [left, operator, right], bindings, names)
+            RelationForm::Unchanged(selection) => {
+                self.range_unchanged(context, node, selection, bindings, names)
             }
-            RelationForm::Affine(_) | RelationForm::Domain { .. } | RelationForm::Truth { .. } => self
-                .types
-                .declarations
-                .unsupported(UnsupportedSemanticFeature::RelationForm, node),
+            RelationForm::Comparison {
+                left,
+                operator,
+                right,
+            } => self.range_comparison(context, node, [left, operator, right], bindings, names),
+            RelationForm::Affine(_) | RelationForm::Domain { .. } | RelationForm::Truth { .. } => {
+                self.types
+                    .declarations
+                    .unsupported(UnsupportedSemanticFeature::RelationForm, node)
+            }
         }
     }
 

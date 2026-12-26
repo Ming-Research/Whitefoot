@@ -110,8 +110,9 @@ pub(super) fn check(
                 file.display_path(),
                 &file.bytes()[range.clone()],
             );
-            let segment = SourceBundle::with_limits_under(&[input], limits.source, bundle.rule_set())
-                .map_err(CompilationFailure::source_envelope)?;
+            let segment =
+                SourceBundle::with_limits_under(&[input], limits.source, bundle.rule_set())
+                    .map_err(CompilationFailure::source_envelope)?;
             if let Err(mut failure) = derive_syntax(&segment, limits, graph, graph) {
                 if failure.kind() != CompilationFailureKind::Source {
                     return Err(failure);
@@ -324,26 +325,55 @@ mod tests {
                 starts_segment(RuleSet::Active, format!("{keyword} ").as_bytes(), false),
                 "{keyword}"
             );
-            assert!(!starts_segment(RuleSet::Active, format!(" {keyword} ").as_bytes(), false));
-            assert!(!starts_segment(RuleSet::Active, format!("{keyword}_extra ").as_bytes(), false));
+            assert!(!starts_segment(
+                RuleSet::Active,
+                format!(" {keyword} ").as_bytes(),
+                false
+            ));
+            assert!(!starts_segment(
+                RuleSet::Active,
+                format!("{keyword}_extra ").as_bytes(),
+                false
+            ));
         }
         for text in ["doc ", "return ", "let ", "entry ", "package ", "fn0 "] {
-            assert!(!starts_segment(RuleSet::Active, text.as_bytes(), false), "{text}");
+            assert!(
+                !starts_segment(RuleSet::Active, text.as_bytes(), false),
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn prefix_empty_source_and_unfinished_quotes_keep_raw_boundaries() {
         assert_eq!(ranges(RuleSet::Active, b"", false), vec![0..0]);
-        assert_eq!(ranges(RuleSet::Active, b"\nfn a\nfn b\n", false), vec![0..1, 1..6, 6..11]);
-        assert_eq!(ranges(RuleSet::Active, b"doc \"unfinished\nfn b\n", false), vec![0..16, 16..21]);
-        assert_eq!(ranges(RuleSet::Active, b"fn a\n  fn b\nfn c", false), vec![0..12, 12..16]);
+        assert_eq!(
+            ranges(RuleSet::Active, b"\nfn a\nfn b\n", false),
+            vec![0..1, 1..6, 6..11]
+        );
+        assert_eq!(
+            ranges(RuleSet::Active, b"doc \"unfinished\nfn b\n", false),
+            vec![0..16, 16..21]
+        );
+        assert_eq!(
+            ranges(RuleSet::Active, b"fn a\n  fn b\nfn c", false),
+            vec![0..12, 12..16]
+        );
     }
 
     #[test]
     fn graph_boundaries_use_identifier_membership_and_row_keywords() {
-        for text in ["package x", "entry run", "pkg:", "std::io:", "other::child:"] {
-            assert!(starts_segment(RuleSet::Active, text.as_bytes(), true), "{text}");
+        for text in [
+            "package x",
+            "entry run",
+            "pkg:",
+            "std::io:",
+            "other::child:",
+        ] {
+            assert!(
+                starts_segment(RuleSet::Active, text.as_bytes(), true),
+                "{text}"
+            );
         }
         for text in [" fn", "fn", "Upper", "0_name", "pkg_extra:"] {
             assert_eq!(
@@ -353,7 +383,11 @@ mod tests {
             );
         }
         assert_eq!(
-            ranges(RuleSet::Active, b"pkg: []; other: [];\nentry run = pkg;\n", true),
+            ranges(
+                RuleSet::Active,
+                b"pkg: []; other: [];\nentry run = pkg;\n",
+                true
+            ),
             vec![0..20, 20..37]
         );
     }

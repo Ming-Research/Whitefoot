@@ -1332,7 +1332,9 @@ fn qualified_value_issue(
     let ParseOutcome::SourceIssue(issue) = outcome else {
         panic!("{name}: a qualified path in a value position must reject: {outcome:?}");
     };
-    let repair = issue.mechanical_fix().and_then(|fix| fix.sentence(crate::RuleSet::Active, source));
+    let repair = issue
+        .mechanical_fix()
+        .and_then(|fix| fix.sentence(crate::RuleSet::Active, source));
     (issue.rule(), issue_bytes(source, issue), repair)
 }
 

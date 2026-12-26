@@ -297,7 +297,10 @@ impl<'unit> SyntaxView<'unit> {
         if let Some(call) = self.first_child_with(node, Production::TruthCall)? {
             let operation = self.truth_operation(call)?;
             let operands = self.children_with(call, Production::Relation)?;
-            return Ok(RelationForm::Truth { operation, operands });
+            return Ok(RelationForm::Truth {
+                operation,
+                operands,
+            });
         }
         let expressions = self.children_with(node, Production::AffineExpr)?;
         let named = match self.first_child_with(node, Production::RangeVariant)? {
@@ -323,7 +326,11 @@ impl<'unit> SyntaxView<'unit> {
                 let (left, right) = (*left, *right);
                 let clause = self.first_child_with(node, Production::ClauseOp)?;
                 match self.first_child_with(clause.unwrap_or(node), Production::CompareOp)? {
-                    Some(operator) => Ok(RelationForm::Comparison { left, operator, right }),
+                    Some(operator) => Ok(RelationForm::Comparison {
+                        left,
+                        operator,
+                        right,
+                    }),
                     None => Ok(RelationForm::Domain {
                         left,
                         operator: clause.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?,
@@ -336,7 +343,10 @@ impl<'unit> SyntaxView<'unit> {
     }
 
     /// The place the `affine_expr` at `expression` is, where it is one alone.
-    pub(crate) fn sole_place(&self, expression: NodeId) -> Result<Option<NodeId>, SyntaxViewFailure> {
+    pub(crate) fn sole_place(
+        &self,
+        expression: NodeId,
+    ) -> Result<Option<NodeId>, SyntaxViewFailure> {
         let mut selected = expression;
         for production in [
             Production::AffineTerm,
@@ -383,11 +393,16 @@ impl<'unit> SyntaxView<'unit> {
     /// `use_premise` under the active rules, the step itself under the
     /// draft's.
     pub(crate) fn step_premise(&self, step: NodeId) -> Result<NodeId, SyntaxViewFailure> {
-        Ok(self.first_child_with(step, Production::UsePremise)?.unwrap_or(step))
+        Ok(self
+            .first_child_with(step, Production::UsePremise)?
+            .unwrap_or(step))
     }
 
     /// The operation a `truth_call` or a `truth_apply` names.
-    pub(crate) fn truth_operation(&self, node: NodeId) -> Result<TruthOperation, SyntaxViewFailure> {
+    pub(crate) fn truth_operation(
+        &self,
+        node: NodeId,
+    ) -> Result<TruthOperation, SyntaxViewFailure> {
         let row = self
             .first_child_with(node, Production::TruthRow)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;

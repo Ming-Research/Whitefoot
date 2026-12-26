@@ -722,7 +722,10 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"pkg".as_slice(), FixedTerminal::Pkg),
         (b"std".as_slice(), FixedTerminal::Std),
     ] {
-        assert_eq!(FixedTerminal::from_spelling(RuleSet::Active, spelling), Some(terminal));
+        assert_eq!(
+            FixedTerminal::from_spelling(RuleSet::Active, spelling),
+            Some(terminal)
+        );
     }
     for (spelling, terminal) in [
         (b"apart".as_slice(), FixedTerminal::Apart),
@@ -730,7 +733,10 @@ fn the_retired_atoms_leave_the_inventory_and_the_new_ones_enter() {
         (b"not".as_slice(), FixedTerminal::Not),
         (b"unchanged".as_slice(), FixedTerminal::Unchanged),
     ] {
-        assert_eq!(FixedTerminal::from_spelling(RuleSet::Active, spelling), Some(terminal));
+        assert_eq!(
+            FixedTerminal::from_spelling(RuleSet::Active, spelling),
+            Some(terminal)
+        );
     }
     let written = |rules: RuleSet| {
         ALL_FIXED_TERMINALS
@@ -826,7 +832,10 @@ fn each_grammar_is_its_own_specification_s() {
         ),
     ] {
         let own = super::productions(rules);
-        let names = own.iter().map(|name| written_name(*name)).collect::<Vec<_>>();
+        let names = own
+            .iter()
+            .map(|name| written_name(*name))
+            .collect::<Vec<_>>();
         assert_eq!(names, written(specification), "{rules:?}");
         for production in absent {
             assert_eq!(production.root(rules), None);
@@ -842,9 +851,13 @@ fn each_grammar_is_its_own_specification_s() {
                     assert!(own.contains(&target), "{production:?} names {target:?}");
                 }
                 for terminal in node.terminals() {
-                    if let LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) = terminal
+                    if let LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) =
+                        terminal
                     {
-                        assert!(terminal.in_grammar(rules), "{production:?} writes {terminal:?}");
+                        assert!(
+                            terminal.in_grammar(rules),
+                            "{production:?} writes {terminal:?}"
+                        );
                     }
                 }
                 if let Some(decision) = node.decision() {

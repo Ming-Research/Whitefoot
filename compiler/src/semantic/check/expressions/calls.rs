@@ -156,7 +156,8 @@ impl<'unit> Checker<'_, 'unit> {
                 .types
                 .declarations
                 .operation_atoms(node, operation.operand_count())?;
-            return self.check_boolean_operation(context, node, operation, &atoms, bindings, loop_depth);
+            return self
+                .check_boolean_operation(context, node, operation, &atoms, bindings, loop_depth);
         }
         // [OP-1] v0.60's table carries no reader, view, or acquiring row: a
         // measure is a place form [OP-15], a range reference is a
@@ -509,13 +510,22 @@ impl<'unit> DeclarationInventory<'unit> {
 
     /// Holds the operands `written` of the operation at `node` to `expected`:
     /// too few are the operation's fault, too many the first extra one's.
-    fn operand_count(&self, node: NodeId, expected: usize, written: &[NodeId]) -> Result<(), CheckStop> {
+    fn operand_count(
+        &self,
+        node: NodeId,
+        expected: usize,
+        written: &[NodeId],
+    ) -> Result<(), CheckStop> {
         let at = match written.get(expected) {
             Some(&extra) => extra,
             None if written.len() < expected => node,
             None => return Ok(()),
         };
-        self.issue_node(SemanticRule::Op1, at, SemanticIssueKind::invalid_operation())
+        self.issue_node(
+            SemanticRule::Op1,
+            at,
+            SemanticIssueKind::invalid_operation(),
+        )
     }
 }
 

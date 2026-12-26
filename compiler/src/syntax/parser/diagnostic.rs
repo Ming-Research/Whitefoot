@@ -1401,11 +1401,9 @@ fn probe(
                                 ParseCompilerFailure::InvalidGrammarData,
                             );
                         };
-                        if let Err(failure) = push_probe(
-                            &mut tasks,
-                            ProbeTask::Execute(root, nested),
-                            site.limits,
-                        ) {
+                        if let Err(failure) =
+                            push_probe(&mut tasks, ProbeTask::Execute(root, nested), site.limits)
+                        {
                             return DiagnosticResult::Resource(failure);
                         }
                     }

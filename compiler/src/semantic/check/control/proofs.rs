@@ -83,7 +83,14 @@ impl<'unit> Checker<'_, 'unit> {
         owner: AffineProofOwner,
         stopped: &mut Option<SemanticUnsupported>,
     ) -> Result<CheckedAffineRelation, CheckStop> {
-        let formed = self.check_ordered_affine_relation(context, node, bindings, allowed_values, loop_depth, owner);
+        let formed = self.check_ordered_affine_relation(
+            context,
+            node,
+            bindings,
+            allowed_values,
+            loop_depth,
+            owner,
+        );
         let relation = match self.types.declarations.wider_relation(formed)? {
             Ok(relation) => relation,
             Err(stop) => {
@@ -267,7 +274,12 @@ impl<'unit> Checker<'_, 'unit> {
 
         let node_path = self.types.declarations.tree.path(node)?.clone();
         if let Some(stop) = stopped {
-            self.move_invariant(context.function.id, RelationPlace::LocalInvariant, &node_path, stop)?;
+            self.move_invariant(
+                context.function.id,
+                RelationPlace::LocalInvariant,
+                &node_path,
+                stop,
+            )?;
             self.body.computed_invariants.insert(declaration.id());
         }
         Ok(Checker::continuing_statement(
@@ -539,8 +551,14 @@ impl<'unit> Checker<'_, 'unit> {
         owner: AffineProofOwner,
     ) -> Result<CheckedAffineRelation, CheckStop> {
         let tree = &self.types.declarations.tree;
-        let relation = tree.relation(node)?.ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let RelationForm::Comparison { left: left_node, operator, right: right_node } = tree.relation_form(relation)?
+        let relation = tree
+            .relation(node)?
+            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+        let RelationForm::Comparison {
+            left: left_node,
+            operator,
+            right: right_node,
+        } = tree.relation_form(relation)?
         else {
             return self
                 .types
@@ -1457,11 +1475,17 @@ impl<'unit> DeclarationInventory<'unit> {
     /// What the flow holds in place of the invariant at `node`, which it has
     /// no form of: `0 <= 0`, which states nothing. The new checker judges the
     /// invariant itself.
-    pub(super) fn vacuous_relation(&self, node: NodeId) -> Result<CheckedAffineRelation, CheckStop> {
+    pub(super) fn vacuous_relation(
+        &self,
+        node: NodeId,
+    ) -> Result<CheckedAffineRelation, CheckStop> {
         let node_path = self.tree.path(node)?.clone();
         let zero = CheckedAffineExpression {
             node_path: node_path.clone(),
-            kind: CheckedAffineExpressionKind::Constant { value: 0, ty: IntegerType::U64 },
+            kind: CheckedAffineExpressionKind::Constant {
+                value: 0,
+                ty: IntegerType::U64,
+            },
         };
         Ok(CheckedAffineRelation {
             node_path,
@@ -1670,7 +1694,11 @@ impl<'unit> TypeContext<'unit> {
         node: NodeId,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<CheckedProofMultiplicity, CheckStop> {
-        if !self.declarations.tree.has_fixed(node, FixedTerminal::Times)? {
+        if !self
+            .declarations
+            .tree
+            .has_fixed(node, FixedTerminal::Times)?
+        {
             return Ok(CheckedProofMultiplicity::Literal(1));
         }
         let usage = self

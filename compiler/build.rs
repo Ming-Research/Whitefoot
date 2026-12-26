@@ -90,8 +90,9 @@ pub const NEXT_SPEC_SHA256_HEX: &str = "{next_hex}";
     let out = Path::new(&env::var("OUT_DIR").expect("OUT_DIR")).join("spec_identity.rs");
     fs::write(&out, module).unwrap_or_else(|error| panic!("write {}: {error}", out.display()));
 
-    let [core, appendix] = NEXT_SPEC
-        .map(|path| fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}")));
+    let [core, appendix] = NEXT_SPEC.map(|path| {
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}"))
+    });
     let tables = grammar_generator::generate(&[
         grammar_generator::Specification {
             path: "spec/kernel-spec.md",
