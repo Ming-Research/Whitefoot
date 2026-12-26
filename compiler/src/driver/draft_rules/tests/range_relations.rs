@@ -346,7 +346,7 @@ fn a_domain_query_stands_in_every_place_of_a_clause() {
     let promised = "forall fits(k in 0_u64..v^.len): v^[k] +defined b";
     let small = format!("{}{}", each("v^[k] <= 9_u64"), requires("b <= 9_u64"));
     let ensured = |given: &str| function("probe", WORDS, "unit pure", &format!("{given}  ensures {promised};\n"), "  return unit;\n");
-    let looped = |test: &str| {
+    let looped = |test: &str, early: &str| {
         format!(
             "fn probe(v: &[u64], b: u64) -> r: Option<u64> reads(v) contract {{
   ensures when Some(value: all): {promised};
@@ -359,7 +359,7 @@ fn a_domain_query_stands_in_every_place_of_a_clause() {
     let one = v^[i];
     if {test} {{
     }} else {{
-      return None<u64>();
+      return {early};
     }}
   }}
   return Some<u64>(value: n);
@@ -395,10 +395,17 @@ fn probe_made(high: u64) -> r: Row pure contract {{
     assert_judged(&[
         ("a postcondition", ensured(&small), None),
         ("a postcondition with no bound", ensured(&each("v^[k] <= 9_u64")), REFUSED),
-        ("a loop and a routed postcondition", looped("one +defined b"), None),
-        ("a loop that tests another query", looped("one *defined b"), REFUSED),
+        ("a loop and a routed postcondition", looped("one +defined b", "None<u64>()"), None),
+        ("a loop that tests another query", looped("one *defined b", "None<u64>()"), REFUSED),
         ("a type invariant", own("high"), None),
     ]);
+    // The loop keeps its invariant, and leaves at an element that need not
+    // fit by the exit the postcondition is of.
+    let (verdict, made) = decisions(|| judge(&format!("{}{MAIN}", looped("one +defined b", "Some<u64>(value: n)")), RuleSet::Draft));
+    let text = verdict.expect_err("an exit before the last element").to_string();
+    assert!(text.contains("error[REL-6]") && text.contains("place: Postcondition"), "{text}");
+    assert!(text.contains("\"ensures when Some(value: all): forall fits"), "{text}");
+    assert_eq!(made, [("probe".to_owned(), Decision::Decided { accepted: false })], "{text}");
     // `probe` alone is decided and accepted here.
     let (verdict, _) = decisions(|| judge(&format!("{unmade}{MAIN}"), RuleSet::Draft));
     let failure = verdict.expect_err("the row's cells and its bound need not fit");

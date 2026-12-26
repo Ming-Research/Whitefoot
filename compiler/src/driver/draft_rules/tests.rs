@@ -69,7 +69,7 @@ mod variants;
 mod window_measures;
 
 use super::{check_under, compile_under};
-use crate::semantic::draft_decisions::keeping;
+use crate::semantic::draft_decisions::{Decision, keeping};
 use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
@@ -102,6 +102,13 @@ fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
             rule_set,
         )
     })
+}
+
+/// Whether `function` keeps the active verdict in every decision of `made`,
+/// and there is one.
+fn stays_active(made: &[(String, Decision)], function: &str) -> bool {
+    let mut own = made.iter().filter(|(name, _)| name == function).peekable();
+    own.peek().is_some() && own.all(|(_, decision)| matches!(decision, Decision::Kept { .. }))
 }
 
 /// The bytes `failure` cites of the one source it was checked from.

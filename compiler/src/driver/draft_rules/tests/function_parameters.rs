@@ -9,7 +9,7 @@
 use super::contract_subscript_corners::Expected::{Accepted, Rejected};
 use super::contract_subscript_corners::{assert_programs, laid_out};
 use super::nested_subscripts::Kept;
-use super::{MAIN, judge};
+use super::{MAIN, judge, span};
 use crate::RuleSet;
 use crate::semantic::judged_bindings::bindings;
 
@@ -260,7 +260,9 @@ fn a_binding_over_any_range_conclusion_is_judged() {
         ] {
             let source = format!("{}{MAIN}", laid_out(&items).replace(known, known_of).replace(place, conclusion));
             let failure = judge(&source, RuleSet::Draft).err();
-            if failure.as_ref().map(|failure| failure.rule_id()) != rule.map(Some) {
+            // The rejection is at the entry that binds the function.
+            let found = failure.as_ref().map(|failure| (failure.rule_id(), &source[span(failure)]));
+            if found != rule.map(|rule| (Some(rule), "make = keep;")) {
                 wrong.push(format!("{conclusion} {name}: expected {rule:?}, {}", failure.map_or_else(|| "accepted".to_owned(), |failure| failure.to_string())));
             }
         }
