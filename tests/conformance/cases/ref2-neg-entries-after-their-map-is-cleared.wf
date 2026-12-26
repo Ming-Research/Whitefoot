@@ -1,0 +1,10 @@
+fn probe(m: &ConcurrentHashMap<u64>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  doc "REF-2: map_clear writes the map, and the reference names the entries of a key set.";
+  let r = &m^[keys^];
+  map_clear::<u64>(map: m);
+  return r^.len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
