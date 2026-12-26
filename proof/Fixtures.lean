@@ -18,11 +18,15 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
+import Fixtures.CallStops
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
+import Fixtures.CallConditions
+import Fixtures.ArgumentPaths
+import Fixtures.ArgumentsApplied
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -305,3 +309,5 @@ import Fixtures.HandleTypes
 import Fixtures.ReadCover
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
+import Fixtures.CallRowCover
+import Fixtures.ArgumentRuns
