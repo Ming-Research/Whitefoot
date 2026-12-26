@@ -13,13 +13,15 @@ namespace Kernel
 
 namespace FormsProof
 
+open DescribeProof.Formed
+
 section Resumed
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
-  {caller : Option Nat} {acc : List RowEvent}
+  {caller : Option ActId} {acc : List RowEvent}
 
 /-- A binding whose value a call has written. -/
 theorem let_after_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)

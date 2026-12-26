@@ -16,7 +16,8 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend DescribeProof DescribeProof.Formed (own_stays within_one)
+open StateProof StateProof.Growing StateProof.ValueActs StateProof.Extend DescribeProof
+open DescribeProof.Formed (own_stays within_one)
 
 section Acts
 
@@ -206,7 +207,7 @@ theorem for_header_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
     exact reading_place (binder_own _ _)
   rw [steps] at stood
   rw [edges, steps]
-  refine does_read row.plain stood fun i acc1 gotx stood => does_read row.plain stood fun u acc2 gotu stood => ?_
+  refine does_read row.plain stood fun i acc1 gotx first => does_read row.plain first fun u acc2 gotu stood => ?_
   clear edges steps
   have on : ∀ (es : List (SymEdge (R.setting src))) k inside site, (k = 0 ∨ k = 1) → ∀ iv uv,
       i = .owned (.int 64 false iv) → u = .owned (.int 64 false uv) → decide (iv < uv) = inside →
@@ -236,9 +237,9 @@ theorem for_header_takes (row : AtRow R src env m prior s f st0 strand fn ⟨nam
   split
   · rename_i iv uv
     by_cases lt : iv < uv
-    · rw [if_pos lt]
+    · rw [ite_eq_left lt]
       exact on _ 0 true _ (.inl rfl) iv uv rfl rfl (decide_eq_true lt) fun e mem => List.mem_append_left _ mem
-    · rw [if_neg lt]
+    · rw [ite_eq_right lt]
       exact on _ 1 false _ (.inr rfl) iv uv rfl rfl (decide_eq_false lt) fun e mem => List.mem_append_right _ mem
   · exact does_outside fun owner => absurd owner (by decide +kernel)
 
