@@ -192,7 +192,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := fun y place =>
     ⟨edit, wf, nc, fun z kept => EntriesTyped.protect_apart fun root =>
       (respects.outside z (.inl kept)).own y (by rw [← root, place]; rfl), clear, under, .inl (by rw [place]; rfl),
-      fun _ => rfl⟩
+      fun _ => rfl, x.unfrozen nr⟩
   cases begins : d.node.beginsAtomic with
   | true =>
     obtain ⟨e, mem, isBegin⟩ := List.any_eq_true.mp begins
@@ -207,7 +207,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       have parts := WriteSource.write_structural d.toRowContext x nr address
       rw [same] at address
       exact ⟨edit, wf, nc, fun z kept => address_protected respects chain kept origin nc address parts,
-        clear, under, .inr (.inl ⟨t, address⟩), fun _ => rfl⟩
+        clear, under, .inr (.inl ⟨t, address⟩), fun _ => rfl, x.unfrozen nr⟩
     rcases RowEditAccess.access_place x nr with
       ⟨_, _, ⟨t, at'⟩ | ⟨y, place, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
     · exact address t at'
@@ -233,7 +233,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
           structural_protected respects kept (WriteSource.take_structural d.toRowContext events boundary take) fixed
         exact ⟨edit, wf, nc,
           fun z kept => protected_below (away z kept) (by rw [place]; exact ov_covers_below _ _), clear, under,
-          .inr (.inr ⟨take.window, t, place, storage, away⟩), fun _ => rfl⟩
+          .inr (.inr ⟨take.window, t, place, storage, away⟩), fun _ => rfl, x.unfrozen nr⟩
 
 private theorem Reach.start : Reach d k d.m.store := ⟨fun _ => rfl, fun _ _ _ typed => typed, .refl⟩
 

@@ -174,12 +174,6 @@ theorem typed_user {p : RPlace Ty} {t : Ty} (typed : d.b.placeTy d.R.tc p = some
   | none => simp [hd] at typed
   | some m => exact RowTail.decl_not_machine d.toRowRun hd
 
-/-- The locations a place a program writes stands on: the key sets of its
-reference variable and the handles its locations and they cross. -/
-def supportsOf (a : AState Ty) (p : RPlace Ty) : List (Loc Ty) :=
-  let sets := (dependenciesOf a p).map (·.selector)
-  sets ++ (resolve a p ++ sets).filterMap Loc.handlePart
-
 omit [DecidableEq Ty] in
 /-- A place through a reference variable stands on what the variable does. -/
 theorem supports_through {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}

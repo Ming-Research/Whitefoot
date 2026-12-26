@@ -421,9 +421,22 @@ theorem Here.shaped_of (H : Here d pre e post s prior) (next : InnerBoundary d (
               refine FitEdit.fit_of_same (RowTail.get_congr ?_) (each l hl)
               rw [hc]
               exact (consts c).trans (H.before.consts c).symm
-            · have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
+            cases nf : l.root.isFrozen with
+            | true =>
+              have still : ∀ {v : Store} {later : List RowEvent}, ∀ {pre' : List (Ev Ty)}, d.boundary pre' v later →
+                  v.frozenRoots = d.m.store.frozenRoots := fun c =>
+                d.toRowRun.boundary_invariant (Q := fun v => v.frozenRoots = d.m.store.frozenRoots) rfl
+                  (fun x h => (RowEdit.advance_frozen x.advance).trans h) c
+              refine FitEdit.fit_of_same (RowTail.get_congr ?_) (each l hl)
+              obtain ⟨o, root⟩ : ∃ o, l.root = .frozen o := by
+                cases root : l.root <;> simp [root, Root.isFrozen] at nf
+                exact ⟨_, rfl⟩
+              rw [root]
+              exact RowEdit.frozen_root ((still cut').trans (still H.cut).symm) o
+            | false =>
+              have hole := EntryOccupancy.target_hole d row (EntryOccupancy.rootSel_targets hs l hl)
               exact (keeps v l (.inr (List.mem_append_left _ hole))
-                (H.whole_entry hp row hs hv hl (each l hl) fun c hc => constant ⟨c, hc⟩)).1
+                (H.whole_entry hp row hs hv hl (each l hl) (fun c hc => constant ⟨c, hc⟩) nf)).1
         simpa [row] using goal
   · intro x t q hb hd ho
     exact (keeps t q (.inr (List.mem_append_right _ (by simp [ho]))) (H.whole_open hb hd ho)).1

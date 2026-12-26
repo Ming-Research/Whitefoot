@@ -1198,7 +1198,7 @@ private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
       unfold RowEdit.fresh at formed
       rw [RowBinding.direct_resolution plain, start] at formed
       rw [address dest rfl]
-      refine FormedFit.addressed p.steps sel formed noParts noWord ?_ dest inside (ov_covers_refl _)
+      refine FormedFit.addressed nf p.steps sel formed noParts noWord ?_ dest inside (ov_covers_refl _)
       intro q mem under
       have root : dest.root = q.root := (ov_covers_iff.mp under).1
       have typed : ∃ a, typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) a q = true := by
@@ -1272,7 +1272,7 @@ private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
         RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) dest = some e := by
       obtain ⟨e, _, each⟩ := RowFormedStep.typed_places typed
       rw [address dest rfl]
-      exact FormedFit.addressed xs x walk (fun t w m => noParts t w (List.mem_cons_of_mem _ m))
+      exact FormedFit.addressed nf xs x walk (fun t w m => noParts t w (List.mem_cons_of_mem _ m))
         (fun i m => noWord i (List.mem_cons_of_mem _ m)) (fun q mem _ => ⟨e, each q mem⟩)
         dest inside (ov_covers_refl _)
     refine copiedPosition (c := d.context) read (fun _ => there) type layout tags kept noPart selected 1
@@ -1740,7 +1740,8 @@ theorem CheckedCall.firstUpdate {p : RPlace Ty} {actuals : List (Arg Ty)}
   obtain ⟨t, snapshot, read⟩ := h.updateRead (d := d) last cut good shared held (updateReady ok)
     type pending selected matched
   have slot : slotFilled d.R.tc before (d.R.rootTy d.st.frames before) dest = true := by
-    rcases CallPosition.update (r := d) (split_last last) cut good shared ok pending selected matched with
+    rcases CallPosition.update (r := d) (split_last last) cut good shared ok pending
+        (d.pendingUnfrozen (by rw [pending]; exact List.mem_singleton_self _)) selected matched with
       fresh | ⟨name, x, root, lookup, mem⟩ | ⟨g, live, valid, ref, x, lookup, mem⟩
     · exact fresh
     · exact RowDone.inheritedSlot (d := d) cut read.read (entry name x root lookup mem read.read)

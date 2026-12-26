@@ -124,7 +124,8 @@ theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f �
     (hv : f.body = some v) {n : Nat} (hn : n < v.nodes.length) {site : CallSite}
     (hs : (v.node n).callSite? = some site) {callee : Boundary T K} (hc : boundaryOf prog site.callee = some callee) :
     cutCallOk callee ((states f.name n).withRow f.boundary) (v.written n) site = true ∧
-      wholeCallOk callee ((states f.name n).withRow f.boundary) site = true := by
+      wholeCallOk callee ((states f.name n).withRow f.boundary) site = true ∧
+      handlesKept callee ((states f.name n).withRow f.boundary) site = true := by
   unfold coarseCallsOk callsAll at h
   have one := List.all_eq_true.mp h f hf
   try dsimp only at one
@@ -134,7 +135,8 @@ theorem coarse_at (h : coarseCallsOk prog states = true) {f : Fn T K} (hf : f �
   rw [hs] at two
   dsimp only at two
   rw [hc] at two
-  exact Bool.and_eq_true_iff.mp two
+  obtain ⟨cut, rest⟩ := Bool.and_eq_true_iff.mp two
+  exact ⟨cut, Bool.and_eq_true_iff.mp rest⟩
 
 /-! ## What each argument names -/
 
@@ -438,8 +440,8 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
       | _ => cases hr
     obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
-    have cut := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).1
-    rw [← at'.answers] at cut
+    obtain ⟨cut, _, handles⟩ := coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls
+    rw [← at'.answers] at cut handles
     unfold cutCallOk at cut
     have eff := ca.effects sub ws hr
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
@@ -459,14 +461,61 @@ theorem refArgs_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : 
     have rowMem : ∀ x ∈ callee.cut.substRow site.args,
         x ∈ callAccesses callee.cut (site.args.map (CallArg.sparing (v.written n))) :=
       fun x hx => row_accesses (substRow_sparing _ hx)
+    have handle : ∀ {a : CodePath} {l' k : Loc T},
+        a ∈ site.args.flatMap (fun | .ref paths => paths | _ => []) ++ site.selectors.map (·.2) →
+        o.resolve a = some l' → l'.handlePart = some k → ∀ {x : CallEffect}, x ∈ callAccesses callee.cut site.args →
+        x.access.write = true → ∀ {m : Loc T}, o.resolve x.access.path = some m →
+        overlapsLoc (ctxAt tc (pr fn) b j).tc (ctxAt tc (pr fn) b j).proves m k = false := by
+      intro a l' k ha resa part x hx write m resm
+      have one := List.all_eq_true.mp handles a ha
+      rw [show (o.withRow f.boundary).resolve a = some l' from resa, Option.all_some, part, Option.all_some] at one
+      have two := List.all_eq_true.mp one x (List.mem_filter.mpr ⟨hx, write⟩)
+      rw [show (o.withRow f.boundary).resolve x.access.path = some m from resm, Option.all_some,
+        show (o.withRow f.boundary).tc = tc from at'.cells, ← proves] at two
+      exact (Bool.not_eq_true' _).mp two
     refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, ?_⟩
-    · -- a key set beside a write or a consumption
+    · -- a key set or a handle beside a write or a consumption
       unfold argSetsApart
       dsimp only
-      refine List.all_eq_true.mpr fun q hq => List.all_eq_true.mpr fun d hd =>
+      refine List.all_eq_true.mpr fun q hq => List.all_eq_true.mpr fun k hk =>
         List.all_eq_true.mpr fun p hp => List.all_eq_true.mpr fun l hl => ?_
       rw [Bool.not_eq_true']
       obtain ⟨i, hi⟩ := listed_ref hm hq
+      rcases List.mem_append.mp hk with set | part
+      rotate_left
+      · obtain ⟨l', hl', part⟩ := List.mem_filterMap.mp part
+        obtain ⟨a, ha, resa⟩ : ∃ a ∈ site.args.flatMap (fun | .ref paths => paths | _ => []) ++ site.selectors.map (·.2),
+            o.resolve a = some l' := by
+          rcases List.mem_append.mp hl' with target | set
+          · obtain ⟨x, hx, same⟩ := ca.same i _ hi
+            obtain ⟨paths, rfl, names, _⟩ := ref_arg same
+            obtain ⟨a, ha, res⟩ := names l' target
+            exact ⟨a, List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, List.mem_of_getElem? hx, ha⟩), res⟩
+          · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp set
+            obtain ⟨s, hs, _, res⟩ := selector_of ca.selectors hi hd
+            exact ⟨s.2, List.mem_append_right _ (List.mem_map.mpr ⟨s, hs, rfl⟩), res⟩
+        rcases List.mem_append.mp hp with written | consumed
+        · obtain ⟨⟨i', c, p'⟩, mem, eq⟩ := List.mem_filterMap.mp written
+          dsimp only at eq
+          split at eq
+          · rename_i isWrite
+            cases eq
+            obtain ⟨x, hx, _, write, resx⟩ := effect_of eff mem hl
+            exact handle ha resa part (row_accesses hx) (write.trans isWrite) resx
+          · cases eq
+        · obtain ⟨⟨c, p'⟩, mem, eq⟩ := List.mem_filterMap.mp consumed
+          dsimp only at eq
+          split at eq
+          · rename_i isMove
+            cases eq
+            subst isMove
+            obtain ⟨i', sp, hi', moved⟩ := consumed_arg hm mem
+            obtain ⟨x, hx, same⟩ := ca.same i' _ hi'
+            obtain ⟨place, offsets, val, rfl, names⟩ := moved_arg same moved
+            obtain ⟨a', ha', resa'⟩ := names l hl
+            exact handle ha resa part (place_accesses hx ha') rfl resa'
+          · cases eq
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.mp set
       obtain ⟨s, hs, _, res⟩ := selector_of ca.selectors hi hd
       rcases List.mem_append.mp hp with written | consumed
       · obtain ⟨⟨i', k, p'⟩, mem, eq⟩ := List.mem_filterMap.mp written

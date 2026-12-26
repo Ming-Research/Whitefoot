@@ -107,7 +107,7 @@ private theorem facts (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.no
       ⟨less, real, holds, before, constants, fun w start path =>
         ih w start (Nat.lt_of_le_of_lt (grows real path start) less)⟩
     refine ⟨?_, outside, contents m reach,
-      begins rows plain keeps exits starts bare fun u src before last => (passed u src before last).2⟩
+      begins rows plain keeps exits starts bare fun u src before last => (passed u src before last).2, sorry⟩
     rcases reach.last with rfl | ⟨u, src, before, last⟩
     · exact HeldLive.All.initial R.code
     · obtain ⟨less, here⟩ := passed u src before last

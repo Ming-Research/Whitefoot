@@ -653,15 +653,16 @@ theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : Records
     {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (sub : ∀ ev ∈ prior, ev ∈ acc) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty} {sel : Sel}
+    {rt' : Root → Option Ty}
     (place : e.formedPlace d.context name = some p)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act
       (boundSoFar d.f.act prior) p = some sel) :
     ∀ o, ExitFacts.SelUses sel o → StateNamed d o := by
   intro o uses
   have he : e ∈ d.node.evs := by simp [split]
   have nd := RowBinding.fresh_suffix fresh
   obtain ⟨p0, typed0, root0⟩ := formed_root d he bound place
-  have steps : ∀ z a y, RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) z a = some y →
+  have steps : ∀ z a y, RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s rt' z a = some y →
       selStep d.context.tc (d.R.val d.m d.f) s z a = some y := by
     intro z a y h
     unfold RowEdit.freshStep formationStep at h
@@ -723,7 +724,7 @@ theorem length_traced (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {
     cases no
   have top : (RowKept.startTy d e.root).isSome = true := by
     obtain ⟨z, ws, t, same, _, address⟩ := wordPos_iff.mp word
-    exact RowEdit.address_some ((ov_covers_iff.mp under).1.trans (congrArg Place.root same)) address
+    exact RowEdit.address_some ((ov_covers_iff.mp under).1.trans (congrArg Place.root same)) (q := z) address
   rcases RowHeldFit.placed_position nc top now with ⟨t, address⟩ | target
   · exact (above e t address under).elim
   · obtain ⟨z, ws, t, rfl, path, address⟩ := wordPos_iff.mp target
@@ -740,8 +741,9 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
     {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (sub : ∀ ev ∈ prior, ev ∈ acc) {name : String} (bound : name ∈ e.boundRefs) {p : RPlace Ty} {sel : Sel}
+    {rt' : Root → Option Ty} (agree : ∀ r : Root, r.isFrozen = false → rt' r = d.R.rootTy d.st.frames s r)
     (place : e.formedPlace d.context name = some p)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act
       (boundSoFar d.f.act prior) p = some sel) :
     ∀ q ∈ sel.places, q.root.isFrozen = false → Traced d q := by
   have he : e ∈ d.node.evs := by simp [split]
@@ -749,9 +751,10 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
   have nd := RowBinding.fresh_suffix fresh
   obtain ⟨p0, typed0, root0⟩ := formed_root d he bound place
   have named := formed_named d ih split cut sub bound place fresh
-  have lengthy : ∀ q, sel = .one q ∧ RowEdit.lengthPlace d.R.tc s (d.R.rootTy d.st.frames s) q = true →
+  have lengthy : ∀ q, q.root.isFrozen = false → sel = .one q ∧ RowEdit.lengthPlace d.R.tc s rt' q = true →
       Traced d q := by
-    rintro q ⟨rfl, len⟩
+    rintro q nf ⟨rfl, len⟩
+    rw [RowEdit.lengthPlace_root (agree _ nf)] at len
     exact length_traced d cut (RowShares.begins_none d.toRowRun he bound) len fun o root => named o root
   cases ref : holderOf d.context p with
   | none =>
@@ -762,7 +765,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
     intro q hq nf
     rcases under q hq nf with ⟨y, hy, cover⟩ | length
     rotate_left
-    · exact lengthy q length
+    · exact lengthy q nf length
     refine Traced.mono ?_ cover
     cases hr : p.root with
     | refParam y' =>
@@ -808,13 +811,13 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
       cases o with
       | none =>
         have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
-            (d.R.rootTy d.st.frames s) y b) none = some sel := by
+            rt' y b) none = some sel := by
           simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk] using fresh
         obtain ⟨_, bad, _⟩ := fresh_under ss none suffix
         cases bad
       | some x =>
         have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
-            (d.R.rootTy d.st.frames s) y b) (some x) = some sel := by
+            rt' y b) (some x) = some sel := by
           simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk] using fresh
         obtain ⟨ts, base, rec, pick⟩ := lookup_record lk
         have places := recordSel_places pick
@@ -824,18 +827,18 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
         rcases under q hq nf with ⟨y, hy, cover⟩ | length
         · exact Traced.mono ((ih g.name ts base (sub _ rec) user).1 y (by rw [← places]; exact hy)
             ((congrArg Root.isFrozen (ov_covers_iff.mp cover).1).symm.trans nf)) cover
-        · exact lengthy q length
+        · exact lengthy q nf length
     | none =>
       cases hs : (s.root? (.binding d.f.act g.name)).bind Held.sel? with
       | none =>
         have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
-            (d.R.rootTy d.st.frames s) y b) none = some sel := by
+            rt' y b) none = some sel := by
           simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk, hs] using fresh
         obtain ⟨_, bad, _⟩ := fresh_under ss none suffix
         cases bad
       | some x =>
         have suffix : ss.foldl (fun o b => o.bind fun y => RowEdit.freshStep d.context.tc (d.R.val d.m d.f) s
-            (d.R.rootTy d.st.frames s) y b) (some x) = some sel := by
+            rt' y b) (some x) = some sel := by
           simpa [RowEdit.fresh, resolvePlaceWith, formationStore, isRef, lk, hs] using fresh
         obtain ⟨held, hheld, hsel⟩ := Option.bind_eq_some_iff.mp hs
         have targets := sel_targets hsel
@@ -856,7 +859,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
         intro q hq nf
         rcases under q hq nf with ⟨y, hy, cover⟩ | length
         · exact .inr (.inr (.inr (.inr (.inl ⟨g, gin, valid, held, init, y, by rw [targets]; exact hy, cover⟩))))
-        · exact lengthy q length
+        · exact lengthy q nf length
 
 /-- Every binding record of a user reference variable in the row selects
 traced places, by induction over the row's accesses: the source records
@@ -903,7 +906,7 @@ theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
     refine ⟨fun q hq nf => ?_, fun o used => formed_named d ih split before (fun ev h => pref.subset h) bound place
       fresh o ((recordSel_uses pick).mpr used)⟩
     rw [← recordSel_places pick] at hq
-    exact formed_traced d ih split before (fun ev h => pref.subset h) bound place fresh q hq nf
+    exact formed_traced d ih split before (fun ev h => pref.subset h) bound place (fun _ => d.toRowRun.typesIn_of) fresh q hq nf
 
 /-- What a reference variable valid at an event boundary selects there is
 traced: its last record of the row, or what it held valid on entry. -/
@@ -936,7 +939,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   cases nf : q.root.isFrozen with
-  | true => sorry
+  | true => exact filled_frozen d.toRowContext (by rw [(ov_covers_iff.mp qe).1.symm]; exact nf)
   | false =>
   rcases target_traced d d.finalBoundary final valid selected.root selected.places q hq nf with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
     ⟨⟨o, ho⟩, hb⟩ | src | ⟨free, _⟩
@@ -952,7 +955,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
   · rcases slot_cases (tc := d.R.tc) e with filled | ⟨p, j, rfl⟩
     · exact filled _ _
     · rw [occupancy_kept d d.finalBoundary he]
-      exact counted d he src qe ne nonconst
+      exact counted d he src qe ne nonconst nf
   · exact absurd (free e he qe) ne
 
 end Kernel

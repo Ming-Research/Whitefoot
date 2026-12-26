@@ -162,13 +162,13 @@ private theorem taken {x : RowAccess r} {sa : SAccess Ty} {p : RPlace Ty}
     Taken x p := by
   obtain ⟨sel, _, mem, fresh, typed⟩ := operand p hp
   obtain ⟨put, record⟩ := consume_step x.advance kind
-  refine ⟨by rw [kind]; intro h; cases h, put, record, ?_, sel, fresh, mem⟩
+  refine ⟨(by rw [kind]; intro h; cases h), put, record, ?_, sel, fresh, mem⟩
   have notRead : (x.access.kind == .read) = false := by rw [kind]; rfl
   simp only [RowEdit.editTyped, notRead, Bool.false_eq_true, ite_false] at typed
   split at typed
   · simp [kind] at typed
   · obtain ⟨t, ty, addr⟩ := any_witness typed
-    exact ⟨t, ty, (x.edit_address (by rw [kind]; intro h; cases h) p).symm.trans (beq_iff_eq.mp addr)⟩
+    exact ⟨t, ty, (x.edit_address ((by rw [kind]; intro h; cases h)) p).symm.trans (beq_iff_eq.mp addr)⟩
 
 theorem Taken.binding {x : RowAccess r} {name : String} (h : Taken x (wholeOf name)) :
     x.access.place = Place.binding r.f.act name := by

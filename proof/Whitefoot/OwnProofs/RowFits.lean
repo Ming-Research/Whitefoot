@@ -165,7 +165,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
           rw [eq]
           exact sameRoot (q := c) cover
         rcases Bool.or_eq_true_iff.mp typedX with typedX | word
-        · exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (congrArg Place.root eq) address) typedX)).elim
+        · exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (congrArg Place.root eq) address) typedX)).elim
         · exact (word_slots fixed eq address el word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
@@ -179,7 +179,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]
           exact sameRoot (q := c) cover
-        exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (congrArg Place.root eq) address) typedH)).elim
+        exact (no_slots eq address el (CallFill.address_of_typed fixed (RowEdit.address_some (q := c) (congrArg Place.root eq) address) typedH)).elim
     · intro h mem
       rcases List.mem_append.mp mem with entry | old
       · exact List.mem_append_right _ entry
@@ -222,7 +222,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     have addressC : RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext) c = some T :=
       (chain.part (i := i) (l := rest) (by rw [← eq]; exact kept)).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
-    rcases RowEdit.word_over path addressC (placed_position ncE (RowEdit.address_some (ov_covers_iff.mp cover).1.symm addressC) typedE) cover with over | rfl
+    rcases RowEdit.word_over path addressC (placed_position ncE (RowEdit.address_some (q := c) (ov_covers_iff.mp cover).1.symm addressC) typedE) cover with over | rfl
     · have holds : ∀ q : Place, q.covers c = true → d.store.holds q = true := by
         intro q up
         have upper := ov_covers_trans up (ov_covers_below c ws)

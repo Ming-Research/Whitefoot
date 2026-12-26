@@ -105,7 +105,7 @@ theorem here_at (noBegin : d.node.beginsAtomic = false) {pre post : List (Ev Ty)
     Here d.toRowContext pre e post s prior := by
   have keys := EntryKeys.entryKeySetsHeld d.toRowContext
   have B := RowBoundary.boundary_sound d.toRowContext keys (endShaped d) _ pre s prior rfl cut
-  exact ⟨split, cut, RowFormedStep.before_at split cut noBegin B.shaped, B.fits keys split cut, B.occupied⟩
+  exact ⟨split, cut, RowFormedStep.before_at split cut noBegin B.shaped, B.fits keys split cut, B.occupied cut⟩
 
 /-- The store at each event boundary of a completed row is sound. -/
 theorem boundaries_sound (noBegin : d.node.beginsAtomic = false) (plain : literalsWithoutHandles d.R.prog = true)

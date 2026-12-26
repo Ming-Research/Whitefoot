@@ -255,7 +255,7 @@ theorem arguments_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : c
     obtain ⟨i', k', a, a', ne', ha, fa, ha', fa'⟩ := picked_two ne hi hk
     obtain ⟨f, v, n, o, site, callee, ca⟩ := call_at arg hm
     have at' := node_at va hb hn ca.view
-    have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2
+    have whole := (coarse_at limit at'.listed at'.body at'.bound ca.makes ca.calls).2.1
     rw [← at'.answers] at whole
     unfold wholeCallOk at whole
     have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by

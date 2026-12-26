@@ -951,6 +951,7 @@ theorem captureSelectors_cases {c : Ctx Ty} {val : Valuation} {act : ActId} {s :
       | elems b es => simp [hr] at hq
   all_goals exact .inl (List.mem_append.mp hq)
 
+omit [DecidableEq Ty] in
 /-- A capture depends on what its place's start depends on and on the handle
 the place crosses. -/
 theorem captureSelectors_supports {c : Ctx Ty} {val : Valuation} {act : ActId} {s : CaptureState Ty}
@@ -1525,12 +1526,13 @@ theorem start_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2)
     (valid : ∀ r, holderOf d.context p = some r →
       ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧ g.invalid = none)
-    (named : ∃ q ∈ e.places, q.root = p.root) {sel : Sel}
-    (res : resolveFormation d.context (d.R.val d.m d.f) now d.f.act (d.captures pre).refs p = some sel)
+    (named : ∃ q ∈ e.places, q.root = p.root) {step : Sel → StepR Ty → Option Sel}
+    (as : ∀ z a y, step z a = some y → selStep d.context.tc (d.R.val d.m d.f) now z a = some y) {sel : Sel}
+    (res : resolvePlaceWith step d.context.body now d.f.act (d.captures pre).refs p = some sel)
     {o : ObjId} (u : SelUses sel o) :
     Src d (resolve (d.captures pre).input p) [] o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  rcases RowTail.resolved_states nd res u with ⟨r, s', hh, look, u'⟩ | ⟨r, hh, look, sst⟩ |
+  rcases RowTail.resolved_with as nd res u with ⟨r, s', hh, look, u'⟩ | ⟨r, hh, look, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · obtain ⟨g', hf, valid'⟩ := valid r hh
     unfold CaptureState.refs at look
@@ -1573,7 +1575,7 @@ theorem crossed_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev
     obtain rfl := List.mem_singleton.mp cross
     have origin := start_src d tin he h hx snap (p := ⟨r, front⟩)
       (fun m => nd (by rw [written]; exact List.mem_append_left _ m))
-      (fun y hy => valid y (holder.trans hy)) named found (o := o) (by simpa [SelUses] using root)
+      (fun y hy => valid y (holder.trans hy)) named (fun _ _ _ h => h) found (o := o) (by simpa [SelUses] using root)
     rcases origin with en | ⟨y, hl, ho, ⟨l, hl', root'⟩ | ⟨_, hd, _⟩⟩
     · exact Or.inl en
     · refine Or.inr ⟨y, hl, ho, .inl ⟨l.extend (.content :: rest), ?_, (LiveTargets.root_extend l _).trans root'⟩⟩
@@ -1657,7 +1659,7 @@ theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
   have valid : ∀ r, holderOf d.context p = some r →
       ∃ g', (d.captures pre).input.holders.find? (·.name == r) = some g' ∧ g'.invalid = none :=
     fun r hh => formation_valid clean hp hh
-  refine ⟨fun o u => by rw [targets]; exact start_src d tin he h hx snap nd valid (formed_root hp) res u, ?_⟩
+  refine ⟨fun o u => by rw [targets]; exact start_src d tin he h hx snap nd valid (formed_root hp) (fun _ _ _ h => RowTail.formation_sel h) res u, ?_⟩
   intro q hq o root
   rw [snap] at hq
   rcases captureSelectors_cases hp hq with (hin | cross) | ⟨y, m, keys, i, _, rfl, hk, (hk | cross) | rfl⟩
@@ -1682,7 +1684,7 @@ theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
     have hy : g.name = y := by simpa [Ev.boundRefs] using hx
     exact keys_src d clean hg hy nonempty
       (src_wide d (start_src d tin he h hx snap ndk (fun r hh => entries_valid clean hh)
-        ⟨keys, by simp [Ev.places], rfl⟩ hk root))
+        ⟨keys, by simp [Ev.places], rfl⟩ (fun _ _ _ h => RowTail.formation_sel h) hk root))
 
 /-- One event keeps the captures' origins. -/
 theorem kept_step (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
@@ -2377,7 +2379,7 @@ theorem taken_origin (d : RowWhole C P Ty) {sa : AState Ty} {tys : List Ty} {ear
   obtain ⟨p, hp, ⟨sel, res, selects⟩, wsel⟩ := argsMatch_refs tys eargs hs am w hw ts ht
   rcases sl with sl | ⟨q, hq, root⟩
   · exact refs p hp sel res o (selects_uses selects ht sl)
-  · exact sels p hp q (by rw [← wsel]; exact hq) o root
+  · exact sels p hp q (wsel ▸ hq) o root
 
 /-- The reference arguments of a node's last event, a call or an update. -/
 theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty}
@@ -2538,10 +2540,10 @@ theorem temps_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {i : Nat} 
     have nd := d.refArg_noDeref he (.inl ⟨f, args, ws, dst, true, rfl, mem⟩)
     rcases sl with sl | ⟨q, hq, root⟩
     · exact ref_origin d tin he quiet nd (RowTail.ref_place mem) (arg_valid d (call_clean d he) mem) res
-        (selects_uses selects ht sl)
+        (selects_uses selects.1 ht sl)
     · have sels := prepared_selectors held hi get
       exact selector_origin d tin he quiet nd (RowTail.ref_place mem) (arg_valid d (call_clean d he) mem)
-        (by rw [← sels]; exact hq) root
+        (sels ▸ hq) root
 
 /-- What a node that neither begins nor ends a statement leaves. -/
 theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)

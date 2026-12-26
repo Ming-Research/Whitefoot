@@ -631,13 +631,14 @@ theorem match_stored {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
   exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)⟩
 
 /-- An access is at a place one of its locations could be written at, or it
-reads the length of selected entries. A read of a map's key says neither. -/
+reads the length of selected entries or a frozen object's value. A read of a
+map's key says none of these. -/
 theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
     {dests : List Place} {prior : List RowEvent} {acc : Access} {sa : SAccess Ty}
     (matched : accessMatches c.tc val entry now act dests acc sa = true)
     (held : accessHeld c val entry now rt act prior acc sa = true)
     (named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x]) :
-    RowEdit.lengthPlace c.tc now rt acc.place = true ∨
+    RowEdit.lengthPlace c.tc now rt acc.place = true ∨ acc.place.root.isFrozen = true ∨
       ∃ l ∈ sa.locs, l.stored c.tc val (formationStore entry now act l.known.root) act acc.place = true := by
   by_cases read : acc.kind = .read
   · rcases named with nonread | ⟨p, hp⟩ | ⟨x, locs⟩
@@ -645,14 +646,19 @@ theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     · simp only [accessHeld, hp] at held
       split at held
       · have source := (Bool.and_eq_true_iff.mp held).2
-        simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true] at source
-        exact source
+        cases inside : acc.place.root.isFrozen with
+        | true => exact .inr (.inl rfl)
+        | false =>
+        rw [RowEdit.lengthPlace_root (RowEdit.reachTy_of inside)] at source
+        simp only [read, inside, bne_self_eq_false, Bool.false_or, Bool.false_and, Bool.or_false, Bool.or_eq_true,
+          List.any_eq_true] at source
+        exact source.imp id .inr
       · cases held
-    · refine .inr ⟨bindingLoc x, by rw [locs]; exact List.mem_singleton_self _, ?_⟩
+    · refine .inr (.inr ⟨bindingLoc x, by rw [locs]; exact List.mem_singleton_self _, ?_⟩)
       rw [at_binding matched locs]
       simp [Loc.stored, bindingLoc, Loc.known, concretize, rootSel, Sel.places, leavesStorage, Place.binding,
         formationStore, ov_covers_refl]
-  · exact .inr (match_stored matched read)
+  · exact .inr (.inr (match_stored matched read))
 
 /-- At a boundary, each place a valid reference selects above a place an access
 names is on the way there: the location the access matches is under the row, so

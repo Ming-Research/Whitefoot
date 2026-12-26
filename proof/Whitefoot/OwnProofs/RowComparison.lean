@@ -1653,7 +1653,6 @@ theorem stored_sibs (wf : rangesWellFormed now = true) {r : Root} {z : Sel}
   | ref => cases sel; trivial
   | range => cases sel; exact (ov_root_range wf stored).1
 
-omit [DecidableEq Ty] in
 /-- A bounded walk keeps the elements of a selection slots of its base. -/
 theorem formation_sibs (wf : rangesWellFormed now = true) {ss : List (StepR Ty)} {o : Option Sel} (so : SibsO o)
     (he : ss.foldl (fun o s => o.bind fun z => formationStep tc val now z s) o = some x) : SibsO (some x) := by
@@ -1669,7 +1668,6 @@ theorem formation_sibs (wf : rangesWellFormed now = true) {ss : List (StepR Ty)}
       have next := ov_sibs_step (tc := tc) (val := val) wf hy k
       rwa [(formation_ok eq).1] at next
 
-omit [DecidableEq Ty] in
 /-- A bounded walk leaves no frozen value. -/
 theorem formation_frozen (wf : rangesWellFormed now = true) {ss : List (StepR Ty)} (nd : .deref ∉ ss) {z : Sel}
     (sz : SibsO (some z)) (inside : z.inFrozen = true)
@@ -1713,7 +1711,7 @@ theorem row_side {path : RowPath} {v : Held} {q : Place} (held : v.sel? = some x
 
 omit [DecidableEq Ty] in
 /-- A place outside every frozen value is beside each selection in one. -/
-theorem beside_frozen {q : Place} (nf : q.root.isFrozen = false) (sibs : SibsO (some y)) (inside : y.inFrozen = true) :
+theorem beside_frozen {q : Place} {y : Sel} (nf : q.root.isFrozen = false) (sibs : SibsO (some y)) (inside : y.inFrozen = true) :
     (Sel.one q).beside y := by
   refine ⟨fun w hw z hz => ?_, fun w hw b hb => ?_, fun _ _ _ hb => by cases hb⟩
   · obtain rfl : w = q := List.mem_singleton.mp hw

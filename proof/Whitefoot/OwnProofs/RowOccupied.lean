@@ -285,7 +285,18 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     obtain ⟨hd, ts, root, targets, _⟩ := occupied g mem valid
     obtain ⟨x, hx, _⟩ := sel_of_targets targets
     exact ⟨x, by rw [root]; exact hx⟩
-  rcases SlotFilled.fresh (r := d) cut held ready roots noPart fresh hq with
+  cases nf : q.root.isFrozen with
+  | true =>
+    exact SlotFilled.of_physical fun u typed => by
+      rw [Realized.unfrozen_of_address typed] at nf
+      cases nf
+  | false =>
+  have closed := (RowBinding.boundary_fresh cut (fun _ => d.toRowRun.typesIn_of) (fun n hn => by
+      obtain ⟨g, found, valid⟩ := ready.1 n hn
+      obtain rfl : g.name = n := by simpa using List.find?_some found
+      exact held g (List.mem_of_find?_eq_some found) valid)
+    (fun n hn => (roots n hn).symm) fresh hq nf).2
+  rcases SlotFilled.fresh (r := d) cut held ready roots noPart closed hq with
     ok | ⟨n, x, hroot, hx, mem⟩ | ⟨g, gm, valid, _, x, hx, mem⟩
   · exact ok
   · have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=

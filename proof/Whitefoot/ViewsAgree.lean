@@ -82,6 +82,16 @@ def wholeCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : O
     Bool :=
   (eff5Check o callee.wholeRefs site).isNone
 
+/-- Whether a call writes and consumes apart from every handle a reference
+argument, or a key set it depends on, reaches a frozen value through
+[SHARE-1]. EFF-5 compares the argument's path, which the handle is a prefix of,
+where the callee's row names it. -/
+def handlesKept [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  let reached := site.args.flatMap (fun | .ref paths => paths | _ => []) ++ site.selectors.map (·.2)
+  let ends := (callAccesses callee.cut site.args).filter (·.access.write)
+  reached.all fun a => (o.resolve a).all fun l => l.handlePart.all fun k =>
+    ends.all fun x => (o.resolve x.access.path).all fun m => !overlapsLoc o.tc o.pr m k
+
 /-- Whether `ok` holds of every call of a program, given the callee's
 boundary, the answers at the node with the function's row (`withRow`), the
 paths the node writes and the call. -/
@@ -99,13 +109,16 @@ def callsAll [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : Strin
         | some callee => ok callee ((states f.name i).withRow f.boundary) (b.written i) site
 
 /-- The limit of what is proved of a program's calls: EFF-5 accepts each call
-under the two coarser boundaries as well. An array passed twice whose callee
+under the two coarser boundaries as well, and none ends a handle an argument's
+reference stands on (`handlesKept`). An array passed twice whose callee
 writes one element and reads another, and a value moved beside a reference
 into it that the callee's row does not name, pass chapter 9 and fail this
-(`Fixtures/TwoViews.lean`). #1891 removes it. -/
+(`Fixtures/TwoViews.lean`), and so does a handle written beside a reference
+through it that the row does not name. #1891 removes it. -/
 def coarseCallsOk [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
-  callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
+  callsAll prog states fun callee o kept site =>
+    cutCallOk callee o kept site && (wholeCallOk callee o site && handlesKept callee o site)
 
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone

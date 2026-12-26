@@ -229,7 +229,7 @@ write through `x`. What it selects in a frozen object's value has its handle's
 type, which these declared types do not give [SHARE-1]. -/
 def argPlaced (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty)
     (x : String) (t : Ty) (z : Sel) : Bool :=
-  z.inFrozen || (RowEdit.selectionTyped tc store rootTy t z ||
+  z.storage.root.isFrozen || (RowEdit.selectionTyped tc store rootTy t z ||
     (!b.writesParam x && RowEdit.selectionPlaced tc store rootTy t z))
 
 /-- The parameter and temporary part of `refsTyped`. What a parameter the row
@@ -1556,7 +1556,8 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
 /-- `RowRun` with the facts of the machines passed, the running frame's
 agreement and sharing on entry, and both invariants at the machines before the
 row. `apart` says that no statement binding of the activation names a state a
-parameter was passed. -/
+parameter was passed, and `contents` that between the row's accesses the values
+of the frozen objects fit the types their handles name. -/
 structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
   reached : R.Reached m
   runs := reached.bare
@@ -1567,6 +1568,8 @@ structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun 
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
+  contents : ∀ {row : Row P} {s : Store} {es : List RowEvent}, RowPrefix st.reach start m.store row s es →
+    FrozenFits R.tc (R.rootTy st.frames s) s
 
 /-- A row that completed: every event of its node was made, by the row of the
 frame's point. -/
@@ -3076,7 +3079,8 @@ the open statement's captured state (`rowEntryTargets`), is among the
 storage's filled slots. So is each place of `rowEntryTargets` strictly inside
 a place it selects outside the activation, which its shape there exempts
 [REF-1, REF-2, REF-4, WIN-1, OP-4]. Each key set the reference depends on is
-live there [PRE-1, REF-2]. A holder the node's last event
+live there [PRE-1, REF-2]. A reference into a frozen value fits with no
+place exempt, since a row writes none there [SHARE-1]. A holder the node's last event
 invalidates is included at the boundary before that event, where a call still
 passes the reference it holds. The row's end is its last boundary, where
 `RowHeldFit` reads the key sets for the liveness part of `heldFits`. -/
@@ -3094,7 +3098,8 @@ def RowBoundarySelected : Prop :=
             slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true) ∧
           (∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
             q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
-          selectorRootsLive s w.held = true
+          selectorRootsLive s w.held = true ∧
+          (w.held.intoFrozen = true → heldFits d.R.tc s [] d.b h.name w.held = true)
 
 /-- At a row's end, the declared type the stack gives the object whose state
 the statement open on entry holds (`rootTy`) is that statement binding's

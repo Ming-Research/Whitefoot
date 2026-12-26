@@ -340,8 +340,18 @@ theorem typed_below [DecidableEq Ty] {path : Path} {v : Owned} {u : Ty}
     cases rt q.root with
     | none => exact id
     | some a => exact fun ht => beq_iff_eq.mpr (extend a (beq_iff_eq.mp ht))
+  have inside :
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ q == some t
+       | none => true) = true →
+      (match rt q.root with
+       | some a => typeUnder tc s a ⟨q.root, []⟩ (q.below path) == some u
+       | none => true) = true := by
+    cases rt q.root with
+    | none => exact id
+    | some a => exact fun ht => beq_iff_eq.mpr (extend a (beq_iff_eq.mp ht))
   obtain ⟨r, l⟩ := q
-  cases r <;> first | rfl | exact declared here
+  cases r <;> first | rfl | exact declared here | exact inside here
 
 private theorem slot_child {hp tag a b c sh st xs rest w}
     (get : (storage hp tag a b c sh st xs rest).at? (Layout.slots :: j :: l) = some w) :

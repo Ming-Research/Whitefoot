@@ -59,6 +59,12 @@ theorem selectionPlaced_root {want : Ty} {z : Sel} (h : rt' z.storage.root = rt 
     rw [wordPos_root (q := q) h]
   | elems => rfl
 
+theorem editTyped_root {c : Ctx Ty} {a : Access} {p : RPlace Ty} (h : rt' a.place.root = rt a.place.root) :
+    editTyped c s rt' a p = editTyped c s rt a p := by
+  unfold editTyped
+  simp only [selectionPlaced_root (tc := c.tc) (s := s) (z := .one a.place) h, address_root (tc := c.tc) (s := s) h,
+    storage_root (tc := c.tc) (s := s) (q := ⟨a.place.root, a.place.path.dropLast⟩) h]
+
 theorem slotBase_root {z : Sel} {a : StepR Ty} (h : rt' z.storage.root = rt z.storage.root) :
     slotBase tc s rt' z a = slotBase tc s rt z a := by
   cases z with

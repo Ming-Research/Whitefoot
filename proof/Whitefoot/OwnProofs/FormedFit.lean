@@ -52,6 +52,28 @@ def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (F : Place
     RowEdit.addressTy tc s rt q = some u → (exemptUnder q K).contains [] = true →
     holdsFitExcept tc s u q [] = true
 
+/-- A place in the value of a frozen object is good where it is there and holds
+a value, and the whole value fits the object's type. -/
+theorem Good.within [DecidableEq Ty] (law : LawfulCells tc) {o : ObjId} {T : Ty} {v : Owned}
+    (top : rt (.frozen o) = some T) (value : s.root? (.frozen o) = some (.owned v)) (fit : fitsTy tc T v = true)
+    {z : Place} (root : z.root = .frozen o) (there : s.placeExists z = true) (held : s.holds z = true) :
+    Good tc s rt [] z := by
+  have whole : holdsFitExcept tc s T ⟨.frozen o, []⟩ [] = true :=
+    holdsFit_mk (k := v.size + 1) (by simpa [Store.get?] using value) (by simpa [exemptUnder, fitsTy] using fit)
+  have ta : RowEdit.addressTy tc s rt ⟨.frozen o, []⟩ = some T := by simp [RowEdit.addressTy, top, RowEdit.route]
+  refine ⟨fun u tu => ⟨there, project law whole ta tu (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) (ancestors there)
+    (.inl held)⟩, fun word => ?_, .inl held⟩
+  obtain ⟨y, ws, t, rfl, path, ty⟩ := wordPos_iff.mp word
+  have less : 0 < ws.length := by
+    rcases (wordPath_shape path).2 with ⟨i, rfl, _⟩ | ⟨n, e, rfl, _⟩ <;> simp
+  have prior : ∀ n, n ≤ y.path.length → s.holds ⟨y.root, y.path.take n⟩ = true := by
+    intro n le
+    have h := ancestors there n (by simp only [Place.below, List.length_append]; omega)
+    simpa only [Place.below, List.take_append_of_le_length le] using h
+  have hy : s.holds y = true := by simpa only [List.take_length] using prior y.path.length (Nat.le_refl _)
+  exact ⟨there, word_fit law path (project law whole ta ty (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩)
+    (fun n lt => prior n (Nat.le_of_lt lt)) (.inl hy))⟩
+
 /-! ## Parts that exist -/
 
 theorem partsFit_length {F : Ty → Owned → List Path → Bool} {ps : List Path} :
@@ -334,9 +356,11 @@ theorem clear {F : Place → Prop} {K : List Place} (again : Restart tc s rt F K
 /-- A place of `F` a freshly written step selects exists and fits where the
 place it steps from does. `F` holds of a place where it holds of one below it.
 `R` is what the start knows of the places of `F`, which a restart there may
-need. -/
+need. The value of a frozen object that a content step enters is good by
+`content`. -/
 theorem next (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
-    {K : List Place} (again : R → Restart tc s rt F K)
+    {K : List Place} (content : ∀ o, F ⟨.frozen o, []⟩ → R ∧ Good tc s rt K ⟨.frozen o, []⟩)
+    (again : R → Restart tc s rt F K)
     {q : Place} {a : StepR Ty} {z : Sel} (start : F q → R ∧ Good tc s rt K q)
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (bound : (Sel.one q).stepBound tc val s a = true)
@@ -345,7 +369,13 @@ theorem next (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.bel
     ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d := by
   intro d hd hr
   by_cases inside : a = .content
-  · sorry
+  · subst inside
+    simp only [selStep] at sel
+    split at sel
+    · obtain rfl := Option.some.inj sel
+      obtain rfl := List.mem_singleton.mp hd
+      exact content _ hr
+    · cases sel
   have filled := SlotFilled.single parent bound shape sel hd part
   rcases child parent shape sel hd part inside with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ | ⟨ws, t, _, rfl, ta, path⟩ |
     ⟨j, t, rfl, base, held⟩
@@ -488,18 +518,19 @@ theorem steps {G : Place → Prop}
 /-- The steps of a written place keep what holds of each selected place of
 `F`, or end at the length of selected entries. -/
 theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
-    {K : List Place} (again : R → Restart tc s rt F K) (ss : List (StepR Ty)) (x : Sel) {z : Sel}
+    {K : List Place} (content : ∀ o, F ⟨.frozen o, []⟩ → R ∧ Good tc s rt K ⟨.frozen o, []⟩)
+    (again : R → Restart tc s rt F K) (ss : List (StepR Ty)) (x : Sel) {z : Sel}
     (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z)
     (part : ∀ t w, StepR.part t w ∉ ss) (start : ∀ d ∈ x.places, F d → R ∧ Good tc s rt K d) :
     ∀ d ∈ z.places, F d → (R ∧ Good tc s rt K d) ∨ RowEdit.lengthPlace tc s rt d = true :=
   fun d hd hr => (steps (G := fun d => F d → R ∧ Good tc s rt K d)
-    (fun parent bound shape sel no start => next law up again start parent bound shape sel no) ss x h part
+    (fun parent bound shape sel no start => next law up content again start parent bound shape sel no) ss x h part
     (fun d hd => .inl (start d hd)) d hd).imp_left (· hr)
 
 /-- A place that freshly written steps select has an address type where the
 places above it that they start from do. No step of them names a measure,
-whose word has none. -/
-theorem addressed {d : Place} :
+whose word has none, and the place is in no frozen value. -/
+theorem addressed {d : Place} (nf : d.root.isFrozen = false) :
     ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
       ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
       (∀ t w, StepR.part t w ∉ ss) → (∀ i, StepR.measure i ∉ ss) →
@@ -516,7 +547,7 @@ theorem addressed {d : Place} :
       cases h
     | some y =>
       rw [hy] at h
-      refine addressed ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m))
+      refine addressed nf ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m))
         (fun i m => word i (List.mem_cons_of_mem _ m)) ?_
       have no : ∀ t w, a ≠ .part t w := by
         rintro t w rfl
@@ -534,7 +565,14 @@ theorem addressed {d : Place} :
           cases x with
           | one q =>
             by_cases inside : a = .content
-            · sorry
+            · subst inside
+              simp only [selStep] at hy
+              split at hy
+              · obtain rfl := Option.some.inj hy
+                obtain rfl := List.mem_singleton.mp member
+                rw [(ov_covers_iff.mp under).1] at nf
+                cases nf
+              · cases hy
             rcases child parent shape hy member no inside with ⟨i, t, v, rfl, ta, hg, el, pt, np⟩ |
               ⟨_, _, ⟨i, eq⟩, _⟩ | ⟨j, t, rfl, base, _⟩
             · obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp pt

@@ -151,7 +151,7 @@ private theorem prepared_structural {e : RowEntry} (parts : d.b.structural d.R.t
   | some u =>
     simp only [type] at agrees
     exact StructuralRow.substituted distinct (List.mem_of_getElem? param) layout type agrees
-      (Held.sel?_of_selects selects) (concretize_of_resolveFormation formed) places parts
+      (Held.sel?_of_selects selects.1) (concretize_of_resolveFormation formed) places parts
 
 private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part)
     (old : ∀ r ∈ part.row, r.cat = .writes →

@@ -391,9 +391,14 @@ theorem rowSelectionKept : RowSelectionKept := by
     · exact fun q m _ => edit.word (safe q m)
 
 /-- An access keeps a reference into a frozen value: it writes no such value, and
-nothing the reference depends on. -/
-theorem rowFrozenKept : RowFrozenKept := by
-  intro C P Ty _ _ d x h held _ survives free before safe
+nothing the reference depends on. The values the reference selects keep their
+shape whatever other places are exempt from it. -/
+theorem frozen_step {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
+    (h : Holder Ty) (held : Held) (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    (before : RowFrozen d.toRowRun h x.before x.prior held)
+    (safe : x.access.writes = true → held.selectors.any x.access.place.covers = false) :
+    RowFrozen d.toRowRun h x.after (x.prior ++ x.added) held ∧
+      ∀ K, heldFits d.R.tc x.before K d.b h.name held = true → heldFits d.R.tc x.after K d.b h.name held = true := by
   obtain ⟨root, inside, ref, existsAt, valid, typed, fits⟩ := before
   obtain ⟨z, eq, inside'⟩ := RowBinding.frozen_start inside
   have wf : rangesWellFormed x.before = true :=
@@ -440,7 +445,7 @@ theorem rowFrozenKept : RowFrozenKept := by
   by_cases read : x.access.kind = .read
   · have same : x.after = x.before := x.advance.read_store read
     rw [same] at trace ⊢
-    exact ⟨root, inside, ref, existsAt, trace, typed, fits⟩
+    exact ⟨⟨root, inside, ref, existsAt, trace, typed, fits⟩, fun _ old => old⟩
   have kept : ∀ q : Place, q.root.isFrozen = true → x.after.root? q.root = x.before.root? q.root := fun q hq =>
     RowShares.root_after x.advance fun e => by
       have nf := x.unfrozen read
@@ -448,8 +453,9 @@ theorem rowFrozenKept : RowFrozenKept := by
       cases nf
   have root' : x.after.root? (.binding d.f.act h.name) = some held :=
     (RowShares.root_after x.advance (RowInvalidation.binding_kept survives free ref read)).trans root
-  have fits' : heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name
-      held = true := by
+  have keptFits : ∀ K, heldFits d.R.tc x.before K d.b h.name held = true →
+      heldFits d.R.tc x.after K d.b h.name held = true := by
+    intro K fits
     unfold heldFits at fits ⊢
     split at fits
     · simp only [Bool.and_eq_true] at fits ⊢
@@ -465,7 +471,8 @@ theorem rowFrozenKept : RowFrozenKept := by
         · exact List.all_eq_true.mpr fun q mem =>
             (edit.head (RowKept.selector_not_covered tests wr mem)).backed (List.all_eq_true.mp fits.2 q mem)
     · cases fits
-  refine ⟨root', inside, ref, ?_, trace, ?_, fits'⟩
+  have fits' := keptFits _ fits
+  refine ⟨⟨root', inside, ref, ?_, trace, ?_, fits'⟩, keptFits⟩
   · rw [places] at existsAt ⊢
     refine List.all_eq_true.mpr fun q hq => ?_
     rcases RowKept.edit_of_advance x.advance with same | ⟨_, edit, _⟩
@@ -476,5 +483,8 @@ theorem rowFrozenKept : RowFrozenKept := by
       cases cover
   · rw [eq] at root' fits'
     exact RowLastBinding.holderTyped_frozen (fun _ => rfl) root' frozen fits'
+
+theorem rowFrozenKept : RowFrozenKept := fun _ _ _ _ _ d x h held _ survives free before safe =>
+  (frozen_step d x h held survives free before safe).1
 
 end Kernel

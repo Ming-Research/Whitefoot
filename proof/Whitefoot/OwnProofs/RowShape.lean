@@ -82,6 +82,10 @@ theorem Here.target_occupied (H : Here d pre e post s prior) {g : Holder Ty}
     exact .inr f
   · obtain ⟨t, x1, _, hx1, ty, fits⟩ := H.holder gm valid
     obtain rfl : x0 = x1 := Option.some.inj (hx0.symm.trans hx1)
+    rcases ty with ty | ⟨_, whole⟩
+    rotate_left
+    · obtain ⟨_, _, each⟩ := RowFormedStep.selFits_iff.mp whole
+      exact .inl (fit_value (each q hq))
     have out : outsideAct d.f.act q = true := by
       cases h : outsideAct d.f.act q with
       | true => rfl
@@ -132,6 +136,8 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
+  have nf : x.access.place.root.isFrozen = false := Realized.unfrozen_of_type hT0
+  have fresh := H.fresh_closed refs (restricts.back ready) fresh mem nf
   have nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = false := by
     refine Bool.eq_false_iff.mpr fun len => ?_
     rw [types_at H.before.noBegin x] at len
@@ -145,11 +151,15 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
     cases hh : holderOf d.context p with
     | some r =>
       obtain ⟨g, gm, valid, hg, x0, hx0, places⟩ := H.through_of refs hh (restricts.back ready) noPart fresh
-      rcases (places _ mem).2 with f | m
+      rcases (places _ mem nf).2 with f | m
       · exact .inr f
       -- the selected place itself held a value of its type at the boundary
       obtain ⟨t1, x1, _, hx1, ty1, _⟩ := H.holder gm valid
       obtain rfl : x0 = x1 := Option.some.inj (hx0.symm.trans hx1)
+      have ty1 := ty1.resolve_right fun inside => by
+        have side := ov_place_frozen (RowComparison.stored_sibs (RowBinding.boundary_ranges H.cut) hx0) m
+        rw [nf, inside.1] at side
+        cases side
       obtain ⟨v, _, addr⟩ := RowFormedStep.placed_places ty1
       have addrS := addr _ m
       rw [H.before.types] at addrS
@@ -212,7 +222,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
           obtain ⟨w, hw⟩ := fit_value fit
           exact .inl ⟨w, (RowTail.get_congr same).trans hw⟩
         · have kept := keep t1 x.access.place (.entry (List.mem_append_left _ hole)) here
-            ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) sorry typed⟩
+            ⟨fit, placeAt_of_typed (fun c hc => constant ⟨c, hc⟩) nf typed⟩
           obtain ⟨w, _, hw, _⟩ := kept.value
           exact .inl ⟨w, hw⟩
       · right
@@ -270,7 +280,7 @@ theorem Here.place_ty (H : Here d pre e post s prior) {x : RowAccess d.toRowRun}
   rw [locs] at hl
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   obtain ⟨_, _, _, _, edit⟩ := operand p hp
-  rw [types_at H.before.noBegin x] at edit
+  rw [RowEdit.editTyped_root (d.typesAfter_of (x.unfrozen (by rw [write]; decide))), types_at H.before.noBegin x] at edit
   cases ty : d.b.placeTy d.R.tc p with
   | some t => exact ⟨t, rfl, edit_address edit (by rw [write]; decide) nm ty⟩
   | none =>
@@ -449,7 +459,14 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
   obtain ⟨h, found, passes⟩ := RowShares.held_passes H.split
     (inside.trans (List.append_cons ..)) (by rw [kq]; exact fun h => nomatch h) (fun _ _ eq => by cases eq) hq hg
   have named : h.name = g.name := by simpa using List.find?_some found
-  obtain ⟨w, hw⟩ := atBoundary h passes.1 passes.2.1
+  rcases atBoundary h passes.1 passes.2.1 with ⟨held, stored, into, _⟩ | ⟨w, hw⟩
+  · rw [← named, stored, Option.bind_some] at hx
+    have root := ov_place_frozen (RowComparison.stored_sibs (RowBinding.boundary_ranges H.cut)
+      (by rw [stored]; exact hx)) hz
+    have inside : x0.inFrozen = true := by
+      cases held <;> simp [Held.sel?] at hx <;> subst hx <;> exact into
+    rw [inside, ov_frozen_covers cov, x.unfrozen (by rw [kind]; decide)] at root
+    cases root
   have keeps := (RowShares.access_edit H.split H.cut atBoundary inside count
     (fun h ph => by rw [bef]; exact atBoundary h ph.1 ph.2.1)
     (passes.mono (by simp)) (by rw [bef]; exact hw) (by rw [kind]; exact fun h => nomatch h)
@@ -801,7 +818,15 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
     rw [c5, four] at h
     exact Option.some.inj (h.symm.trans (nth 4 shorten rfl))
   obtain ⟨_, _, _, operand4⟩ := x4.positions.2 _ _ _ ev4
-  obtain ⟨_, _, _, fresh4, edit4⟩ := operand4 _ rfl
+  obtain ⟨_, _, mem4, fresh4, edit4⟩ := operand4 _ rfl
+  have nf4 : x4.access.place.root.isFrozen = false := x4.unfrozen (by rw [kind_eq ev4]; decide)
+  have last : StepR.deref ∉ [(StepR.part t .last : StepR Ty)] := by simp
+  have ready4 : FirstEvent.Ready d.context (d.captures pre).input (p.extend [.part t .last]) := by
+    unfold FirstEvent.Ready
+    rw [FirstEvent.holder_extend _ _ _ last, FirstEvent.owner_extend _ _ _ last]
+    exact ready
+  have fresh4 := H.fresh_closed (by rw [bef4]; exact H.mid.refs) ready4 fresh4 mem4 nf4
+  rw [RowEdit.editTyped_root (d.typesAfter_of nf4)] at edit4
   rw [types_at H.before.noBegin x4, bef4] at fresh4 edit4
   have refs4 : boundSoFar d.f.act x4.prior = boundSoFar d.f.act prior := by
     obtain ⟨_, count, _, path, _⟩ := H.cut

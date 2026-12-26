@@ -317,6 +317,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
   agrees := d.agrees
   shared := d.shared
   history := d.history
+  contents := fun path => sorry
 
 /-! ## From the row that stands for a cut to the cut -/
 

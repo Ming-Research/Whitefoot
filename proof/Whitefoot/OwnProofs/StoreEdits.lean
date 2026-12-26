@@ -54,6 +54,7 @@ structure Step (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : S
   form : p.path = [] ∨ (∃ t, RowEdit.addressTy tc s rt p = some t) ∨
     ∃ q t, p = q.below [Layout.len] ∧ RowEdit.storageAt tc s rt q = some t ∧ ∀ z, k.kept z → Protected q z
   closed : RowEdit.ClosedTypes rt
+  unfrozen : p.root.isFrozen = false
 
 /-- Finitely many edits within the limits. -/
 inductive Chain (k : Limits) (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Store → Prop
@@ -366,7 +367,7 @@ theorem Chain.fit (h : Chain k tc rt s t) (kept : k.kept z) {ty : Ty} (typed : t
   induction h with
   | refl => exact old
   | step before st ih =>
-    refine st.edit.fit st.fixed (fun root => ?_) (placeTyped_of_typed (before.typed kept typed)) ih
+    refine st.edit.fit st.fixed st.unfrozen (fun root => ?_) (placeTyped_of_typed (before.typed kept typed)) ih
     obtain ⟨a, mem, cover, typedA⟩ := st.under z kept root
     exact ⟨a, sub a mem, cover, typedA⟩
 

@@ -1905,54 +1905,6 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
     (fun name _ _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh out
   exact ⟨l, member, loc.selection⟩
 
-/-- The selection that holds a place outside every frozen value lies outside
-them: it is checked alike at the declared types, from its start on. -/
-theorem boundary_fresh {C P : Type} [Code C P] {d : RowContext C P Ty}
-    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {rt' : Root → Option Ty}
-    (cut : d.boundary pre s prior)
-    (agree : ∀ r : Root, r.isFrozen = false → rt' r = d.R.rootTy d.st.frames s r)
-    (held : ∀ name, holderOf d.context p = some name →
-      ∃ x, (s.root? (.binding d.f.act name)).bind Held.sel? = some x)
-    (roots : ∀ name, p.root = .refParam name →
-      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name))
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act (boundSoFar d.f.act prior) p =
-      some sel) {q : Place} (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
-    sel.inFrozen = false ∧
-      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
-        d.f.act (boundSoFar d.f.act prior) p = some sel := by
-  have starts : ∀ x, RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
-      (boundSoFar d.f.act prior) p = some x → SibsO (some x) := fun x =>
-    start_sibs (c := d.context) (entry := d.m.store) (refs := boundSoFar d.f.act prior) (boundary_ranges cut)
-      held roots fun _ _ => bound_lookup cut
-  have sibs : SibsO (some sel) := by
-    have walk := fresh
-    unfold RowEdit.fresh at walk
-    rw [RowTail.resolve_split] at walk
-    cases start : RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
-        (boundSoFar d.f.act prior) p with
-    | none =>
-      rw [start, RowEdit.freshFold_none] at walk
-      cases walk
-    | some x =>
-      rw [start] at walk
-      exact RowEdit.freshFold_sibs _ (starts x start) walk
-  have out := (ov_place_frozen sibs mem).symm.trans nf
-  exact ⟨out, (RowEdit.fresh_closed agree starts out fresh).1⟩
-
-/-- So does the location of a place it selects that is of no frozen value. -/
-theorem boundary_place {C P : Type} [Code C P] {d : RowContext C P Ty}
-    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {q : Place}
-    {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
-    (good : Joins.Good (fun _ => True) a)
-    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
-    (ready : FirstEvent.Ready d.context a p)
-    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p)
-      d.f.act (boundSoFar d.f.act prior) p = some sel) (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
-    ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
-  exact boundary_selection cut good shared ready roots fresh (boundary_fresh cut
-    (fun _ => d.typesAfter_of) (held_sel shared (boundary_ranges cut) ready.1) (fun n _ => (roots n).symm) fresh mem nf).1
-
 /-- Before a fresh operand, the execution's reference records agree
 with the holder that the boundary witness selects. -/
 theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
@@ -1968,6 +1920,69 @@ theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
   rw [eq] at get
   obtain ⟨_, path, _⟩ := cut.2.2
   exact prefix_newest path (d.cut_claims cut) d.f.act name get
+
+/-- The selection that holds a place outside every frozen value lies outside
+them: it is checked alike at the declared types, from its start on. -/
+theorem closed_fresh {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {s : Store} {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {rt' : Root → Option Ty}
+    (wf : rangesWellFormed s = true)
+    (lookup : ∀ (name : String) (x : Sel), (s.root? (.binding d.f.act name)).bind Held.sel? = some x →
+      refs.lookup name = none ∨ refs.lookup name = some (some x))
+    (agree : ∀ r : Root, r.isFrozen = false → rt' r = d.R.rootTy d.st.frames s r)
+    (held : ∀ name, holderOf d.context p = some name →
+      ∃ x, (s.root? (.binding d.f.act name)).bind Held.sel? = some x)
+    (roots : ∀ name, p.root = .refParam name →
+      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act refs p = some sel)
+    {q : Place} (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
+    sel.inFrozen = false ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act refs p = some sel := by
+  have starts : ∀ x, RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act
+      refs p = some x → SibsO (some x) := fun x =>
+    start_sibs (c := d.context) (entry := d.m.store) (refs := refs) wf held roots lookup
+  have sibs : SibsO (some sel) := by
+    have walk := fresh
+    unfold RowEdit.fresh at walk
+    rw [RowTail.resolve_split] at walk
+    cases start : RowTail.startSel d.context (formationStore d.m.store s d.f.act p.root) d.f.act refs p with
+    | none =>
+      rw [start, RowEdit.freshFold_none] at walk
+      cases walk
+    | some x =>
+      rw [start] at walk
+      exact RowEdit.freshFold_sibs _ (starts x start) walk
+  have out := (ov_place_frozen sibs mem).symm.trans nf
+  exact ⟨out, (RowEdit.fresh_closed agree starts out fresh).1⟩
+
+/-- So is it at an event's boundary. -/
+theorem boundary_fresh {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {rt' : Root → Option Ty}
+    (cut : d.boundary pre s prior)
+    (agree : ∀ r : Root, r.isFrozen = false → rt' r = d.R.rootTy d.st.frames s r)
+    (held : ∀ name, holderOf d.context p = some name →
+      ∃ x, (s.root? (.binding d.f.act name)).bind Held.sel? = some x)
+    (roots : ∀ name, p.root = .refParam name →
+      rootSel d.m.store d.f.act (.refParam name) = rootSel s d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s rt' d.f.act (boundSoFar d.f.act prior) p =
+      some sel) {q : Place} (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
+    sel.inFrozen = false ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+        d.f.act (boundSoFar d.f.act prior) p = some sel :=
+  closed_fresh (boundary_ranges cut) (fun _ _ => bound_lookup cut) agree held roots fresh mem nf
+
+/-- So does the location of a place it selects that is of no frozen value. -/
+theorem boundary_place {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel} {q : Place}
+    {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
+    (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
+    (ready : FirstEvent.Ready d.context a p)
+    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p)
+      d.f.act (boundSoFar d.f.act prior) p = some sel) (mem : q ∈ sel.places) (nf : q.root.isFrozen = false) :
+    ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  exact boundary_selection cut good shared ready roots fresh (boundary_fresh cut
+    (fun _ => d.typesAfter_of) (held_sel shared (boundary_ranges cut) ready.1) (fun n _ => (roots n).symm) fresh mem nf).1
 
 /-- A captured lookup at any event boundary agrees with a reference
 held there. The name need not have a binding event in this node. -/

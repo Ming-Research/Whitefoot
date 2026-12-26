@@ -230,8 +230,8 @@ end Typed
 section Cuts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
-/-- A root a type is known of, or an object's state. -/
-def OwnRoot (r : Root) : Prop := (∃ o, r = .state o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
+/-- A root a type is known of, an object's state, or a frozen object's value. -/
+def OwnRoot (r : Root) : Prop := ((∃ o, r = .state o) ∨ ∃ o, r = .frozen o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
 
 /-- No such root holds a reference. -/
 def Clean (s : Store) : Prop := ∀ r, OwnRoot d r → ∀ v, s.root? r = some v → v.targets = none
@@ -287,8 +287,9 @@ theorem own_of_type {u : Store} {x : String} {t : Ty}
   exact PlaceReads.decl_of_type d.point d.body ty
 
 theorem start_clean : Clean d d.m.store := by
-  rintro r (⟨o, rfl⟩ | ⟨u, t, ty⟩) v root
+  rintro r ((⟨o, rfl⟩ | ⟨o, rfl⟩) | ⟨u, t, ty⟩) v root
   · exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
+  · exact StackOrder.object_owned d.reached (k := .frozen) (o := o) root
   · cases r with
     | binding a x =>
       obtain ⟨g, fn, j, b, mem, rfl, point, body, decl⟩ := typed_binding ty
@@ -336,7 +337,9 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
       | cons i path => exact below_owned get
       | nil =>
         have type : (d.context.body.placeTy d.context.tc p).any
-            (fun t => RowEdit.addressTy d.context.tc s (d.R.rootTy d.st.frames s) a.place == some t) = true ∨
+            (fun t => RowEdit.addressTy d.context.tc s (RowEdit.writtenTy d.context (d.R.val d.m d.f) d.m.store s
+              (d.R.rootTy d.st.frames s) d.f.act (boundSoFar d.f.act prior) (boundSelectors d.f.act prior) p) a.place ==
+                some t) = true ∨
             ∃ i, p.steps.getLast? = some (.measure i) := by
           unfold RowEdit.editTyped at edit
           split at edit
@@ -358,7 +361,14 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
           rw [eq] at addr
           unfold RowEdit.addressTy at addr
           obtain ⟨t', ty, _⟩ := Option.bind_eq_some_iff.mp addr
-          exact clean r (.inr ⟨s, t', ty⟩) v get
+          cases nf : r.isFrozen with
+          | true =>
+            refine clean r (.inl (.inr ?_)) v get
+            cases r <;> simp [Root.isFrozen] at nf
+            exact ⟨_, rfl⟩
+          | false =>
+            rw [show _ = d.R.rootTy d.st.frames s r from RowEdit.reachTy_of nf] at ty
+            exact clean r (.inr ⟨s, t', ty⟩) v get
         · exact (measure_below last fresh mem).elim
     · cases held
   · unfold accessMatches at matched
@@ -606,8 +616,8 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
               have at_ := binding_place (y := y) (by rw [locs]) matched
               rw [place] at at_
               obtain rfl : r = .binding d.f.act y := congrArg Place.root at_
-              rcases own with ⟨o, eq⟩ | ⟨u, t', ty⟩
-              · cases eq
+              rcases own with outer | ⟨u, t', ty⟩
+              · rcases outer with ⟨o, eq⟩ | ⟨o, eq⟩ <;> cases eq
               · have := own_of_type ty
                 rw [decl] at this
                 cases this
@@ -615,8 +625,8 @@ theorem clean_at (split : d.node.evs = pre ++ e :: post) (loc : AllLocal d.width
               have at_ := binding_place (y := tempName "arg" j) (by rw [locs]) matched
               rw [place] at at_
               obtain rfl : r = .binding d.f.act (tempName "arg" j) := congrArg Place.root at_
-              rcases own with ⟨o, eq⟩ | ⟨u, t', ty⟩
-              · cases eq
+              rcases own with outer | ⟨u, t', ty⟩
+              · rcases outer with ⟨o, eq⟩ | ⟨o, eq⟩ <;> cases eq
               · have user := Creation.declared_name (names_formed (d := d)) d.body
                   (own_of_type ty)
                 rw [Creation.argument_machine] at user

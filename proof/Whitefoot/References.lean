@@ -124,6 +124,12 @@ def dependenciesOf (st : AState Ty) (p : RPlace Ty) : List (SelectionDep Ty) :=
     | none => []
   | _, _ => []
 
+/-- The locations a place a program writes stands on: the key sets of its
+reference variable and the handles its locations and they cross. -/
+def supportsOf (a : AState Ty) (p : RPlace Ty) : List (Loc Ty) :=
+  let sets := (dependenciesOf a p).map (·.selector)
+  sets ++ (resolve a p ++ sets).filterMap Loc.handlePart
+
 /-- Whether a written place names a window's part. -/
 def namesPart (p : RPlace Ty) : Bool :=
   p.steps.any fun

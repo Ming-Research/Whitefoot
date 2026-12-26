@@ -66,6 +66,18 @@ def Sound (d : RowContext C P Ty) (h : Holder Ty) (w : RowSelection Ty) (u : Sto
     heldFits d.R.tc u (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) ∧
   Filled d u w
 
+/-- What an access keeps of a reference `h` into a frozen object's value: the
+reference, the handles and key sets it depends on, and its fit, with no hole.
+No slot of it lies in the activation or under a
+place a row writes. -/
+def FrozenSound (d : RowContext C P Ty) (h : Holder Ty) (u : Store) (es : List RowEvent) : Prop :=
+  ∃ held, RowFrozen d.toRowRun h u es held ∧ KeySetsHeld d u held ∧
+    heldFits d.R.tc u [] d.b h.name held = true
+
+/-- What an access keeps of a valid reference, in a frozen value or outside. -/
+def HolderSound (d : RowContext C P Ty) (h : Holder Ty) (u : Store) (es : List RowEvent) : Prop :=
+  (∃ w, Sound d h w u es) ∨ FrozenSound d h u es
+
 /-- An access that a reference survives keeps the fit of what it selects
 outside the activation, but at the places of `rowEntryTargets`. -/
 theorem fit_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowRun)
@@ -159,11 +171,25 @@ theorem step_sound (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
     Sound d h w x.after (x.prior ++ x.added) := by
   obtain ⟨selected, keys, fit, filled⟩ := before
   have keep := (RowInvalidation.rowInvalidationSound C P Ty d x h w x.matched survives free selected).keeps
-    (RowKeySets.rowSelectorsApart C P Ty d x h w x.matched survives free selected)
+    (RowKeySets.rowSelectorsApart C P Ty d x h w.held x.matched survives free selected.root)
   exact ⟨rowSelectionKept C P Ty d x h w x.matched survives free selected keep,
     ⟨RowKept.rowSelectorRootsKept C P Ty d x h w keep keys.1, keys.2⟩,
     fun noBegin out => fit_kept d noBegin x survives free selected keep out (fit noBegin out),
     fun q hq qual => filled_kept d x survives free selected keep hq (filled q hq qual)⟩
+
+/-- The same of a reference into a frozen value. -/
+theorem frozen_sound (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty} (survives : x.SurvivesTo h)
+    (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (before : FrozenSound d h x.before x.prior) :
+    FrozenSound d h x.after (x.prior ++ x.added) := by
+  obtain ⟨held, frozen, keys, fit⟩ := before
+  obtain ⟨after, kept⟩ := frozen_step d x h held survives free frozen
+    (RowKeySets.rowSelectorsApart C P Ty d x h held x.matched survives free frozen.root)
+  refine ⟨held, after, ⟨?_, keys.2⟩, kept _ fit⟩
+  have fits := after.fits
+  unfold heldFits at fits
+  split at fits
+  · exact (Bool.and_eq_true_iff.mp fits).2
+  · cases fits
 
 /-- Each slot a reference valid when the row starts selects is filled then:
 the slot holds a value, and the binding, the entry target or the open
@@ -267,16 +293,18 @@ theorem entry_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store)
 then, since its referent fits, and none is in a reference variable: each is an
 argument's or one a dependency selects at a typed place (`keysShared`). -/
 theorem start_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
-    (mem : h ∈ d.input.holders) (valid : h.invalid = none) {w : RowSelection Ty}
-    (selected : RowSelected d.toRowRun h d.m.store [] w)
-    (fit : heldFits d.R.tc d.m.store [] d.b h.name w.held = true) : KeySetsHeld d d.m.store w.held := by
+    (mem : h ∈ d.input.holders) (valid : h.invalid = none) {held : Held}
+    (root : d.m.store.root? (.binding d.f.act h.name) = some held)
+    (fit : heldFits d.R.tc d.m.store [] d.b h.name held = true) : KeySetsHeld d d.m.store held := by
   refine ⟨?_, fun q hq y t decl eq => ?_⟩
   · unfold heldFits at fit
     split at fit
     · exact (Bool.and_eq_true_iff.mp fit).2
     · cases fit
   obtain ⟨G, shared⟩ := d.shared
-  rcases shared.2.1 h mem valid w.held selected.root q hq with ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
+  rcases (shared.2.1 h mem valid held root).1 q hq with frozen | ⟨p, hp, held, root, member⟩ | ⟨_, _, _, v, _, reads⟩
+  · rw [eq] at frozen
+    cases frozen
   · exact (keys p hp held root).2 q member y t decl eq
   · obtain ⟨u, typed, _⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
     obtain ⟨T, hT⟩ := root_typed typed
@@ -286,10 +314,20 @@ theorem start_keys (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store)
 
 /-- A reference valid when the row starts has a sound selection then. -/
 theorem start_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) {h : Holder Ty}
-    (mem : h ∈ d.input.holders) (valid : h.invalid = none) : ∃ w, Sound d h w d.m.store [] := by
-  obtain ⟨w, selected, fit⟩ := selected_on_entry d h mem valid
-  exact ⟨w, selected, start_keys d keys mem valid selected fit, fun _ _ => RowFormedStep.heldFits_mono (by simp) fit,
-    start_filled d mem valid selected⟩
+    (mem : h ∈ d.input.holders) (valid : h.invalid = none) : HolderSound d h d.m.store [] := by
+  rcases selected_on_entry d h mem valid with ⟨w, selected, fit⟩ | ⟨held, frozen, fit⟩
+  · exact .inl ⟨w, selected, start_keys d keys mem valid selected.root fit,
+      fun _ _ => RowFormedStep.heldFits_mono (by simp) fit, start_filled d mem valid selected⟩
+  · exact .inr ⟨held, frozen, start_keys d keys mem valid frozen.root fit, fit⟩
+
+/-- After an access of the row every range a binding holds is of its base. -/
+theorem after_ranges (d : RowContext C P Ty) (x : RowAccess d.toRowRun) : rangesWellFormed x.after = true := by
+  obtain ⟨tail, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  exact (Bool.and_eq_true_iff.mp (RowPrefixReferencesProof.held_at_cut d (rowPrefixBindings C P Ty d).1
+    (n := (RowEvent.accesses (x.prior ++ x.added)).length) (by
+      rw [whole]
+      simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+      omega) (RowPrefix.step x.path x.advance).storeBefore)).2
 
 /-- After its last binding a reference has a sound selection, where the
 boundary before the binding's event is shaped and selected and the boundaries
@@ -304,24 +342,34 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
       (RowEvent.accesses prior).length ≤ (RowEvent.accesses x.prior).length →
       RowOccupied.BoundaryOccupied d pre s ∧ RowOccupied.EntryInnerFilled d s)
     {h : Holder Ty} (survives : x.SurvivesTo h) (binds : BindsRoot (.binding d.f.act h.name) x.added) :
-    ∃ w, Sound d h w x.after (x.prior ++ x.added) := by
+    HolderSound d h x.after (x.prior ++ x.added) := by
   have here := (occupied pre s prior cut (by
     have at0 : (d.captures pre).accesses = (RowEvent.accesses prior).length :=
       (d.toRowRun.position_of_boundary _ _ _ cut).2.1
     omega)).1
   have present := RowFormedStep.rowFormedStep C P Ty d pre e post s prior split cut shaped entryKeys
     selected here x lo hi
-  obtain ⟨w, chosen⟩ :=
-    RowLastBinding.rowLastBinding_at rowSharingInduction d x h present x.matched survives binds
+  have last := RowLastBinding.rowLastBinding_at rowSharingInduction d x h present x.matched survives binds
   obtain ⟨ts, support, record⟩ := id binds
   have user : machineName h.name = false := by
     obtain ⟨_, _, _, later, hm, _⟩ := survives
     exact d.toRowRun.prefix_user later.1 hm
-  suffices rest : KeySetsHeld d x.after w.held ∧ (d.node.beginsAtomic = false →
-      (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
-      heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name w.held = true) from
-    ⟨w, chosen, rest.1, rest.2, fun q hq qual =>
-      RowOccupied.occupied_of_boundary d x binds chosen occupied q hq qual⟩
+  suffices rest : ∀ (held : Held) (targets : List Place),
+      x.after.root? (.binding d.f.act h.name) = some held → held.targets = some targets →
+      KeySetsHeld d x.after held ∧ (d.node.beginsAtomic = false → targets.all (outsideAct d.f.act) = true →
+        heldFits d.R.tc x.after (rowEntryTargets d.m.store d.b d.f.act d.j) d.b h.name held = true) ∧
+      (held.intoFrozen = true → heldFits d.R.tc x.after [] d.b h.name held = true) by
+    rcases last with ⟨w, chosen⟩ | ⟨held, frozen⟩
+    · have rest := rest w.held w.targets chosen.root chosen.places
+      exact .inl ⟨w, chosen, rest.1, fun noBegin out => rest.2.1 noBegin (Bool.and_eq_true_iff.mp out).1,
+        fun q hq qual => RowOccupied.occupied_of_boundary d x binds chosen occupied q hq qual⟩
+    · obtain ⟨z, eq, _⟩ := RowBinding.frozen_start frozen.inside
+      have places : held.targets = some z.places := by
+        rw [eq]
+        cases z <;> rfl
+      have rest := rest held z.places frozen.root places
+      exact .inr ⟨held, frozen, rest.1, rest.2.2 frozen.inside⟩
+  intro held targets root places
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
     transfer | atomic | ⟨pre', e', post', i, name, split', slot, hroot, source⟩
   · simp [d.source_not_transfer user ts support] at transfer
@@ -331,52 +379,62 @@ theorem bound_sound (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
     have write := RowBinding.recorded_write x.advance record (sel := .one ⟨.state o, []⟩) rfl
     have stored : x.after.root? (.binding d.f.act h.name) = some (.ref ⟨.state o, []⟩) := by
       rw [write, Store.root?_setRoot_self] <;> rfl
-    have heldEq : w.held = .ref ⟨.state o, []⟩ := Option.some.inj (chosen.root.symm.trans stored)
-    refine ⟨?_, fun noBegin _ => ?_⟩
+    have heldEq : held = .ref ⟨.state o, []⟩ := Option.some.inj (root.symm.trans stored)
+    refine ⟨?_, fun noBegin _ => ?_, fun into => ?_⟩
     · rw [heldEq]
       exact ⟨rfl, fun _ hq => absurd hq List.not_mem_nil⟩
     · rw [noBegin] at begins
       cases begins
+    · rw [heldEq] at into
+      cases into
   · have nameEq : name = h.name := ((Root.binding.inj hroot).2).symm
     subst nameEq
     have mem : h.name ∈ d.node.evs.flatMap Ev.boundRefs :=
       List.mem_flatMap.mpr ⟨e', by simp [split'], List.mem_of_getElem? slot⟩
     unfold RowAccess.sourceAt at source
     obtain ⟨_, _, _, _, sel, _, _, _, pick, _⟩ := source
-    obtain ⟨ht, hb, places⟩ := RowLastBinding.capture_record pick
+    obtain ⟨ht, hb, recorded⟩ := RowLastBinding.capture_record pick
     have write := RowBinding.recorded_write x.advance record pick
     have stored : x.after.root? (.binding d.f.act h.name) = some (sel.capture support.selectors) := by
       rw [write, Store.root?_setRoot_self]
-    have heldEq : w.held = sel.capture support.selectors := Option.some.inj (chosen.root.symm.trans stored)
+    have heldEq : held = sel.capture support.selectors := Option.some.inj (root.symm.trans stored)
     have selectors : (sel.capture support.selectors).selectors = support.selectors := by cases sel <;> rfl
-    have targets : w.targets = sel.places := by
-      have t := chosen.places
-      rw [heldEq, ht, ← places] at t
+    have same : targets = sel.places := by
+      have t := places
+      rw [heldEq, ht, ← recorded] at t
       exact (Option.some.inj t).symm
-    obtain ⟨_, _, apart, keys, fits⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected here x lo hi mem
+    obtain ⟨_, _, apart, keys, fits, whole⟩ := RowFormedStep.formed_present d split cut shaped entryKeys selected here x lo hi mem
       record ht hb
     have sameKeys : ∀ q ∈ support.selectors, x.after.get? q = x.before.get? q := by
       intro q hq
       rw [write]
       exact RowLastBinding.get?_setRoot_other _ _ _ (apart q hq)
-    refine ⟨?_, fun _ out => ?_⟩
+    refine ⟨?_, fun _ out => ?_, fun into => ?_⟩
     · rw [heldEq]
       unfold KeySetsHeld selectorRootsLive at keys ⊢
       rw [selectors] at keys ⊢
       refine ⟨List.all_eq_true.mpr fun q hq => ?_, keys.2⟩
       rw [sameKeys q hq]
       exact List.all_eq_true.mp keys.1 q hq
-    have outs : ts.all (outsideAct d.f.act) = true := by
-      rw [← places, ← targets]
-      exact (Bool.and_eq_true_iff.mp out).1
-    have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
-      intro q hq
-      have o := List.all_eq_true.mp outs q (by rw [← places]; exact hq)
+    have untouched : sel.places.all (outsideAct d.f.act) = true → ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
+      intro outs q hq
+      have o := List.all_eq_true.mp outs q hq
       rw [write]
       refine RowLastBinding.get?_setRoot_other _ _ _ (fun root => ?_)
       simp [outsideAct, root] at o
-    rw [heldEq, heldFits_capture_same same sameKeys]
-    exact fits outs
+    · have outs : sel.places.all (outsideAct d.f.act) = true := by
+        rw [← same]
+        exact out
+      rw [heldEq, heldFits_capture_same (untouched outs) sameKeys]
+      exact fits (by rw [← recorded]; exact outs)
+    · rw [heldEq] at into ⊢
+      have sibs := RowBinding.stored_sibs (ks := support.selectors) (after_ranges d x) stored
+      have inside : sel.inFrozen = true := by
+        cases sel <;> exact into
+      have outs : sel.places.all (outsideAct d.f.act) = true := List.all_eq_true.mpr fun q hq =>
+        RowEdit.outside_frozen ((ov_place_frozen sibs hq).trans inside)
+      rw [heldFits_capture_same (untouched outs) sameKeys]
+      exact whole into
 
 end Selection
 
@@ -470,14 +528,51 @@ of each reference valid there. -/
 structure BoundarySound (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop where
   shaped : BoundaryShaped d pre s
-  selected : ∀ h ∈ (d.captures pre).input.holders, h.invalid = none → ∃ w, Sound d h w s prior
+  selected : ∀ h ∈ (d.captures pre).input.holders, h.invalid = none → HolderSound d h s prior
 
 variable {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
 
-theorem BoundarySound.occupied (B : BoundarySound d pre s prior) : RowOccupied.BoundaryOccupied d pre s := by
+theorem BoundarySound.occupied (B : BoundarySound d pre s prior) (cut : d.boundary pre s prior) : RowOccupied.BoundaryOccupied d pre s := by
   intro g gm valid
-  obtain ⟨w, chosen, _, _, filled⟩ := B.selected g gm valid
-  exact ⟨w.held, w.targets, chosen.root, chosen.places, filled⟩
+  rcases B.selected g gm valid with ⟨w, chosen, _, _, filled⟩ | ⟨held, frozen, _⟩
+  · exact ⟨w.held, w.targets, chosen.root, chosen.places, filled⟩
+  obtain ⟨z, eq, inside⟩ := RowBinding.frozen_start frozen.inside
+  have sibs := RowBinding.stored_sibs (ks := held.selectors) (RowBinding.boundary_ranges cut)
+    (by rw [← eq]; exact frozen.root)
+  refine ⟨held, z.places, frozen.root, ?_, fun q hq _ =>
+    EntryOccupancy.filled_frozen d ((ov_place_frozen sibs hq).trans inside)⟩
+  rw [eq]
+  cases z <;> rfl
+
+/-- At a boundary a location of a reference into a frozen value selects it. -/
+theorem frozen_holds (cut : d.boundary pre s prior) {g : Holder Ty} (gm : g ∈ (d.captures pre).input.holders)
+    (valid : g.invalid = none) {held : Held} (frozen : RowFrozen d.toRowRun g s prior held) :
+    ∃ w, w.held = held ∧ RowHolds d.toRowRun g s prior w := by
+  obtain ⟨l, member, selection⟩ := RowKeySets.rowFrozenLocated C P Ty d pre s prior cut g gm valid held frozen.root
+    frozen.inside frozen.ref
+  exact ⟨_, rfl, RowHolds.of_frozen frozen member selection⟩
+
+/-- What a sound boundary says of a valid reference, in a frozen value or
+outside: a location selects it, the slots it selects are filled, and it fits
+with no hole in a frozen value. -/
+theorem BoundarySound.holds (B : BoundarySound d pre s prior) (cut : d.boundary pre s prior) {g : Holder Ty}
+    (gm : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none) :
+    ∃ w, RowHolds d.toRowRun g s prior w ∧ KeySetsHeld d s w.held ∧ Filled d s w ∧
+      (w.held.intoFrozen = true → heldFits d.R.tc s [] d.b g.name w.held = true) := by
+  rcases B.selected g gm valid with ⟨w, chosen, keys, _, filled⟩ | ⟨held, frozen, keys, fit⟩
+  · refine ⟨w, chosen.holds, keys, filled, fun into => ?_⟩
+    rw [RowEdit.known_unfrozen (RowEdit.selected_known chosen) (fun _ => rfl)] at into
+    cases into
+  · obtain ⟨w, rfl, chosen⟩ := frozen_holds cut gm valid frozen
+    obtain ⟨z, eq, inside⟩ := RowBinding.frozen_start frozen.inside
+    have sibs := RowBinding.stored_sibs (ks := w.held.selectors) (RowBinding.boundary_ranges cut)
+      (by rw [← eq]; exact frozen.root)
+    refine ⟨w, chosen, keys, fun q hq _ => EntryOccupancy.filled_frozen d ?_, fun _ => fit⟩
+    refine (ov_place_frozen sibs ?_).trans inside
+    have places := chosen.places
+    rw [eq] at places
+    rw [show z.places = w.targets by cases z <;> exact Option.some.inj places]
+    exact hq
 
 theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySound d pre s prior)
     (split : d.node.evs = pre ++ e :: post)
@@ -485,10 +580,14 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySo
   intro g gm valid
   cases begins : d.node.beginsAtomic with
   | false =>
-    obtain ⟨w, chosen, held, fit, _⟩ := B.selected g gm valid
-    refine ⟨w, chosen, held, fun out => ?_⟩
-    rw [RowFormedStep.holes_eq d split begins]
-    exact fit begins out
+    rcases B.selected g gm valid with ⟨w, chosen, held, fit, _⟩ | ⟨held, frozen, keys, fit⟩
+    · refine ⟨w, chosen.holds, held, fun out => ?_, fun into => ?_⟩
+      · rw [RowFormedStep.holes_eq d split begins]
+        exact fit begins out
+      · rw [RowEdit.known_unfrozen (RowEdit.selected_known chosen) (fun _ => rfl)] at into
+        cases into
+    · obtain ⟨w, rfl, chosen⟩ := frozen_holds cut gm valid frozen
+      exact ⟨w, chosen, keys, fun _ => RowFormedStep.heldFits_mono (by simp) fit, fun _ => fit⟩
   | true =>
     obtain ⟨ev, hev, isBegin⟩ := List.any_eq_true.mp begins
     obtain ⟨n, q, gd, rfl⟩ : ∃ n q gd, ev = .atomicBegin n q gd := by
@@ -500,9 +599,14 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySo
     obtain rfl : pre = [] := List.eq_nil_of_length_eq_zero (by omega)
     obtain ⟨rfl, rfl⟩ := RowShape.start_cut cut
     have here : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
+    have at_ := gm
     rw [here] at gm
-    obtain ⟨w, chosen, fit⟩ := selected_on_entry d g gm valid
-    exact ⟨w, chosen, start_keys d keys gm valid chosen fit, fun _ => RowFormedStep.heldFits_mono (by simp) fit⟩
+    rcases selected_on_entry d g gm valid with ⟨w, chosen, fit⟩ | ⟨held, frozen, fit⟩
+    · exact ⟨w, chosen.holds, start_keys d keys gm valid chosen.root fit,
+        fun _ => RowFormedStep.heldFits_mono (by simp) fit, fun _ => fit⟩
+    · obtain ⟨w, rfl, chosen⟩ := frozen_holds cut at_ valid frozen
+      exact ⟨w, chosen, start_keys d keys gm valid frozen.root fit,
+        fun _ => RowFormedStep.heldFits_mono (by simp) fit, fun _ => fit⟩
 
 /-- Every event boundary of the row is sound, by induction over the node's
 events, whether the row completed or was cut before its node ended
@@ -544,9 +648,9 @@ theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.st
       have c2 : (d.captures pre').accesses = (RowEvent.accesses prior').length :=
         (d.toRowRun.position_of_boundary _ _ _ cut').2.1
       omega
-    exact ⟨(ih _ shorter pre' s' prior' rfl cut').occupied, entryInnerFilled d cut'⟩
+    exact ⟨(ih _ shorter pre' s' prior' rfl cut').occupied cut', entryInnerFilled d cut'⟩
   refine ⟨RowShape.rowShapeStep C P Ty d pre0 e post s0 s prior0 prior last split cut0 cut B0.shaped fits0
-    B0.occupied, fun h mem valid => ?_⟩
+    (B0.occupied cut0), fun h mem valid => ?_⟩
   have total : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
     have more := RowShares.accesses_le d.toRowRun (pre0 ++ [e]) post
     rw [whole, (d.capturePositions d.node.evs).2.1, ← d.toRowRun.access_count] at more
@@ -555,19 +659,19 @@ theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.st
   obtain ⟨_, _, _, path, _⟩ := id cut
   have carried := segment d.toRowRun
     (Q := fun u es => ∀ tail, prior = es ++ tail → ¬ BindsRoot (.binding d.f.act h.name) tail →
-      ∃ w, Sound d h w u es) path0
+      HolderSound d h u es) path0
     (fun tail at0 free => B0.selected h (holder_before d split cut0 cut mem valid at0 free) valid) path
     (fun x lo hi before tail at' free => by
       have survives : x.SurvivesTo h := ⟨_, s, prior, cut, mem, valid, tail, at', free⟩
       by_cases binds : BindsRoot (.binding d.f.act h.name) x.added
       · exact bound_sound d split cut0 B0.shaped (entry_keys d keys cut0) fits0 x (by omega) (by omega)
           (fun pre' s' prior' cut' le => occupied pre' s' prior' cut' (by omega)) survives binds
-      · obtain ⟨w, sound⟩ := before (x.added ++ tail) (at'.trans (List.append_assoc _ _ _)) (by
+      · have sound := before (x.added ++ tail) (at'.trans (List.append_assoc _ _ _)) (by
           rintro ⟨ts, base, record⟩
           rcases List.mem_append.mp record with here | later
           · exact binds ⟨ts, base, here⟩
           · exact free ⟨ts, base, later⟩)
-        exact ⟨w, step_sound d x survives binds sound⟩)
+        exact sound.imp (fun ⟨w, sound⟩ => ⟨w, step_sound d x survives binds sound⟩) (frozen_sound d x survives binds))
     (by omega) total
   exact carried [] (List.append_nil _).symm (by simp [BindsRoot])
 
@@ -577,7 +681,7 @@ when the row started, under what the selection is traced to
 (`OuterEntry.target_traced`), and the row keeps it. -/
 theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) {h : Holder Ty} (mem : h ∈ (d.captures pre).input.holders)
-    (valid : h.invalid = none) {w : RowSelection Ty} (selected : RowSelected d.toRowRun h s prior w) :
+    (valid : h.invalid = none) {w : RowSelection Ty} (selected : RowHolds d.toRowRun h s prior w) :
     ∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
       q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true := by
   intro q hq out t ht cover ne
@@ -586,7 +690,10 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     · exact any _ _
     rw [EntryOccupancy.occupancy_kept d cut hole]
     have troot := (ov_covers_iff.mp cover).1
-    rcases OuterEntry.target_traced d cut mem valid selected.root selected.places q hq sorry with
+    cases nf : q.root.isFrozen with
+    | true => exact EntryOccupancy.filled_frozen d (by rw [troot]; exact nf)
+    | false =>
+    rcases OuterEntry.target_traced d cut mem valid selected.root selected.places q hq nf with
       inside | ⟨c, hc⟩ | ⟨z, hz, zc⟩ | ⟨⟨o, ho⟩, begins⟩ | source | ⟨free, _⟩
     · rw [out] at inside
       cases inside
@@ -600,7 +707,7 @@ theorem inner_entry (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {pr
     · by_cases const : ∃ c, q.root = .constant c
       · obtain ⟨c, hc⟩ := const
         exact EntryOccupancy.filled_constant d (troot.trans hc) (EntryOccupancy.entry_present d hole)
-      · exact OuterEntry.counted d hole source cover (fun eq => ne eq.symm) (fun c hc => const ⟨c, hc⟩)
+      · exact OuterEntry.counted d hole source cover (fun eq => ne eq.symm) (fun c hc => const ⟨c, hc⟩) nf
     · exact absurd (free _ hole cover).symm ne
   · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
     obtain ⟨x, _, bound⟩ := Option.bind_eq_some_iff.mp found

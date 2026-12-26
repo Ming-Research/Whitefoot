@@ -564,6 +564,15 @@ theorem cut_steps {c : Ctx Ty} {r : SRoot} {front rest : List (StepR Ty)}
       rfl
   exact ⟨tail, holder, steps⟩
 
+theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
+    l = l.take m ++ l[m] :: l.drop (m + 1)
+  | [], _, h => absurd h (Nat.not_lt_zero _)
+  | _ :: _, 0, _ => rfl
+  | x :: xs, m + 1, h => by
+    have ih := split_at xs m (Nat.lt_of_succ_lt_succ h)
+    rw [List.take_succ_cons, List.drop_succ_cons, List.cons_append]
+    exact congrArg (x :: ·) ih
+
 /-- Where resolution steps leave a place outside every frozen value to enter
 one, they enter it from the handle the place crosses. -/
 theorem crossed_first {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId} {p : RPlace Ty} {z : Sel} {n : Nat}
@@ -711,15 +720,6 @@ theorem flatMap_take_le {α β : Type} (f : α → List β) (xs : List α) (i : 
     rw [List.take_append_drop]
   rw [List.flatMap_append, List.length_append] at h
   omega
-
-theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
-    l = l.take m ++ l[m] :: l.drop (m + 1)
-  | [], _, h => absurd h (Nat.not_lt_zero _)
-  | _ :: _, 0, _ => rfl
-  | x :: xs, m + 1, h => by
-    have ih := split_at xs m (Nat.lt_of_succ_lt_succ h)
-    rw [List.take_succ_cons, List.drop_succ_cons, List.cons_append]
-    exact congrArg (x :: ·) ih
 
 omit [DecidableEq Ty] in
 /-- The events after a node's first self-tail call are scope exits. -/

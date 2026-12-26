@@ -1146,7 +1146,8 @@ agreement and sharing. -/
 @[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
   toRowContext := {
     toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached, apart := s.apart, agrees := s.agrees,
-    shared := s.shared, history := s.history }
+    shared := s.shared, history := s.history
+    contents := fun path => s.reached.known.frozen _ _ _ s.running _ _ path.storeBefore }
   full := rfl
   starts := rfl
 

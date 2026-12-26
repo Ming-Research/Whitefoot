@@ -345,7 +345,8 @@ theorem passed_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store 
     (ctl : d.ctl = .call entry args dests resume) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.argumentKeys ctl fun before prior cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before
+        prior rfl cut).holds cut hg valid
     exact ⟨w, selected, held.1⟩
 
 end Row
@@ -1150,9 +1151,10 @@ theorem rowBoundarySelected : RowBoundarySelected := by
   intro C P Ty _ _ d pre s prior cut
   refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
     fun h mem valid => ?_⟩
-  obtain ⟨w, selected, held, _, filled⟩ :=
-    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior rfl cut).selected h mem valid
-  exact ⟨w, selected, filled, inner_entry d.toRowContext cut mem valid selected, held.1⟩
+  obtain ⟨w, selected, held, filled, whole⟩ :=
+    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
+      rfl cut).holds cut mem valid
+  exact ⟨w, selected, filled, inner_entry d.toRowContext cut mem valid selected, held.1, whole⟩
 
 /-- The last boundary is the row's end, where the binding alone decides what
 a selection holds. -/
@@ -1161,8 +1163,9 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
   have final : h ∈ (d.captures d.node.evs).input.holders := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
-  obtain ⟨w', selected', _, _, filled⟩ :=
-    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ _ _ _ rfl d.finalBoundary).selected h final valid
+  obtain ⟨w', selected', _, filled, _⟩ :=
+    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ _ _ _ rfl
+      d.finalBoundary).holds d.finalBoundary final valid
   have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
   have targets : w.targets = w'.targets := by
     have places := selected.places
@@ -1174,7 +1177,7 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
 theorem rowBindingOccupied : RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
     ⟨(boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
-      rfl cut).occupied, entryInnerFilled d.toRowContext cut⟩
+      rfl cut).occupied cut, entryInnerFilled d.toRowContext cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
@@ -1187,7 +1190,7 @@ theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
     (entry_keys d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) cut)
-    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) B.occupied x (by omega) (by omega)
+    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) (B.occupied cut) x (by omega) (by omega)
 
 /-- The last binding of a surviving reference gives its selection. -/
 theorem rowLastBinding : RowLastBinding :=

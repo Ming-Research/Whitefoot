@@ -1767,7 +1767,8 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
         have ht : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = some t := by
           simp only [Place.below, List.dropLast_concat] at ht
-          refine (RowTail.storageAt_congr rfl (d.typesAfter_of (p := ⟨root, ys ++ [.measure Layout.len]⟩) ?_)).symm.trans ht
+          refine (RowTail.storageAt_congr rfl (d.typesAfter_of (s := x.before) (prior := x.prior)
+            (p := ⟨root, ys ++ [(StepR.measure Layout.len : StepR Ty)]⟩) ?_)).symm.trans ht
           rw [show q.root = x.access.place.root by rw [place]; rfl]
           exact x.unfrozen rd
         refine .inr (.inr ⟨q, t, by simpa using kw, place, ht, ?_⟩)

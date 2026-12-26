@@ -1097,7 +1097,7 @@ private theorem RowAccess.no_untyped_place_write {d : RowRun C P Ty} (w : RowAcc
     have deep := fresh_measure_deep last run w.access.place mem
     simp [eq, Place.binding] at deep
   · have none_ : d.typesAfter w.before w.prior p (.binding d.f.act x) = none :=
-      (RowEdit.reachTy_of (r := .binding d.f.act x) rfl).trans root
+      (d.typesAfter_of (r := .binding d.f.act x) rfl).trans root
     simp [RowEdit.addressTy, eq, Place.binding, none_] at typed
 
 end WrittenPlaces

@@ -338,6 +338,7 @@ theorem put_step (closed : RowEdit.ClosedTypes rt) (wf : rangesWellFormed s = tr
   under _ _ _ := ⟨q, List.mem_singleton_self q, ov_covers_refl q, T, typed⟩
   form := .inr (.inl ⟨T, CallFill.address_of_typed fixed (RowEdit.typedAt_some fixed nf typed) typed⟩)
   closed := closed
+  unfrozen := nf
 
 /-- A witness is kept by a put at a typed place its reference selects nothing
 strictly inside of, in no binding that holds a reference. -/

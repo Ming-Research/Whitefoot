@@ -2002,23 +2002,27 @@ def Ev.refArgs : Ev Ty → List (RPlace Ty)
     | .own _ => none
   | _ => []
 
-/-- Whether each key set a reference argument depends on is apart, by the one
+/-- Whether each key set a reference argument depends on, and each handle it
+reaches a frozen value through, is apart, by the one
 overlap judgment [OWN-7] in the state before the event, from every place the
 substituted row writes and every argument the call consumes, the argument's
 own effects included [EFF-5, PRE-1]. An entry an argument reaches may hold the
-set that selects it. -/
+set that selects it. Of an argument the row names, the comparison of the row's
+entries already keeps the handle, a prefix of its path, apart. Of one the row
+does not name, EFF-5 compares nothing, and this is a limit of what is proved
+(`handlesKept`): the callee holds the argument's reference as valid. -/
 def argSetsApart (c : Ctx Ty) (st : AState Ty) (e : Ev Ty)
     (sub : List (Nat × RowCat × RPlace Ty)) : Bool :=
   let ends := (sub.filterMap fun (_, k, p) => if k == .writes then some p else none) ++
     (e.argPlaces c).filterMap fun (k, p) => if k then some p else none
-  e.refArgs.all fun q => (dependenciesOf st q).all fun d =>
-    ends.all fun p => (resolve st p).all fun l => !overlapsLoc c.tc c.proves l d.selector
+  e.refArgs.all fun q => (supportsOf st q).all fun k =>
+    ends.all fun p => (resolve st p).all fun l => !overlapsLoc c.tc c.proves l k
 
 /-- Whether every call and atomic update keeps each `writes` entry of its
 callee's row apart from every entry of another reference parameter, each
 substituted at the call, by the one overlap judgment [OWN-7] in the state
 before the event [EFF-5], including the first argument of a copying update
-(`copyTargetApart`), and keeps each key set a reference argument depends on
+(`copyTargetApart`), and keeps each key set and handle a reference argument depends on
 apart from every write and consumption of the call (`argSetsApart`). Two
 places rooted at two reference parameters of the caller
 are apart where the caller's state answers that they are (`Query.apart`).
@@ -4418,6 +4422,22 @@ def OutsideState {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     rowOutsideState (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) nodeOf m.store f.act st.frames
       (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true
 
+/-- In store `s`, whose bindings and states have the types `rt`, the value of
+each frozen object whose type handles give (`reachTy`) is there and fits that
+type, whatever the places of the handles. -/
+def FrozenFits (tc : TypeCells Ty) (rt : Root → Option Ty) (s : Store) : Prop :=
+  ∀ (hs : List Place) (o : ObjId) (T : Ty), reachTy tc s rt hs (.frozen o) = some T →
+    ∃ v, s.root? (.frozen o) = some (.owned v) ∧ fitsTy tc T v = true
+
+/-- Between the accesses of a row of machine `m` the value of a frozen object
+fits the type each stored handle of it names, which is the type the object was
+created at [SHARE-1, SHARE-3]: no access writes the value, and an object with a
+handle lives. -/
+def FrozenContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
+    ∀ n u, rowStoreBefore c m st f n = some u → FrozenFits tc (stackRootTy prog nodeOf st.frames) u
+
 /-- What a proof about a run may take of a machine the run has passed, beside
 the realization, which speaks of rows alone: the facts about shared objects no
 single row shows. A fact added here reaches every such proof, and
@@ -4432,6 +4452,8 @@ structure MachineFacts {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCel
   outsideState : OutsideState c env tc pr prog nodeOf m
   /-- The states of the objects fit their creation types. -/
   contents : ContentsFit c env tc pr prog nodeOf m
+  /-- The values of the frozen objects fit their creation types. -/
+  frozen : FrozenContentsFit c env tc prog nodeOf m
 
 /-- Every machine an execution passes on its way to `m`, by whatever path and
 `m` included, has the facts of `MachineFacts`. It says nothing of a later

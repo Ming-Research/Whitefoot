@@ -300,6 +300,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd
 
+omit [DecidableEq Ty] in
 /-- An event that writes a reference and is no atomic begin binds one. -/
 theorem bound_of_writes {e : Ev Ty} (writes : refWrites e ≠ []) (opens : ¬ ∃ n q g, e = .atomicBegin n q g) :
     e.boundRefs ≠ [] := by

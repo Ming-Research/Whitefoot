@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.FrozenLocations
 import Whitefoot.OwnProofs.KeySetEdges
 import Whitefoot.OwnProofs.SelectorIdentities
+import Whitefoot.OwnProofs.RowShares
 
 /-!
 # What a reference into a frozen value is formed from [SHARE-1, REF-1]
@@ -528,7 +529,7 @@ theorem source_crosses {p : RPlace Ty}
     have written : (writtenSteps c p).2 = p.steps := by simp [writtenSteps, hh]
     rw [start, written] at fresh
     have concrete := RowComparison.direct (G := G) hd (RowEdit.fresh_fold _ _ fresh)
-    refine ⟨.path p, by simp [RowComparison.direct_location hd], concrete.holds, .inl ?_⟩
+    refine ⟨.path p, by rw [RowShares.direct_location hd]; exact List.mem_singleton_self _, concrete.holds, .inl ?_⟩
     cases root : rootSel s act p.root with
     | none =>
       rw [root, RowEdit.freshFold_none] at fresh
