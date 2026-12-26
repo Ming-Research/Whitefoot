@@ -7,7 +7,7 @@ import Fixtures.OverlapFacts.Program
 namespace Kernel.OverlapFacts
 
 /-- The site is the one the judgment derives. -/
-theorem sites_derived : sitesOf overlapCaseParams storedSource = overlapCaseSites := by decide +kernel
+theorem sites_derived : sitesOf params storedSource = overlapCaseSites := by decide +kernel
 
 theorem overlapped_noneTaken : OverlapStatesProbe.noneTaken overlapped = false := by decide +kernel
 

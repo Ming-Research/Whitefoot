@@ -27,7 +27,13 @@ def storedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes s
 /-- The program as the judgments and the rows read it. -/
 def storedSource : Source := readSource (.node "program" (CTree.toTreeList storedItems))
 
-def storedBase : SourceCodeK := { source := storedSource, params := overlapCaseParams }
+/-- The first overlap case's parameters, with no release of a call statement's
+result: `store` returns `unit`, whose release does no work [EXEC-6]. A site's
+members have no row for one, and the symbolic code reads the statements' edges
+from the same parameters. -/
+def params : RowParams := { overlapCaseParams with discarded := fun _ _ => none }
+
+def storedBase : SourceCodeK := { source := storedSource, params }
 
 /-- Its code with the site of its two calls. -/
 def storedCode : SiteCode := ⟨storedBase, overlapCaseSites⟩
@@ -55,7 +61,7 @@ def stateParams : SourceStateParams setting where
   localInvariant _ _ := none
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
-def sym : SrcCode setting := srcCode overlapCaseParams stateParams storedSource
+def sym : SrcCode setting := srcCode params stateParams storedSource
 
 def derives : State setting → Obligation → Bool := ObligationProblem.derives
 
