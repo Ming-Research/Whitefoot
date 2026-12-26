@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Forms.Returning.Quiet
 import Whitefoot.OwnProofs.ReleasedOwners
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.RelSubstitution
 import Whitefoot.StateProof.Header.Iterations
 
@@ -297,6 +298,290 @@ theorem releases_taken (writes : WritesTake R src env m prior) (ready : Ready m 
     rfl
 
 end Taken
+
+/-! ## The row that only releases -/
+
+/-- The accesses of bindings that are read by no act change the validity of no
+reference, whatever accesses follow them. -/
+theorem valid_slots {P : Type} {m : Machine P} {s : StrandId} {act : ActId} {r : Root} {acc more : List RowEvent}
+    (accesses : ∀ ev ∈ more, ∃ a v, ev = .access a v) : ∀ (slots : List String),
+      (∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act x)) →
+      refValid (m.emit s ((acc ++ (slots.map (consumed act) ++ more)).map RowEvent.toEvKind)).trace r =
+        refValid (m.emit s ((acc ++ more).map RowEvent.toEvKind)).trace r
+  | [], _ => rfl
+  | x :: slots, un => by
+    refine (valid_between (x := .binding act x) (more := slots.map (consumed act) ++ more) rfl
+      (un x List.mem_cons_self) fun ev mem => ?_).trans
+      (valid_slots accesses slots fun y mem => un y (List.mem_cons_of_mem _ mem))
+    rcases List.mem_append.1 mem with mem | mem
+    · obtain ⟨y, _, rfl⟩ := List.mem_map.1 mem
+      exact ⟨_, _, rfl⟩
+    · exact accesses ev mem
+
+/-- Where the first of a row's releases are of bindings the state has no more,
+and the others of its roots, a strand owes the others. -/
+theorem owed_later {σ : StateSetting} (r : StrandReach) {st : State σ} {act : ActId} {names : List String}
+    {first rel : List (Place × (Owned → List ObjId))}
+    (left : ∀ x ∈ first, ∃ n ∈ names, x.1.root = .binding act n ∧ ∀ y ∈ st.roots, y.1 ≠ n)
+    (kept : ∀ x ∈ rel, ∃ n, x.1.root = .binding act n ∧ ∃ y ∈ st.roots, y.1 = n) :
+    owedConsumes r (endedIn st act (names.map (Root.binding act))) (first ++ rel) = owedConsumes r [] rel := by
+  unfold owedConsumes
+  rw [List.filter_append]
+  have none_ : (first.filter fun x => !(endedIn st act (names.map (Root.binding act))).contains x.1.root) = [] := by
+    refine List.filter_eq_nil_iff.2 fun x mem => ?_
+    obtain ⟨n, hn, root, gone⟩ := left x mem
+    have there : (endedIn st act (names.map (Root.binding act))).contains x.1.root = true := by
+      rw [root]
+      exact List.contains_iff_mem.2 (List.mem_filter.2 ⟨List.mem_map_of_mem hn, List.all_eq_true.2 fun y hy =>
+        bne_iff_ne.2 fun e => gone y hy (Root.binding.inj e).2.symm⟩)
+    intro kept
+    have kept : (!(endedIn st act (names.map (Root.binding act))).contains x.1.root) = true := kept
+    rw [there] at kept
+    cases kept
+  have all_ : (rel.filter fun x => !(endedIn st act (names.map (Root.binding act))).contains x.1.root) =
+      rel.filter fun x => !([] : List Root).contains x.1.root := by
+    refine List.filter_congr fun x mem => congrArg (!·) ?_
+    show _ = false
+    refine Bool.eq_false_iff.2 fun there => ?_
+    obtain ⟨n, root, y, hy, eq⟩ := kept x mem
+    have off := List.all_eq_true.1 (List.mem_filter.1 (List.contains_iff_mem.1 there)).2 y hy
+    rw [root, eq] at off
+    exact bne_iff_ne.1 off rfl
+  rw [none_, all_, List.nil_append]
+
+section Roots
+
+variable {σ : StateSetting}
+
+/-- The state has a root of this name. -/
+def HasRoot (st : State σ) (x : String) : Prop := ∃ y ∈ st.roots, y.1 = x
+
+/-- A write leaves the names of the roots as they are. -/
+theorem write_roots (st : State σ) (root ver : String) (path : SPath) (w : WriteKind) (x : String) :
+    HasRoot (st.write root path w ver) x ↔ HasRoot st x := by
+  constructor
+  · rintro ⟨y, mem, eq⟩
+    obtain ⟨z, old, same⟩ := write_names mem
+    exact ⟨z, old, same.trans eq⟩
+  · rintro ⟨y, mem, eq⟩
+    unfold State.write
+    split
+    · split
+      · dsimp only
+        by_cases same : x = root
+        · exact ⟨(root, ver), List.mem_cons_self, same.symm⟩
+        · refine ⟨y, List.mem_cons_of_mem _ (List.mem_filter.2 ⟨?_, ?_⟩), eq⟩
+          · rw [StateProof.addNode_roots]
+            exact mem
+          · exact bne_iff_ne.2 fun is => same (eq.symm.trans is)
+      · exact ⟨y, mem, eq⟩
+    · exact ⟨y, mem, eq⟩
+
+theorem consumes_roots (ver : String → String) (x : String) : ∀ (rs : List String) (st : State σ),
+    HasRoot (st.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) x ↔ HasRoot st x
+  | [], _ => .rfl
+  | r :: rs, st => (consumes_roots ver x rs (st.perform (.write r [] .consumed (ver r)))).trans
+      (write_roots st r (ver r) _ _ x)
+
+/-- What formed acts consume are roots of the state. -/
+theorem consumed_rooted (ver : String → String) : ∀ (rs : List String) (st : State σ),
+    st.actsFormed (rs.map fun r => Act.write r [] .consumed (ver r)) = true → ∀ r ∈ rs, HasRoot st r
+  | [], _, _, _, mem => by cases mem
+  | r :: rs, st, formed, x, mem => by
+    have formed : ((Act.write r [] .consumed (ver r)).formedIn st &&
+        (st.perform (.write r [] .consumed (ver r))).actsFormed
+          (rs.map fun r => Act.write r [] .consumed (ver r))) = true := formed
+    rw [Bool.and_eq_true] at formed
+    rcases List.mem_cons.1 mem with is | mem
+    · rw [is]
+      have one : (st.fresh (ver r) && st.capturePath r [] && st.writeReads .consumed && true &&
+          ((st.projectionOf r).isNone || false) && st.formalsRooted) = true := formed.1
+      simp only [Bool.and_true, Bool.or_false, Bool.and_eq_true] at one
+      obtain ⟨⟨⟨⟨_, captured⟩, _⟩, _⟩, _⟩ := one
+      cases there : st.rootVer r with
+      | none => simp [State.capturePath, State.versionType, there] at captured
+      | some old => exact ⟨(r, old), RelSubst.mem_of_lookup there, rfl⟩
+    · exact (write_roots st r (ver r) _ _ x).1 (consumed_rooted ver rs _ formed.2 x mem)
+
+end Roots
+
+/-- The places of these releases. -/
+theorem consumed_places (act : ActId) : ∀ rs : List String,
+    (RowEvent.accesses (rs.map (consumed act))).map (·.place) = rs.map (Place.binding act)
+  | [] => rfl
+  | r :: rs => congrArg (Place.binding act r :: ·) (consumed_places act rs)
+
+/-- A row runs from its start as from any row it comes to stand before. -/
+theorem runs_from {P : Type} {r : StrandReach} {start row : Row P} {initial s : Store} {acc : List RowEvent}
+    (path : RowPrefix r start initial row s acc) : execRow r start initial [] = execRow r row s acc := by
+  induction path with
+  | entry => rfl
+  | step _ move ih => exact ih.trans (move.runs _)
+
+section Row
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
+  {acc : List RowEvent}
+
+/-- The row at phase 9 that releases what is in scope, and with it the binding
+`slots` a returned value came through, which the state has not (`gone`) and
+nothing refers into (`apart`). What it releases holds no reference (`owned`),
+and the state at the point where it goes on has the bindings of the scope that
+the state here has (`stays`). -/
+theorem releasing_takes {s0 : Tree} {slots : List String}
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 9, none⟩ pi rd fuel written)
+    (stands : stmtAt fn.body pos = some s0) (kind : s0.stmt.prod ≠ "give_stmt") (each : ReleasesEach (R.params src))
+    (took : takenAt (R.params src) (R.source src) name fn.body pi.stmt pos 9 = slots)
+    (owes : ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct
+      (returnScope posInfo fn pi.stmt pos 9 slots)).isEmpty = false)
+    (gone : ∀ x ∈ slots, ¬ HasRoot st0 x)
+    (apart : ∀ x ∈ slots, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x))
+    (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], referentBinding x = none)
+    (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos 9 [], HasRoot st0 x → ∀ next,
+      R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true)
+    (owned : ∀ gone rel next, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok a.store acc (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, a.store.root? x.1.root = some h → h.targets = none)
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 9, none⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 9, none⟩ pi rd fuel a.store acc := by
+  have named : name = fn.name := row.named
+  obtain ⟨scope, isScope⟩ : ∃ scope, returnScope posInfo fn pi.stmt pos 9 [] = scope := ⟨_, rfl⟩
+  have split_ : returnScope posInfo fn pi.stmt pos 9 slots = slots ++ scope := by
+    rw [← isScope]
+    rfl
+  rw [split_] at owes
+  rw [isScope] at names stays
+  obtain ⟨rel, isRel⟩ : ∃ rel, (R.params src).release ⟨name, pos, 9, none⟩ f.readAct (slots ++ scope) = rel := ⟨_, rfl⟩
+  obtain ⟨rs, isRs⟩ : ∃ rs, releasedRoots (R.params src) ⟨name, pos, 9, none⟩ scope = rs := ⟨_, rfl⟩
+  obtain ⟨ver, isVer⟩ : ∃ ver : String → String, ver = fun r => s!"{pos}.{9} {s!"{r} released"}" := ⟨_, rfl⟩
+  have acts : (releasingActs (R.params src) fn ⟨name, pos, 9, none⟩ pi.stmt : List (Act (R.setting src))) =
+      rs.map fun r => Act.write r [] .consumed (ver r) := by
+    unfold releasingActs
+    dsimp only
+    rw [isScope, isRs, isVer]
+  have steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 9, none⟩ f.readAct fn pi =
+      .finish (.scopeExit (slots ++ scope) rel { fn := name, pos, phase := 4 }) := by
+    rw [isRel] at owes
+    simp only [stmtRow, early9, took, split_, isRel, owes, Bool.false_eq_true, ↓reduceIte]
+  have owes' : ((R.params src).release ⟨name, pos, 9, none⟩ ([], 0) (returnScope posInfo fn pi.stmt pos 9
+      (takenAt (R.params src) (R.source src) fn.name fn.body pi.stmt pos 9))).isEmpty = false := by
+    rw [← named, took, split_]
+    have one := congrArg List.isEmpty (each.places ⟨name, pos, 9, none⟩ f.readAct (slots ++ scope))
+    have two := congrArg List.isEmpty (each.places ⟨name, pos, 9, none⟩ ([], 0) (slots ++ scope))
+    rw [List.isEmpty_map, List.isEmpty_map] at one two
+    rw [two, ← one]
+    exact owes
+  obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = { src := ⟨name, pos, 9, none⟩, k := 0,
+      dst := { fn := name, pos, phase := 4 }, passed := [], acts := rs.map fun r => Act.write r [] .consumed (ver r),
+      owns := [] } := ⟨_, rfl⟩
+  have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 9, none⟩ pi.stmt rd fuel =
+      [e] := by
+    rw [isE, releasing_edges owes', mkEdge_here stands (later_quiet stands kind (.inr rfl) (.inr rfl)), acts]
+  have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok a.store acc (.scopeExit (slots ++ scope) rel { fn := name, pos, phase := 4 }) := by
+    rw [runs_from begun.stood.path, steps]
+    rfl
+  obtain ⟨walk, walks⟩ := each ⟨name, pos, 9, none⟩
+  have ofScope : owedConsumes strand.reach [] ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct scope) =
+      rs.map (consumed f.readAct) := by
+    rw [owed_each walks row.plain, isRs]
+  have parts : rel = (R.params src).release ⟨name, pos, 9, none⟩ f.readAct slots ++
+      (R.params src).release ⟨name, pos, 9, none⟩ f.readAct scope := by
+    rw [← isRel]
+    exact each.append _ _ _ _
+  obtain ⟨first, isFirst⟩ : ∃ first, releasedRoots (R.params src) ⟨name, pos, 9, none⟩ slots = first := ⟨_, rfl⟩
+  have all_ : owedConsumes strand.reach [] rel = first.map (consumed f.readAct) ++ rs.map (consumed f.readAct) := by
+    rw [← isRel, owed_each walks row.plain, each.roots_append, isRs, isFirst, List.map_append]
+  have firstSlots : ∀ x ∈ first, x ∈ slots := fun x mem => by
+    rw [← isFirst, releasedRoots_filter walks] at mem
+    exact (List.mem_filter.1 mem).1
+  have scoped : ∀ x ∈ rs, x ∈ scope := fun x mem => by
+    rw [← isRs, releasedRoots_filter walks] at mem
+    exact (List.mem_filter.1 mem).1
+  have listed : EdgeListed R src f st0 e := row.listed e (by rw [edges]; exact List.mem_singleton.2 rfl)
+  have edge : OnEdge R src f st0 (rs.map fun r => Act.write r [] .consumed (ver r)) := by
+    obtain ⟨acts', begins, mem⟩ := listed
+    obtain ⟨after, eq⟩ := begins.1 (rs.map fun r => Act.write r [] .consumed (ver r)) []
+      (by rw [isE, List.append_nil]) fun x mem => by
+        obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem
+        rfl
+    exact ⟨after, eq ▸ mem⟩
+  have rooted : ∀ x ∈ rs, HasRoot st0 x := by
+    obtain ⟨after, mem⟩ := edge
+    exact consumed_rooted ver rs st0 (row.formed _ after mem)
+  have accesses : ∀ ev ∈ rs.map (consumed f.readAct), ∃ a v, ev = RowEvent.access a v := fun ev mem => by
+    obtain ⟨r, _, rfl⟩ := List.mem_map.1 mem
+    exact ⟨_, _, rfl⟩
+  have off : ∀ x ∈ first, Unreferred (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding f.readAct x) :=
+    fun x mem => apart x (firstSlots x mem)
+  have before : ValidAs m s f.readAct (acc ++ first.map (consumed f.readAct)) (st0.applyAll []) a := by
+    intro r mem
+    have same := valid_slots (r := .binding f.readAct r.1) (more := []) (fun _ h => by cases h) first off
+    rw [List.append_nil, List.append_nil] at same
+    exact (begun.stood.valid r mem).trans same.symm
+  obtain ⟨b, out, along, placed, store, valid⟩ := releases_taken row.writes row.ready row.at_ row.formed ran
+    (owned _ _ _ ran) ver rs begun.along edge before (keepsReferences_refl _ _ _)
+    (fun r mem => by
+      rw [begun.along.begins]
+      exact reading_place (names r (scoped r mem)))
+    (fun r mem => by
+      have there : Place.binding f.readAct r ∈
+          ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct scope).map (·.1) := by
+        rw [each.places, isRs]
+        exact List.mem_map_of_mem mem
+      obtain ⟨x, inside, eq⟩ := List.mem_map.1 there
+      exact ⟨x.2, by rw [parts, ← eq]; exact List.mem_append_right _ inside⟩) all_
+  have owed : leftOwed strand.reach (st0.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) f.readAct
+      (.scopeExit (slots ++ scope) rel ({ fn := name, pos, phase := 4 } : SourcePt)) =
+        rs.map (consumed f.readAct) := by
+    rw [← ofScope]
+    show owedConsumes _ _ rel = _
+    rw [parts]
+    refine owed_later _ (fun x mem => ?_) fun x mem => ?_
+    · obtain ⟨n, hn, eq⟩ := each.leaving _ _ _ mem
+      refine ⟨n, List.mem_append_left _ hn, by rw [eq]; rfl, fun y hy is => ?_⟩
+      exact gone n hn ((consumes_roots ver n rs st0).1 ⟨y, hy, is⟩)
+    · have there : x.1 ∈ ((R.params src).release ⟨name, pos, 9, none⟩ f.readAct scope).map (·.1) :=
+        List.mem_map_of_mem mem
+      rw [each.places, isRs] at there
+      obtain ⟨n, hn, eq⟩ := List.mem_map.1 there
+      exact ⟨n, by rw [← eq]; rfl, (consumes_roots ver n rs st0).2 (rooted n hn)⟩
+  have left : RowLeaves m s f.readAct acc a.store
+      (st0.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) b [] []
+      (leftOwed strand.reach (st0.applyAll (rs.map fun r => Act.write r [] .consumed (ver r))) f.readAct
+        (.scopeExit (slots ++ scope) rel ({ fn := name, pos, phase := 4 } : SourcePt))) := by
+    rw [owed]
+    refine ⟨fun r mem => ?_, ?_, fun _ h => by cases h⟩
+    · have whole := valid r mem
+      rw [all_, valid_slots accesses first off] at whole
+      exact whole
+    · rw [consumed_places, store]
+      exact .refl _
+  unfold Takes
+  rw [steps, edges, isE]
+  refine does_finish ⟨_, List.mem_singleton.2 rfl, rfl, rfl, rfl, rs.map fun r => Act.write r [] .consumed (ver r),
+    slots ++ scope, [], [], [], b, out, {
+    acts := (List.append_nil _).symm
+    last := fun root is => ?_
+    bound := fun _ h => by cases h
+    leads := .inr ⟨rel, congrArg (fun l => Control.scopeExit l rel ({ fn := name, pos, phase := 4 } : SourcePt))
+      (List.append_nil _).symm⟩
+    hidden := fun x mem => ?_
+    along := along
+    places := fun r => by rw [placed, begun.along.begins]
+    left := left }⟩
+  · obtain ⟨r, _, eq⟩ := List.mem_map.1 (List.mem_of_getLast? is)
+    cases eq
+  · by_cases there : HasRoot st0 x
+    · refine .inr ⟨(consumes_roots ver x rs st0).2 there, ?_⟩
+      rcases List.mem_append.1 mem with mem | mem
+      · exact absurd there (gone x mem)
+      · exact stays x mem there
+    · exact .inl fun y hy is => there ((consumes_roots ver x rs st0).1 ⟨y, hy, is⟩)
+
+end Row
 
 end FormsProof
 
