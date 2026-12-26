@@ -190,14 +190,17 @@ def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e 
     ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
       listedExpr (scopeAt f p.pos) es i second = some e
 
-/-- What a control that begins an activation says of the row at `p`. -/
+/-- What a control that begins an activation, calls the host or joins a started
+call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, Enters prm src false e entry ∧ Placed prm src f p s0 e
   | .start entry _ _ _ _ => ∃ e, Enters prm src true e entry ∧ Placed prm src f p s0 e
+  | .host .. => ∃ e, (∀ entry, Enters prm src false e entry) ∧ Placed prm src f p s0 e
+  | .joinOne .. => p.phase = 5
   | _ => True
 
-theorem fired_called {s : Tree} (rowed : Rowed f p s0 s) (c : Control SourcePt) (h : Called prm src s c) :
-    Fired prm src f p s0 c := by
+theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph = 5 → p.phase = 5)
+    (c : Control SourcePt) (h : Called prm src ph s c) : Fired prm src f p s0 c := by
   cases c with
   | call entry args dests resume =>
     obtain ⟨e, at_, enters⟩ := h
@@ -205,13 +208,27 @@ theorem fired_called {s : Tree} (rowed : Rowed f p s0 s) (c : Control SourcePt) 
   | start entry args dest next walk =>
     obtain ⟨e, at_, enters⟩ := h
     exact ⟨e, enters, .inl ⟨s, rowed, at_.call⟩⟩
+  | host fn args waits dest writes next =>
+    obtain ⟨e, at_, enters⟩ := h
+    exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+  | joinOne dest next => exact same h
   | _ => exact True.intro
 
-theorem fired_quiet (c : Control SourcePt) (h : BeginsNone c) : Fired prm src f p s0 c := by
+theorem fired_quiet {ph : Nat} (same : ph = 5 → p.phase = 5) (c : Control SourcePt) (h : BeginsNone ph c) :
+    Fired prm src f p s0 c := by
   cases c with
   | call entry args dests resume => exact h.elim
   | start entry args dest next walk => exact h.elim
+  | host fn args waits dest writes next => exact h.elim
+  | joinOne dest next => exact same h
   | _ => exact True.intro
+
+/-- The row a part move is carried out by is at a join's phase only where its
+point is. -/
+theorem moved_five {ph : Nat} (h : (if ph = afterPartMove then 0 else ph) = 5) : ph = 5 := by
+  split at h
+  · cases h
+  · exact h
 
 theorem later_eleven {k : String} : laterAt k afterPartMove ≠ true := by
   simp [laterAt, afterPartMove]
@@ -241,6 +258,12 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       rw [st, named] at stage
       exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
     | start entry args dest next walk => exact h.elim
+    | host fn args waits dest writes next =>
+      obtain ⟨e, listed, enters⟩ := h
+      rw [sc] at listed
+      rw [st, named] at stage
+      exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
+    | joinOne dest next => exact h.elim
     | _ => exact True.intro
   | none =>
     dsimp only
@@ -252,23 +275,24 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       have moved' := moved
       rw [sc, st] at moved'
       rcases phase with zero | later | ⟨_, moves⟩
-      · exact stmtRow_called.mono (fired_called (.inl ⟨zero, moved', st⟩))
-      · exact (stmtRow_quiet (by rw [st]; exact later)).mono fired_quiet
+      · exact stmtRow_called.mono (fired_called (.inl ⟨zero, moved', st⟩) id)
+      · exact (stmtRow_quiet (by rw [st]; exact later)).mono (fired_quiet id)
       · rw [moved'] at moves
         cases moves
     | some m =>
       dsimp only
       have moved' := moved
       rw [sc, st] at moved'
-      refine RowFinishes.of_ite (fun _ => holdRow_quiet.mono fired_quiet) fun notZero => ?_
+      refine RowFinishes.of_ite (fun _ => (holdRow_quiet (ph := 0)).mono
+        (fired_quiet fun no => by cases no)) fun notZero => ?_
       rcases phase with zero | later | ⟨eleven, _⟩
       · exact absurd zero notZero
       · have other : p.phase ≠ afterPartMove := fun h => later_eleven (h ▸ later)
-        refine (stmtRow_quiet ?_).mono fired_quiet
+        refine (stmtRow_quiet ?_).mono (fired_quiet moved_five)
         show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
         rw [ite_eq_right other, Formed.partMove_prod moved']
         exact later
-      · exact stmtRow_called.mono (fired_called (.inr ⟨eleven, m, moved', rfl⟩))
+      · exact stmtRow_called.mono (fired_called (.inr ⟨eleven, m, moved', rfl⟩) moved_five)
 
 /-- What the row at a point evaluates, a call, stands in the statement. -/
 theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (kids : e.kids = [.node "call" ck]) :
@@ -521,6 +545,20 @@ theorem placed_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       · obtain ⟨_, _, _, y, _, _, aty, _⟩ := sited.2 before info (startEq.trans started)
         exact single y aty.call
 
+/-- The row at a point the program reaches ends as an expression of the point's
+statement says, or as the point's phase does. -/
+theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
+    {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] = .ok store' events ctl) :
+    ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ s0, stmtAt f.body p.pos = some s0 ∧
+      Fired (R.params src) (R.source src) f p s0 ctl := by
+  obtain ⟨f, hf, named, s0, stands, e0, he0, at0⟩ := point_edge accepts reads caller state
+  have some_ := List.ne_nil_of_mem (edge_from he0).1
+  rw [at0] at some_
+  exact ⟨f, hf, named, s0, stands, own_execRow_finishes reach (sourceRow_fired (prm := R.params src) caller
+    (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
+
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source, and the symbolic code gives what
 the function is given: at a continuation of the point for a call, and among
@@ -533,11 +571,7 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     | .call entry _ _ _ => Gives R src p false entry
     | .start entry _ _ _ _ => Gives R src p true entry
     | _ => True := by
-  obtain ⟨f, hf, named, s0, stands, e0, he0, at0⟩ := point_edge accepts reads caller state
-  have some_ := List.ne_nil_of_mem (edge_from he0).1
-  rw [at0] at some_
-  have fired := own_execRow_finishes reach (sourceRow_fired (prm := R.params src) caller
-    (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran
+  obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   cases ctl with
   | call entry args dests resume =>
     obtain ⟨e, enters, placed⟩ := fired

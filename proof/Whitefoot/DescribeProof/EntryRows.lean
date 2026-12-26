@@ -24,7 +24,7 @@ open _root_.Kernel.DescribeProof.Formed
 
 theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {act : ActId} {r : StrandReach}
     {s store : Store} {acc events : List RowEvent} {ctl : Control SourcePt}
-    (ran : execRow r (siteRow prm src z act) s acc = .ok store events ctl) : BeginsNone ctl := by
+    (ran : execRow r (siteRow prm src z act) s acc = .ok store events ctl) {ph : Nat} : BeginsNone ph ctl := by
   unfold siteRow at ran
   repeat' split at ran
   all_goals
@@ -35,7 +35,8 @@ theorem site_begins {prm : RowParams} {src : Source} {z : SourceSite} {act : Act
 /-- A row that begins an activation is that of the source's statement: a site's
 row begins the site. -/
 theorem source_begins {R : Reader} {src : SourceProgram} {p : SourcePt} (caller : p.caller = none) {act : ActId}
-    {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} (begins : ¬ BeginsNone ctl)
+    {r : StrandReach} {s store : Store} {events : List RowEvent} {ctl : Control SourcePt} {ph : Nat}
+    (begins : ¬ BeginsNone ph ctl)
     (ran : execRow r (Code.rowAt (R.code src) p act) s [] = .ok store events ctl) :
     execRow r (sourceRowOf (R.params src) (R.source src) posInfo p act) s [] = .ok store events ctl := by
   change execRow r ((R.code src).rowAt p act) s [] = _ at ran
@@ -269,13 +270,13 @@ theorem row_passed {w : Witness R} {permits : HostPermits} (h : DescribePremises
       given, callee, taken, wellFormed, folds, covers⟩
   rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
   · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
-      (source_begins caller (by exact fun no => no) row.ran), ?_⟩
+      (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
     · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
         events _ row.ran rfl).2
     · cases no
   · refine ⟨true, EntryCalls.row_begins h.accepts h.reads caller state
-      (source_begins caller (by exact fun no => no) row.ran), ?_⟩
+      (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
     rintro before info (⟨no, _⟩ | ⟨_, starts⟩)
     · cases no
     · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events

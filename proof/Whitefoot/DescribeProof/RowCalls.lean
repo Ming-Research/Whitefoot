@@ -9,9 +9,10 @@ lists by the statement's form, and enters it at its first point; a start
 evaluates the marked call of a binding or an expression statement
 (`RowStart`). A call or a start of a supplied definition is one of such an
 expression too, whose callee resolves to a function with no source body
-(`Enters`). A phase at which the statement goes on, after its
-first row, makes no call (`stmtRow_quiet`), and neither does the row that ends
-a part's owner (`holdRow_quiet`).
+(`Enters`), and so is a call of the host. A phase at which the statement goes
+on, after its first row, makes no call (`stmtRow_quiet`), and neither does the
+row that ends a part's owner (`holdRow_quiet`). A row joins a started call only
+at the phase of a join.
 -/
 
 namespace Kernel
@@ -59,21 +60,26 @@ def Enters (prm : RowParams) (src : Source) (marked : Bool) (e : Tree) (entry : 
     (resolveCall prm src (.node "call" ck) = .function n ∧ (∃ g, src.fn? n = some g ∧ entry = entryOf g) ∨
       resolveCall prm src (.node "call" ck) = .external n)
 
-/-- A row's end that begins an activation evaluates the call or the start one
-of the statement's expressions is. -/
-def Called (prm : RowParams) (src : Source) (s : Tree) : Control SourcePt → Prop
+/-- A row's end that begins an activation or calls the host evaluates the call
+or the start one of the statement's expressions is, and one that joins a
+started call is at the phase `ph` of a join. -/
+def Called (prm : RowParams) (src : Source) (ph : Nat) (s : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, RowCall s e ∧ Enters prm src false e entry
   | .start entry _ _ _ _ => ∃ e, RowStart s e ∧ Enters prm src true e entry
+  | .host .. => ∃ e, RowCall s e ∧ ∀ entry, Enters prm src false e entry
+  | .joinOne .. => ph = 5
   | _ => True
 
-/-- A row's end that begins no activation. -/
-def BeginsNone : Control SourcePt → Prop
-  | .call .. | .start .. => False
+/-- A row's end that begins no activation and calls no host, and joins a
+started call only where the phase `ph` is a join's. -/
+def BeginsNone (ph : Nat) : Control SourcePt → Prop
+  | .call .. | .start .. | .host .. => False
+  | .joinOne .. => ph = 5
   | _ => True
 
 section Parts
 
-variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel : Nat} {s e : Tree}
+variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel ph : Nat} {s e : Tree}
   {g : SourceFn} {as : List (String × Tree)}
 
 theorem enters_call (h : callOf prm src e = some (g, as)) {entry : SourcePt} (at_ : entry = entryOf g) :
@@ -146,12 +152,12 @@ theorem enters_startInstance {caller : String} {t : CallTarget} {ts : List Tree}
 
 theorem called_callRow (at_ : RowCall s e) (h : callOf prm src e = some (g, as)) {args : List (String × Tree)}
     {dests : List Place} {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (callRow (fun q _ => q) prm src act scope fuel g args dests resume) :=
+    RowFinishes (Called prm src ph s) (callRow (fun q _ => q) prm src act scope fuel g args dests resume) :=
   callRow_ends_at fun _ _ _ _ entry _ => ⟨e, at_, enters_call h (by rw [entryOf, entry])⟩
 
 theorem called_started (at_ : RowStart s e) (h : spawnOf prm src e = some (g, as)) {q r : SourcePt}
     {ps : List Passed} (entry : entryWith g = (q, ps)) {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} : Called prm src s (.start q args dest r walk) :=
+    {walk : Option (Owned → List ObjId)} : Called prm src ph s (.start q args dest r walk) :=
   ⟨e, at_, enters_start h (by rw [entryOf, entry])⟩
 
 /-- The expression an in-place update's statement assigns calls the update's
@@ -172,7 +178,7 @@ theorem updateOf_call {u : UpdateCall} (h : updateOf prm src s = some u) :
 
 theorem called_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (h : updateOf prm src s = some u)
     {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
+    RowFinishes (Called prm src ph s) (updateRow (fun q _ => q) prm src act scope fuel u resume) := by
   obtain ⟨e, a, expr, call, _⟩ := updateOf_call h
   cases entry : entryWith u.fn with
   | mk q ps =>
@@ -186,7 +192,7 @@ theorem called_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (h : upda
       · exact .consume _ _ fun _ => RowFinishes.of_withArgs fun _ => .outside _
       · exact .read _ _ fun _ => RowFinishes.of_withArgs fun _ => .outside _
     | some r =>
-      have ends : ∀ args dests, RowFinishes (Called prm src s) (.finish (.call q args dests r)) := fun _ _ =>
+      have ends : ∀ args dests, RowFinishes (Called prm src ph s) (.finish (.call q args dests r)) := fun _ _ =>
         .finish _ ⟨e, .assigned kind expr, enters_call call (by rw [entryOf, entry])⟩
       simp only [entry]
       split
@@ -195,7 +201,7 @@ theorem called_updateRow {u : UpdateCall} (kind : s.prod = "set_stmt") (h : upda
 
 theorem called_enterTarget {t : CallTarget} (supplies : ∀ entry, Enters prm src false e entry) (at_ : RowCall s e)
     {hs : List Held} {dest : Place} {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (enterTarget (fun q _ => q) t hs dest resume) := by
+    RowFinishes (Called prm src ph s) (enterTarget (fun q _ => q) t hs dest resume) := by
   unfold enterTarget
   refine RowFinishes.of_withPassed fun args => ?_
   cases resume with
@@ -208,12 +214,13 @@ theorem called_enterTarget {t : CallTarget} (supplies : ∀ entry, Enters prm sr
       repeat' first
         | exact .outside _
         | exact .finish _ True.intro
+        | exact .finish _ ⟨e, at_, supplies⟩
         | split
 
 theorem called_targetRow {t : CallTarget} {caller : String} (at_ : RowCall s e)
     {ts : List Tree} (found : instanceOf? prm src caller none e = some (t, ts)) {dest : Place}
     {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) :=
+    RowFinishes (Called prm src ph s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) :=
   RowFinishes.of_withAtoms fun _ => called_enterTarget (enters_instance found) at_
 
 /-- The instance a binding of a result list calls. -/
@@ -221,13 +228,13 @@ theorem called_boundTarget {t : CallTarget} {caller : String} (kind : s.prod = "
     (form : (formOf s).map (·.2) = some "tuple") {ts : List Tree}
     (found : ((s.kids.find? (·.prod == "call")).bind fun c => instanceOf? prm src caller none (.node "expr" [c])) =
       some (t, ts)) {dest : Place} {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
+    RowFinishes (Called prm src ph s) (targetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
   obtain ⟨c, call, found⟩ := Option.bind_eq_some_iff.1 found
   exact called_targetRow (.tuple kind form call) found
 
 theorem called_targetUpdateRow {u : TargetUpdate} {caller : String} (kind : s.prod = "set_stmt")
     (found : targetUpdateOf? prm src caller s = some u) {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
+    RowFinishes (Called prm src ph s) (targetUpdateRow (fun q _ => q) prm src act scope fuel u resume) := by
   obtain ⟨e, expr, supplies⟩ : ∃ e, s.kids.find? (·.prod == "expr") = some e ∧
       ∀ entry, Enters prm src false e entry := by
     unfold targetUpdateOf? at found
@@ -245,7 +252,7 @@ theorem called_targetUpdateRow {u : TargetUpdate} {caller : String} (kind : s.pr
 theorem called_startTargetRow {t : CallTarget} {caller : String} (at_ : RowStart s e) {ts : List Tree}
     (found : instanceOf? prm src caller (some "spawn") e = some (t, ts)) {dest : Option Place}
     {resume : Option SourcePt} :
-    RowFinishes (Called prm src s) (startTargetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
+    RowFinishes (Called prm src ph s) (startTargetRow (fun q _ => q) prm src act scope fuel t ts dest resume) := by
   unfold startTargetRow
   refine RowFinishes.of_withAtoms fun hs => RowFinishes.of_withPassed fun args => ?_
   split
@@ -279,9 +286,9 @@ set_option maxHeartbeats 8000000 in
 /-- A row of a statement begins an activation only by the call or the start of
 one of its expressions. -/
 theorem stmtRow_called :
-    RowFinishes (Called prm src pi.stmt) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
+    RowFinishes (Called prm src pt.phase pi.stmt) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
-      {target : Option Arrival}, RowFinishes (Called prm src pi.stmt)
+      {target : Option Arrival}, RowFinishes (Called prm src pt.phase pi.stmt)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
   simp only [stmtRow]
@@ -349,6 +356,8 @@ theorem stmtRow_called :
     | (with_reducible refine .finish _ ?_
        first
          | exact True.intro
+         | (show pt.phase = 5
+            assumption)
          | exact called_started (.bound (by assumption) (by assumption) (by assumption) (by assumption)) (by assumption)
              (by first | assumption | rfl)
          | exact called_started (.alone (by assumption) (by assumption)) (by assumption)
@@ -380,9 +389,9 @@ theorem later_listed {k : String} {ph : Nat} (later : laterAt k ph = true) (h : 
 set_option maxHeartbeats 8000000 in
 /-- A statement calls and starts nothing at a phase after its first row. -/
 theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
-    RowFinishes BeginsNone (stmtRow (fun q _ => q) prm src info pt act f pi) := by
+    RowFinishes (BeginsNone pt.phase) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   have jump : ∀ {est own : List String} {first : List (Place × (Owned → List ObjId))} {ph : Nat}
-      {target : Option Arrival}, RowFinishes BeginsNone
+      {target : Option Arrival}, RowFinishes (BeginsNone pt.phase)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
   simp only [stmtRow]
@@ -405,7 +414,10 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
     | (with_reducible show RowFinishes _ (ObjectOp.apply _ _ _ _)
        exact finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro)
     | (with_reducible refine .finish _ ?_
-       exact True.intro)
+       first
+         | exact True.intro
+         | (show pt.phase = 5
+            assumption))
     | (first
          | with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
          | with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
@@ -419,8 +431,8 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
     | split
 
 /-- The row that ends a part's owner begins no activation. -/
-theorem holdRow_quiet {m : PartMove} {second : Nat} :
-    RowFinishes BeginsNone (holdRow (fun q _ => q) prm src pt act pi m second) := by
+theorem holdRow_quiet {m : PartMove} {second ph : Nat} :
+    RowFinishes (BeginsNone ph) (holdRow (fun q _ => q) prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _
@@ -444,12 +456,13 @@ def listedExpr (scope : List (String × String)) (es : List Tree) (i : Nat) (sec
     | none => some e
     | some m => if second then some ((rowExprs m.stmt).headD e) else none
 
-/-- The row of a result list's stage begins an activation only by the call its
-expression is, and starts nothing. -/
+/-- The row of a result list's stage begins an activation or calls the host
+only by the call its expression is, and starts and joins nothing. -/
 def ListCalled (prm : RowParams) (src : Source) (scope : List (String × String)) (es : List Tree) (i : Nat)
     (second : Bool) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, listedExpr scope es i second = some e ∧ Enters prm src false e entry
-  | .start .. => False
+  | .host .. => ∃ e, listedExpr scope es i second = some e ∧ ∀ entry, Enters prm src false e entry
+  | .start .. | .joinOne .. => False
   | _ => True
 
 theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
@@ -487,6 +500,7 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
             repeat' first
               | exact .outside _
               | exact .finish _ True.intro
+              | exact .finish _ ⟨e', listed, enters_instance found⟩
               | split
         · split
           · exact RowFinishes.of_withAtom fun h =>
@@ -501,8 +515,8 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
       split
       · rename_i second_
         exact value _ _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte])
-      · exact holdRow_quiet.mono fun c h => by
-          cases c <;> first | exact True.intro | exact h.elim
+      · exact (holdRow_quiet (ph := 0)).mono fun c h => by
+          cases c <;> first | exact True.intro | exact h.elim | exact absurd h (by decide)
 
 end Rows
 
