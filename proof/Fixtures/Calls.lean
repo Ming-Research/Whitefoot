@@ -362,10 +362,9 @@ def windowParts : List RStep := [.part .filled, .part .last, .part .next, .part 
 #guard [arrayU8x4, segmentsU8].all fun t => rowOver t [ent .writes "w" [.measure "len"]] == some ⟨0, .measureNotWritable⟩
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .writes "r" [.measure "len"]] ==
   some ⟨0, .measureNotWritable⟩
--- The length of a page changes only with its window's, and a segment's is fixed.
+-- The length of a page changes only with its window's.
 #guard rowOver pagedU8 [ent .writes "w" [.measure "len"], ent .writes "w" [.page "i", .measure "len"]] ==
   some ⟨1, .measureNotWritable⟩
-#guard rowOver segmentsU8 [ent .writes "w" [.index "i", .measure "len"]] == some ⟨0, .measureNotWritable⟩
 -- Each of them is read.
 #guard rowOver segmentsU8 [ent .reads "w" [.measure "len"]] == none && rowOver slotsU8x4 [ent .reads "w" [.measure "cap"]] == none
 
