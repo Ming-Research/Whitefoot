@@ -128,7 +128,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- The act that writes the found place writes there the value an earlier act
 named, which the acts that find the place keep. -/
-theorem target_written (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) {p : Tree} {tag v : String}
+theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written) {p : Tree}
+    {tag v : String}
     {as done : List (Act (R.setting src))} {q : PlaceAt} {act : Act (R.setting src)}
     (found : placeActs rd tag fuel p = some (as, q)) (writes : q.writing (σ := R.setting src) v tag = some act)
     (edge : OnEdge R src f st0 (done ++ as ++ [act])) {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
