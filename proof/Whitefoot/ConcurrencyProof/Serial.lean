@@ -370,7 +370,7 @@ theorem ascend (back : Back (P := P) c env T L) (path : SerialReaches c (env.bel
       MembersReturned n ∧ SameStore m.store n.store ∧ m.LevelShared n := by
   obtain ⟨n, pair, joined⟩ := ascend_from back path _ (start_pair c env T L) fun ne => absurd rfl ne
   obtain ⟨n', above, related, final', returned', same⟩ := (back m n pair).2.1 final returned joined
-  exact ⟨n', pair.outside.trans above, final', returned', same, related.1⟩
+  exact ⟨n', pair.outside.trans above, final', returned', same, related.shared⟩
 
 /-! ## Every level -/
 
