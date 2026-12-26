@@ -2443,8 +2443,11 @@ private theorem CheckedCall.argumentPlaced {G : TargetMap}
           rcases edit with same | ⟨w, put⟩
           · rw [← same]
             exact prev
+          rcases a.unmoved_or_unfrozen with same | nf
+          · rw [← same]
+            exact prev
           refine (RowEdit.wordPos_put put fun cover => ?_).trans prev
-          have over := clear.1 _ List.mem_cons_self q List.mem_cons_self
+          have over := ov_unfrozen nf (clear.1 _ List.mem_cons_self q List.mem_cons_self)
           simp [Place.overlaps, cover] at over
         have strict := d.argument_strict (split_last last) (passes_of_callee callee body) actual param written cut
           (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact valid)
@@ -2461,7 +2464,10 @@ private theorem CheckedCall.argumentPlaced {G : TargetMap}
   · rcases edits a (Nat.le_trans (Nat.le_trans start (Nat.le_add_right _ _)) lo) hi with same | ⟨_, clear⟩
     · rw [← same]
       exact placedNow
-    · have covers : ∀ q : Place, a.access.place.root = q.root → a.access.place.covers q = true := by
+    · rcases a.unmoved_or_unfrozen with same | nf
+      · rw [← same]
+        exact placedNow
+      have covers : ∀ q : Place, a.access.place.root = q.root → a.access.place.covers q = true := by
         intro q eq
         exact ov_covers_iff.mpr ⟨eq.symm, by rw [whole]; exact ⟨q.path, rfl⟩⟩
       have other : (RowTail.anchor z).root ≠ a.access.place.root := by
@@ -2471,10 +2477,10 @@ private theorem CheckedCall.argumentPlaced {G : TargetMap}
           have over : a.access.place.overlaps q = true := by
             unfold Place.overlaps
             simp [covers q eq.symm]
-          rw [clear.1 _ List.mem_cons_self q List.mem_cons_self] at over
+          rw [ov_unfrozen nf (clear.1 _ List.mem_cons_self q List.mem_cons_self)] at over
           cases over
         | elems b es =>
-          have under := clear.2.1 a.access.place List.mem_cons_self b (by simp [Sel.base?])
+          have under := ov_unfrozen nf (clear.2.1 a.access.place List.mem_cons_self b (by simp [Sel.base?]))
           rw [covers b eq.symm] at under
           cases under
       obtain ⟨_, set, _⟩ := FrameStep.put_root put
@@ -3652,7 +3658,6 @@ private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
             (heldRowPlaces e'.path (some (.ref E ks))).all fun w => !z.overlaps w := by
           unfold rowApartFrom
           rw [nf, Bool.false_or]
-          cases e'.path.steps <;> rfl
         rw [ok, heldRowPlaces_ref] at h3
         have h4 := List.all_eq_true.mp h3 _ List.mem_cons_self
         rw [overlaps_of_covers (ov_covers_trans cover (ov_covers_below _ _)) (ov_covers_refl _)] at h4

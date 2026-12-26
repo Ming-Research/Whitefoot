@@ -1723,7 +1723,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have outside : OutsidePreserves c env b.start m y (b.starter.reached cl.cell) :=
       ready.targets cl hc _ (writeAt _ _)
     have same := protectedTarget facts wait.launch members outside (internal facts ready hc)
-      (targetKind (V := V) (den := den) (T := T) ready.targets hc).1.not_frozen (by
+      (targetKind targets hc).1.not_frozen (by
         intro z hz kept
         obtain ⟨key, child, u, h⟩ := returned facts ready z hz
         obtain ⟨t, seen, _, compare⟩ := h.position.control

@@ -1591,6 +1591,7 @@ structure RowAccess (d : RowRun C P Ty) where
   advance : RowAdvance d.st.reach row before access added next after
   rest : execRow d.st.reach next after (prior ++ added) = .ok d.store d.events d.ctl
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A place with a declared type is of no frozen value. -/
 theorem Realized.unfrozen_of_type {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {q : Root}
     {t : Ty} (h : R.rootTy frames s q = some t) : q.isFrozen = false := by
@@ -1623,6 +1624,13 @@ theorem RowAdvance.unfrozen {r : StrandReach} {row next : Row P} {s t : Store} {
 theorem RowAccess.unfrozen {d : RowRun C P Ty} (x : RowAccess d) (k : x.access.kind ≠ .read) :
     x.access.place.root.isFrozen = false :=
   x.advance.unfrozen k
+
+/-- An access changes nothing, or is at a place of no frozen value. -/
+theorem RowAccess.unmoved_or_unfrozen {d : RowRun C P Ty} (x : RowAccess d) :
+    x.before = x.after ∨ x.access.place.root.isFrozen = false := by
+  by_cases k : x.access.kind = .read
+  · exact .inl (x.advance.read_store k).symm
+  · exact .inr (x.unfrozen k)
 
 theorem Access.not_read {a : Access} (h : a.writes = true) : a.kind ≠ .read := by
   intro k
