@@ -345,14 +345,16 @@ def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × 
 
 /-- Besides the start and overlap properties, record where each function
 carried by a control came from, before considering any particular program.
-No row of the construct table launches a site or makes a self-tail transfer. -/
+No row of the construct table launches a site or makes a self-tail transfer.
+An atomic statement's header is read at a statement of that form. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
       ∃ q f, entry = mk (entryWith f).1 (entryWith f).2 ∧
         walk = if dest.isNone then prm.resultRelease q f else none
-  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act
+  | .atomicBegin _ h _ => h = atomicHeaderBy info prm src pt act ∧
+      ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt"
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail _ _ _ => False
@@ -396,13 +398,15 @@ private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P
     {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {pi : PosInfo} {c : Control P}
     (header : ∀ x target ro, pi.stmt.prod = "atomic_stmt" → atomicTargets pi.stmt = [(x, target)] →
       prm.readOnlyTarget src at_ 0 = some ro →
-      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act)
+      atomicHeader prm src at_ act pi x ro = atomicHeaderBy info prm src pt act ∧
+        ∃ f pi, src.fn? pt.fn = some f ∧ info f pt.pos = some pi ∧ pi.stmt.prod = "atomic_stmt")
     (h : Control.FromStmt mk prm src at_ act pi c) : Control.FromSource mk prm src info pt act c := by
   cases c
   case start => exact ⟨h.1, at_, h.2⟩
   case atomicBegin =>
     obtain ⟨x, target, ro, kind, targets, access, eq⟩ := h
-    exact eq.trans (header x target ro kind targets access)
+    obtain ⟨same, stands⟩ := header x target ro kind targets access
+    exact ⟨eq.trans same, stands⟩
   all_goals exact h
 
 /-- The statement a part move leaves for its second row is of the same form,
@@ -571,7 +575,8 @@ private theorem sourceRowWith_origin_and_joins (mk : SourcePt → List Passed �
         rw [row]
         apply (stmtRow_origin_and_joins mk prm src info pt act f pi).mono
         rintro c ⟨origin, joins⟩
-        refine ⟨origin.fromSource fun _ _ _ _ targets access => header_eq hf hi targets access, ?_⟩
+        refine ⟨origin.fromSource fun _ _ _ kind targets access =>
+          ⟨header_eq hf hi targets access, f, pi, hf, hi, kind⟩, ?_⟩
         cases c
         case join => exact ⟨f, hf, joins⟩
         case joinOne =>
@@ -645,7 +650,7 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
   intro ctl h
   cases ctl
   case atomicBegin =>
-    have eq : _ = atomicHeaderBy info prm src pt act := h
+    have eq : _ = atomicHeaderBy info prm src pt act := h.1
     show _ = []
     rw [eq]
     exact atomicHeaderBy_words info prm src pt act

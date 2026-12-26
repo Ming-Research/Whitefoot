@@ -250,6 +250,7 @@ import Whitefoot.BodyPositions
 import Whitefoot.SourceNames
 import Whitefoot.OperandMoves
 import Whitefoot.SourceViews
+import Whitefoot.SourceGuards
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness

@@ -47,7 +47,7 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
   apply (sourceRowWith_fromSource (fun q _ => q) prm src info pt act).mono
   intro ctl h
   cases ctl <;> try exact True.intro
-  case atomicBegin => exact h
+  case atomicBegin => exact h.1
   case tail => cases h
   case create =>
     obtain ⟨path, eq⟩ := h
