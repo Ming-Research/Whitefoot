@@ -110,17 +110,28 @@ end Frame
 
 end GuardReads
 
-open GuardReads PlaceReads in
-/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
-read. None is of a one-word cell: a guard reads bindings, constants and what
-its reference variables select, and a selected place lies at a root of a type,
-which a cell's word is not. -/
-theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+open GuardReads in
+/-- What a strand's frame has where it evaluates the guard of an atomic
+statement: its node begins the statement and does nothing else, the frame
+agrees with the state on entry to the node, and each of the statement's
+bindings names the state of one of its objects, of the type it declares, which
+holds a value. -/
+theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+    {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    (others : (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false)
+    (hf : st.frames = f :: callers) :
+    ∃ fn j b node a G x p guard, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true ∧
+      frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a ∧
+      ∀ y ∈ (Ev.atomicBegin x p guard).begun, ∃ i ∈ h.held o, ∃ t,
+        m.store.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩ []) ∧ b.decl? y = some (t, .ref) ∧
+          R.rootTy st.frames m.store (.state i) = some t ∧
+            holdsFitExcept R.tc m.store t ⟨.state i, []⟩ [] = true := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
-  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
   have agreed := allAgree_of_agreeing returnAgrees R m reach
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   -- the node the strand waits at begins the statement, and nothing else
@@ -149,7 +160,6 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain rfl := Option.some.inj body'
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have only := StepShares.single_of formed last rfl
-  have input := Realized.ins_of_stateAt body state
   obtain ⟨fn', j', b', a', G, point', body', state', shared⟩ := (agreed.share live s st hs f top).1
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -185,7 +195,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       · cases names
     · cases typed
   have bound : ∀ y ∈ (Ev.atomicBegin x p guard).begun, ∃ i ∈ h.held o, ∃ t,
-      m.store.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩) ∧
+      m.store.root? (.binding f.act y) = some (.ref ⟨.state i, []⟩ []) ∧ b.decl? y = some (t, .ref) ∧
         R.rootTy st.frames m.store (.state i) = some t ∧
           holdsFitExcept R.tc m.store t ⟨.state i, []⟩ [] = true := by
     intro y hy
@@ -194,7 +204,26 @@ theorem guardReadsDefined : GuardReadsDefined := by
     obtain ⟨z, hz, t, zroot, decl, fit⟩ := fitted i hi
     obtain ⟨t', decl', ty⟩ := StepShares.binder_type reach mem hf point body (binder z hz) zroot
     obtain rfl := (Prod.mk.inj (Option.some.inj (decl.symm.trans decl'))).1
-    exact ⟨i, hi, t, root, ty, fit⟩
+    obtain ⟨t', own, ty'⟩ := StepShares.binder_type reach mem hf point body (binder y hy) root
+    obtain rfl := Option.some.inj (ty.symm.trans ty')
+    exact ⟨i, hi, t, root, own, ty, fit⟩
+  rw [hp] at agree
+  exact ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared, bound⟩
+
+open GuardReads PlaceReads in
+/-- SHARE-2, OWN-17 and REF-2: no evaluation of a waiting guard is stuck at a
+read. None is of a one-word cell: a guard reads bindings, constants and what
+its reference variables select, and a selected place lies at a root of a type,
+which a cell's word is not. -/
+theorem guardReadsDefined : GuardReadsDefined := by
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
+  have top : f ∈ st.frames := by rw [hf]; exact List.mem_cons_self
+  have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have roots : RootsExist m.store := (PlaceFrame.reached reach.2.2.1).2.1
+  obtain ⟨fn, j, b, node, a, G, x, p, guard, free, point, body, atNode, state, only, agree, shared, bound⟩ :=
+    waiting_at reach live hs hp hm words others hf
+  obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
+  have input := Realized.ins_of_stateAt body state
   have present : ∀ {i : ObjId} {t : Ty}, holdsFitExcept R.tc m.store t ⟨.state i, []⟩ [] = true →
       m.store.placeExists ⟨.state i, []⟩ = true := by
     intro i t held
@@ -239,7 +268,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
         rw [root] at away
         cases away
       | _ => exact True.intro
-    · obtain ⟨i, hi, t, saved, stateTy, fit⟩ := bound w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩)
+    · obtain ⟨i, hi, t, saved, _, stateTy, fit⟩ := bound w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩)
       have name : w.1 = y := name
       rw [name] at saved
       refine ⟨_, _, saved, rfl, fun d hd => ?_, fun d hd => ?_⟩
@@ -302,7 +331,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
     have ready := FirstEvent.access ok
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨named, captured⟩, _⟩ := checked
+    obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
     have valid : ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindStates (guard.named x p)).holders y := by
       rintro y (through | key)
