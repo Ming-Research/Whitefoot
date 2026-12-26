@@ -391,21 +391,27 @@ private def atomGives (atom : Tree) : Option (Option Held × List Place) :=
 #guard atomGives (.node "atom" [.node "borrow_expr" [leaf "&", lenTree "entries"]]) ==
   some (some (.ref (map.below [Layout.lengths, 2]) [keysPlace]), [entriesPlace])
 
-/-- The kind the typing walk gives such an atom where its reads give the kinds
-of a tape, or how the walk ends. -/
-private def atomKind (atom : Tree) (tape : Tape T) : Option (Kind T) ⊕ TypeWalkEnd :=
+/-- The kind the typing walk gives such an atom, whose length is one of the kind
+`kind`, where its reads give the kinds of a tape, or how the walk ends. -/
+private def atomKind (kind : MeasureRead) (atom : Tree) (tape : Tape T) : Option (Kind T) ⊕ TypeWalkEnd :=
   let types : SourceTypes T :=
     { literal := fun _ => none, truth := "bool", row := fun _ _ _ => none, construction := fun _ => none,
       runs := fun _ _ => none }
-  match StateT.run (Walk.atom types cells entriesParams default [("entries", "entries")] 20 atom) tape with
+  match StateT.run (Walk.atom types cells (measuredParams kind) default [("entries", "entries")] 20 atom) tape with
   | .ok (κ, []) => .inl (some κ)
   | .ok _ => .inl none
   | .error e => .inr e
 
-#guard atomKind (.node "atom" [lenTree]) [some (.run true), some (.value "u64")] == .inl (some (.value "u64"))
-#guard atomKind (.node "atom" [.node "borrow_expr" [leaf "&", lenTree]]) [some (.run true)] == .inl (some .ref)
--- A run of consecutive elements keeps no number of them, and the row stops at it.
-#guard atomKind (.node "atom" [lenTree]) [some (.run false), some (.value "u64")] == .inr .fault
-#guard atomKind (.node "atom" [.node "borrow_expr" [leaf "&", lenTree]]) [some (.run false)] == .inr .fault
+#guard atomKind .entries (.node "atom" [lenTree "entries"]) [some (.run true), some (.value "u64")] ==
+  .inl (some (.value "u64"))
+#guard atomKind .entries (.node "atom" [.node "borrow_expr" [leaf "&", lenTree "entries"]]) [some (.run true)] ==
+  .inl (some .ref)
+-- No place holds the number of a run of consecutive elements, and the row that
+-- reads one stops at it.
+#guard atomKind .entries (.node "atom" [lenTree "entries"]) [some (.run false), some (.value "u64")] == .inr .fault
+#guard atomKind .entries (.node "atom" [.node "borrow_expr" [leaf "&", lenTree "entries"]]) [some (.run false)] ==
+  .inr .fault
+-- The length a range reference keeps comes with the one read of the reference.
+#guard atomKind .elements (.node "atom" [lenTree "entries"]) [some (.run false)] == .inl (some (.value "u64"))
 
 end MapMeasures
