@@ -15,7 +15,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open StateProof StateProof.Growing StateProof.Extend
+open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 
 variable {σ : StateSetting}
 
@@ -356,9 +356,11 @@ theorem placeAtPath_later (h : Later S T v w) {root : String} {path : SPath}
       · dsimp only
         rw [h.content has_, h.type has_]
         split
-        · rw [walkPath_congr _ _ path fun y inside => by
+        · have walks : ∀ u t, walkPath σ (intIn (evalAll σ w T)) u t path =
+              walkPath σ (intIn (evalAll σ v S)) u t path := fun u t => walkPath_congr u t path fun y inside => by
             rw [intIn_index, intIn_index]
-            exact h.index (path_ y inside)]
+            exact h.index (path_ y inside)
+          rw [walks]
         · rfl
   · rfl
 
