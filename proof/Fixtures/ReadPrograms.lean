@@ -18,12 +18,12 @@ open Kernel.ReadRecords (readProgram unreadProgram instanceName unitName calledI
 /-! ## The bound unit's unread forms -/
 
 def inputOf (main : Main) (dirs : List DirId) (files : List (FileId × String))
-    (given : List (FileId × String) := files) : SourceProgram :=
-  { host := { dirs, files := files.map (·.1) }, stdRoot := stdDir, main,
-    records := given.map fun (f, s) => (f, if f.2 == "modules.wfg" then .graph else .source, bytesOf s) }
+    (present : List (FileId × String) := files) : SourceProgram :=
+  { host := { dirs, files := files.map (·.1) }, stdRoot := Reader.stdDir, main,
+    records := present.map fun (f, s) => (f, if f.2 == "modules.wfg" then .graph else .source, bytesOf s) }
 
 def mainFile : FileId := ([], "main.wf")
-def libFile (m n : String) : FileId := (stdDir ++ [m], n)
+def libFile (m n : String) : FileId := (Reader.stdDir ++ [m], n)
 
 /-- A bundle whose `main` calls `callee`. -/
 def callerText (callee : String) : FileId × String :=
@@ -32,19 +32,19 @@ def callerText (callee : String) : FileId × String :=
 /-- A library of two modules, the second with an `atomic` statement in a
 body. -/
 def library : List (FileId × String) :=
-  [((stdDir, "modules.wfg"), "pkg::a: [];\npkg::b: [];\n"),
+  [((Reader.stdDir, "modules.wfg"), "pkg::a: [];\npkg::b: [];\n"),
    (libFile "a" "module.wfm", "public fn g() -> result: unit pure doc \"Gives unit.\";\n"),
    (libFile "b" "module.wfm", "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
    (libFile "b" "b.wf", "fn h() -> result: unit pure {\n  atomic x = &y {\n    g();\n  }\n  return unit;\n}\n")]
 
-def libraryDirs : List DirId := [[], stdDir, stdDir ++ ["a"], stdDir ++ ["b"]]
+def libraryDirs : List DirId := [[], Reader.stdDir, Reader.stdDir ++ ["a"], Reader.stdDir ++ ["b"]]
 
 /-- The unread forms of a bundle calling `callee`, each with its file, when
 the build gives the records `keep` leaves. -/
-def leftUnread (callee : String) (given : List (FileId × String) → List (FileId × String) := id) :
+def leftUnread (callee : String) (present : List (FileId × String) → List (FileId × String) := id) :
     List (FileId × ReadRecords.Form) :=
   let files := callerText callee :: library
-  (unreadProgram (inputOf (.bundle [mainFile]) libraryDirs files (given files))).map fun u => (u.site.file, u.form)
+  (unreadProgram (inputOf (.bundle [mainFile]) libraryDirs files (present files))).map fun u => (u.site.file, u.form)
 
 def without (f : FileId) (l : List (FileId × String)) : List (FileId × String) := l.filter (·.1 != f)
 def twice (f : FileId) (l : List (FileId × String)) : List (FileId × String) := l ++ l.filter (·.1 == f)
@@ -58,24 +58,24 @@ def twice (f : FileId) (l : List (FileId × String)) : List (FileId × String) :
 #guard leftUnread "std::b::h" (without (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .missingRecord)]
 #guard leftUnread "std::b::h" (twice (libFile "b" "b.wf")) == [(libFile "b" "b.wf", .repeatedRecord)]
 #guard leftUnread "std::a::g" (without (libFile "a" "module.wfm")) == [(libFile "a" "module.wfm", .missingRecord)]
-#guard leftUnread "std::a::g" (twice (stdDir, "modules.wfg")) == [((stdDir, "modules.wfg"), .repeatedRecord)]
+#guard leftUnread "std::a::g" (twice (Reader.stdDir, "modules.wfg")) == [((Reader.stdDir, "modules.wfg"), .repeatedRecord)]
 #guard leftUnread "std::a::g" (twice mainFile) == [(mainFile, .repeatedRecord)]
 #guard leftUnread "std::a::g" (without mainFile) == [(mainFile, .missingRecord)]
 
 /-- A module program of two packages' worth of files: the root module and
 `pkg::b`, whose body has the form. -/
-def moduleInput (given : List (FileId × String) → List (FileId × String) := id) : SourceProgram :=
+def moduleInput (present : List (FileId × String) → List (FileId × String) := id) : SourceProgram :=
   let files : List (FileId × String) :=
     [(([], "modules.wfg"), "pkg::b: [];\npkg: [pkg::b];\n"),
      (([], "module.wfm"), "public fn run() -> result: unit pure doc \"Runs.\";\n"),
      (([], "main.wf"), "fn run() -> result: unit pure {\n  pkg::b::h();\n  return unit;\n}\n"),
      ((["b"], "module.wfm"), "public fn h() -> result: unit pure doc \"Gives unit.\";\n"),
      ((["b"], "b.wf"), "fn h() -> result: unit pure {\n  let t = spawn g();\n  return unit;\n}\n")]
-  inputOf (.graph []) (([] : DirId) :: ["b"] :: libraryDirs.drop 1) (files ++ library) (given (files ++ library))
+  inputOf (.graph []) (([] : DirId) :: ["b"] :: libraryDirs.drop 1) (files ++ library) (present (files ++ library))
 
 #guard (unreadProgram moduleInput).map (fun u => (u.site.file, u.form)) == [((["b"], "b.wf"), .spawnCall)]
 #guard (unreadProgram (moduleInput (without (["b"], "b.wf")))).map (·.form) == [.missingRecord]
-#guard (readProgram moduleInput).graphs.map (·.1) == [[], stdDir]
+#guard (readProgram moduleInput).graphs.map (·.1) == [[], Reader.stdDir]
 #guard (readProgram moduleInput).records.length == 7
 
 /-- A file at the place of the bundle's interface is no record of it
@@ -139,7 +139,7 @@ def reached : List Inst := (closure fixtureParams 100 named bothRef).map (·.1)
 written place. -/
 def selected (i : Inst) : List (Option Inst) :=
   let calls := match definitionOf named i.fn with
-    | some (_, _, d) => d.writtenCalls.map (·.2.site)
+    | some (_, _, d) => d.writtenCalls.map fun (x : Nat × CallW) => x.2.site
     | none => []
   calls.map (calledInstance fixtureParams named i)
 
