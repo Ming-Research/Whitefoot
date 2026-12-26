@@ -468,7 +468,7 @@ impl<'unit> TypeContext<'unit> {
         let obligation = self.checked_type_name(ty)?;
         let kind = self.linear_value_kind(check_context, ty)?;
         self.declarations.issue_node(
-            SemanticRule::Prov6,
+            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
             node,
             SemanticIssueKind::LinearValuePartiallyConsumed {
                 residual: obligation.clone(),
@@ -491,7 +491,7 @@ impl<'unit> TypeContext<'unit> {
                 continue;
             };
             self.declarations.issue_node::<()>(
-                SemanticRule::Prov6,
+                self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
                 node,
                 SemanticIssueKind::LinearValuePartiallyConsumed {
                     obligation,
@@ -580,7 +580,9 @@ impl<'unit> TypeContext<'unit> {
     }
     /// [PROV-6] an instantiation whose argument's class does not satisfy the
     /// written bound is refused at the call, naming the parameter, the bound
-    /// and the argument.
+    /// and the argument. The caller gives the rule: the draft judges an
+    /// instantiation by FN-2, and the bound a window row's record places on
+    /// the element type by PROV-6 [OP-10].
     ///
     /// The bound is a capability filter, so it is a ceiling and not an
     /// equality: no bound accepts every class, `drop` accepts copy and
@@ -591,7 +593,7 @@ impl<'unit> TypeContext<'unit> {
         parameter: &str,
         bound: LinearityClass,
         argument: CheckedType,
-        node: NodeId,
+        (rule, node): (SemanticRule, NodeId),
     ) -> Result<(), CheckStop> {
         let actual = self.linearity_class(check_context, argument)?;
         if actual.satisfies(bound) {
@@ -599,7 +601,7 @@ impl<'unit> TypeContext<'unit> {
         }
         let argument = self.checked_type_name(argument)?;
         self.declarations.issue_node::<()>(
-            SemanticRule::Prov6,
+            rule,
             node,
             SemanticIssueKind::LinearityBoundMismatch {
                 parameter: parameter.to_owned(),

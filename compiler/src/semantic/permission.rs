@@ -451,7 +451,6 @@ impl FunctionPermissions {
                     statement: judged.statement.clone(),
                     shared: judged.shared.clone(),
                     outlives: judged.outlives,
-                    written_places: Some(judged.written_places.clone()),
                 })
                 .collect(),
         }
@@ -1543,6 +1542,9 @@ impl<'check> Program<'check> {
                     footprint.unresolved = Some(node.clone());
                     continue;
                 };
+                // This analysis does not hold the call's argument values, so
+                // each position a row names by a parameter stays unknown and
+                // no family separates it [checker-facts].
                 for mut place in roots {
                     place.path.extend(substituted_steps(&path.steps, &HashMap::new()));
                     let access = Access {
