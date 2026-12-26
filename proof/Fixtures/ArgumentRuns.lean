@@ -1354,9 +1354,12 @@ member, or is read as one that does not. -/
     { memberAppends with opened := [(3, "s")] }.failures)
   ([], true, ["PermittedChoice"], true, ["OpensOnlyWhereWaiting"])
 
-/- What a group inside an atomic statement does not meet. -/
+/- A group inside an atomic statement. Its members' activations hold no binding
+`s`, so the paths they pass select nothing there, and their rows read the
+binding of another activation: the premises that speak of either fail beside
+`MembersPassNoStateAt`. -/
 #eval expectEq "a group inside an atomic statement" (membersInState.failures, membersInState.opensBelow)
-  (["PassedPathsStandAt", "MembersPassNoStateAt"], false)
+  (["the conclusion", "RealizesCalls", "RowsStayLocalIn", "MembersPassNoStateAt", "PassedPathsStandAt"], false)
 
 /- The caller may take the element once the call has returned. Asked of every
 activation that ever ran, the conclusion would be false of this program, which
