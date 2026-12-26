@@ -16,10 +16,12 @@ fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
 /// elements at the loop's own index are apart and so are two disjoint ranges
 /// of it. Nothing tells it from a segment or from another formation, and a
 /// range that starts elsewhere in each round shares elements with the next.
+/// An indexed accumulator is a cell of an `Array` or `Slots`, so a histogram
+/// over the run is refused too.
 #[test]
 fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
     let table = permission_of(include_bytes!("all_of_segments.wf"));
-    for name in ["own", "own_formed_inside", "histogram"] {
+    for name in ["own", "own_formed_inside"] {
         let judged = only_loop(&table, name);
         assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{name}");
     }
@@ -33,7 +35,7 @@ fn elements_of_one_formation_of_all_are_apart_only_from_each_other() {
         "rows_fixed",
         "rows_chosen",
         "index_chosen",
-        "histogram_beside_segment",
+        "histogram",
     ] {
         let refused = denial(only_loop(&table, name), 2);
         assert!(matches!(refused, LoopDenial::SharedWrite { .. }), "{name}: {refused:?}");

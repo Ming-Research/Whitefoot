@@ -281,8 +281,8 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
 }
 
 /// Loops and calls over the elements of one `s.all`: a map through a run
-/// formed before the loop and one formed in each round, a histogram through
-/// each, and two calls on disjoint ranges. The segments have unequal lengths
+/// formed before the loop and one formed in each round, and two calls on
+/// disjoint ranges. The segments have unequal lengths
 /// and one is empty, and the results are read back through the segments.
 const ALL_OF_SEGMENTS_PROGRAM: &str = r#"fn fill(window: &[u64], value: u64) -> result: unit writes(window) {
   let count = window^.len;
@@ -306,28 +306,6 @@ fn map_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
     let all = &s^.all;
     if i < all^.len {
       set all^[i] = i;
-    }
-  }
-  return unit;
-}
-
-fn histogram(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
-  let all = &s^.all;
-  for (i in 0_u64..count) {
-    let at = iand(i, 7_u64);
-    if at < all^.len {
-      set all^[at] = all^[at] +wrap 1_u64;
-    }
-  }
-  return unit;
-}
-
-fn histogram_formed_inside(s: &Segments<u64>, count: u64) -> result: unit writes(s) {
-  for (i in 0_u64..count) {
-    let all = &s^.all;
-    let at = iand(i, 7_u64);
-    if at < all^.len {
-      set all^[at] = all^[at] +wrap 1_u64;
     }
   }
   return unit;
@@ -370,34 +348,20 @@ fn main() -> status: std::process::ExitStatus pure {
   set lengths.inner[1_u64] = 0_u64;
   set lengths.inner[3_u64] = 129997_u64;
   let s = box_segments_filled::<u64>(lengths: &lengths.inner[0_u64..4_u64], value: 0_u64);
-  histogram(s: &s.inner, count: 200000_u64);
-  histogram_formed_inside(s: &s.inner, count: 200000_u64);
-  let first = element(s: &s.inner, segment: 0_u64, at: 2_u64);
-  let later = element(s: &s.inner, segment: 2_u64, at: 4_u64);
-  let past = element(s: &s.inner, segment: 2_u64, at: 5_u64);
-  if first != 50000_u64 {
-    return std::process::exit_status(code: 1_u8);
-  }
-  if later != 50000_u64 {
-    return std::process::exit_status(code: 2_u8);
-  }
-  if past != 0_u64 {
-    return std::process::exit_status(code: 3_u8);
-  }
   halves(s: &s.inner);
   let left = element(s: &s.inner, segment: 3_u64, at: 29996_u64);
   let right = element(s: &s.inner, segment: 3_u64, at: 29997_u64);
   if left != 3_u64 {
-    return std::process::exit_status(code: 4_u8);
+    return std::process::exit_status(code: 1_u8);
   }
   if right != 5_u64 {
-    return std::process::exit_status(code: 5_u8);
+    return std::process::exit_status(code: 2_u8);
   }
   map(s: &s.inner);
   if s.inner.len == 4_u64 {
     let bad = wrong(run: &s.inner[3_u64], from: 70003_u64);
     if bad != 0_u64 {
-      return std::process::exit_status(code: 6_u8);
+      return std::process::exit_status(code: 3_u8);
     }
   }
   halves(s: &s.inner);
@@ -405,12 +369,12 @@ fn main() -> status: std::process::ExitStatus pure {
   if s.inner.len == 4_u64 {
     let bad = wrong(run: &s.inner[2_u64], from: 3_u64);
     if bad != 0_u64 {
-      return std::process::exit_status(code: 7_u8);
+      return std::process::exit_status(code: 4_u8);
     }
   }
   let last = element(s: &s.inner, segment: 3_u64, at: 129996_u64);
   if last != 199999_u64 {
-    return std::process::exit_status(code: 8_u8);
+    return std::process::exit_status(code: 5_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }

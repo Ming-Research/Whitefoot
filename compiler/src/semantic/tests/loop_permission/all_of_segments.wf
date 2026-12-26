@@ -200,24 +200,6 @@ fn histogram(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), wri
   return unit;
 }
 
-fn histogram_beside_segment(s: &Segments<u64>, order: &[u64]) -> result: unit reads(order), writes(s) {
-  if s^.len == 0_u64 {
-    return unit;
-  }
-  let one = &s^[0_u64];
-  let all = &s^.all;
-  let count = order^.len;
-  for (i in 0_u64..count) {
-    let at = order^[i];
-    if at < all^.len {
-      if 0_u64 < one^.len {
-        set all^[at] = all^[at] +wrap one^[0_u64];
-      }
-    }
-  }
-  return unit;
-}
-
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
