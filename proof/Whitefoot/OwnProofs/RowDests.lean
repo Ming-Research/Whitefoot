@@ -259,34 +259,6 @@ private theorem copied_origin (d : RowDone C P Ty) {q : Place} {p : RPlace Ty} {
   simp only [structural, Bool.not_true, Bool.false_or] at all
   exact target_origin d last hl (Bool.and_eq_true_iff.mp both).2 (List.all_eq_true.mp all l hl)
 
-/-- An update of either control saves the place its target selects in the
-store the row leaves, and passes what that place held. -/
-theorem update_passed {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store} {act : ActId}
-    {ctl : Control P} (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
-    (hm : callArgsMatch c prog val store act st0 evs rows ctl = true) (pending : ctl.pendingDest = [q])
-    {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    (last : evs.getLast? = some (.update p f args ws)) :
-    resolvePlace c.tc c.body val store act p = some (.one q) ∧
-      ∃ v, updateMatches c val store act st0 (stateBeforeLast c st0 evs) evs rows p [q] v = true := by
-  rcases update_call hc pending last with ⟨entry, actual, resume, rfl⟩ | ⟨name, actual, waits, writes, next, rfl⟩
-  · obtain ⟨_, dest, eq, selected⟩ := callArgsMatch_update last hm
-    obtain rfl : q = dest := (List.cons.inj eq).1
-    exact ⟨selected, callArgsMatch_value last hm⟩
-  · simp only [callArgsMatch, last, Bool.and_eq_true] at hm
-    have front := hm.1
-    split at front
-    · have old := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp front).1).2
-      refine ⟨?_, _, old⟩
-      unfold updateMatches at old
-      split at old
-      · rename_i dest selected
-        have eq : [q] = [dest] := beq_iff_eq.mp (Bool.and_eq_true_iff.mp old).1
-        rw [List.singleton_inj.mp eq]
-        exact selected
-      · cases old
-    · cases front
-
 /-- A place the row's control writes later, above a kept place, is a binding
 of the activation or held a value when the row started. -/
 private theorem dest_held (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (kept : k.kept z)
