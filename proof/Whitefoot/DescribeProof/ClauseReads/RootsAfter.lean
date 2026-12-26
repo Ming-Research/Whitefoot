@@ -60,7 +60,7 @@ theorem exit_alone {c : Ctx Ty} {a : AState Ty} {evs : List (Ev Ty)} (formed : n
     intro more
     have mem : Ev.scopeExit scopes ∈ evs.dropLast := by
       refine List.mem_of_getElem? (i := k) ?_
-      rw [List.getElem?_dropLast, if_pos (by omega)]
+      rw [List.getElem?_dropLast, ite_eq_left (by omega)]
       exact at'
     have := quiet _ mem
     simp [Ev.endsStep] at this
@@ -110,7 +110,6 @@ theorem exit_goes {pre : List (Ev Ty)} {scopes : List (List String)} (split : ev
   case create kind _ _ _ _ => cases kind <;> simp [last] at control
   all_goals simp [last] at control
 
-omit [DecidableEq Ty] in
 /-- The end of no binding ends no reference. -/
 theorem ended_none (c : Ctx Ty) (g : Holder Ty) : g.endedBy c (.scopeEnd []) = false := by
   simp [Holder.endedBy, invalidates]

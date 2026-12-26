@@ -85,6 +85,7 @@ and ended. -/
 def Retired (m : Machine P) (s : StrandId) (act : ActId) : Prop :=
   (∃ X, m.strand? s = some X ∧ X.frames = []) ∨ (act ∉ m.store.acts ∧ Allocated m act)
 
+omit [DecidableEq Ty] in
 theorem Retired.apart (reach : Reaches R.code R.env (Machine.start R.code) m) (h : Retired m s act) :
     ¬ Acts m s act := by
   rintro ⟨st, g, callers, found, _, frames, rfl⟩
