@@ -1046,10 +1046,7 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
   · have fit := rowLiveFit C P Ty d
     rw [d.output_after, ← (d.capturePositions d.node.evs).2.2.1] at fit
     exact fit
-  · have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
-      have h := d.toRowWhole.stepChecks.2
-      simp only [stepLeaves, Bool.and_eq_true] at h
-      exact h.1.1.1.1.1.1.1.1.1.1.1.1.1
+  · have ofit := d.toRowWhole.open_state d.reached
     have hs : boundState d.m.store d.f.act x = some q := by
       unfold Body.openState at ho
       rw [hb] at ho

@@ -63,6 +63,9 @@ theorem act_keeps {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {v : SValu
     obtain ⟨_, _, _, entry, took, place, _⟩ := taken
     exact ⟨entry, took, fun r ne => place r fun e => ne (by rw [e]; rfl)⟩
   | branch c truth site => exact same taken.2.2
+  | leave root =>
+    have left := taken.1
+    exact ⟨congrArg (·.entry) left, congrArg (·.took) left, fun r _ => congrArg (·.place r) left⟩
   | _ => exact same taken.1
 
 /-- Where the run admits a valuation before the acts, it admits one after them,

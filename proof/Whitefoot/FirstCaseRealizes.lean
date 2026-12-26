@@ -15,6 +15,8 @@ proved `ReleaseWalkOrder` among them (`firstCase_releaseWalkOrder`).
 - `firstCase_walk` tests at each machine that the step of every running frame
   realizes its node, which `realizes_of_walk` (`WalkRealizes.lean`) turns into
   the step clause; safety and progress use the same walk of the same code.
+  `firstCase_typedWalk`, the same walk with its path's creations, gives the
+  facts of the machines passed (`runPremises_of_walk`).
 - The premises on the program alone are kernel checks (`firstCase_static`,
   `firstCase_rebound`, `FirstCaseBodies.lean`).
 - A walk compares the walk a creation carries at the created value only. That
@@ -69,6 +71,13 @@ theorem share_of_created {P Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
           · cases last
         all_goals cases control
 
+/-- The types a program's nodes create shared objects with. -/
+def OwnProgram.creationTypes {Ty : Type} (prog : OwnProgram Ty) : List Ty :=
+  prog.flatMap fun b => b.nodes.filterMap fun node =>
+    match node.evs.getLast? with
+    | some (.share _ _ t) => some t
+    | _ => none
+
 /-- The one sharing of the first case is of a `u64`. -/
 theorem firstCase_creationTypes : firstCaseBodies.creationTypes = ["u64"] := by
   decide +kernel
@@ -105,8 +114,7 @@ def FirstCaseRealizes : Prop :=
 
 theorem firstCase_realizes : FirstCaseRealizes := by
   intro env
-  refine realizes_of_walk (types := fun _ => firstCaseBodies.creationTypes) firstCase_static (by decide +kernel)
-    firstCase_creationsWalk firstCaseCells_lawful (fun _ _ _ _ created => created.declared)
+  refine realizes_of_walk firstCase_static (by decide +kernel) firstCase_creationsWalk firstCaseCells_lawful
     firstCase_rebound firstCaseIns_eq firstCase_walk firstCaseNode_realized ?_ env
   -- The program asks for no separation, so no answer needs a ground.
   intro m _ _ _ _ _ _ fn j _ p q h
@@ -119,8 +127,9 @@ theorem firstCase_premises (env : Env) (m : Machine SourcePt)
     (hr : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
     RunPremises firstCaseCode env firstCaseCells firstCaseNoFacts firstCaseBodies firstCaseNodeOf
       (fun _ _ => firstCaseValues) m :=
-  runPremises_of_walk firstCase_realizes firstCase_walk firstCaseNode_realized firstCaseNode_live
-    (fun _ _ h => (firstCaseEndsWell_safety h).2.2) (fun _ _ _ => rfl) firstCase_consts env m hr
+  runPremises_of_walk firstCase_realizes firstCaseIns_eq firstCase_typedWalk firstCaseNode_realized
+    firstCaseNode_live (fun _ _ h => (Bool.and_eq_true_iff.mp h).1)
+    (fun _ _ h => by simpa using (Bool.and_eq_true_iff.mp h).2) (fun _ _ _ => rfl) firstCase_consts env m hr
 
 /-- The first case's run, as the statements of part L4 take it. -/
 def firstCaseRun (env : Env) : Realized SourceCodeK SourcePt String :=

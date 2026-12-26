@@ -175,6 +175,11 @@ import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesRealizes
+import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam
@@ -273,10 +278,13 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReferenceCounterexamples
+import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

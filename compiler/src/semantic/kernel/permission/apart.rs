@@ -1,9 +1,10 @@
 //! A counted loop's separation certificate [PAR-3]: the obligation that, for
-//! any two distinct values of the binder within its range, each pair of
-//! accesses of the two iterations of which one writes is disjoint or a pair
-//! of accumulating accesses of one cell whose reads and writes lie in the
-//! loop body. A call's accesses are its declared row, and no other
-//! function's body bears on the verdict.
+//! any two values of the binder within its range, the certificate's first
+//! name the lower and its second the higher, each pair of accesses, one of
+//! each iteration, of which one writes is disjoint or a pair of accumulating
+//! accesses of one cell whose reads and writes lie in the loop body. A call's
+//! accesses are its declared row, and no other function's body bears on the
+//! verdict.
 //!
 //! A certificate is judged in a state the fact sources have been run over:
 //! each pair of accesses is judged under what its two
@@ -101,11 +102,12 @@ fn attempt(
         }
     };
     let state = &mut *judged.state;
-    let Iterations::Counted(counted) = state.counted_loop(region)? else {
+    let Iterations::Counted(mut counted) = state.counted_loop(region)? else {
         return Ok(Apart::Gap(
             "the loop has no two iterations in the state of the fact sources".to_owned(),
         ));
     };
+    counted.ordered = true;
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
