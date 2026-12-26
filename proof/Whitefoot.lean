@@ -334,6 +334,9 @@ import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
 import Whitefoot.ConcurrencyProof.SerialMemberClose
+import Whitefoot.ConcurrencyProof.SerialRowShared
+import Whitefoot.ConcurrencyProof.SerialRowStore
+import Whitefoot.ConcurrencyProof.SerialRowMember
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending

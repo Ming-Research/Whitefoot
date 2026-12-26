@@ -210,6 +210,7 @@ import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
 import Fixtures.SerialOwed
+import Fixtures.SerialRows
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
 import Fixtures.MemberRows
