@@ -138,7 +138,7 @@ def siteRowReading (src : Source) (st : State (siteStateSetting src)) (r : Strin
 /-- The type of a name in scope, `scope` being the bindings in scope by source
 name. -/
 def scopedTy (src : Source) (f : SourceFn) (scope : List (String × String)) (x : String) : Option MT :=
-  (scope.lookup x).bind (secondCaseBindings src f).lookup
+  (scope.lookup x).bind fun r => (secondCaseBindings src f).lookup r
 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
@@ -347,16 +347,18 @@ the header is a fact of either state. -/
 def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
   let states := statesOf (c.without dropped) (siteDerives src)
+  let after := fun (q : SPt) (acts : List (Act (siteStateSetting src))) =>
+    (states.lookup q).map fun (st : State (siteStateSetting src)) => st.applyAll acts
   c.table.flatMap fun (p, i) =>
     match i with
     | .header e acts h =>
       if !m.holds fn p then []
       else
-        let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) => (states.lookup q).map (·.applyAll acts)
+        let nexts := ((c.nexts.lookup p).getD []).map fun (q, acts) => after q acts
         h.invariants.zipIdx.filterMap fun (inv, k) =>
           let one := { h with invariants := [inv] }
           let holds := !dropped.contains (p, k) &&
-            ((states.lookup e).map (·.applyAll acts)).any (fun st => one.batch.all (siteDerives src (baseBatchState st h))) &&
+            (after e acts).any (fun st => one.batch.all (siteDerives src (baseBatchState st h))) &&
             nexts.all fun st => st.any fun st => one.batch.all (siteDerives src (nextBatchState st h))
           if holds then none else some (p, k)
     | _ => []
@@ -383,7 +385,7 @@ def innerInvariants {σ : StateSetting} (fn : String) (m : SoloMember) (c : SrcC
 
 /-- The code entered through one member, with the invariants inside it that it
 derives by itself. Without one there is nothing to derive. -/
-def enter (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) (m : SoloMember) :
+def enterAlone (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) (m : SoloMember) :
     SrcCode (siteStateSetting src) :=
   let c := m.code fn c
   match innerInvariants fn m c with
@@ -394,6 +396,6 @@ def enter (src : Source) (fn : String) (c : SrcCode (siteStateSetting src)) (m :
 enclosing member in turn, the outermost first, and then through the member. -/
 def soloCode (prm : RowParams) (src : Source) (f : SourceFn) (ms : List SoloMember) :
     SrcCode (siteStateSetting src) :=
-  ms.foldl (enter src f.name) (siteSym prm src f)
+  ms.foldl (enterAlone src f.name) (siteSym prm src f)
 
 end Kernel
