@@ -21,11 +21,6 @@ open StateProof StateProof.Growing StateProof.ReadKey StateProof.CallReads
 
 variable {σ : StateSetting}
 
-/-- Each join input a target's conditions name is one the state's record of the
-join keeps, where the state has a record of the join. -/
-def InputsKept (st : State σ) (c : Cond) : Prop :=
-  ∀ w ∈ c, (∀ e ∈ st.joins, e.2.1 ≠ w.join) ∨ ∃ e ∈ st.joins, e.2.1 = w.join ∧ w.input ∈ e.2.2
-
 theorem holds_append (v : SValuation) (c d : Cond) : v.holds (c ++ d) = (v.holds c && v.holds d) := by
   unfold SValuation.holds
   exact List.all_append
