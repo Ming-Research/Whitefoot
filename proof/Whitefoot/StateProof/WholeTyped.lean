@@ -296,7 +296,8 @@ theorem run_typed (laws : StateLaws σ) (idx : String → Option Int) {o : Obser
     | measure m =>
       rw [observe_measure_range] at hx before
       obtain rfl := List.mem_singleton.1 hx
-      exact before _ (List.mem_singleton.2 rfl)
+      have length := before _ (List.mem_singleton.2 rfl)
+      exact length
     | index z => exact index o (sel el he) z x hx
     | every =>
       rw [observe_every_range] at hx
@@ -390,7 +391,8 @@ theorem row_selecting {eval : Term → Option Int} (r : RowRegion) {ty : σ.Ty} 
     pos x (List.mem_append_right _ hx)
   have group : ∀ g base, GroupGiven σ (fun x => eval (.name x)) g base →
       Selecting σ (fun x => eval (.name x)) (.group g :: suffix.map (stepOf eval)) base :=
-    fun g base given => ⟨steps_plain eval suffix, given, fun el _ => suffix_selecting suffix el suffixPos⟩
+    fun g base given => And.intro (steps_plain eval suffix)
+      (And.intro given fun el _ => suffix_selecting suffix el suffixPos)
   have given : ∀ (g : SRowSelection) (tc : TypeCells σ.Ty) (base : σ.Ty) (offs : Owned → Nat → Nat → List Nat),
       (∀ lo hi, g ≠ .interval lo hi) → SlotsGiven σ tc base g (fun x => eval (.name x)) offs →
         GroupGiven σ (fun x => eval (.name x)) g base := by
