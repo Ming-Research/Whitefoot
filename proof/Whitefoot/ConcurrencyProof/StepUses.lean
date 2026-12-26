@@ -817,7 +817,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
-    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
+    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨t, h, next, rfl, o, named, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
       ⟨ends, o, there, rfl | rfl⟩
     · exact (At.idle (c := c) (x := x) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
@@ -830,7 +830,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       split at shared <;> try contradiction
       rename_i positive
       exact ⟨ob, found, by simpa using positive⟩
-    · exact .begin ran seen
+    · exact .begin ran named seen
     · exact .complete held ran
     all_goals
       have there : m.obj? o ≠ none ∨ o ∈ x.holding := there.imp (fun some none => some (by
