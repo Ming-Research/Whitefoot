@@ -87,6 +87,17 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     intro caller at_ t entry given
     have given : (none : Option CallTarget) = some t := given
     cases given
+  host := by
+    intro caller at_ t fn writes ends given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
+
+/-- A host function that waits and takes no reference is one WAIT-3 lets a
+call start, so no reader gives one. -/
+theorem started_host (src : Source) : ¬ ReaderTexts
+    { listedParams with
+      target := fun _ _ => some { params := [], waits := true, copy := true, kind := .host "f" [] false } }
+    src := fun h => h.host "" 0 _ "f" [] false rfl rfl rfl rfl
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>
