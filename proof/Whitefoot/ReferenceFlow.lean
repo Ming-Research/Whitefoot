@@ -392,9 +392,9 @@ whose body rebinds it, `all` being its targets from every way to the header. -/
 def BoundTarget.crossed (x : BoundTarget) (loop : SPos) (r : String) (all : List BoundTarget) : BoundTarget :=
   if x.loop = some loop then x
   else
+    let arriving := (all.filter fun y => !decide (y.loop = some loop)).map (·.place)
     { x with
-      place := (x.place.bind fun q =>
-        ((all.filter fun y => !decide (y.loop = some loop)).mapM (·.place)).bind fun all => described loop r all q)
+      place := if arriving.any (·.isNone) then none else x.place.bind (described loop r (arriving.filterMap id))
       loop := some loop }
 
 /-- What a node's own step does to the variables' targets. -/
