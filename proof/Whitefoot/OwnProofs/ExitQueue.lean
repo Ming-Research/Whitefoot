@@ -222,8 +222,11 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) ∧
-      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+      ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ ∀ {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty},
+        R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+        R.stateAt fn j = some a → (b.decl? x).isSome = true →
+        b.isOwn x = true ∧ x ∉ (node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) a).live := by
+  obtain ⟨fn, j, from_, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
@@ -292,9 +295,16 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
           obtain rfl := Option.some.inj (body.symm.trans hb)
           exact disjoint reach hb hn output edge state eligible
     · intro pw hpw
-      obtain ⟨x, _, root, _⟩ := groups.concrete matched 0 pw.1
+      obtain ⟨x, eligible, root, _⟩ := groups.concrete matched 0 pw.1
         (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
-      exact ⟨x, root⟩
+      refine ⟨x, root, fun pt body nd' state decl => ?_⟩
+      obtain ⟨efn, ej⟩ := Prod.mk.inj (Option.some.inj (from_.symm.trans pt))
+      subst efn
+      subst ej
+      obtain rfl := Option.some.inj (hb.symm.trans body)
+      obtain rfl := Option.some.inj (hn.symm.trans nd')
+      obtain rfl := Option.some.inj ((Realized.stateAt_of (R := R) hb hi).symm.trans state)
+      exact eligible.declared written decl
 
 /-- Use the analysis of the actual edge even while the destination
 cannot run because releases are due. -/
@@ -312,6 +322,19 @@ theorem scope_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x :=
-  (scope_both reach run res []).2
+  fun pw mem => ((scope_both reach run res []).2 pw mem).imp fun _ h => h.1
+
+/-- A binding whose release a scope exit queues, where the body declares it, is
+an own-mode one that the analysis holds dead after the node's events. -/
+theorem scope_dead {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
+    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ ((b.decl? x).isSome = true →
+      b.isOwn x = true ∧
+        x ∉ (node.evs.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) a).live) :=
+  fun pw mem => ((scope_both reach run res []).2 pw mem).imp fun _ h => ⟨h.1, h.2 point body atNode state⟩
 
 end Kernel.ExitHistory
