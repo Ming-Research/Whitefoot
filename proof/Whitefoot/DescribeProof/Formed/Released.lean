@@ -102,6 +102,21 @@ theorem third_through {a : Arrival} {phase : Nat} (h : Third f.body pt.pos a.1.1
   · exact fun _ => .inl rfl
   · exact h
 
+theorem third_target {s : Tree} {established : List String} {k : Nat} {target : Option Arrival}
+    (h : ThirdTo f pt target) :
+    ThirdTo f pt (testTarget posInfo f pt.pos pt.phase established s k target) := by
+  unfold testTarget
+  cases target with
+  | none => exact third_none
+  | some t =>
+    intro a eq
+    simp only [Option.map_some, Option.some.injEq] at eq
+    split at eq
+    · rw [← eq]
+      exact third_through (h t rfl)
+    · rw [← eq]
+      exact fun _ => .inl rfl
+
 theorem third_mk {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} (h : ThirdTo f pt q) :
     To (Third f.body pt.pos) (mkEdge f pt established k q acts call owns) :=
@@ -113,9 +128,9 @@ theorem to_append {T : SPos → Nat → Prop} {xs ys : List (SymEdge σ)} (h : T
 theorem to_map {T : SPos → Nat → Prop} {xs : List (SymEdge σ)} (g : SymEdge σ → SymEdge σ)
     (kept : ∀ e, (g e).exit = e.exit ∧ (g e).dst = e.dst) (h : To T xs) : To T (xs.map g) := by
   intro e mem none_
-  obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 mem
+  obtain ⟨e0, inner, rfl⟩ := List.mem_map.1 mem
   rw [(kept e0).2]
-  exact h e0 mem ((kept e0).1.symm.trans none_)
+  exact h e0 inner ((kept e0).1.symm.trans none_)
 
 set_option maxHeartbeats 2000000 in
 theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree) (rd : ActReads σ)
@@ -147,16 +162,8 @@ theorem stmtEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     · exact third_into
     · exact hNext
   have hOnEdge : ∀ est (k : Nat), ThirdTo f pt (onEdge est k) := by
-    intro est k a h
-    simp only [onEdge] at h
-    unfold testTarget at h
-    obtain ⟨t, found, eq⟩ := Option.map_eq_some_iff.1 h
-    dsimp only at eq
-    split at eq
-    · subst eq
-      exact third_through (hTest k t found)
-    · subst eq
-      exact fun _ => .inl rfl
+    intro est k
+    exact third_target (hTest k)
   have hBranches : ∀ acts c, To (Third f.body pt.pos) (branches acts c) := by
     intro acts c
     exact to_append (hEdge _ _ _ _ _ (hOnEdge _ _)) (hEdge _ _ _ _ _ (hOnEdge _ _))
@@ -313,7 +320,7 @@ theorem symEdges_third (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
           · exact to_nil
         · split
           · refine to_map _ (fun e => ?_) (stmtEdges_third (pt := { pt with phase := 0 }) _ _ _ _ _ _)
-            cases call : e.call <;> simp [call]
+            cases e.call <;> simp
           · exact stmtEdges_third _ _ _ _ _ _
 
 end Kernel.DescribeProof.Formed

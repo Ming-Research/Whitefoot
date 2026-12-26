@@ -658,7 +658,8 @@ private theorem control {ctl : Control SourcePt} (h : applyControl env m st f ca
       | (cases h
          refine set (keep hm ?_) ?_
          · exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)
-         · refine hst.replaced (g := { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
+         · refine hst.replaced (g :=
+             { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
                origin := f.origin }) fr ?_ ?_ ?_ ?_ ?_ ?_ ?_
            · rfl
            · rfl
