@@ -1351,6 +1351,7 @@ import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.Chain
 import Whitefoot.DescribeProof.Forms.Narrowing
+import Whitefoot.DescribeProof.Forms.Carrying
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.EdgeEnd
 import Whitefoot.DescribeProof.CallerRecords
