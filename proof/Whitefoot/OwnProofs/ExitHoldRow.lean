@@ -99,7 +99,7 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
     R.nodeOf entry = some (fn', 0) → R.prog[fn']? = some cb → cb.results.length ≤ 1
 
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
-    {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
@@ -243,7 +243,7 @@ theorem pr_set_head {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {cal
 
 /-- A binding a frame's saved destination names is an earlier activation of the frame's
 own origin. -/
-theorem destsBelowAct (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
+theorem destsBelowAct {K : Machine P → Prop} (h : R.ReachedWith K m) {st : Strand P} (mem : st ∈ m.strands)
     {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
     (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
   obtain ⟨hbef, hne⟩ := StackOrder.destsBelow h mem f hf d hd
@@ -259,7 +259,7 @@ theorem destsBelowAct (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
 
 /-- No place that any strand's frame saves as a destination is the root of a binding of
 the running frame's activation: a frame saves only bindings of strictly older activations. -/
-theorem new_root_fresh (reach : R.Reached m) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+theorem new_root_fresh {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P} {callers : List (Frame P)}
     (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) {y : Strand P} (hy : y ∈ m.strands)
     {f2 : Frame P} (hf2 : f2 ∈ y.frames) {d : Place} (hd : d ∈ f2.dests) {x : String}
     (hroot : d.root = .binding f.act x) : False := by
@@ -282,7 +282,7 @@ theorem new_root_fresh (reach : R.Reached m) {st : Strand P} {f : Frame P} {call
 /-- No place a frame saves is the root of an open or awaited binding, where the bindings
 that are new are of the running frame's activation and the destinations saved are those
 of the frames before. -/
-theorem da_new (reach : R.Reached m) (hinv : HoldInv R m) {m₂ : Machine P} {st : Strand P}
+theorem da_new {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) {m₂ : Machine P} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
     (hnew : ∀ a x, Pr R m₂ a x → Pr R m a x ∨ a = f.act)
     (hdest : ∀ y ∈ m₂.strands, ∀ f2 ∈ y.frames, ∀ d ∈ f2.dests,
@@ -317,7 +317,7 @@ structure RowStep (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Fra
 control writes after the row is such a root. -/
 theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {callers : List (Frame P)}
-    (reach : R.Reached m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
     (hfr : st.frames = f :: callers) {a : ActId} {x : String} (hpr : Pr R m a x) :
     RootKept.Same (.binding a x) m.store u ∧
@@ -360,10 +360,10 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
 statement's binding: the outcome goes where a pending destination does, and
 each place the host writes holds a value, where such a binding holds a
 reference. -/
-theorem host_avoids {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+theorem host_avoids {K : Machine P → Prop} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {n : P}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {callers : List (Frame P)}
-    (reach : R.Reached m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.ReachedWith K m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es (.host name args waits dest writes n))
     (rf : RowFacts R f u (.host name args waits dest writes n) fn j b node)
     (hfr : st.frames = f :: callers) {a : ActId} {x : String} (hpr : Pr R m a x) :
@@ -543,7 +543,7 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
   · exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
       (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
 
-theorem scopeExit_out {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
     m₂.strands = setL M1.strands
       { st with frames := { f with point := n } :: callers,
@@ -555,8 +555,8 @@ theorem scopeExit_out {es : List Root} {rs : List (Place × (Owned → List ObjI
     | (cases h; done)
     | (cases h; first | rfl | (simp only [setStrand_strands, Machine.emit_strands] <;> rfl))
 
-theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    {s : StrandId} {es' : List RowEvent} (reach : R.Reached m) (hinv : HoldInv R m)
+theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es' (.scopeExit es rs n))
     (S : RowStep R m st f callers u (.scopeExit es rs n) M1 fn j b node)
@@ -773,7 +773,7 @@ theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (wl_join hmode' hfr' S.rf.point hk S.rf.body hlab)
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
-theorem atomicBegin_inv {o : ObjId} {hd : Atomic} {n : P} (reach : R.Reached m) (hinv : HoldInv R m)
+theorem atomicBegin_inv {o : ObjId} {hd : Atomic} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.atomicBegin o hd n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.atomicBegin o hd n) accs eff = .next m₂ e) : HoldInv R m₂ := by

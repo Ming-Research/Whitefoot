@@ -1,6 +1,6 @@
 import Whitefoot.SecondCase
 import Whitefoot.FirstCaseState
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateReading
 
 /-!
@@ -30,7 +30,8 @@ with its rule, owner and the points it is used at:
   parameter's whole referent [EFF-1];
 * the operation table's rows (L5): `secondCaseParams.operation`'s values,
   the comparison and truth rows by their names, and the exact `+`;
-* the one derivation (L9, #1205): the stand-in of `IntervalTheory.lean`.
+* the one derivation (L9): `ObligationProblem.derives`, whose
+  theory step and least bound the setting takes.
 -/
 
 namespace Kernel
@@ -140,6 +141,7 @@ def secondCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (secondCaseParams.operation row targs ws).toOption
@@ -152,16 +154,15 @@ def secondCaseStateSetting : StateSetting :=
     rowWrites := fun fn => if fn == "fill" then [("values", secondCaseWhole)] else []
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := IntervalTheory.contra secondCaseRelSetting
-    theorySup := IntervalTheory.sup secondCaseRelSetting
+    theoryContra := ObligationProblem.contra secondCaseRelSetting
+    theorySup := ObligationProblem.sup secondCaseRelSetting
     -- No type of the program has a field, a payload field or a `Box`'s content.
     partSteps := fun _ => []
     partDepth := 0 }
 
-/-- The derivation of the program's states: the stand-in of
-`IntervalTheory.lean`, until the one derivation replaces it (#1205). -/
+/-- The one derivation, of the program's states. -/
 def secondCaseDerives : State secondCaseStateSetting → Obligation → Bool :=
-  IntervalTheory.derives secondCaseStateSetting
+  ObligationProblem.derives
 
 /-! ## Typing -/
 

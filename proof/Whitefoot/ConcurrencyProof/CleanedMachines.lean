@@ -610,7 +610,7 @@ theorem soleWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     exact h.set rfl fun o d mem => absurd mem (none o d)
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h _ => h.same rfl
+  drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
@@ -640,6 +640,7 @@ theorem soleWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h
+  note := fun h => h.same rfl
   finish := fun h t ht o d mem => .inl (h t ht o d mem)
 
 /-- An object that exists keeps its kind. -/

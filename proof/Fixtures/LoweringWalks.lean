@@ -61,6 +61,20 @@ theorem fin_mapEntry {m bytes : Held} {k : Held → Row Pt} (hk : ∀ h, RowFini
   · exact fin_readKeyBytes _ _ fun _ => hk _
   · exact .outside _
 
+theorem fin_mapEntries {m keys : Held} {k : Held → Row Pt} (hk : ∀ h, RowFinishes Q (k h)) :
+    RowFinishes Q (Row.mapEntries m keys k) := by
+  unfold Row.mapEntries
+  split
+  · refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      split
+      · exact hk _
+      · exact .outside _
+    | _ => exact .outside _
+  · exact .outside _
+
 theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Sel → Row Pt}
     (hk : ∀ sel, RowFinishes Q (k sel)) : RowFinishes Q (stepRow b act sel s k) := by
   unfold stepRow
@@ -73,6 +87,12 @@ theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Se
     | exact fin_withSym fun _ => fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withWords _ _ _ fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => by split <;> first | exact hk _ | exact .outside _
+    | (split
+       · exact .outside _
+       · exact fin_withSym fun _ => fin_withSym fun _ => hk _)
+    | (split
+       · exact hk _
+       · exact .outside _)
     | (split
        · exact .read _ _ fun _ => fin_mapEntry fun _ => by split <;> first | exact hk _ | exact .outside _
        · exact .outside _)
@@ -145,6 +165,8 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
           | exact .write _ _ _ h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
+    | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>
+        fin_mapEntries fun _ => .write _ _ _ h
     | (split <;> first
         | exact fin_resolveRow fun _ => fin_onePlace fun _ =>
             fin_resolveRow fun _ => fin_onePlace fun _ =>

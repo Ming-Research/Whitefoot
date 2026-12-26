@@ -350,6 +350,9 @@ give the count in the store. [Block H](LEAN-L4.md#block-hs-parts) proves
 assuming race freedom. It takes reachable machine and frame agreement facts
 with the second invariant (`Realized.AgreedRun`) at every reached machine,
 and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
+A reachable machine there is one with the facts of the machines passed
+(`Realized.Reached`), which `reached_of_realizes` gives together with the count,
+from which functions wait and the fit of the states' contents besides.
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the
@@ -2220,18 +2223,18 @@ premise: a step takes its turn for exactly the ordered effects its events
 name, an end of an object's handle among them, each in the origin of its event.
 So the orders read from the trace give every step its turn.
 
-`StepsCommute` does not follow from the first form alone. Beyond it, it needs
-(inferred, no proof written): that two steps of different strands both allowed
-under one environment whose orders cover the machine are independent, their
-accesses by `SafeRuns`'s race freedom and their uses of one object by the
-orders, the order of shared effects and each object's order of handle ends
-giving at most one of them the turn; an argument of its own for a guard's
-evaluation beside another strand's claim, which `StepLabel.Independent` calls
-dependent and which both may be allowed, the evaluation making no ordered
-effect; and equal histories, which `Machine.Same` adds to `Machine.Alike` and
-which hold because at most one of the two steps takes a host effect under
-covering orders. Item 779 decides whether it takes the
-exchange statements as premises.
+`StepsCommute` does not follow from the first form alone, since two steps the
+inputs both allow may use one object, one of them ending a handle of it, and
+so not be independent. Its proof shows of two steps of different strands, both allowed
+under one environment whose orders cover the machine, the weaker
+`DrainedLabel.MayExchange`: accesses of the two that conflict would be a race,
+which `SafeRuns` excludes, and of any two of their events that use one object
+one only adds or ends a handle of it. A guard's evaluation that tests false and reads its
+words again makes no ordered effect, so the inputs would allow it beside
+another strand's claim, on which it depends; the premise that no guard names a
+one-word cell (`GuardsNameNoWord`) excludes it. The histories `Machine.Same`
+adds to `Machine.Alike` are equal because at most one of the two steps takes a
+host effect under covering orders. `LEAN-L12/779.md` says how it is proved.
 
 **The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
 proves determinism from a diamond over a step function, a path and an
@@ -2440,7 +2443,7 @@ effects. Each premise is to come from:
 | --- | --- | --- |
 | No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931, #1932, #1949 and #1950 (delivery #1929) prove them, and #822 joins them |
 | Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
-| Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
+| Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1921) |
 | No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]: `frozenHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
 | Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand: `cleanupHandlesFollow` (#1933), proved from the premises in [`LEAN-L12/1933.md`](LEAN-L12/1933.md) |
 
@@ -2541,8 +2544,9 @@ matter. For one site (`LevelSite.lower`):
   into its cell (`LevelSite.Open`), which `refInCell` shows is a condition.
 
 Seven statements between adjacent levels give the piece
-(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`); section 7 lists
-them. A step of the level above is matched by one of the level below, except
+(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`). All seven are
+proved, and with them the piece (`serialMatchesInOrder`,
+`ConcurrencyProof/SerialBackProof.lean`); section 7 lists them. A step of the level above is matched by one of the level below, except
 that a ready join of a differing site is matched by no step, its reduction
 being done below already. The statements name the source below
 (`StepSource.under`): the starter for a member of a differing site, and the same
@@ -2607,7 +2611,7 @@ names and leaves `X` open (section 8).
 | E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, in `FrameSample.lean`, two steps built side by side (`Pair`), on which F1 and F3 build, the whole conclusion of `FrameRepeatsFor` for a start, which F3 uses, and, as a trial, that for a share, which F2 deletes where it does not use it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
-| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements | only where a step reads the choice |
+| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`); proved outright by `serialMatchesInOrder` in `SerialBackProof.lean` (#1861) | nothing; it uses the theorems of the seven parts | only where a step reads the choice |
 | M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
 | M2a | 1869 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupMachines.lean`, `ConcurrencyProof/MemberSteps.lean` | the corrected statements of `CleanupTransfers`, those of its parts and those of a member's step, each decided on the fixtures; `distinct_of_reaches`, `drain_distinct`; `cleanupTransfers_of`, which gives `CleanupTransfers` (#1960); `MemberPair.mayPass` | the statements of M2a1 to M2a4, for `cleanupTransfers_of`; those of M2b1 and M2b2, for `MemberPair.mayPass` | no |
 | M2a1 | 1961 | `ConcurrencyProof/CleanupOrder.lean`, `CleanupReached.lean`, `CleanupSettle.lean`; states in `CleanupMachines.lean` | `CleanupsSettle`, proved, and `CleanupFinishes` from it; `Machine.SameButOwners.drained`; `cleanable_of_reaches` | the invariants, `ReachableWellFormed` | yes, in `CleanupReached.lean`, for what a strand owes |
@@ -4707,8 +4711,7 @@ and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 a step from two machines in `StepCongr.lean`, which `StepsIgnoreTraceAndCounts`
 shares; they take no frame lemma. The frame lemmas are the ones `StepsCommute`
 (item 779) needs; what it needs beyond block X's exchange lemma is in section 6
-("The exchange"). Item 779 may take these statements as premises instead of
-proving its own.
+("The exchange") and in `LEAN-L12/779.md`.
 
 **What the source rows give.** The construct table's rows include starts
 and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).

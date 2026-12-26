@@ -19,7 +19,7 @@ namespace Kernel
 
 /-- At a cut of the stack, no older frame has this activation. -/
 theorem framesDistinct : FramesDistinct := by
-  intro C P Ty _ _ R m sid st f reached running g mem same
+  intro C P Ty _ _ R _ m sid st f reached running g mem same
   obtain ⟨rest, head⟩ := running.2.2.2.2.2
   have order := (waitingStackOrder C P Ty R m reached).1 st
     (List.mem_of_find?_eq_some running.2.2.1) [] f rest head

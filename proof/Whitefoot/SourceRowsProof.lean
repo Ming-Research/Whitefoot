@@ -1,14 +1,17 @@
 import Whitefoot.SourceSites
+import Whitefoot.Determinism
 import Whitefoot.OwnProofs.Store
 
 /-!
 # Controls of source rows and overlap sites
 
-The two premises of part L12 that concern the whole code quantify over
-stores a walk from the entry need never see. We prove them on the rows.
+The premises of part L12 and of `InputsDetermineContexts` that concern the
+whole code quantify over stores a walk from the entry need never see. We prove
+them on the rows.
 Every argument a starting row passes is a value [WAIT-3]. The only rows
 that give overlap sites are the rows of `siteRow`, which list no cells.
 This also settles the premise about the cells at each machine of a run.
+An atomic statement's guard names no one-word cell [SHARE-2].
 
 An ordinary call or an overlap member can still take a reference. Only the
 starting row checks the result of `withArgs` for references.
@@ -77,6 +80,11 @@ theorem count (rel : OperandRelation R) (k l : Held → Row P) (hk : ∀ h, R (k
   simp only [withCount]
   split <;> first | exact hk _ | exact rel.outside _
 
+theorem entriesLength (rel : OperandRelation R) (k l : Place → List Place → Row P) (hk : ∀ q ks, R (k q ks) (l q ks))
+    (h : Held) : R (withEntriesLength k h) (withEntriesLength l h) := by
+  simp only [withEntriesLength]
+  split <;> first | exact hk _ _ | exact rel.outside _
+
 /-- An atom may use a place or a run, and a step of the place may use an
 atom. Each call decreases the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act : ActId)
@@ -107,12 +115,19 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       · exact place _ _ _ fun q => rel.consume q false hk
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ _ fun q => hk (.ref q)
+        | none =>
+          dsimp only
+          split
+          · split
+            · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
+            · exact rel.outside _
+          · exact place _ _ _ fun q => hk (.ref q)
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
           | exact place _ _ _ fun q => rel.read _ hk
           | exact place _ _ _ fun q => rel.read _ (rel.count _ _ hk)
+          | exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun _ _ => rel.read _ hk)
           | exact place _ _ _ fun _ => hk _
           | exact runOf _ _ _ (rel.count _ _ hk)
           | split
@@ -341,7 +356,8 @@ def RowParams.Owes (prm : RowParams) (src : Source) (act : ActId) (e : Place × 
     (∃ q ended rest, prm.remaining q act ended = some rest ∧ e ∈ rest) ∨ e.2 = prm.handleWalk
 
 /-- Besides the start and overlap properties, record where each function
-carried by a control came from, before considering any particular program. -/
+carried by a control came from, before considering any particular program.
+No row of the construct table launches a site or makes a self-tail transfer. -/
 def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Control P → Prop
   | .start entry args dest _ walk =>
@@ -352,6 +368,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail _ _ _ => False
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- The same of the row of one statement, whose atomic header is read from
@@ -367,6 +384,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | .create k w _ _ _ => ∃ path, prm.callee src path = .object (.create k w)
   | .scopeExit _ rel _ => ∀ e ∈ rel, prm.Owes src act e
   | .tail _ _ _ => False
+  | .overlap _ _ _ => False
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
@@ -617,7 +635,7 @@ theorem sourceRowWith_finishes (mk : SourcePt → List Passed → P) (prm : RowP
     RowFinishes Control.Plain (sourceRowWith mk prm src info pt act) := by
   apply (sourceRowWith_fromSource mk prm src info pt act).mono
   intro ctl h
-  cases ctl <;> first | exact h | exact h.1 | exact True.intro
+  cases ctl <;> first | exact h | exact h.1 | exact True.intro | exact h.elim
 
 /-- The join controls of a construct row, including those in its read and
 consumption continuations, satisfy the source's join conditions. -/
@@ -625,6 +643,25 @@ theorem sourceRowWith_joins (mk : SourcePt → List Passed → P) (prm : RowPara
     (info : PosLookup) (pt : SourcePt) (act : ActId) :
     RowFinishes (Control.SourceJoins mk prm src info pt) (sourceRowWith mk prm src info pt act) :=
   (sourceRowWith_origin_and_joins mk prm src info pt act).mono fun _ h => h.2
+
+/-- What a row guarantees at the start of an atomic statement: its guard names
+no one-word cell. -/
+def Control.NamesNoWord : Control P → Prop
+  | .atomicBegin _ h _ => h.words = []
+  | _ => True
+
+theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
+    (info : PosLookup) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.NamesNoWord (sourceRowWith mk prm src info pt act) := by
+  apply (sourceRowWith_fromSource mk prm src info pt act).mono
+  intro ctl h
+  cases ctl
+  case atomicBegin =>
+    have eq : _ = atomicHeaderBy info prm src pt act := h
+    show _ = []
+    rw [eq]
+    exact atomicHeaderBy_words info prm src pt act
+  all_goals exact True.intro
 
 theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) :
     RowFinishes Control.Plain (siteRow prm src s act) := by
@@ -654,7 +691,22 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     | exact .finish _ True.intro
     | split
 
-/-! ## Part L12's premises -/
+theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.NamesNoWord (Code.rowAt c pt act) := by
+  change RowFinishes Control.NamesNoWord (c.rowAt pt act)
+  unfold SiteCode.rowAt siteRow memberCallRow
+  repeat' first
+    | exact .outside _
+    | exact .finish _ True.intro
+    | exact sourceRowWith_namesNoWord _ _ _ _ _ _
+    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
+    | split
+
+/-! ## The premises about the code: of part L12, and of `InputsDetermineContexts` -/
+
+theorem siteCode_guardsNameNoWord (c : SiteCode) : GuardsNameNoWord c := by
+  intro pt act r s s' accs o h next run
+  exact own_execRow_finishes r (c.rowAt_namesNoWord pt act) run
 
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
   intro pt act r s s' accs entry args dest next walk h

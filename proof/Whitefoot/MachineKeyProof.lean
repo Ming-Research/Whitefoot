@@ -351,7 +351,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   set := fun k hs _ _ _ _ _ src _ h => Fixed.set rows h (k h) hs src
   emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
-  drop := fun k _ h => (k h).keep rfl rfl
+  drop := fun k _ _ h => (k h).keep rfl rfl
   write := fun k ok _ h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
   counts := fun k _ _ _ _ h => (k h).keep rfl rfl
   call := by
@@ -401,6 +401,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   reduce := fun k ok _ h => (k h).keep (OwnStep.reduceCells_strands _ ok) (cells_walks _ _ _ _ ok)
   results := fun k ok _ h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
   commit := fun k h => (k h).keep rfl rfl
+  note := fun k h => (k h).keep rfl rfl
 
 /-- Production changes the host mode and keeps the strand's queue.
 The host may also end the execution at any point. -/

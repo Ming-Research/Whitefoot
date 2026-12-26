@@ -182,9 +182,9 @@ def otherValues (act : ActId) (v : Held) : List Held :=
   let gone := Place.binding act "missing"
   let refs := match v with
     | .owned _ => [Held.ref gone]
-    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p [p] ks]
+    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p.run [p] ks]
     | .range b es ks =>
-      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone es ks, .range b es (b :: ks), .ref b ks]
+      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone.run es ks, .range b es (b :: ks), .ref b ks]
   (refs ++ [.owned .unit, .owned (u 9), .owned (boxed (u 9)), .owned (empty 2), .owned (.agg false 1 .nil)]).filter
     (· != v)
 
@@ -496,6 +496,44 @@ def guardPayload : Lowered :=
 
 def noGuardRead : String := "a guard reads a place that does not exist, holds no value or does not admit it"
 
+/-- An update of a window `w` or `v` whose second argument reads an entry of a
+map. The key's bytes are in `w`, so an update of `w` takes them before the
+argument reads them. The analysis judges the later arguments as after the
+target is taken, where the key's reference is no longer valid. -/
+def updatesKeySource (target : String) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  { prog := [
+      { results := ["Status"],
+        locals := [("m", "Map<u8>", .own), ("w", "Slots<u8>", .own), ("v", "Slots<u8>", .own),
+          ("k", "Range<u8>", .ref)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "w" (.leaf (lit bytes)), .init "v" (.leaf (lit bytes))] [2],
+          nd [.formRange "k" (B "w") 0 2] [3],
+          nd [.update (B target) 1 [.own (bare (at_ "m" [.key 5]))] []] [4],
+          nd [.scopeExit [["m", "w", "v", "k"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], results := ["Slots<u8>"],
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret [.leaf (mv (B "old"))] none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "w"))] }
+
+/-- An update of one field whose second argument reads a word of the field
+beside it, `set x.0 = f(move x.0, x.1.len);`. After the target is taken the
+binding `x` has a part with no value. -/
+def updatesBeside : Lowered :=
+  let window : Owned := full [boxed (u 1)]
+  { prog := [
+      { results := ["Status"],
+        locals := [("x", "Shelves", .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit (.agg false 0 (Parts.ofList [some window, some window]))))] [1],
+          nd [.update (at_ "x" [.field 0]) 1 [.own (bare (at_ "x" [.field 1, .measure Layout.len]))] []] [2],
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], results := ["Slots<Box<u64>>"],
+        nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
+
 /-- Each suspect with the reason it is stuck for and the premises that refuse
 it. -/
 def moreSuspects : List (String × Lowered × String × List String) :=
@@ -507,12 +545,15 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a callee that writes a constant", writesConstant, whyWriteUndefined, ["rowsCover"]),
    ("a guard that reads past the window", guardSlot 2, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
-   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"])]
+   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
+   ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead,
+      ["accepted", "RowsAttemptTheirNode"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=
   [("end take", takes (full [u 1, u 2]) ["x"]), ("no statement within", beginsWithin false),
-   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true)]
+   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true),
+   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside)]
 
 #eval expectEq "the further faultless programs"
   (moreSound.filterMap fun (n, L) =>
@@ -551,5 +592,40 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
     ((OwnStops.stop L).map (·.1), (missed L).contains "realizes",
       (OwnStops.unattempted L 60 (Machine.start L) []).contains (1, 1)))
   [(some noRead, true, false), (none, false, false)]
+
+/-! ## The premises of an event's later accesses -/
+
+/-- The premises of `missed` that `LaterAccessesDefined` does not take. A
+premise added to that statement is removed here. -/
+def notTakenLater : List String :=
+  ["resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
+    "ExitsWalkTheirType", "StartsWalkTheirType"]
+
+/-- Where a run is stuck for a reason of chapter 7's at an access of an event
+past its first, every boundary before an event of the row holding what
+`Boundary` says: the node, the event and the access, each counted from 0. -/
+def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
+  (sitesOf L).flatMap fun x =>
+    match execRow x.strand.reach x.row x.machine.store [] with
+    | .ok .. => []
+    | .stuck why =>
+      if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
+      let made := (x.cutsOf x.row).length - 1
+      (List.range x.node.evs.length).filterMap fun n =>
+        let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
+        if k < made && made < (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take (n + 1))).length then
+          some (x.frame.point, n, made - k) else none
+
+def allSuspects : List (String × Lowered) := suspects ++ moreSuspects.map fun (n, L, _) => (n, L)
+
+-- The check below reads a stop at a later access: the write of the state is
+-- the fourth access of its event.
+#eval expectEq "a later access under a read-only header" (stuckLater (assignsState true)) [((0, 2), 0, 3)]
+
+-- A code that meets what `LaterAccessesDefined` takes and is stuck at a later
+-- access of an event makes that statement false.
+#eval expectNone "codes that meet the premises of LaterAccessesDefined and are stuck at a later access"
+  (allSuspects.filterMap fun (n, L) =>
+    if !(stuckLater L).isEmpty && (missed L).all notTakenLater.contains then some s!"{n}: {missed L}" else none)
 
 end PartialRowsTesting

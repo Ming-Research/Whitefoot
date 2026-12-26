@@ -5,6 +5,11 @@ open Lake DSL
 -- is the only dependency; `lean-toolchain` pins the release.
 package «whitefoot-proof» where
   leanOptions := #[⟨`autoImplicit, false⟩]
+  -- Lean compiles a module with one thread, since the order in which several
+  -- finish can show in the `.olean`. A large check is built on several machines
+  -- and their products are put together, which needs equal bytes. As many
+  -- modules as there are processors are still compiled at once.
+  weakLeanArgs := #["-j1"]
 
 -- The active and draft models share a precompiled library with the fixtures.
 -- The model roots list every module of their respective models. Build every
@@ -23,6 +28,10 @@ lean_lib StandardAxioms
 -- The reader of the specifications' rule blocks that `coverage` and `runs`
 -- share.
 lean_lib SpecText
+
+-- The groups of checks of `lake exe runs` that have modules of their own.
+lean_lib RunChecks where
+  globs := #[.submodules `RunChecks]
 
 -- The overlaid verdict table, which `.github/check-spec-next.py --overlay`
 -- writes, as `syntax` and `runs` both have it written and read it.

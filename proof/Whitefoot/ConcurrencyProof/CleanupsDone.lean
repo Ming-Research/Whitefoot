@@ -772,7 +772,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ quiet _ admitted _ _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h _ => h.same rfl
+  drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
@@ -805,6 +805,7 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem tidyHost (s : StrandId) : HostWalk s (fun _ (m : Machine P) => Tidy m) where
   mark := fun h => h.same rfl

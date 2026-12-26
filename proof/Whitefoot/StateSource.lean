@@ -131,6 +131,10 @@ def exactRowFacts : String → List Term → Term → List Rel
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
   | _, _, _ => []
 
+/-- The row whose two operands may stand in either order for its results to be
+one value: the exact multiplication [STATE-3] (`tableOperation_mul_comm`). -/
+def exactRowCommutes (r : String) : Bool := r == "*"
+
 /-! ## Acts -/
 
 /-- The place a reference refers to: a root and the static path below it, a
@@ -313,12 +317,12 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
     return (as ++ ls ++ us ++ [form], src)
 
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
-being `b`: a run's length, of the reference to it, which a range step forms
+being `b`: the length of a run or of selected entries, of the reference to it, which a range step forms
 first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
 what the reference value it is reached through gives. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none
-  | fuel + 1, _, b, .elements =>
+  | fuel + 1, _, b, .elements | fuel + 1, _, b, .entries =>
     match runBorrow? b with
     | some run => (runActs rd (name ++ " run") fuel run (borrowOf b)).map fun (as, _) => as ++ [.lengthOf name (name ++ " run")]
     | none => do

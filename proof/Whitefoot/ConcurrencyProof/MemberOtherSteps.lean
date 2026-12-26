@@ -632,7 +632,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     | drop act => trivial
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
-  drop := fun h _ => h.same rfl rfl
+  drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
@@ -664,6 +664,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   reduce := fun h ok _ => h.calm (calm_reduces ok)
   results := fun h ok _ => h.calm (calm_results ok)
   commit := fun h => h.same rfl rfl
+  note := fun h => h.same rfl rfl
 
 /-- `Rel` is closed under what the host's steps compose. -/
 private theorem relHost (s : StrandId) : HostWalk s (Rel (P := P)) where
@@ -913,7 +914,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
     | drop act => exact .inr trivial
   emit := fun h _ _ => h.calm (calm_emit _ _ _)
   ended := fun h => h.of (h.rel.same rfl rfl) rfl
-  drop := fun h _ => h.of (h.rel.same rfl rfl) rfl
+  drop := fun h _ _ => h.of (h.rel.same rfl rfl) rfl
   write := fun h ok _ => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.of (h.rel.counts _ _) rfl
   call := fun h ho hx => h.of ((relWalk c env s).call h.rel ho hx) (Machine.emit_strands _ _ _)
@@ -938,6 +939,7 @@ private theorem tracedWalk (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.calm (calm_reduces ok)
   results := fun h ok _ => h.calm (calm_results ok)
   commit := fun h => h.of (h.rel.same rfl rfl) rfl
+  note := fun h => h.of (h.rel.same rfl rfl) rfl
 
 private theorem tracedHost (s : StrandId) : HostWalk s (Traced (P := P)) where
   mark := fun h => h.of (h.rel.same rfl rfl) rfl

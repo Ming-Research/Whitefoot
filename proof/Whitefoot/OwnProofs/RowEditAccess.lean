@@ -81,7 +81,7 @@ private theorem invalidations_survive {α : Type} (c : Ctx Ty) (a : AState Ty)
 theorem write_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     (h : Holder Ty) (valid : h.invalid = none) (kept : h ∈ (writeEffect c a p).holders) :
     h ∈ a.holders ∧ (((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
-      ∀ w ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefix c.tc c.proves w l = false) := by
+      ∀ w ∈ resolve a p, ∀ l ∈ h.targets, mayProperPrefixAt c w l = false) := by
   unfold writeEffect at kept
   split at kept
   · rename_i primitive
@@ -110,7 +110,7 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (checked : accessRejection c a p = none) (typed : c.body.placeTy c.tc p = some t)
     (kept : h ∈ (evStep c a (.pop p dest)).1.holders) :
     ∀ w ∈ resolve a p, ∀ l ∈ h.targets,
-      mayProperPrefix c.tc c.proves w l = false ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
+      mayProperPrefixAt c w l = false ∨ overlapsLoc c.tc c.proves l (w.extend [.part t .filled]) = false := by
   simp only [evStep, popStep, checked, typed] at kept
   let window := endWindowRefs c a p t (fun _ _ => false)
   have written : h ∈ (writeEffect c window (wholeOf dest)).holders := kept
@@ -119,7 +119,7 @@ theorem pop_survives (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (dest : String
     (fun w => .other fun l => intoWindow c t w l && !(false : Bool)) _ h valid before
   intro w hw l hl
   have test := survived.2 w hw l hl
-  cases above : mayProperPrefix c.tc c.proves w l with
+  cases above : mayProperPrefixAt c w l with
   | false => exact Or.inl rfl
   | true => exact Or.inr (by simpa [invalidates, intoWindow, above] using test)
 
@@ -202,7 +202,7 @@ private theorem keepsPathTests_of {strand origin : StrandId} {a : Access} {w : R
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
     (targets : w.targets.any (invalidates machineRel inv) = false)
-    (base : w.held.base.any (rangePathEnds inv) = false) :
+    (base : w.held.base.any (fun b => rangePathEnds inv b.toPlace) = false) :
     keepsPathTests strand origin a w = true := by
   unfold keepsPathTests
   rw [ev]
@@ -243,7 +243,7 @@ theorem write_tests {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : Ac
     {w : RowSelection Ty} (hx : l.selectsUnder c.tc val now act G xs)
     (hy : w.loc.selectsUnder c.tc val now act G y)
     (yt : y.places = w.targets) (yb : y.base? = w.held.base)
-    (static : mayProperPrefix c.tc c.proves l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
+    (static : mayProperPrefixAt c l w.loc = false) {p : Place} (hp : p ∈ xs.places) :
     (∀ q ∈ w.targets, machineRel.properPrefix p q = false) ∧
       ∀ b ∈ w.held.base, p.covers b = false := by
   obtain ⟨apart, missing⟩ := (cmp.2 G l w.loc xs y hx hy).1 static
@@ -367,6 +367,19 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
       have same : i = Layout.slots := by simpa using congrArg List.head? eq
       exact (hi same).elim
 
+omit [DecidableEq Ty] in
+/-- A descriptor word lies above no typed place. -/
+theorem path_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty} {ws : Path}
+    (word : wordPath tc t ws = true) (base : RowEdit.addressTy tc s rt q = some t)
+    (hx : RowEdit.addressTy tc s rt x = some ty) : (q.below ws).covers x = false := by
+  refine Bool.eq_false_iff.mpr fun cover => ?_
+  obtain ⟨root, m, path⟩ := ov_covers_iff.mp cover
+  have eq : x = q.below (ws ++ m) := by
+    obtain ⟨r, p⟩ := x
+    simp only [Place.below] at root path ⊢
+    rw [root, ← path, List.append_assoc]
+  rw [eq, RowEdit.word_route word base (List.prefix_refl ws) (wordPath_ne word) m] at hx
+  cases hx
 
 omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no storage. -/
@@ -395,23 +408,42 @@ theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 
 omit [DecidableEq Ty] in
 /-- A write at a primitive place changes nothing a placed position lies under:
-a word's storage is under no primitive place. -/
+what a word belongs to is under no primitive place. -/
 theorem primitive_no_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a q : Place} {t : Ty} (prim : tc.primitive t = true)
     (ha : RowEdit.addressTy tc s rt a = some t) (hq : RowEdit.Placed tc s rt q) :
     machineRel.properPrefix a q = false := by
   rcases hq with ⟨tq, hq⟩ | word
   · exact primitive_no_proper prim ha hq
-  obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
-  cases hpp : machineRel.properPrefix a (z.below [i]) with
+  obtain ⟨z, ws, u, rfl, path, base⟩ := wordPos_iff.mp word
+  cases hpp : machineRel.properPrefix a (z.below ws) with
   | false => rfl
   | true =>
     simp only [machineRel, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
       List.isPrefixOf_iff_prefix] at hpp
     obtain ⟨⟨root, lt⟩, pre⟩ := hpp
-    rcases cover_one (ov_covers_iff.mpr ⟨root.symm, pre⟩) with above | same
-    · rw [primitive_no_cover prim ha base] at above
-      cases above
+    rcases RowEdit.word_over path base (.inl ⟨t, ha⟩) (ov_covers_iff.mpr ⟨root.symm, pre⟩) with above | same
+    · obtain ⟨same, l, tail⟩ := ov_covers_iff.mp above
+      have eq : z = a.below l := by
+        obtain ⟨r, p⟩ := z
+        simp only [Place.below] at same tail ⊢
+        rw [same, tail]
+      by_cases empty : l = []
+      · subst empty
+        have eq : z = a := by simpa [Place.below] using eq
+        rw [eq, ha] at base
+        cases base
+        have plain := (wordPath_shape path).1
+        simp [prim] at plain
+      · have clear := primitive_no_proper prim ha base
+        have pos := List.length_pos_iff.mpr empty
+        have lt : a.path.length < z.path.length := by
+          rw [eq]
+          simp only [Place.below, List.length_append]
+          omega
+        simp only [machineRel, same, beq_self_eq_true, lt, decide_true, Bool.true_and,
+          List.isPrefixOf_iff_prefix.mpr ⟨l, tail⟩] at clear
+        cases clear
     · rw [same] at lt
       exact (Nat.lt_irrefl _ lt).elim
 

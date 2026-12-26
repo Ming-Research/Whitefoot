@@ -10,7 +10,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u v : Machine P}
   {accs : List Access} {eff : List Effect}
 
 theorem Executing.counted (r : Executing c env last m n u st f fs ctl)
-    (q : Quiet st.origin [] u v) (edit : Edit m st t) (counts : Counts)
+    (q : Quiet Any st.origin [] u v) (edit : Edit m st t) (counts : Counts)
     (acts : counts.acts = (u.counts f.origin).acts)
     (starts : counts.started = (u.counts f.origin).started)
     (eq : n = commit ((v.setCounts f.origin counts).setStrand t) eff) :
@@ -20,7 +20,7 @@ theorem Executing.counted (r : Executing c env last m n u st f fs ctl)
   · rw [r.origin, q.count]; exact starts
   · rw [r.origin]; exact eq
 
-theorem Executing.exit {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {pt : P}
+theorem Executing.exit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {pt : P}
     (r : Executing c env last m n u st f fs (.scopeExit ends rel pt))
     (run : Yields n (applyControl env u (running st) f fs (.scopeExit ends rel pt) accs eff)) :
     Advance c env last m n st.id := by
@@ -31,14 +31,20 @@ theorem Executing.exit {ends : List Root} {rel : List (Place × (Owned → List 
     obtain ⟨⟨q, walk⟩, hq, rfl⟩ := List.mem_map.mp hp
     obtain ⟨⟨a, w⟩, ha, eq⟩ := List.mem_map.mp hq
     cases eq
-    exact (r.operands.places a (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha, rfl⟩))).redirect
+    exact (r.operands.places a (List.mem_map.mpr ⟨_, ha, rfl⟩)).redirect
       r.safe
-  let w := if ends.isEmpty then u else u.emit st.id [.scopeEnd ends]
-  have q : Quiet st.origin [] u w := by
+  let gone := ends.map (Root.binding f.act)
+  let w := if gone.isEmpty then u else u.emit st.id [.scopeEnd gone]
+  have q : Quiet Any st.origin [] u w := by
     unfold w
     split
     · exact .refl _
-    · exact .emit _ _ _ (by simp [Kind])
+    · refine .emit _ _ _ ?_
+      intro k hk
+      obtain rfl := List.mem_singleton.mp hk
+      intro root mem
+      obtain ⟨name, _, eq⟩ := List.mem_map.mp mem
+      exact ⟨f.act, name, eq.symm, .inl (r.stack.head.origin.trans r.origin.symm)⟩
   simp only [applyControl] at run
   split at run
   · exact r.turn.quiet (r.quiet.trans q) (.go r.turn.ok r.frames pt safe) run
@@ -65,7 +71,7 @@ theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
 /-- The host-call counter advances before submission or immediate
 delivery. It leaves both sources of fresh identities unchanged. -/
 theorem Executing.hostStep (r : Executing c env last m n u st f fs ctl)
-    (q : Quiet st.origin [] (u.setCounts f.origin
+    (q : Quiet Any st.origin [] (u.setCounts f.origin
       { u.counts f.origin with hostCalls := (u.counts f.origin).hostCalls + 1 }) v)
     (edit : Edit m st t) (eq : n = commit (v.setStrand t) eff) :
     Advance c env last m n st.id := by
@@ -120,7 +126,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
     simp only [applyControl] at run
     split at run
     · rename_i w create
-      have q := Quiet.createObj (r.target dest List.mem_cons_self) create
+      have q := Quiet.createObj (N := Any) (r.target dest List.mem_cons_self) create
       let k := u.counts f.origin
       exact r.counted q (r.go pt) { k with creations := k.creations + 1 } rfl rfl run
     · cases run
@@ -128,14 +134,14 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
     simp only [applyControl] at run
     split at run
     · rename_i w share
-      have q := Quiet.shareObj (r.target dest List.mem_cons_self) share
+      have q := Quiet.shareObj (N := Any) (r.target dest List.mem_cons_self) share
       exact r.turn.quiet (r.quiet.trans q) (r.go pt) run
     · cases run
   | close handle dest pt =>
     simp only [applyControl] at run
     split at run
     · rename_i w ps close
-      obtain ⟨q, safe⟩ := Quiet.closeObj (stack := (f :: fs).map Frame.act) (r.target handle List.mem_cons_self)
+      obtain ⟨q, safe⟩ := Quiet.closeObj (N := Any) (stack := (f :: fs).map Frame.act) (r.target handle List.mem_cons_self)
         (r.target dest (List.mem_cons_of_mem _ List.mem_cons_self)) close
       rw [r.origin] at safe
       exact r.turn.quiet (r.quiet.trans q)
@@ -154,7 +160,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
     simp only [applyControl] at run
     split at run
     · rename_i w ps complete
-      obtain ⟨q, safe⟩ := Quiet.complete (stack := (f :: fs).map Frame.act) (o := st.origin) complete
+      obtain ⟨q, safe⟩ := Quiet.complete (N := Any) (stack := (f :: fs).map Frame.act) (o := st.origin) complete
       rw [r.origin] at safe
       exact r.turn.quiet (r.quiet.trans q)
         (.hold r.turn.ok r.frames [] false pt (fun _ => rfl)
@@ -181,9 +187,9 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
         · rename_i w hd
           have values : env.inputs.hostValues f.origin k writes = true := by
             simpa [Control.receivesValue, k, r.quiet.count] using r.operands.value
-          have out := Quiet.write (ids := []) (.inl (r.target dest List.mem_cons_self))
+          have out := Quiet.write (N := Any) (ids := []) (.inl (r.target dest List.mem_cons_self))
             (outcomeValue values) hd
-          have argsWritten := Quiet.hostWrites (st := st)
+          have argsWritten := Quiet.hostWrites (N := Any) (st := st)
             (fun p hp => r.target p (List.mem_cons_of_mem _ hp)) values hw
           simp only [Yields] at run
           subst run
@@ -198,7 +204,7 @@ theorem controls (c : C) (env : Env) (openEnd : last.ended = none) : Controls c 
       let k := u.counts f.origin
       have value : (env.inputs.inputValue f.origin k.inputs).targets = none := by
         simpa [Control.receivesValue, k, r.quiet.count] using r.operands.value
-      have q := Quiet.write (ids := []) (.inl (r.target dest List.mem_cons_self)) value write
+      have q := Quiet.write (N := Any) (ids := []) (.inl (r.target dest List.mem_cons_self)) value write
       exact r.counted q (r.go pt) { k with inputs := k.inputs + 1 } rfl rfl run
     · cases run
   | endExecution =>

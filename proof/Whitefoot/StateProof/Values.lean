@@ -381,6 +381,40 @@ theorem mapM_termOf {st : State σ} {f : RelFrame σ.toRelSetting} {memo : List 
         simp only [h3, ih]
         rfl
 
+theorem eq_of_pairs : ∀ (xs ys : List String), xs.length = ys.length →
+    ((xs.zip ys).all fun (x, y) => x == y) = true → xs = ys
+  | [], [], _, _ => rfl
+  | [], _ :: _, h, _ => by cases h
+  | _ :: _, [], h, _ => by cases h
+  | x :: xs, y :: ys, hn, h => by
+    rw [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at h
+    rw [eq_of_beq h.1, eq_of_pairs xs ys (Nat.succ.inj hn) h.2]
+
+/-- Two lists of operands `StateSetting.sameOperands` takes for one give a row
+one content, so the older result an application names holds what the row gives
+it. -/
+theorem sameOperands_content (hl : StateLaws σ) {memo : List (String × Option Held)} {r : String}
+    {xs ys : List String} (h : σ.sameOperands (· == ·) r xs ys = true) :
+    (xs.mapM (contentValue memo)).bind (σ.apply r) = (ys.mapM (contentValue memo)).bind (σ.apply r) := by
+  unfold StateSetting.sameOperands at h
+  rw [Bool.or_eq_true] at h
+  rcases h with h | h
+  · rw [Bool.and_eq_true] at h
+    rw [eq_of_pairs xs ys (eq_of_beq h.1) h.2]
+  · rw [Bool.and_eq_true] at h
+    obtain ⟨hc, h⟩ := h
+    obtain ⟨a, b, c, d, rfl, rfl, had, hbc⟩ :
+        ∃ a b c d, xs = [a, b] ∧ ys = [c, d] ∧ a = d ∧ b = c := by
+      split at h
+      · rw [Bool.and_eq_true] at h
+        exact ⟨_, _, _, _, rfl, rfl, eq_of_beq h.1, eq_of_beq h.2⟩
+      · cases h
+    subst had hbc
+    cases ha : contentValue memo a <;> cases hb : contentValue memo b <;>
+      first
+      | (simp [ha, hb]; done)
+      | (simp [ha, hb]; exact hl.row_commutes r _ _ hc)
+
 theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name r : String} {args : List String} {ty : σ.Ty} (hw : st.WellFormed = true)
     (hf : (Act.row name r args ty).formedIn st = true) (hc : CoversUnder σ st a v)
@@ -1174,7 +1208,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   have hof := versionOf_of_agreement hl hag
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
   obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
-  obtain ⟨es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
+  obtain ⟨_, es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
     rw [hpr, canon_of_has hw hhc]

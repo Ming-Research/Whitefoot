@@ -10,12 +10,15 @@
 
 mod adversarial;
 mod combinations;
+mod executed_exits;
 mod held_values;
 mod invariants;
 mod joined_values;
 mod left_out;
 mod listed_reads;
 mod measure_joins;
+mod merged_facts;
+mod nested_exits;
 mod probes;
 mod random_joins;
 mod read_arms;
@@ -24,6 +27,7 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod search_growth;
 mod shared_facts;
 mod stopped_joins;
 mod truth_tables;
@@ -101,8 +105,9 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
 /// What the join at `join` records, given the facts each of its inputs ends
 /// with, those inputs the basis finds contradictory left out.
 fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
-    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
-    bounds(state, join, inputs, &contradictory).expect("bounds")
+    let inputs = inputs.iter().map(|facts| facts.iter().cloned().collect()).collect::<Vec<_>>();
+    let (contradictory, _) = contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
+    bounds(state, join, &inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {
@@ -510,6 +515,26 @@ fn a_join_bounds_a_binding_by_each_input_s_affine_value() {
     let (point, node) = invariant_point(&kept, "sum");
     let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
     assert!(basis(&mut state, point, Some(&goal)).expect("a basis"), "{:?}", state.facts(point));
+}
+
+/// [STATE-4] the range of a type gives a join no form: each arm sets a `u8` to
+/// a result that is at most the old value, and at most 5 or 7. As a state
+/// form, `x <= 255` would have the margin 0 and stand in place of the interval
+/// form; the join records `x <= 7`, which the basis decides with no join
+/// probed, and not `x <= 6`.
+#[test]
+fn the_range_of_a_type_gives_a_join_no_form() {
+    for (bound, decided) in [(7, true), (6, false)] {
+        let items = format!(
+            "fn five(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 5_u8;\n}} {{\n  if v <= 5_u8 {{\n    return v;\n  }}\n  return 5_u8;\n}}\n\nfn seven(v: u8) -> r: u8 pure contract {{\n  ensures r <= v;\n  ensures r <= 7_u8;\n}} {{\n  if v <= 7_u8 {{\n    return v;\n  }}\n  return 7_u8;\n}}\n\nfn chosen(given: u8, flag: Bool) -> r: u8 pure {{\n  let x = given;\n  if flag {{\n    let low = five(v: x);\n    set x = low;\n  }} else {{\n    let high = seven(v: x);\n    set x = high;\n  }}\n  invariant small: x <= {bound}_u8;\n  return x;\n}}\n"
+        );
+        let (kept, records) = checked(&items, "chosen");
+        let mut state = kept.state().expect("the state forms");
+        invariants::walk(&kept, &mut state, Shortcuts::On);
+        let (point, node) = invariant_point(&kept, "small");
+        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        assert_eq!(basis(&mut state, point, Some(&goal)).expect("a basis"), decided, "{:?}", state.facts(point));
+    }
 }
 
 /// [STATE-4, DER-3] a join bounds a measure the function reads of a

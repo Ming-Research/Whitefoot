@@ -45,7 +45,7 @@ pub(super) fn alike(left: &Lin, right: &Lin, same: bool) -> Literal {
 }
 
 /// A disequality's two sides, and any other literal itself.
-fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
+pub(in super::super) fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
     match literal.rel {
         Rel::Ne => literal.complement().negation().into_iter().map(|side| vec![side]).collect(),
         _ => vec![vec![literal.clone()]],
@@ -53,30 +53,6 @@ fn ways_of(literal: &Literal) -> Vec<Vec<Literal>> {
 }
 
 impl Former<'_, '_> {
-    /// The ways `relation`, or its negation where not `positive`, can hold,
-    /// each a conjunction of literals the theory step reads [DER-3]: a
-    /// disjunction has one for each member, a disequality two, and what is
-    /// always so has the one with no literal.
-    pub(crate) fn ways(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Vec<Vec<Literal>>, StateFailure> {
-        let (relation, positive) = signed(relation, positive);
-        let ways = if is_any(relation, positive) {
-            let mut members = Vec::new();
-            if !self.members(relation, positive, false, &mut members)? {
-                return Ok(vec![Vec::new()]);
-            }
-            members.into_iter().map(|member| vec![member]).collect()
-        } else {
-            vec![self.literals(relation, positive)?]
-        };
-        Ok(ways
-            .into_iter()
-            .flat_map(|way| match way.as_slice() {
-                [only] => ways_of(only),
-                _ => vec![way],
-            })
-            .collect())
-    }
-
     /// `ways`, several of them as the one way that the truth value of their
     /// disjunction is `True`: each is a member, and a conjunction the
     /// negation of the disjunction of its literals' negations.
@@ -146,7 +122,7 @@ impl Former<'_, '_> {
 
     /// The one literal that is `relation`, or its negation where not
     /// `positive`: a combination's is what its truth value holds.
-    fn member(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+    pub(crate) fn member(&mut self, relation: &Relation<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
         let (relation, positive) = signed(relation, positive);
         Ok(match relation {
             Relation::True | Relation::False => constant(matches!(relation, Relation::True) == positive),

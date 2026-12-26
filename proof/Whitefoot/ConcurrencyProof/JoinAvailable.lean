@@ -323,17 +323,15 @@ theorem writeAt (r : StrandReach) (cl : Cell) :
       cl.reductionAccesses r := by
   cases family : cl.family <;> simp [Cell.reductionAccesses, family]
 
-/-- The separating judgment used for this particular pair, with its proof
-steps in the certified case. -/
+/-- The separating judgment used for this particular pair, in both orders,
+with its proof steps in the certified case. -/
 private theorem pairAt {o : StrandId} {site count i j : Nat} {a d : FootAccess Q}
     (fits : (V o site).fitsLaunch true count = true) (permitted : (V o site).permits J = true)
     (hi : i < count) (hj : j < count) (ne : i ≠ j)
     (ha : a ∈ ((V o site).member i).accesses) (hd : d ∈ ((V o site).member j).accesses) :
-    ∃ sep, pairOk sep ((V o site).acc J) a d = true ∧
-      ∀ x z, sep x z = .proved → J.separate x z = .proved ∨
-        ∃ l basis rels, V o site = .certified l ∧
-          judgeProofSteps (J.steps l) basis l.steps = .ok rels ∧
-          J.separateWith rels x z = .proved := by
+    ∃ sep, (sep = J.separate ∨ ∃ l basis rels, V o site = .certified l ∧
+        judgeProofSteps (J.steps l) basis l.steps = .ok rels ∧ sep = J.separateWith rels) ∧
+      pairOk sep ((V o site).acc J) a d = true ∧ pairOk sep ((V o site).acc J) d a = true := by
   cases view : V o site with
   | run ms =>
     rw [view] at fits permitted ha hd
@@ -344,18 +342,22 @@ private theorem pairAt {o : StrandId} {site count i j : Nat} {a d : FootAccess Q
     have ok := permitted i li j lj
     simp [ne, List.getElem?_eq_getElem li, List.getElem?_eq_getElem lj,
       Judges.pairPermits] at ok
+    have back := permitted j lj i li
+    simp [ne.symm, List.getElem?_eq_getElem li, List.getElem?_eq_getElem lj,
+      Judges.pairPermits] at back
     simp [SiteView.member, List.getD, li, lj] at ha hd
-    exact ⟨J.separate, ok.2 a ha d hd, fun _ _ h => .inl h⟩
+    exact ⟨J.separate, .inl rfl, ok.2 a ha d hd, back.2 d hd a ha⟩
   | loop it =>
     rw [view] at permitted ha hd
     simp [SiteView.permits, Judges.loopPermits, Judges.pairPermits] at permitted
-    exact ⟨J.separate, permitted.2 a ha d hd, fun _ _ h => .inl h⟩
+    exact ⟨J.separate, .inl rfl, permitted.2 a ha d hd, permitted.2 d hd a ha⟩
   | certified l =>
     rw [view] at permitted ha hd
     simp [SiteView.permits, Judges.certifiedPermits] at permitted
     obtain ⟨basis, rels, steps, pairs⟩ := steps_hold_of_certificate J l permitted.1
-    exact ⟨J.separateWith rels, pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd,
-      fun _ _ h => .inr ⟨l, basis, rels, rfl, steps, h⟩⟩
+    exact ⟨J.separateWith rels, .inr ⟨l, basis, rels, rfl, steps, rfl⟩,
+      pairOk_of_firstOverlapping_none _ _ _ pairs a d ha hd,
+      pairOk_of_firstOverlapping_none _ _ _ pairs d a hd ha⟩
 
 /-- How a child's write reaches the target: at a root of the child's own,
 or from above the target and under no original cell, since a write
@@ -614,7 +616,7 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
   obtain ⟨_, v, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
-  obtain ⟨sep, ok, reflects⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
+  obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
   have noAcc : accumulatingPair ((V b.frame.origin
       (b.before.counts b.frame.origin).sites).acc J) u.use v.use = false := by
     cases useU : u.use.cell? with
@@ -644,7 +646,8 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
   rcases locV with absent | ⟨r, t, hr, dt, td⟩
   · simp [absent] at ok
   have proof : sep q r = .proved := by simpa [hq, hr] using ok
-  have disjoint := facts.separation _ _ _ _ _ _ _ _ ne dx dt (reflects q r proof)
+  have disjoint := apart_of_proved facts.separation valid ne dx dt proof
+    (proved_of_pairOk ownU ownV (by rw [left, Bool.true_or]) noAcc hq hr back)
   have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
   simp [Place.overlaps, ov_covers_refl] at bad
 
@@ -706,7 +709,7 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
   obtain ⟨_, fb, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
   rw [ko, ks] at hu locU
   rw [lo, ls] at hv locV
-  obtain ⟨sep, ok, reflects⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
+  obtain ⟨sep, valid, ok, back⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
   have noAcc : accumulatingPair ((V b.frame.origin
       (b.before.counts b.frame.origin).sites).acc J) fa.use fb.use = false := by
     cases useV : fb.use.cell? with
@@ -739,7 +742,8 @@ theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c
   rcases locV with absent | ⟨r, t, hr, dt, td⟩
   · simp [absent] at ok
   have proof : sep q r = .proved := by simpa [hq, hr] using ok
-  have disjoint := facts.separation _ _ _ _ _ _ _ _ ne dx dt (reflects q r proof)
+  have disjoint := apart_of_proved facts.separation valid ne dx dt proof
+    (proved_of_pairOk ownU ownV (by rw [left, Bool.true_or]) noAcc hq hr back)
   have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
   simp [Place.overlaps, ov_covers_refl] at bad
 
@@ -1735,11 +1739,11 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
       apply defined _ ((targets.2 cl hc).2 a ha).2.1
       rw [atTarget ha]
       exact agree
-  · intro cl hc keyed
+  · intro cl hc
     obtain ⟨_, paused⟩ := wait.paused
     have current : m.strand? b.starter.id = some st := paused.id.symm ▸ wait.current
     have typed := (lawful facts wait.launch cl hc).2.2 m st ids ⟨facts.reached, .refl _⟩
-      current yframes yreach wait.waiting keyed
+      current yframes yreach wait.waiting
     cases family : cl.family with
     | op => exact typed
     | mark v =>

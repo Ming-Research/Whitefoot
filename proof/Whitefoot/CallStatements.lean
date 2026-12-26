@@ -78,7 +78,7 @@ def CallRowComposes : Prop :=
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
-        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
+        ∃ q ∈ r.accessPlaces a.writes m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
     ∀ (rs : List Owned) (g : Frame P) (rest : List (Frame P)) (gn : String) (k : Nat) (gf : Fn T K),
       ctl = .ret rs → st.frames = fr :: g :: rest → r.site g.point = some (gn, k) →
       prog.fn? gn = some gf →
@@ -110,7 +110,7 @@ row effects, and a footprint read of one argument against a row effect of
 another (`comparedPairs`). The callee's parameters select the places the
 arguments named there (`RefArgsRealized`), so two of the callee's paths
 covered at different parameters, one by a `writes` entry and the other by an
-entry or a read of its requirements (`selfFootprint`), lie inside a pair the caller
+entry or a read of its contract (`selfFootprint`), lie inside a pair the caller
 proved disjoint: by `ResolvedOverlapSound` for the state's answers, by this
 statement at the caller for the caller's own row. A kept position of a
 footprint read is `.same` at the node only where the state proves it equal

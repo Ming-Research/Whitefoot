@@ -17,7 +17,7 @@ puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
-(`Runs.lean`); the `#guard`s here check that the model gives each case the
+(`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
 -/
@@ -389,7 +389,7 @@ def setReleasesOld : Case where
 /-- `move holder.bytes` consumes the owner and leaves no part [WIN-3,
 PROV-7]. -/
 def fieldMove : Case where
-  id := some "type10-pos-owned-bytes-field"
+  id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
   oldRules := ["TYPE-10", "WIN-3"]
   modelRule := none
@@ -1372,7 +1372,7 @@ not. -/
 #guard heldAt arrayView (0, 3) fun _ s => s
 #guard !heldAt arrayView (0, 3) fun act s =>
   let v := Place.binding act "values"
-  s.setRoot (.binding act "view") (some (.range v [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
+  s.setRoot (.binding act "view") (some (.range v.run [v.below [Layout.slots, 0], v.below [Layout.slots, 0]]))
 
 /-- At the first step of `c`'s run at `pt`, the findings of the strand's
 frames (`stackChecks`), in the machine's store with `edit` applied to it. -/

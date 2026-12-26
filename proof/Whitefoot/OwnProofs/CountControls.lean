@@ -449,7 +449,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
     · rw [T.going] at c
       cases c
 
-theorem scopeExit {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : Whole R st.id m m₂) :

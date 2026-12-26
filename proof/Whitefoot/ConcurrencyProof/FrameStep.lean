@@ -1384,7 +1384,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
-  drop := fun h _ => h.drop _
+  drop := fun h _ _ => h.drop _
   write := fun h ok _ => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := fun h ho hx => h.call ho hx _ _
@@ -1400,6 +1400,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   reduce := fun h ok _ => Rel.reduceAll h ok
   results := fun h ok _ => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
+  note := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where
   record := rfl

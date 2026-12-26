@@ -109,7 +109,7 @@ def reader (c : SourceCodeK)
   typing _ := firstCaseTyping
   OverlapPlace := SitePlace
   judges _ := SiteCode.judges ⟨c, []⟩
-  views _ := SiteCode.views ⟨c, []⟩
+  views _ _ := .run []
   certified _ := []
   setting _ := firstCaseStateSetting
   stateParams _ := sp
@@ -254,7 +254,7 @@ theorem trusted {c : SourceCodeK} {sp : SourceStateParams firstCaseStateSetting}
     intro m₀ m s₀ s st₀ st f₀ f fn sig ty written _ entry
     cases entry
   choice := by
-    intro o n taken
+    intro _ _ _ _ _ _ _ _ taken
     cases taken
 
 /-! ## A reader that accepts too much -/
@@ -347,7 +347,6 @@ theorem zeroDivision_states :
       (missingCalls firstCaseParams undomained zeroDivisionCode.source undomainedSym).isEmpty &&
       (unformedCalls undomainedSym (statesOf undomainedSym firstCaseDerives)).isEmpty &&
       (unformedSteps undomainedSym firstCaseDerives (statesOf undomainedSym firstCaseDerives)).isEmpty &&
-      (sharedInputs undomainedSym).isEmpty &&
       headersPass undomainedSym firstCaseDerives &&
       (callRejections undomainedSym firstCaseDerives).isEmpty &&
       (stateRejections undomained zeroDivisionCode.source undomainedSym firstCaseDerives).isEmpty &&
@@ -357,7 +356,7 @@ theorem zeroDivision_states :
 theorem zeroDivision_accepted : misreader.Accepts program := by
   have states := zeroDivision_states
   simp only [Bool.and_eq_true, List.isEmpty_iff] at states
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, shared⟩, headers⟩, requirements⟩, refusals⟩, contexts⟩ := states
+  obtain ⟨⟨⟨⟨⟨⟨⟨flow, missing⟩, unformed⟩, steps⟩, headers⟩, requirements⟩, refusals⟩, contexts⟩ := states
   have record := zeroDivision_record
   simp only [Bool.and_eq_true, List.isEmpty_iff] at record
   exact {
@@ -373,7 +372,7 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
     calls := by
       intro f mem
       exact absurd mem List.not_mem_nil
-    complete := ⟨flow, missing, unformed, steps, shared⟩
+    complete := ⟨flow, missing, unformed, steps⟩
     headers := headersAccepted headers
     requirements := requirements
     states := refusals
@@ -442,7 +441,7 @@ theorem bodyLocal_unformed : (stepsUnformed bodyLocalCode).isEmpty = false := by
 accepted. -/
 theorem bodyLocal_not_accepted : ¬ (reader bodyLocalCode).Accepts program := by
   intro accepts
-  have none_ : stepsUnformed bodyLocalCode = [] := accepts.complete.2.2.2.1
+  have none_ : stepsUnformed bodyLocalCode = [] := accepts.complete.2.2.2
   have some_ := bodyLocal_unformed
   rw [none_] at some_
   cases some_

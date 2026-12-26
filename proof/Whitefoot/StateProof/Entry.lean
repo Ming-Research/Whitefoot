@@ -1819,10 +1819,12 @@ theorem available_roots {f : RelFrame σ.toRelSetting} (rs : List (RootEntry σ.
   cases hs : u.selection with
   | none =>
     simp only [hs] at H ⊢
-    unfold readHolds at H ⊢
+    refine ⟨?_, fun e he => H.2 e ((h _).trans he)⟩
+    have H1 := H.1
+    unfold readHolds at H1 ⊢
     rw [← readAt_roots f rs (.name u.root) false (fun y _ _ => h y),
       ← evalVal_roots f rs (.name u.root) (fun y _ _ => h y)]
-    exact H
+    exact H1
   | some b =>
     simp only [hs] at H ⊢
     obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H
@@ -1936,8 +1938,8 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
       cases hel
     | some el =>
       rw [he] at hel
-      have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
+      have hall : (es.all fun q' => b.covers q' &&
+          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some b.toPlace) (some (.range b es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'

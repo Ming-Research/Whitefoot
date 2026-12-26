@@ -22,11 +22,11 @@ def aPlace : Place := Place.binding ([], 0) "a"
 /-- The slot `k` of the storage binding `a` of activation 0. -/
 def slotOf (k : Nat) : Place := aPlace.below [Layout.slots, k]
 
-#guard derefStep (.range aPlace [slotOf 0, slotOf 1, slotOf 2]) (.index 1) == some (.inl (slotOf 1))
-#guard derefStep (.range aPlace [slotOf 0, slotOf 1, slotOf 2]) .len == some (.inr 3)
+#guard derefStep (.range aPlace.run [slotOf 0, slotOf 1, slotOf 2]) (.index 1) == some (.inl (slotOf 1))
+#guard derefStep (.range aPlace.run [slotOf 0, slotOf 1, slotOf 2]) .len == some (.inr 3)
 #guard derefStep (.ref (slotOf 0)) .whole == some (.inl (slotOf 0))
-#guard derefStep (.range aPlace [slotOf 0]) .whole == none
-#guard derefStep (.range aPlace []) .len == some (.inr 0)
+#guard derefStep (.range aPlace.run [slotOf 0]) .whole == none
+#guard derefStep (.range aPlace.run []) .len == some (.inr 0)
 
 /-- A body that formed `r = &a[i]` while `i` was 1, and then set `i` to 0. -/
 def capturedBody : Body T :=
@@ -60,7 +60,7 @@ def throughStore : Store :=
               (.binding ([], 0) "e", .owned (.agg false 1 (.full (u 4) .nil))),
               (.binding ([], 0) "ce", .ref (Place.binding ([], 0) "e")),
               (.binding ([], 0) "a", .owned (storage 3 3 0 [some (u 0), some (u 1), some (u 2)])),
-              (.binding ([], 0) "run", .range aPlace [slotOf 0, slotOf 1])] }
+              (.binding ([], 0) "run", .range aPlace.run [slotOf 0, slotOf 1])] }
 
 /-- The identity valuation: symbol `n` is `n`. -/
 def idVal : Valuation := Sym.own
@@ -88,7 +88,7 @@ def nestedBody : Body T :=
 
 #guard (edgeReleasesFor cells nestedBody { scope := ["a", "b", "c"], live := ["a", "b", "c"] }
     [["c"], ["a", "b"]] ([], 0)).1 ==
-  [Root.binding ([], 0) "c", Root.binding ([], 0) "a", Root.binding ([], 0) "b"]
+  ["c", "a", "b"]
 
 /-! ## References passed to an activation lie outside it
 
@@ -115,8 +115,8 @@ def passedStore (n : String) (held : Held) : Store :=
 #guard heldWellFormed (passedStore (tempName "arg" 1) (.ref (Place.binding callerAct "y"))) calleeAct
 -- An entry binding holding a range of no element based at the callee's own
 -- `x` breaks it; one based at the caller's `y` does not.
-#guard !heldWellFormed (passedStore (entryName "r") (.range (Place.binding calleeAct "x") [])) calleeAct
-#guard heldWellFormed (passedStore (entryName "r") (.range (Place.binding callerAct "y") [])) calleeAct
+#guard !heldWellFormed (passedStore (entryName "r") (.range (Place.binding calleeAct "x").run [])) calleeAct
+#guard heldWellFormed (passedStore (entryName "r") (.range (Place.binding callerAct "y").run [])) calleeAct
 
 /-! ## Through the relation language (part L7)
 
@@ -139,13 +139,13 @@ def relStore : Store := { roots := [(relRoot "a", .owned (RelProbe.arrV [10, 20,
 
 def relFrame (after : List EvKind) : RelFrame relSetting :=
   { entry := relStore, now := relStore,
-    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] ⟨some relA, []⟩,
-      .refBind (relRoot "p") [elemOf 2] ⟨none, []⟩, .refBind (relRoot "e") [] ⟨some relA, []⟩] ++ after).map
+    history := (([EvKind.refBind (relRoot "r") [elemOf 0, elemOf 1] ⟨some relA.run, []⟩,
+      .refBind (relRoot "p") [elemOf 2] ⟨none, []⟩, .refBind (relRoot "e") [] ⟨some relA.run, []⟩] ++ after).map
         fun k => ({ strand := [], kind := k, origin := [] } : Event)).toArray,
     roots := [
-      { name := "r", root := relRoot "r", held := .range relA [elemOf 0, elemOf 1],
+      { name := "r", root := relRoot "r", held := .range relA.run [elemOf 0, elemOf 1],
         ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },
-      { name := "e", root := relRoot "e", held := .range relA [],
+      { name := "e", root := relRoot "e", held := .range relA.run [],
         ty := (RelProbe.T.ref (.arr RelProbe.u64) : RelProbe.T) },
       { name := "p", root := relRoot "p", held := .ref (elemOf 2), ty := (RelProbe.T.ref RelProbe.u64 : RelProbe.T) }] }
 

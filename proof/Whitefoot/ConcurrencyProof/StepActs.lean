@@ -362,7 +362,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
   emit := fun h _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
-  drop := fun h d => h.drop d
+  drop := fun h d _ => h.drop d
   write := fun h ok _ => h.even (even_write ok)
   counts := fun h ho acts started _ => h.recount ho acts started
   call := by
@@ -393,6 +393,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.even (even_reduceCells ok)
   results := fun h ok _ => h.even (even_results ok)
   commit := fun h => h.even ⟨rfl, rfl⟩
+  note := fun h => h.even ⟨rfl, rfl⟩
 
 theorem actsHost (s : StrandId) : HostWalk s (Begins (P := P) s) where
   mark := fun h => h.even ⟨rfl, rfl⟩

@@ -673,7 +673,7 @@ theorem values_fit {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
     (atNode : b.nodes[j]? = some node) :
     controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } (val m f) prog node store
       m f ctl = true :=
-  hreal.2.2.2.2.2.2.2.2.2.2.2.2.1.1.2 m s st f store evs ctl fn j b node run live row point body atNode
+  hreal.2.2.2.2.2.2.2.2.2.2.2.2.1.2 m s st f store evs ctl fn j b node run live row point body atNode
 
 /-- Every value the environment gives a step of a realized run holds no
 reference (`HostValuesFit`). -/

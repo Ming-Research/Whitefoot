@@ -52,7 +52,7 @@ in its own bindings, but only values in an older binding. -/
 def EarlierRefs (n : Nat) (store : Store) : Prop :=
   ∀ z ∈ store.roots, RootBelow n z.1 → SelectionBelow n z.2.sel?
 
-private def TargetsBelow (n : Nat) (ts : List Place) (base : Option Place) : Prop :=
+private def TargetsBelow (n : Nat) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, RootBelow n q.root) ∧ ∀ b, base = some b → RootBelow n b.root
 
 section
@@ -107,7 +107,7 @@ private theorem EarlierRefs.step (h : EarlierRefs n st) {o : Option Sel}
           exact h.get ho he
         · exact ho
       rcases ov_one_shape (tc := tc) (val := val) (st := st) p s hs with
-        he | ⟨k, rest, he⟩ | ⟨es, he, slots⟩
+        he | ⟨k, rest, he⟩ | ⟨_, es, he, slots⟩
       · rw [he]; trivial
       · rw [he]; exact ho
       · rw [he]
@@ -118,10 +118,11 @@ private theorem EarlierRefs.step (h : EarlierRefs n st) {o : Option Sel}
       by_cases hs : s = .deref
       · subst s; exact ho
       rcases ov_elems_shape (tc := tc) (val := val) (st := st) b es s hs with
-        he | ⟨q, hq, he⟩ | ⟨es', sub, he⟩
+        he | ⟨q, hq, he⟩ | ⟨es', sub, he⟩ | ⟨_, _, he⟩
       · rw [he]; trivial
       · rw [he]; exact ho.2 q hq
       · rw [he]; exact ⟨ho.1, fun q hq => ho.2 q (sub.subset hq)⟩
+      · rw [he]; exact ho.1
 
 private theorem EarlierRefs.path (h : EarlierRefs n st) (ha : act.2 < n) (p : RPlace Ty) :
     SelectionBelow n (concretize tc val st act p) := by
@@ -264,7 +265,8 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     · refine List.any_eq_false.mpr fun q hq ended => ?_
       have low : RootBelow act.2 q.root := by
         rcases List.mem_append.mp hq with hb | hk
-        · exact below.2 q (by simpa [Held.support] using hb)
+        · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+          exact below.2 b (Option.mem_toList.mp hm)
         · exact keys r w hr hw q hk
       exact Bool.false_ne_true ((away q low).symm.trans ended)
 
@@ -560,7 +562,7 @@ private theorem pageBound (p : RPlace Ty) (t : Ty) (k : Nat) :
       simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 include ha hr in
-private theorem location (l : Loc Ty) (ts : List Place) (base : Option Place) :
+private theorem location (l : Loc Ty) (ts : List Place) (base : Option RunBase) :
     locHolds tc val v act l ts base = locHolds tc val u act l ts base := by
   have hc : concretizesB tc val v act l = concretizesB tc val u act l := by
     funext q
@@ -939,7 +941,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
   · cases last
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.facts where
   At u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := CalledBy R (EntriesRecorded u t) ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -1051,7 +1053,7 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.Reached.stack (h : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st) :
+theorem Realized.ReachedWith.stack (h : R.ReachedWith R.facts m) (live : m.ended = none) (hs : m.strand? s = some st) :
     StackBelow R m.store (m.counts st.id).acts st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)
@@ -1270,28 +1272,32 @@ private theorem rootSlot {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
     exact result
   · cases fit
 
-/-- A slot under a place that a frame above the waiting frames writes is in
-its storage's window wherever it holds a value. Down the waiting frames from
-the writer, each frame either holds the written place in a live binding of
-its own activation or covers it by a place it writes itself (`coverHeld`),
-and keeps it apart from the results the frame above it saves
-(`apartFromDest`), but at a whole local primitive binding, which holds no
-slot. The root frame writes nothing (`StackBelow.bottomWrites`), so the walk
-ends at the frame that owns the slot's storage. Its live binding fits but at
-the results the frames above it save, none of which covers the slot, so its
-window counts the slot filled (`slotOfFit`). -/
-private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {n : Nat}
-    {base : Place} {j : Nat} {u : Ty} {act : ActId} {y : String}
-    (whole : StackBelow R now n frames) (root : base.root = .binding act y)
-    (storage : RowEdit.storageAt R.tc m.store (R.rootTy frames m.store) base = some u)
-    (value : (m.store.get? (base.below [Layout.slots, j])).isSome = true) :
+/-- The root the place `z` is in fits its type but at places that do not cover
+`z`. -/
+def RootFits (R : Realized C P Ty) (m : Machine P) (frames : List (Frame P)) (z : Place) : Prop :=
+  ∃ t holes, R.rootTy frames m.store z.root = some t ∧
+    holdsFitExcept R.tc m.store t ⟨z.root, []⟩ holes = true ∧ ∀ d ∈ holes, d.covers z = false
+
+/-- The root of a place `z` under one that a frame above the waiting frames
+writes fits its type but at places that do not cover `z`. Down the waiting
+frames from the writer, each frame either holds the written place in a live
+binding of its own activation or covers it by a place it writes itself
+(`coverHeld`), and keeps it apart from the results the frame above it saves
+(`apartFromDest`), but at a whole local primitive binding, which has no part.
+The root frame writes nothing (`StackBelow.bottomWrites`), so the walk ends at
+the frame that owns the binding. The binding is live there and fits but at the
+results the frames above it save. -/
+private theorem ownerRoot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {n : Nat}
+    {z : Place} {t0 : Ty} {act : ActId} {y : String}
+    (whole : StackBelow R now n frames) (root : z.root = .binding act y)
+    (start : R.rootTy frames m.store z.root = some t0) (parts : R.tc.primitive t0 = false) :
     ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat),
       (∀ g ∈ callers, g ∈ frames) →
       R.SuspendedAgree m frames holes above callers → StackBelow R now k (above :: callers) →
-      (∀ d ∈ holes, d.covers (base.below [Layout.slots, j]) = false) →
+      (∀ d ∈ holes, d.covers z = false) →
       ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
-      ∀ q ∈ writeEntryPlaces m.store ba above.act, q.covers (base.below [Layout.slots, j]) = true →
-      slotFilled R.tc m.store (R.rootTy frames m.store) (base.below [Layout.slots, j]) = true := by
+      ∀ q ∈ writeEntryPlaces m.store ba above.act, q.covers z = true →
+      RootFits R m frames z := by
   intro callers
   induction callers with
   | nil =>
@@ -1316,9 +1322,9 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
         simp only [WaitingView.allows, Bool.and_eq_true] at hv
         obtain ⟨⟨coverH, liveH⟩, apartH⟩ := hv
         have destsClear (notPrim : ∀ t, bg.decl? y = some (t, .own) → act = g.act → R.tc.primitive t = false) :
-            ∀ d ∈ above.dests, d.covers (base.below [Layout.slots, j]) = false := by
+            ∀ d ∈ above.dests, d.covers z = false := by
           intro d hd
-          cases dc : d.covers (base.below [Layout.slots, j]) with
+          cases dc : d.covers z with
           | false => rfl
           | true =>
             exfalso
@@ -1345,19 +1351,9 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
             simp [overlaps_of_covers dc cover] at apart
         by_cases owner : act = g.act
         · subst owner
-          obtain ⟨addr, outer, _, _⟩ := RowEdit.storage_facts storage
-          obtain ⟨t0, ht0, route0⟩ := Option.bind_eq_some_iff.mp addr
+          have ht0 := start
           rw [root] at ht0
           have decl := StackOrder.own_declared (StackBelow.order whole) (sub g List.mem_cons_self) ht0 gpoint gb
-          have tprim : R.tc.primitive t0 = false := by
-            cases hp : R.tc.primitive t0
-            · rfl
-            · have nil := RowEdit.primitive_leaf hp route0
-              rw [nil] at route0
-              have eq : t0 = u := Option.some.inj route0
-              subst eq
-              rw [(Bool.or_eq_false_iff.mp outer).1] at hp
-              cases hp
           have live : y ∈ a.live := by simpa [liveHeld, qroot] using liveH
           obtain ⟨fn', j', b', a', gpoint', gbody, gstate, agrees⟩ := frame
           rw [gpoint] at gpoint'
@@ -1372,15 +1368,15 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
           simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at agrees
           have fitY := agrees.1.1.1.1.1 y live
           rw [decl] at fitY
-          have allClear : ∀ d ∈ holes ++ above.dests, d.covers (base.below [Layout.slots, j]) = false := by
+          have allClear : ∀ d ∈ holes ++ above.dests, d.covers z = false := by
             intro d hd
             rcases List.mem_append.mp hd with hd | hd
             · exact clear d hd
             · exact destsClear (fun t hdecl _ => by
                 rw [decl] at hdecl
                 cases hdecl
-                exact tprim) d hd
-          exact rootSlot (by rw [root]; exact ht0) storage value (by rw [root]; exact fitY) allClear
+                exact parts) d hd
+          exact ⟨t0, _, start, by rw [root]; exact fitY, allClear⟩
         · have lower : ∃ q' ∈ writeEntryPlaces m.store bg g.act, q'.covers q = true := by
             have ne : (act == g.act) = false := by simpa using owner
             simp only [coverHeld, qroot, ne, Bool.false_or] at coverH
@@ -1395,16 +1391,14 @@ private theorem ownerSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
           · exact destsClear (fun _ _ same => (owner same).elim) d hd
       · cases allows
 
-/-- The same of a slot in the state of a shared object the strand holds. Down
+/-- The same of a place in the state of a shared object the strand holds. Down
 the waiting frames from the writer, each frame either has the statement open
 that holds the object or covers the written place by one it writes itself.
 The state has the type of the open statement's binding but at the results the
 frames above that statement's frame save (`Realized.OpenFit`), and each
 frame between keeps its written place apart from those. -/
-private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {objects : List ObjId}
-    {base : Place} {j : Nat} {u : Ty} {o : ObjId} (root : base.root = .state o)
-    (storage : RowEdit.storageAt R.tc m.store (R.rootTy frames m.store) base = some u)
-    (value : (m.store.get? (base.below [Layout.slots, j])).isSome = true) (ho : o ∈ objects)
+private theorem stateRoot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {objects : List ObjId}
+    {z : Place} {o : ObjId} (root : z.root = .state o) (ho : o ∈ objects)
     (fits : R.StatesFit m.store frames objects [])
     (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
       ∀ o ∈ objects, R.rootTy frames m.store (.state o) = some t) :
@@ -1412,10 +1406,10 @@ private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
       frames = younger ++ above :: callers →
       R.SuspendedAgree m frames (younger.flatMap (·.dests)) above callers →
       StackBelow R now k (above :: callers) →
-      (∀ d ∈ younger.flatMap (·.dests), d.covers (base.below [Layout.slots, j]) = false) →
+      (∀ d ∈ younger.flatMap (·.dests), d.covers z = false) →
       ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
-      ∀ q ∈ writeEntryPlaces m.store ba above.act, q.covers (base.below [Layout.slots, j]) = true →
-      slotFilled R.tc m.store (R.rootTy frames m.store) (base.below [Layout.slots, j]) = true := by
+      ∀ q ∈ writeEntryPlaces m.store ba above.act, q.covers z = true →
+      RootFits R m frames z := by
   intro callers
   induction callers with
   | nil =>
@@ -1442,12 +1436,12 @@ private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
         have dests : (younger ++ [above]).flatMap (·.dests) = younger.flatMap (·.dests) ++ above.dests := by
           simp
         have allClear : ∀ d ∈ (younger ++ [above]).flatMap (·.dests),
-            d.covers (base.below [Layout.slots, j]) = false := by
+            d.covers z = false := by
           rw [dests]
           intro d hd
           rcases List.mem_append.mp hd with hd | hd
           · exact clear d hd
-          cases dc : d.covers (base.below [Layout.slots, j]) with
+          cases dc : d.covers z with
           | false => rfl
           | true =>
             have droot : d.root = .state o := (ov_covers_iff.mp dc).1.symm.trans root
@@ -1469,8 +1463,7 @@ private theorem stateSlot (h : R.Reached m) {now : Store} {frames : List (Frame 
             ⟨fn, r, bg, x, gpoint, gb, StateLanding.atomic_of_binder binder, label, decl⟩
           have fit := fits _ g rest next t inside o ho
           rw [List.nil_append] at fit
-          exact rootSlot (by rw [root]; exact typed _ g rest next t inside o ho) storage value
-            (by rw [root]; exact fit) allClear
+          exact ⟨t, _, by rw [root]; exact typed _ g rest next t inside o ho, by rw [root]; exact fit, allClear⟩
         · obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp lower
           rw [StackBelow] at stack
           exact ih (younger ++ [above]) g above.act.2 next (by rw [dests]; exact tail) stack.2.2.2 allClear
@@ -1598,10 +1591,52 @@ theorem RowDone.hostState (d : RowDone C P Ty) {name : String} {args : List Owne
   exact d.openHeld ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).hosts name args
     waits dest writes n ctl o ⟨q, mem, root⟩)
 
+/-- Under a place the running frame's row writes outside its activation, each
+place's root, where it has parts, fits its type but at places that do not cover
+that place: a waiting frame that owns the root keeps it so (`ownerRoot`), and
+so does the statement that holds the object of a state (`stateRoot`). -/
+theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty} (h : R.Reached m)
+    (all : R.AllAgree m) (history : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) {q z : Place} {t0 : Ty} (start : R.rootTy st.frames m.store z.root = some t0)
+    (parts : R.tc.primitive t0 = false) (holds : ∀ o, z.root = .state o → o ∈ st.holding)
+    (write : q ∈ writeEntryPlaces m.store b f.act) (cover : q.covers z = true) : RootFits R m st.frames z := by
+  obtain ⟨callers, frames⟩ := running.2.2.2.2.2
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some running.2.2.1
+  have whole := h.stack running.2.1 running.2.2.1
+  have stack := whole
+  rw [frames] at stack
+  have mode := running.2.2.2.2.1
+  have suspended : R.SuspendedAgree m st.frames [] f callers := by
+    have agree := all.2 running.2.1 s st running.2.2.1
+    rw [Strand.awaited_run mode, frames] at agree
+    rw [frames]
+    exact agree.2
+  cases root : z.root with
+  | binding act y =>
+    exact ownerRoot h whole root start parts callers [] f _
+      (fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg) suspended stack (fun _ hd => by cases hd)
+      fn j b point body q write cover
+  | state o =>
+    have fits := (history.fits st mem).1
+    rw [Strand.awaited_run mode] at fits
+    have typed : ∀ younger g older, st.frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
+        ∀ o ∈ st.holding, R.rootTy st.frames m.store (.state o) = some t :=
+      fun younger g older split t opened o ho => OpenStates.state_type h mem
+        ((Hold.hold_inv h).sh st mem) (fun _ hk => hk)
+        (by rw [split]; exact List.mem_append_right _ List.mem_cons_self) split opened ho
+    exact stateRoot h root (holds o root) fits typed callers [] f _ frames suspended stack
+      (fun _ hd => by cases hd) fn j b point body q write cover
+  | constant c =>
+    exact (writesNotConstant h callers [] f _ suspended stack fn j b point body q write c
+      ((ov_covers_iff.mp cover).1.symm.trans root)).elim
+  | _ =>
+    rw [root] at start
+    simp [Realized.rootTy, stackRootTy] at start
+
 /-- A slot outside the running frame's activation, under a place its row
 writes and holding a value where the row starts, is in its storage's window
-there: a waiting frame that owns its storage keeps it (`ownerSlot`), and so
-does the statement that holds the object of a state (`stateSlot`). -/
+there, since its root fits its type but at places that do not cover the slot
+(`writtenRoot`). -/
 theorem RowDone.entrySlot (d : RowDone C P Ty)
     (all : d.R.AllAgree d.m) {t z : Place} (value : (d.m.store.get? t).isSome = true)
     (holds : ∀ o, t.root = .state o → o ∈ d.st.holding)
@@ -1610,34 +1645,21 @@ theorem RowDone.entrySlot (d : RowDone C P Ty)
   apply slotFilled_of_storage
   intro base j u shape storage
   subst shape
-  obtain ⟨_, ended, found, _, mode, callers, frames⟩ := d.running
-  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some found
-  have stack := d.reached.stack ended found
-  have agree := all.2 ended d.strand d.st found
-  rw [Strand.awaited_run mode] at agree
-  have fits := (d.history.fits d.st mem).1
-  rw [Strand.awaited_run mode] at fits
-  have typed : ∀ younger g older, d.st.frames = younger ++ g :: older → ∀ t, d.R.OpenAs g t →
-      ∀ o ∈ d.st.holding, d.R.rootTy d.st.frames d.m.store (.state o) = some t :=
-    fun younger g older split t opened o ho => OpenStates.state_type d.reached mem
-      ((Hold.hold_inv d.reached).sh d.st mem) (fun _ hk => hk)
-      (by rw [split]; exact List.mem_append_right _ List.mem_cons_self) split opened ho
-  rw [frames] at agree stack storage fits typed ⊢
-  obtain ⟨_, suspended⟩ := agree
-  cases root : base.root with
-  | binding act y =>
-    exact ownerSlot (base := base) (j := j) d.reached stack root storage value callers [] d.f _
-      (fun g hg => List.mem_cons_of_mem _ hg) suspended stack (fun _ hd => by cases hd)
-      d.fn d.j d.b d.point d.body z write cover
-  | state o =>
-    exact stateSlot d.reached root storage value (holds o root) fits typed callers [] d.f _ rfl suspended stack
-      (fun _ hd => by cases hd) d.fn d.j d.b d.point d.body z write cover
-  | constant c =>
-    exact (writesNotConstant d.reached callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body z write c
-      ((ov_covers_iff.mp cover).1.symm.trans root)).elim
-  | _ =>
-    obtain ⟨addr, _⟩ := RowEdit.storage_facts storage
-    simp [RowEdit.addressTy, root, Realized.rootTy, stackRootTy] at addr
+  obtain ⟨addr, outer, _, _⟩ := RowEdit.storage_facts storage
+  obtain ⟨t0, start, route0⟩ := Option.bind_eq_some_iff.mp addr
+  have parts : d.R.tc.primitive t0 = false := by
+    cases hp : d.R.tc.primitive t0
+    · rfl
+    · have nil := RowEdit.primitive_leaf hp route0
+      rw [nil] at route0
+      have eq : t0 = u := Option.some.inj route0
+      subst eq
+      rw [(Bool.or_eq_false_iff.mp outer).1] at hp
+      cases hp
+  obtain ⟨t1, _, ty, fit, clear⟩ :=
+    writtenRoot (z := base.below [Layout.slots, j]) d.reached all d.history d.running d.point d.body start parts
+      holds write cover
+  exact rootSlot ty storage value fit clear
 
 /-- A reached entry target holds a value where the row starts: the frame
 agrees there with no place exempt (`entryTargetsFit`). -/

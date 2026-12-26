@@ -808,7 +808,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     emit := fun h quiet still =>
       ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
-    drop := fun h owed => ⟨w.drop h.1 owed, h.2.store (h.2.1.drop _)⟩
+    drop := fun h owed left => ⟨w.drop h.1 owed left, h.2.store (h.2.1.drop _)⟩
     write := fun h ok own => ⟨w.write h.1 ok own, h.2.write ok⟩
     counts := fun h ho ha hs hc => ⟨w.counts h.1 ho ha hs hc, h.2.counts _ _ hc⟩
     call := by
@@ -850,7 +850,8 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact le
     reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
     results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
-    commit := fun h => ⟨w.commit h.1, h.2⟩ }
+    commit := fun h => ⟨w.commit h.1, h.2⟩
+    note := fun h => ⟨w.note h.1, h.2⟩ }
 
 /-- The host marks the source of events but preserves their kinds. -/
 theorem Safe.mark (h : Safe m) (pre : a.trace.toList <+: m.trace.toList) :

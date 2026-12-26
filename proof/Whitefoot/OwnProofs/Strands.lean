@@ -773,7 +773,7 @@ theorem goto_strands {n : P} (h : applyControl env m1 st f callers (.goto n) acc
   cases h
   rfl
 
-theorem scopeExit_strands {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_strands {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env m1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
     ∃ ps, m₂.strands = setL m1.strands { st with frames := { f with point := n } :: callers, pending := ps } := by
   simp only [applyControl] at h

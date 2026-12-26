@@ -547,7 +547,7 @@ theorem known_header (k : Nat) (g : String) (l : Loc Ty) :
 
 open Joins in
 theorem stable_known (tc : TypeCells Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty)
-    (act : ActId) (ts : List Place) (base : Option Place) :
+    (act : ActId) (ts : List Place) (base : Option RunBase) :
     Stable (fun l => Joins.Resolved l ∧
       (locHolds tc val store act l ts base && l.knownTyped tc val store rt act) = true) := by
   intro t l p _ h hr hp hm

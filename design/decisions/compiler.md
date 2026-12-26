@@ -16,7 +16,7 @@ Acceptance and proof discharge follow only the active specification's numbered r
 - replaced: Keeping superseded system-inventory states behind compile-time switches for differential tests was on main; the owner changed it, because the compiler implements one specification, the active one, so such a switch has no consumer and only adds code paths.
 
 ### decision draft-shared-state-rules-run-beside-the-active-ones
-Only tests build by the draft: it rejects TYPE-2 cycles; the new checker's verdict, type invariants included, stands if every goal is answered and no loop has `apart`, or where active rules stop.
+Only tests build by the draft: it rejects TYPE-2 cycles; the new checker's verdict, conditions, type invariants and `apart` included, stands if every goal is answered, or where active rules stop.
 - rejected: an agent proposed keeping the draft's verdicts on the active checker and comparing the new checker's conclusions with the targets in a test; the owner rejected it, because the ledger check would not guard the matched cases and downstream programs would get no verdict of the new checker.
 - rejected: an agent proposed bringing the draft's shared-state rules to the front end, lowering, emitter and runtime in one work, as pull request 523 did; the owner rejected it, because six to seven thousand lines across four modules take long to review and to hold the merge order.
 - rejected: an agent proposed merging only the research record and bringing the one-object statement with its lowering after the new checker's state table, derivation and invariants; the owner rejected it, because its lowering would be rewritten and the ledger would have no checker until then.

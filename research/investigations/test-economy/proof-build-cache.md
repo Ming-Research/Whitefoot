@@ -906,4 +906,5 @@ gives 2,850 s, far past the 1,260 s above, and run 51087839293 built for 1,226.6
 build stage now stops at the later of its workflow's limit (1,260 s here, 1,800 s in `proof.yml`) and 300 s past its
 budget, so that a slow build is reported over budget before it is stopped. A fixed larger stop would be passed by the
 budget after about 5% more model. The `proof` jobs of both workflows have 90 minutes, and the engine waits 95 minutes
-for a fast request and 100 for a full workflow.
+for a fast request (170 since item 2051, [lean-split-fast.md](lean-split-fast.md)) and 100 for a full workflow (170 since
+item 2038, [lean-split-build.md](lean-split-build.md)).

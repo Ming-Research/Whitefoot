@@ -239,15 +239,16 @@ def clauseOnAX (asRequirement : Bool) : Boundary FTy Clause :=
   if asRequirement then bnd [refP "a", refP "b"] [ent .writes "b" []] (reqs := [clause])
   else { bnd [refP "a", refP "b"] [ent .writes "b" []] with ensures := [clause] }
 
--- FN-4: "A call through the formal compares only the formal's row and its
--- contract-read footprint [EFF-5]", and an actual's requirements "are derived
--- from the formal's alone". Every caller compared `b` (written) with a
--- requirement's read of `a.x`, so `helper(p: b, q: a.x)` is admitted; a
--- postcondition's read of `a.x` may be one only an actual makes, which no
--- caller through a formal compared, so the same call is refused.
+-- EFF-5: a caller by name compares `b` (written) with every read of `a.x` the
+-- contract makes, in a requirement or in a postcondition; a call through a
+-- formal compares it too, since the formal's row or contract names every place
+-- an actual's contract reads [FN-4]. So `helper(p: b, q: a.x)` is admitted for
+-- either clause, and refused where no clause reads `a.x`.
 #guard (callCheck helperProg (clauseOnAX true) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
 #guard (callCheck helperProg (clauseOnAX false) (overlapAt []) 0
+  { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isNone
+#guard (callCheck helperProg (bnd [refP "a", refP "b"] [ent .writes "b" []]) (overlapAt []) 0
   { callee := "helper", args := [refArg "b", refArg "a" [.field "x"]] }).isSome
 
 /-- `caller(x, y)` writes `x.a` and reads `y`. -/

@@ -533,11 +533,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let m := m.setCounts o { c with sites := c.sites + 1 }
     if env.overlap o c.sites then
       let (m', ids) := startMembers m s o c.sites cells st.reach 0 members
-      .next (m'.setStrand { st with mode := .joining ids cells next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with mode := .joining ids cells next }) eff
     else
       let (m', fs) := inOrderMembers m o c.sites 0 members
       let m' := m'.emit s ((fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args)
-      .next (m'.setStrand { st with frames := fs ++ here next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with frames := fs ++ here next }) eff
   | .create kind walk value dest next =>
     let c := m.counts o
     match create m s st.writes (o, c.creations) kind walk value (st.reached dest) with
@@ -560,7 +560,8 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
   | .scopeExit ends rel next =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if rel.all fun (p, _) => ({ kind := .consume, place := p } : Access).admitted st.writes then
-      let m := if ends.isEmpty then m else m.emit s [.scopeEnd ends]
+      let gone := ends.map (Root.binding f.act)
+      let m := if gone.isEmpty then m else m.emit s [.scopeEnd gone]
       .next (m.setStrand { st with frames := here next,
                                    pending := st.pending ++ rel.map fun (p, w) => Pending.release p w }) eff
     else .stop (.stuck "a release of a place whose root does not admit its consumption")

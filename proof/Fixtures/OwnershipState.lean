@@ -334,10 +334,16 @@ private def handleAtCall (asWindow : Bool) : Lowered :=
         nd [.scopeExit [["h"]]] [4],
         nd [retUnit] []] }] }
 
+/-- Each object with a record, at each type of `types`. -/
+private def createdAt (types : List T) (m : Machine Pt) : List (ObjId × T) :=
+  m.walks.flatMap fun (o, _) => types.map (o, ·)
+
 /-- Run the walk's test at one machine independently of the diagnostic
-checks in the fixture runner. -/
+checks in the fixture runner. Each program here creates its one object with a
+word. -/
 private def realized (l : Lowered) (m : Machine Pt) : Bool :=
-  realizedAt l cells l.prog l.pr some Sym.own l.insOf m
+  realizedAt l cells l.prog l.pr some Sym.own l.insOf m &&
+    beginsTyped l cells l.prog some (createdAt ["u64"] m) m
 
 /-- The entry frame, formation sources, the walk's test and the first
 reported failure at this begin, of a run that meets the premises or is a
@@ -381,7 +387,8 @@ private def declarationInputs : Option (List (Bool × Bool)) := do
   guard (key == o && ["v", "earlier"].all (fun x => s.root? (.binding f.act x) == some (.ref q)) &&
     ["u64", "u8"].all (fun t => fitsTy cells t v && (releaseWalk cells t v).isEmpty))
   let check := fun (candidate : Lowered) (now : Machine Pt) =>
-    (strandStatesB candidate cells candidate.prog some (fun _ => ["u64"]) now st, realized candidate now)
+    (strandStatesB candidate cells candidate.prog some now st &&
+      beginsTyped candidate cells candidate.prog some (createdAt ["u64"] now) now, realized candidate now)
   let vary := fun (old handle binder : T) =>
     let locals := b.locals.map fun (x, t, mode) =>
       (x, if x == "earlier" then old else if x == "k" then handle else if x == "v" then binder else t, mode)
@@ -456,7 +463,7 @@ private def fieldInputs (j : Nat) : Option (List (Bool × Bool)) := do
     let v := Owned.agg false 0 (Parts.ofList [a, b])
     let after := s.setRoot q.root (some (.owned v))
     (openStateFit atNode.1 m.store after f.act atNode.2.2 ctl,
-      stepRealizesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
+      rowPassesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
         (rowStoreBefore l m st f) st.frames (.ok after es ctl))
   let inner := some (strct [u 1])
   let word := some (u 2)
@@ -517,7 +524,7 @@ private def slotInputs : Option (List Bool) := do
   let z := q.below [Layout.slots, 1]
   let inBlock := bindingSlotOk cells m.store b f s rt
   let atBegin := bindingSlotOk cells m.store b { f with point := (0, 1) } s rt
-  let empty := Held.range q []
+  let empty := Held.range q.run []
   let view : Body T := { locals := [("r", "Range<u64>", .ref)] }
   guard (s.holds a && s.holds z && empty.targets == some [] && rt q.root == some "Slots<u64>")
   return [slotFilled cells s rt a, slotFilled cells s rt z, inBlock a, inBlock z, atBegin z,
@@ -613,7 +620,7 @@ private def deadBinderRow (window : Owned) : Option (Bool × Bool × Bool × Boo
   let result := execRow st.reach (l.rowAt (1, 6) f.act) s []
   return (agreesIn l (1, 6) (fun _ _ => s),
     targetsShared cells Sym.own s (frameTypes l st.frames s) c.body f.act target a,
-    stepRealizesAt (some (c, a, node)) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 1 s f.act
+    rowPassesAt (some (c, a, node)) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 1 s f.act
       (rowStoreBefore l n st f) st.frames result,
     holdsFitExcept cells s "Shelves" q [],
     ((rowFindings cells l [] n st f).map (·.1)).eraseDups)

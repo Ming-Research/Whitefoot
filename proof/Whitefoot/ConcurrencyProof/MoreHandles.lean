@@ -378,6 +378,10 @@ theorem setCounts (h : Fewer g T V a b) (s : StrandId) (c : Counts) :
     Fewer g T V (a.setCounts s c) (b.setCounts s c) :=
   ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.setCounts s c, h.trace, h.kinds⟩
 
+theorem noteLaunch (h : Fewer g T V a b) (o : StrandId) (site : Nat) (pt : P) :
+    Fewer g T V (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => m.noteLaunch o site pt, h.trace, h.kinds⟩
+
 theorem push (h : Fewer g T V a b) (st : Strand P) :
     Fewer g T V { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } :=
   ⟨h.fits, h.store, h.kept, h.obj, by simp only [List.map_append, h.strands], h.core, h.trace, h.kinds⟩
@@ -1336,12 +1340,12 @@ theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (ne
   simp only [applyControl, h.counts, StepCongr.changeSteps_reach]
   split
   · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
-    apply hp.install
+    apply (hp.noteLaunch _ _ _).install
     rw [hi]
     rfl
   · obtain ⟨hp, hi⟩ := hc.inOrder f.origin c.sites 0 ms
     rw [hi]
-    exact (hp.emit _ _).install rfl
+    exact ((hp.emit _ _).noteLaunch _ _ _).install rfl
 
 theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o)
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
@@ -1388,7 +1392,7 @@ theorem ctlClose (p d : Place) (next : P) :
     · simp only [hl, hr]
       exact he.install (by simp only [strip, List.filter_append]; rw [hp])
 
-theorem ctlScopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P) :
+theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.scopeExit ends rel next) xs es)
       (applyControl env b st f fs (.scopeExit ends rel next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]

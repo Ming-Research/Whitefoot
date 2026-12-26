@@ -130,26 +130,30 @@ def Boundary.invariantReads [TypeSys T] (b : Boundary T K) (requirement : Bool) 
       TypeSys.invariantReads p.type p.name requirement
     else []
 
-/-- What a boundary's requirements read through its reference parameters, the
-written ones and the invariants its parameters' types carry. -/
-def Boundary.requirementReads [TypeSys T] [ContractReads K] (b : Boundary T K) : List FootRead :=
-  b.requires.flatMap ContractReads.reads ++ b.invariantReads true
+-- spec EFF-5 9e341efd0a0e24fe
+/-- Whether a contract read is of the length of a parameter of either
+range-reference kind, which the reference's formation captured [REF-4], so
+that no write changes it and the read is of no place. -/
+def FootRead.isCapturedLength (params : List (BoundaryParam T)) (r : FootRead) : Bool :=
+  r.steps == [.plain (.measure "len")] && params.any fun p => p.name == r.param && p.mode == .rangeRef
 
 /-- What a boundary's requirements and postconditions read through its
-reference parameters. -/
+reference parameters, the written ones and the invariants its parameters'
+types carry. -/
 def Boundary.contractReads [TypeSys T] [ContractReads K] (b : Boundary T K) : List FootRead :=
-  b.requirementReads ++ (b.ensures.flatMap ContractReads.reads ++ b.invariantReads false)
+  b.requires.flatMap ContractReads.reads ++ b.invariantReads true ++
+    (b.ensures.flatMap ContractReads.reads ++ b.invariantReads false)
 
 -- spec EFF-5 ab17dd8755b9880a
 -- spec EFF-5 50e0fbafbfe29966
 /-- The callee's contract-read footprint at a call: every place its
 requirements and postconditions read through a reference parameter [REL-1],
-the invariants its parameters' types carry among them, as `readEffects` gives
-them. It serves only the comparison of the call's pairs; the row, its
+the invariants its parameters' types carry among them and captured lengths
+left out, as `readEffects` gives them. It serves only the comparison of the call's pairs; the row, its
 exactness, reference invalidation, the caller's facts and scheduling use the
 call's accesses (`callAccesses`). -/
 def footprint [TypeSys T] [ContractReads K] (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
-  readEffects callee args callee.contractReads
+  readEffects callee args (callee.contractReads.filter fun r => !r.isCapturedLength callee.params)
 
 /-- Whether two steps that differ are fixed as overlapping whatever values
 their positions take [OWN-7, WIN-2]: payload steps naming different
@@ -244,12 +248,13 @@ def firstOverlap [DecidableEq T] (st : OverlapAt T) (pairs : List (CallEffect ×
   | some (a, b) => some ⟨a.access, b.access⟩
   | none => none
 
--- spec EFF-5 251965fbdec39a92
--- spec EFF-5 b4916388d3ef662d
+-- spec EFF-5 d9a9027a5a09622f
+-- spec EFF-5 ef20ed75fd602de5
 -- spec EFF-5 6976b8d963d284c0
 /-- EFF-5's judgment of a call at a point whose state is `st`: every
 compared pair with at least one write is proved disjoint by OWN-7's judgment,
-by different roots, by index and range positions proved apart, by page
+by different roots, for two reference parameters of the enclosing function only
+where its row or contract names a path at or above each (`rowApart`), by index and range positions proved apart, by page
 positions proved distinct, or by a position proved apart from a window's
 next or free part; a read/read pair is admitted. The built-in swap [OP-11]
 is the one operation whose two arguments may name the same place: it is an
@@ -259,23 +264,25 @@ def eff5Check [DecidableEq T] [TypeSys T] [ContractReads K] (st : OverlapAt T) (
   firstOverlap st
     (comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
 
-/-- What `self`'s own requirements read through each of its reference
-parameters, the invariants their types carry among them, as `readEffects`
-gives it at a call that passes each reference
-parameter as its own root and each value parameter as its own value,
-so that a kept position names `self`'s own by-value parameter, a constant or
-a literal. Each read is a read by the argument at that parameter's index.
-Its postconditions are left out: a call through a function parameter or a
-member compares only the formal's row and footprint [FN-4], and an actual's
-stronger postcondition may read a path the formal's contract does not, which
-no such caller compared; its requirements are derived from the formal's
-alone [FN-4]. -/
+/-- `self`'s parameters as the arguments of a call: each reference parameter
+passed as its own root and each value parameter as its own value. -/
+def selfArgs (self : Boundary T K) : List CallArg :=
+  self.params.map fun p =>
+    if p.mode == .owned then CallArg.byValue false none [] p.name
+    else CallArg.ref [{ root := .refParam p.name, steps := [] }]
+
+/-- What `self`'s own contract reads through each of its reference
+parameters, the invariants their types carry among it: the `footprint` of
+`self`, called with its own parameters (`selfArgs`), so that a kept position
+names `self`'s own by-value parameter, a constant or a literal. Each read is a
+read by the argument at that parameter's index. Its postconditions count
+beside its requirements: a caller by name compares both, and a call through a
+function parameter or a member compares the formal's row and footprint, which
+name every place an actual's requirements and postconditions read [FN-4]
+(`Generics.lean`, `refines`); the invariants are the same for both, since the
+parameter types are. -/
 def selfFootprint [TypeSys T] [ContractReads K] (self : Boundary T K) : List CallEffect :=
-  readEffects self
-    (self.params.map fun p =>
-      if p.mode == .owned then CallArg.byValue false none [] p.name
-      else CallArg.ref [{ root := .refParam p.name, steps := [] }])
-    self.requirementReads
+  footprint self (selfArgs self)
 
 /-- The paths of `self`'s row, each with whether it is a write. -/
 def Boundary.rowCovers (self : Boundary T K) : List (Bool × CodePath) :=
@@ -283,7 +290,7 @@ def Boundary.rowCovers (self : Boundary T K) : List (Bool × CodePath) :=
 
 /-- The paths at `self`'s reference parameters that a caller of `self`
 compares across two arguments, each with whether it is a write: the entries
-of `self`'s row, and the reads of its own requirements (`selfFootprint`). -/
+of `self`'s row, and the reads of its own contract (`selfFootprint`). -/
 def comparedCovers [TypeSys T] [ContractReads K] (self : Boundary T K) : List (Bool × CodePath) :=
   self.rowCovers ++ (selfFootprint self).map fun f => (false, f.access.path)
 
@@ -324,7 +331,7 @@ def coversApart [DecidableEq T] (covers : List (Bool × CodePath)) (self : Bound
   | .state _, .refParam _ => besideOpened self o q p
   | _, _ => false
 
--- spec EFF-5 b4916388d3ef662d
+-- spec EFF-5 ef20ed75fd602de5
 /-- The answer of a node of `self`'s body to OWN-7's question whether two
 places with different roots are apart (`Query.apart`): the ground "different
 roots" of [EFF-5], with a reference parameter's referent a root of its own
@@ -340,14 +347,14 @@ apart from none: the step may select another root's storage. Three cases are
 apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
-  row, or a read of `self`'s own requirements), and at least one of the two
+  row, or a read of `self`'s own contract), and at least one of the two
   covers is a `writes` entry. Every caller of `self` compared exactly those
   two across the two arguments, two row effects, or a contract read of one
   argument against a row effect of another [EFF-5], so the referents are
   apart along them. Two contract reads are never compared, and two `reads`
   entries may name one storage. A cover is judged with the state's own
   answers, so a kept position covers only where the state proves it equal to
-  its value at the call. A position name of the row or of a requirement
+  its value at the call. A position name of the row or of the contract
   stands for the value parameter's value at the call [EFF-1]; where the body
   assigns that parameter, the reading of the body (#762) names the assigned
   value apart, as a version of its own [STATE-6], so a path through it is

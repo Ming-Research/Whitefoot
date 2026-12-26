@@ -15,7 +15,8 @@ kernel's walk of that code. This file keeps what the fixtures' own lowerings
 take of a walk:
 
 - the test at each machine of a lowering's walk (`realizedTest`) and what it
-  gives (`realizedTest_parts`);
+  gives (`realizedTest_parts`, `realizedTest_live`), and the creations a walk
+  carries (`createdAlong`) with the test at its ends (`typedEnd`);
 - the fixtures' type property table is lawful (`cells_lawful`): every
   subscript cell is injective below the capacity, a ring's slot
   `(h + i) mod c` included, a slot within capacity stays within it, no row is
@@ -49,6 +50,11 @@ private theorem row_segmented (t : T) : (row t).segmented = false := by
 /-- No primitive row is a handle. -/
 private theorem row_primitive_handle (t : T) (ht : (row t).primitive = true) : (row t).handle = false := by
   have h := row_all (p := fun r => !r.primitive || !r.handle) (fun _ => rfl) (by decide) t
+  simpa [ht] using h
+
+/-- No primitive row is a key set. -/
+private theorem row_primitive_keySet (t : T) (ht : (row t).primitive = true) : (row t).keySet = false := by
+  have h := row_all (p := fun r => !r.primitive || !r.keySet) (fun _ => rfl) (by decide) t
   simpa [ht] using h
 
 /-- Every subscript cell of the table says distinct offsets select distinct
@@ -120,7 +126,7 @@ theorem cells_lawful : LawfulCells cells := by
     rw [row_segmented] at ht
     cases ht
   · intro t ht
-    exact ⟨row_primitive_handle t ht, rfl⟩
+    exact ⟨row_primitive_handle t ht, row_primitive_keySet t ht⟩
 
 /-- The states a lowering's rows read are the analysis's wherever its list
 agrees with the analysis (`Lowered.insAgree`). -/
@@ -143,8 +149,8 @@ theorem insOf_eq (L : Lowered) (h : L.insAgree = true) :
 step reads the environment, the machine records its trace, every running
 frame's step realizes its node (`realizedAt`) under the valuation that gives a
 symbol its own number, and every object a strand's atomic statement holds or
-has begun on lives (`statementObjectsLiveB`). Begins are checked against all
-creating nodes. -/
+has begun on lives (`statementObjectsLiveB`). Begins are checked against the
+creations on the walked path, which the walk carries (`createdAlong`). -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
   envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m &&
     statementObjectsLiveB m
@@ -153,6 +159,18 @@ def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
 race by events. -/
 def raceFreeEnd (_ : Unit) (m : Machine Pt) : Bool := !racesE m.trace.toList
 
+/-- What the walk of a lowering carries: the creations its path ran and
+whether every begin on it was at its object's creation type. -/
+def createdAlong (L : Lowered) : Created T → Machine Pt → Created T :=
+  Created.next L cells L.prog fun p => some p
+
+/-- What it carries at the start. -/
+def createdStart (L : Lowered) : Created T := Created.start L cells L.prog fun p => some p
+
+/-- The test at each end of a walk that carries the creations: they were
+begun on at their types, and the trace has no race by events. -/
+def typedEnd (a : Created T) (m : Machine Pt) : Bool := a.ok && raceFreeEnd () m
+
 /-- The test at each machine of the walk gives `envFree`, the record of the
 trace and `realizedAt`. -/
 theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
@@ -160,6 +178,21 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
       realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
+
+/-- The test at each machine of the walk gives `statementObjectsLiveB`. -/
+theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
+    statementObjectsLiveB m = true := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact h.2
+
+/-- The test at each end gives that the begins were typed. -/
+theorem typedEnd_ok (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) : a.ok = true :=
+  (Bool.and_eq_true_iff.mp h).1
+
+/-- The test at each end gives that the trace has no race. -/
+theorem typedEnd_raceFree (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) :
+    racesE m.trace.toList = false := by
+  simpa [raceFreeEnd] using (Bool.and_eq_true_iff.mp h).2
 
 /-- The transcription's run, as the statements of part L4 take it. -/
 def firstRealized (env : Env) : Realized Lowered Pt T :=
@@ -210,9 +243,9 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 
 -- The transcription passes, and the bound is exact: with one step fewer the
 -- walk is false.
-#guard walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 34 ()
-  (Machine.start firstAtomic)
-#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (fun _ _ => ()) raceFreeEnd 33 ()
-  (Machine.start firstAtomic)
+#guard walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic) typedEnd 34
+  (createdStart firstAtomic) (Machine.start firstAtomic)
+#guard !walk firstAtomic ({} : Env).unordered (realizedTest firstAtomic) (createdAlong firstAtomic) typedEnd 33
+  (createdStart firstAtomic) (Machine.start firstAtomic)
 
 end OwnFixture

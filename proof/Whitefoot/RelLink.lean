@@ -165,14 +165,15 @@ def RelClause.ofEnsures (b : ContractBlock) (closed results : List String) (e : 
 /-- The footprint steps of a read: its fields, payloads and measures, and
 each subscript a position with what EFF-5 reads of it. A referent selection
 names no step, since a reference parameter's bare root already names its
-referent [EFF-1], and the entry former reads the same place at another
+referent [EFF-1]; a measure names the descriptor word that supports it, a page
+count the length [EFF-1, OP-15]; and the entry former reads the same place at another
 version. -/
 def Term.footSteps (pos : Term → PosFacts) : Term → List FootStep
   | .entry t => Term.footSteps pos t
   | .deref t => Term.footSteps pos t
   | .field t f => Term.footSteps pos t ++ [.plain (.field f)]
   | .payload t v f => Term.footSteps pos t ++ [.plain (.payload v f)]
-  | .measure t m => Term.footSteps pos t ++ [.plain (.measure m)]
+  | .measure t m => Term.footSteps pos t ++ [.plain (.measure (if m == "pages.len" then "len" else m))]
   | .index t i => Term.footSteps pos t ++ [.position (.index (termKey i)) (pos i)]
   | _ => []
 

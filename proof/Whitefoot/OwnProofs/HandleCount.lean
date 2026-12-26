@@ -26,7 +26,7 @@ theorem HandlesCountedIn.terminate {C P : Type} [Code C P] {c : C} {env : Env}
   exact hc o ob (by simpa only [Machine.obj?, hobjs] using ho) hl
 
 /-- A pointwise proof at reached machines supplies the count throughout
-the execution, each machine passed being reached (`Realized.Reached.earlier`). -/
+the execution, each machine passed being reached (`Realized.ReachedWith.earlier`). -/
 theorem counted_of_reached {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (h : ∀ m, R.Reached m → HandlesCountedIn m) {m : Machine P} (hr : R.Reached m) :
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
@@ -73,10 +73,10 @@ private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       simp only [Parts.get?, Parts.handles, List.count_append]
       omega
 
-private theorem sparse_count (o : ObjId) (x : Option Parts) :
-    valueCount o (Sparse.unpack x) = Sparse.count o x := by
+private theorem sparse_count (o : ObjId) (k : Bool) (i : Nat) (x : Option Parts) :
+    valueCount o (Sparse.unpack k i x) = Sparse.count o x := by
   cases x with
-  | none => rfl
+  | none => cases k <;> rfl
   | some ps => cases ps <;> rfl
 
 private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}

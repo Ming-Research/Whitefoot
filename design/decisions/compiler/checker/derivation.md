@@ -3,7 +3,7 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation answers the fact sources' records, invariants, certificates and separations included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
+The new derivation answers the fact sources' records, conditions, invariants, certificates and separations, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
 - replaced: judging certificates on the stand-in's facts in the compiler's tests was on main; the architect changed it for the owner, because the stand-in held no range facts, so a named step's instance could not be judged and the comparison would not show the new checker's verdict.
 - replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
@@ -47,6 +47,7 @@ A join bounds the first 512 integers and lengths in a value, its fields, `Box` c
 - rejected: an agent proposed bounds by values that earlier joins made; the owner rejected it, because work grew 6.04 times per doubling, past the 5 allowed (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed bounding, with no ceiling, only the integers and lengths the function reads later; the overseer rejected it for the owner, because what a join records would depend on the code after it, a computation that the rules, the checker and the Lean model would each need.
 - rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
+- rejected: an agent proposed always bounding the length of a range the arms choose; the architect rejected it for the owner, because no surveyed program is refused for it, one written invariant gives the bound, and each such join would prove more bounds.
 
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.

@@ -566,7 +566,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   set := fun h _ _ owes _ _ _ _ _ => h.set owes
   emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
-  drop := fun h _ => h.dropActivation _
+  drop := fun h _ _ => h.dropActivation _
   write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
@@ -596,6 +596,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   reduce := fun h ok _ => h.reduceAll ok
   results := fun h ok _ => h.results ok
   commit := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+  note := fun h => ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 /-- `Progress` is closed under what the host's steps compose. -/
 private theorem progressHost (s : StrandId) : HostWalk s (Progress (P := P)) where

@@ -70,7 +70,7 @@ places exist and fit. -/
 theorem holder_good (agree : frameAgrees tc val s trace rt b act [] releasing a = true)
     (shared : frameShared tc val s rt b act G a) {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid = none) :
     ∃ v sel, s.root? (.binding act z.name) = some v ∧ v.sel? = some sel ∧ v.targets = some sel.places ∧
-      ∀ d ∈ sel.places, s.placeExists d = true ∧ FormedFit.Good tc s rt [] d := by
+      ∀ d ∈ sel.places, s.placeExists d = true ∧ Sound tc s rt [] d := by
   obtain ⟨v, ts, root, targets, _, exist, _, fits⟩ := holder_of_frameAgrees agree mem valid
   obtain ⟨⟨w, ⟨known, _, _, _, qualified, _⟩, _⟩, _⟩ := SharesKept.holder_of_frame shared mem valid
   have same : w.held = v := Option.some.inj (known.symm.trans root)
@@ -145,8 +145,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have saved := (Hold.hold_inv reach).wr st mem o h seen next f callers hm hf x begins
   obtain ⟨t, decl, stateTy⟩ := StepShares.binder_type reach mem hf point body binder saved
   have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
-    have fit := (states m reach.2.2.1 live st mem).1
+    have fit := reach.known.contents.guardFit live st mem
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
     unfold guardStateFit at fit
@@ -165,17 +164,28 @@ theorem guardReadsDefined : GuardReadsDefined := by
       | range => simp [root, exemptUnder] at held
   -- what each reference variable the guard may read holds
   have holds : ∀ y, FirstEvent.Valid (a.bindRef x [.path ⟨.state x, []⟩]).holders y →
-      ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ ∀ d ∈ sel.places,
-        m.store.placeExists d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) d ∧
-          ExitFacts.stateHeld [o] d.root := by
+      ∃ v sel, m.store.root? (.binding f.act y) = some v ∧ v.sel? = some sel ∧ (∀ d ∈ sel.places,
+        m.store.placeExists d = true ∧ Sound R.tc m.store (R.rootTy st.frames m.store) [] d) ∧
+          ∀ d ∈ sel.reach, ExitFacts.stateHeld [o] d.root := by
     rintro y ⟨z, found, valid⟩
     have name : z.name = y := by simpa using List.find?_some found
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
       obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
-      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, fun _ => (good d hd).2, ?_⟩⟩
-      have away := (((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
-        v sel.places root places).1 d hd
+      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2⟩, fun d hd => ?_⟩
+      have all := ((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
+        v sel.places root places
+      have away : ExitFacts.stateHeld st.holding d.root := by
+        cases sel with
+        | one q => exact all.1 d hd
+        | elems base es =>
+          rcases ov_reach_elems.mp hd with inside | ⟨_, rfl⟩
+          · exact all.1 d inside
+          · refine all.2 base.toPlace ?_
+            have based : v.base = some base := by
+              cases v <;> simp only [Held.sel?, Option.some.injEq, Sel.elems.injEq, reduceCtorEq] at selects
+              rw [Held.base, selects.1]
+            simp [RefSupport.places, Held.support, based]
       rw [free] at away
       cases root : d.root with
       | state o' =>
@@ -184,9 +194,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
       | _ => exact True.intro
     · rw [List.mem_singleton.mp new] at name
       obtain rfl : x = y := name
-      refine ⟨_, _, saved, rfl, fun d hd => ?_⟩
+      refine ⟨_, _, saved, rfl, fun d hd => ?_, fun d hd => ?_⟩
+      rotate_left
+      · rw [List.mem_singleton.mp hd]
+        exact List.mem_singleton_self o
       rw [List.mem_singleton.mp hd]
-      refine ⟨present, root_good rfl fun u ty => ?_, List.mem_singleton_self o⟩
+      refine ⟨present, root_good rfl fun u ty => ?_⟩
       obtain rfl := Option.some.inj (stateTy.symm.trans ty)
       exact ⟨present, fit⟩
   -- each live binding fits the type it declares
@@ -231,7 +244,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
   have begun := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
     (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)).1
   have judged : ∀ q ∈ guard,
-      Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) q ∧
+      (∀ W, Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] W q) ∧
       namesPart q = false ∧ stepsTyped R.tc b q = true ∧
       ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
       ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
@@ -256,7 +269,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
           rw [key_below through]
           rfl
         exact (FirstEvent.access (Option.or_eq_none_iff.mpr ⟨key, none_⟩)).1 y through
-    refine ⟨{
+    refine ⟨fun W => {
       own := fun y t _ ty => by
         show b.isOwn y = true
         simp [Body.isOwn, typed y t ty]
@@ -270,18 +283,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
         have full : m.store.holds (Place.binding f.act y) = true := by
           simp [Store.holds, Store.get?, Place.binding, root]
         exact ⟨binding_exists roots full, full⟩
-      selected := fun y through z hz d hd => by
+      selected := fun y through z hz d hd _ _ => by
         obtain ⟨v, sel, root, selects, good⟩ := holds y (ready.1 y through)
         have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
         rw [root, Option.bind_some, selects] at hz
         obtain rfl := Option.some.inj hz
-        exact (good d hd).2.1
-      keys := fun y key z hz d hd => by
-        obtain ⟨v, sel, root, selects, good⟩ := holds y (valid y (.inr key))
-        have hz : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := hz
-        rw [root, Option.bind_some, selects] at hz
-        obtain rfl := Option.some.inj hz
-        exact (good d hd).1
+        exact .inl (good.1 d hd).2
       syms := fun e he i hi y hy => by
         have alive := captured i (List.mem_append_left _ (List.mem_flatMap.mpr
           ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
@@ -317,10 +324,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
   obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
     rcases List.mem_append.mp member with resolving | itself
-    · exact resolved_there (acc := { kind := .read, place := q }) law ground parts steps rooted
-        resolving matched held
+    · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q) roots parts (no_deref steps) rooted
+        (by simp) resolving matched held
     · rw [List.mem_singleton.mp itself] at held
-      exact place_itself (acc := { kind := .read, place := q }) law ground parts rooted held
+      have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts rooted
+        held).1
+      exact ⟨found.1.origin, found.2⟩
   obtain ⟨origin, exist, full⟩ := found
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
     unfold Access.admitted
@@ -332,7 +341,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
       have selects : (m.store.root? (.binding f.act y)).bind Held.sel? = some z := selects
       rw [bound, Option.bind_some, selected] at selects
       obtain rfl := Option.some.inj selects
-      have within := (good d hd).2.2
+      have within := good.2 d hd
       rw [← root] at within
       cases at_ : q.root with
       | state o' =>

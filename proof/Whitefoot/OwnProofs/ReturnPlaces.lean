@@ -139,7 +139,8 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
   rcases RowOwners.pending_shape acts.2 (q := q) (by rw [ctl]; exact hq) with
     ⟨_, y, _, _, rfl⟩ | ⟨p, f', args', ws, last, _, hit⟩
   · cases (show Root.binding d.f.act y = .state o from same.trans state)
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -154,20 +155,20 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
+    obtain ⟨r, hr, _⟩ := storedRoot nd stored
     rw [root] at hr
     cases held : d.store.root? (.binding d.f.act (entryName name)) with
     | none =>
       simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
+      exact absurd hr ov_reach_none
     | some v =>
       cases v with
       | owned v =>
         simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
+        exact absurd hr ov_reach_none
       | ref x => simp only [rootSel, held, kept name _ _ held rfl]
       | range x es => simp only [rootSel, held, kept name _ _ held rfl]
-  rcases WriteSource.location_source d.toRowRun under here entries with
+  rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, w, hw, cover⟩ | ⟨y, _, root⟩ | ⟨y, o', known, root, ks, bound⟩
   · exact away.2 q ⟨e, mem, writes, w, hw, cover⟩ fun c h => by
       rw [same, state] at h

@@ -1094,11 +1094,11 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
   have hsel : Place.binding act x ∈ selPlaces c.tc val initial act ⟨r, steps⟩ :=
     List.contains_iff_mem.mp hq
   rw [ov_selPlaces, ov_conc_fold] at hsel
-  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ hsel
+  obtain ⟨q, hr, he⟩ := ov_fold_covers_nd _ nd _ _ (ov_places_reach hsel)
   have eq : Root.binding act x = q.root := (ov_covers_iff.mp he).1
   cases r with
   | binding y =>
-    rw [ov_mem_one.mp hr] at eq
+    rw [ov_reach_one.mp hr] at eq
     have hxy : x = y := (Root.binding.inj eq).2
     subst y
     have hn : StepR.deref ∉ steps := fun h => nd _ h rfl
@@ -1109,9 +1109,9 @@ private theorem consumes_binding {p : RPlace Ty} {a : AState Ty} {x : String} {l
   | state y =>
     simp only [rootSel] at hr
     split at hr
-    · rw [ov_mem_one.mp hr] at eq
+    · rw [ov_reach_one.mp hr] at eq
       contradiction
-    · contradiction
+    · exact absurd hr ov_reach_none
 
 private theorem Matched.moved {a : AState Ty} {ls : List (Leaf Ty)}
     (hm : Matched c val initial bf act as ss dests)

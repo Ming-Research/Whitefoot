@@ -1,6 +1,7 @@
 import Whitefoot.FirstCase
 import Whitefoot.StateSourceCode
 import Whitefoot.Typing
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # The first concurrent case's symbolic code
@@ -26,10 +27,9 @@ symbolic code by the same rules:
   each contract is empty and no relation is read (L7);
 * the operation table's rows (L5): `firstCaseParams.operation`'s values, the
   comparison and truth rows by their names, and the exact `+`;
-* the one derivation (L9): it derives only that a comparison of two integer
-  constants holds where it is true of their values, which a counted loop's
-  header asks of its endpoints [STATE-5], and the theory step finds nothing
-  contradictory.
+* the one derivation (L9): `ObligationProblem.derives`, whose theory step and
+  least bound the setting takes, and which a counted loop's header asks to
+  compare its endpoints [STATE-5].
 -/
 
 namespace Kernel
@@ -124,6 +124,7 @@ def firstCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (firstCaseParams.operation row targs ws).toOption
@@ -133,8 +134,8 @@ def firstCaseStateSetting : StateSetting :=
     rowWrites := fun _ => []
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
-    theoryContra := fun _ => false
-    theorySup := fun _ _ => none
+    theoryContra := ObligationProblem.contra firstCaseRelSetting
+    theorySup := ObligationProblem.sup firstCaseRelSetting
     -- No type of the first case has a field, a payload field or a `Box`'s content.
     partSteps := fun _ => []
     partDepth := 0 }
@@ -157,20 +158,11 @@ def constantOf {σ : StateSetting} (st : State σ) : Term → Option Int
     (lit x).orElse fun _ => ((st.names.lookup x).bind held).orElse fun _ => held x
   | _ => none
 
-/-- A stand-in for part L9's one derivation of the first case's states: it
-derives that a comparison of two integer constants holds where it is true of
-their values [REL-1], as a counted loop's header asks of its endpoints
-[STATE-5], and nothing else. That is a part of what the derivation's theory
-step derives, an inequality set with no rational solution being
-contradictory [DER-3]; without it a counted loop's header would hold no upper
-bound (`Fixtures/FirstCaseStates.lean` shows the bound absent under a
-derivation that derives nothing). -/
-def firstCaseDerives (st : State firstCaseStateSetting) : Obligation → Bool
-  | .holds _ _ (.rel (.cmp op a b)) _ =>
-    match constantOf st a, constantOf st b with
-    | some x, some y => op.eval x y
-    | _, _ => false
-  | _ => false
+/-- The one derivation, in the first case's states [DER-1]. A counted loop's
+header asks it to compare the loop's two endpoints [STATE-5]; without it the
+header would hold no upper bound (`Fixtures/FirstCaseStates.lean` shows the
+bound absent under a derivation that derives nothing). -/
+def firstCaseDerives : State firstCaseStateSetting → Obligation → Bool := ObligationProblem.derives
 
 /-! ## Typing -/
 

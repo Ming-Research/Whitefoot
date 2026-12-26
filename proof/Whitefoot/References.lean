@@ -46,14 +46,34 @@ def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → B
 
 variable {Ty : Type} [DecidableEq Ty]
 
--- spec REF-2 cea591d5ef173726
+/-- Whether the enclosing row shows that a write of `w` is above no place `t`
+selects, the two rooted at two reference parameters: an entry of the row
+names a place at or below `t`, and the caller compared `w` with it [EFF-5].
+A place above `t` would be above that place too. The row says nothing of a
+path no entry reaches, where the model ends more references than [REF-2]
+does; a cover is left to `mayProperPrefix`. -/
+def reachedApart (c : Ctx Ty) : Loc Ty → Loc Ty → Bool
+  | .path w, .path t =>
+    (match w.root with
+     | .refParam x => t.root != .refParam x
+     | _ => false) &&
+      c.body.row.any fun e => t.root == .refParam e.path.param &&
+        t.steps.isPrefixOf (e.path.place (Ty := Ty)).steps && c.proves (.apart w e.path.place)
+  | _, _ => false
+
+/-- Whether a write of `w` may be above a place `t` selects, in the body `c`
+judges: `mayProperPrefix`, unless the row's entries exclude it. -/
+def mayProperPrefixAt (c : Ctx Ty) (w t : Loc Ty) : Bool :=
+  mayProperPrefix c.tc c.proves w t && !reachedApart c w t
+
+-- spec REF-2 0e55d6ddd158e1a6
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
 distinct, and an unknown tail proves no absence of a destructive prefix. A
 location rooted at an object's state is rooted at the atomic statement's
 binding that names the state, whose root leaves scope with it [SHARE-2]. -/
 def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
-  properPrefix := mayProperPrefix c.tc c.proves
+  properPrefix := mayProperPrefixAt c
   prefixOrSelf := mayPrefixOrSelf c.tc c.proves
   rootIs l x :=
     match l.root with
@@ -184,7 +204,7 @@ def AState.recordWrite (st : AState Ty) (targets : List (Loc Ty)) : AState Ty :=
 /-- A write of a written place: a structural write invalidates every
 reference that it may be a proper prefix of, a summarized location's witness
 included unless the write is proved at or below its captured target or
-disjoint from its cover (`mayProperPrefix`). An ordinary store to a primitive
+disjoint from its cover (`mayProperPrefixAt`). An ordinary store to a primitive
 leaf cannot remove a selected path, so it preserves every witness; a read
 through it afterwards reads the write's new version, and facts about the old
 contents stay facts about the old values [STATE-3]. -/
@@ -631,7 +651,7 @@ prefix of it. A reference `x` cannot be a proper prefix of stays valid
 does not reach, since two places of one root at one depth are one place or
 disjoint [OWN-7], whether or not their indices are proved equal. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
-  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefix c.tc c.proves x t
+  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefixAt c x t
 
 -- spec OP-10 a7dbd24cf201b6ba
 /-- The bounds a reference into the window at `x` was formed under. Its
@@ -793,7 +813,8 @@ structural write of a proper prefix does [REF-2]. An exchange consumes nothing:
 it writes both places and leaves both roots live. A struct destructuring
 binds its named fields to fresh binders of the enclosing block, each owned, as
 an own-place arm binds a payload. An atomic update's target must be live and
-valid; its other arguments are judged as a call's, the target must still be
+valid; its other arguments are judged as a call's, and once more after the
+take of the target (`laterArgumentRejections`), the target must still be
 live after them, since its owner receives the result, and the commit is a
 write of the target, which ends every reference below it [OP-12]. Whether an
 argument reaches a place another argument consumes, the update's target
@@ -1506,6 +1527,42 @@ def measureRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog
           (evStep c acc.2 e).1)) ([], st)).1
     | _, _ => []
 
+/-- Whether an atomic update's first argument consumes its target: it does
+unless the target's type has copy, when the spelling reads it [OP-12,
+OWN-16]. -/
+def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
+  !((c.body.placeTy c.tc p).map c.tc.copy).getD false
+
+/-- What an in-place update's later arguments are judged by, in the state
+before the update. Its first argument takes the target before they are
+evaluated [OP-12], so a reference whose path or a prefix of it was taken is
+invalid there [REF-2]: they are judged as a call's arguments after a
+consumption of the target. The callee's result then goes to the target, so no
+place holds no value after the update, and its effect on the state after it is
+a write (`evStep`). A target whose type has copy is only read. A place the
+take emptied and an argument names without a reference is the comparison of
+part L6 [EFF-5], as `evStep` says. -/
+def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
+  | .update p _ args _ =>
+    if targetConsumed c p then
+      let taken := (resolve st p).foldl (fun s l =>
+        s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
+      (callStep c taken args [] none).2
+    else []
+  | _ => []
+
+/-- The rejections of the later arguments of a body's in-place updates, each
+at the state its event is reached in, over the settled pass. -/
+def updateArgumentRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
+    (po : PassOut Ty) : List OwnRejection :=
+  (List.range b.nodes.length).flatMap fun j =>
+    match (po.ins[j]?).bind id, b.nodes[j]? with
+    | some st, some node =>
+      let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+      (node.evs.foldl (fun (acc : List OwnRejection × AState Ty) e =>
+        (acc.1 ++ laterArgumentRejections c acc.2 e, (evStep c acc.2 e).1)) ([], st)).1
+    | _, _ => []
+
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
 def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
@@ -1514,7 +1571,7 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
     match prog[f]? with
     | some b =>
       let an := analyzeBody tc (pr f) b
-      an.rejections ++ measureRejections tc (pr f) prog b an.pass
+      an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass
     | none => []
 
 -- spec OWN-8 84435b1d7435c227

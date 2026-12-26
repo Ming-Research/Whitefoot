@@ -113,7 +113,7 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h hs hid _ _ _ _ _ take => h.set hs hid take
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h _ => h.same rfl
+  drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
@@ -136,6 +136,7 @@ theorem movesWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem movesHost (s : StrandId) : HostWalk s (Moves (P := P) s) where
   mark := fun h => h.same rfl

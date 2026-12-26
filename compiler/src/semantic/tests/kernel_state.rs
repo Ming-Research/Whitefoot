@@ -21,6 +21,7 @@ use crate::semantic::kernel::relation::{
 };
 use crate::semantic::kernel::state::accesses::{Access, AccessKind};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
+use crate::semantic::kernel::state::conditions::{ConditionId, JoinCondition};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
 use crate::semantic::kernel::state::sides::Through;
@@ -33,6 +34,7 @@ use crate::semantic::places::{
     SeparationOracle, WindowPart, places_overlap,
 };
 
+mod fact_lists;
 mod moved_elements;
 mod row_sequences;
 mod segments;
@@ -654,6 +656,52 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
     }
 }
 
+/// A loop that moves `x` to another depth and then goes down `levels` two-way
+/// choices from it, `.a` or `.b` at each, to write one leaf's `value`; the
+/// leaf's `other` is written nowhere.
+fn moved_descent(levels: usize) -> String {
+    let types = (1..=levels)
+        .map(|level| format!("struct T{level} {{\n  a: T{below};\n  b: T{below};\n}}\n\n", below = level - 1))
+        .collect::<String>();
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            format!("    let q{level} = &q{above}^.a;\n    if n > {level}_u64 {{\n      set q{level} = &q{above}^.b;\n    }}\n")
+        })
+        .collect::<String>();
+    format!("struct T0 {{\n  value: u64;\n  other: u64;\n}}\n\n{types}struct Deep {{\n  inner: T{levels};\n}}\n\nstruct Top {{\n  near: T{levels};\n  deep: Deep;\n}}\n\nfn moved_descent(root: &Top, n: u64) -> result: unit writes(root) {{\n  let x = &root^.near;\n  for (i in 0_u64..n) {{\n    let q{levels} = x;\n{steps}    set q0^.value = i;\n    set x = &root^.deep.inner;\n  }}\n  return unit;\n}}\n")
+}
+
+/// [STATE-5, OWN-7] comparing a read with what a loop writes below steps it
+/// does not know asks about each place and each position of the read's path
+/// once, so it grows with the levels below those steps and not with their
+/// paths, which double at each level.
+#[test]
+fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels() {
+    let mut before = None;
+    for levels in [2, 4, 8] {
+        let mut work = 0;
+        with_state_of(&moved_descent(levels), "moved_descent", |kept, state| {
+            let top = root(&kept.form, storage(parameter(&kept.function, "root")));
+            let at = return_point(&kept.form);
+            let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
+            counted::take();
+            let other = state.value_at(at, top, &leaf(1)).expect("a value");
+            work = counted::take().pairs;
+            assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
+            let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
+            assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
+        });
+        eprintln!("{levels} levels: {work}");
+        assert!(work > 0, "the walk is counted at {levels} levels");
+        if let Some(before) = before {
+            assert!(work <= 5 * before, "{work} at {levels} levels, {before} at half as many");
+        }
+        before = Some(work);
+    }
+}
+
 /// A function that takes a reference down `levels` two-way choices and then
 /// writes through it and rebinds it in `loops` nested loops. Both arms of a
 /// choice take the same field here and the other field goes no deeper, so that
@@ -1087,6 +1135,19 @@ fn a_join_keeps_only_values_every_arm_holds() {
     assert_ne!(after, y, "the call's result arm differs from y");
 }
 
+/// [STATE-3] the results of the exact multiplication at two operands are one
+/// value in either order, and those of any other row are not.
+#[test]
+fn only_an_exact_product_is_one_value_in_both_orders() {
+    let items = "fn both(n: u64, p: u64) -> result: u64 pure contract {\n  requires n <= p;\n  requires p <= n;\n  requires p <= 1000_u64;\n} {\n  let np = n * p;\n  let pn = p * n;\n  let less = n - p;\n  let more = p - n;\n  let wrapped = n *wrap p;\n  let swapped = p *wrap n;\n  return np;\n}\n";
+    with_state_of(items, "both", |kept, state| {
+        let [np, pn, less, more, wrapped, swapped] = [0, 1, 2, 3, 4, 5].map(|position| bound(kept, state, position));
+        assert_eq!(np, pn, "n * p and p * n: {:?} and {:?}", state.node(np), state.node(pn));
+        assert_ne!(less, more, "n - p and p - n");
+        assert_ne!(wrapped, swapped, "the wrapping row has its own results");
+    });
+}
+
 /// [STATE-1] a loop header renews only the paths its loop may write.
 #[test]
 fn a_loop_header_renews_only_written_paths() {
@@ -1496,6 +1557,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     CapturedRange {
         start: captured(start),
         end: captured(end),
+        all: false,
     }
 }
 
@@ -1563,7 +1625,14 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                     "a key of another class, or a key beside another step, may overlap: {pair}"
                 );
             }
+            // A value read of one variant's payload finds what a write of
+            // another's left there [STATE-3]; the active judgment asks whether
+            // the storage is one [OWN-7].
+            let variants = read.iter().zip(written).find(|(left, right)| left != right).is_some_and(|steps| {
+                matches!(steps, (Step::Payload { variant: left, .. }, Step::Payload { variant: right, .. }) if left != right)
+            });
             match &mine {
+                Overlap::Disjoint if variants => {}
                 Overlap::Disjoint => assert!(!overlaps, "disjoint only where the active judgment separates without a proof: {pair}"),
                 Overlap::Meet { conditions, .. } => {
                     for condition in conditions {
@@ -1581,7 +1650,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
                 }
                 Overlap::Possible => {}
             }
-            if overlaps && asked.is_empty() {
+            if overlaps && asked.is_empty() && !variants {
                 assert!(
                     matches!(
                         mine,
@@ -1764,6 +1833,13 @@ fn a_next_row_write_keeps_the_live_elements() {
     });
 }
 
+/// How many arms each alternative of a condition under one join alone names.
+fn holding(state: &State<'_>, condition: ConditionId) -> Vec<usize> {
+    let condition = state.condition(condition).expect("a condition");
+    assert!(condition.alternatives.iter().all(|(_, further)| further.is_none()), "{condition:?}");
+    condition.alternatives.iter().map(|(arms, _)| arms.len()).collect()
+}
+
 /// [WIN-2, STATE-1] at a join, a fact some arms end with enters once,
 /// guarded by the arms that lack it.
 #[test]
@@ -1791,8 +1867,8 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             matches!(
                 on_c.as_slice(),
-                [Fact::Guarded { excluded, fact, .. }]
-                    if excluded.len() == 1
+                [Fact::Guarded { condition, fact }]
+                    if holding(state, *condition) == [2]
                         && **fact == Fact::Selection { value: c, selected: Selected::Tag(truth_tag(true)) }
             ),
             "the two arms that test c leave one fact, guarded by the third: {facts:?}"
@@ -1805,7 +1881,7 @@ fn an_arms_fact_holds_after_the_join_once_guarded_by_the_arms_that_lack_it() {
         assert!(
             on_k
                 .iter()
-                .all(|fact| matches!(fact, Fact::Guarded { excluded, .. } if excluded.len() == 2)),
+                .all(|fact| matches!(fact, Fact::Guarded { condition, .. } if holding(state, *condition) == [1])),
             "{facts:?}"
         );
     });
@@ -1853,7 +1929,10 @@ fn a_fact_added_after_the_facts_were_formed_reaches_the_later_blocks() {
             assert!(
                 facts.iter().any(|held| matches!(
                     held,
-                    Fact::Guarded { join: at, excluded, fact: guarded } if *at == join && *excluded == [lacking] && **guarded == *fact
+                    Fact::Guarded { condition, fact: guarded }
+                        if **guarded == *fact
+                            && *state.condition(*condition).expect("a condition")
+                                == JoinCondition { join, alternatives: vec![(vec![1 - lacking], None)] }
                 )),
                 "{fact:?} enters guarded by arm {lacking}: {facts:?}"
             );

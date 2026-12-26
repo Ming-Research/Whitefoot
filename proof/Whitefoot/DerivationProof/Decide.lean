@@ -28,7 +28,11 @@ problem's, and its reads the first of that problem's (`complete_grows`). A
 set the decision settles without refuting is settled (`Settled`). Where the
 basis finds each way the obligation's negation holds contradictory, the one
 literal that negation is, or the definition of the truth value it is, would
-leave no case at such a set, so there is none (`refuted_of_basis`).
+leave no case at such a set, so there is none (`refuted_of_basis`). A literal
+the basis finds contradictory by its members is so by the theory step at that
+set (`dead_sides`): every case of its definition but one is refuted, each by a
+trial at the level below, so the set holds the case left, that its truth value
+holds the other variant.
 -/
 
 namespace Kernel.Der.Decide
@@ -741,6 +745,11 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
         | some v' =>
           try dsimp only
           exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
+    | kept old changed =>
+      try dsimp only
+      split
+      · exact h
+      · exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by
@@ -886,6 +895,178 @@ theorem theory_of_eqs (hS : DerSolveExact) {ch : TheoryChoice} {reads : List Rea
     have h1 := (hS.2.1 ch reads ls sol hs).1 (fun _ => 0)
     exact (h _ (h1 e he) (h1 d hd)).elim
 
+/-- What the theory step finds of some literals it finds of more. -/
+theorem clash_mono (hSet : DerTheorySetMonotone) {c : Ctx} {ls ls' : List Lit}
+    (h : ∀ l ∈ ls, l ∈ ls') (hc : c.clash ls = true) : c.clash ls' = true := by
+  unfold Ctx.clash at hc ⊢
+  refine hSet _ _ _ _ _ ?_ hc
+  intro l hl
+  rcases List.mem_append.1 hl with h1 | h1
+  · exact List.mem_append_left _ h1
+  · exact List.mem_append_right _ (h l h1)
+
+/-- A settled set holds no literal each side of which is contradictory with
+it. -/
+theorem settled_no_dead (hSet : DerTheorySetMonotone) {c : Ctx} {lower : List Lit → Bool}
+    {N : List Lit} (hN : Settled c true lower N)
+    (hlow : ∀ ls, c.clash ls = true → lower ls = true) {l : Lit} (hl : l ∈ N)
+    (h : ∀ w ∈ sides l, c.clash (N ++ w) = true) : False := by
+  cases l with
+  | ne e =>
+    have hsrc : Source.trial (sides (.ne e)) ∈ c.sources true N := by
+      unfold Ctx.sources
+      refine List.mem_append_right _ ?_
+      show _ ∈ (c.items N).map Source.trial
+      refine List.mem_map.2 ⟨_, ?_, rfl⟩
+      unfold Ctx.items
+      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨_, hl, rfl⟩)
+    refine (hN.keeps hsrc).1 (List.filter_eq_nil_iff.2 (fun w hw => ?_))
+    rw [hlow _ (h w hw)]
+    exact Bool.false_ne_true
+  | _ =>
+    have h1 := h _ (List.mem_singleton.2 rfl)
+    have h2 : c.clash N = true := by
+      refine clash_mono hSet (sub_append (fun _ h => h) (fun m hm => ?_)) h1
+      rw [List.mem_singleton.1 hm]
+      exact hl
+    rw [hN.clash] at h2
+    cases h2
+
+/-- A case one of whose literals has only contradictory sides is refuted by a
+trial. -/
+theorem refutes_of_dead (hSet : DerTheorySetMonotone) {c : Ctx} {N w : List Lit} {l : Lit}
+    (hl : l ∈ w) (h : ∀ v ∈ sides l, c.clash (N ++ v) = true) (n : Nat) :
+    c.refutes (n + 1) (N ++ w) = true := by
+  show (c.close true (c.refutes n) (N ++ w)).isNone = true
+  cases hcl : c.close true (c.refutes n) (N ++ w) with
+  | none => rfl
+  | some M =>
+    exfalso
+    obtain ⟨hsub, hM⟩ := close_settled _ _ (Nat.lt_succ_self _) M hcl
+    refine settled_no_dead hSet hM (fun ls h1 => refutes_of_clash h1 n)
+      (hsub l (List.mem_append_right _ hl)) (fun v hv => ?_)
+    refine clash_mono hSet ?_ (h v hv)
+    intro x hx
+    rcases List.mem_append.1 hx with h1 | h1
+    · exact List.mem_append_left _ (hsub x (List.mem_append_left _ h1))
+    · exact List.mem_append_right _ h1
+
+/-- That a truth value holds one variant is contradictory with that it holds
+the other. -/
+theorem truth_clash (hS : DerSolveExact) {c : Ctx} {N : List Lit} {t : Atom} (b : Bool)
+    (h : truthLit t (!b) ∈ N) : ∀ w ∈ sides (truthLit t b), c.clash (N ++ w) = true := by
+  intro w hw
+  have hw' : w = [truthLit t b] := by
+    cases b <;> exact List.mem_singleton.1 hw
+  subst hw'
+  unfold Ctx.clash
+  cases b
+  · refine theory_of_eqs hS (e := Affine.var t - Affine.ofConst 0)
+      (d := Affine.var t - Affine.ofConst 1)
+      (List.mem_append_right _ (List.mem_append_left _ h))
+      (List.mem_append_right _ (List.mem_append_right _ (List.mem_singleton.2 rfl))) ?_
+    intro v h1 h2
+    rw [Elaborate.eval_var_sub_const] at h1 h2
+    omega
+  · refine theory_of_eqs hS (e := Affine.var t - Affine.ofConst 1)
+      (d := Affine.var t - Affine.ofConst 0)
+      (List.mem_append_right _ (List.mem_append_left _ h))
+      (List.mem_append_right _ (List.mem_append_right _ (List.mem_singleton.2 rfl))) ?_
+    intro v h1 h2
+    rw [Elaborate.eval_var_sub_const] at h1 h2
+    omega
+
+/-- Where one element of a list is `e`'s and no other is `p`'s, `p` keeps none
+or that one. -/
+theorem filter_one {α : Type} {p e : α → Bool} {q : α} : ∀ {l : List α}, l.filter e = [q] →
+    (∀ x ∈ l, e x = false → p x = false) → l.filter p = [] ∨ l.filter p = [q]
+  | [], h, _ => by simp at h
+  | x :: l, h, hp => by
+    cases he : e x with
+    | false =>
+      have h1 : (x :: l).filter e = l.filter e :=
+        List.filter_cons_of_neg (by rw [he]; exact Bool.false_ne_true)
+      have h2 : (x :: l).filter p = l.filter p :=
+        List.filter_cons_of_neg (by rw [hp x List.mem_cons_self he]; exact Bool.false_ne_true)
+      rw [h1] at h
+      rw [h2]
+      exact filter_one h (fun y hy => hp y (List.mem_cons_of_mem _ hy))
+    | true =>
+      have h0 : (x :: l).filter e = x :: l.filter e := List.filter_cons_of_pos he
+      rw [h0] at h
+      obtain ⟨h1, h2⟩ := List.cons.inj h
+      have h3 : l.filter p = [] := by
+        refine List.filter_eq_nil_iff.2 (fun y hy => ?_)
+        have h4 : e y = false := Bool.eq_false_iff.2 (List.filter_eq_nil_iff.1 h2 y hy)
+        rw [hp y (List.mem_cons_of_mem _ hy) h4]
+        exact Bool.false_ne_true
+      cases hx : p x with
+      | false =>
+        have h5 : (x :: l).filter p = l.filter p :=
+          List.filter_cons_of_neg (by rw [hx]; exact Bool.false_ne_true)
+        exact Or.inl (h5.trans h3)
+      | true =>
+        have h5 : (x :: l).filter p = x :: l.filter p := List.filter_cons_of_pos hx
+        exact Or.inr (by rw [h5, h3, h1])
+
+/-- A definition's cases are tried at every set of literals. -/
+theorem trial_of_def {c : Ctx} {N : List Lit} {cs : List (List Lit)} (h : cs ∈ c.defs) :
+    Source.trial cs ∈ c.sources true N := by
+  unfold Ctx.sources
+  refine List.mem_append_right _ ?_
+  show _ ∈ (c.items N).map Source.trial
+  refine List.mem_map.2 ⟨_, ?_, rfl⟩
+  unfold Ctx.items
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h))
+
+/-- Each side of a literal the basis finds contradictory by its members is
+contradictory with a set settled where trials are made. -/
+theorem dead_sides (hS : DerSolveExact) (hSet : DerTheorySetMonotone) {c : Ctx} {N : List Lit}
+    (hN : Settled c true (c.refutes 1) N) {defs : List Def} (hdefs : ∀ d ∈ defs, d.cases ∈ c.defs)
+    (hgains : ∀ d ∈ defs, ∀ w ∈ d.cases, ∀ l ∈ w, l ∈ c.gains) {ask : List Lit → Bool}
+    (hask : ∀ w, ask w = true → c.clash (N ++ w) = true) :
+    ∀ (k : Nat) (m : Lit), dead ask defs k m = true → ∀ w ∈ sides m, c.clash (N ++ w) = true
+  | 0, m, h, w, hw => by
+    unfold dead at h
+    exact hask w (List.all_eq_true.1 h w hw)
+  | k + 1, m, h, w, hw => by
+    unfold dead at h
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact hask w (List.all_eq_true.1 h w hw)
+    obtain ⟨d, hd, h⟩ := List.any_eq_true.1 h
+    obtain ⟨b, _, h⟩ := List.any_eq_true.1 h
+    obtain ⟨h, hall⟩ := Bool.and_eq_true_iff.1 h
+    obtain ⟨hm, hq⟩ := Bool.and_eq_true_iff.1 h
+    have hm' : m = truthLit d.atom b := beq_iff_eq.1 hm
+    have hq' := beq_iff_eq.1 hq
+    subst hm'
+    have hin : truthLit d.atom (!b) ∈ N := by
+      have hother : ∀ v ∈ d.cases, (v == [truthLit d.atom (!b)]) = false →
+          (!c.refutes 1 (N ++ v)) = false := by
+        intro v hv hne
+        have h1 : c.refutes 1 (N ++ v) = true := by
+          rcases Bool.or_eq_true_iff.1 (List.all_eq_true.1 hall v hv) with h2 | h2
+          · rcases Bool.or_eq_true_iff.1 h2 with h3 | h3
+            · rw [hne] at h3
+              cases h3
+            · exact refutes_of_clash (hask v h3) 1
+          · obtain ⟨l, hl, h3⟩ := List.any_eq_true.1 h2
+            exact refutes_of_dead hSet hl
+              (dead_sides hS hSet hN hdefs hgains hask k l h3) 0
+        rw [h1]
+        rfl
+      have hkeep := hN.keeps (trial_of_def (hdefs d hd))
+      have hmem : [truthLit d.atom (!b)] ∈ d.cases := by
+        have h1 : [truthLit d.atom (!b)] ∈
+            d.cases.filter (fun w => w == [truthLit d.atom (!b)]) := by
+          rw [hq']
+          exact List.mem_singleton.2 rfl
+        exact (List.mem_filter.1 h1).1
+      rcases filter_one hq' hother with h1 | h1
+      · exact absurd h1 hkeep.1
+      · exact hkeep.2 _ h1 (hgains d hd _ hmem) _ (List.mem_singleton.2 rfl)
+    exact truth_clash hS b hin w hw
+
 /-- Where contradiction is monotone, a problem the basis decides is refuted by
 the derivation's decision. -/
 theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
@@ -941,6 +1122,19 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
       refine List.mem_map.2 ⟨d, List.mem_append_right _ ?_, rfl⟩
       exact (choices_keeps T _ _).2 d ((defns_keeps T _ _).2 d
         ((impls_keeps T _ _).2 d ((impls_keeps T _ _).2 d hd)))
+    have hgain : ∀ d ∈ (Names.conj T (St.init p .negated).1.lits
+        ⟨(complete p .negated).1.next, [], [], []⟩).2.defs, ∀ w ∈ d.cases, ∀ l ∈ w, l ∈ c.gains := by
+      intro d hd w hw l hl
+      rw [← hlits] at hd
+      have hd' : d ∈ (elaborate p .negated).st.defs := by
+        rw [hst]
+        exact List.mem_append_right _ ((choices_keeps T _ _).2 d ((defns_keeps T _ _).2 d
+          ((impls_keeps T _ _).2 d ((impls_keeps T _ _).2 d hd))))
+      rw [← hce]
+      show l ∈ (elaborate p .negated).gains _
+      unfold Elab.gains Elab.source
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd', List.mem_flatten.2 ⟨w, hw, hl⟩⟩))))
     -- what the theory step finds of settled literals and a way, it finds of
     -- all settled literals with that way
     have hcon : ∀ ls w, (∀ l ∈ ls, l ∈ N) →
@@ -972,24 +1166,8 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
         · exact List.mem_append_right _ (sub_append (fun _ h => h) h2 l h4)
       rw [hN.clash] at h3
       cases h3
-    have hno : ∀ l ∈ N, (∀ w ∈ sides l, c.clash (N ++ w) = true) → False := by
-      intro l hl h
-      cases l with
-      | ne e =>
-        have hsrc : Source.trial (sides (.ne e)) ∈ c.sources true N := by
-          unfold Ctx.sources
-          refine List.mem_append_right _ ?_
-          show _ ∈ (c.items N).map Source.trial
-          refine List.mem_map.2 ⟨_, ?_, rfl⟩
-          unfold Ctx.items
-          exact List.mem_append_right _ (List.mem_filterMap.2 ⟨_, hl, rfl⟩)
-        refine (hN.keeps hsrc).1 (List.filter_eq_nil_iff.2 (fun w hw => ?_))
-        rw [refutes_of_clash (h w hw) 1]
-        exact Bool.false_ne_true
-      | _ =>
-        exact hin _ (h _ (List.mem_singleton.2 rfl)) (fun m hm => by
-          rw [List.mem_singleton.1 hm]
-          exact hl)
+    have hno : ∀ l ∈ N, (∀ w ∈ sides l, c.clash (N ++ w) = true) → False :=
+      fun l hl h => settled_no_dead hSet hN (fun ls h1 => refutes_of_clash h1 1) hl h
     cases hg : p.goal with
     | clause sc =>
       unfold basis at hb
@@ -1004,43 +1182,79 @@ theorem refuted_of_basis (hS : DerSolveExact) (hM : DerContradictionMonotone)
         unfold St.init
         rw [hg]
         simp [goalLits]
-      rw [hinit, conj_snoc] at hmem hdef
+      rw [hinit, conj_snoc] at hmem hdef hgain
       have hd1 := (conj_keeps T (St.init p .absent).1.lits _).1 h0
       generalize Names.conj T (St.init p .absent).1.lits
-        ⟨(complete p .negated).1.next, [], [], []⟩ = a at hb hmem hdef hd1
+        ⟨(complete p .negated).1.next, [], [], []⟩ = a at hb hmem hdef hgain hd1
       have hknown : ∀ m ∈ a.1, m ∈ N := fun m hm => hmem m (List.mem_append_left _ hm)
       have hm1 : ∀ m ∈ (Names.absorb T false (Names.row T g.neg true a.2)).1, m ∈ N :=
         fun m hm => hmem m (List.mem_append_right _ hm)
       have hd2 : AnyDef (Names.row T g.neg true a.2).2 := (row_keeps T g.neg true a.2).1 hd1
-      -- each way the basis tries is contradictory with the settled literals
-      have hways : ∀ w ∈ rowWays (Names.row T g.neg true a.2).1, c.clash (N ++ w) = true :=
-        fun w hw => hcon a.1 w hknown (List.all_eq_true.1 hb w hw)
-      dsimp only at hdef
-      clear hb hmem
-      generalize Names.row T g.neg true a.2 = r at hways hm1 hdef hd2
+      have hask : ∀ w, theory s.theory (St.init p .negated).1.reads
+          ((St.init p .negated).1.bounds ++ (a.1 ++ w)) = true → c.clash (N ++ w) = true :=
+        fun w hw => hcon a.1 w hknown hw
+      dsimp only at hdef hgain
+      clear hmem
+      generalize Names.row T g.neg true a.2 = r at hb hm1 hdef hgain hd2
+      have hkeep := (absorb_keeps T false r).2
+      have hdead : ∀ k m, dead (fun w => theory s.theory (St.init p .negated).1.reads
+          ((St.init p .negated).1.bounds ++ (a.1 ++ w))) r.2.defs k m = true →
+          ∀ w ∈ sides m, c.clash (N ++ w) = true :=
+        dead_sides hS hSet hN (fun d hd => hdef d (hkeep d hd)) (fun d hd => hgain d (hkeep d hd)) hask
       obtain ⟨⟨k, ms⟩, n2⟩ := r
       cases k with
       | false =>
-        change ∀ w ∈ rowWays (false, ms), _ at hways
         have hms : ∀ m ∈ ms, m ∈ N := by
           intro m hm
           refine hm1 m ?_
           unfold Names.absorb
           simp only [ite_true]
           exact hm
-        cases hone : oneOf ms with
-        | some x =>
-          have hr : rowWays (false, ms) = sides x := by simp only [rowWays, hone]
-          rw [hr] at hways
-          exact hno x (hms x (oneOf_some hone).1) hways
-        | none =>
-          have hr : rowWays (false, ms) = [ms] := by simp only [rowWays, hone]
-          rw [hr] at hways
-          exact hin ms (hways ms (List.mem_singleton.2 rfl)) hms
+        rcases Bool.or_eq_true_iff.1 hb with hb | hb
+        · -- each way the basis tries is contradictory with the settled literals
+          have hways : ∀ w ∈ rowWays (false, ms), c.clash (N ++ w) = true :=
+            fun w hw => hask w (List.all_eq_true.1 hb w hw)
+          cases hone : oneOf ms with
+          | some x =>
+            have hr : rowWays (false, ms) = sides x := by simp only [rowWays, hone]
+            rw [hr] at hways
+            exact hno x (hms x (oneOf_some hone).1) hways
+          | none =>
+            have hr : rowWays (false, ms) = [ms] := by simp only [rowWays, hone]
+            rw [hr] at hways
+            exact hin ms (hways ms (List.mem_singleton.2 rfl)) hms
+        · unfold byMembers at hb
+          simp only [Bool.false_eq_true, ite_false] at hb
+          rcases Bool.or_eq_true_iff.1 hb with hb | hb
+          · obtain ⟨m, hm, hb⟩ := List.any_eq_true.1 hb
+            exact hno m (hms m hm) (hdead _ m hb)
+          · -- a fact holds the disjunction the row denies, so its definition
+            -- leaves no case
+            unfold statedIn at hb
+            obtain ⟨d, hd, hb⟩ := List.any_eq_true.1 hb
+            obtain ⟨hb, hall⟩ := Bool.and_eq_true_iff.1 hb
+            have ht := hknown _ (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hb).1)
+            refine (hN.keeps (trial_of_def (hdef d (hkeep d hd)))).1
+              (List.filter_eq_nil_iff.2 (fun w hw => ?_))
+            have hcw : c.clash (N ++ w) = true := by
+              rcases Bool.or_eq_true_iff.1 (List.all_eq_true.1 hall w hw) with h1 | h1
+              · rw [beq_iff_eq.1 h1]
+                exact truth_clash hS false ht _ (List.mem_singleton.2 rfl)
+              · refine clash_mono hSet ?_ (hask _ (Bool.and_eq_true_iff.1 h1).2)
+                exact sub_append (fun _ h => List.mem_append_left _ h)
+                  (sub_append (fun m hm => List.mem_append_left _ (hms m hm))
+                    (fun _ h => List.mem_append_right _ h))
+            rw [refutes_of_clash hcw 1]
+            exact Bool.false_ne_true
       | true =>
-        change ∀ w ∈ ms.flatMap sides, _ at hways
-        have hside : ∀ m ∈ ms, ∀ w ∈ sides m, c.clash (N ++ w) = true :=
-          fun m hm w hw => hways w (List.mem_flatMap.2 ⟨m, hm, hw⟩)
+        have hside : ∀ m ∈ ms, ∀ w ∈ sides m, c.clash (N ++ w) = true := by
+          rcases Bool.or_eq_true_iff.1 hb with hb | hb
+          · have hways : ∀ w ∈ ms.flatMap sides, c.clash (N ++ w) = true :=
+              fun w hw => hask w (List.all_eq_true.1 hb w hw)
+            exact fun m hm w hw => hways w (List.mem_flatMap.2 ⟨m, hm, hw⟩)
+          · unfold byMembers at hb
+            simp only [ite_true] at hb
+            exact fun m hm => hdead _ m (List.all_eq_true.1 hb m hm)
         unfold Names.absorb at hm1 hdef
         simp only [Bool.true_eq_false, ite_false] at hm1 hdef
         unfold Names.single at hm1 hdef

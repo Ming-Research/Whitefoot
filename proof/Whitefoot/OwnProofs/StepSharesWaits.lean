@@ -217,7 +217,7 @@ theorem begin_stateless (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard
     (valid : h.invalid = none) {held : Held} (root : d.m.store.root? (.binding d.f.act h.name) = some held) {q : Place}
     (hq : q ∈ held.selectors) (o : ObjId) : q.root ≠ .state o := by
   intro inState
-  have sources := stepRealizes_atomicSelectors d.toRowWhole.stepRealized d.toRowWhole.nodeAtNode
+  have sources := (d.toRowWhole.outside_state d.reached).2
   simp only [atomicSelectors, Bool.and_eq_true] at sources
   have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
   have all := sources.1
@@ -324,7 +324,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     refine ⟨w, witness_moved (n := x) hw resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩
     · intro q hq o'
-      exact atomicSources_holder d.toRowWhole.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
+      exact atomicSources_holder (d.toRowWhole.outside_state d.reached).1 (by simp [Node.beginsAtomic, only]) member valid
         hw.1.1 hq o'
     · intro r hr
       exact rootTy_off_state R st.frames m.store store hr

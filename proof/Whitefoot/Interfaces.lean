@@ -35,7 +35,7 @@ inductive PassMode where
   | rangeRef
   deriving DecidableEq, Repr
 
--- spec EFF-1 a8ea70069f749dbb
+-- spec EFF-1 f55888f8083f517a
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value
@@ -231,6 +231,13 @@ structure FootRead where
   param : String
   steps : List FootStep
   deriving DecidableEq, Repr
+
+/-- The places a read through path `a` may lie under: those it selects, and
+for selected entries of a map the map's lengths, where the number of them is
+(`Sel.reach`). No program writes a length [TYPE-2]. -/
+def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
+  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum

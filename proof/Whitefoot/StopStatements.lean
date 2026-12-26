@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.WaitingForm
 
 /-!
 # Why no strand is stuck for a reason of chapter 7's (part L4)
@@ -12,10 +13,11 @@ places results land in (`ReleaseStopsExcluded`), what the machine
 itself keeps (`MachineStopsExcluded`), the places the host's values land in
 (`HostStopsExcluded`), and the steps no realized program takes
 (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the machine's and
-the unadmitted ones, `OwnProofs/HandleStops.lean` the handles,
-`OwnProofs/HostStops.lean` the host's and `OwnProofs/ReleaseStops.lean` the
-releases, and there that the rows give `OwnershipStepsProgress`, the form
-part L14 takes chapter 7's exclusion in.
+the unadmitted ones, `OwnProofs/RowStops.lean` the rows and guards,
+`OwnProofs/HandleStops.lean` the handles, `OwnProofs/HostStops.lean` the host's
+and `OwnProofs/ReleaseStops.lean` the releases. Together they give
+`OwnershipStepsProgress` (`ownershipStepsProgress`, `OwnProofs/RowStops.lean`),
+the form part L14 takes chapter 7's exclusion in.
 
 One text can come from steps of two groups: a write of a place that is not
 there comes from a row and from a return's delivery. So a stop is named by
@@ -307,6 +309,15 @@ def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
 
+/-- At every machine an execution of the code reaches, the states of the
+shared objects fit the types they were created with where a statement is about
+to read them or hands them back (`ContentsFit`) [SHARE-2, SHARE-3]. A premise
+of every theorem about whole runs until it is proved: #1952 owes `beginType`,
+#1953 `guardFit` and `openFit`. -/
+def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
+    ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m
+
 /-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
 that realizes an accepted program, given what the other parts owe, no strand
 is stuck for a reason chapter 7's judgments exclude. This is the form the
@@ -323,6 +334,7 @@ def OwnershipStepsProgress : Prop :=
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
     programReleasesOwners R.tc R.pr R.prog = true →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
     StopsExcluded R.code R.env .ownership
 
 end Kernel

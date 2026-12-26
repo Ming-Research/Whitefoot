@@ -23,8 +23,10 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod conditions;
 pub(crate) mod constants;
 mod dependencies;
+pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -45,8 +47,10 @@ mod unread;
 mod validate;
 pub(crate) mod values;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
@@ -183,10 +187,10 @@ pub(crate) struct State<'f> {
     /// The places each loop header's references may name, solved together
     /// once one is asked for.
     descriptions: Option<targets::Descriptions>,
-    /// The same of the key sets those references follow, and the nodes of the
-    /// key sets each reference value asked for follows [SHARE-2].
+    /// The same of the key sets those references follow, and those
+    /// each reference value asked for follows [SHARE-2].
     key_set_descriptions: Option<targets::Descriptions>,
-    key_set_nodes: HashMap<ValueId, Option<Vec<PlaceId>>>,
+    key_sets: HashMap<ValueId, Option<targets::KeySets>>,
     /// How many rounds the descriptions took.
     #[cfg(test)]
     pub(crate) description_rounds: usize,
@@ -203,9 +207,14 @@ pub(crate) struct State<'f> {
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
+    /// The conditions the facts of joins are under, which copies share.
+    conditions: Rc<RefCell<conditions::Conditions>>,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
-    added: Vec<Vec<(usize, Fact)>>,
+    added: Vec<Vec<(usize, Arc<Fact>)>>,
+    /// The measures relations read, each with the point and the measure that
+    /// bounds it there [`State::first_bounded`].
+    bounded: HashSet<(Point, ValueId, ValueId)>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -213,7 +222,7 @@ pub(crate) struct State<'f> {
     /// The blocks whose entry facts are formed, where not every block's are.
     formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
-    edge_added: HashMap<EdgeId, Vec<Fact>>,
+    edge_added: HashMap<EdgeId, Vec<Arc<Fact>>>,
     /// How often what holds at a point may have changed [`State::revision`].
     revision: usize,
     /// What the derivation formed of the facts at the point last judged.
@@ -318,7 +327,7 @@ impl<'f> State<'f> {
             loop_written: HashMap::new(),
             descriptions: None,
             key_set_descriptions: None,
-            key_set_nodes: HashMap::new(),
+            key_sets: HashMap::new(),
             #[cfg(test)]
             description_rounds: 0,
             #[cfg(test)]
@@ -327,7 +336,9 @@ impl<'f> State<'f> {
             looking: HashSet::new(),
             parts: 0,
             cache: facts::Cache::default(),
+            conditions: Rc::default(),
             added: vec![Vec::new(); blocks],
+            bounded: HashSet::new(),
             bridges: vec![Vec::new(); blocks],
             formed_within: None,
             edge_added: HashMap::new(),
@@ -504,6 +515,13 @@ impl<'f> State<'f> {
         self.graph.innermost_loop(block.index())
     }
 
+    /// Whether `value` is the variant number of a value of a type with two
+    /// variants, as `Bool` is, so that it is one of them where it is not the
+    /// other.
+    pub(crate) fn tags_two(&self, value: ValueId) -> bool {
+        self.values.named(value) == Some(types::Named::Tag(2))
+    }
+
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)
@@ -623,8 +641,16 @@ impl<'f> State<'f> {
         Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
     }
 
-    /// The node of `row` applied to `operands`.
-    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    /// The node of `row` applied to `operands`: one for both orders of the
+    /// exact multiplication's operands, whose results are one value [STATE-3].
+    fn interned_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> ValueId {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::MultiplyExact,
+            ..
+        } = row
+        {
+            operands.sort_unstable();
+        }
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);

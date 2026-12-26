@@ -193,7 +193,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at ht
     have hb : p = b := ht.1.1.2
     subst hb
-    have hall : ∀ q ∈ es, p.covers q = true := by
+    have hall : ∀ q ∈ es, b.covers q = true := by
       have hel := ht.2
       cases he : σ.element ty with
       | none =>
@@ -202,7 +202,7 @@ theorem captureContents_same {s t entry : Store} {ty : σ.Ty} {mode : Option Ran
       | some el =>
         rw [he] at hel
         intro q hq
-        have h := List.all_eq_true.1 (show es.all (fun q => p.covers q &&
+        have h := List.all_eq_true.1 (show es.all (fun q => b.covers q &&
           (ownedAt entry q).any (fun w => typedHeld σ (.owned w) el)) = true from hel) q hq
         exact (Bool.and_eq_true_iff.1 h).1
     have hm : es.map (ownedAt t) = es.map (ownedAt s) :=
@@ -710,7 +710,7 @@ theorem observe_put (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option 
 /-- The observation of a range's captured elements across a put, each part
 an element's or below one. -/
 theorem observe_put_range (laws : StateLaws σ) {s t : Store} {p : Place} {h : Option Held}
-    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : Place) (es : List Place)
+    (hw : s.put p h = some t) (idx : String → Option Int) (obs : ObservationPath) (b : RunBase) (es : List Place)
     {ks : List Place} {ty el : σ.Ty} (he : σ.element ty = some el)
     (H : ∀ part ∈ observePath σ idx obs [] ty (some (projectRange s es)) true, ∀ z,
       physicalObservation (.range b es ks) part = some z → PartApart p z part) :
@@ -1203,9 +1203,14 @@ theorem actOutput_same {st : State σ} {act : Act σ} (v : SValuation) : ActOutp
 /-! ## A root's leaving scope and a selection's arm -/
 
 theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
-    (hc : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
+    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
     ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
-  obtain ⟨rfl, _⟩ := hact
+  obtain ⟨same, _⟩ := hact
+  have hc : CoversUnder σ st a' v := by
+    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
+    rw [same]
+    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun _ _ _ _ => rfl) hf⟩
   refine ⟨v, ?_, actOutput_same v⟩
   obtain ⟨ht, hp, hch, hr, hf⟩ := hc
   have hev : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
@@ -1828,7 +1833,7 @@ theorem declare_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State 
     (hact : ActTaken σ st v a a' (.declare x root y ver)) :
     ∃ w, CoversUnder σ (st.perform (.declare x root y ver)) a' w ∧ ActOutput st (.declare x root y ver) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, hp, hput, hent, htook, hplace, hconst, hfresh, htyped⟩ := hact
+  obtain ⟨p, hp, hput, hent, htook, hplace, hconst, hfresh, htyped, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && st.readsVal y) = true := hform
   simp only [Bool.and_eq_true] at hform'
   obtain ⟨⟨hver, hpl⟩, hy⟩ := hform'
@@ -1967,7 +1972,7 @@ theorem atomic_covers (hx : TransfersExtend) (laws : StateLaws σ) {st : State �
     ∃ w, CoversUnder σ (st.perform (.atomic root ver ty site)) a' w ∧
       ActOutput st (.atomic root ver ty site) v w := by
   have hw' := ((hx σ (fun _ _ => false) laws).2.1 st _ hw hform).2
-  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold⟩ := hact
+  obtain ⟨p, ⟨hp, happart⟩, hcontent, hent, htook, hplace, hstore, hconst, htaken, htyped, hhold, _⟩ := hact
   have hform' : (st.fresh ver && st.placementFresh root && !st.has (versionReadName ver []) &&
       (st.aliases.lookup (versionReadName ver [])).isNone &&
       (σ.carries ty).all fun c => (State.atomicInvariant? σ ty (versionReadName ver []) c).isSome) = true := hform
@@ -2124,7 +2129,7 @@ theorem edgeActsCovered_of (hx : TransfersExtend) (hvf : ValuesForCovered) : Edg
   · exact arm_covers hc hact
   · exact binder_covers hvf laws hw hform hc hact
   · exact atomic_covers hx laws hw hform hc hact
-  · exact leave_covers hc hact
+  · exact leave_covers hw hc hact
 
 end StateProof
 

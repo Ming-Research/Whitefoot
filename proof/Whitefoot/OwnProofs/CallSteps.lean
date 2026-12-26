@@ -28,9 +28,9 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 /-- The analysis's state after a node of a reached run's function keeps
 every location of a reference variable resolved, and none is the state an
 atomic statement opened under the name of an own-mode binding. -/
-private theorem Realized.Reached.goodOut {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
+private theorem Realized.ReachedWith.goodOut {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
     {name : String} {t : Ty}
-    (h : R.Reached m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
     (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) :
     Joins.Good (· ≠ SRoot.state name) o := by
   have real := h.1
@@ -162,11 +162,11 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
-    obtain ⟨G, s, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
+    obtain ⟨G, s, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d.toRowContext)
       (split_last last) cut good shared (updateReady ok) pending selected matched
     obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
-    have test := (RowComparison.compare facts chosen other).1 ((passed (by
+    have test := RowComparison.noProper_at facts (d.grounded · ·) roots chosen other ((passed (by
       change ((d.b.placeTy d.R.tc p).map d.R.tc.primitive).getD false = false
       simp [ty, prim]) l hl).1 r hr)
     have callee : (Ev.update p fa actuals writes).callee = some (fa, writes) := rfl
@@ -520,10 +520,10 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have all : R.AllAgree m := h.2.1
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
     row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.entryUpdateSlot all selected he cut pend)
     (ctx.holderUpdateSlot all selected he cut pend)
   have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
-    ctx.updateNotConstant all he cut good shared ok pend sel matched root
+    ctx.updateNotConstant all pend root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,

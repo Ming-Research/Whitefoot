@@ -25,7 +25,7 @@ does not change:
   (`StatesApart.at_access`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
-  state begins no statement (`RowRun.no_begin_of_state`), and such a row writes no
+  state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 
@@ -231,16 +231,14 @@ private theorem entry_selWord {tc : TypeCells Ty} {s : Store} {rt : Root → Opt
 theorem word_of_occupied {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (occ : ∃ v, s.get? q = some (.owned v)) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨z, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-  obtain ⟨addr, plain, e, el⟩ := RowEdit.storage_facts base
+  obtain ⟨z, ws, t, rfl, path, addr⟩ := wordPos_iff.mp word
   obtain ⟨v, here⟩ := occ
-  have above : ∃ w, s.get? z = some (.owned w) := get_owned_of_below (by simp) here
+  have above : ∃ w, s.get? z = some (.owned w) := get_owned_of_below (wordPath_ne path) here
   unfold RowEdit.addressTy at addr
   obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp addr
   have eq : (⟨z.root, []⟩ : Place).below z.path = z := by cases z; simp [Place.below]
   have walk := route_walk z.path ⟨z.root, []⟩ T t route (by rw [eq]; exact above)
-  exact wordTyped_iff.mpr ⟨z, i, T, t, rfl, lt, rfl, root, by rw [RowKept.walk_root]; exact walk,
-    plain, by simp [el]⟩
+  exact wordTyped_iff.mpr ⟨z, ws, T, t, rfl, path, rfl, root, by rw [RowKept.walk_root]; exact walk⟩
 
 /-- A prepared temporary of a reference parameter whose selection is one the
 parameter may receive is typed, its fit giving the values on the way. -/
@@ -337,7 +335,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := d.toRowRun.no_begin_of_state param saved (.inl (.inl hz)) hr
+    have noBegin := d.no_begin_of_state param saved (.inl (.inl hz)) hr
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -419,16 +417,17 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
       have static := List.mem_of_getElem? (w.static_at at')
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-      obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, here, _⟩ := matched
+      obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, _, _, stored⟩ := matched
       have nonread : sa.kind ≠ .read := by
         rw [← kind]
         intro read
         simp [Access.writes, read] at wr
+      have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by rw [kind]; simpa using nonread)
       obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
       have under := List.all_eq_true.mp
         (List.all_eq_true.mp (d.toRowRun.accessesUnderRow rowsCovered) sa static) l loc
       rw [show (sa.kind != .read) = true by simpa using nonread] at under
-      rcases WriteSource.location_source d.toRowRun under here
+      rcases WriteSource.location_source d.toRowRun under stored
           (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
       · exact covered_protected d row saved hz he hcat hrr cover

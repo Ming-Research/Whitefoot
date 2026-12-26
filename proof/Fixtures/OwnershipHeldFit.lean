@@ -47,10 +47,11 @@ private def casesAtBegin : List Lowered :=
     (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
       L.insAgree, rootFaults cells L))
   (List.replicate 3 (true, [], true, true, []))
--- The creation type check at a begin also refuses the two window views.
--- The source check alone refuses the view at the created type.
+-- The run's report also names the creation type at the two window views. The
+-- walk judges that at its ends, and stops before them at the source check,
+-- which alone refuses the view at the created type.
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
-    (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
+    (walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd 8 (createdStart L) (Machine.start L),
       (checkRun L).of "realizes"))
   (let found := "function 1 node 0: atomic sources"
    let typed := "function 1 node 0: creation type"
@@ -81,7 +82,7 @@ selection lies outside the window, as `finalFit` does, and the parameter's
 entry target, the field at slot zero's offsets of the record at the row's
 start, which the begin's window view of length zero leaves outside its window:
 `EntryOccupancyKept` and the entry clause of `RowBoundarySelected` both report
-it. The realization check excludes this begin, so the step meets no
+it. `atomicSources` excludes this begin, so the step meets no
 statement's premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
   [some (some "Slots<u64>", true, true,
@@ -153,7 +154,7 @@ def stateBegin (ring : Bool) : Lowered :=
 
 /-- As in `stateBegin`, but first open the object at its original type
 and close that statement, including the scope of its binding. -/
-private def stateReopen (ring : Bool) : Lowered :=
+def stateReopen (ring : Bool) : Lowered :=
   let b := (stateBegin ring).prog.getD 0 {}
   { prog := [{ b with
       locals := ("earlier", "u64", .ref) :: b.locals
@@ -214,7 +215,7 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
   return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
-    [node.noLocalState c a, c.body.stateApart f.act m.store o, c.body.stateApart f.act s o])
+    [!node.beginsAtomic, c.body.stateApart f.act m.store o, c.body.stateApart f.act s o])
 
 #eval expectEq "same and different views, original clauses and first source conflict"
   (nested.map fun l => (beginChecks l, conflicts l))
@@ -228,7 +229,7 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
    ["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
    ["function 1 node 0: atomic sources"]]
 
-/-- Unit inputs to the whole realization check. Replace the begin with
+/-- Unit inputs to the whole check of a row passed (`rowPassesAt`). Replace the begin with
 a parameter read, varying only which store contains the local binding.
 The read makes no edits, so each access sees its input store. -/
 private def readAtBoundary : Option (List Bool) := do
@@ -240,7 +241,7 @@ private def readAtBoundary : Option (List Bool) := do
   let row := evsRow l c c.body 1 f.act read [] [] 0 a read.evs
   let .ok _ evs ctl := execRow st.reach row m.store [] | none
   let check := fun entry after =>
-    stepRealizesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 1 entry f.act
+    rowPassesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 1 entry f.act
       (fun _ => some entry) st.frames (.ok after evs ctl)
   return [check m.store m.store, check s m.store, check m.store s, check s s]
 
@@ -273,7 +274,9 @@ private def readAtBoundary : Option (List Bool) := do
 #guard missesOnly (stateReopen true) ["callsTyped"] && untypedEvents (stateReopen true) == [(0, 5, 0)]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
-roots or the node. These are not additional claims of reachability. -/
+roots or the node. These are not additional claims of reachability. A read
+rooted at the function's own statement passes: what the check compares is the
+binding, which here names nothing, so the read reaches no state. -/
 private def isolate : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
@@ -285,7 +288,7 @@ private def isolate : Option (List Bool) := do
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
   let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
-  let e := m.store.setRoot incoming (some (.range q []))
+  let e := m.store.setRoot incoming (some (.range q.run []))
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
@@ -305,7 +308,7 @@ private def isolate : Option (List Bool) := do
 
 #eval expectEq "independent clauses, input selection, object and activation"
   isolate (some [false, false, false, false, true, true, true, false,
-    false, false, false, false, true, true, true])
+    true, false, false, false, true, true, true])
 
 /-- Unit inputs for the quantifiers in the state-origin rule. The two
 parameters and the two statement bindings are independent lists. A mixed
@@ -326,12 +329,12 @@ private def rangeOrigins : List Bool :=
   let other : Place := ⟨.state ([2], 0), []⟩
   let ranges := fun (p r : Held) => ({ roots := [
     (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
-  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
-  let empty := ranges (.range base []) (.range base [])
+  let saved := ranges (.range first.run []) (.range base.run [base.below [0], last.below [1]])
+  let empty := ranges (.range base.run []) (.range base.run [])
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
-    stepRealizesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
+    rowPassesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
   let finish := fun (s : Store) => RowResult.ok s [] (.goto (0, 1))
   let after := bind empty "x" other
   [check saved (finish after),
@@ -356,7 +359,7 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
   let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },
@@ -364,7 +367,7 @@ private def holderOrigins : Option (List Bool) := do
   let check := fun (invalid : Option String) =>
     atomicSources ctx unpassed s f.act (input invalid) node true
   return [check (some "ended"), check none,
-    stepRealizesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
+    rowPassesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
       l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
 
 #eval expectEq "invalid state holder followed by an invalid or valid empty state range"
@@ -470,7 +473,7 @@ private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
   (List.replicate 4 ([], [], true, [], true))
 
 -- The waiting frame's entry type, or that of its statement binding,
--- changes only with the different declaration. Realization must exclude
+-- changes only with the different declaration. `atomicSources` must exclude
 -- the nested begin in all four, as it does one call higher (`shadowStateType`).
 #eval expectEq "second begin below a held state, waiting type and realization"
   ([false, true].flatMap fun mismatch =>
@@ -1285,7 +1288,7 @@ def rangeRead (element : Bool) : Lowered :=
       .read (Place.binding oneAct "r") fun h =>
         match h with
         | .range _ (q :: _) => .read q fun v =>
-          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"]
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit ["x"]
             [(Place.binding oneAct "x", releaseWalk cells "Range<u64>")] (0, 3)))
         | _ => .outside "an empty range")] }
 

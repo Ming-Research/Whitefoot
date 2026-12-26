@@ -423,7 +423,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     exact h.set (ps := []) (fun _ d => .inl d) rfl hs id (by simp)
   emit := fun h _ _ => h.next (quiet_emit _ _ _) (Machine.emit_strands _ _ _)
   ended := fun h => h.next (.same rfl) rfl
-  drop := fun h _ => h.next (.same rfl) rfl
+  drop := fun h _ _ => h.next (.same rfl) rfl
   write := fun h ok _ => h.next (quiet_write ok) (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.next (.same rfl) rfl
   call := fun h _ _ => h.next (.same (ReplayOwed.emit_objects _ _ _)) (Machine.emit_strands _ _ _)
@@ -449,6 +449,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   reduce := fun h ok _ => h.next (quiet_reduces ok) (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.next (quiet_results ok) (OwnStep.joinResults_strands _ ok)
   commit := fun h => h
+  note := fun h => h.next (.same rfl) rfl
   finish := fun h => h.kept
 
 /-- A step of a source keeps every due end of life owed. -/

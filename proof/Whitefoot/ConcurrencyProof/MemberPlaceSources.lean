@@ -186,6 +186,11 @@ private theorem storeChange (m : Machine P) (store : Store) (ended : List Root) 
   ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
       h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
 
+private theorem noteAdvance (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    Advances s m (m.noteLaunch o site pt) :=
+  ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
+      h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
+
 private theorem dropAdvance (x : Machine P) (acts : List ActId) :
     Advances s x (x.dropActivations acts) :=
   storeChange x _ _
@@ -986,10 +991,10 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     have a : Advances st.id m m' := grow _ _ _ (Nat.le_refl _) (Nat.le_refl _)
     split at step
     · cases step
-      exact h.finish b l (a.trans (forkAdvance _ _ _ _ _ _ _ _)) _ rfl fl kept (by simp [empty])
+      exact h.finish b l ((a.trans (forkAdvance _ _ _ _ _ _ _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl kept (by simp [empty])
     · cases step
       obtain ⟨g, j⟩ := inOrderAdvance (s := st.id) m' o c.sites 0 ms
-      exact h.finish b l ((a.trans g).trans (emit _ _)) _ rfl fl (StackOK.prepend (here next) j)
+      exact h.finish b l (((a.trans g).trans (emit _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl (StackOK.prepend (here next) j)
         (by simp [empty])
   case create =>
     split at step <;> try contradiction
@@ -1010,7 +1015,8 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
   case scopeExit ends rel next =>
     split at step <;> try contradiction
     cases step
-    have a : Advances st.id m (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
+    have a : Advances st.id m (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) := by
       split
       · exact .refl _
       · exact emit _ _
@@ -1429,7 +1435,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
       subst i
       obtain ⟨p, w⟩ := x
       exact ⟨u, r, f, fs, store, evs, _, p, past, stepTaken, found, stack, run, empty,
-        row, loc p (List.mem_append_right _ (List.mem_map.mpr ⟨(p, w), hx, rfl⟩)),
+        row, loc p (List.mem_map.mpr ⟨(p, w), hx, rfl⟩),
         place, Or.inr ⟨rel, w, rest, Or.inl ⟨ends, next, rfl⟩, hx, by rw [place]; exact head,
           consume⟩⟩
     case tail entry args rel =>
@@ -2133,11 +2139,11 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
     split
     · exact quietOutput (ks := []) (by simp [Quiet, Clean]) (by apply runsInstalled; exact run)
         (fun _ _ _ => Iff.rfl) (by simp [Machine.setStrand, stamped])
-    · have a := emitting m st.id [.scopeEnd ends]
-      refine quietOutput (ks := [.scopeEnd ends]) (by simp [Quiet, Clean])
+    · have a := emitting m st.id [.scopeEnd (ends.map (Root.binding f.act))]
+      refine quietOutput (ks := [.scopeEnd (ends.map (Root.binding f.act))]) (by simp [Quiet, Clean])
         (by apply runsInstalled; exact run) ?_ a.trace
       intro _ i _
-      change _ ↔ i ∈ (m.emit st.id [.scopeEnd ends]).store.acts
+      change _ ↔ i ∈ (m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).store.acts
       rw [a.acts]
   case host fn args waits dest writes next =>
     subst now

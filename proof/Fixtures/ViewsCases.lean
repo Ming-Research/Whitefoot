@@ -191,21 +191,28 @@ def morePositives : List (String × Both) :=
 
 #eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
 
-/-- A program whose functions require nothing is within the limit on
-parameters: there is no requirement for the row to stand without, and the
+/-- A program whose functions have no contract is within the limit on
+parameters: there is no clause for the row to stand without, and the
 fixture's types carry no invariant. -/
-theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpty) = true) :
+theorem rowAlone (x : Both)
+    (h : (x.prog.all fun f => f.boundary.requires.isEmpty && f.boundary.ensures.isEmpty) = true) :
     RowAloneSeparates x.prog x.states := by
   intro f hf i p q apart
-  have none : f.boundary.requires = [] := List.isEmpty_iff.mp (List.all_eq_true.mp h f hf)
-  have empty : f.boundary.requirementReads = [] := by
-    unfold Boundary.requirementReads Boundary.invariantReads
-    rw [none]
-    refine (List.nil_append _).trans (List.flatMap_eq_nil_iff.mpr fun p _ => ?_)
+  obtain ⟨needs, gives⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp h f hf)
+  have needs : f.boundary.requires = [] := List.isEmpty_iff.mp needs
+  have gives : f.boundary.ensures = [] := List.isEmpty_iff.mp gives
+  have none : ∀ requirement, f.boundary.invariantReads requirement = [] := by
+    intro requirement
+    unfold Boundary.invariantReads
+    refine List.flatMap_eq_nil_iff.mpr fun p _ => ?_
     split <;> rfl
+  have empty : f.boundary.contractReads = [] := by
+    unfold Boundary.contractReads
+    rw [needs, gives, none, none]
+    rfl
   have covers : comparedCovers f.boundary = f.boundary.rowCovers := by
-    unfold comparedCovers selfFootprint
-    rw [empty]
+    unfold comparedCovers selfFootprint footprint
+    rw [empty, List.filter_nil]
     exact List.append_nil _
   unfold rowApart at apart
   rw [covers] at apart
@@ -214,7 +221,7 @@ theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpt
 theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparates x.2.prog x.2.states := by
   intro x hx
   have all : ((positives ++ morePositives).all fun x =>
-      x.2.prog.all fun f => f.boundary.requires.isEmpty) = true := by decide
+      x.2.prog.all fun f => f.boundary.requires.isEmpty && f.boundary.ensures.isEmpty) = true := by decide
   exact rowAlone x.2 (List.all_eq_true.mp all x hx)
 
 -- The loop's reference is known only below `t^` where the body writes it.

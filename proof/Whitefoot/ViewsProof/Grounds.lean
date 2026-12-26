@@ -97,7 +97,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
       ∃ e ∈ b.row, (write = true → e.cat = .writes) ∧
         ∀ w, (w = true → e.cat = .writes) → entryCovers tc (pr fn j) x w r e = true := by
     intro r write x root h
-    obtain ⟨e, he, cat, covers⟩ := row_covers h
+    obtain ⟨e, he, cat, covers⟩ := row_covers (self := f.boundary) h
     obtain ⟨root', y, hy, param, cat', steps⟩ := entry_over cl.rows hb hn hf he covers
     have eq : e.root = x := by
       rw [root] at root'

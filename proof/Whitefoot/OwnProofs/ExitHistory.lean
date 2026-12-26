@@ -64,39 +64,19 @@ theorem transferOfStack (stack : ExitStackOrigins) : TransferRecords := by
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
-/-- All names in a scope end belong to the activation executing the row. -/
-theorem endingNames {store : Store} {es : List RowEvent} {ends : List Root}
-    {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
-    ∀ r ∈ ends, ∃ x, r = .binding f.act x := by
-  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-  unfold Realized.result at res
-  rw [res] at hz
-  obtain ⟨c, a, node, _, acts, _⟩ := stepRealizes_ok hz
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have control := acts.2
-  unfold controlMatches at control
-  generalize nodeReleases c a node.evs = released at control
-  obtain ⟨rels, names⟩ := released
-  simp only [Bool.and_eq_true, beq_iff_eq] at control
-  rw [control.1.1]
-  intro r hr
-  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
-  exact ⟨x, rfl⟩
-
 theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
-    {es : List RowEvent} {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {es : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: callers) (mem : g ∈ callers)
     (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
-    atFrame R g fun _ a => records store (m.afterRow s store es).trace g.act a (· ∉ ends) := by
+    atFrame R g fun _ a => records store (m.afterRow s store es).trace g.act a
+      (· ∉ ends.map (Root.binding f.act)) := by
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
   rw [frames] at order
   have older := ((List.pairwise_cons.mp order).1 g mem).2
-  have apart : ∀ r, accessible g.act r → r ∉ ends := by
+  have apart : ∀ r, accessible g.act r → r ∉ ends.map (Root.binding f.act) := by
     intro r acc hr
-    obtain ⟨x, rfl⟩ := endingNames reach run res r hr
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
     exact (Nat.not_le_of_lt older) acc.2
   intro _ _ _ _ _ _ _ holder _ _
   refine ⟨apart _ ⟨rfl, Nat.le_refl _⟩, ?_⟩
@@ -105,24 +85,27 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
   exact ⟨recordedAfter reach run res _ _ _ hv ht,
     fun q hq => apart _ (selected.1 q hq), fun q hq => apart _ (selected.2 q hq)⟩
 
-private theorem rowRecords (d : RowWhole C P Ty) {ends : List Root}
+private theorem rowRecords (d : RowWhole C P Ty) {ends : List String}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) (tracks : Tracks d.store d.f.act d.output) :
-    records d.store (d.m.afterRow d.strand d.store d.events).trace d.f.act d.output (· ∉ ends) := by
+    records d.store (d.m.afterRow d.strand d.store d.events).trace d.f.act d.output
+      (· ∉ ends.map (Root.binding d.f.act)) := by
   intro g hg valid
   constructor
   · intro mem
-    obtain ⟨x, eq, ne, _⟩ := scope_names d exit hg valid mem
-    exact ne (Root.binding.inj eq).2
+    obtain ⟨x, listed, eq⟩ := List.mem_map.mp mem
+    exact (scope_names d exit hg valid listed).1 (Root.binding.inj eq).2.symm
   intro held ts hv ht
   refine ⟨recordedAfter d.reached d.running d.ran _ _ _ hv ht, ?_⟩
   constructor
   · intro q hq mem
-    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss missKeys hv ht).1 q hq eq
+    obtain ⟨x, listed, eq⟩ := List.mem_map.mp mem
+    obtain ⟨_, miss, missKeys⟩ := scope_names d exit hg valid listed
+    exact (tracks.away hg valid miss missKeys hv ht).1 q hq eq.symm
   · intro q hq mem
-    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss missKeys hv ht).2 q hq eq
+    obtain ⟨x, listed, eq⟩ := List.mem_map.mp mem
+    obtain ⟨_, miss, missKeys⟩ := scope_names d exit hg valid listed
+    exact (tracks.away hg valid miss missKeys hv ht).2 q hq eq.symm
 
 theorem scopeOfTracks
     (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowWhole C P Ty),
@@ -149,7 +132,7 @@ theorem scopeOfTracks
   let d : RowWhole C P Ty := StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
-      reached := reach, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary
+      runs := reach.bare, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary
       state := Realized.stateAt_of hb hi, out := out, result := res }
   exact rowRecords d rfl (rows C P Ty d)
 

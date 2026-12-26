@@ -1480,7 +1480,9 @@ private def windows : List (String × List DeclView) :=
   let index := ("index", lit "0" "u64" (mainAt 43 44))
   let work : Generic := { name := "work", kind := "fn", fnSig := some {
     params := [w, x], results := [{ name := "r", ty := tyP "unit" }],
-    row := [.lit "writes", .binder "w", .lit ".next", .lit "writes", .binder "w", .lit ".len"] } }
+    row := [.lit "writes", .binder "w", .lit ".next", .lit "writes", .binder "w", .lit ".len"],
+    -- place_back's requirement, which reads the capacity [FN-4].
+    clauses := [.requires [.binder "w", .lit "^", .lit ".len", .lit "<", .binder "w", .lit "^", .lit ".cap"]] } }
   [("place_back", putting "place_back" w x [("window", rd "w" (mainAt 41 42)), ("value", mv "x" (mainAt 45 46))]),
    ("insert_at", putting "insert_at" w x
       [("window", rd "w" (mainAt 41 42)), index, ("value", mv "x" (mainAt 45 46))]),

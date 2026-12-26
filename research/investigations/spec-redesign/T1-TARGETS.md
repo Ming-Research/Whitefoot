@@ -247,7 +247,7 @@ reject cases that cite the rule, all families counted, then the number among the
 | STATE-6 | 1 | 1 | 1, 1 | `state6-*` (new) |
 | DER-1 | 94 | 113 | 25, 12 | the merged ENT-3, ENT-4, RANGE-3 cases |
 | DER-2 | 0 | 0 | 0, 0 | the ceiling cases are T2's (the draft's two ceilings, 4096 atoms and 256 instances) |
-| DER-3 | 0 | 0 | 0, 0 | the redundancy basis is C8's: the ready lines of class `now-redundant` cite it, with their pairs |
+| DER-3 | 0 | 0 | 0, 0 | the redundancy basis is C8's: the ledger's lines of class `now-redundant` cite it, with their pairs |
 | INV-2 | 0 | 0 | 0, 0 | the invariants a type carries are T3's |
 | GIVE-2 | 1 | 1 | 1, 1 | `give2-pos-two-deliveries-agree-in-mode-and-type` (new) and `x-match-give1-wrong-type` |
 | CALL-6 | 42 | 22 | 17, 11 | the ledger |

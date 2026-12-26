@@ -101,6 +101,7 @@ def Owned.same : Owned → Owned → Bool
   | .unit, .unit => true
   | .handle o, .handle o' => o == o'
   | .agg h t ps, .agg h' t' ps' => h == h' && t == t' && Parts.same ps ps'
+  | .keyed a, .keyed b => Sparse.same a b
   | _, _ => false
 
 /-- Whether two parts lists are the same, in order. -/
@@ -108,6 +109,12 @@ def Parts.same : Parts → Parts → Bool
   | .nil, .nil => true
   | .full v r, .full v' r' => Owned.same v v' && Parts.same r r'
   | .vacant r, .vacant r' => Parts.same r r'
+  | _, _ => false
+
+/-- Whether two maps' slots are the same, each at its index, with one default. -/
+def Sparse.same : Sparse → Sparse → Bool
+  | .nil b, .nil b' => b == b'
+  | .cell g p r, .cell g' p' r' => g == g' && Parts.same p p' && Sparse.same r r'
   | _, _ => false
 end
 

@@ -54,7 +54,8 @@ structure Checked (L : Lowered) : Prop where
   agree : L.insAgree = true
   answers : ∀ fn j q, L.pr fn j q = false
   consts : constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true
-  walked : walk L ({} : Env).unordered (stuckTest L) (fun _ _ => ()) raceFreeEnd 2 () (Machine.start L) = true
+  walked : walk L ({} : Env).unordered (stuckTest L) (createdAlong L) typedEnd 2 (createdStart L)
+    (Machine.start L) = true
 
 theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt} {s : StrandId}
     {st : Strand Pt} {f : Frame Pt} (run : RunningFrame L env m s st f) {store : Store}
@@ -73,11 +74,9 @@ theorem Checked.no_row {L : Lowered} (h : Checked L) {env : Env} {m : Machine Pt
 
 theorem Checked.realizes {L : Lowered} (h : Checked L) (env : Env) :
     RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (types := fun _ => L.prog.creationTypes) (node := stuckTest L) h.static rfl
-    ?_ cells_lawful ?_ h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
+  refine realizes_of_walk (node := stuckTest L) h.static rfl
+    ?_ cells_lawful h.rebound (insOf_eq L h.agree) h.walked ?_ ?_ env
   · intro env m s st f store evs k w v d n run ok
-    exact absurd ok (h.no_row run)
-  · rintro env m o t ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, src, run, ok, _⟩
     exact absurd ok (h.no_row run)
   · intro x hx
     exact realizedTest_parts L x (Bool.and_eq_true_iff.mp hx).1

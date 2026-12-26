@@ -245,6 +245,37 @@ pub(super) enum Origin {
     Described { content: IrValueId, places: Vec<Target> },
 }
 
+/// The key sets a reference follows [SHARE-2].
+#[derive(Clone, Debug, Default)]
+pub(super) struct KeySets {
+    /// Where each may lie.
+    pub(super) nodes: Vec<PlaceId>,
+    /// The subscripts that name them, by which the pages on the way to them
+    /// are found.
+    pub(super) keys: Vec<IrValueId>,
+    /// Those of `nodes` a loop header's description gave, which no subscript
+    /// names.
+    pub(super) described: Vec<PlaceId>,
+}
+
+impl KeySets {
+    fn extend(&mut self, other: Self) {
+        self.nodes.extend(other.nodes);
+        self.keys.extend(other.keys);
+        self.described.extend(other.described);
+    }
+
+    /// Keeps each once, in the order found.
+    fn distinct(&mut self) {
+        for nodes in [&mut self.nodes, &mut self.described] {
+            let mut kept = HashSet::new();
+            nodes.retain(|node| kept.insert(*node));
+        }
+        let mut kept = HashSet::new();
+        self.keys.retain(|key| kept.insert(*key));
+    }
+}
+
 /// The places a construct names in the state's graph.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Placed {
@@ -1059,29 +1090,28 @@ impl State<'_> {
             .flatten())
     }
 
-    /// The nodes of the key sets the reference of value `value` follows
-    /// [SHARE-2]: those a subscript of the place it was formed from selects
-    /// entries by, those of the reference it was formed through, and those
-    /// each of these sets was itself reached by. `None` where one is not
-    /// known.
-    pub(super) fn key_set_nodes(&mut self, value: ValueId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
-        if let Some(known) = self.key_set_nodes.get(&value) {
+    /// The key sets the reference of value `value` follows [SHARE-2]:
+    /// those a subscript of the place it was formed from selects entries by,
+    /// those of the reference it was formed through, and those each of these
+    /// sets was itself reached by. `None` where one is not known.
+    pub(super) fn key_sets(&mut self, value: ValueId) -> Result<Option<KeySets>, StateFailure> {
+        if let Some(known) = self.key_sets.get(&value) {
             return Ok(known.clone());
         }
-        let nodes = self.key_set_nodes_of(value)?;
-        self.key_set_nodes.insert(value, nodes.clone());
-        Ok(nodes)
+        let found = self.key_sets_of(value)?;
+        self.key_sets.insert(value, found.clone());
+        Ok(found)
     }
 
-    fn key_set_nodes_of(&mut self, value: ValueId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
-        let mut nodes = Vec::new();
+    fn key_sets_of(&mut self, value: ValueId) -> Result<Option<KeySets>, StateFailure> {
+        let mut found = KeySets::default();
         match self.origin(value)? {
             None => return Ok(None),
             Some(Origin::Storage(_)) => {}
             Some(Origin::Joined { arms, .. }) => {
                 for arm in arms {
-                    match self.key_set_nodes(arm)? {
-                        Some(arm) => nodes.extend(arm),
+                    match self.key_sets(arm)? {
+                        Some(arm) => found.extend(arm),
                         None => return Ok(None),
                     }
                 }
@@ -1090,15 +1120,16 @@ impl State<'_> {
                 let Some((sets, above)) = self.selecting_sets(&naming)? else {
                     return Ok(None);
                 };
-                for set in sets {
+                for (key, set) in sets {
+                    found.keys.push(key);
                     match self.named_node(&set, Subscripts::Classes)? {
-                        Some(Placed { node: Some((node, _)), unresolved }) if unresolved.is_empty() => nodes.push(node),
+                        Some(Placed { node: Some((node, _)), unresolved }) if unresolved.is_empty() => found.nodes.push(node),
                         _ => return Ok(None),
                     }
                 }
                 for value in above {
-                    match self.key_set_nodes(value)? {
-                        Some(above) => nodes.extend(above),
+                    match self.key_sets(value)? {
+                        Some(above) => found.extend(above),
                         None => return Ok(None),
                     }
                 }
@@ -1110,23 +1141,25 @@ impl State<'_> {
                 for (root, below) in described {
                     let root = self.root_node(root)?;
                     match self.below_node(root, &below, Subscripts::Classes)?.node {
-                        Some((node, _)) => nodes.push(node),
+                        Some((node, _)) => {
+                            found.nodes.push(node);
+                            found.described.push(node);
+                        }
                         None => return Ok(None),
                     }
                 }
             }
         }
-        let mut kept = HashSet::new();
-        nodes.retain(|node| kept.insert(*node));
-        Ok(Some(nodes))
+        found.distinct();
+        Ok(Some(found))
     }
 
-    /// The key sets the place `naming` names was selected by, each with those
-    /// it was itself reached by, and the references whose own sets the place
-    /// depends on as well: every one it or a set of it begins at. `None` where
-    /// a set is not named.
+    /// The key sets the place `naming` names was selected by, with those each
+    /// was itself reached by, each under the subscript that names it, and the
+    /// references whose own sets the place depends on as well: every one it or
+    /// a set of it begins at. `None` where a set is not named.
     #[allow(clippy::type_complexity)]
-    fn selecting_sets(&mut self, naming: &Naming) -> Result<Option<(Vec<Naming>, Vec<ValueId>)>, StateFailure> {
+    fn selecting_sets(&mut self, naming: &Naming) -> Result<Option<(Vec<(IrValueId, Naming)>, Vec<ValueId>)>, StateFailure> {
         let (mut sets, mut above) = (Vec::new(), Vec::new());
         let (mut pending, mut noted) = (vec![naming.clone()], HashSet::new());
         while let Some(naming) = pending.pop() {
@@ -1158,7 +1191,7 @@ impl State<'_> {
                 let Some(set) = self.naming_of(key)? else {
                     return Ok(None);
                 };
-                sets.push(set.clone());
+                sets.push((key, set.clone()));
                 pending.push(set);
             }
         }
@@ -1198,7 +1231,7 @@ impl State<'_> {
                     let Some((sets, above)) = self.selecting_sets(&naming)? else {
                         return Ok(Formation::Unknown);
                     };
-                    for set in sets {
+                    for (_, set) in sets {
                         match self.formed_place(&set, false, formed)? {
                             Formation::Unknown => return Ok(Formation::Unknown),
                             Formation::Nothing => {}
