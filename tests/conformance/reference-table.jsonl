@@ -43,6 +43,11 @@
 #   (`below`). `take` stands where the place can be moved out.
 # order/ROW/USE: a construct that evaluates an operand after an operand or
 #   access of its own takes or writes, against each use that operand can hold.
+#   Four statements have no row. A `match` evaluates one scrutinee. A `for`
+#   evaluates its two endpoints, whose operands are values it copies, before its
+#   first round. An `atomic` only reads its handles before its guard, and its
+#   block is statements of its own. An exchange forms both its references before
+#   it writes either place, and names no other operand.
 # event/FORM and use/FORM: every form of event ends one plain reference, and
 #   every form of use uses one ended reference.
 #
@@ -55,7 +60,7 @@
 {"shape": "ring", "holds": "an element of a Ring", "spellings": {"index": "x[i]"}, "events": ["write", "removal", "shrink"]}
 {"shape": "segments", "holds": "an element of a Segments", "spellings": {"segment": "through &x[i]", "segment-range": "through a range of &x[i]", "all": "through &x.all", "all-range": "through a range of &x.all"}, "events": ["write", "removal", "shrink"]}
 {"shape": "map", "holds": "the entry of a ConcurrentHashMap", "spellings": {"key": "m[k] by a byte run", "key-set": "through &m[s] by a key set"}, "events": ["write", "removal", "shrink"]}
-{"steps": {"field": ["write", "take"], "payload": ["write", "take"], "content": ["write", "take"], "index": ["write"], "range": ["write"], "page": ["write"], "segment": ["write"], "all": ["write"], "key": ["write"], "entries": ["write"], "state": ["write"], "value": ["write"], "joined": ["write"], "loop-carried": ["write"]}}
+{"steps": {"field": ["write", "take"], "payload": ["write", "take"], "content": ["write", "take"], "index": ["write"], "range": ["write"], "page": ["write"], "segment": ["write"], "all": ["write"], "key": ["write"], "entries": ["write"], "state": ["write"], "value": ["write"], "joined": ["write"], "loop-carried": ["write"], "measure": ["write"]}}
 {"order": ["update", "argument", "construction", "return", "assignment"], "uses": ["read", "read-below", "passed", "reborrow", "offset", "endpoint", "key", "key-set", "content"]}
 {"forms": ["move-in-a-let", "move-in-an-assignment", "move-in-an-argument", "move-in-a-spawn", "move-in-a-construction", "move-in-a-condition", "move-in-a-scrutinee", "move-in-a-multiple-let", "move-in-a-give", "destructuring", "field-move", "release-call", "move-and-refill", "assignment", "update-commit", "row-write-of-the-parameter", "exchange-first", "exchange-second", "interface-call", "formal-call", "row-write-of-an-element", "row-write-of-a-range", "row-write-of-a-run", "row-write-of-the-filled-part", "row-write-of-the-last-slot", "take-back", "remove-at", "clear", "split-off", "append-source", "take-front", "place-front", "ring-take-back", "insert-at-field", "insert-at-content", "formal-shrink", "grow", "grow-paged", "window-conversion", "map-clear", "key-set-insert", "map-scan", "map-scan-within", "block-end", "give", "arm-end", "break", "continue", "round-end", "atomic-end", "loop-write", "write-in-one-arm"], "of": "event"}
 {"forms": ["copy", "field", "alias", "reborrow", "argument", "value-argument", "operand", "conversion", "condition", "construction-field", "destructuring", "write-below", "write-whole", "rebinding", "offset", "element", "length", "range-base", "for-endpoint", "match", "value-match", "give", "return", "invariant", "loop-invariant", "for-invariant", "requirement", "use-step", "spawn-argument", "atomic-guard", "exchange", "map-key", "key-set", "content", "range-conclusion", "range-guard", "range-endpoint", "use-argument", "apart-use-argument"], "of": "use"}
@@ -84,7 +89,7 @@
 {"construct": "atom: \"move\" place", "in": ["event/move-in-a-let", "event/move-in-an-argument", "event/field-move", "step/field/take"]}
 {"construct": "place", "in": ["use/copy", "use/field", "use/length"]}
 {"construct": "borrow_expr", "in": ["use/reborrow", "use/range-base"]}
-{"construct": "psuffix: \".\" IDENT", "in": ["step/field", "step/content", "step/page", "step/all", "step/value"]}
+{"construct": "psuffix: \".\" IDENT", "in": ["step/field", "step/content", "step/page", "step/all", "step/value", "step/measure"]}
 {"construct": "psuffix: \".\" TYPEID \".\" IDENT", "in": ["step/payload/take/below"]}
 {"construct": "psuffix: \"[\" atom range_tail? \"]\" where it has no range tail", "in": ["step/index", "step/segment", "step/key", "step/entries", "use/offset", "use/map-key", "use/key-set"]}
 {"construct": "psuffix: \"[\" atom range_tail? \"]\" where it has a range tail", "in": ["step/range", "order/update/endpoint"]}
@@ -263,22 +268,22 @@
 {"cell": "path/map/removal/key-set/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-take-through-key-set"], "accept": ["ref2-pos-before-map-take"]}
 {"cell": "path/map/shrink/key-set/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-user-pop-through-key-set"], "accept": ["ref2-pos-before-map-shrink"]}
 
-{"cell": "path/segments/removal/all/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all-range/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all-range/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all-range/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/removal/all-range/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all-range/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all-range/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all-range/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
-{"cell": "path/segments/shrink/all-range/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-take-through-all"], "accept": ["ref2-pos-before-segments-take-through-all"]}
+{"cell": "path/segments/removal/all/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-take-through-all"], "accept": ["ref2-pos-before-segments-take-through-all"]}
+{"cell": "path/segments/removal/all/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-take-through-all"], "accept": ["ref2-pos-before-segments-take-through-all"]}
+{"cell": "path/segments/removal/all/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-take-through-all"], "accept": ["ref2-pos-before-segments-take-through-all"]}
+{"cell": "path/segments/removal/all-range/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-take-through-all-range"], "accept": ["ref2-pos-before-segments-take-through-all-range"]}
+{"cell": "path/segments/removal/all-range/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-take-through-all-range"], "accept": ["ref2-pos-before-segments-take-through-all-range"]}
+{"cell": "path/segments/removal/all-range/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-take-through-all-range"], "accept": ["ref2-pos-before-segments-take-through-all-range"]}
+{"cell": "path/segments/removal/all-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-take-through-all-range"], "accept": ["ref2-pos-before-segments-take-through-all-range"]}
+{"cell": "path/segments/shrink/all/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
+{"cell": "path/segments/shrink/all/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
+{"cell": "path/segments/shrink/all/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
+{"cell": "path/segments/shrink/all/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-user-pop-through-all"], "accept": ["ref2-pos-before-segments-shrink-through-all"]}
+{"cell": "path/segments/shrink/all-range/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
+{"cell": "path/segments/shrink/all-range/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
+{"cell": "path/segments/shrink/all-range/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
+{"cell": "path/segments/shrink/all-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-user-pop-through-all-range"], "accept": ["ref2-pos-before-segments-shrink-through-all-range"]}
 
 {"cell": "step/field/write/above", "refuse": ["ref2-neg-field-after-its-record-is-written"], "accept": ["ref2-pos-before-step-writes"]}
 {"cell": "step/field/write/below", "refuse": ["ref2-neg-place-below-a-field-that-is-written"], "accept": ["ref2-pos-before-step-writes"]}
@@ -314,6 +319,8 @@
 {"cell": "step/key/write/below", "refuse": ["ref2-neg-map-payload-through-key-after-a-write-through-key"], "accept": ["ref2-pos-before-map-write"]}
 {"cell": "step/entries/write/below", "refuse": ["ref2-neg-payload-after-another-key-set-replaces-another-position"], "accept": ["ref2-pos-before-map-write"]}
 {"cell": "step/value/write/below", "cannot": "Nothing writes the value of a frozen object [SHARE-1], so no write is below the handle."}
+{"cell": "step/measure/write/above", "refuse": ["ref2-neg-measure-reference-after-grow", "ref2-neg-operated-measure-reference-after-place-front"], "accept": ["ref2-pos-disjoint-measure-reference-after-place-front"]}
+{"cell": "step/measure/write/below", "cannot": "A measure is one number, so no reference lies below it."}
 
 {"cell": "order/update/read", "refuse": ["ref2-neg-copy-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
 

@@ -12,8 +12,7 @@ one proved fact, and is accepted.
 `join` and `transfer` read no place and end no reference, and `storeRef` is
 refused whatever the reference is [REF-3]. The take of an update's target
 before its later arguments is judged in `Fixtures/MapReferencesTesting.lean`.
-EFF-5's comparison of a call's own accesses, which refuses a window passed
-through `all`, is no part of `evStep`. -/
+EFF-5's comparison of a call's own accesses is no part of `evStep`. -/
 
 namespace ReferenceTable
 open Kernel OwnFixture

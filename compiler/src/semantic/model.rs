@@ -1916,7 +1916,7 @@ pub(crate) enum CheckedSegmentSelect {
     One(Box<CheckedSegmentIndex>),
     Page(Box<CheckedSegmentIndex>),
     /// `&s.all`: the run of every element, named as a range over the whole
-    /// element run whose bounds no program states, so it overlaps every
+    /// element run whose bounds no relation names, so it overlaps every
     /// segment [OWN-7].
     All(super::places::CapturedRange),
 }

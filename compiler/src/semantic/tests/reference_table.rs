@@ -45,7 +45,7 @@ places! {
     Step::Range { .. } => Place::Kind("range"),
     Step::All => Place::Kind("all"),
     Step::Tail(_) => Place::Kind("loop-carried"),
-    Step::Measure(_) => Place::NoReference("no source write replaces a measure's prefix alone, and its events are its window's"),
+    Step::Measure(_) => Place::Kind("measure"),
     Step::Part { .. } => Place::NoReference("only an effect row names a part of a window"),
     Step::Tag => Place::NoReference("only a relation reads which variant a value holds"),
 }

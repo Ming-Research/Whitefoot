@@ -42,10 +42,14 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   through the old reference. The active checker accepts it, and AddressSanitizer
   reports a heap-use-after-free in it. The compiler of 72c91dd2d refuses it by
   REF-2 (run 51749962886).
-- A window operation on a window reached through `all` is refused by EFF-5
-  before REF-2 is asked, also where the reference is read before the call: the
-  callee's `last` and `len` of that one window are not told apart. That refuses a harmless
-  program and accepts none.
+- A window operation on a window reached through `all` was refused by EFF-5
+  before REF-2 was asked, also where the reference was read before the call. That
+  was a fault of the compiler, which refused harmless programs and accepted none:
+  it gave the bounds of `all` no identity, so the step differed from itself and
+  the callee's `last` and `len` of one window were not told apart. REF-4 fixes
+  the bounds when the reference is formed, so one formation is one step. The
+  compiler now says so, and the cells of such operations have their cases. Terms
+  still spell the run without its formation.
 - A whole element replaced beside a reference through `all` (#2035) and a range
   clause that reads an ended reference (#2016) were judged by those works and
   not again here.
@@ -120,16 +124,15 @@ gains its step, not before.
 
 | Cells | Count | Of them no program can be written |
 |---|---|---|
-| `path`: the spelling of the event against that of the reference | 117 | 16 |
-| `step`: each kind of step, with the event above it and the reference below it | 34 | 1 |
+| `path`: the spelling of the event against that of the reference | 117 | 0 |
+| `step`: each kind of step, with the event above it and the reference below it | 36 | 2 |
 | `order`: a construct's own take or write against its later operands | 45 | 12 |
 | `event`: each form of event once | 52 | 0 |
 | `use`: each form of use once | 39 | 0 |
-| all | 287 | 29 |
+| all | 289 | 14 |
 
-The 29 are: a window operation on a window named through `all` or a range of it
-(16, refused by EFF-5 at the call); a write below a frozen object's handle (1,
-nothing writes one); references, range endpoints and key sets in a construction
+The 14 are: a write below a frozen object's handle (1, nothing writes one) and
+below a measure (1, it is one number); references, range endpoints and key sets in a construction
 or a `return` (8, no field and no result is a reference); and the same in the
 offsets of an assignment's target (4, they are values). Each cell states its
 reason.
