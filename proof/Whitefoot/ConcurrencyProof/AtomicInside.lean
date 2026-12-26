@@ -249,7 +249,7 @@ theorem follows_entering {ctl : Control SourcePt} {e : SourcePt} (on : ctl.conti
 
 theorem follows_none {ctl : Control SourcePt} (on : ctl.continuations = []) (aside : ∀ e ∈ entries ctl, Aside src e) :
     Follows src f p ctl :=
-  ⟨fun n' mem => by rw [on] at mem; cases mem, aside⟩
+  ⟨fun n' mem => absurd (on ▸ mem) List.not_mem_nil, aside⟩
 
 /-- A function's first point is inside no atomic statement. -/
 theorem entry_aside {e : SourcePt} {ps : List Passed} (found : src.fn? g.name = some g) (h : entryWith g = (e, ps)) :
@@ -526,7 +526,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
       rw [chain]
       exact List.mem_cons_of_mem _ List.mem_cons_self
     refine ⟨rfl, plain, fun c atomic inside => .inl (.inl
-      ((inside_snoc atomic even (by decide) inside).trans (List.dropLast_prefix _))), fun atomic => ?_⟩
+      ((inside_snoc (ph := 5) atomic even (by decide) inside).trans (List.dropLast_prefix _))), fun atomic => ?_⟩
     exfalso
     obtain ⟨u, y, ck, at'', start, _⟩ := mem_joinsAt mem
     have atomic : prodAt f.body (p.pos.dropLast ++ [j]) = some "atomic_stmt" := atomic
@@ -789,6 +789,7 @@ theorem atomicRow_begins (fn : src.fn? p.fn = some f) (plain : p.caller = none)
         rcases phase with h | h <;>
           (simp only [stmtRow, early0, early11, h, kind, entry, ↓reduceIte]
            repeat' first
+             | contradiction
              | exact .outside _
              | split)
       | some e =>
@@ -797,7 +798,10 @@ theorem atomicRow_begins (fn : src.fn? p.fn = some f) (plain : p.caller = none)
           (simp only [stmtRow, early0, early11, h, kind, entry, ↓reduceIte]
            repeat' first
              | exact .outside _
-             | exact .write _ _ _ (.finish _ ⟨_, _, rfl⟩)
+             | (refine .write _ _ _ (.finish _ ?_)
+                have eq := Option.some.inj (by assumption : some e = some _)
+                subst eq
+                exact ⟨_, _, rfl⟩)
              | (apply RowFinishes.of_withPlace; intro)
              | (apply RowFinishes.read; intro)
              | split)
