@@ -300,6 +300,31 @@ def len (root : String) : CodePath := loc root [.measure "len"]
 #guard (selfFootprint (reading (lastOf "a"))).map (·.access.path) ==
   [⟨.refParam "b", [.field "items", .index "(entry(a)^#len - 1u64)"]⟩, ⟨.refParam "a", [.measure "len"]⟩]
 
+/-! The length of a range reference is the one its argument captured, whatever
+path the argument has [REF-4]. -/
+
+def ranged (b : Boundary FTy RelClause) : Boundary FTy RelClause :=
+  { b with params := b.params.map fun p => if p.name == "a" then { p with mode := .rangeRef } else p }
+
+def rangedReads (pos : Term) (a b : List CodePath) : List CodePath :=
+  (footprint (ranged (reading pos)) [.ref a, .ref b, .byValue false none [] "k"]).map (·.access.path)
+
+def page : CodePath := loc "p" [.page "z"]
+
+#guard rangedReads (lastOf "a") [page] [loc "y"] == [item "y" "(argument 0#len - 1u64)"]
+#guard rangedReads (lastOf' "a") [page] [loc "y"] == rangedReads (lastOf "a") [page] [loc "y"]
+#guard rangedReads (.sub (.measure (.entry (.deref (.name "a"))) "len") one) [page] [loc "y"] ==
+  rangedReads (lastOf "a") [page] [loc "y"]
+-- A variable that joins two references is one argument, with one length.
+#guard (rangedReads (lastOf "a") [page, loc "q" [.page "z"]] [loc "y"]).eraseDups ==
+  [item "y" "(argument 0#len - 1u64)"]
+-- An element of the range is storage, read through the argument's path.
+#guard rangedReads (.index (.deref (.name "a")) (.name "i")) [page] [loc "y"] ==
+  [item "y" "p.pages[z][k]", loc "p" [.page "z", .index "k"]]
+-- In the function's own contract it is the parameter's length at the entry.
+#guard (selfFootprint (ranged (reading (lastOf "a")))).map (·.access.path) ==
+  [⟨.refParam "b", [.field "items", .index "(entry(a)^#len - 1u64)"]⟩]
+
 end Arithmetic
 
 /-! ## EFF-5: a destination judged after its position moved

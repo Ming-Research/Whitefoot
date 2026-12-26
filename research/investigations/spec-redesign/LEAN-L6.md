@@ -222,7 +222,10 @@ start and makes no shared access gives no step taken there one.
     a result binder, in a requirement or not, and formed from literals and
     the names fixed at the call or not. A call substitutes the callee's
     parameter names in a kept position as it does in its row
-    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`).
+    (`FootStep.rename`, in `RelLink.lean`, applied by `footprint`). The length
+    of a range-reference parameter becomes a value of its argument and no read
+    of the argument's path (`Boundary.capturedLength`): two references to one
+    page may have captured two lengths [REF-4].
   - `Boundary.toPlaceCtx` gives L7's `PlaceCtx` the parameters with their
     types, the reference parameters whose row writes the referent, the
     result binders and whether the build supplies the definition.

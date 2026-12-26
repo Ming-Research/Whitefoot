@@ -233,4 +233,17 @@ def pageReads : List CodePath :=
 #guard pageReads.length == 2
 #guard pageReads.eraseDups.length == 2
 
+/-- Whether EFF-5 accepts the call where the caller proved each of `apart`
+distinct from `k`. -/
+def acceptsPages (apart : List String) : Bool :=
+  (eff5Check (state (apart.map (·, "k"))) ofPages
+    { callee := "f", args := [.ref [loc "a"], .ref [loc "a" [.index "k"]], .ref [page], .ref [page]] }).isNone
+
+-- Each reference's own length has to be proved apart, and the length the page
+-- has at the call settles neither.
+#guard acceptsPages ["(argument 2#len - 1u64)", "(argument 3#len - 1u64)"]
+#guard !acceptsPages ["(argument 2#len - 1u64)"]
+#guard !acceptsPages ["(argument 3#len - 1u64)"]
+#guard !acceptsPages ["(p.pages[z]#len - 1u64)"]
+
 end ContractPositionsTesting

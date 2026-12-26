@@ -139,31 +139,41 @@ def Term.namesPlace (place : String → Option Term) (t : Term) : Bool :=
   | .name x => (place x).isSome
   | _ => false
 
+/-- The name whose referent a term is as a whole, its referent selection and
+the entry former written or not. -/
+def Term.referent? : Term → Option String
+  | .name x => some x
+  | .entry t | .deref t => t.referent?
+  | _ => none
+
 mutual
 /-- A term of a callee's contract as its caller reads it at the call: a
 by-value parameter is the value `value` gives, and a reference parameter,
-with its referent selection or without, the place `place` gives. The call is
-the callee's entry, so the entry former reads nothing else there [MSR-3]. -/
-def Term.atCall (value : String → String) (place : String → Option Term) : Term → Term
+with its referent selection or without, the place `place` gives. The length of
+a parameter for which `length` gives a value is that value, and no read of the
+place. The call is the callee's entry, so the entry former reads nothing else
+there [MSR-3]. -/
+def Term.atCall (value : String → String) (place length : String → Option Term) : Term → Term
   | .lit b s z => .lit b s z
   | .flt w b => .flt w b
   | .name x => (place x).getD (.name (value x))
-  | .entry t => Term.atCall value place t
-  | .field t f => .field (Term.atCall value place t) f
-  | .payload t v f => .payload (Term.atCall value place t) v f
+  | .entry t => Term.atCall value place length t
+  | .field t f => .field (Term.atCall value place length t) f
+  | .payload t v f => .payload (Term.atCall value place length t) v f
   | .deref t =>
-    if t.namesPlace place then Term.atCall value place t else .deref (Term.atCall value place t)
-  | .index t i => .index (Term.atCall value place t) (Term.atCall value place i)
-  | .measure t m => .measure (Term.atCall value place t) m
-  | .row r tys args => .row r tys (Terms.atCall value place args)
-  | .add a b => .add (Term.atCall value place a) (Term.atCall value place b)
-  | .sub a b => .sub (Term.atCall value place a) (Term.atCall value place b)
-  | .mul a b => .mul (Term.atCall value place a) (Term.atCall value place b)
+    if t.namesPlace place then Term.atCall value place length t else .deref (Term.atCall value place length t)
+  | .index t i => .index (Term.atCall value place length t) (Term.atCall value place length i)
+  | .measure t m =>
+    (if m == "len" then t.referent?.bind length else none).getD (.measure (Term.atCall value place length t) m)
+  | .row r tys args => .row r tys (Terms.atCall value place length args)
+  | .add a b => .add (Term.atCall value place length a) (Term.atCall value place length b)
+  | .sub a b => .sub (Term.atCall value place length a) (Term.atCall value place length b)
+  | .mul a b => .mul (Term.atCall value place length a) (Term.atCall value place length b)
 
 /-- The operands as the caller reads them. -/
-def Terms.atCall (value : String → String) (place : String → Option Term) : Terms → Terms
+def Terms.atCall (value : String → String) (place length : String → Option Term) : Terms → Terms
   | .nil => .nil
-  | .cons t r => .cons (Term.atCall value place t) (Terms.atCall value place r)
+  | .cons t r => .cons (Term.atCall value place length t) (Terms.atCall value place length r)
 end
 
 /-- The whole reads of a relation. `P unchanged` reads `P` and its entry
