@@ -562,8 +562,8 @@ fn other(first: u8, part: u16) -> made: Row pure {
   let pair = array_filled::<u16, 3>(value: 11_u16);
   set pair[0_u64] = 10_u16;
   set pair[2_u64] = part;
-  let held = Wide::Other(pair: pair);
-  let none = Some<Wide>(value: held);
+  let kept = Wide::Other(pair: pair);
+  let none = Some<Wide>(value: kept);
   let wide = Wide::V255();
   let plain = Plain::P1();
   let one = One::Only(value: 8_u16, other: 9_u64);
