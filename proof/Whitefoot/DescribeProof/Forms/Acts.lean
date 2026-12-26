@@ -193,7 +193,7 @@ def rootFollows (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (memo : L
       let elsewhere := captures.flatMap fun (r', d', h') => if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
       let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
       match contentValue memo ver, captureContents a.store h with
-      | some x, some y => ownedAlike free [] x y
+      | some x, some y => ownedAlike free x y
       | none, none => true
       | _, _ => free []
 

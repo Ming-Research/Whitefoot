@@ -172,27 +172,46 @@ end Chains
 
 /-! ## What the version of a parameter's referent keeps of the store -/
 
-mutual
-/-- Whether two contents have one shape and the same values, but at and below
-the paths `free` admits. -/
-def ownedAlike (free : Path → Bool) (at_ : Path) (x y : Owned) : Bool :=
-  free at_ ||
-    match x, y with
-    | .agg heap tag ps, .agg heap' tag' qs => heap == heap' && tag == tag' && partsAlike free at_ 0 ps qs
-    | .keyed es, .keyed fs => decide (Owned.keyed es = Owned.keyed fs)
-    | x, y => decide (x = y)
-termination_by structural x
+/-- A value without what its parts hold: a scalar itself; an aggregate's
+storage kind, tag and number of parts; and of a map, what an index with no cell
+holds. -/
+def Owned.node : Owned → Owned
+  | .agg heap tag ps => .agg heap tag (Parts.ofList (List.replicate ps.length none))
+  | .keyed s => .keyed (.nil s.numbers)
+  | w => w
 
-/-- The same of two values' parts, from the part at an index. -/
-def partsAlike (free : Path → Bool) (at_ : Path) (k : Nat) (ps qs : Parts) : Bool :=
-  match ps, qs with
-  | .nil, .nil => true
-  | .vacant ps, .vacant qs => partsAlike free at_ (k + 1) ps qs
-  | .full v ps, .full w qs => ownedAlike free (at_ ++ [k]) v w && partsAlike free at_ (k + 1) ps qs
-  | .vacant ps, .full _ qs | .full _ ps, .vacant qs => free (at_ ++ [k]) && partsAlike free at_ (k + 1) ps qs
-  | _, _ => false
-termination_by structural ps
+mutual
+/-- The paths at which a value holds one, its own among them. -/
+def Owned.nodePaths : Owned → List Path
+  | .agg _ _ ps => [] :: Parts.nodePaths 0 ps
+  | .keyed s => [] :: Sparse.nodePaths 0 s
+  | _ => [[]]
+
+/-- Those of parts, the first being part `k`. -/
+def Parts.nodePaths : Nat → Parts → List Path
+  | _, .nil => []
+  | k, .vacant r => Parts.nodePaths (k + 1) r
+  | k, .full v r => (Owned.nodePaths v).map (k :: ·) ++ Parts.nodePaths (k + 1) r
+
+/-- Those of a map's cells, counted from index `k`: each cell's own, a hole's
+too, and those of its payload. -/
+def Sparse.nodePaths : Nat → Sparse → List Path
+  | _, .nil _ => []
+  | k, .cell gap ps r =>
+    ([k + gap] :: (Parts.nodePaths 0 ps).map ((k + gap) :: ·)) ++ Sparse.nodePaths (k + gap + 1) r
 end
+
+/-- Whether `free` admits a path or one above it. -/
+def freeAt (free : Path → Bool) (q : Path) : Bool :=
+  (List.range (q.length + 1)).any fun n => free (q.take n)
+
+/-- Whether two contents have one shape and the same values, but at and below
+the paths `free` admits. A map's entries are compared one by one as the parts of
+an aggregate are: a function given a structure and an entry of a map in it can
+write the entry, where its row reads another field of the structure. -/
+def ownedAlike (free : Path → Bool) (x y : Owned) : Bool :=
+  (x.nodePaths ++ y.nodePaths).all fun q =>
+    freeAt free q || decide ((x.at? q).map Owned.node = (y.at? q).map Owned.node)
 
 /-- The place a path selects in what a reference refers to. -/
 def Held.placeBelow : Held → Path → Option Place
@@ -221,7 +240,7 @@ def versionsFollow (σ : StateSetting) (st : State σ) (v : SValuation) (a : Arr
           if r' == r || d'.writes.isEmpty then [] else heldPlaces h'
         let free := fun (q : Path) => (h.placeBelow q).any fun p => elsewhere.any (·.covers p)
         match contentValue memo ver, captureContents a.store h with
-        | some x, some y => ownedAlike free [] x y
+        | some x, some y => ownedAlike free x y
         | none, none => true
         | _, _ => free []
 
