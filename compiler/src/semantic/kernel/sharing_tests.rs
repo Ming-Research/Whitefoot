@@ -187,6 +187,36 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
     }
 }
 
+/// A sum in a row's operand is the program's own value and one elsewhere the
+/// relation's integer, so a `define` may be formed for each, and neither
+/// doubles along a chain: one of sums below a row, or one whose every step is
+/// a row of a sum of the step before.
+#[test]
+fn a_chain_of_sums_below_a_row_is_built_and_evaluated_once_per_define() {
+    for (first, step, tallies) in [
+        ("n + n", None, [Tally::Define, Tally::Application]),
+        ("iand(n, 7_u64)", Some("7_u64"), [Tally::Define, Tally::Application]),
+    ] {
+        let program = |size: usize| {
+            let mut defines = format!("  define d0 = {first};\n");
+            for index in 1..size {
+                let before = index - 1;
+                defines.push_str(&match step {
+                    None => format!("  define d{index} = d{before} + d{before};\n"),
+                    Some(mask) => format!("  define s{index} = d{before} + d{before};\n  define d{index} = iand(s{index}, {mask});\n"),
+                });
+            }
+            let last = size - 1;
+            defines.push_str(&format!("  define low = iand(d{last}, 7_u64);\n"));
+            let need = function("need", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "");
+            let relay = function("relay", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "  need(n: n);\n");
+            format!("{need}{relay}{MAIN}")
+        };
+        let said = grows_with_the_chain(&tallies, |size| counted(&program(size)));
+        assert_eq!(said, ["accepted", "accepted"], "{first}");
+    }
+}
+
 /// Only the repair that restates a callee's requirement reads the names a
 /// function may not take, so the declarations are indexed by them only where a
 /// rejection asks, and once however many ask. The postconditions make the

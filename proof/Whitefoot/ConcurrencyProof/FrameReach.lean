@@ -1135,7 +1135,7 @@ theorem overlap (w : Ready m m1 x f fs) {members : List (P × List (String × He
         steps := x.steps + 1
         frames := (inOrderMembers m1' f.origin site 0 members).2 ++ { f with point := next } :: fs })
       (by
-        rw [Strands.setStrand_strands, Machine.emit_strands]
+        rw [Strands.setStrand_strands, Machine.noteLaunch_strands, Machine.emit_strands]
         show setL (inOrderMembers m1' _ _ _ _).1.strands _ = _
         rw [OwnStep.inOrderMembers_strands]
         show setL m1.strands _ = _

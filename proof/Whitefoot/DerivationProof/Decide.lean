@@ -745,6 +745,11 @@ theorem openRead_grows (p : Problem) (r : Read) {base st : St} (h : Grows base s
         | some v' =>
           try dsimp only
           exact grows_of_eq (register_grows ha v' r.path) rfl rfl rfl
+    | kept old changed =>
+      try dsimp only
+      split
+      · exact h
+      · exact grows_of_eq (register_grows h old r.path) rfl rfl rfl
 
 theorem openPass_grows (p : Problem) {base st : St} (h : Grows base st) :
     Grows base (openPass p st) := by

@@ -154,8 +154,9 @@ def openChoice (jn : Join) (a : Atom) (cases : List (List Lit)) : Choice :=
 -- spec DER-1 c739f5fbe79293de
 /-- Opens one read the problem reaches by its version's definition: a
 written version by STATE-3's cases over where the read's path meets the
-written place, and a joined version as a choice among the version each case
-of its join passes. -/
+written place, a joined version as a choice among the version each case of its
+join passes, and a header version, along a path no changed place covers, as
+the version it is kept from. -/
 def openRead (p : Problem) (st : St) (r : Read) : St :=
   match p.vers.find? (fun d => d.1 == r.ver) with
   | none => st
@@ -193,6 +194,11 @@ def openRead (p : Problem) (st : St) (r : Read) : St :=
           (acc.1 ++ [conds ++ [.eq (Affine.var r.atom - Affine.var b)]], st')
         | none => (acc.1 ++ [conds], acc.2)) ([], st)
       { st with choices := st.choices ++ [openChoice jn r.atom cases] }
+  | some (_, .kept old changed) =>
+    if changed.any (·.covers (r.path.map Step.shape)) then st
+    else
+      let (o, st) := st.register old r.path
+      { st with defs := st.defs ++ [⟨r.atom, [[.eq (Affine.var r.atom - Affine.var o)]]⟩] }
 
 -- spec DER-1 c739f5fbe79293de
 /-- The choice a joined value opens: one case for each case of its join,

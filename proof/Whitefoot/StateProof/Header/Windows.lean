@@ -268,10 +268,10 @@ theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs :
 /-- The overlay of a window's measure takes its word, the window's slot
 sequence as long as the later one's. -/
 theorem word_overlay {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
-    (hm : ∀ w, σ.measurePath t w m = some [i]) :
+    (he : (σ.element t).isSome = true) (hm : ∀ w, σ.measurePath t w m = some [i]) :
     overlayPlace σ false o h t { path := [], word := some m } = takeFrom h (roomFrom h o [s]) [i] := by
   simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-    ChangedPlace.roomsFrom, wildParts, hs, hm, Owned.at?]
+    ChangedPlace.roomsFrom, wildParts, hs, he, hm, Owned.at?]
 
 /-- The overlay of any element takes the slot sequence whole. -/
 theorem slots_overlay {o h : Owned} {t : σ.Ty} {s : Nat} (hs : σ.slotsPath t = [s])
@@ -325,12 +325,13 @@ theorem rebox_take (h w : Owned) (i : Nat) (q : Path) :
   · rw [ite_eq_right hc, ite_eq_right hc]
 
 theorem box_overlay {tb tw : σ.Ty} (hinner : σ.field tb "inner" = some (0, tw)) {m : String} {s i : Nat}
-    (hs : σ.slotsPath tw = [s]) (hm : ∀ w, σ.measurePath tw w m = some [i]) (w w' : Owned) :
+    (hs : σ.slotsPath tw = [s]) (he : (σ.element tw).isSome = true) (hm : ∀ w, σ.measurePath tw w m = some [i])
+    (w w' : Owned) :
     overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some m } =
       rebox (overlayPlace σ false w w' tw { path := [], word := some m }) := by
-  rw [word_overlay hs hm, ← rebox_take, ← rebox_room]
+  rw [word_overlay hs he hm, ← rebox_take, ← rebox_room]
   simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
-    ChangedPlace.roomsFrom, wildParts, hinner, hs, hm, rebox_at, Owned.at?]
+    ChangedPlace.roomsFrom, wildParts, hinner, hs, he, hm, rebox_at, Owned.at?]
 
 theorem slots_length (v : View) : v.slots.length = v.cap := by simp [View.slots]
 
@@ -379,7 +380,7 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
     rw [ofList_length, slots_length, hps, hlen0]
     exact hle
   generalize Parts.ofList (View.slots { elems := v.elems, cap := c, head := 0 }) = qs at hnew s' h5 hcount
-  rw [word_overlay hσ.slots hσ.cap]
+  rw [word_overlay hσ.slots hσ.element hσ.cap]
   by_cases hl : ps.length = qs.length
   · have hpq : ps = qs := parts_ext _ _ hl fun i => (hjoin i).trans (hnew i).symm
     have e : w2 = w' := by
@@ -427,9 +428,9 @@ theorem front_overlay {t : σ.Ty} (hσ : MachineWindow σ t)
     (at_other h5 (by decide)).trans ((at_other h3 (by decide)).trans (at_set h1))
   have d' : w'.at? [Layout.head] = some (u64V v'.head) := (at_other h5 (by decide)).trans (at_set h3)
   have a1 : overlayPlace σ false w w' t { path := [], word := some "len" } = w1 := by
-    rw [word_overlay hσ.slots hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
+    rw [word_overlay hσ.slots hσ.element hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
   have a2 : overlayPlace σ false w1 w' t { path := [], word := some "head" } = w3 := by
-    rw [word_overlay hσ.slots hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
+    rw [word_overlay hσ.slots hσ.element hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
   show overlayPlace σ false (overlayPlace σ false (overlayPlace σ false w w' t { path := [], word := some "len" }) w' t
     { path := [], word := some "head" }) w' t { path := [.index "*"] } = w'
   rw [a1, a2, slots_overlay hσ.slots hσ.element, takeFrom_of s' h5]
@@ -485,7 +486,7 @@ theorem growTo_changes {tb tw : σ.Ty} (hσ : MachineWindow σ tw) (hinner : σ.
   refine ⟨rebox w', hres, ?_⟩
   rw [rebox_of_unbox hb]
   show overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some "cap" } = rebox w'
-  rw [box_overlay hinner hσ.slots hσ.cap, grown_overlay hσ hview (hw w hb) hle hst]
+  rw [box_overlay hinner hσ.slots hσ.element hσ.cap, grown_overlay hσ hview (hw w hb) hle hst]
 
 /-- `grow` changes the capacity of the window in its cell and nothing else:
 the cell it leaves is the cell before it with the listed place taken from the

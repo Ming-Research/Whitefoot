@@ -216,6 +216,7 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 /-! ## A completed strand -/
 

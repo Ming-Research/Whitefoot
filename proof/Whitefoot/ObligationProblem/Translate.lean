@@ -1015,6 +1015,43 @@ def Env.keptFields (E : Env σ) (n : SNode σ) : Option (String × List String) 
     | _ => none).filter fun k =>
       (E.st.tyOf k.1).any (σ.sameTy n.ty) && !k.2.isEmpty && (fieldsAt σ n.ty k.2).isSome
 
+/-- The shape of a symbolic path. A step no path of the problem makes has a
+number no label has. -/
+def shapeOf (L : Labels) (p : SPath) : Der.Shape :=
+  p.map fun s => match s with
+    | .index _ => none
+    | s => some (((Label.ofStep s).bind (labelAt L)).getD L.length)
+
+/-- What of a value reads the word that stores the measure `m`: an element,
+and a measure or whether there is one, each where the type's lookup may read
+the word, and in a value of a type not known, each. -/
+def wordReaders (σ : StateSetting) (L : Labels) (ty : Option σ.Ty) (m : String) : Der.Shape :=
+  let reads := fun k => ty.all fun t => σ.lookupReads t k m
+  (if reads none then [none] else []) ++ L.zipIdx.filterMap fun (l, n) => match l with
+    | .measure m' | .measured m' => if reads (some m') then some (some n) else none
+    | _ => none
+
+/-- The paths a changed place of a root of type `ty` changes the integers of:
+those at and below the place, and for a measure's word those that read it.
+What type a value below an unknown tail has is not known. -/
+def changedShapes (σ : StateSetting) (L : Labels) (ty : σ.Ty) (c : ChangedPlace) : List Der.ChangedShape :=
+  let ends : List Der.Shape := match c.word with
+    | none => [[]]
+    | some m => (wordReaders σ L (if c.above.isNone then pathTy σ ty c.path else none) m).map ([·])
+  ends.map fun e => { above := c.above.map (shapeOf L), path := shapeOf L c.path ++ e }
+
+/-- The version a loop header's version keeps the content of, and the places
+where it does not [STATE-5]. A version of a changed root keeps nothing, and a
+captured range's slots are not those its type's lookups find. -/
+def Env.headerKept (E : Env σ) (n : SNode σ) : Option (String × List Der.ChangedShape) :=
+  match n.kind with
+  | .ver (.header entering pats false) =>
+    if !pats.any (·.whole) && (E.st.tyOf entering).any (σ.sameTy n.ty) &&
+        ((σ.element n.ty).isNone || !(σ.slotsPath n.ty).isEmpty) then
+      some (entering, pats.flatMap (changedShapes σ E.labels n.ty))
+    else none
+  | _ => none
+
 /-- What a node's definition says of its content, where that has a form of a
 version's definition of the problem. -/
 def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
@@ -1048,6 +1085,12 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let o ← E.ver (.node other)
       return [(self, .joined a (some new :: List.replicate ((E.selectCases n.name).length - 1) (some o)))]
     else .error .none
+  | .ver (.header ..) =>
+    match E.headerKept n with
+    | some k => do
+      let o ← E.ver (.node k.1)
+      return [(self, .kept o k.2)]
+    | none => return []
   | _ =>
     match E.keptFields n with
     | some k => do

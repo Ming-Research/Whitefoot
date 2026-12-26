@@ -814,7 +814,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       obtain ⟨l, news⟩ := startLog (W := Fits R z st.reach) (m1.setCounts f.origin
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) st.id f.origin
         (m1.counts f.origin).sites cells st.reach 0 ms
-      refine ⟨l.setStrand _, fun x hx => ?_⟩
+      refine ⟨l, fun x hx => ?_⟩
       rcases setMem hx with rfl | old
       · exact Or.inr ⟨h.good.dests, Or.inr ⟨_, cells, next, rfl,
           fun i hi => h.origin.trans (startIds _ _ _ _ _ _ _ _ i hi),
@@ -1211,6 +1211,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
   results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
+  note := fun h => h.same rfl
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
   mark := fun h => h.same rfl

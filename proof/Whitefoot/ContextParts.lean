@@ -1,0 +1,114 @@
+import Whitefoot.LaunchViews
+import Whitefoot.SourceSites
+import Whitefoot.StopStatements
+
+/-!
+# What chapter 12's race statement takes, part by part (part L12)
+
+`ChapterTwelveRaceFree` takes that an execution's own steps are faithful to
+the views of its overlap sites (`StepsFaithful`) and that what the judges
+separate is apart (`SeparationSound`). Each statement here is one part of
+those two, about every machine one step from a reached machine whose trace
+has no race: before the race that the statement excludes, and at its first
+step. A site's view and what its places stand for are read at the site's
+launch (`viewsAt`, `denotesAt`). `StepsFaithful.of_parts` puts the parts
+together.
+
+Two conditions here are on the reader of a program and not on its executions: its
+sites are of the source's call statements (`SitesFormed`), and the view it
+gives of a site's place has a member for each statement and accumulates no
+cell (`ViewsHaveTheirMembers`). `SourceLaunches.lean` proves from them that
+each launch fits its view. `SourceCopies.lean` has a third, on the names the
+source uses and the releases the reader gives (`ReaderNames`), and proves
+from it that no step names a copy.
+-/
+
+namespace Kernel
+
+section Parts
+
+variable {C P Q : Type} [Code C P] (c : C) (env : Env)
+
+/-- `K` holds of every machine one step from a machine of an execution whose
+trace has no race. -/
+def AfterRaceFree (K : Machine P → Prop) : Prop :=
+  ∀ (m m' : Machine P) (src : StepSource), Reaches c env (Machine.start c) m → ¬ Race m.trace →
+    stepAt c env m src = some m' → K m'
+
+variable (J : Judges Q) (views : P → SiteView Q) (den : Machine P → Frame P → Nat → Q → Place → Prop)
+
+/-- What the judges separate at a site is apart in the places its view stands
+for at the site's launch. -/
+def LaunchesSeparate : Prop :=
+  AfterRaceFree c env fun m => SeparationSound J (viewsAt c views m) (denotesAt c env den m)
+
+/-- Each access a taken member makes is one its view lists, or of storage the
+member owns. -/
+def MemberAccessesCovered : Prop :=
+  AfterRaceFree c env fun m => CoveredIn (viewsAt c views m) (denotesAt c env den m) m
+
+/-- Each launch has as many members as its view, more than one where it is
+taken, and the cells its view accumulates. -/
+def LaunchesFitTheirViews : Prop :=
+  AfterRaceFree c env fun m => LaunchesFitIn c J (viewsAt c views m) (denotesAt c env den m) env m
+
+/-- A member waits, and reads or claims a one-word cell of others, only where
+its view says that it may. -/
+def WaitsAreInTheView : Prop :=
+  AfterRaceFree c env fun m => WaitsInViewIn c J (viewsAt c views m) env m
+
+/-- Each row names places of its own frame, or places that what it reads
+gives it. -/
+def RowsNameTheirPlaces : Prop :=
+  AfterRaceFree c env fun m : Machine P => RowsStayLocalIn c env m
+
+/-- Each live object's count of handles is the number of handles held. -/
+def HandlesAreCounted : Prop :=
+  AfterRaceFree c env fun m : Machine P => ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
+
+/-- A member's first frame makes a self-tail transfer only where its view may
+leave the statement. -/
+def FirstFramesMakeNoTail : Prop :=
+  AfterRaceFree c env fun m => FirstFrameTailsIn c (viewsAt c views m) env m
+
+/-- No row a strand runs names a member's copy of a cell, which only the
+machine's redirection reaches [WAIT-2]. -/
+def CopiesAreUnnamed : Prop :=
+  AfterRaceFree c env fun m : Machine P => CopiesUnnamedIn c env m
+
+/-- The parts give what chapter 12's race statement takes of an execution's
+steps. -/
+theorem StepsFaithful.of_parts {c : C} {env : Env} {J : Judges Q} {views : P → SiteView Q}
+    {den : Machine P → Frame P → Nat → Q → Place → Prop}
+    (covered : MemberAccessesCovered c env views den) (launches : LaunchesFitTheirViews c env J views den)
+    (waits : WaitsAreInTheView c env J views) (places : RowsNameTheirPlaces (P := P) c env)
+    (counted : HandlesAreCounted (P := P) c env) (tails : FirstFramesMakeNoTail c env views)
+    (names : CopiesAreUnnamed (P := P) c env) :
+    AfterRaceFree c env fun m => StepsFaithful c env J (viewsAt c views m) (denotesAt c env den m) m :=
+  fun m m' src reach free step =>
+    { covered := covered m m' src reach free step
+      sites := ⟨launches m m' src reach free step, waits m m' src reach free step⟩
+      stayLocal := places m m' src reach free step
+      counted := counted m m' src reach free step
+      firstFrame := tails m m' src reach free step
+      names := names m m' src reach free step }
+
+end Parts
+
+/-! ## The reader's sites and their views -/
+
+/-- Each site of a code is of call statements of a function of the source:
+the source has the function, the site has two statements or more, and the
+launch makes an entry of each. -/
+def SitesFormed (c : SiteCode) : Prop :=
+  ∀ s ∈ c.sites, 2 ≤ s.count ∧ ∃ f, c.base.source.fn? s.fn = some f ∧
+    ∀ (act : ActId), ∀ p ∈ s.positions, ∃ e, siteMember c.base.params c.base.source s f act p = .ok e
+
+/-- The view a reader gives of the place where a site is launched has one
+member for each statement of the site, and the judges accumulate no cell in
+it: the row of a site of call statements lists none (`siteRow`). -/
+def ViewsHaveTheirMembers {Q : Type} (c : SiteCode) (J : Judges Q) (views : SourcePt → SiteView Q) : Prop :=
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
+    (∃ ms, views pt = .run ms ∧ ms.length = s.count) ∧ ∀ i, (views pt).acc J i = none
+
+end Kernel

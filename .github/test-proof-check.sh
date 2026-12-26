@@ -60,7 +60,7 @@ fi
 # default the build, where it is a `lean` that Lake runs and reports stopped; in
 # another stage it is the program the stage runs, stopped with nothing of Lake's.
 if [ -n "${FAKE_LAKE_HOG:-}" ] && [ "$stage" = "${FAKE_LAKE_HOG_STAGE:-build}" ]; then
-    perl -e 'my $mib = shift; my $held = "x" x ($mib << 20); sleep 1' "$FAKE_LAKE_HOG"
+    perl -e 'my $mib = shift; my $held = "x" x ($mib << 20)' "$FAKE_LAKE_HOG"
     code=$?
     if [ "$code" -gt 128 ] && [ "$stage" != build ]; then
         exit "$code"
@@ -691,7 +691,7 @@ grep -q '^proof-check: estimated rebuild 12.000 s of ' "$work/after-failed.txt" 
 printf 'label fast macos windows\n' > "$work/no-budgets"
 keep_build
 for changed in B F I; do echo "-- changed" >> "$tree/proof/$changed.lean"; done
-BUDGET_TABLE=$work/no-budgets WHITEFOOT_PROOF_BUILD_TIMEOUT=3 FAKE_LAKE_FINISHED="F G I" FAKE_LAKE_BEGUN="B H" \
+BUDGET_TABLE=$work/no-budgets WHITEFOOT_PROOF_BUILD_TIMEOUT=1 FAKE_LAKE_FINISHED="F G I" FAKE_LAKE_BEGUN="B H" \
     FAKE_LAKE_FAILED=H FAKE_LAKE_HANG=60 run_model hung
 grep -q '^proof-build-cached 124$' "$work/logs-hung/stages" || fail "the hung build was not stopped at its limit: $(cat "$work/logs-hung/stages")"
 [ "$(grep -c '^proof-check: compiling when the build was stopped: ' "$work/logs-hung/proof-build-cached.log")" -eq 1 ] \

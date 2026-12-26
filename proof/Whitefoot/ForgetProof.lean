@@ -52,6 +52,10 @@ private theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s =
   unfold Machine.originOf
   rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
+private theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
+    Agree T U (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
+
 private theorem Agree.push (h : Agree T U a b) (st : Strand P) :
     Agree T U { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   have he := h.view (fun m => ({ m with strands := m.strands ++ [st.unstep] } : Machine P))
@@ -134,6 +138,7 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   newObj h o v w := ⟨h.view (fun m => ({ m with objects := m.objects ++ [(o, v)],
                                                 walks := m.walks ++ [(o, w)] } : Machine P)), h.2⟩
   setCounts h x c := ⟨h.view (fun m : Machine P => m.setCounts x c), h.2⟩
+  note h o site pt := ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
   push h := h.push
   key h x := ⟨h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P)), h.2⟩
   set {_ _} h {_ _} hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)

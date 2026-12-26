@@ -369,12 +369,12 @@ theorem valid_branch {acts : List (Act (R.setting src))} {v site : String} {trut
   exact valid r mem
 
 /-- The two edges of a conditional, on the value `v` of its condition. -/
-theorem does_branch {P : SourcePt} {acts : List (Act (R.setting src))} {v yes no : String}
+theorem does_branch {P : SourcePt} {stmt : Tree} {acts : List (Act (R.setting src))} {v yes no : String}
     {first other : Option Arrival} {es : List (SymEdge (R.setting src))}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
-    (made : ∀ e ∈ mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] 0 first) (acts ++ [.branch v true yes])
+    (made : ∀ e ∈ mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] stmt 0 first) (acts ++ [.branch v true yes])
           none [] ++
-        mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] 1 other) (acts ++ [.branch v false no]) none [],
+        mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] stmt 1 other) (acts ++ [.branch v false no]) none [],
       e ∈ es)
     (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (along : Along R src m prior s f st0 inputs acts a held)
@@ -382,8 +382,8 @@ theorem does_branch {P : SourcePt} {acts : List (Act (R.setting src))} {v yes no
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll acts) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll acts)) ((st0.applyAll acts).canon v) = some h) :
     Does strand.reach (Went R src m prior s f st0 inputs es) (R.SiteReached src)
-      (branchRow P (testTarget posInfo fn P.pos P.phase [] 0 first)
-        (testTarget posInfo fn P.pos P.phase [] 1 other) h) a.store acc := by
+      (branchRow P (testTarget posInfo fn P.pos P.phase [] stmt 0 first)
+        (testTarget posInfo fn P.pos P.phase [] stmt 1 other) h) a.store acc := by
   revert value
   unfold branchRow
   split <;> intro value
@@ -400,28 +400,28 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 st
       some (acts, v)) {first other : Option Arrival}
     (stays : ∀ k, leavesAtomic fn.body P.pos P.pos (leavePhase k) = false)
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn P pi.stmt rd fuel =
-      mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] 0 first) (acts ++ [.branch v true yes]) none [] ++
-        mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] 1 other) (acts ++ [.branch v false no]) none [])
+      mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] pi.stmt 0 first) (acts ++ [.branch v true yes]) none [] ++
+        mkEdge fn P [] 1 (testTarget posInfo fn P.pos P.phase [] pi.stmt 1 other) (acts ++ [.branch v false no]) none [])
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo P f.act fn pi =
       withExpr (R.params src) (R.source src) f.act rd.names fuel c
-        (branchRow P (testTarget posInfo fn P.pos P.phase [] 0 first)
-          (testTarget posInfo fn P.pos P.phase [] 1 other)))
+        (branchRow P (testTarget posInfo fn P.pos P.phase [] pi.stmt 0 first)
+          (testTarget posInfo fn P.pos P.phase [] pi.stmt 1 other)))
     (typed : (st0.applyAll acts).tyOf ((st0.applyAll acts).canon v) = some (R.setting src).truth)
     (begun : Begun R src m prior s f st0 inputs strand fn P pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn P pi rd fuel a.store acc := by
   have edge_ : OnEdge R src f st0 acts := by
-    cases left : mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] 0 first) (acts ++ [.branch v true yes])
+    cases left : mkEdge fn P [] 0 (testTarget posInfo fn P.pos P.phase [] pi.stmt 0 first) (acts ++ [.branch v true yes])
         none [] with
     | cons e es =>
       refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v true yes])
-        (pt := P) (established := []) (k := 0) (target := testTarget posInfo fn P.pos P.phase [] 0 first)
+        (pt := P) (established := []) (k := 0) (target := testTarget posInfo fn P.pos P.phase [] pi.stmt 0 first)
         (owns := []) (fun e mem => row.listed e ?_) (by rw [left]; exact List.cons_ne_nil _ _)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
       rw [edges]
       exact List.mem_append_left _ mem
     | nil =>
       refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v false no])
-        (pt := P) (established := []) (k := 1) (target := testTarget posInfo fn P.pos P.phase [] 1 other)
+        (pt := P) (established := []) (k := 1) (target := testTarget posInfo fn P.pos P.phase [] pi.stmt 1 other)
         (owns := []) (fun e mem => row.listed e ?_) (fun none_ => row.some_ ?_)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
       · rw [edges]
