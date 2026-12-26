@@ -33,27 +33,27 @@ theorem part_meets {base : RPlace T} {a : StepR T} {t : T} {p : WinPart} (ha : a
     cases ha
   constructor
   · unfold stepJudge
-    rw [if_neg (fun e => ne (beq_iff_eq.mp e))]
+    rw [ite_eq_right (fun e => ne (beq_iff_eq.mp e))]
     by_cases one : typesDiffer a (.part t p) = true
-    · rw [if_pos one]
-    · rw [if_neg one]
+    · rw [ite_eq_left one]
+    · rw [ite_eq_right one]
       split
       · rfl
       · cases a <;> cases p <;> first
           | rfl
-          | cases ha
-          | cases hp
+          | (cases ha; done)
+          | (cases hp; done)
   · unfold stepJudge
-    rw [if_neg (fun e => ne (beq_iff_eq.mp e).symm)]
+    rw [ite_eq_right (fun e => ne (beq_iff_eq.mp e).symm)]
     by_cases one : typesDiffer (.part t p) a = true
-    · rw [if_pos one]
-    · rw [if_neg one]
+    · rw [ite_eq_left one]
+    · rw [ite_eq_right one]
       split
       · rfl
       · cases a <;> cases p <;> first
           | rfl
-          | cases ha
-          | cases hp
+          | (cases ha; done)
+          | (cases hp; done)
 
 /-- The first steps end no deeper in storage than the second. -/
 def NoDeeper (e : Bool) (as bs : List (StepR T)) : Prop :=
@@ -213,7 +213,6 @@ def RowsRemoved (tc : TypeCells T) (pr : Query T → Bool) (val : Valuation) (no
 
 /-! ## Two paths -/
 
-omit [DecidableEq T] in
 theorem extend_deref {q : RPlace T} {t : T} {a : WinPart} (h : (q.extend [.part t a]).hasDeref = false) :
     q.hasDeref = false :=
   deref_of.mpr fun mem => deref_of.mp h (List.mem_append_left _ mem)
@@ -232,14 +231,14 @@ theorem part_judge {p q : RPlace T} {t : T} {a : WinPart} {k : Nat} (ha : a.hold
   rcases hj with h | h
   · unfold judge at h
     by_cases roots : (p.root == q.root) = true
-    · rw [root', if_pos roots, steps'] at h
+    · rw [root', ite_eq_left roots, steps'] at h
       rcases part_depth ha _ _ _ _ k plain h with h | h
       · refine .inl (.inl ?_)
         unfold judge
-        rw [if_pos roots]
+        rw [ite_eq_left roots]
         exact h
       · exact .inr (.inl ⟨beq_iff_eq.mp roots, h⟩)
-    · rw [root', if_neg roots] at h
+    · rw [root', ite_eq_right roots] at h
       split at h
       · rename_i apart
         refine .inl (.inl ?_)
@@ -248,21 +247,21 @@ theorem part_judge {p q : RPlace T} {t : T} {a : WinPart} {k : Nat} (ha : a.hold
           unfold rootsApartFor at apart ⊢
           simp only [Bool.and_eq_true, Bool.not_eq_true'] at apart ⊢
           exact ⟨apart.1, extend_deref apart.2⟩
-        rw [if_neg roots, if_pos apart']
+        rw [ite_eq_right roots, ite_eq_left apart']
       · split at h
         · rename_i says
           exact .inr (.inr (.inl says))
         · cases h
   · unfold judge at h
     by_cases roots : (q.root == p.root) = true
-    · rw [root', if_pos roots, steps'] at h
+    · rw [root', ite_eq_left roots, steps'] at h
       rcases part_depth' ha _ _ _ _ k plain h with h | h
       · refine .inl (.inr ?_)
         unfold judge
-        rw [if_pos roots]
+        rw [ite_eq_left roots]
         exact h
       · exact .inr (.inl ⟨(beq_iff_eq.mp roots).symm, h⟩)
-    · rw [root', if_neg roots] at h
+    · rw [root', ite_eq_right roots] at h
       split at h
       · rename_i apart
         refine .inl (.inr ?_)
@@ -271,7 +270,7 @@ theorem part_judge {p q : RPlace T} {t : T} {a : WinPart} {k : Nat} (ha : a.hold
           unfold rootsApartFor at apart ⊢
           simp only [Bool.and_eq_true, Bool.not_eq_true'] at apart ⊢
           exact ⟨⟨apart.1.1, extend_deref apart.1.2⟩, apart.2⟩
-        rw [if_neg roots, if_pos apart']
+        rw [ite_eq_right roots, ite_eq_left apart']
       · split at h
         · rename_i says
           exact .inr (.inr (.inr says))
