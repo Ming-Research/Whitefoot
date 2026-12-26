@@ -182,15 +182,35 @@ the body is the block at `[]`, and block `k` of the statement at `q` is at
 `q ++ [k]`. -/
 abbrev SPos := List Nat
 
+/-- Where a member of an overlap site stands that runs its own rows: the
+function, the statement it is or the loop body it is one iteration of, and the
+activation each binding declared outside it belongs to. -/
+structure MemberAt where
+  fn : String
+  region : SPos
+  outer : List (String × ActId)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What ties a point to the activation that reached an overlap site. A call
+that is a member evaluates its operands in that activation (`call`). Any other
+member runs the rows of its region in an activation of its own (`member`). A
+counted loop's header, once it has read the range the loop runs over, goes to
+the point that launches the iterations (`launch`); `inside` is the member the
+loop itself stands in, if any. -/
+inductive SiteCaller where
+  | call (act : ActId)
+  | member (w : MemberAt)
+  | launch (lower upper : Int) (inside : Option MemberAt)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A point of a source's code: a function, a statement's position and a
 phase. -/
 structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry, resolve operands in the activation that reached
-  the site. Ordinary source points have no saved caller. -/
-  caller : Option ActId := none
+  /-- Ordinary source points have no saved caller. -/
+  caller : Option SiteCaller := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- What the target of an assignment holds once its right side has been

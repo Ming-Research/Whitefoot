@@ -1,6 +1,7 @@
 import Whitefoot.ContextParts
 import Whitefoot.SourceNames
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
+import Whitefoot.MemberRowsProof
 
 /-!
 # A source's rows name no member's copy
@@ -978,26 +979,74 @@ private theorem finishOverlap {ms : List (P × List (String × Held))} {next : P
 
 variable {prm : RowParams} {src : Source}
 
-private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (act : ActId) :
-    RowPlain (siteRow prm src s act) := by
+/-- A member's private references name plain bindings. -/
+private theorem inputs_plain {w : MemberAt} (names : ∀ x ∈ w.outer, PlainName x.1) : ArgsPlain w.inputs := by
+  intro a ha
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
+  exact ⟨plainName_append (by decide +kernel) (by decide +kernel) x.1, ref_plain (binding_plain (names x hx))⟩
+
+private theorem outerNames_plain {inside : Option MemberAt} {act : ActId} {names : List String}
+    (h : NamesPlain names) : ∀ x ∈ outerNames inside act names, PlainName x.1 := by
+  intro x hx
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
+  exact h n hn
+
+private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
   split
   · exact .outside _
   · rename_i f fn
     have hf := fnOf rd.source fn
     split
-    · exact .outside _
-    · rename_i ms launch
+    · split
+      · exact .outside _
+      · rename_i ms launch
+        split
+        · exact .outside _
+        · refine finishOverlap fun e he => ?_
+          obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
+          unfold siteMember at eq
+          repeat' split at eq
+          all_goals first
+            | (cases eq; done)
+            | (cases eq
+               exact memberArgs (posInfo_plain hf (by assumption)).scope act)
+            | (cases eq
+               exact inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
+    · split
+      · rename_i pi _ _ _ _ info _ _
+        have hp := posInfo_plain hf info
+        refine finishOverlap fun e he => ?_
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
+        intro a ha
+        rcases List.mem_cons.mp ha with rfl | ha
+        · exact ⟨binder_plain (binder hp.stmt 0) _, owned_plain _⟩
+        · exact inputs_plain (outerNames_plain fun x hx => hp.header x (List.mem_filter.mp hx).1) a ha
+      · exact .outside _
+
+/-- The rows of a source's points outside any member are plain. -/
+private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.base.source) (pt : SourcePt)
+    (act : ActId) : RowPlain (c.plainRow pt act) := by
+  unfold SiteCode.plainRow
+  split
+  · exact sourceRowWith_plain rd pt act
+  · rename_i f fn
+    have hf := fnOf rd.source fn
+    split
+    · unfold loopHeaderRow
       split
       · exact .outside _
-      · refine finishOverlap fun e he => ?_
-        obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
-        unfold siteMember at eq
-        repeat' split at eq
-        all_goals first
-          | (cases eq; done)
-          | (cases eq
-             exact memberArgs (posInfo_plain hf (by assumption)).scope act)
+      · rename_i pi info
+        have hp := posInfo_plain hf info
+        refine .read (binding_plain (binder_plain (binder hp.stmt 0) _)) fun _ _ =>
+          .read (binding_plain (hidden _ _)) fun _ _ => ?_
+        split
+        · split <;> exact .finish rfl rfl
+        · exact .outside _
+    · split
+      · exact plain_edge hf rd noNames fun _ no => nomatch no
+      · exact sourceRowWith_plain rd pt act
 
 private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (caller : ActId) :
     RowPlain (memberCallRow prm src pt caller) := by
@@ -1023,15 +1072,9 @@ open SourceCopies
 /-- Each row of a source's code with sites is plain. -/
 theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c.base.source) (pt : SourcePt)
     (act : ActId) : RowPlain (Code.rowAt c pt act) := by
-  show RowPlain (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  split
-  · exact sourceRowWith_plain names pt act
-  · split
-    · exact memberCallRow_plain names pt _
-    · split
-      · exact finishRet
-      · exact siteRow_plain names _ act
+  exact c.rowAt_cases pt act (fun _ _ => siteRow_plain names _ _ _) (sourceRowWith_plain names pt act)
+    (fun _ => plainRow_plain names pt act) finishRet (fun _ _ _ _ => memberCallRow_plain names pt _)
+    fun w _ _ => w.row_plain act (plainRow_plain names _ act)
 
 /-- No step of an execution of a source's code names a member's copy. -/
 theorem siteCode_copiesUnnamed {c : SiteCode} {env : Env} (names : ReaderNames c.base.params c.base.source) :

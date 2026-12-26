@@ -109,12 +109,12 @@ theorem overlapCase_walks (src : Source) : overlapCaseParams.Walks src firstCase
 
 /-- Put the release walk of the variant's code back in a kept machine. -/
 def stallFix : Machine SourcePt → Machine SourcePt :=
-  Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk
+  Machine.fixUp overlapStallCode.headerAt firstCaseWalk
 
 private theorem stallFix_reached {env : Env} (x : Machine SourcePt)
     (hx : Reaches overlapStallCode env.unordered (Machine.start overlapStallCode) x) :
     stallFix x.forget = x.forget := by
-  have fixed : Machine.fixUp (atomicHeaderAt overlapCaseParams overlapStallSource) firstCaseWalk x = x :=
+  have fixed : Machine.fixUp overlapStallCode.headerAt firstCaseWalk x = x :=
     codeFixed_of_rows (siteRowsFixed overlapStallCode (overlapCase_walks _)) _ x hx
   unfold stallFix
   rw [fixUp_forget, fixed]

@@ -246,18 +246,22 @@ def refusedSite : SiteCode := OverlapCaseProbe.forced sameBindingSource
 /-- `SitesFormed` decided, the entries read for one activation: whether one is
 made does not depend on it. -/
 def formedB (c : SiteCode) : Bool :=
-  c.sites.all fun s => decide (2 ≤ s.count) &&
-    match c.base.source.fn? s.fn with
-    | some f => s.positions.all fun p => (siteMember c.base.params c.base.source s f ([], 0) p).isOk
-    | none => false
+  c.sites.all fun s =>
+    match c.base.source.fn? s.fn, s.form with
+    | some f, .run => decide (2 ≤ s.count) &&
+      s.positions.all fun p => (siteMember c.base.params c.base.source s f none ([], 0) p).isOk
+    | some f, _ => (posInfo f s.first).any (·.stmt.prod == "for_stmt") && (enterWith f.body s.first 0).isSome
+    | none, _ => false
 
 /-- The first overlap case with another list of sites. -/
 def withSites (sites : List SourceSite) : SiteCode := { overlapCaseCode with sites }
 
 #guard [overlapCaseCode, calledSiteCode, loopSiteCode].all formedB
--- One statement; two `let` statements; a function the source does not have.
+-- Two `let` statements are a run; one statement is none, nor is a function
+-- the source does not have, nor a loop where the source has a call.
+#guard formedB (withSites [{ fn := "main", first := [0], count := 2 }])
 #guard !formedB (withSites [{ fn := "main", first := [2], count := 1 }])
-#guard !formedB (withSites [{ fn := "main", first := [0], count := 2 }])
+#guard !formedB (withSites [{ fn := "main", first := [2], form := .loop }])
 #guard !formedB (withSites [{ fn := "absent", first := [2], count := 2 }])
 
 end Probe.SiteViews

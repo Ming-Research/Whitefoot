@@ -1,11 +1,12 @@
 import Whitefoot.ContextParts
 import Whitefoot.StuckOwners
+import Whitefoot.SourceRowsProof
 
 /-!
 # The reasons and the points a source's rows give
 
-Chapter 12 has twenty-five of the reasons a strand can be stuck for
-(`contextTexts`). Twelve of them no execution of a source's code gives, for
+Chapter 12 has twenty-three of the reasons a strand can be stuck for
+(`contextTexts`). Ten of them no execution of a source's code gives, for
 what the code is: a strand that runs a row has a frame, no site accumulates a
 cell, no row makes a host call, and a site's members are call statements of
 the source (`codeStops`). The other thirteen are of joins, of atomic
@@ -30,8 +31,7 @@ excludes it, from the choice, the waits and the places. -/
 def codeStops : List String :=
   [whyMemberHost, "a strand with no activation", "a member's copy holds no value",
    "a reduced cell that holds no value", "a member entry without its site",
-   "no statement at a member's position", "a member with no call",
-   "a member that moves a part of a binding", "a member that is no call of a function of the source",
+   "no statement at a member's position", "a member that moves a part of a binding",
    "a site in no function of the source", "a member with no call of a function of the source",
    "a member that is no expression statement"]
 
@@ -653,27 +653,37 @@ end Rows
 
 /-! ## The rows of a code with sites -/
 
-/-- What the launch makes an entry of: a call statement of the source. -/
-private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {caller : ActId}
-    {p : SPos} {e : SourcePt × List (String × Held)} (h : siteMember prm src s f caller p = .ok e) :
-    e.1 = s.entry caller p ∧ ∃ pi call rest called, posInfo f p = some pi ∧ pi.stmt.kids = call :: rest ∧
-      pi.stmt.prod = "expr_stmt" ∧ callOf prm src (.node "expr" [call]) = some called := by
+theorem ends_mono {K K' : Control P → Prop} {out : String → Prop} (h : ∀ c, K c → K' c) {row : Row P}
+    (ends : RowEnds K out row) : RowEnds K' out row := by
+  induction ends with
+  | read p k _ ih => exact .read _ _ ih
+  | consume p k _ ih => exact .consume _ _ ih
+  | write p v n _ ih => exact .write _ _ _ ih
+  | claim p u k _ ih => exact .claim _ _ _ ih
+  | outside why hw => exact .outside why hw
+  | finish c hc => exact .finish _ (h c hc)
+
+/-- What the launch makes an entry of: a call launched outside any member, and
+otherwise a member that runs the statement's rows. -/
+private theorem siteMember_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
+    {inside : Option MemberAt} {act : ActId} {p : SPos} {e : SourcePt × List (String × Held)}
+    (h : siteMember prm src s f inside act p = .ok e) :
+    ∃ pi, posInfo f p = some pi ∧
+      ((callStatement prm src pi.stmt = true ∧ e.1 = s.entry act p) ∨
+        e.1 = (runMember s.fn inside act p pi).next { fn := s.fn, pos := p }) := by
   unfold siteMember at h
   split at h
   · cases h
   · rename_i pi info
+    refine ⟨pi, info, ?_⟩
     split at h
     · cases h
-    · rename_i call rest kids
-      split at h
+    · split at h
+      · rename_i shape
+        cases h
+        exact .inl ⟨(Bool.and_eq_true_iff.mp shape).2, rfl⟩
       · cases h
-      · split at h
-        · rename_i shape
-          cases h
-          simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at shape
-          obtain ⟨kind, called, eq⟩ := shape
-          exact ⟨rfl, pi, call, rest, called, info, kids, kind, eq⟩
-        · cases h
+        exact .inr rfl
 
 private theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A}, (∀ x ∈ l, ∃ y, f x = .ok y) →
@@ -693,82 +703,289 @@ end RowReasons
 
 open RowReasons
 
-/-- A point of an execution of a code with sites: one of the source, or a
-member's entry at a site of the code. -/
+/-- Whether the statement at a position is a member of a run, and a call. -/
+def SiteCode.callHeld (c : SiteCode) (fn : String) (p : SPos) : Bool :=
+  c.inRun fn p && ((c.base.source.fn? fn).bind fun f => posInfo f p).any fun pi =>
+    callStatement c.base.params c.base.source pi.stmt
+
+/-- A point of an execution of a code with sites: one of the source, the entry
+of a call that is a member, a point of another member of a site of the code, or
+the point that launches a counted loop's iterations. -/
 def SiteCode.Placed (c : SiteCode) (pt : SourcePt) : Prop :=
-  pt.caller = none ∨ ∃ s, c.siteAt pt = some s
+  match pt.caller with
+  | none => True
+  | some (.call _) => pt.phase = 0 ∧ c.callHeld pt.fn pt.pos = true
+  | some (.member w) => c.hasMember w = true
+  | some (.launch _ _ inside) => (c.siteAt pt).isSome = true ∧ ∀ w, inside = some w → c.hasMember w = true
 
-private theorem entry_placed {c : SiteCode} {s : SourceSite} (hs : s ∈ c.sites) {caller : ActId} {p : SPos}
-    (hp : p ∈ s.positions) : c.Placed (s.entry caller p) := by
-  right
-  have found : (c.siteAt (s.entry caller p)).isSome = true := by
-    unfold SiteCode.siteAt
-    rw [List.find?_isSome]
-    exact ⟨s, hs, by simp [SourceSite.entry, hp]⟩
-  exact Option.isSome_iff_exists.mp found
+namespace RowReasons
 
-private theorem siteRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.sites)
-    (act : ActId) :
-    RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s act) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
-  obtain ⟨ms, launch, each⟩ := mapM_ok_each (entries act)
-  simp only [siteRow, fn, launch]
+variable {c : SiteCode}
+
+private theorem placed_source {pt : SourcePt} (h : pt.caller = none) : c.Placed pt := by
+  unfold SiteCode.Placed
+  rw [h]
+  exact True.intro
+
+/-- A point of the source, or the launch of a counted loop outside any member:
+what the rows of a member are made from. -/
+private def Bare (c : SiteCode) (pt : SourcePt) : Prop :=
+  pt.caller = none ∨ ∃ lower upper, pt.caller = some (.launch lower upper none) ∧ (c.siteAt pt).isSome = true
+
+private theorem Bare.placed {pt : SourcePt} (h : Bare c pt) : c.Placed pt := by
+  rcases h with none | ⟨_, _, role, site⟩
+  · exact placed_source none
+  · unfold SiteCode.Placed
+    rw [role]
+    exact ⟨site, fun _ no => nomatch no⟩
+
+/-- A launch's site does not depend on the member the loop stands in. -/
+private theorem siteAt_inside {pt : SourcePt} {lower upper : Int} {inside inside' : Option MemberAt}
+    (role : pt.caller = some (.launch lower upper inside)) :
+    c.siteAt { pt with caller := some (.launch lower upper inside') } = c.siteAt pt := by
+  unfold SiteCode.siteAt
+  congr 1
+  funext s
+  rw [role]
+
+private theorem next_placed {w : MemberAt} (hw : c.hasMember w = true) {q : SourcePt} (h : Bare c q) :
+    c.Placed (w.next q) := by
+  unfold MemberAt.next
   split
-  · exact .outside _ (by decide +kernel)
-  · refine .finish _ ⟨fun e he => ?_, rfl, .inl rfl⟩
-    obtain ⟨p, hp, eq⟩ := each e he
-    rw [(siteMember_call eq).1]
-    exact entry_placed hs hp
+  · rcases h with none | ⟨lower, upper, role, site⟩
+    · simp only [none]
+      exact hw
+    · simp only [role]
+      refine ⟨?_, fun _ eq => by cases eq; exact hw⟩
+      rw [siteAt_inside role]
+      exact site
+  · exact hw
 
-private theorem memberCallRow_ends {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (hs : s ∈ c.sites)
-    (fnEq : s.fn = pt.fn) (hp : pt.pos ∈ s.positions) (caller : ActId) :
+private theorem test_fine (w : MemberAt) (own : ActId) : ∀ {t : Test}, t.Fine → (w.test own t).Fine
+  | .read _ _, h => fun v => test_fine w own (h v)
+  | .result _, _ => True.intro
+  | .outside _, h => h
+
+private theorem control_placed {w : MemberAt} (hw : c.hasMember w = true) (own : ActId) {ctl : Control SourcePt}
+    (h : ctl.Settled (Bare c)) (entries : ∀ e as dests r, ctl = .call e as dests r → c.Placed e) :
+    (w.control own ctl).Settled c.Placed := by
+  cases ctl with
+  | goto _ | join _ | joinOne _ _ | create _ _ _ _ _ | share _ _ _ | scopeExit _ _ _ | atomicEnd _ =>
+    exact next_placed hw h
+  | ret _ => exact True.intro
+  | call _ _ _ _ => exact ⟨entries _ _ _ _ rfl, next_placed hw h.2⟩
+  | start _ _ _ _ _ => exact ⟨h.1.placed, next_placed hw h.2⟩
+  | overlap ms cells next =>
+    obtain ⟨members, none, after⟩ := h
+    subst none
+    refine ⟨fun e he => ?_, rfl, next_placed hw after⟩
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    exact next_placed hw (members x hx)
+  | atomicBegin _ header _ =>
+    obtain ⟨⟨words, tests⟩, after⟩ := h
+    refine ⟨⟨?_, fun vs => test_fine w own (tests vs)⟩, next_placed hw after⟩
+    show header.words.map _ = []
+    rw [words]
+    rfl
+  | tail _ _ _ | close _ _ _ | host _ _ _ _ _ _ | input _ _ | endExecution _ _ _ => exact h.elim
+
+private theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) (phase : Nat) (lower upper : Int)
+    (inside : Option MemberAt) :
+    (c.siteAt { fn, pos := q, phase, caller := some (.launch lower upper inside) }).isSome = true := by
+  unfold SiteCode.isLoop at h
+  obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at at_
+  unfold SiteCode.siteAt
+  rw [List.find?_isSome]
+  refine ⟨s, hs, ?_⟩
+  obtain ⟨⟨fnEq, form⟩, first⟩ := at_
+  cases kind : s.form with
+  | run => exact absurd kind form
+  | loop | certified => simp [fnEq, first]
+
+private theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+    (plain : pt.caller = none) (act : ActId) :
+    RowEnds (Control.Settled (Bare c)) Fine (c.plainRow pt act) := by
+  have source : RowEnds (Control.Settled (Bare c)) Fine
+      (sourceRowOf c.base.params c.base.source posInfo pt act) :=
+    sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain act
+  unfold SiteCode.plainRow
+  split
+  · exact source
+  · split
+    · rename_i loop
+      have loop := (Bool.and_eq_true_iff.mp loop).2
+      unfold loopHeaderRow
+      split
+      · exact .outside _ (by decide +kernel)
+      · refine .read _ _ fun _ => .read _ _ fun _ => ?_
+        split
+        · split
+          · exact .finish _ (.inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩)
+          · exact .finish _ (.inl plain)
+        · exact .outside _ (by decide +kernel)
+    · split
+      · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
+      · exact source
+
+private theorem inRun_of {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {p : SPos}
+    (hp : p ∈ s.positions) : c.inRun s.fn p = true :=
+  List.any_eq_true.mpr ⟨s, hs, by simp [form, hp]⟩
+
+private theorem backTo_placed {inside : Option MemberAt} (held : ∀ w, inside = some w → c.hasMember w = true)
+    {q : SourcePt} (h : q.caller = none) : c.Placed (backTo inside q) := by
+  cases inside with
+  | none => exact placed_source h
+  | some w => exact next_placed (held w rfl) (.inl h)
+
+/-- A member a launching point stands in is one of the code. -/
+private theorem inside_held {pt : SourcePt} (placed : c.Placed pt) :
+    ∀ w, pt.inside = some w → c.hasMember w = true := by
+  intro w here
+  unfold SourcePt.inside at here
+  unfold SiteCode.Placed at placed
+  split at here
+  · rename_i role
+    cases here
+    simpa only [role] using placed
+  · rename_i role
+    simp only [role] at placed
+    exact placed.2 w here
+  · cases here
+
+private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : SourcePt} (site : c.siteAt pt = some s)
+    (placed : c.Placed pt) (act : ActId) :
+    RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s pt act) := by
+  have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
+  have held := inside_held placed
+  obtain ⟨f, fn, sound⟩ := formed s hs
+  have loop : s.form ≠ .run → RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s pt act) := by
+    intro form
+    have region : ∀ pi, c.hasMember (loopMember s.fn pt.inside act s.first pi) = true := by
+      intro pi
+      unfold SiteCode.hasMember loopMember
+      rw [Bool.or_eq_true]
+      right
+      simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or, beq_self_eq_true, Bool.true_and,
+        List.dropLast_concat]
+      exact List.any_eq_true.mpr ⟨s, hs, by simp [form]⟩
+    have row : RowEnds (Control.Settled c.Placed) Fine
+        (match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
+          | some pi, some (first, _), some (.launch lower upper _) =>
+            let w := loopMember s.fn pt.inside act s.first pi
+            .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
+                (w.next { fn := s.fn, pos := first.1, phase := first.2 },
+                  (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: w.inputs)) []
+              (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+          | _, _, _ => .outside whyNormalExit) := by
+      split
+      · refine .finish _ ⟨fun e he => ?_, rfl, backTo_placed held rfl⟩
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
+        exact next_placed (region _) (.inl rfl)
+      · exact .outside _ (by decide +kernel)
+    cases kind : s.form with
+    | run => exact absurd kind form
+    | loop | certified =>
+      simp only [siteRow, fn, kind]
+      exact row
+  by_cases form : s.form = .run
+  · simp only [form] at sound
+    obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2 pt.inside act)
+    simp only [siteRow, fn, form, launch]
+    split
+    · exact .outside _ (by decide +kernel)
+    · refine .finish _ ⟨fun e he => ?_, rfl, backTo_placed held rfl⟩
+      obtain ⟨p, hp, eq⟩ := each e he
+      have run := inRun_of hs form hp
+      obtain ⟨pi, info, ⟨called, entry⟩ | entry⟩ := siteMember_entry eq
+      · rw [entry]
+        refine ⟨rfl, ?_⟩
+        show (c.inRun s.fn p && _) = true
+        rw [run, fn]
+        simp only [Option.bind_some, info, Option.any_some, called, Bool.and_self]
+      · rw [entry]
+        refine next_placed ?_ (.inl rfl)
+        show (c.inRun s.fn p || _) = true
+        rw [run, Bool.true_or]
+  · exact loop form
+
+private theorem memberCallRow_ends {pt : SourcePt} (held : c.callHeld pt.fn pt.pos = true) (caller : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (memberCallRow c.base.params c.base.source pt caller) := by
-  obtain ⟨_, f, fn, entries⟩ := formed s hs
-  obtain ⟨e, eq⟩ := entries caller pt.pos hp
-  obtain ⟨_, pi, call, rest, ⟨g, args⟩, info, kids, kind, called⟩ := siteMember_call eq
-  rw [fnEq] at fn
-  simp only [memberCallRow, fn, Option.bind_some, info, kind, kids, List.head?_cons, called, beq_self_eq_true,
-    ↓reduceIte]
-  refine ends_callRow (mk := fun q _ => q) (fun q _ none => .inl none) ?_
+  unfold SiteCode.callHeld at held
+  have held := (Bool.and_eq_true_iff.mp held).2
+  cases info : (c.base.source.fn? pt.fn).bind fun f => posInfo f pt.pos with
+  | none =>
+    rw [info] at held
+    cases held
+  | some pi =>
+  rw [info] at held
+  have held : callStatement c.base.params c.base.source pi.stmt = true := held
+  unfold callStatement at held
+  obtain ⟨kind, called⟩ := Bool.and_eq_true_iff.mp held
+  obtain ⟨⟨g, args⟩, call⟩ := Option.isSome_iff_exists.mp called
+  simp only [memberCallRow, info, kind, call, ↓reduceIte]
+  refine ends_callRow (mk := fun q _ => q) (fun q _ none => placed_source none) ?_
   intro r resumed
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
-  exact .inl rfl
+  exact placed_source rfl
 
+end RowReasons
+
+open RowReasons in
 /-- Each row of a source's code, at a point an execution reaches, gives only
 reasons with an owner that the code does not exclude, and goes on at such
 points. -/
 theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
     (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt} (placed : c.Placed pt) (act : ActId) :
     RowEnds (Control.Settled c.Placed) Fine (Code.rowAt c pt act) := by
-  show RowEnds (Control.Settled c.Placed) Fine (c.rowAt pt act)
+  have plain : ∀ q : SourcePt, q.caller = none →
+      RowEnds (Control.Settled (Bare c)) Fine (c.plainRow q act) := fun _ none => plainRow_ends texts none act
+  have bare : ∀ ctl : Control SourcePt, (ctl.Settled (Bare c)) → ctl.Settled c.Placed := by
+    intro ctl h
+    cases ctl with
+    | call _ _ _ _ | start _ _ _ _ _ => exact ⟨h.1.placed, h.2.placed⟩
+    | overlap _ _ _ => exact ⟨fun e he => (h.1 e he).placed, h.2.1, h.2.2.placed⟩
+    | atomicBegin _ _ _ => exact ⟨h.1, h.2.placed⟩
+    | ret _ => exact True.intro
+    | tail _ _ _ | close _ _ _ | host _ _ _ _ _ _ | input _ _ | endExecution _ _ _ => exact h.elim
+    | _ => exact Bare.placed h
   cases site : c.siteAt pt with
-  | none =>
-    have plain : pt.caller = none := by
-      rcases placed with plain | ⟨s, found⟩
-      · exact plain
-      · rw [site] at found
-        cases found
-    simp only [SiteCode.rowAt, site]
-    exact sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain act
   | some s =>
-    have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
-    cases called : pt.caller with
-    | some caller =>
-      simp only [SiteCode.rowAt, site, called]
-      have at_ := List.find?_some site
-      simp only [called, Option.isSome_some, ↓reduceIte, Bool.and_eq_true, beq_iff_eq,
-        List.contains_iff_mem] at at_
-      exact memberCallRow_ends formed hs at_.1 at_.2.2 caller
+    show RowEnds _ _ (c.rowAt pt act)
+    simp only [SiteCode.rowAt, site]
+    exact siteRow_ends formed site placed act
+  | none =>
+    show RowEnds _ _ (c.rowAt pt act)
+    unfold SiteCode.Placed at placed
+    cases role : pt.caller with
     | none =>
-      by_cases phase : pt.phase = memberReturnPhase
-      · simp only [SiteCode.rowAt, site, called, phase, beq_self_eq_true, ↓reduceIte]
-        exact .finish _ True.intro
-      · have other : (pt.phase == memberReturnPhase) = false := by simpa using phase
-        simp only [SiteCode.rowAt, site, called, other, Bool.false_eq_true, ↓reduceIte]
-        exact siteRow_ends formed hs act
+      simp only [SiteCode.rowAt, site, role]
+      split
+      · exact .finish _ True.intro
+      · exact ends_mono bare (plain pt role)
+    | some r =>
+      cases r with
+      | call a =>
+        simp only [role] at placed
+        have run := (Bool.and_eq_true_iff.mp placed.2).1
+        simp only [SiteCode.rowAt, site, role, placed.1, run, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        exact memberCallRow_ends placed.2 a
+      | member w =>
+        simp only [role] at placed
+        simp only [SiteCode.rowAt, site, role, placed, ↓reduceIte]
+        split
+        · exact .finish _ True.intro
+        · refine w.row_ends act (fun ctl h => control_placed placed act h ?_) (plain _ rfl)
+          intro e _ _ _ eq
+          subst eq
+          exact h.1.placed
+      | launch _ _ _ =>
+        simp only [role] at placed
+        rw [site] at placed
+        exact absurd placed.1 (by simp)
 
 theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := by
-  left
+  refine placed_source ?_
   show c.base.source.entryPt.caller = none
   unfold Source.entryPt
   split

@@ -97,18 +97,31 @@ end Parts
 
 /-! ## The reader's sites and their views -/
 
-/-- Each site of a code is of call statements of a function of the source:
-the source has the function, the site has two statements or more, and the
-launch makes an entry of each. -/
+/-- Each site of a code is of statements of a function of the source: a run
+has two statements or more, and the launch makes an entry of each; a counted
+loop is one, with a body to enter. -/
 def SitesFormed (c : SiteCode) : Prop :=
-  ∀ s ∈ c.sites, 2 ≤ s.count ∧ ∃ f, c.base.source.fn? s.fn = some f ∧
-    ∀ (act : ActId), ∀ p ∈ s.positions, ∃ e, siteMember c.base.params c.base.source s f act p = .ok e
+  ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
+    match s.form with
+    | .run => 2 ≤ s.count ∧ ∀ (inside : Option MemberAt) (act : ActId), ∀ p ∈ s.positions,
+        ∃ e, siteMember c.base.params c.base.source s f inside act p = .ok e
+    | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
+        (enterWith f.body s.first 0).isSome = true
 
-/-- The view a reader gives of the place where a site is launched has one
-member for each statement of the site, and the judges accumulate no cell in
-it: the row of a site of call statements lists none (`siteRow`). -/
+/-- Whether a view is one of the site's form: a run's has one member for each
+statement of the site, and a counted loop's is of its iteration, with the
+certificate where the loop has one. -/
+def SourceSite.HasView {Q : Type} (s : SourceSite) (v : SiteView Q) : Prop :=
+  match s.form with
+  | .run => ∃ ms, v = .run ms ∧ ms.length = s.count
+  | .loop => ∃ it, v = .loop it
+  | .certified => ∃ l, v = .certified l
+
+/-- The view a reader gives of the place where a site is launched is one of
+the site's form, and the judges accumulate no cell in it: the row of a site
+lists none (`siteRow`); members that accumulate one are #2115's. -/
 def ViewsHaveTheirMembers {Q : Type} (c : SiteCode) (J : Judges Q) (views : SourcePt → SiteView Q) : Prop :=
-  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s → pt.caller = none → pt.phase ≠ memberReturnPhase →
-    (∃ ms, views pt = .run ms ∧ ms.length = s.count) ∧ ∀ i, (views pt).acc J i = none
+  ∀ (pt : SourcePt) (s : SourceSite), c.siteAt pt = some s →
+    s.HasView (views pt) ∧ ∀ i, (views pt).acc J i = none
 
 end Kernel

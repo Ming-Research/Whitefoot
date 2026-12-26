@@ -1,4 +1,5 @@
 import Whitefoot.Rows
+import Whitefoot.MemberRows
 import Whitefoot.Concurrency
 import Whitefoot.Places
 
@@ -366,13 +367,23 @@ does not prove listed as unproved. -/
 def judgesOf (ms : List (Member SitePlace × Bool)) : Judges SitePlace :=
   siteJudges ((ms.filter fun x => !x.2).map (·.1))
 
-/-- A run of adjacent call statements of one block made an overlap site: the
-function, the position of its first statement and how many statements it
-holds. -/
+/-- What a site's members are: adjacent statements of one block [PAR-1], the
+iterations of a counted loop [PAR-2], or those of one with an overlap
+certificate [PAR-3]. -/
+inductive SiteForm where
+  | run
+  | loop
+  | certified
+  deriving DecidableEq, Repr
+
+/-- An overlap site: the function, the position of a run's first statement and
+how many statements it holds, or the position of a counted loop, which is one
+statement. -/
 structure SourceSite where
   fn : String
   first : SPos
-  count : Nat
+  count : Nat := 1
+  form : SiteForm := .run
   deriving DecidableEq, Repr
 
 /-- The positions of a site's statements, in order. -/
@@ -402,7 +413,7 @@ def runLength (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (i len 
     let next := i + best
     if best + 1 == count &&
         following f.body (b ++ [next - 1]) == some (b ++ [next], 0) &&
-        runPermitted prm src ⟨f.name, b ++ [i], count⟩ then count
+        runPermitted prm src { fn := f.name, first := b ++ [i], count } then count
     else best) 1
 
 /-- The sites of the block at `b` of `f`, which holds `len` statements: from
@@ -414,7 +425,7 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len :
     if len ≤ i then []
     else
       let k := runLength prm src f b i len
-      if 2 ≤ k then ⟨f.name, b ++ [i], k⟩ :: blockSites prm src f b len fuel (i + k)
+      if 2 ≤ k then { fn := f.name, first := b ++ [i], count := k } :: blockSites prm src f b len fuel (i + k)
       else blockSites prm src f b len fuel (i + 1)
 
 /-- The position of every block of a function: its body, and each block of
@@ -438,15 +449,19 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 
 /-! ## The code with its sites -/
 
-/-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
-member returns to the machine, which resumes the site only after all the members have
-returned. -/
-def memberReturnPhase : Nat := 10
+/-- Phase at which control leaves a run whose last statement is no call and
+ends a scope: the starting strand takes that statement's edge. The source's own
+rows use neither this phase nor the next. -/
+def runLeavePhase : Nat := 18
 
-/-- The member's first point keeps the caller for operand selection alone. -/
+/-- Phase of the point that launches a counted loop's iterations, reached from
+the loop's header with the range they run over. -/
+def loopLaunchPhase : Nat := 19
+
+/-- The first point of a member that is a call the site's own strand reaches:
+it keeps the caller for operand selection alone. -/
 def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=
-  { fn := s.fn, pos := p, caller := some caller }
+  { fn := s.fn, pos := p, caller := some (.call caller) }
 
 /-- The member can name the caller's bindings used in its operands,
 including offsets. Give it a private reference to each distinct root.
@@ -457,39 +472,81 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
     | _ => none
   names.eraseDups.map fun n => ("%arg." ++ n, Held.ref (Place.binding caller n))
 
-/-- Check the same whole-statement call shape as the permission view,
-including for a site supplied independently of the judgment. A member that
-moves a part of a binding is refused: the view resolves no such place, and
-the binding it ends is released in a row of its own [WIN-3]. -/
-def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
-    (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
+/-- Whether a statement is a call of a function of the source as a whole. -/
+def callStatement (prm : RowParams) (src : Source) (s : Tree) : Bool :=
+  s.prod == "expr_stmt" && (s.kids.head?.bind fun c => callOf prm src (.node "expr" [c])).isSome
+
+/-- The member the statement at `p` is, launched by activation `act` from
+inside `inside`. The bindings declared outside it are those in scope at the
+statement, with what it declares itself: a statement after the site names
+them. -/
+def runMember (fn : String) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo) : MemberAt :=
+  ⟨fn, p, outerNames inside act pi.here⟩
+
+/-- The entry a site makes of one of its statements. A call launched outside
+any member evaluates its operands in the launching activation
+(`memberCallRow`); every other statement runs its own rows (`MemberAt.row`). A
+statement that moves a part of a binding is refused: the view resolves no such
+place, and the binding it ends is released in a row of its own [WIN-3]. -/
+def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt)
+    (act : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
   match posInfo f p with
   | none => .error "no statement at a member's position"
   | some pi =>
-    match pi.stmt.kids with
-    | [] => .error "a member with no call"
-    | call :: _ =>
-      match partMove? pi.scope pi.stmt with
-      | some _ => .error "a member that moves a part of a binding"
-      | none =>
-        if pi.stmt.prod == "expr_stmt" && (callOf prm src (.node "expr" [call])).isSome then
-          .ok (s.entry caller p, memberBindings caller pi)
-        else .error "a member that is no call of a function of the source"
+    match partMove? pi.scope pi.stmt with
+    | some _ => .error "a member that moves a part of a binding"
+    | none =>
+      if inside.isNone && callStatement prm src pi.stmt then .ok (s.entry act p, memberBindings act pi)
+      else
+        let w := runMember s.fn inside act p pi
+        .ok (w.next { fn := s.fn, pos := p }, w.inputs)
 
-/-- Launch the statements in source order. The starter takes the final
-statement's normal edge once all members have completed. -/
-def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Row SourcePt :=
+/-- The binder of the counted loop at `q`. -/
+def loopBinder (s : Tree) (q : SPos) : String := binderName ((bindsIn s 0).headD "") (q ++ [0])
+
+/-- The member an iteration of the counted loop at `q` is. Its binder is its
+own; the bindings outside it are the others in scope at the loop's header. -/
+def loopMember (fn : String) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo) : MemberAt :=
+  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q))⟩
+
+/-- The member a launching point stands in. -/
+def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
+  match pt.caller with
+  | some (.member w) => some w
+  | some (.launch _ _ w) => w
+  | _ => none
+
+/-- Launch a site's members. A run launches its statements in source order,
+and the starter takes the final statement's normal edge once all members have
+completed; a final call's edge that ends a scope is taken at the call's own
+phase after it, any other statement's at `runLeavePhase`. A counted loop
+launches one member for each value of the range its header read, that value
+bound to the member's own binder, and the starter takes the loop's exit. -/
+def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
   | none => .outside "a site in no function of the source"
   | some f =>
-    match s.positions.mapM (siteMember prm src s f act) with
-    | .error why => .outside why
-    | .ok ms =>
-      match s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
-      | none => .outside whyNormalExit
-      | some (last, target) =>
-        let next := stmtContinuation posInfo f last target
-        .finish (.overlap ms [] { fn := s.fn, pos := next.1.1, phase := next.1.2 })
+    match s.form with
+    | .run =>
+      match s.positions.mapM (siteMember prm src s f pt.inside act) with
+      | .error why => .outside why
+      | .ok ms =>
+        match s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
+        | none => .outside whyNormalExit
+        | some (last, target) =>
+          let next := stmtContinuation posInfo f last target
+          let called := (posInfo f last).any fun pi => callStatement prm src pi.stmt
+          let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
+          .finish (.overlap ms [] (backTo pt.inside { fn := s.fn, pos := next.1.1, phase }))
+    | _ =>
+      match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
+      | some pi, some (first, _), some (.launch lower upper _) =>
+        let w := loopMember s.fn pt.inside act s.first pi
+        .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
+            (w.next { fn := s.fn, pos := first.1, phase := first.2 },
+              (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: w.inputs)) []
+          (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+      | _, _, _ => .outside whyNormalExit
 
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
@@ -506,36 +563,132 @@ def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : Act
       | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
-/-- A source's code, `base`, with runs of its statements made overlap
-sites. -/
+/-- The header of a counted loop that is a site: it reads the binder and the
+loop's bound, as the loop's own header does, and goes to the point that
+launches the iterations, or past the loop where the range is empty. -/
+def loopHeaderRow (f : SourceFn) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  match posInfo f pt.pos with
+  | none => .outside whyNormalExit
+  | some pi =>
+    .read (Place.binding act (loopBinder pi.stmt pt.pos)) fun i =>
+      .read (Place.binding act (hiddenName "upper" pt.pos)) fun u =>
+        match i, u with
+        | .owned (.int 64 false lower), .owned (.int 64 false upper) =>
+          if lower < upper then
+            .finish (.goto { pt with phase := loopLaunchPhase, caller := some (.launch lower upper none) })
+          else .finish (.goto { pt with phase := leavePhase 1 })
+        | _, _ => .outside "a counted loop binder that is no u64"
+
+/-- A source's code, `base`, with runs of its statements, and counted loops of
+it, made overlap sites. -/
 structure SiteCode where
   base : SourceCodeK
   sites : List SourceSite
 
-/-- An ordinary point can start a site. The member's phase-zero entry
-and its return belong to the site containing its statement. Only the
-entry carries the caller. -/
+/-- The site launched at a point: a run at its first statement, but for the
+member that statement is, and a counted loop where its header has read its
+range. -/
 def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
-  c.sites.find? fun s => s.fn == pt.fn &&
-    if pt.caller.isSome then pt.phase == 0 && s.positions.contains pt.pos
-    else if pt.phase == memberReturnPhase then s.positions.contains pt.pos
-    else s.first == pt.pos && pt.phase == 0
+  c.sites.find? fun s => s.fn == pt.fn && s.first == pt.pos &&
+    match s.form, pt.caller with
+    | .run, none => pt.phase == 0
+    | .run, some (.member w) => pt.phase == 0 && w.region != s.first
+    | .run, _ => false
+    | _, some (.launch _ _ _) => true
+    | _, _ => false
 
-/-- The member runs its statement in the current store, selecting the
-caller's bindings. The machine records its accesses under its own origin. -/
+/-- Whether the statement at a position is a member of a run of the code. -/
+def SiteCode.inRun (c : SiteCode) (fn : String) (p : SPos) : Bool :=
+  c.sites.any fun s => s.fn == fn && s.form == .run && s.positions.contains p
+
+/-- Whether a counted loop of the code is a site. -/
+def SiteCode.isLoop (c : SiteCode) (fn : String) (q : SPos) : Bool :=
+  c.sites.any fun s => s.fn == fn && s.form != .run && s.first == q
+
+/-- Whether a member is of a site of the code: a statement of a run, or the
+body of a counted loop. -/
+def SiteCode.hasMember (c : SiteCode) (w : MemberAt) : Bool :=
+  c.inRun w.fn w.region || (w.region.getLast? == some 0 && c.isLoop w.fn w.region.dropLast)
+
+/-- The row at a point of the source outside any member: the construct
+table's, but at the header of a counted loop that is a site, and at the edge
+out of a run. -/
+def SiteCode.plainRow (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  match c.base.source.fn? pt.fn with
+  | none => sourceRowOf c.base.params c.base.source posInfo pt act
+  | some f =>
+    if pt.phase == 2 && c.isLoop pt.fn pt.pos then loopHeaderRow f pt act
+    else if pt.phase == runLeavePhase && c.inRun pt.fn pt.pos then
+      edge (fun q _ => q) c.base.params posInfo f act pt.pos 0 [] (followingWith f.body pt.pos)
+    else sourceRowOf c.base.params c.base.source posInfo pt act
+
+/-- The row at a point of a code with sites: a site's launch, a step of a
+member, a member's return, or the row the source has there. -/
 def SiteCode.rowAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.siteAt pt with
-  | none => sourceRowOf c.base.params c.base.source posInfo pt act
-  | some s =>
+  | some s => siteRow c.base.params c.base.source s pt act
+  | none =>
     match pt.caller with
-    | some caller => memberCallRow c.base.params c.base.source pt caller
     | none =>
-      if pt.phase == memberReturnPhase then .finish (.ret [])
-      else siteRow c.base.params c.base.source s act
+      if pt.phase == memberReturnPhase && c.inRun pt.fn pt.pos then .finish (.ret [])
+      else c.plainRow pt act
+    | some (.call caller) =>
+      if pt.phase == 0 && c.inRun pt.fn pt.pos then memberCallRow c.base.params c.base.source pt caller
+      else sourceRowOf c.base.params c.base.source posInfo pt act
+    | some (.member w) =>
+      if c.hasMember w then
+        if pt.phase == memberReturnPhase then .finish (.ret [])
+        else w.row act (c.plainRow { pt with caller := none } act)
+      else sourceRowOf c.base.params c.base.source posInfo pt act
+    | some (.launch _ _ _) => sourceRowOf c.base.params c.base.source posInfo pt act
 
 instance : Code SiteCode SourcePt where
   entry c := c.base.source.entryPt
   rowAt := SiteCode.rowAt
+
+/-- What holds of each of the rows a code with sites is made of holds of its
+row at every point. -/
+theorem SiteCode.rowAt_cases (c : SiteCode) (pt : SourcePt) (act : ActId) {K : Row SourcePt → Prop}
+    (launch : ∀ s, c.siteAt pt = some s → K (siteRow c.base.params c.base.source s pt act))
+    (source : K (sourceRowOf c.base.params c.base.source posInfo pt act))
+    (plain : pt.caller = none → K (c.plainRow pt act))
+    (ret : K (.finish (.ret [])))
+    (call : ∀ a, pt.caller = some (.call a) → pt.phase = 0 → c.inRun pt.fn pt.pos = true →
+      K (memberCallRow c.base.params c.base.source pt a))
+    (member : ∀ w, pt.caller = some (.member w) → c.hasMember w = true →
+      K (w.row act (c.plainRow { pt with caller := none } act))) : K (Code.rowAt c pt act) := by
+  show K (c.rowAt pt act)
+  cases site : c.siteAt pt with
+  | some s =>
+    simp only [SiteCode.rowAt, site]
+    exact launch s site
+  | none =>
+    cases role : pt.caller with
+    | none =>
+      simp only [SiteCode.rowAt, site, role]
+      split
+      · exact ret
+      · exact plain role
+    | some role' =>
+      cases role' with
+      | call a =>
+        simp only [SiteCode.rowAt, site, role]
+        split
+        · rename_i here
+          simp only [Bool.and_eq_true, beq_iff_eq] at here
+          exact call a role here.1 here.2
+        · exact source
+      | member w =>
+        simp only [SiteCode.rowAt, site, role]
+        split
+        · rename_i here
+          split
+          · exact ret
+          · exact member w role here
+        · exact source
+      | launch _ _ _ =>
+        simp only [SiteCode.rowAt, site, role]
+        exact source
 
 /-- A source's code with the sites the judgment derives for it. -/
 def siteCodeOf (base : SourceCodeK) : SiteCode :=
@@ -596,17 +749,26 @@ theorem stepBy_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c
 
 end Bridge
 
-/-- At a point outside site launch, member entry and member return,
-a code with sites has its source's row. -/
-theorem SiteCode.rowAt_base {c : SiteCode} {pt : SourcePt} (h : c.siteAt pt = none) (act : ActId) :
+/-- A code with no site has its source's row at every point. -/
+theorem SiteCode.rowAt_base {c : SiteCode} (h : c.sites = []) (pt : SourcePt) (act : ActId) :
     Code.rowAt c pt act = Code.rowAt c.base pt act := by
   show SiteCode.rowAt c pt act = sourceRowOf c.base.params c.base.source posInfo pt act
-  simp only [SiteCode.rowAt, h]
+  have none : c.siteAt pt = none := by simp [SiteCode.siteAt, h]
+  have run : ∀ fn p, c.inRun fn p = false := fun _ _ => by simp [SiteCode.inRun, h]
+  have loop : ∀ fn p, c.isLoop fn p = false := fun _ _ => by simp [SiteCode.isLoop, h]
+  have member : ∀ w, c.hasMember w = false := fun _ => by simp [SiteCode.hasMember, run, loop]
+  have plain : c.plainRow pt act = sourceRowOf c.base.params c.base.source posInfo pt act := by
+    unfold SiteCode.plainRow
+    split
+    · rfl
+    · simp [run, loop]
+  simp only [SiteCode.rowAt, none, run, member, plain, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  split <;> rfl
 
 /-- A code with no site takes the steps of its source's code. -/
 theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : Machine SourcePt) (s : StrandId) :
     stepBy c env m s = stepBy c.base env m s :=
-  stepBy_of_rows (fun pt act => SiteCode.rowAt_base (by simp [SiteCode.siteAt, h]) act) env m s
+  stepBy_of_rows (fun pt act => SiteCode.rowAt_base h pt act) env m s
 
 /-- A code with sites starts where its source's code starts. -/
 theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt) = Machine.start c.base :=

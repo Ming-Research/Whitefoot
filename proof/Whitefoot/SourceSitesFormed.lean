@@ -20,9 +20,9 @@ private theorem foldl_keeps {A B : Type} {K : B → Prop} {f : B → A → B} (s
 
 private theorem runLength_permitted (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) :
     runLength prm src f b i len = 1 ∨
-      runPermitted prm src ⟨f.name, b ++ [i], runLength prm src f b i len⟩ = true := by
+      runPermitted prm src { fn := f.name, first := b ++ [i], count := runLength prm src f b i len } = true := by
   unfold runLength
-  refine foldl_keeps (K := fun k => k = 1 ∨ runPermitted prm src ⟨f.name, b ++ [i], k⟩ = true) ?_ _ _ (.inl rfl)
+  refine foldl_keeps (K := fun k => k = 1 ∨ runPermitted prm src { fn := f.name, first := b ++ [i], count := k } = true) ?_ _ _ (.inl rfl)
   intro best count h
   dsimp only
   split
@@ -32,7 +32,8 @@ private theorem runLength_permitted (prm : RowParams) (src : Source) (f : Source
   · exact h
 
 private theorem blockSites_permitted (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len : Nat) :
-    ∀ (fuel i : Nat), ∀ s ∈ blockSites prm src f b len fuel i, 2 ≤ s.count ∧ runPermitted prm src s = true
+    ∀ (fuel i : Nat), ∀ s ∈ blockSites prm src f b len fuel i,
+      s.form = .run ∧ 2 ≤ s.count ∧ runPermitted prm src s = true
   | 0, _, s, h => by simp [blockSites] at h
   | fuel + 1, i, s, h => by
     simp only [blockSites] at h
@@ -41,7 +42,7 @@ private theorem blockSites_permitted (prm : RowParams) (src : Source) (f : Sourc
     · split at h
       · rename_i two
         rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨two, ?_⟩
+        · refine ⟨rfl, two, ?_⟩
           rcases runLength_permitted prm src f b i len with one | ok
           · rw [one] at two
             exact absurd two (by decide)
@@ -52,7 +53,7 @@ private theorem blockSites_permitted (prm : RowParams) (src : Source) (f : Sourc
 /-- A derived site holds two statements or more, and the judgment permits
 their run. -/
 theorem sitesOf_permitted {prm : RowParams} {src : Source} {s : SourceSite} (h : s ∈ sitesOf prm src) :
-    2 ≤ s.count ∧ runPermitted prm src s = true := by
+    s.form = .run ∧ 2 ≤ s.count ∧ runPermitted prm src s = true := by
   unfold sitesOf at h
   obtain ⟨f, _, h⟩ := List.mem_flatMap.mp h
   obtain ⟨b, _, h⟩ := List.mem_flatMap.mp h
@@ -129,8 +130,8 @@ private theorem mapM_some_each {A B : Type} {f : A → Option B} :
 /-- A statement the permission view takes, with its obligations proved, is one
 the launch makes an entry of. -/
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {p : SPos}
-    {m : Member SitePlace} (h : memberOf prm src f p = some (m, true)) (caller : ActId) :
-    ∃ e, siteMember prm src s f caller p = .ok e := by
+    {m : Member SitePlace} (h : memberOf prm src f p = some (m, true)) (inside : Option MemberAt)
+    (caller : ActId) : ∃ e, siteMember prm src s f inside caller p = .ok e := by
   unfold memberOf at h
   split at h
   · cases h
@@ -146,16 +147,15 @@ private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {
         · rename_i g as called
           simp only [Option.some.injEq, Prod.mk.injEq, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
           obtain ⟨_, _, whole⟩ := h
-          refine ⟨(s.entry caller p, memberBindings caller pi), ?_⟩
-          simp [siteMember, info, kids, whole, kind, called]
+          simp only [siteMember, info, whole]
+          split <;> exact ⟨_, rfl⟩
         · cases h
       · cases h
 
 /-- The sites a source's code derives are of call statements. -/
 theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf base) := by
   intro s hs
-  obtain ⟨two, ok⟩ := sitesOf_permitted (show s ∈ sitesOf base.params base.source from hs)
-  refine ⟨two, ?_⟩
+  obtain ⟨form, two, ok⟩ := sitesOf_permitted (show s ∈ sitesOf base.params base.source from hs)
   unfold runPermitted SourceSite.members at ok
   cases fn : base.source.fn? s.fn with
   | none =>
@@ -177,10 +177,12 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
       have more : 2 ≤ ms.length := by
         rw [length]
         simpa [SourceSite.positions] using two
-      refine ⟨f, fn, fun act p hp => ?_⟩
+      refine ⟨f, fn, ?_⟩
+      simp only [form]
+      refine ⟨two, fun inside act p hp => ?_⟩
       obtain ⟨⟨m, proved⟩, mem, view⟩ := each p hp
       have yes : proved = true := all_proved more ok _ mem
       subst yes
-      exact member_entry view act
+      exact member_entry view inside act
 
 end Kernel

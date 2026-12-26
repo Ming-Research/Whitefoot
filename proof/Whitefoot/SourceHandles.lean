@@ -422,8 +422,9 @@ end Composition
 /-! ## A source's code with sites -/
 
 /-- A site's entry gives its member references alone. -/
-theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {caller : ActId}
-    {p : SPos} {entry : SourcePt × List (String × Held)} (h : siteMember prm src s f caller p = .ok entry) :
+theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
+    {inside : Option MemberAt} {act : ActId} {p : SPos} {entry : SourcePt × List (String × Held)}
+    (h : siteMember prm src s f inside act p = .ok entry) :
     ∀ arg ∈ entry.2, ∃ q, arg.2 = Held.ref q := by
   unfold siteMember at h
   repeat' split at h
@@ -431,21 +432,41 @@ theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : S
     | (cases h; done)
     | (cases h
        intro arg listed
-       simp only [memberBindings, List.mem_map] at listed
+       simp only [memberBindings, MemberAt.inputs, List.mem_map] at listed
        obtain ⟨_, _, rfl⟩ := listed
        exact ⟨_, rfl⟩)
 
 /-- A launch of a source's code hands its members no handle, whatever the
-views: it gives them references, and each member's own row evaluates its
-call's arguments. -/
+views: it gives them references and, in a counted loop, a value of the binder,
+and each member's own rows read what they name. -/
 theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : Judges Q) (V : Views Q)
     (den : Denotes Q) (m : Machine SourcePt) : LaunchValuesCovered c env J V den m := by
   intro _ _ _ _ _ _ _ _ _ _ entry arg _ _ _ _ _ row _ at_ given shared
-  obtain ⟨_, _, _, _, _, _, entries, _⟩ := SiteCode.launch_row row
-  obtain ⟨_, _, made⟩ := SourceCopies.mapM_ok_mem entries entry (List.mem_of_getElem? at_)
-  obtain ⟨_, isRef⟩ := siteMember_refs made arg given
-  rw [isRef] at shared
-  simp [Machine.holdsShared, Held.handleList] at shared
+  obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row row
+  have mem := List.mem_of_getElem? at_
+  have loop : (∃ pi, ∃ inputs : List (String × Held), (∀ a ∈ inputs, ∃ q, a.2 = Held.ref q) ∧
+      ∃ v : Int, entry.2 = (loopBinder pi s.first, Held.owned (.int 64 false v)) :: inputs) → False := by
+    rintro ⟨_, inputs, refs, v, eq⟩
+    rw [eq] at given
+    rcases List.mem_cons.mp given with rfl | given
+    · simp [Machine.holdsShared, Held.handleList, Owned.handles] at shared
+    · obtain ⟨_, isRef⟩ := refs arg given
+      rw [isRef] at shared
+      simp [Machine.holdsShared, Held.handleList] at shared
+  have iteration : (∃ pi, posInfo _ s.first = some pi ∧ ∀ e ∈ _, _) → False := fun ⟨pi, _, each⟩ =>
+    loop ⟨pi.stmt, _, fun a ha => by
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
+      exact ⟨_, rfl⟩, each entry mem⟩
+  cases form : s.form with
+  | run =>
+    simp only [form] at made
+    obtain ⟨_, _, made⟩ := SourceCopies.mapM_ok_mem made entry mem
+    obtain ⟨_, isRef⟩ := siteMember_refs made arg given
+    rw [isRef] at shared
+    simp [Machine.holdsShared, Held.handleList] at shared
+  | loop | certified =>
+    simp only [form] at made
+    exact iteration made
 
 section Source
 variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}

@@ -1,4 +1,5 @@
 import Whitefoot.SourceSites
+import Whitefoot.MemberRowsProof
 import Whitefoot.Determinism
 import Whitefoot.OwnProofs.Store
 
@@ -651,43 +652,117 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
     exact atomicHeaderBy_words info prm src pt act
   all_goals exact True.intro
 
-theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) :
-    RowFinishes Control.Plain (siteRow prm src s act) := by
+/-- The header of a counted loop that is a site only goes on. -/
+theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)
+    (pt : SourcePt) (act : ActId) : RowFinishes Q (loopHeaderRow f pt act) := by
+  unfold loopHeaderRow
+  split
+  · exact .outside _
+  · refine .read _ _ fun _ => .read _ _ fun _ => ?_
+    split
+    · split <;> exact .finish _ (goes _)
+    · exact .outside _
+
+/-- An edge that owes nothing of its own goes on, or ends scopes with the
+releases the reader gives. -/
+theorem edge_finishes {Q : Control SourcePt → Prop} {prm : RowParams} {f : SourceFn} {act : ActId} {pos : SPos}
+    {phase : Nat} {target : Option Arrival} (goes : ∀ q, Q (.goto q))
+    (exits : ∀ ends rel q, (∀ e ∈ rel, ∃ pt gone, e ∈ prm.release pt act gone) → Q (.scopeExit ends rel q)) :
+    RowFinishes Q (edge (fun q _ => q) prm posInfo f act pos phase [] target) := by
+  unfold edge
+  split
+  · exact .outside _
+  · dsimp only
+    split
+    · exact .finish _ (goes _)
+    · refine .finish _ (exits _ _ _ fun e he => ?_)
+      first
+        | exact ⟨_, _, he⟩
+        | (subst_vars; exact ⟨_, _, he⟩)
+
+theorem SiteCode.plainRow_finishes {Q : Control SourcePt → Prop} (c : SiteCode) (pt : SourcePt) (act : ActId)
+    (source : RowFinishes Q (sourceRowOf c.base.params c.base.source posInfo pt act)) (goes : ∀ q, Q (.goto q))
+    (exits : ∀ ends rel q, (∀ e ∈ rel, ∃ pt gone, e ∈ c.base.params.release pt act gone) →
+      Q (.scopeExit ends rel q)) : RowFinishes Q (c.plainRow pt act) := by
+  unfold SiteCode.plainRow
+  split
+  · exact source
+  · split
+    · exact loopHeaderRow_finishes goes _ _ _
+    · split
+      · exact edge_finishes goes exits
+      · exact source
+
+theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
+    RowFinishes Control.Plain (siteRow prm src s pt act) := by
   unfold siteRow
+  dsimp only
   repeat' first
     | exact .outside _
     | exact .finish _ rfl
     | split
 
-private theorem memberCallRow_finishes (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) :
-    RowFinishes Control.Plain (memberCallRow prm src pt caller) := by
+theorem memberCallRow_finishes {Q : Control SourcePt → Prop} (calls : ∀ e as dests q, Q (.call e as dests q))
+    (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) :
+    RowFinishes Q (memberCallRow prm src pt caller) := by
   unfold memberCallRow
   repeat' first
     | exact .outside _
-    | exact .finish _ True.intro
+    | exact .finish _ (calls _ _ _ _)
     | (unfold callRow; apply RowFinishes.of_withArgs; intro)
     | split
+
+theorem MemberAt.control_plainEnds (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.Plain) :
+    (w.control own c).Plain := by
+  cases c with
+  | start e as dest q walk =>
+    intro a ha
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨v, eq⟩ := h b hb
+    refine ⟨v, ?_⟩
+    show w.held own b.2 = _
+    rw [eq]
+    rfl
+  | overlap ms cells q =>
+    have none : cells = [] := h
+    subst none
+    rfl
+  | _ => exact True.intro
 
 theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.Plain (Code.rowAt c pt act) := by
-  change RowFinishes Control.Plain (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  repeat' first
-    | exact siteRow_finishes _ _ _ _
-    | exact memberCallRow_finishes _ _ _ _
-    | exact sourceRowWith_finishes _ _ _ _ _ _
-    | exact .finish _ True.intro
-    | split
+  have source : ∀ q, RowFinishes Control.Plain (sourceRowOf c.base.params c.base.source posInfo q act) :=
+    fun _ => sourceRowWith_finishes _ _ _ _ _ _
+  have plain : ∀ q, RowFinishes Control.Plain (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  exact c.rowAt_cases pt act (fun _ _ => siteRow_finishes _ _ _ _ _) (source pt) (fun _ => plain pt)
+    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes (fun _ _ _ _ => True.intro) _ _ _ _)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (plain _)
+
+theorem MemberAt.control_namesNoWord (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.NamesNoWord) :
+    (w.control own c).NamesNoWord := by
+  cases c with
+  | atomicBegin o header q =>
+    have none : header.words = [] := h
+    show header.words.map _ = []
+    rw [none]
+    rfl
+  | _ => exact True.intro
 
 theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.NamesNoWord (Code.rowAt c pt act) := by
-  change RowFinishes Control.NamesNoWord (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
+  have source : ∀ q, RowFinishes Control.NamesNoWord (sourceRowOf c.base.params c.base.source posInfo q act) :=
+    fun _ => sourceRowWith_namesNoWord _ _ _ _ _ _
+  have plain : ∀ q, RowFinishes Control.NamesNoWord (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  refine c.rowAt_cases pt act (fun s _ => ?_) (source pt) (fun _ => plain pt)
+    (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes (fun _ _ _ _ => True.intro) _ _ _ _)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (plain _)
+  unfold siteRow
+  dsimp only
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
-    | exact sourceRowWith_namesNoWord _ _ _ _ _ _
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
     | split
 
 /-! ## The premises about the code: of part L12, and of `InputsDetermineContexts` -/

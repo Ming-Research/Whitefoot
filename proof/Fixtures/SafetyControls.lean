@@ -144,7 +144,7 @@ theorem stepAt_nil (m : Machine SourcePt) (src : StepSource) :
 
 theorem stepStrand_nil (m : Machine SourcePt) (s : StrandId) :
     stepStrand (⟨c, []⟩ : SiteCode) env m s = stepStrand c env m s :=
-  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) (by simp [SiteCode.siteAt]) act) env m s
+  stepStrand_of_rows (fun _ act => SiteCode.rowAt_base (c := ⟨c, []⟩) rfl _ act) env m s
 
 theorem reaches_nil {m n : Machine SourcePt} (h : Reaches (⟨c, []⟩ : SiteCode) env m n) : Reaches c env m n := by
   induction h with

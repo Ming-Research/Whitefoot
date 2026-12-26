@@ -76,29 +76,86 @@ theorem memoRowsFixed (c : SourceCode) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderBy c.memo.info c.params c.source) W :=
   sourceRowOf_fixed hw c.memo.info
 
-/-- The launch of a site, a member's call and its return carry no function:
-a code with sites takes each from its source's rows. -/
+/-- The header of the atomic statement at a point of a code with sites: the
+source's, with the names of the member the point is of. -/
+def SiteCode.headerAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Atomic :=
+  match pt.caller with
+  | some (.member w) => w.atomic act (atomicHeaderAt c.base.params c.base.source { pt with caller := none } act)
+  | _ => atomicHeaderAt c.base.params c.base.source pt act
+
+/-- The launch of a site, a member's call and its return carry no function: a
+code with sites takes each from its source's rows. -/
 theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
-    RowsFixed c (atomicHeaderAt c.base.params c.base.source) W := by
+    RowsFixed c c.headerAt W := by
   intro pt act
-  change RowFinishes _ (c.rowAt pt act)
-  unfold SiteCode.rowAt
-  split
-  · exact sourceRowOf_fixed hw posInfo pt act
-  · split
-    · unfold memberCallRow
+  have plain : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.base.params c.base.source) W q act)
+      (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (sourceRowOf_fixed hw posInfo q act) (fun _ => True.intro)
+      fun _ _ _ owed e he => by
+        obtain ⟨p, gone, mem⟩ := owed e he
+        exact hw.release p act gone e mem
+  have outside : (∀ w, pt.caller ≠ some (.member w)) → ∀ ctl : Control SourcePt,
+      FixedControl (atomicHeaderAt c.base.params c.base.source) W pt act ctl →
+        FixedControl c.headerAt W pt act ctl := by
+    intro none ctl h
+    cases ctl with
+    | atomicBegin _ header _ =>
+      have h : header = atomicHeaderAt c.base.params c.base.source pt act := h
+      show header = c.headerAt pt act
+      rw [h]
+      unfold SiteCode.headerAt
+      split
+      · rename_i w role
+        exact absurd role (none w)
+      · rfl
+    | _ => exact h
+  by_cases member : ∃ w, pt.caller = some (.member w)
+  · obtain ⟨w, role⟩ := member
+    refine c.rowAt_cases pt act (fun s _ => ?_) ?_ (fun none => ?_) (.finish _ True.intro)
+      (fun _ call _ _ => ?_) fun w' role' _ => ?_
+    · unfold siteRow
+      dsimp only
       repeat' first
         | exact .outside _
         | exact .finish _ True.intro
-        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
         | split
-    · split
-      · exact .finish _ True.intro
-      · unfold siteRow
-        repeat' first
-          | exact .outside _
-          | exact .finish _ True.intro
-          | split
+    · unfold sourceRowOf sourceRowWith
+      rw [role]
+      exact .outside _
+    · rw [role] at none
+      cases none
+    · rw [role] at call
+      cases call
+    · rw [role] at role'
+      cases role'
+      refine w.row_finishes act (fun ctl h => ?_) (plain _)
+      cases ctl with
+      | atomicBegin _ header _ =>
+        have h : header = atomicHeaderAt c.base.params c.base.source { pt with caller := .none } act := h
+        show w.atomic act header = c.headerAt pt act
+        rw [h]
+        unfold SiteCode.headerAt
+        rw [role]
+      | scopeExit _ rel _ =>
+        intro e he
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+        exact h x (List.mem_filter.mp hx).1
+      | tail _ _ rel =>
+        intro e he
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+        exact h x hx
+      | _ => exact h
+  · have none : ∀ w, pt.caller ≠ some (.member w) := fun w role => member ⟨w, role⟩
+    refine c.rowAt_cases pt act (fun s _ => ?_) ((sourceRowOf_fixed hw posInfo pt act).mono (outside none))
+      (fun _ => (plain pt).mono (outside none)) (.finish _ True.intro)
+      (fun _ _ _ _ => memberCallRow_finishes (fun _ _ _ _ => True.intro) _ _ _ _)
+      fun w role _ => absurd role (none w)
+    unfold siteRow
+    dsimp only
+    repeat' first
+      | exact .outside _
+      | exact .finish _ True.intro
+      | split
 
 namespace MachineKey
 

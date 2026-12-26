@@ -46,20 +46,22 @@ theorem launchesSeparate_of_runs {c : C} {r : LaunchReading P Q T}
   · exact widened _ _ launching l l' pair answered same sl sl'
 
 /-- For a source's code with sites, whose views have their members. -/
-theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T}
+theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T} (runs : ∀ s ∈ c.sites, s.form = .run)
     (members : ViewsHaveTheirMembers c J r.views) (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r)
     (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   have site : ∀ (m₀ : Machine SourcePt) (f : Frame SourcePt), LaunchingAt c env m₀ f →
-      ∃ s, c.siteAt f.point = some s ∧ f.point.caller = none ∧ f.point.phase ≠ memberReturnPhase := by
+      ∃ s, c.siteAt f.point = some s := by
     rintro m₀ f ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩
-    obtain ⟨s, _, here, caller, phase, _⟩ := SiteCode.launch_row row
-    exact ⟨s, here, caller, phase⟩
+    obtain ⟨s, here, _⟩ := SiteCode.launch_row row
+    exact ⟨s, here⟩
   refine launchesSeparate_of_runs (fun m₀ f launching => ?_) (fun m₀ f launching => ?_) facts widened
-  · obtain ⟨s, here, caller, phase⟩ := site m₀ f launching
-    obtain ⟨⟨ms, view, _⟩, _⟩ := members f.point s here caller phase
+  · obtain ⟨s, here⟩ := site m₀ f launching
+    have view := (members f.point s here).1
+    simp only [SourceSite.HasView, runs s (List.mem_of_find?_eq_some here)] at view
+    obtain ⟨ms, view, _⟩ := view
     exact ⟨ms, view⟩
-  · obtain ⟨s, here, caller, phase⟩ := site m₀ f launching
-    exact own7 f.point s here caller phase
+  · obtain ⟨s, here⟩ := site m₀ f launching
+    exact own7 f.point s here
 
 -- The axioms the theorem depends on, printed where it is built.
 #print axioms launchesSeparate
