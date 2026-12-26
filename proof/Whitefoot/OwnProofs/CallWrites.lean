@@ -124,15 +124,22 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
     cases eq
     exact h
 
+/-- The call's strand waits on the host for a value that it writes at the
+place. -/
+def Awaits (w : Ongoing R) (m : Machine P) (q : Place) : Prop :=
+  ∃ st k ws p v, m.strand? w.call.strand = some st ∧ st.mode = .host k q ws p v
+
 /-- What an event of a step to `m'` leaves of the roots there before the call: it
 spares them, and a value it takes from one of their places to write a later one
 there (`Access.updateTarget`) leaves the place saved in the running frame, which
-is a later one than the callee's. -/
+is a later one than the callee's, or, where the update calls a host function,
+written already or awaited from the host. -/
 structure Leaves (w : Ongoing R) (m' : Machine P) (e : Event) : Prop where
   spares : w.Spares e
   takes : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = true → w.Old a.place.root →
-    ∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧ w.call.depth + 1 < X.frames.length ∧
-      a.place ∈ k.dests
+    (∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧
+      w.call.depth + 1 < X.frames.length ∧ a.place ∈ k.dests) ∨
+      m'.store.holds a.place = true ∨ w.Awaits m' a.place
 
 omit [Code C P] [DecidableEq Ty] in
 theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m' e where
@@ -1022,18 +1029,30 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         rw [stack] at order frames
         exact (front_order frames order).2.2.1
       rcases Dests.dest_called acts.2 (Dests.marked_dest acts.1.2 x mem mark) with
-        ⟨y, eq⟩ | ⟨entry, args, resume, rfl⟩
+        ⟨y, eq⟩ | ⟨entry, args, resume, rfl⟩ | ⟨name, args, waits, writes, next, rfl⟩
       · rw [eq] at old
         exact (Ongoing.young (by rw [← act]; exact young') old).elim
       · have strands := call_strands control
         rw [Machine.afterRow_strands] at strands
         have now := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
           (show st.id = _ from ExitOthers.strand_id found)
-        refine ⟨_, _, _, now, rfl, ?_, List.mem_singleton_self _⟩
+        refine .inl ⟨_, _, _, now, rfl, ?_, List.mem_singleton_self _⟩
         have size := congrArg List.length frames
         rw [stack, List.length_append, List.length_cons, List.length_cons, at'.depth] at size
         simp only [List.length_cons]
         omega
+      · cases waits with
+        | false =>
+          refine .inr (.inl ?_)
+          rw [eq']
+          exact HostPlaces.call_holds control shape.redirect
+        | true =>
+          obtain ⟨_, strands, ⟨no, _⟩ | ⟨_, rfl⟩⟩ := ctlHost_strands control
+          · cases no
+          rw [Machine.afterRow_strands] at strands
+          have now := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
+            (show st.id = _ from ExitOthers.strand_id found)
+          exact .inr (.inr ⟨_, _, _, _, _, now, rfl⟩)
     have joined : (∃ new : List Event, n'.trace = (m.afterRow w.call.strand store evs).trace ++ new.toArray ∧
         ∀ e ∈ new, w.Leaves m' e) →
         ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by

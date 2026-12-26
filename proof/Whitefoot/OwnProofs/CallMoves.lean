@@ -15,9 +15,10 @@ by writes under the places the call's written paths select (`Ongoing.At.moves`,
 
 A chosen place itself may be emptied on the way: an update in the callee takes
 its target's value out, and the function it calls returns the next one. At each
-machine of the call the place then holds a value or is saved in a frame above
-the callee's, whose return writes it (`Ongoing.Present`). No frame is above the
-callee's when it returns, so the place holds a value there.
+machine of the call the place then holds a value, or is saved in a frame above
+the callee's, whose return writes it, or is where the strand writes what it
+waits on the host for (`Ongoing.Present`). When the callee returns, no frame is
+above its own and its strand runs rows, so the place holds a value there.
 -/
 
 namespace Kernel
@@ -36,10 +37,10 @@ variable {R : Realized C P Ty} {m m' n : Machine P} {s : StrandId} {st : Strand 
 def Standing (r : Root) (t : Store) : Prop := ∀ act name, r = .binding act name → act ∈ t.acts
 
 /-- The place holds a value, or a frame above the callee's writes it when it
-returns. -/
+returns, or the strand writes it when it takes what it waits on the host for. -/
 def Ongoing.Present (w : Ongoing R) (m : Machine P) (q : Place) : Prop :=
-  m.store.holds q = true ∨ ∃ st above g k, m.strand? w.call.strand = some st ∧
-    st.frames = above ++ g :: w.below ∧ k ∈ above ∧ q ∈ k.dests
+  m.store.holds q = true ∨ (∃ st above g k, m.strand? w.call.strand = some st ∧
+    st.frames = above ++ g :: w.below ∧ k ∈ above ∧ q ∈ k.dests) ∨ w.Awaits m q
 
 /-- A place under a selected one that is not strictly above `q` and that covers
 `q` is `q`, and so is the selected one. -/
@@ -140,7 +141,7 @@ private theorem saved_present (h : R.StepFrom m s st m')
     {y : Strand P} {above : List (Frame P)} {g k : Frame P} (there : m.strand? w.call.strand = some y)
     (shape : y.frames = above ++ g :: w.below) (mem : k ∈ above) (dest : q ∈ k.dests) : w.Present m' q := by
   by_cases same : w.call.strand = s
-  case neg => exact .inr ⟨y, above, g, k, other_record h same there, shape, mem, dest⟩
+  case neg => exact .inr (.inl ⟨y, above, g, k, other_record h same there, shape, mem, dest⟩)
   subst same
   obtain rfl := Option.some.inj (h.2.2.1.symm.trans there)
   obtain ⟨X, now, move⟩ := own_move h
@@ -148,19 +149,19 @@ private theorem saved_present (h : R.StepFrom m s st m')
   | nil => cases mem
   | cons z above =>
     cases move with
-    | same frames _ => exact .inr ⟨X, z :: above, g, k, now, frames.trans shape, mem, dest⟩
+    | same frames _ => exact .inr (.inl ⟨X, z :: above, g, k, now, frames.trans shape, mem, dest⟩)
     | @top f f' cs was frames _ dests _ =>
       rw [was] at shape
       obtain ⟨rfl, rfl⟩ := List.cons.inj shape
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact .inr ⟨X, f' :: above, g, f', now, frames, List.mem_cons_self, by rw [dests]; exact dest⟩
-      · exact .inr ⟨X, f' :: above, g, k, now, frames, List.mem_cons_of_mem _ mem, dest⟩
+      · exact .inr (.inl ⟨X, f' :: above, g, f', now, frames, List.mem_cons_self, by rw [dests]; exact dest⟩)
+      · exact .inr (.inl ⟨X, f' :: above, g, k, now, frames, List.mem_cons_of_mem _ mem, dest⟩)
     | @push f f' z' cs _ _ _ _ _ _ _ _ was _ frames _ _ dests _ =>
       rw [was] at shape
       obtain ⟨rfl, rfl⟩ := List.cons.inj shape
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact .inr ⟨X, z' :: f' :: above, g, f', now, frames, by simp, by rw [dests]; exact dest⟩
-      · exact .inr ⟨X, z' :: f' :: above, g, k, now, frames, by simp [mem], dest⟩
+      · exact .inr (.inl ⟨X, z' :: f' :: above, g, f', now, frames, by simp, by rw [dests]; exact dest⟩)
+      · exact .inr (.inl ⟨X, z' :: f' :: above, g, k, now, frames, by simp [mem], dest⟩)
     | @pop f cs store evs out pending mode res was frames _ =>
       rw [was] at shape
       obtain ⟨rfl, rfl⟩ := List.cons.inj shape
@@ -178,17 +179,37 @@ private theorem saved_present (h : R.StepFrom m s st m')
             unfold Store.holds
             rw [StateProof.get?_put_self put]
             rfl
-      · exact .inr ⟨X, above, g, k, now, frames, mem, dest⟩
+      · exact .inr (.inl ⟨X, above, g, k, now, frames, mem, dest⟩)
+
+/-- A place the call's strand awaits a value for from the host stays awaited
+until the strand takes the value, which it writes there. -/
+private theorem waited_present (h : R.StepFrom m s st m') (waits : w.Awaits m q) : w.Present m' q := by
+  obtain ⟨y, k, ws, p, v, there, mode⟩ := waits
+  by_cases same : w.call.strand = s
+  case neg => exact .inr (.inr ⟨y, k, ws, p, v, other_record h same there, mode⟩)
+  subst same
+  obtain ⟨reach, _, found, step, _⟩ := id h
+  obtain rfl := Option.some.inj (found.symm.trans there)
+  obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
+  obtain rfl := Option.some.inj (found.symm.trans found')
+  have mem := List.mem_of_find?_eq_some found
+  have straight := ((reached_strands reach.1 reach.2.2.1).2.2 _ mem).redirect
+  have idle := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
+  refine .inl ?_
+  rw [eq]
+  exact HostPlaces.resume_holds live found going supplied idle mode straight taken
 
 /-- A step that keeps the call under way and whose events spare what was there
 before it changes an old root that stands by writes under the selected places,
 and keeps a place present that none of them lies strictly above, if a frame
-that saves it keeps it so (`saves`). -/
+that saves it (`saves`) and a wait for its value (`waited`) keep it so. -/
 private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event}
     (grows : n'.trace = m.trace ++ new.toArray) (all : ∀ e ∈ new, w.Leaves n' e) (rel : FrameStep.Rel s m n')
     (old : w.Old r) (there : Standing r m.store) (stands : Standing r n'.store)
     (saves : ∀ {q : Place} {y : Strand P} {above : List (Frame P)} {g k : Frame P}, m.strand? w.call.strand = some y →
-      y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q) :
+      y.frames = above ++ g :: w.below → k ∈ above → q ∈ k.dests → w.Present n' q)
+    (waited : ∀ {q : Place}, w.Awaits m q → w.Present n' q) :
     Edits (Under w.chosen) r m.store n'.store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n' q := by
   have events : stepEvents m n' = new := stepEvents_append (by rw [grows]; simp)
@@ -207,7 +228,11 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
     exact ⟨c, hc, over⟩
   by_cases taken : ∃ e ∈ new, ∃ a, e.kind = .access a ∧ a.kind = .consume ∧ a.updateTarget = true ∧ a.place = q
   · obtain ⟨e, he, a, kind, take, mark, rfl⟩ := taken
-    obtain ⟨X, k, rest, now, frames, deep, dest⟩ := (all e he).takes a kind take mark (by rw [root]; exact old)
+    rcases (all e he).takes a kind take mark (by rw [root]; exact old) with
+      ⟨X, k, rest, now, frames, deep, dest⟩ | holds | waits
+    rotate_left
+    · exact .inl holds
+    · exact .inr (.inr waits)
     obtain ⟨above, g, shape, _⟩ := next.parts now
     cases above with
     | nil =>
@@ -216,8 +241,8 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
     | cons z above =>
       rw [frames] at shape
       obtain ⟨rfl, tail⟩ := List.cons.inj shape
-      exact .inr ⟨X, k :: above, g, k, now, by rw [frames, tail]; rfl, List.mem_cons_self, dest⟩
-  rcases present with holds | ⟨y, above, g, k, found, shape, mem, dest⟩
+      exact .inr (.inl ⟨X, k :: above, g, k, now, by rw [frames, tail]; rfl, List.mem_cons_self, dest⟩)
+  rcases present with holds | ⟨y, above, g, k, found, shape, mem, dest⟩ | waits
   · refine .inl (WritesUnder.holds_after edits root (fun p v here over => ?_) holds)
     have same : q.root = p.root := (ov_covers_iff.mp over).1
     obtain ⟨e, he, a, c, kind, place, takes, hc, above, strict⟩ := under p v here (same.symm.trans root)
@@ -227,6 +252,7 @@ private theorem spared_moves {n' : Machine P} (next : w.At n') {new : List Event
     | true => exact taken ⟨e, he, a, kind, takes none, mark, place.trans eq⟩
     | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
   · exact saves found shape mem dest
+  · exact waited waits
 
 /-- One step of a strand that leaves the callee on its stack: an old root that
 stands changes by writes under the selected places, and a place none of them
@@ -240,7 +266,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
   have stands := at'.standing h old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
-  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h)⟩
+  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h) (waited_present h)⟩
 
 /-- `Ongoing.At.move` for the host's production of an outcome, which moves no
 frame. -/
@@ -256,20 +282,33 @@ theorem Ongoing.At.produce (at' : w.At m) (reach : R.Reached m) (step : stepAt R
     exact there act name eq
   have rel := FrameStep.stepAt_rel (src := .host s)
     (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)) step
-  refine ⟨stands, spared_moves next grows all rel old there stands fun {q y above g z} seen shape mem dest => ?_⟩
-  by_cases same : y.id = x.id
-  · obtain rfl : x = y := Option.some.inj (found.symm.trans (by
-      rw [← id, ← same, ExitOthers.strand_id seen]
-      exact seen))
-    refine .inr ⟨{ x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) },
-      above, g, z, ?_, shape, mem, dest⟩
-    show strandAt m'.strands _ = _
-    rw [strands]
-    exact strandAt_setL_self seen rfl
-  · refine .inr ⟨y, above, g, z, ?_, shape, mem, dest⟩
-    show strandAt m'.strands _ = _
-    rw [strands]
-    exact strandAt_setL_other seen same
+  -- The step changes at most the outcome in the mode of the call's strand.
+  have kept : ∀ {y : Strand P}, m.strand? w.call.strand = some y → m'.strand? w.call.strand = some y ∨
+      x = y ∧ m'.strand? w.call.strand =
+        some { x with mode := .host k dest writes resume (some (R.env.inputs.hostOutcome x.origin k)) } := by
+    intro y seen
+    by_cases same : y.id = x.id
+    · refine .inr ⟨Option.some.inj (found.symm.trans (by
+        rw [← id, ← same, ExitOthers.strand_id seen]
+        exact seen)), ?_⟩
+      show strandAt m'.strands _ = _
+      rw [strands]
+      exact strandAt_setL_self seen same
+    · refine .inl ?_
+      show strandAt m'.strands _ = _
+      rw [strands]
+      exact strandAt_setL_other seen same
+  refine ⟨stands, spared_moves next grows all rel old there stands
+    (fun {q y above g z} seen shape mem dest => ?_) (fun {q} waits => ?_)⟩
+  · rcases kept seen with now | ⟨rfl, now⟩
+    · exact .inr (.inl ⟨y, above, g, z, now, shape, mem, dest⟩)
+    · exact .inr (.inl ⟨_, above, g, z, now, shape, mem, dest⟩)
+  · obtain ⟨y, k', ws, p, v, seen, mode'⟩ := waits
+    rcases kept seen with now | ⟨rfl, now⟩
+    · exact .inr (.inr ⟨y, k', ws, p, v, now, mode'⟩)
+    · rw [mode] at mode'
+      cases mode'
+      exact .inr (.inr ⟨_, _, _, _, _, now, rfl⟩)
 
 /-- **What a call does to an old root**, from one of its machines to a later
 one: writes under the places its written paths select. -/
@@ -298,13 +337,14 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
       | host s => exact at'.produce here step old there
       | terminate =>
         obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
-        refine ⟨by rw [store]; exact there, by rw [store]; exact .refl, fun q _ _ present => ?_⟩
-        rcases present with holds | ⟨y, above, g, k, found, more⟩
-        · exact .inl (by rw [store]; exact holds)
-        · refine .inr ⟨y, above, g, k, ?_, more⟩
-          show strandAt m'.strands w.call.strand = some y
+        have kept : m'.strand? w.call.strand = m.strand? w.call.strand := by
+          show strandAt m'.strands _ = strandAt m.strands _
           rw [strands]
-          exact found
+        refine ⟨by rw [store]; exact there, by rw [store]; exact .refl, fun q _ _ present => ?_⟩
+        rcases present with holds | ⟨y, above, g, k, found, more⟩ | ⟨y, k, ws, p, v, found, more⟩
+        · exact .inl (by rw [store]; exact holds)
+        · exact .inr (.inl ⟨y, above, g, k, kept.trans found, more⟩)
+        · exact .inr (.inr ⟨y, k, ws, p, v, kept.trans found, more⟩)
     obtain ⟨last, more, stay⟩ := ih now (start.tail step) reach goes one.1
     exact ⟨last, one.2.1.trans more, fun q root spared present => stay q root spared (one.2.2 q root spared present)⟩
 
@@ -333,7 +373,11 @@ theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.Agreed
   obtain ⟨fn, j, b, node, a₀, left, here⟩ := SharesKept.at_of reach run res
   have acts := here.acts
   simp only [stepActs, Bool.and_eq_true] at acts
-  rcases present with holds | ⟨y, above, g, k, found, shape, mem, _⟩
+  rcases present with holds | ⟨y, above, g, k, found, shape, mem, _⟩ | ⟨y, k, ws, p, v, found, mode⟩
+  rotate_right
+  · obtain rfl := Option.some.inj (run.2.2.1.symm.trans found)
+    rw [run.2.2.2.2.1] at mode
+    cases mode
   · refine WritesUnder.holds_after edits root (fun p v here over => ?_) holds
     have same : q.root = p.root := (ov_covers_iff.mp over).1
     obtain ⟨a, u, c, mem, place, takes, hc, above, strict⟩ := under p v here (same.symm.trans root)
