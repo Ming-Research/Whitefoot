@@ -30,7 +30,9 @@ activation's. The checks here run programs with sites in order to their end:
   members.
 
 The programs are the first overlap case, a site at the end of a conditional's
-arm, one that is a loop's body, and one in a function that a member calls.
+arm, one that is a loop's body, one that ends a scope, and one in a function
+that a member calls. Each runs again with statements that release their calls'
+results.
 The controls read a member in its own activation, begin the second member in
 the store before the first, alter a state, and count a strand's activations by
 its own number alone: each is refused.

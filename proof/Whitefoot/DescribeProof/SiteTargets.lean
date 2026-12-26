@@ -82,9 +82,6 @@ theorem continued_fresh {f : SourceFn} {pos : SPos} {s0 : Tree} (at_ : stmtAt f.
     subst eq
     exact .inr (.inr (.inr (.inr (.inl ⟨rfl, kind, whole⟩))))
 
-theorem fresh_early {phase : Nat} {pi : PosInfo} (h : Fresh phase pi) : phase < 4 ∨ phase = 5 ∨ phase = 7 := by
-  rcases h with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;> omega
-
 /-! ## The next member -/
 
 /-- A member that is not a site's last goes on directly at the next. -/
