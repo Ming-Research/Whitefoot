@@ -1,5 +1,6 @@
 import Fixtures.MapMeasures
 import Fixtures.OwnershipPayloadWrites
+import Whitefoot.CallReadStatements
 
 /-!
 # What a caller may still read when its callee has returned
@@ -36,6 +37,20 @@ def stands (s : Store) (t : History) (b : Body T) (act : ActId) (x : String) : B
   (b.isRef x && match s.root? (.binding act x) with
     | some h => h.targets.isSome && refValid t (.binding act x)
     | none => false)
+
+/-- `usable` is `Usable`, as `CallsKeepReads` has it. -/
+theorem usable_iff {b : Body T} {a : AState T} {x : String} :
+    usable b a x = true ↔ DescribeProof.RootsLive.Usable b a x := by
+  simp only [usable, DescribeProof.RootsLive.Usable, Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem,
+    List.any_eq_true, beq_iff_eq, Option.isNone_iff_eq_none]
+
+/-- `stands` is `Stands`. -/
+theorem stands_iff {s : Store} {t : History} {b : Body T} {act : ActId} {x : String} :
+    stands s t b act x = true ↔ DescribeProof.RootsLive.Stands s t b act x := by
+  unfold stands DescribeProof.RootsLive.Stands
+  cases s.root? (.binding act x) with
+  | none => simp
+  | some h => cases h <;> simp [Held.targets]
 
 /-- The state of function `fn` at node `j`, on entry or after its events. -/
 def stateOf (L : Lowered) (after : Bool) (fn j : Nat) : Option (AState T) := do

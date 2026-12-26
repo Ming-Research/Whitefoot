@@ -168,8 +168,8 @@ private theorem protects_names {c z : Place} {v : Held} (held : protectHeld [v] 
       rw [show v.base = some o from Option.mem_def.mp (Option.mem_toList.mp ho)] at base
       exact base
     · refine Bool.eq_false_iff.mpr fun hit => ?_
-      rw [List.any_eq_true.mpr ⟨y, hy, hit⟩] at selectors
-      cases selectors
+      have some_ : v.selectors.any c.covers = true := List.any_eq_true.mpr ⟨y, hy, hit⟩
+      cases some_.symm.trans selectors
 
 /-! ## The key sets of the caller's own arguments -/
 
@@ -262,8 +262,8 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point₂.symm.trans point))
   obtain rfl := Option.some.inj (body₂.symm.trans body)
   obtain rfl := Option.some.inj (out₂.symm.trans out)
-  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter₂.symm.trans enter))
-  obtain rfl := Option.some.inj (callee₂.symm.trans callee)
+  obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter₂))
+  obtain rfl := Option.some.inj (callee.symm.trans callee₂)
   obtain ⟨apart, clear⟩ := spares z mem valid v root
   have run' : RunningFrame R.code R.env m' s y
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } :=
