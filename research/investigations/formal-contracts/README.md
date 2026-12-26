@@ -81,9 +81,15 @@ in an interface member's postcondition.
 
 The plan for the product, by reading the draft: at a symbolic instance a
 product by a constant expression over const generics [REL-2] is a term, one
-for every order and grouping of its factors. OP-17 already gives the body's
-exact product `r == c * x` for a constant operand, and REL-2 counts a const
-generic as a constant, so a body needs no new fact. Two ways were left out:
+for every order and grouping of its factors. A body's exact product by a const
+generic gets `r == n * x` over that term, beside the hull of its operands'
+intervals that OP-17 gives now. Its domain is to be derived where either way
+proves it: the relation over the term, or the four products of the interval
+endpoints. Taking the relation alone, as OP-17 does for a literal, would lose a
+proof the draft has today: `c * x` is linear in `x`, while `n * x` is one term
+that `n <= 100` and `x <= 100` do not bound.
+
+Two ways were left out:
 
 - the same for a product of two run-time values: STATE-3 and OP-17 make such
   a result a value of its own with the hull of its operands' intervals, and
