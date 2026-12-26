@@ -83,6 +83,11 @@ theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r
   simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
   exact h.imp same same
 
+theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
+    (x.renamed g).covers (y.renamed g) = true := by
+  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨by rw [h.1], h.2⟩
+
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
 reference a parameter declared outside was given (`entryName`), but its own for
@@ -305,6 +310,7 @@ def siteReading (c : SiteCode) (env : Env) : LaunchReading SourcePt SitePlace St
   store := launchStore
   place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
+  covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
@@ -446,6 +452,16 @@ theorem siteCode_launchesSeparate {c : SiteCode} {env : Env} (answers : SiteAnsw
   launchesSeparate (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
     (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env)
 
+/-- No place a member of a source's site writes overlaps a word another's place
+is found through, for a site of any form, where also no view writes such a word
+(`WritesSpareWords`). -/
+theorem siteCode_launchWordsApart {c : SiteCode} {env : Env} (answers : SiteAnswersHold c env)
+    (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env)
+    (spared : WritesSpareWords c env (siteReading c env)) :
+    LaunchWordsApart c env c.judges c.launchView (launchDenotes (siteReading c env)) :=
+  launchWordsApart (r := siteReading c env) (siteCode_separatesAsOwn7 c env)
+    (siteCode_launchFacts answers parameters references) (siteCode_widenedApart c env) spared
+
 /-! ## The element a place names -/
 
 /-- The path below a place that a field or element step of this reading
@@ -582,6 +598,7 @@ theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : Act
 
 -- The axioms the theorems depend on, printed where they are built.
 #print axioms siteCode_launchesSeparate
+#print axioms siteCode_launchWordsApart
 #print axioms concretize_kept
 
 end Kernel

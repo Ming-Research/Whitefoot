@@ -417,25 +417,25 @@ def siteAnswers (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p
     Query String → Bool :=
   answersIn src p q (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
-/-- Whether a statement of a source, or what a function of it ensures, may make
-a point one that a member reaches only under a condition: a block inside a
-statement, a propagation [ERR-3], or a postcondition, without which a call does
-not return [CALL-6]. Without any, every member makes all its accesses. -/
-def Source.narrows (src : Source) : Bool :=
-  (src.fns.any fun f => (fnPositions f).any fun p => (stmtAt f.body p).any fun s =>
-    !(blocksOf s).isEmpty || s.stmt.own.any fun n => n.prod == "propagate_let_rhs") ||
-  src.decls.any fun d => d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "ensures_clause"
+/-- Whether an access is made by the statement of a run that is its member, and
+not by one inside it: nothing the member establishes comes before it, so its
+state there is the launch's. -/
+def SitePlace.direct (p : SitePlace) : Bool :=
+  match p.path.getLast? with
+  | some (.statement _ here) => here == p.here
+  | _ => false
 
-/-- Whether no two members make both accesses: `holds` judges, in each of their
-states, the relation that no state makes true [PAR-1]. -/
-def neverBoth (src : Source) (states : Thunk (List (Option (State (siteStateSetting src)))))
+/-- Whether no two members make both of two accesses: `holds` judges, in each of
+their states, the relation that no state makes true [PAR-1]. Two members that
+begin with their accesses make both. -/
+def neverBoth (src : Source) (p q : SitePlace) (states : Thunk (List (Option (State (siteStateSetting src)))))
     (holds : State (siteStateSetting src) → Rel → Bool) : Bool :=
-  src.narrows && states.get.all fun st => st.any (holds · falsumRel)
+  !(p.direct && q.direct) && states.get.all fun st => st.any (holds · falsumRel)
 
 /-- `neverBoth` as the one derivation answers it, the certificate's relations
 among the premises where one is given. -/
 def siteNever (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Bool :=
-  neverBoth src (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
+  neverBoth src p q (pairStates prm src ask p q) fun st r => siteDerives src st (.entails (ask.getD []) (.rel r))
 
 /-! ## Separation -/
 
@@ -475,7 +475,7 @@ one is given [PAR-3]. The states of the two are formed once for both questions. 
 def siteSeparate (prm : RowParams) (src : Source) (ask : Option (List Stated)) (p q : SitePlace) : Derived :=
   let states := pairStates prm src ask p q
   let holds := fun (st : State (siteStateSetting src)) (r : Rel) => siteDerives src st (.entails (ask.getD []) (.rel r))
-  if separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src states holds then
+  if separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src p q states holds then
     .proved
   else .unproved
 
@@ -484,7 +484,7 @@ pairs without its relations. -/
 def siteBasis (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
   let states := pairStates prm src (some []) p q
   let holds := fun (st : State (siteStateSetting src)) (r : Rel) => basisDecides st (.rel r)
-  separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src states holds
+  separatedBy (sameOffsets prm src p q) (answersIn src p q states holds) p q || neverBoth src p q states holds
 
 /-! ## Certificates -/
 

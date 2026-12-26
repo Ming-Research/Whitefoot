@@ -158,7 +158,7 @@ def contracted (clauses : List String) : Source :=
     (["  requires value <= 4_u64;", "  ensures slot^ == value;"], [true, false])]
   let problems := cases.filterMap fun (clauses, proved) =>
     let src := contracted clauses
-    let views := (callViews src).map (·.map fun (x, ok) => (x.accesses, ok))
+    let views := (callViews src).map named
     let sites := sitesOf overlapCaseParams src
     if views == some ((caseViews.map (·.1)).zip proved) &&
         sites == overlapCaseLets :: (if proved.all id then overlapCaseSites else []) then none
