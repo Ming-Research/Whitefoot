@@ -15,7 +15,7 @@ A step's selection also reads the words of a window. `WritesNameOnlyLengths`
 and `LengthFallsWithElements` say what a write to them comes with: a row that
 only writes a window's `len` is judged beside `a[3]` as one that keeps the
 elements [WIN-2], so an operation that takes elements away has to name them.
-`SuppliedWritesWithinCall` says the same of a definition the build supplies,
+`SuppliedWritesWithinCallAt` says the same of a definition the build supplies,
 which has no body the program shows, and `SiblingsKeepArguments` takes from
 part L12 what no row says: that the members of an overlapped run leave each
 other's arguments alone.
