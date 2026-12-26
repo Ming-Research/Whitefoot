@@ -73,6 +73,22 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   ends the references into that box and leaves the first formation valid.
   Three of these are cases of the table (run 51875262621); the others were
   judged as programs of commit `c8318a268` (run 51875263204).
+- A call may shorten a window and still promise a length that covers the slot a
+  reference names. The programs of commit `1024c1437` give each pair of
+  spellings such a call (run 51876981331). Where the window was named by its
+  index alone, both checkers kept the reference. Where it was reached through a
+  range, a page, a segment, `all` or a key set, and the reference went the same
+  way, the active checker refused the use by REF-2 and the new checker accepted
+  it. That was a fault of the active checker, older than this work: it asked for
+  the length of the resolved place, while the promise is published over the
+  argument as the call writes it, and a range keeps the two spellings apart. It
+  now asks over the argument, as the new checker does. The accepted cases of the
+  cells `path/*/shrink/X/X` prove the bound after the call.
+- Where the window and the reference are spelled in two ways, such as
+  `outer^[0]` and `part^[0]`, or by two formations of one key, both checkers
+  refuse the use whatever the callee promises, because nothing says that the
+  two name one window. The accepted cases of those cells therefore use the
+  reference before the call.
 - A whole element replaced beside a reference through `all` (#2035) and a range
   clause that reads an ended reference (#2016) were judged by those works and
   not again here.
