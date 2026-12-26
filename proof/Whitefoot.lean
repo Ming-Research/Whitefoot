@@ -1286,6 +1286,7 @@ import Whitefoot.ConcurrencyProof.SourceTails
 import Whitefoot.ConcurrencyProof.JoinsOwed
 import Whitefoot.ConcurrencyProof.OwedPoints
 import Whitefoot.ConcurrencyProof.OwedRows
+import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.ConcurrencyProof.SourceJoins
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
