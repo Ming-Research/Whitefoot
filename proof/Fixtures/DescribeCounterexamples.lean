@@ -77,7 +77,7 @@ order: the statement's position, the activation and the arrival. -/
 def arrivals (src : Source) : List (SPos × ArrivalAt firstCaseStateSetting) :=
   let c : SourceCodeK := { source := src, params := firstCaseParams }
   let sym := ReturnedOperationsProbe.sym src
-  (arrivalsOf firstCaseStateSetting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding
+  (arrivalsOf firstCaseStateSetting ValidityDigest.ofTrace sym.joinOf sym.preds sym.opens referentBinding
     (FirstCaseProbe.picked c {} 200 (Machine.start c))).map fun (p, a) => (p.pos, a)
 
 /-- The name of what the binding of the second statement refers to. -/

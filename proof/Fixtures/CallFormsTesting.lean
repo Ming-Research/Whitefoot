@@ -461,6 +461,25 @@ private def exitWith (line : String) : String := "fn main() -> status: std::proc
 #guard rules (exitWith "spawn std::process::exit_now(exit: &e, status: move s);") == some ["WAIT-3"]
 #guard rules (exitWith "let r = spawn std::process::exit_now(exit: &e, status: move s);") == some ["WAIT-3"]
 
+/-- A call of a host function that does not wait, whose parameters are all
+values, started by `mark`. -/
+private def between (mark : String) : String := "fn between(earlier: std::time::Instant, later: std::time::Instant) -> r: u64 pure waits {
+  let n = " ++ mark ++ "std::time::nanoseconds_from(earlier: earlier, later: later);
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"
+
+-- A start needs a waiting callee, so no start names such a function: the one
+-- condition of [WAIT-3] this one fails.
+#guard rules (between "") == some []
+#guard rules (between "spawn ") == some ["WAIT-3"]
+#guard ((link (between "spawn ")).map fun l => (sourceRejections l.prm l.src viewTyping).map (·.payload)) ==
+  some ["its callee does not wait; call it without starting a strand"]
+
 /-- The calls of functions with no source body the acceptance says no edge
 stands for. -/
 private def missing (text : String) (picks : List Pick) : Option (List String) :=

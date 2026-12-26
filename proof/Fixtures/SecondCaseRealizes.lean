@@ -81,15 +81,28 @@ private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest 
 
 private theorem kept (env : Env) :
     CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
-  intro m m' s t t' st st' g g' reach hs ht _ ht' _
+  intro m m' src t t' st st' g g' reach ne hs ht _ ht' _
   refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
   intro g0 rest g1 rest' hf hg hf' hg'
-  have hr := live_empty reach (ended_of_stepBy hs)
-  have h := walk_reaches walked hr
-  have step := stepBy_empty (readsEnv_free (free m h) s) (stepBy_open hs)
-  have h' := walk_reaches walked (hr.tail (s := .strand s) step)
-  rw [waiting h' ht' hf' hg', waiting h ht hf hg]
+  cases src with
+  | terminate => exact absurd rfl ne
+  | host s =>
+    -- No strand of these machines waits on the host.
+    have hr := live_empty reach (ended_of_produce hs)
+    have none := produceStep_none (env := env) (readsEnv_free (free m (walk_reaches walked hr)) s) (ended_of_produce hs)
+    simp only [stepAt] at hs
+    split at hs
+    · rw [none] at hs
+      cases hs
+    · cases hs
+  | strand s =>
+    change stepBy secondCaseLowered env m s = some m' at hs
+    have hr := live_empty reach (ended_of_stepBy hs)
+    have h := walk_reaches walked hr
+    have step := stepBy_empty (readsEnv_free (free m h) s) (stepBy_open hs)
+    have h' := walk_reaches walked (hr.tail (s := .strand s) step)
+    rw [waiting h' ht' hf' hg', waiting h ht hf hg]
 
 private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : F}
     (run : RunningFrame secondCaseLowered env m s st f) :
@@ -155,7 +168,7 @@ theorem realizes (env : Env) :
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10, ?_,
-    no_create env, kept env, lawful⟩
+    ⟨no_create env, hostValuesFit_of_walk walked free env _⟩, kept env, lawful⟩
   intro m s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
