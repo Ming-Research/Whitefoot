@@ -1207,6 +1207,7 @@ import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
+import Whitefoot.OwnProofs.ReferenceReads
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.GuardReads
 import Whitefoot.OwnProofs.CutRowChecks
@@ -1259,6 +1260,7 @@ import Whitefoot.ViewsProof.Written
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
+import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.History
@@ -1269,6 +1271,7 @@ import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Taken
@@ -1293,6 +1296,7 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
