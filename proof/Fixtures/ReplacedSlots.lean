@@ -228,9 +228,9 @@ theorem walked_replaced (idx : String → Option Int) (w w' w'' : Owned) (ty ty'
   · rcases typed_cases (w := w') (ty := u64) typed' with ⟨_, z, rfl, hz⟩ | ⟨e, _⟩
     · rcases which with rfl | ⟨rfl, rfl⟩
       · cases put
-        exact typed_window h1 h2 hz h4 h5
+        exact typed_window (c := c) (d := d) h1 h2 hz h4 h5
       · cases put
-        exact typed_window h1 h2 h3 hz (.inl rfl)
+        exact typed_window (c := c) (d := d) h1 h2 h3 hz (.inl rfl)
     · cases e
 
 theorem parts (idx : String → Option Int) (w : Owned) (ty : shut.Ty) (path : SPath) (q : Path) (ty' : shut.Ty)
@@ -304,7 +304,7 @@ theorem slot_within_both (ty : shut.Ty) (a b : Owned) (z n n' : Int) (_ : a.tag?
 theorem not_lawful : ¬ StateLaws shut := fun laws =>
   absurd (laws.part_replaced (window 1 2 0 4 3) (u 9) (window 1 2 0 4 9) (T.arr u64) u64 [Layout.slots, 1]
     (by decide +kernel) (show TypeLeads shut (tagsIn (window 1 2 0 4 3)) (T.arr u64) ([Layout.slots, 1] ++ []) u64 from
-      .cons [Layout.slots, 1] [] u64 u64 (.slot 1 u64 rfl) (.nil _ _)) (by decide +kernel)
+      TypeLeads.cons (σ := shut) (ty := T.arr u64) [Layout.slots, 1] [] u64 u64 (.slot 1 u64 rfl) (.nil _ _)) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)) (by decide +kernel)
 
 end ReplacedSlots
