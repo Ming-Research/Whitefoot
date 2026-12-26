@@ -1879,9 +1879,19 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether each next-header input keeps what the header takes from the
+entering state: its nodes, and the version of each formal's referent the loop
+does not write [STATE-5]. A header's arrival over a back edge reads both. -/
+def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (nexts : List (State σ)) :
+    Bool :=
+  nexts.all fun s =>
+    entering.known.all (fun x => h.overlayRoots.contains x.1 || s.rootVer x.1 == entering.rootVer x.1) &&
+      State.listSame SNode.same (s.nodes.drop (s.nodes.length - entering.nodes.length)) entering.nodes
+
 /-- Whether the transfer into a point is formed in the states it is computed
 from: each act in the state the acts before it leave, a join's inputs, a
-loop's header with its next-header inputs' states, and a call. -/
+loop's header with its next-header inputs' states and what they keep of the
+entering state (`HeaderInfo.keptByNexts`), and a call. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -1896,7 +1906,8 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     let names := (h.stated.flatMap Stated.names).eraseDups
     ((lookup e).map fun st => st.actsFormed acts && h.formedIn (st.applyAll acts) nexts &&
       (headerValues σ derives (st.applyAll acts) h).bindingsApart names &&
-      (headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names)).getD true
+      ((headerValues σ derives (st.applyAll acts) h :: st.applyAll acts :: nexts).all (·.namedPlacesKnown names) &&
+        h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
       st.actsFormed before && info.formedIn (st.applyAll before) &&
