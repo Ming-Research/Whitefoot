@@ -482,6 +482,11 @@ def Strand.goesOn {P : Type} (st : Strand P) : Option (Frame P) :=
   | .host _ _ _ next _ => st.frames.head?.map fun f => { f with point := next }
   | .atomic _ _ _ _ => none
 
+/-- A root of the store that the state `st` is read under at the arrival `a`: a
+named constant, or the one a root of the state is placed below. -/
+def ReadUnder {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (x : Root) : Prop :=
+  (∃ k, x = .constant k) ∨ ∃ r ∈ st.roots, ∃ p, a.place r.1 = some p ∧ p.root = x
+
 /-- By the acts `gone`, roots leave scope one by one from the state `st`, and
 the arrival goes from `a` to `b`, only its history changing: each leaving keeps
 the validity `historyLeft` says it does, and each arrival passed, `a` and `b`
@@ -544,14 +549,18 @@ would count as ended there and at no arrival before.
 `a` has each root where that reading has it, but for the state of an atomic
 statement the edge enters, which is the state of the object the strand holds.
 The store of `a` and that of `m1`, once the releases the strand owes are done,
-hold the same wherever the state after all the acts reads, and the versions
-follow the second. Elsewhere they differ: the row fills or empties a hidden
-slot, or makes an object or a context, and no act does. What the hidden slots of
-the next point hold in `m1` is therefore said apart. The run at the row has the
-arguments of the calls the activation started before (`StartedHold`), and a row
-that starts one gives those of its own (`StartGives`). `inputs` are the
-valuations the run at the row admits, and `out` those that `made` leaves, which
-the bindings that leave change nothing of. -/
+hold the same at each root the state after all the acts is read under
+(`ReadUnder`), and the versions follow the second. That is of whole roots, and
+not of the places one valuation selects (`Untouched`): the run at the row can
+admit a valuation that covers the later arrival and is not known to cover `a`,
+as before the function's first act, and it is then covered by the same reads.
+Elsewhere they differ: the row fills or empties a hidden slot, or makes an
+object or a context, and no act does. What the hidden slots of the next point
+hold in `m1` is therefore said apart. The run at the row has the arguments of
+the calls the activation started before (`StartedHold`), and a row that starts
+one gives those of its own (`StartGives`). `inputs` are the valuations the run
+at the row admits, and `out` those that `made` leaves, which the bindings that
+leave change nothing of. -/
 def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f g : Frame SourcePt) (m1 : Machine SourcePt) (st1 : Strand SourcePt) (t : MomentView)
     (ends : List Root) (inputs : SValuation → Prop) : Prop :=
@@ -572,10 +581,10 @@ def Reader.EdgeTakenBy (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       Root.binding g.readAct r.1 ∈ ends → (next.rootVer r.1).isSome = true) ∧
     (∀ r, e.opens.any (·.1 == r) = false → a.place r = (R.reading src m prior s f).place r) ∧
     (∀ r ∈ e.opens, ∃ o ∈ st1.holding, a.place r.1 = some { root := .state o, path := [] }) ∧
+    StrandLocal.SameOn (ReadUnder (st0.applyAll e.acts) a) a.store (m1.store.emptied st1.owedPlaces) ∧
     ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
       let a1 := { a with store := m1.store.emptied st1.owedPlaces }
-      Untouched (R.setting src) (st0.applyAll e.acts) v a a1 ∧
-        versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
+      versionsFollow (R.setting src) (st0.applyAll e.acts) v a1 = true ∧
         slotsAgree (R.setting src) (st0.applyAll e.acts) v a1 g.readAct
           (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) g.point g.act) g.point
             g.readAct) = true
