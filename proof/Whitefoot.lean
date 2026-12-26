@@ -1391,6 +1391,7 @@ import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.Chain
 import Whitefoot.DescribeProof.Forms.Narrowing
 import Whitefoot.DescribeProof.Forms.Carrying
+import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Arrivals

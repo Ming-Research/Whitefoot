@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.SyntaxProof.ReferentOperand
@@ -230,9 +231,9 @@ theorem bind_closed {m : Matched σ} {nm : String → String} {blk : SPos} {arm 
   unfold bindPayloads
   split
   · refine gives_bind (Q := fun ys => ∀ y ∈ ys, opening y.1 = false ∧ opening y.2 = false)
-      (gives_mapM _ fun ⟨_, _⟩ _ => ?_) fun takes each => ?_
-    · exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, opening_binder _ _ _ _ _⟩
-    · exact gives_some (closed_append (closed_append (closed_append (closed_append held.1
+      (gives_mapM _ fun ⟨_, _⟩ _ => ?one) fun takes each => ?all
+    case one => exact gives_bind (payload _ _ _) fun _ ha => gives_some ⟨ha, opening_binder _ _ _ _ _⟩
+    case all => exact gives_some (closed_append (closed_append (closed_append (closed_append held.1
         (closed_pairs fun y hy => (each y hy).1)) h) (closed_pairs fun y hy => (each y hy).2)) held.2)
   · exact gives_some h
 
@@ -273,10 +274,9 @@ theorem shut_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ} (same 
 
 theorem is_atomic {s : Tree} (h : (testKind? s).getD s.prod = "atomic_stmt") : s.prod = "atomic_stmt" := by
   unfold testKind? at h
-  split at h
-  · exact absurd h (by decide)
-  · exact absurd h (by decide)
-  · exact h
+  split at h <;> first
+    | (simp at h; done)
+    | exact h
 
 variable {f : SourceFn} {pt : SourcePt}
 
@@ -384,8 +384,7 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     split at h
     · cases h
       split
-      · dsimp only
-        split
+      · split
         · refine hEdge _ _ _ _ _ (closed_append (closed_append (closed_append
             (closed_rootless (place_rootless (by assumption))) ?_) ?_) ?_)
           · refine closed_pairs (gives_use (Q := fun ys => ∀ y ∈ ys, opening y.1 = false) (by assumption)
@@ -447,7 +446,9 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | with_reducible refine closed_filter ?_
       | with_reducible refine closed_drop ?_
       | exact shut_zip fun ⟨_, _⟩ _ _ => hWith _ _ _ _ _ _
-      | exact closed_parts (by assumption) fun ⟨_, _⟩ _ => fun ⟨_, _⟩ found => closed_rootless (expr_rootless found)
+      | (refine closed_parts (by assumption) ?_
+         rintro ⟨_, _⟩ _ ⟨_, _⟩ found
+         exact closed_rootless (expr_rootless found))
       | exact closed_map fun _ => rfl
       | refine closed_cons (opening_binder _ _ _ _ _) ?_
       | refine closed_cons rfl ?_
@@ -480,10 +481,6 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · split
         · exact mkEdge_closed (partMove_closed (by assumption))
         · exact shut_nil
-
-theorem whole_atomic {scope : List (String × String)} {s : Tree} (kind : s.prod = "atomic_stmt") :
-    partMove? scope s = none := by
-  simp [partMove?, endedOwners, rowExprs, kind]
 
 /-- The acts of a point's edges open no state, but where the point is an atomic
 statement's first. -/
@@ -601,6 +598,26 @@ theorem atomic_opens {prm : RowParams} {sp : SourceStateParams σ} {src : Source
   have listed : listStage? prm src f.name s0.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, whole_atomic kind] at he
   exact stmtEdges_opens phase kind e he
+
+/-- An atomic statement has no edge at the phase after a part move, since it moves
+none. -/
+theorem no_second {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {s0 : Tree}
+    (stands : stmtAt f.body pt.pos = some s0) (kind : s0.stmt.prod = "atomic_stmt") (phase : pt.phase = 11) :
+    symEdgesOf prm sp src f pt = [] := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  dsimp only at stands phase
+  have listed : listStage? prm src f.name s0.stmt ph = none := by simp [listStage?, kind]
+  have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
+  have early : (leavePhase 0 ≤ ph) = False := by
+    rw [phase]
+    exact eq_false (by decide)
+  simp only [symEdgesOf, stands, listed, whole_atomic kind, stmtEdges, early, test, Option.getD_none, ↓reduceIte]
+  split <;> first
+    | rfl
+    | (exact absurd phase (by decide))
+    | (exact absurd (kind.symm.trans (by assumption)) (by decide))
+    | (simp only [kind] at *; contradiction)
+    | (simp_all; done)
 
 /-! ## What the code records at a point -/
 
