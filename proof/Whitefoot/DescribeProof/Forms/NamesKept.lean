@@ -553,6 +553,16 @@ theorem keepsNames_joinPlaces (j : String) (fork : State σ) (remaining : List (
       · exact keepsNames_readInto _ (unused_free _ _ _) _ _
       · exact .refl _
     · exact .refl _
+  have length : ∀ (acc : JoinPlaced σ) (r : String),
+      KeepsNames acc.1 (lengthPlace j fork remaining r acc).1 := by
+    intro acc r
+    unfold lengthPlace
+    dsimp only
+    split
+    · split
+      · exact (keepsNames_readInto _ (unused_free _ _ _) _ _).trans (keepsNames_addValue _ _ _ _)
+      · exact .refl _
+    · exact .refl _
   have measure : ∀ (r : String) (acc : JoinPlaced σ) (pm : SPath × String),
       KeepsNames acc.1 (measurePlace j fork remaining r acc pm).1 := by
     intro r acc pm
@@ -565,7 +575,8 @@ theorem keepsNames_joinPlaces (j : String) (fork : State σ) (remaining : List (
   refine keepsNames_folded (fun acc rv => ?_) joined (st, _, _)
   unfold joinPlace
   split
-  · next ty _ => exact (binding acc rv.1 ty).trans (keepsNames_folded (measure rv.1) _ _)
+  · next ty _ =>
+    exact (binding acc rv.1 ty).trans ((length _ rv.1).trans (keepsNames_folded (measure rv.1) _ _))
   · exact .refl _
 
 theorem keepsNames_verParts (fork : State σ) (remaining : List (Nat × State σ)) (st : State σ) (ver : JoinedVer σ) :
