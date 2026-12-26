@@ -49,10 +49,12 @@ members execute at each point and the one whose member ends there [WAIT-2];
 the values of the symbols each of the two judgments captured, at each frame;
 what the target of each loop-header summary is at each frame, in both views
 (`Loc.cover`); how a value of a type shows its variant; and, at each point a
-site is launched from, the state of OWN-7's judgment there and the location
-each place of the site's view names there, if it resolves to one. What a view's
-place stands for is not chosen: `launchDenotes` reads it from these
-(`launchReading`). The reading of a program gives the last two (#762). -/
+site is launched from, what OWN-7's judgment of two of its members reads: the
+location each place of the site's view names, the answers to the judgment's
+questions and the values each member's own run gives its symbols
+(`atLaunch`). What a view's place stands for is not chosen: `launchDenotes`
+reads it from these (`launchReading`). The reading of a program gives the last
+one (#762). -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
   views : ViewMap
@@ -64,8 +66,7 @@ structure Witness (R : Reader) where
   variantOf : R.BodyTy → Owned → Option String
   okTag : Nat
   errTag : Nat
-  launchStates : SourcePt → OverlapAt R.BodyTy
-  overlapLoc : SourcePt → R.OverlapPlace → Option (Loc R.BodyTy)
+  atLaunch : LaunchReading SourcePt R.OverlapPlace R.BodyTy
 
 /-- Chapter 9's realization of the reader's layout under a witness. -/
 def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where
@@ -81,15 +82,11 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   okTag := w.okTag
   errTag := w.errTag
 
-/-- How a witness reads the views of the program's sites at their launches,
-with chapter 9's values and targets. -/
+/-- How a witness reads the views of the program's sites at their launches, with
+chapter 9's targets. The views are the reader's own. -/
 def Witness.launchReading {R : Reader} (w : Witness R) (src : SourceProgram) :
-    LaunchReading SourcePt R.OverlapPlace R.BodyTy where
-  views := R.views src
-  states := w.launchStates
-  loc := w.overlapLoc
-  val := w.callVal
-  targets := w.targets
+    LaunchReading SourcePt R.OverlapPlace R.BodyTy :=
+  { w.atLaunch with views := R.views src, targets := w.targets }
 
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/
@@ -321,8 +318,9 @@ structure StatePremises : Prop where
 (`ContextParts.lean`, part L12).
 
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
-  separates at the launch (#762); there the cells are lawful, the state's
-  answers true and the references well formed (`LaunchFactsHold`: #762 for the
+  separates at the launch (#762); there the cells are lawful, the answers true
+  of the values the two members compute, and the references well formed
+  (`LaunchFactsHold`: #762 for the
   state, #1880 and #1881 for its answers, #814 for the references, #1967 for
   the induction that gives them of each launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them

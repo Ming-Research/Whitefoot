@@ -74,7 +74,7 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
     (h : ContextPremises w src env) : RaceFreeRuns (R.code src) env := by
   have separate : LaunchesSeparate (R.code src) env (R.judges src) (R.views src)
       (launchDenotes (w.launchReading src)) :=
-    launchesSeparate (r := w.launchReading src) h.views h.own7 h.facts h.apart
+    launchesSeparate (r := w.launchReading src) h.own7 h.facts h.apart
   have along : ∀ m n : Machine SourcePt, Reaches (R.code src) env m n →
       Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach

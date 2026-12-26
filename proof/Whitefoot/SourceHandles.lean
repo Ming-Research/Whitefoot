@@ -463,7 +463,7 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
   | loop | certified =>
     simp only [form] at made
     obtain ⟨pi, _, each⟩ := made
-    refine loop ⟨pi.stmt, _, ?_, each entry mem⟩
+    refine (loop ⟨pi.stmt, _, ?_, each entry mem⟩).elim
     intro a ha
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
     exact ⟨_, rfl⟩

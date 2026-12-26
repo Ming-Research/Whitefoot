@@ -71,17 +71,31 @@ theorem lists_two {writes : List Q} {read q : Q} {k : Nat} (h : (twoMembers writ
     cases hu
 
 section
-variable {P : Type} (r : LaunchReading P Q Nat) (m₀ : Machine P) (f : Frame P)
+variable {P : Type} (r : LaunchReading P Q Nat) (m₀ : Machine P) (f : Frame P) (v : Valuation)
 
 /-- Judges that answer as OWN-7's judgment does at a point meet
 `SeparatesAt` there, where each place names itself. -/
-theorem separatesAt_own7 (pt : P) (loc : ∀ q, r.loc pt q = some (.path q)) :
-    SeparatesAt (judges (byOwn7 (r.states pt))) r pt := by
-  rintro l l' ⟨k, k', p, q, _, _, _, says, el, el'⟩
-  rw [loc] at el el'
+theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Nat}
+    {val : Machine P → Frame P → Valuation} {targets : Machine P → Frame P → Nat × String → Option Sel} (pt : P) :
+    SeparatesAt (judges (byOwn7 (states pt)))
+      (LaunchReading.ofLaunch views states (fun _ q => some (.path q)) val targets) pt := by
+  rintro k k' p q ask l l' ⟨_, _, _, asked, el, el'⟩
   cases el
   cases el'
-  have says : byOwn7 (r.states pt) p q = .proved := says
+  have says : byOwn7 (states pt) p q = .proved := by
+    cases ask with
+    | none => exact asked
+    | some rels =>
+      obtain ⟨_, _, _, _, _, says⟩ := asked
+      exact says
+  have same : ∀ x : Q, (Loc.path x).mapSyms id = .path x := by
+    rintro ⟨root, steps⟩
+    have each : (StepR.mapSyms id : StepR Nat → StepR Nat) = id := by
+      funext s
+      cases s <;> rfl
+    simp only [Loc.mapSyms, RPlace.mapSyms, each, List.map_id]
+  show judgeLoc (states pt).tc (states pt).pr ((Loc.path p).mapSyms id) ((Loc.path q).mapSyms id) = .disjoint
+  rw [same, same]
   unfold byOwn7 at says
   split at says
   · rename_i apart
@@ -90,20 +104,20 @@ theorem separatesAt_own7 (pt : P) (loc : ∀ q, r.loc pt q = some (.path q)) :
 
 /-- `LaunchReading.Stands`, decided. -/
 def standsB (l : Loc Nat) : Bool :=
-  l.heldAt (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f) &&
-    l.targetHeld (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f)
+  l.heldAt (r.cells f.point) v m₀.store f.act (r.targets m₀ f) &&
+    l.targetHeld (r.cells f.point) v m₀.store f.act (r.targets m₀ f)
 
 /-- The machine places a location selects at a launch. -/
 def placesB (l : Loc Nat) : List Place :=
-  ((l.select (r.states f.point).tc (r.val m₀ f) m₀.store f.act (r.targets m₀ f)).map Sel.places).getD []
+  ((l.select (r.cells f.point) v m₀.store f.act (r.targets m₀ f)).map Sel.places).getD []
 
-variable {r m₀ f}
+variable {r m₀ f v}
 
 theorem denotes_of {k : Nat} {q : Q} {l : Loc Nat} {x : Place} (lists : (r.views f.point).Lists k q)
-    (loc : r.loc f.point q = some l) (stands : standsB r m₀ f l.duringCall = true)
-    (selects : (placesB r m₀ f l.duringCall).contains x = true) : launchDenotes r m₀ f k q x := by
+    (loc : r.loc f.point q = some l) (value : r.value m₀ f k q v) (stands : standsB r m₀ f v l.duringCall = true)
+    (selects : (placesB r m₀ f v l.duringCall).contains x = true) : launchDenotes r m₀ f k q x := by
   obtain ⟨held, target⟩ := Bool.and_eq_true_iff.mp stands
-  exact ⟨lists, l, loc, ⟨held, target⟩, ViewsProof.mem_places (List.contains_iff_mem.mp selects)⟩
+  exact ⟨lists, l, v, loc, value, ⟨held, target⟩, ViewsProof.mem_places (List.contains_iff_mem.mp selects)⟩
 
 end
 
@@ -145,14 +159,15 @@ def pairState : OverlapAt Nat where
   resolve := fun _ => none
   opened := []
 
-def pairReading : LaunchReading Pt Q Nat where
-  views pt := match pt with
-    | (0, 1) => twoMembers [wNext, wLen] wAt
-    | _ => .run []
-  states _ := pairState
-  loc _ q := some (.path q)
-  val _ _ := fun s => if s == 0 then 1 else s.own
-  targets _ _ _ := none
+def pairViews : Pt → SiteView Q
+  | (0, 1) => twoMembers [wNext, wLen] wAt
+  | _ => .run []
+
+/-- The value of the subscript at the launch. -/
+def pairVal : Valuation := fun s => if s == 0 then 1 else s.own
+
+def pairReading : LaunchReading Pt Q Nat :=
+  .ofLaunch pairViews (fun _ => pairState) (fun _ q => some (.path q)) (fun _ _ => pairVal) fun _ _ _ => none
 
 def pairJudges : Judges Q := judges (byOwn7 pairState)
 
@@ -164,11 +179,11 @@ references, the state's answer true, the slots the two calls reach, and a
 trace with no race. -/
 def launchOk (m : Machine Pt) (f : Frame Pt) : Bool :=
   f.point == (0, 1) && heldWellFormed m.store f.act &&
-    (Query.ltLen 0 w).holds SuffixCounter.tcA (pairReading.val m f) m.store f.act &&
-    (standsB pairReading m f (Loc.path wNext).duringCall &&
-      (placesB pairReading m f (Loc.path wNext).duringCall).contains (slot wPlace 2)) &&
-    (standsB pairReading m f (Loc.path wAt).duringCall &&
-      (placesB pairReading m f (Loc.path wAt).duringCall).contains (slot wPlace 1)) &&
+    (Query.ltLen 0 w).holds SuffixCounter.tcA pairVal m.store f.act &&
+    (standsB pairReading m f pairVal (Loc.path wNext).duringCall &&
+      (placesB pairReading m f pairVal (Loc.path wNext).duringCall).contains (slot wPlace 2)) &&
+    (standsB pairReading m f pairVal (Loc.path wAt).duringCall &&
+      (placesB pairReading m f pairVal (Loc.path wAt).duringCall).contains (slot wPlace 1)) &&
     !racesE m.trace.toList
 
 /-- The test of a strand that runs a row which ends in a launch. A strand
@@ -202,27 +217,27 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
-  refine ⟨SuffixCounter.lawfulA, fun q _ says => ?_, fun _ _ _ answered _ _ => ?_, held⟩
-  · have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
+  refine ⟨SuffixCounter.lawfulA, ?_, ?_, ?_, held⟩
+  · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
+    exact ⟨rfl, rfl⟩
+  · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
+    have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e
     exact below
-  · have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
+  · intro _ _ _ _ _ _ _ _ _ _ answered _ _
+    have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
     cases e
 
 theorem pairWidened : WidenedApartHolds pairCode takeAll pairJudges pairReading := by
-  intro _ _ _ _ _ _ answered
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ answered
   have e := beq_iff_eq.mp (show (Query.apart _ _ == Query.ltLen 0 w) = true from answered.answer)
   cases e
 
 /-- The pair meets the conditions, so what its judges separate is apart. -/
 theorem pairSeparate :
     LaunchesSeparate pairCode takeAll pairJudges pairReading.views (launchDenotes pairReading) := by
-  refine launchesSeparate_of_runs (fun m₀ f ⟨reached, _, _, _, _, _, site⟩ => ?_)
-    (fun _ f _ => separatesAt_own7 pairReading f.point fun _ => rfl) pairFacts pairWidened
-  have ok := pair_launch reached site
-  simp only [launchOk, Bool.and_eq_true, beq_iff_eq] at ok
-  rw [ok.1.1.1.1.1]
-  exact ⟨_, rfl⟩
+  exact launchesSeparate_of (fun _ f _ => separatesAt_own7 (states := fun _ => pairState) f.point) pairFacts
+    pairWidened
 
 /-- The conclusion is not empty: an execution launches the pair, where the
 append stands for the free slot and the read for the slot it reads. -/
@@ -245,7 +260,7 @@ theorem pairStandsFor : ∃ m₀ f, LaunchingAt pairCode takeAll m₀ f ∧
   have view : pairReading.views f.point = twoMembers [wNext, wLen] wAt := by
     rw [beq_iff_eq.mp point]
     rfl
-  refine ⟨m₀, f, launching, denotes_of ?_ rfl append.1 append.2, denotes_of ?_ rfl read.1 read.2⟩
+  refine ⟨m₀, f, launching, denotes_of ?_ rfl rfl append.1 append.2, denotes_of ?_ rfl rfl read.1 read.2⟩
   · rw [view]
     exact ⟨_, List.mem_cons_self, rfl⟩
   · rw [view]
@@ -267,8 +282,8 @@ def removalMachine : Machine Pt :=
 /-- They do not meet the condition, for OWN-7's judgment overlaps the two. -/
 theorem wrongJudges_refused : ¬SeparatesAt wrongJudges removalReading (0, 1) := by
   intro h
-  have apart := h (.path wLast) (.path wAt)
-    ⟨0, 1, wLast, wAt, by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩, rfl, rfl, rfl⟩
+  have apart := h 0 1 wLast wAt none (.path wLast) (.path wAt)
+    ⟨by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩, rfl, rfl, rfl⟩
   revert apart
   decide +kernel
 
@@ -277,8 +292,8 @@ theorem wrongJudges_unsound : ¬SeparationSound wrongJudges (fun _ _ => removalR
     (fun _ _ => launchDenotes removalReading removalMachine launchFrame) := by
   intro h
   have apart := h [] 0 0 1 wLast wAt (slot wPlace 1) (slot wPlace 1) (by decide)
-    (denotes_of ⟨_, List.mem_cons_self, rfl⟩ rfl (by decide +kernel) (by decide +kernel))
-    (denotes_of ⟨_, List.mem_cons_self, rfl⟩ rfl (by decide +kernel) (by decide +kernel)) (.inl rfl)
+    (denotes_of (v := pairVal) ⟨_, List.mem_cons_self, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel))
+    (denotes_of (v := pairVal) ⟨_, List.mem_cons_self, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel)) (.inl rfl)
   revert apart
   decide +kernel
 
@@ -314,12 +329,11 @@ def paramState : OverlapAt Nat :=
 
 /-- `f` overlaps an append through `a` with a read of `b[i]`, `i` being
 `index`. -/
-def paramReading (index : Nat) : LaunchReading Unit Q Nat where
-  views _ := twoMembers [aNext] bAt
-  states _ := paramState
-  loc _ q := some (.path q)
-  val _ _ := fun s => if s == 0 then index else s.own
-  targets _ _ _ := none
+def paramVal (index : Nat) : Valuation := fun s => if s == 0 then index else s.own
+
+def paramReading (index : Nat) : LaunchReading Unit Q Nat :=
+  .ofLaunch (fun _ => twoMembers [aNext] bAt) (fun _ => paramState) (fun _ q => some (.path q))
+    (fun _ _ => paramVal index) fun _ _ _ => none
 
 def paramJudges : Judges Q := judges (byOwn7 paramState)
 
@@ -350,7 +364,7 @@ def beyondLength : Machine Unit :=
 /-- With `i = 1` below the length, `a.free` is apart from `b[i]` as `a.next`
 is. -/
 theorem rowApart_widened : WidenedApartHoldsAt paramJudges (paramReading 1) sameWindow paramFrame := by
-  rintro l l' ⟨k, k', p, q, ne, lp, lq, _, el, el'⟩ _ _ _ _
+  rintro p q ask l l' v v' ⟨k, k', ⟨ne, lp, lq, _, el, el'⟩, rfl, rfl⟩ _ _ _ _ _ _
   cases el
   cases el'
   have lp : (twoMembers [aNext] bAt).Lists k p := lp
@@ -366,16 +380,16 @@ theorem rowApart_widened : WidenedApartHoldsAt paramJudges (paramReading 1) same
   · exact absurd rfl ne
 
 -- In the second store `a.next` is apart from `b[2]`,
-#guard (Query.apart aNext bAt).holds SuffixCounter.tcA ((paramReading 2).val beyondLength paramFrame)
+#guard (Query.apart aNext bAt).holds SuffixCounter.tcA (paramVal 2)
   beyondLength.store ([], 1)
 
 /-- but `a.free` is not: the append's later slots are elements `b` holds past
 the window's length. -/
 theorem beyondLength_refused : ¬WidenedApartHoldsAt paramJudges (paramReading 2) beyondLength paramFrame := by
   intro h
-  have apart := h (.path aNext) (.path bAt)
-    ⟨0, 1, aNext, bAt, by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩, by decide +kernel,
-      rfl, rfl⟩
+  have apart := h aNext bAt none (.path aNext) (.path bAt) (paramVal 2) (paramVal 2)
+    ⟨0, 1, ⟨by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩, by decide +kernel,
+      rfl, rfl⟩, rfl, rfl⟩
     ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ (by decide +kernel) ⟨by decide +kernel, rfl⟩
     ⟨by decide +kernel, rfl⟩
   unfold LaunchReading.Holds at apart
@@ -391,7 +405,7 @@ def below (s : StepR Nat) : Loc Nat := .cover w (0, "r") [s] false
 def target : Nat × String → Option Sel := fun _ => some (.one wPlace)
 
 def selected (l : Loc Nat) : Option (List Place) :=
-  (l.duringCall.select SuffixCounter.tcA (pairReading.val removalMachine launchFrame) removalMachine.store ([], 0)
+  (l.duringCall.select SuffixCounter.tcA pairVal removalMachine.store ([], 0)
     target).map Sel.places
 
 #guard judgeLoc SuffixCounter.tcA (fun q => q == .ltLen 0 w) (below (.part 0 .next)) (below (.index 0 0)) == .disjoint
