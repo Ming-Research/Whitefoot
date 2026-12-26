@@ -418,6 +418,10 @@ structure Quiet (o : ObjId) (r : Root) (m n : Machine P) : Prop where
 private theorem Quiet.refl (m : Machine P) : Quiet o r m m :=
   ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
 
+private theorem Quiet.noteLaunch (x : StrandId) (site : Nat) (pt : P) :
+    Quiet o r m (m.noteLaunch x site pt) :=
+  ⟨rfl, rfl, rfl, rfl, .refl _, fun _ h => h, fun _ h => .inl h⟩
+
 private theorem Quiet.trans (a : Quiet o r m n) (b : Quiet o r n v) : Quiet o r m v := by
   refine ⟨b.root.trans a.root, b.live.trans a.live, b.count.trans a.count,
     b.record.trans a.record, a.log.trans (b.log.mono (lifeBack a.live)),
@@ -1562,10 +1566,11 @@ private theorem launches {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
   have count : Quiet o r m u := (Quiet.refl m).counts _ _ rfl
   simp only [applyControl] at move
   split at move <;> cases move
-  · exact (count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).set _
+  · exact ((count.trans (starts target t.id f.origin c.sites cells t.reach away 0 entries)).trans
+      (.noteLaunch _ _ _)).set _
       ⟨good.1, good.2.1, good.2.2.mode rfl rfl (fun _ => rfl)⟩
   · obtain ⟨q, frames⟩ := inOrder (m := u) target f.origin c.sites 0 entries head
-    refine Quiet.set ((count.trans q).trans (Quiet.emit t.id ?_)) _ ⟨?_, good.2.1, good.2.2⟩
+    refine Quiet.set (((count.trans q).trans (Quiet.emit t.id ?_)).trans (.noteLaunch _ _ _)) _ ⟨?_, good.2.1, good.2.2⟩
     · intro k hk
       obtain ⟨⟨g, _, args⟩, _, mem⟩ := List.mem_flatMap.mp hk
       exact noBindings g.act args k mem

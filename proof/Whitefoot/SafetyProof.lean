@@ -4,8 +4,9 @@ import Whitefoot.RaceByEvents
 import Whitefoot.StateProof.Described
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.Realized
-import Whitefoot.ConcurrencyProof.MembersNeverWait
+import Whitefoot.ConcurrencyProof.SourceStops
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -35,7 +36,9 @@ records (#762). Two things stand between them.
    conditions on both speak of no step of a program yet.
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
-premise of `ChapterPremises`, and the item that owes it.
+premise of `ChapterPremises`, and the item that owes it;
+`S5-PREMISES/1882.md` beside it does so for chapter 12, and
+`S5-PREMISES/1824.md` for what the entry receives.
 -/
 
 namespace Kernel
@@ -54,11 +57,46 @@ def ChaptersGiveSafety : Prop :=
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
+/-- The caller of a typed start keeps no binding under a name the machine
+gives, so none under that of a member's copy of a cell. -/
+theorem StartTyped.callerPlain {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {entry : Option (Body Ty)}
+    {start : EntryStart} {callerTy : String → Ty} {objectTy : Nat → Ty}
+    (typed : StartTyped tc entry start callerTy objectTy) : start.CallerPlain := by
+  intro x mem
+  obtain ⟨⟨y, v⟩, held, rfl⟩ := List.mem_map.mp mem
+  have name := (typed.caller y v held).2
+  refine plainName_of fun copy => ?_
+  have first : "%".toList <+: copyPrefix.toList := by decide +kernel
+  have reserved : machineName y = true :=
+    Bool.or_eq_true_iff.mpr (.inr (String.startsWith_string_iff.2 (first.trans copy)))
+  exact Bool.false_ne_true (name.symm.trans reserved)
+
+/-- A choice permitted at each launch of an execution from `start` is
+permitted at each launch of the code that carries `start`. -/
+theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace} {J : Judges R.OverlapPlace}
+    (choice : PermittedLaunches (R.code src) env J views (R.startOf src start)) :
+    PermittedLaunches (R.started src start received) env J views (Machine.start (R.started src start received)) :=
+  fun m st f members cells next reach site taken =>
+    choice m st f members cells next ((reaches_started (c := R.started src start received)).mp reach) site taken
+
+/-- Every machine one step from one whose trace has no race is faithful to
+the views read at its launches, where the caller keeps no binding under a name
+of a member's copy. -/
+theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
+    AfterRaceFree (R.started src start received) env fun m =>
+      StepsFaithful (R.started src start received) env (R.judges src) (viewsAt (R.started src start received) (R.views src) m)
+        (denotesAt (R.started src start received) env w.denotes m) m :=
+  .of_parts h.covered (siteCode_launchesFit (c := R.started src start received) h.sites h.views w.denotes) h.waits h.places h.counted
+    (firstFramesMakeNoTail _ _ _) (siteCode_copiesUnnamed (c := R.started src start received) h.names plain)
+
 /-- No execution has a race, by induction on its steps: the start makes
 no access, and a step from a machine with no race is faithful, so chapter 12's
 statement gives the next machine none. -/
-theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice (R.judges src) (R.views src) env)
-    (h : ContextPremises w src env start received) : RaceFreeRuns (R.started src start received) env := by
+theorem racesExcluded (races : ChapterTwelveRaceFree)
+    (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
+      (Machine.start (R.started src start received)))
+    (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
+    RaceFreeRuns (R.started src start received) env := by
   have along : ∀ m n : Machine SourcePt, Reaches (R.started src start received) env m n →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) m → ¬ Race m.trace → ¬ Race n.trace := by
     intro m n reach
@@ -67,8 +105,11 @@ theorem racesExcluded (races : ChapterTwelveRaceFree) (choice : PermittedChoice 
     | step m m' n s hs _ ih =>
       intro past free
       have next := past.tail hs
-      exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src) (R.views src) w.denotes
-        m' h.separation choice (siteCode_startArgsAreValues (R.code src)) next (h.faithful m m' s past free hs))
+      exact ih next (races (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
+        (viewsAt (R.started src start received) (R.views src) m')
+        (denotesAt (R.started src start received) env w.denotes m') m'
+        (h.separation m m' s past free hs) (LaunchViews.permittedChoice_viewsAt choice next)
+        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
 
@@ -126,30 +167,22 @@ theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env 
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
 
-/-- No strand is stuck for a reason of chapter 12's: only a member whose next
-step waits would be, and `membersNeverWait` excludes it, the start having no
-member and every later machine being faithful. -/
-theorem contextStopsExcluded (choice : PermittedChoice (R.judges src) (R.views src) env)
-    (h : ContextPremises w src env start received) (free : RaceFreeRuns (R.started src start received) env) :
+/-- No strand is stuck for a reason of chapter 12's: those that no open
+premise excludes the code never gives (`siteCode_contextStops`). -/
+theorem contextStopsExcluded (h : ContextPremises w src env start received)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (free : RaceFreeRuns (R.started src start received) env) :
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
-  have waits := h.stops free m s why reach stuck owner
-  rcases reach.last with rfl | ⟨x, from_, before, last⟩
-  · obtain ⟨_, st, _, _, _, _, _, get, member, _⟩ := waits
-    have only : st = { id := [], frames := [{ point := Code.entry (R.started src start received), act := (Code.entryStart (P := SourcePt) (R.started src start received)).act, origin := [] }] } :=
-      List.mem_singleton.mp (List.mem_of_find?_eq_some get)
-    subst only
-    have no : false = true := member
-    cases no
-  · have faithful := h.faithful x m from_ before (free x before) last
-    exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src) (R.views src)
-      w.denotes m choice reach faithful.sites faithful.stayLocal s waits
+  rcases siteCode_contextStops (c := R.started src start received) h.sites texts reach stuck owner with join | statement | guard
+  · exact h.joins free m s why reach stuck join
+  · exact h.statements free m s why reach stuck statement
+  · exact h.guards free m s why reach stuck guard
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
     (covered : StepStaysCovered) (accepts : R.Accepts src)
     (supplied : SuppliedConfined (R.started src start received) (R.functions src) (R.layout src))
-    (choice : PermittedChoice (R.judges src) (R.views src) env)
     (h : ChapterPremises w src env start received) (free : RaceFreeRuns (R.started src start received) env) :
     ∀ m : Machine SourcePt, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
       ∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why) := by
@@ -159,10 +192,11 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners h.ownership.waits (h.ownership.contents free)
-  have ctx : StopsExcluded (R.started src start received) env .contexts := contextStopsExcluded choice h.contexts free
+  have ctx : StopsExcluded (R.started src start received) env .contexts :=
+    contextStopsExcluded h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
-  | none => exact h.rows.named m s why reach stuck owner
+  | none => exact (siteCode_stops (c := R.started src start received) h.contexts.sites h.rows.texts reach stuck).1 owner
   | some o =>
     cases o with
     | form => exact h.rows.form m s why reach stuck owner
@@ -187,9 +221,12 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
 
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races R src permits env start base accepts ⟨w, h⟩
-  have free := racesExcluded races base.choice h.contexts
+  have plain : start.CallerPlain := by
+    obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
+    exact typed.callerPlain
+  have free := racesExcluded races (permittedLaunches_started base.choice) h.contexts plain
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
-  · have moves := stuckExcluded owned progress covered accepts base.supplied base.choice h free m (reaches_started.mpr reach) s why
+  · have moves := stuckExcluded owned progress covered accepts base.supplied h free m (reaches_started.mpr reach) s why
     rwa [stepStrand_started] at moves
   intro ms ex x hx
   exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (runsCovered covered accepts h.states free) ms
