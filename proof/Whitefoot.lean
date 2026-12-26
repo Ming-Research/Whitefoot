@@ -408,6 +408,7 @@ import Whitefoot.ConcurrencyProof.ReorderOrders
 import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
