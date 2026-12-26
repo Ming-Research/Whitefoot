@@ -101,16 +101,7 @@ theorem literal_token (reads : StateReading source prm sp bound) (hf : fn ∈ so
   · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
     obtain ⟨e, he, eq⟩ := List.mem_map.1 mem
     cases eq
-    have kid : g ∈ s.stmt.kids := by
-      have hg := Option.mem_toList.1 hg
-      unfold atomicGuard? at hg
-      split at hg
-      · next cut =>
-        cases hg
-        refine (List.dropWhile_sublist fun k => !k.isLeafOf "when").subset ?_
-        rw [cut]
-        exact List.mem_cons_of_mem _ List.mem_cons_self
-      · cases hg
+    have kid : g ∈ s.stmt.kids := guard_kid (Option.mem_toList.1 hg)
     exact down _ g here kid t (desc_tokens (literal_desc he) (by simp [Tree.tokens]))
 
 /-- A reading of a statement writes a literal as it is, and types it as the

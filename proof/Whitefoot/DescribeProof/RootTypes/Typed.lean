@@ -768,17 +768,15 @@ theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
     obtain ⟨_, e, h⟩ := map.expr mem (fixed_exchange q same)
     rw [e, h]
 
-/-- The acts of an expression whose written tree the reading types leave its
-name a value of the type the reading gives it, where the roots have the types
-of the bindings. -/
+/-- The reading gives an expression whose written tree it types and that has
+acts a type, and its acts leave its name a value of that type, where the roots
+have the types of the bindings. -/
 theorem walk_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) {fuel : Nat} {name x : String}
     {acts : List (Act σ)} (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, x)) {st : State σ} (wf : WF st)
-    (hf' : st.actsFormed acts = true) (rooted : Rooted rd B st) : TypedAfter rd st acts e x := by
+    (hf' : st.actsFormed acts = true) (rooted : Rooted rd B st) :
+    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
   obtain ⟨u, value, typed⟩ := expr_value laws h wf hf' rooted (expr_typed reads laws hf map w mem)
-  intro t ht
-  rw [typed] at ht
-  cases ht
-  exact value
+  exact ⟨u, typed, value⟩
 
 end Walk
 

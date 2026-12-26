@@ -564,9 +564,9 @@ theorem rooted_guard (here : pos ∈ fnPositions f) {phase : Nat} (roots : Roots
     · rw [← roots.referents r bound u (.inr hu) ver hv]
       exact ht
 
-/-- Each walk of a statement at a point of the symbolic code leaves its name a
-value of the type the reading gives its expression, where the roots have the
-source's types. -/
+/-- The reading gives the expression of each walk of a statement at a point of
+the symbolic code a type, and the walk's acts leave its name a value of that
+type, where the roots have the source's types. -/
 theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) {pt : SourcePt} {tree : Tree} {fuel : Nat} {w : Tree → Tree}
     (mem : (tree, rd, fuel, q, w) ∈ rowReads prm sp src f pt)
@@ -574,7 +574,7 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
     (roots : RootsTyped prm sp src f rootTy pt.pos (SPt.of pt).phase st) (wf : WF st) {e : Tree}
     (typed : (q, w e) ∈ typedExprs f) {fuel' : Nat} {name x : String} {acts : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel' name e = some (acts, x)) (formed : st.actsFormed acts = true) :
-    TypedAfter rd st acts e x := by
+    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
   have W := words reads hf
   unfold rowReads at mem
   split at mem

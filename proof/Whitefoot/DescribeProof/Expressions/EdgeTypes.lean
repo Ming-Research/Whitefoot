@@ -64,16 +64,17 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
     cases held_one (slots_held hm') mem
     exact .inl (held_read reads hf map here mem parts)
 
-/-- Each expression the reading types, evaluated next on an edge, leaves its
-name a node of the type the reading gives it. -/
-theorem _root_.Kernel.OnEdge.typed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+/-- The reading gives each expression it types, evaluated next on an edge, a
+type, and the acts leave the expression's name a node of that type. -/
+theorem _root_.Kernel.OnEdge.given (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (typed : (q, written e) ∈ typedExprs fn) {fuel' : Nat} {name x : String}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
-      some (acts, x)) : TypedAfter rd st acts e x := by
+      some (acts, x)) :
+    ∃ t, rd.exprTy e = some t ∧ (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t := by
   have formed := (edge.formed accepts reads laws).2
   obtain ⟨st0, before, after, _, transfer, _, rfl, _⟩ := edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
@@ -83,6 +84,20 @@ theorem _root_.Kernel.OnEdge.typed (accepts : R.Accepts src) (reads : R.Reads sr
   obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   exact row_typed reads laws hf map listed (fun _ mem => held_at reads hf map wf wanted mem)
     (roots_typed reads hf map.toMapGiven wf wanted) wf typed gives formed
+
+/-- So its name has a node of the type the reading gives it, where it gives one. -/
+theorem _root_.Kernel.OnEdge.typed (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
+    (typed : (q, written e) ∈ typedExprs fn) {fuel' : Nat} {name x : String}
+    (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
+      some (acts, x)) : TypedAfter rd st acts e x := by
+  obtain ⟨t, is, node⟩ := edge.given accepts reads laws found listed typed gives
+  intro t' is'
+  cases is.symm.trans is'
+  exact node
 
 end DescribeProof
 end Kernel
