@@ -163,25 +163,12 @@ def inLoop : St := callContinuation stSetting head (call "bump" "p" "re" .pair)
 #guard derived inLoop (.rel (eq (hi (at_ "ws" "i")) (lit 7)))
 #guard !derived inLoop (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
 
-/-- `set ws = other;` between the two replaces every element. -/
-def replaced : St := callContinuation stSetting
-  (before.applyAll [.own "other" (.arr .pair), .write "ws" [] (.value "other") "ws1"]) (call "bump" "p" "re" .pair)
-#guard replaced.WellFormed && !derived replaced (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
-
-/-- `if m < 10 { set ws = other; }` between the two. -/
-def replacedOnce : St := callContinuation stSetting
-  (ite ((stateAtEntry stSetting (sig [("ws", .arr .pair, false), ("i", u64, false), ("j", u64, false), ("m", u64, false)] known)).applyAll
-      ([.read "vi" "i" [], .form "re" "ws" [.index "vi"] (.ref .pair) none] ++ small))
-    [.own "other" (.arr .pair), .write "ws" [] (.value "other") "ws1"] []) (call "bump" "p" "re" .pair)
-#guard replacedOnce.WellFormed && !derived replacedOnce (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
-
 /-- A loop between the two, whose body changes the place `c` of `ws`. The call
 runs on the state at its header. -/
 def afterLoop (c : ChangedPlace) : St :=
   callContinuation stSetting (HeaderFactsTesting.headed before [("ws", c)]) (call "bump" "p" "re" .pair)
 #guard derived (afterLoop { path := [.index "*", .field "hi"] }) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 #guard !derived (afterLoop { path := [.index "*", .field "hi"] }) (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
-#guard (afterLoop { path := [] }).WellFormed && !derived (afterLoop { path := [] }) (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 
 /-! A window of numbers that a step changes between the two, by the window's
 kind. Finding an element of a ring reads the start and the capacity, so after a
@@ -234,24 +221,24 @@ def word (m : String) : ChangedPlace := { path := [], word := some m }
 
 /-- `set w = v;`, which gives a ring another start. -/
 def replace : List (Act (win .ring)) := [.write "w" [] (.value "vv") "w1"]
-def swapped (st : State (win .ring)) : State (win .ring) := st.applyAll replace
-#guard derived (inWindow .ring swapped false) element
-#guard !derived (inWindow .ring swapped) element
+def replaced (st : State (win .ring)) : State (win .ring) := st.applyAll replace
+#guard derived (inWindow .ring replaced false) element
+#guard !derived (inWindow .ring replaced) element
 /-- `if m < 10 { set w = v; }`. -/
-def swappedOnce (st : State (win .ring)) : State (win .ring) :=
+def replacedOnce (st : State (win .ring)) : State (win .ring) :=
   join (win .ring) "J" st [st.applyAll (.branch "small" true "then" :: replace), st.applyAll [.branch "small" false "else"]]
-#guard derived (inWindow .ring swappedOnce false) element
-#guard !derived (inWindow .ring swappedOnce) element
+#guard derived (inWindow .ring replacedOnce false) element
+#guard !derived (inWindow .ring replacedOnce) element
 
-/-- A struct of two windows, `ws` and `log`. -/
+/-- A struct of two rings, `ws` and `log`. -/
 def twoRel : RelSetting :=
-  { HeaderFactsTesting.Windows.rel .plain with
+  { HeaderFactsTesting.Windows.rel .ring with
     field := fun (t : T) f => match t, f with
       | .pair, "ws" => some (0, T.arr u64)
       | .pair, "log" => some (1, T.arr u64)
       | _, _ => none }
 def twoWindows : StateSetting :=
-  { win .plain with
+  { win .ring with
     toRelSetting := twoRel
     partSteps := fun (t : T) => match t with
       | .pair => [(.field "ws", T.arr u64), (.field "log", T.arr u64)]
@@ -260,30 +247,40 @@ def twoWindows : StateSetting :=
     theorySup := ObligationProblem.sup twoRel }
 def ws : Term := .field (n "s") "ws"
 /-- `let r = &s.ws[i];`, the header of a loop that changes the places `cs` of `s`,
-then `setSecond(q: r);` where `calls`. -/
-def besideLoop (cs : List ChangedPlace) (calls := true) : State twoWindows :=
-  let st := header twoWindows (fun _ _ => false) ((stateAtEntry twoWindows
+then `setSecond(q: r);` where `calls`. Where `known`, the loop's invariants say
+that both elements are there and that the one at `j` is 5. -/
+def besideLoop (cs : List ChangedPlace) (calls := true) (known := false) : State twoWindows :=
+  let st := header twoWindows (fun _ _ => known) ((stateAtEntry twoWindows
     { fn := "f", ctx := {}, params := [("s", T.pair, false), ("i", u64, false), ("j", u64, false)]
       contract := { params := ["s", "i", "j"], result := "result", ensures := [],
                     requires := [.rel (lt (n "i") (len ws)), .rel (lt (n "j") (len ws)), .rel (.cmp .ne (n "i") (n "j")),
                       .rel (eq (.index ws (n "j")) (lit 5)), .rel (eq (.index ws (n "i")) (lit 5)),
                       .rel (eq (len ws) (lit 2))] } }).applyAll
     [.read "vi" "i" [], .form "re" "s" [.field "ws", .index "vi"] (.ref u64) none])
-    { name := "L", writes := cs.map fun c => ("s", c) }
+    { name := "L", writes := cs.map fun c => ("s", c),
+      invariants := if known then [.rel "i" (lt (n "i") (len ws)), .rel "j" (lt (n "j") (len ws)),
+        .rel "element" (eq (.index ws (n "j")) (lit 5))] else [] }
   if !calls then st else callContinuation twoWindows st
     { callee := "setSecond", values := [], refs := [("q", "re")], ctx := { params := [("q", .ref u64)], written := ["q"] },
       contract := { params := ["q"], result := "result", requires := [], ensures := [] },
       result := "got", resultTy := u64, site := "call" }
 /-- `push(&s.log, x);`: a slot and the length of the other window. -/
 def pushed : List ChangedPlace := [{ path := [.field "log", .index "*"] }, { path := [.field "log"], word := some "len" }]
-/-- The length of some window at or below `R`. -/
-def someLength (R : SPath) : List ChangedPlace := [{ path := [], word := some "len", above := some R }]
-def besideFacts : List Stated := [.rel (eq (.index ws (n "j")) (lit 5)), .rel (eq (len ws) (lit 2))]
-#guard [pushed, someLength [.field "log"]].all fun cs =>
-  besideFacts.all (derived (besideLoop cs)) && derived (besideLoop cs false) (.rel (eq (.index ws (n "i")) (lit 5))) &&
-    !derived (besideLoop cs) (.rel (eq (.index ws (n "i")) (lit 5)))
-#guard [someLength [], [{ path := [.field "ws"] }]].all fun cs =>
-  (besideLoop cs).WellFormed && besideFacts.all (!derived (besideLoop cs) ·)
+/-- The start of some ring at or below `R`. -/
+def someStart (R : SPath) : List ChangedPlace := [{ path := [], word := some "head", above := some R }]
+def at5 (i : String) : Stated := .rel (eq (.index ws (n i)) (lit 5))
+def besideFacts : List Stated := [at5 "j", .rel (eq (len ws) (lit 2))]
+#guard besideFacts.all (derived (besideLoop pushed))
+#guard besideFacts.all (derived (besideLoop (someStart [.field "log"])))
+#guard [pushed, someStart [.field "log"]].all fun cs =>
+  derived (besideLoop cs false) (at5 "i") && !derived (besideLoop cs) (at5 "i")
+-- A change of `s.ws`, or of the start of a ring anywhere in `s`, may leave the
+-- reference at the element that has the subscript `j` now.
+def replacedInside : List ChangedPlace := [{ path := [.field "ws"] }]
+#guard derived (besideLoop (someStart []) false true) (at5 "j")
+#guard !derived (besideLoop (someStart []) true true) (at5 "j")
+#guard derived (besideLoop replacedInside false true) (at5 "j")
+#guard !derived (besideLoop replacedInside true true) (at5 "j")
 
 end Element
 
