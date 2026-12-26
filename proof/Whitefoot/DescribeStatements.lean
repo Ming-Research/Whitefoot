@@ -26,13 +26,13 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
    there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026, #2181, #2182 and #2154),
+   #2025, #2122 to #2124, #2026, #2181, #2182 and #2154),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
-   into four parts (#1992 to #1995), three of which take that a call's writes
-   are apart from what other roots read (#1993), and
+   into four parts (#1992, #2179, #2180 and #1995), three of which take that a
+   call's writes are apart from what other roots read (#2178), and
    `DescribeProof/Entries.lean` proves it from them.
 4. `JoinsAndHeaders` (#2020): the machine's record keeps the edge a join took,
    and a loop's header is reached as its invariants' batches assume.
