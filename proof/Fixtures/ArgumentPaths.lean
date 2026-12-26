@@ -1,0 +1,942 @@
+import Whitefoot.ArgumentStatements
+import Whitefoot.Prelude.Supplied
+import Fixtures.Dedup
+import Fixtures.ViewsAgree
+import Fixtures.WindowVectors
+
+/-!
+# A call's argument paths while it runs, over programs [EFF-5, REF-1, WIN-2]
+
+Each case is a program in chapter 9's view with code that runs it. `Case.runs`
+lists every execution of the code, and at every machine of each execution the
+checks below evaluate the conclusion of `ArgumentsStillSelect` (`Case.lost`)
+and its premises (`Case.refused`). A case whose paths stay has to meet every
+premise. A case whose paths are lost names the premises that refuse it, so a
+premise that said nothing of the case would show.
+
+Two premises hold of every case by construction and are not evaluated: a path
+resolves step by step from a table of its roots' types, and each position has
+one value throughout (`PathsResolveByStep`, `CoverPositionsKeptAt`).
+-/
+
+namespace ArgumentPathCases
+
+open Kernel
+open Probe (Pt v statusOwned)
+open Probe.Calls (Clause ent)
+open Probe.Dedup (Rows)
+open OwnFixture (T cells u storage strct natOf expectEq expectNone)
+open ViewsFixture (refP valP bnd fnName own par rd wr litArg callTo tailTo stepIn View)
+
+/-- A program, the rows of its code at each point `(function, node)`, and what
+the reading of its paths needs: the type of each function's roots. -/
+structure Case where
+  prog : Prog T Clause
+  code : List (List (ActId → Row Pt))
+  roots : List (List (SRoot × T))
+  /-- What the state at a node answers. -/
+  facts : List (Pt × Query T) := []
+  /-- The bindings of the atomic statements of a function. -/
+  opened : List (Nat × String) := []
+  /-- The points members of an overlapped run execute, and those they end at. -/
+  inRun : List Pt := []
+  ends : List Pt := []
+
+/-! ## The realization of a case -/
+
+/-- A step of a place of type `t`, a window's `cap` and `head` included. -/
+def readStep (t : T) : RStep → Option (StepR T)
+  | .measure "cap" => some (.measure Layout.cap)
+  | .measure "head" => some (.measure Layout.head)
+  | s => stepIn t s
+
+def readSteps : T → List RStep → Option (List (StepR T))
+  | _, [] => some []
+  | t, s :: rest => (readStep t s).bind fun a =>
+      (stepTy cells t a).bind fun w => (readSteps w rest).map (a :: ·)
+
+/-- The value of each position the cases name: `i` 3, `j` 4, `one` 1 and
+every other 0. -/
+def values : Valuation
+  | .at 100 => 3
+  | .at 101 => 4
+  | .at 104 => 1
+  | _ => 0
+
+/-- Every overlapped run is taken; a case with none has no choice to make. -/
+def env : Env := { overlap := fun _ _ => true }
+
+namespace Case
+
+def rows (x : Case) : Rows := Rows.ofFns x.code
+
+def number (x : Case) (fn : String) : Nat :=
+  ((List.range x.prog.length).find? fun k => fnName k == fn).getD x.prog.length
+
+def site (x : Case) (pt : Pt) : Option (String × Nat) :=
+  if x.ends.contains pt then none else
+    ((x.prog[pt.1]?).bind (·.body)).bind fun b =>
+      if pt.2 < b.nodes.length then some (fnName pt.1, pt.2) else none
+
+def states (x : Case) (fn : String) (i : Nat) : OverlapAt T where
+  tc := cells
+  pr := fun q => !q.isApart && x.facts.contains ((x.number fn, i), q)
+  resolve := fun a => (((x.roots[x.number fn]?).getD []).lookup a.root).bind fun t =>
+    (readSteps t a.steps).map fun s => .path ⟨a.root, s⟩
+  opened := (x.opened.filter fun o => o.1 == x.number fn).map (·.2)
+
+def real (x : Case) : Realization T Pt where
+  site := x.site
+  entry := fun fn => if x.number fn < x.prog.length then some (x.number fn, 0) else none
+  supplied := fun pt => (x.prog[pt.1]?).bind fun f => if f.body.isNone then some f.name else none
+  inMember := fun pt => if x.inRun.contains pt then some (fnName pt.1) else none
+  memberEnd := fun pt => if x.ends.contains pt then some (fnName pt.1) else none
+  states := x.states
+  val := fun _ _ => values
+  variantOf := fun _ _ => none
+  okTag := 0
+  errTag := 1
+
+/-- The node a point is at, with its function and body (`AtNode`). -/
+def nodeAt (x : Case) (pt : Pt) : Option (String × Nat × Fn T Clause × BodyView T) :=
+  (x.site pt).bind fun (fn, i) => (x.prog.fn? fn).bind fun f => f.body.map fun b => (fn, i, f, b)
+
+end Case
+
+/-! ## Executions -/
+
+/-- One step of an execution. -/
+structure Taken where
+  before : Machine Pt
+  src : StepSource
+  after : Machine Pt
+
+/-- Every execution from `m`, each as its steps, up to a number of steps. -/
+def runsFrom (c : Rows) : Nat → Machine Pt → List (List Taken)
+  | 0, _ => [[]]
+  | n + 1, m =>
+    let next := m.strands.filterMap fun st =>
+      (stepAt c env m (.strand st.id)).map fun m' => (StepSource.strand st.id, m')
+    if next.isEmpty then [[]]
+    else next.flatMap fun (src, m') => (runsFrom c n m').map (⟨m, src, m'⟩ :: ·)
+
+def Case.runs (x : Case) : List (List Taken) := runsFrom x.rows 40 (Machine.start x.rows)
+
+/-- The machines an execution passes, its first included. -/
+def machines (h : List Taken) : List (Machine Pt) :=
+  h.map (·.before) ++ (h.getLast?.map (·.after)).toList
+
+/-- The frames that run a row at machine `m` (`RunningFrame`). -/
+def running (m : Machine Pt) : List (Strand Pt × Frame Pt) :=
+  if m.ended.isSome then [] else m.strands.filterMap fun st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, fr :: _ => some (st, fr)
+    | _, _, _ => none
+
+/-- The frame whose row a step runs, if it runs one. -/
+def Taken.frame? (t : Taken) : Option (Strand Pt × Frame Pt) :=
+  match t.src with
+  | .strand s => (running t.before).find? fun x => x.1.id == s
+  | _ => none
+
+def actsOf (m : Machine Pt) : List ActId := m.strands.flatMap fun y => y.frames.map (·.act)
+
+/-- An activation that began (`BeginsAt`), with the number of the machine it
+began in. -/
+structure Beginning where
+  index : Nat
+  before : Machine Pt
+  frame : Frame Pt
+  after : Machine Pt
+  act : ActId
+
+def beginnings (h : List Taken) : List Beginning :=
+  h.zipIdx.flatMap fun (t, k) =>
+    match t.frame? with
+    | some (_, g) => ((actsOf t.after).filter fun a => !(actsOf t.before).contains a).map fun a =>
+        { index := k + 1, before := t.before, frame := g, after := t.after, act := a }
+    | none => []
+
+/-- Whether an activation is in use at machine `m`, the `p`-th (`InUse`). -/
+def inUse (bs : List Beginning) (p : Nat) (m : Machine Pt) (act : ActId) : Bool :=
+  let begun := bs.foldl
+    (fun xs b => if decide (b.index ≤ p) && xs.contains b.frame.act then b.act :: xs else xs) [act]
+  (actsOf m).any fun a => begun.contains a
+
+/-! ## The conclusion -/
+
+def rootsIn (x : Sel) (ok : Root → Bool) : Bool :=
+  x.places.all (fun p => ok p.root) && x.base?.all fun b => ok b.root
+
+def sameSel (x y : Sel) : Bool := x.places == y.places && x.base? == y.base?
+
+/-- `Sel.IsPrefix`. -/
+def prefixSel (x y : Sel) : Bool :=
+  match x, y with
+  | .one p, .one q => p == q
+  | .elems p xs, .elems q ys => p == q && xs.isPrefixOf ys
+  | _, _ => false
+
+/-- What `ArgumentsStillSelectAt` asks at machine `m` of an activation of
+function `f` that began as `b` and has a frame at `n`. `later` compares the
+parameter's referent with what its path selects now. -/
+def Case.keeps (x : Case) (later : Sel → Sel → Bool) (b : Beginning) (f : Fn T Clause) (n m : Machine Pt) : Bool :=
+  let named := fun (y : String) => (comparedCovers f.boundary).any fun (_, c) => c.root == .refParam y
+  match x.nodeAt b.frame.point with
+  | none => true
+  | some (gn, k, _, gb) =>
+    let act := b.frame.act
+    let clear := fun (w : Sel) => rootsIn w fun R =>
+      !n.store.recalls m.store b.act R && !b.before.store.recalls m.store act R
+    match (gb.node k).callSite? with
+    | some site =>
+      let st := b.before.store.recall m.store act
+      let o := x.states gn k
+      let selects := fun (y : String) (a : CodePath) =>
+        match rootSel n.store b.act (.refParam y), o.resolve a with
+        | none, _ => true
+        | some _, none => false
+        | some w, some l => clear w && l.heldAt o.tc values st act (fun _ => none) &&
+            l.targetHeld o.tc values st act (fun _ => none) &&
+            (l.select o.tc values st act (fun _ => none)).any (later w)
+      let passed := fun (y : String) (a : CodePath) =>
+        match x.real.selectedAt b.before b.frame gn k a, rootSel b.after.store b.act (.refParam y) with
+        | some w, some w' => sameSel w w'
+        | _, _ => false
+      site.callee != f.name || (heldWellFormed st act && f.boundary.refParams.all fun y =>
+        match f.boundary.argument site.args y with
+        | some (.ref paths) => paths.any fun a => passed y a && (!named y || selects y a)
+        | _ => !named y)
+    | none => gn != f.name || f.boundary.refParams.all fun y =>
+        match rootSel n.store b.act (.refParam y) with
+        | none => true
+        | some w => !named y || ((rootSel b.before.store act (.refParam y)).any (sameSel w) && clear w)
+
+/-- The activations whose argument paths no longer select what was passed at
+the `p`-th machine of an execution. `lent` leaves out the activations that are
+not in use there. -/
+def Case.lostAt (x : Case) (lent : Bool) (later : Sel → Sel → Bool) (h : List Taken) (p : Nat) : List ActId :=
+  let ms := machines h
+  let bs := beginnings h
+  match ms[p]? with
+  | none => []
+  | some m => ((ms.take (p + 1)).zipIdx.flatMap fun (n, q) => (running n).filterMap fun (_, fr) =>
+      (x.nodeAt fr.point).bind fun (_, _, f, _) =>
+        if (!lent || inUse bs p m fr.act) &&
+            bs.any (fun b => b.act == fr.act && decide (b.index ≤ q) && !x.keeps later b f n m) then some fr.act
+        else none).eraseDups
+
+def Case.lostIn (x : Case) (lent : Bool) (later : Sel → Sel → Bool) (h : List Taken) : Bool :=
+  (List.range (h.length + 1)).any fun p => !(x.lostAt lent later h p).isEmpty
+
+/-- Whether some execution loses an argument path of an activation. -/
+def Case.lost (x : Case) (lent : Bool := true) (later : Sel → Sel → Bool := prefixSel) : Bool :=
+  x.runs.any (x.lostIn lent later)
+
+/-! ## The premises -/
+
+/-- The writes and consumptions of a row, each with the store it is made in. -/
+def writesOf (reach : StrandReach) : Row Pt → Store → List (Store × Place)
+  | .read p k, s =>
+    match s.get? (p.redirectBy reach.redirect) with
+    | some h => writesOf reach (k h) s
+    | none => []
+  | .consume p k _, s =>
+    let q := p.redirectBy reach.redirect
+    match s.get? q, s.put q none with
+    | some h, some s' => (s, q) :: writesOf reach (k h) s'
+    | _, _ => []
+  | .write p w next, s =>
+    let q := p.redirectBy reach.redirect
+    match s.put q (some w) with
+    | some s' => (s, q) :: writesOf reach next s'
+    | none => []
+  | .claim _ _ _, _ => []
+  | .outside _, _ => []
+  | .finish _, _ => []
+
+def Taken.writes (c : Rows) (t : Taken) : List (Store × Place) :=
+  match t.frame? with
+  | some (st, fr) => writesOf st.reach (Code.rowAt c fr.point fr.act) t.before.store
+  | none => []
+
+/-- The control the row of a step ends with. -/
+def Taken.control? (c : Rows) (t : Taken) : Option (Control Pt) :=
+  t.frame?.bind fun (st, fr) =>
+    match execRow st.reach (Code.rowAt c fr.point fr.act) t.before.store [] with
+    | .ok _ _ ctl => some ctl
+    | .stuck _ => none
+
+/-- `RowWritesCovered`, each place read in the store the access is made in;
+with `inStates`, of the writes into an object's state as well. A state the
+function opens itself has no row entry, and the node's own path names it. -/
+def Case.writeCovered (x : Case) (inStates : Bool) (t : Taken) : Bool :=
+  match t.frame? with
+  | none => true
+  | some (_, fr) =>
+    match x.nodeAt fr.point with
+    | none => true
+    | some (fn, i, f, b) =>
+      let opens := fun (a : PathAccess) => match a.path.root with
+        | .state s => (x.states fn i).opened.contains s
+        | _ => false
+      let paths := exhibited x.prog f.boundary b ++ (nodeContributes x.prog b i).filter opens
+      (t.writes x.rows).all fun (now, q) =>
+        let outside := match q.root with
+          | .binding a _ => a != fr.act
+          | .state _ => inStates
+          | _ => false
+        !outside || paths.any fun e =>
+          e.write && (x.real.reachedAt t.before now fr fn i true e.path).any fun w => w.covers q
+
+/-- The first half of `SuppliedWritesWithinCall`: a write of a supplied
+activation outside its own bindings lies under a written path of the row the
+call substituted, read where the activation began. -/
+def Case.suppliedWithinCall (x : Case) (bs : List Beginning) (t : Taken) : Bool :=
+  match t.frame? with
+  | none => true
+  | some (_, fr) =>
+    match (x.real.supplied fr.point).bind x.prog.fn? with
+    | none => true
+    | some f =>
+      let under := fun (q : Place) (b : Beginning) => b.act == fr.act &&
+        match x.nodeAt b.frame.point with
+        | some (gn, k, _, gb) => (gb.node k).callSite?.any fun site => (f.boundary.substRow site.args).any fun e =>
+            e.access.write && (x.real.placesAt b.before b.frame gn k e.access.path).any fun w => w.covers q
+        | none => false
+      (t.writes x.rows).all fun (_, q) =>
+        match q.root with
+        | .binding a _ => a == fr.act || bs.any (under q)
+        | _ => bs.any (under q)
+
+/-- The windows some path of a frame at or before the `p`-th machine reads
+there (`Realization.WindowAt`), of the paths its node and its function's row
+name and the last part of the storage each names. -/
+def Case.windowsAt (x : Case) (ms : List (Machine Pt)) (p : Nat) (m : Machine Pt) : List Place :=
+  ((ms.take (p + 1)).flatMap fun n => (running n).flatMap fun (_, g) =>
+    match x.nodeAt g.point with
+    | none => []
+    | some (fn, i, f, b) =>
+      let paths := (b.pathsAt i ++ (nodeContributes x.prog b i).map (·.path) ++
+        (comparedCovers f.boundary).map (·.2)).eraseDups
+      (paths ++ paths.map fun a => { a with steps := a.steps ++ [.part .last] }).flatMap fun a =>
+        match (x.states fn i).resolve a with
+        | some l => (List.range l.known.steps.length).filterMap fun k =>
+            ((l.known.steps[k]?).bind StepR.windowBase).bind fun t =>
+              match cells.window t, concretize cells values (n.store.recall m.store g.act) g.act (l.known.take k) with
+              | true, some (.one w) => some w
+              | _, _ => none
+        | none => []).eraseDups
+
+/-- The writes shown at a frame's point (`Realization.WriteShown`). -/
+def Case.shown (x : Case) (pt : Pt) : List (String × Nat × CodePath) :=
+  match x.nodeAt pt with
+  | some (fn, i, _, b) => ((nodeContributes x.prog b i).filter (·.write)).map fun a => (fn, i, a.path)
+  | none =>
+    match (x.real.supplied pt).bind x.prog.fn? with
+    | some f => (f.boundary.row.filter fun e => e.cat == .writes).map fun e => (f.name, 0, par e.root e.steps)
+    | none => []
+
+/-- `LengthFallsWithElements` of one step. -/
+def Case.fallShown (x : Case) (ms : List (Machine Pt)) (t : Taken) (p : Nat) : Bool :=
+  match t.frame? with
+  | none => true
+  | some (_, fr) => (x.windowsAt ms p t.before).all fun w =>
+    let falls := match wordAt t.before.store w Layout.len, wordAt t.after.store w Layout.len with
+      | some k, some k' => decide (k' < k)
+      | _, _ => false
+    let moves := match wordAt t.before.store w Layout.head, wordAt t.after.store w Layout.head with
+      | some k, some k' => k' != k
+      | _, _ => false
+    !(falls || moves) || fr.dests.any (fun d => d.covers w) || (x.shown fr.point).any fun (fn, i, a) =>
+      (x.real.placesAt t.before fr fn i a).any (fun q => q.covers w) ||
+        ((a.steps.getLast? == some (.part .last) || a.steps.getLast? == some (.part .filled)) &&
+          (x.real.placesAt t.before fr fn i { a with steps := a.steps.dropLast }).contains w)
+
+/-- `WritesNameOnlyLengths`. -/
+def Case.writesNameLengths (x : Case) : Bool :=
+  x.prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
+    let written := ((nodeContributes x.prog b i).filter (·.write)).map (·.path) ++
+      ((comparedCovers f.boundary).filter (·.1)).map (·.2)
+    written.all fun a =>
+      match ((x.states f.name i).resolve a).bind Loc.last? with
+      | some (.measure q) => q == Layout.len
+      | _ => true
+
+/-- `SiblingsKeepArguments` of one step: it keeps the argument paths of every
+activation in use whose strand lies under another member of an overlapped run
+than the stepping strand does. `lost` and `later` list the activations that
+have lost theirs before and after the step. -/
+def siblingsKeep (t : Taken) (lost later : List ActId) : Bool :=
+  let members := t.after.members.filter (·.2.taken)
+  let s := t.src.concerns
+  later.all fun act => lost.contains act || !members.any fun (y, key) => members.any fun (z, key') =>
+    y != z && key.origin == key'.origin && key.site == key'.site && y.isPrefixOf s && z.isPrefixOf act.1
+
+/-- What the control of a step at a call node passes is what the node's
+arguments name (`RefArgsRealized`), and it goes on where the body does. -/
+def Case.controlRealized (x : Case) (t : Taken) : Bool :=
+  match t.frame?, t.control? x.rows with
+  | some (_, fr), some ctl =>
+    match x.nodeAt fr.point with
+    | none => true
+    | some (fn, i, _, b) =>
+      let goesOn := ctl.continuations.all fun n => x.real.memberEnd n == some fn ||
+        (x.site n).any fun (gn, j) => gn == fn && (b.succ i).contains j
+      let passed : Option (List (String × Held)) :=
+        match ctl with
+        | .call _ args _ _ => some args
+        | .start _ args _ _ _ => some args
+        | .tail _ args _ => some args
+        | _ => none
+      let named :=
+        match (b.node i).callSite?, passed with
+        | some site, some args => (x.prog.fn? site.callee).any fun g =>
+            decide (site.args.length ≤ args.length) && site.args.zipIdx.all fun (arg, k) =>
+              match arg, args[k]?, g.boundary.params[k]? with
+              | .ref paths, some (_, h), some q =>
+                paths.any (fun a => h.targets == some (x.real.placesAt t.before fr fn i a)) &&
+                  args.contains (entryName q.name, h)
+              | .byValue .., some (_, .owned _), some _ => true
+              | _, _, _ => false
+        | none, none => true
+        | _, _ => false
+      goesOn && b.numbered && named
+  | _, _ => true
+
+/-- `StartArgsAreValues`, of the starts that ran. -/
+def Case.startsPassValues (x : Case) (t : Taken) : Bool :=
+  match t.control? x.rows with
+  | some (.start _ args _ _ _) => args.all fun (_, h) => h.targets.isNone
+  | _ => true
+
+/-- `AnswersHoldAt`. -/
+def Case.answersHold (x : Case) (m : Machine Pt) : Bool :=
+  (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, _, _) =>
+    x.facts.all fun (pt, q) => pt != (x.number fn, i) || q.holds cells values m.store fr.act
+
+/-- `ReferencesHeldAt`. -/
+def referencesHeld (m : Machine Pt) : Bool := (running m).all fun (_, fr) => heldWellFormed m.store fr.act
+
+/-- The premises an execution does not meet, by name. An execution that stops
+before the entry returns shows nothing, so that is listed too. -/
+def Case.refused (x : Case) (h : List Taken) : List String :=
+  let ms := machines h
+  let bs := beginnings h
+  let steps := h.zipIdx
+  let lost := (List.range ms.length).map (x.lostAt true prefixSel h)
+  let checks : List (String × Bool) := [
+    ("ends", ms.getLast?.any fun m => m.ended.isSome),
+    ("Accepted", x.prog.all fun f => (fnCheck x.prog (x.states f.name) f).isNone),
+    ("RealizesCalls", h.all x.controlRealized),
+    ("WritesNameOnlyLengths", x.writesNameLengths),
+    ("LengthFallsWithElements", steps.all fun (t, p) => x.fallShown ms t p),
+    ("RowWritesCovered", h.all (x.writeCovered true)),
+    ("SuppliedWritesWithinCall", h.all (x.suppliedWithinCall bs)),
+    ("StartArgsAreValues", h.all x.startsPassValues),
+    ("SiblingsKeepArguments", steps.all fun (t, p) =>
+      siblingsKeep t ((lost[p]?).getD []) ((lost[p + 1]?).getD [])),
+    ("AnswersHoldAt", ms.all x.answersHold),
+    ("ReferencesHeldAt", ms.all referencesHeld)]
+  (checks.filter fun c => !c.2).map (·.1)
+
+/-- What refuses each execution of a case that loses a path, every way once. -/
+def Case.refusals (x : Case) : List (List String) :=
+  ((x.runs.filter (x.lostIn true prefixSel)).map x.refused).eraseDups
+
+/-- What a case whose paths should stay fails of: a lost path, or a premise
+some execution does not meet. -/
+def Case.failures (x : Case) : List String :=
+  (if x.lost then ["the conclusion"] else []) ++ (x.runs.flatMap x.refused).eraseDups
+
+/-! ## Rows of code -/
+
+def slot (w : Place) (k : Nat) : Place := w.below (Layout.slotPath k)
+def lenOfWindow (w : Place) : Place := w.below [Layout.len]
+
+/-- A row over the place the reference binding `y` holds. -/
+def into (y : String) (k : Place → Row Pt) (a : ActId) : Row Pt :=
+  .read (v a y) fun h =>
+    match h with
+    | .ref p _ => k p
+    | _ => .outside "not a reference to one place"
+
+/-- Place an element at the end of the window at `w`, then go on in one step. -/
+def appendTo (w : Place) (next : Row Pt) : Row Pt :=
+  .read (lenOfWindow w) fun h =>
+    .write (slot w (natOf h)) (.owned (u 7)) (.write (lenOfWindow w) (.owned (u (natOf h + 1))) next)
+
+/-- Take the last element of the window at `w`, then go on in one step. -/
+def takeFrom (w : Place) (next : Row Pt) : Row Pt :=
+  .read (lenOfWindow w) fun h =>
+    .consume (slot w (natOf h - 1)) fun _ => .write (lenOfWindow w) (.owned (u (natOf h - 1))) next
+
+def goTo (p : Pt) : Row Pt := .finish (.goto p)
+
+/-- What a call binds: its arguments in order, then each reference argument
+again as the parameter's entry target. -/
+def bound (xs : List (String × Held)) : List (String × Held) :=
+  xs ++ (xs.filter fun x => x.2.targets.isSome).map fun x => (entryName x.1, x.2)
+
+def call (callee : Nat) (args : List (String × Held)) (resume : Pt) (dests : List Place := []) : Row Pt :=
+  .finish (.call (callee, 0) (bound args) dests resume)
+
+/-- Pass on both of the caller's own reference parameters. -/
+def passOn (k : List (String × Held) → Row Pt) (a : ActId) : Row Pt :=
+  .read (v a "x") fun x => .read (v a "w") fun w => k [("x", x), ("w", w)]
+
+def exit : ActId → Row Pt := fun _ => .finish (.ret [statusOwned 0])
+def leave : ActId → Row Pt := fun _ => .finish (.ret [])
+
+/-! ## Programs -/
+
+/-- A body of nodes in order, a node with no successor returning. -/
+def bodyOf (nodes : List View) : Option (BodyView T) := some (ViewsFixture.body nodes)
+
+def node (next : List Nat) (contributes : List PathAccess := []) : View := (.other, next, contributes)
+def finished (contributes : List PathAccess := []) : View := (.ret [], [], contributes)
+
+/-- The entry: it returns a status. -/
+def main (nodes : List View) : Fn T Clause :=
+  { name := fnName 0, boundary := bnd [] [] ["Status"],
+    body := bodyOf (nodes ++ [(.ret [(.owned, "Status")], [], [])]) }
+
+def lenPath (p : CodePath) : CodePath := { p with steps := p.steps ++ [.measure "len"] }
+def partPath (p : CodePath) (w : WinPart) : CodePath := { p with steps := p.steps ++ [.part w] }
+
+/-- What a placement at the end of the window at `p` contributes, and what
+taking its last element does. -/
+def appends (p : CodePath) : List PathAccess := [wr (lenPath p), wr (partPath p .next)]
+def takes (p : CodePath) : List PathAccess := [wr (partPath p .last), wr (lenPath p)]
+
+/-- `f(x: &u64, w: &window) reads(x), written`, with a body whose first node
+contributes the row and whose last returns. -/
+def pairFn (k : Nat) (window : T) (written : EffRow) (xTy : T := "u64") : Fn T Clause :=
+  { name := fnName k, boundary := bnd [refP "x" xTy, refP "w" window] (ent .reads "x" [] :: written),
+    body := bodyOf [node [1] (rd (par "x") :: written.map fun e => wr (par "w" e.steps)), finished] }
+
+def writesLen : Entry := ent .writes "w" [.measure "len"]
+def writesNext : Entry := ent .writes "w" [.part .next]
+def writesLast : Entry := ent .writes "w" [.part .last]
+def appendRow : EffRow := [writesLen, writesNext]
+def takeRow : EffRow := [writesLast, writesLen]
+
+/-- A window of `len` elements from slot `head` on, wrapped at `cap`. -/
+def window (len cap : Nat) (head : Nat := 0) : Owned :=
+  storage len cap head ((List.range cap).map fun k => if (k + cap - head) % cap < len then some (u k) else none)
+
+/-- A window with its type and the slot that holds its element 3. -/
+structure Shown where
+  ty : T
+  held : Owned
+  third : Nat
+
+def slots4 : Shown := { ty := "Slots<u64>", held := window 4 8, third := 3 }
+
+/-- A ring whose head is at slot 6 of 8, so its element 3 is in slot 1. -/
+def ring4 : Shown := { ty := "Ring<u64>", held := window 4 8 6, third := 1 }
+
+/-- That ring at capacity 9, where its element 3 is in slot 0. -/
+def wider : Owned := window 4 9 6
+
+/-- The first node of an entry: `a` is the window `w`. -/
+def initial (w : Owned) (a : ActId) : Row Pt := .write (v a "a") (.owned w) (goTo (0, 1))
+
+/-- `f(&a[3], &a)` on the window `a`, the callee's code given by its rows. -/
+def pairWith (a : Shown) (f : Fn T Clause) (callee : List (ActId → Row Pt)) (more : List (Fn T Clause) := [])
+    (code : List (List (ActId → Row Pt)) := []) : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a" [.index "i"]], .ref [own "a"]], [2], [])], f] ++ more
+  code := [[initial a.held,
+      fun act => call 1 [("x", .ref (slot (v act "a") a.third)), ("w", .ref (v act "a"))] (0, 2), exit], callee] ++
+    code
+  roots := [[(.binding "a", a.ty)], [(.refParam "x", "u64"), (.refParam "w", a.ty)],
+    [(.refParam "x", "u64"), (.refParam "w", a.ty), (.refParam "window", a.ty)]]
+  facts := [((0, 1), .ltLen (.at 100) ⟨.binding "a", []⟩)]
+
+def pairOn (a : Shown) (written : EffRow) (callee : List (ActId → Row Pt)) : Case :=
+  pairWith a (pairFn 1 a.ty written) callee
+
+/-! ## An append keeps the element beside it -/
+
+/-- The callee's first node appends and its last returns. -/
+def appending (k : Nat) : List (ActId → Row Pt) := [into "w" fun w => appendTo w (goTo (k, 1)), leave]
+
+def appendOnce : Case := pairOn slots4 appendRow (appending 1)
+def appendTwice : Case := pairOn slots4 appendRow [into "w" fun w => appendTo w (appendTo w (goTo (1, 1))), leave]
+def appendOnRing : Case := pairOn ring4 appendRow (appending 1)
+
+/-- `g(x, w)` passes both on to `f(x, w)`, which appends. -/
+def passedOn : Case :=
+  pairWith slots4
+    { pairFn 1 "Slots<u64>" appendRow with
+      body := bodyOf [(callTo 2 [.ref [par "x"], .ref [par "w"]], [1], []), finished] }
+    [passOn fun args => call 2 args (1, 1), leave] [pairFn 2 "Slots<u64>" appendRow] [appending 2]
+
+/-- `f(x, w)` appends and transfers to itself until `w` holds six elements. -/
+def tailAppends : Case :=
+  pairWith slots4
+    { pairFn 1 "Slots<u64>" appendRow with
+      body := bodyOf [node [1, 2] (rd (par "x") :: appends (par "w")),
+        (tailTo 1 [.ref [par "x"], .ref [par "w"]], [], []), finished] }
+    [into "w" fun w => appendTo w (.read (lenOfWindow w) fun h => goTo (1, if natOf h < 6 then 1 else 2)),
+      passOn fun args => .finish (.tail (1, 0) (bound args) []), leave]
+
+/-- `f(&a[page 0], &a)`, whose callee appends to the page of three elements. -/
+def pageGrows : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a" [.page "k"]], .ref [own "a"]], [2], [])],
+    pairFn 1 "Paged<u64>" appendRow "Range<u64>"]
+  code := [[initial (window 3 8),
+      fun a => call 1 [("x", .range (v a "a") ([0, 1, 2].map (slot (v a "a")))), ("w", .ref (v a "a"))] (0, 2),
+      exit], appending 1]
+  roots := [[(.binding "a", "Paged<u64>")], [(.refParam "x", "Range<u64>"), (.refParam "w", "Paged<u64>")]]
+
+/-- PRE-1's `place_back` on a `Slots<u64>`. -/
+def placeBack? : Option (Fn Ty RelClause) :=
+  Prelude.instanceOf "place_back" [Ty.prelude "Slots" [Ty.u64], Ty.u64]
+
+/-- `place_back` as a definition the build supplies, its row the declared one. -/
+def suppliedFn (t : T) : Fn T Clause :=
+  { name := fnName 2, body := none,
+    boundary := { bnd [refP "window" t, valP "value" "u64"] ((placeBack?.map (·.boundary.row)).getD []) ["unit"] with
+      supplied := true } }
+
+/-- The build's own rows of `place_back`. -/
+def placeBackCode : List (ActId → Row Pt) :=
+  match placeBack?.bind fun fn => Prelude.supplyWindow (P := Pt) (actualCells (Inventory.of []) fun _ => none)
+      fn [Ty.prelude "Slots" [Ty.u64], Ty.u64] winPlaceBack (2, 0) (2, 1) with
+  | some d => [d.first]
+  | none => []
+
+/-- `f(x, w)` makes the call `let r = place_back(w, 0)` of a supplied
+definition whose code is given. -/
+def viaSupplied (a : Shown) (supplied : List (ActId → Row Pt)) : Case :=
+  pairWith a
+    { pairFn 1 a.ty appendRow with
+      body := bodyOf [(callTo 2 [.ref [par "w"], litArg] 1, [1], [rd (par "x")]), finished] }
+    [fun act => into "w" (fun p => call 2 [("window", .ref p), ("value", .owned (u 0))] (1, 1) [v act "r"]) act, leave]
+    [suppliedFn a.ty] [supplied]
+
+def suppliedAppend : Case := viaSupplied slots4 placeBackCode
+
+/-! ### Inside an opened state -/
+
+/-- `atomic s = &h { f(&s.0[3], &s.0) }`, where `s` is a struct of type `shape`
+whose first field is the window. -/
+def inState (shape : T) (a : Shown) (others : List Owned) (written : EffRow) (callee : List (ActId → Row Pt)) :
+    Case where
+  prog := [main [node [1], node [2],
+      (callTo 1 [.ref [⟨.state "s", [.field "0", .index "i"]⟩], .ref [⟨.state "s", [.field "0"]⟩]], [3], []),
+      node [4]],
+    pairFn 1 a.ty written]
+  code := [[
+      fun act => .finish (.create .shared Owned.handles (strct (a.held :: others)) (v act "h") (0, 1)),
+      fun act => .read (v act "h") fun h =>
+        match h with
+        | .owned (.handle o) => .write (v act "s") (.ref ⟨.state o, []⟩) (.finish (.atomicBegin o {} (0, 2)))
+        | _ => .outside "not a handle",
+      into "s" fun s => call 1 [("x", .ref (slot (s.below [0]) a.third)), ("w", .ref (s.below [0]))] (0, 3),
+      fun _ => .finish (.atomicEnd (0, 4)), exit], callee]
+  roots := [[(.state "s", shape), (.binding "h", "Shared")], [(.refParam "x", "u64"), (.refParam "w", a.ty)]]
+  facts := [((0, 2), .ltLen (.at 100) ⟨.state "s", [.field 0]⟩)]
+  opened := [(0, "s")]
+
+def appendInState : Case := inState "Shelf" slots4 [] appendRow (appending 1)
+
+/-! ### Beside a member of an overlapped run -/
+
+/-- `h(w)` runs two members: one calls `f(&w[3])`, the other a run of its own
+whose only member is `inner`, which contributes `written`. -/
+def besideMember (written : EffRow) (inner : Place → Row Pt) : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a"]], [2], [])],
+    { name := fnName 1, boundary := bnd [refP "w" "Slots<u64>"] (ent .reads "w" [] :: written),
+      body := bodyOf [node [1, 4], (callTo 2 [.ref [par "w" [.index "i"]]], [2], []), node [3, 4],
+        node [4] (written.map fun e => wr (par "w" e.steps)), finished] },
+    { name := fnName 2, boundary := bnd [refP "x" "u64"] [ent .reads "x" []],
+      body := bodyOf [finished [rd (par "x")]] }]
+  code := [[initial (window 4 8), fun a => call 1 [("w", .ref (v a "a"))] (0, 2), exit],
+    [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 4)),
+      into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 5),
+      into "w" fun w => .finish (.overlap [((1, 3), bound [("w", .ref w)])] [] (1, 5)),
+      into "w" inner, leave, leave],
+    [leave]]
+  roots := [[(.binding "a", "Slots<u64>")], [(.refParam "w", "Slots<u64>")], [(.refParam "x", "u64")]]
+  facts := [((1, 1), .ltLen (.at 100) ⟨.refParam "w", []⟩)]
+  inRun := [(1, 1), (1, 2), (1, 3)]
+  ends := [(1, 5)]
+
+def memberAppends : Case := besideMember appendRow fun w => appendTo w (goTo (1, 5))
+
+/-- The cases whose paths stay, with every premise met. -/
+def kept : List (String × Case) :=
+  [("one append", appendOnce), ("two appends in one node", appendTwice), ("an append on a ring", appendOnRing),
+    ("the pair passed on", passedOn), ("a self-tail transfer", tailAppends), ("a page that grows", pageGrows),
+    ("a supplied append", suppliedAppend), ("an append in an opened state", appendInState),
+    ("an append by a nested member", memberAppends)]
+
+#eval expectNone "argument paths that stay" (kept.flatMap fun x => x.2.failures.map fun f => s!"{x.1}: {f}")
+
+/- A page's path selects the new element too, so the referent is a prefix of
+its selection and not the whole of it. -/
+#eval expectEq "a page's referent against its whole selection" (pageGrows.lost true sameSel) true
+
+/- Rows cut before a window part refuse the pair, so a statement that took
+`coarseCallsOk` as a premise would say nothing of it. -/
+#eval expectEq "the cases whose calls EFF-5 accepts under rows cut before a window part"
+  ((kept.filter fun x => coarseCallsOk x.2.prog x.2.states).map (·.1)) ["an append by a nested member"]
+
+/-! ## Code that loses an argument's path -/
+
+/-- A callee whose first step sets a word of the window `w` names. -/
+def setting (word k : Nat) : List (ActId → Row Pt) :=
+  [into "w" fun w => .write (w.below [word]) (.owned (u k)) (goTo (1, 1)), leave]
+
+/-- The callee writes `w.len` alone and lowers it below the element. -/
+def onlyLen : Case := pairOn slots4 [writesLen] (setting Layout.len 2)
+
+/-- The callee writes a ring's `head` alone. -/
+def onlyHead : Case := pairOn ring4 [ent .writes "w" [.measure "head"]] (setting Layout.head 2)
+
+/-- `f(x: &u64) reads(x)`. -/
+def readsOne : Fn T Clause :=
+  { name := fnName 1, boundary := bnd [refP "x" "u64"] [ent .reads "x" []],
+    body := bodyOf [node [1] [rd (par "x")], finished] }
+
+def readsOneCode : List (ActId → Row Pt) := [fun _ => goTo (1, 1), leave]
+def readsOneRoots : List (List (SRoot × T)) := [[(.binding "a", "Slots<u64>")], [(.refParam "x", "u64")]]
+
+/-- `f(&a[3])` returns, then `take_back(&a)`. -/
+def takenAfter : Case where
+  prog := [main [node [1], (callTo 1 [.ref [own "a" [.index "i"]]], [2], []), node [3] (takes (own "a"))], readsOne]
+  code := [[initial (window 4 8), fun a => call 1 [("x", .ref (slot (v a "a") 3))] (0, 2),
+      fun a => takeFrom (v a "a") (goTo (0, 3)), exit], readsOneCode]
+  roots := readsOneRoots
+  facts := [((0, 1), .ltLen (.at 100) ⟨.binding "a", []⟩)]
+
+/-- `f(&a[3])` is started, and its starter takes the element back before the
+join. -/
+def startedWithReference : Case where
+  prog := [main [node [1],
+      (.call { callee := fnName 1, args := [.ref [own "a" [.index "i"]]], starts := true } 0, [2], []),
+      node [3] (takes (own "a")), node [4]], readsOne]
+  code := [[initial (window 4 8),
+      fun a => .finish (.start (1, 0) (bound [("x", .ref (slot (v a "a") 3))]) none (0, 2) (some fun _ => [])),
+      fun a => takeFrom (v a "a") (goTo (0, 3)), fun _ => .finish (.join (0, 4)), exit], readsOneCode]
+  roots := readsOneRoots
+  facts := [((0, 1), .ltLen (.at 100) ⟨.binding "a", []⟩)]
+
+/-- In an opened state, the callee's code lowers the length while its body
+exhibits `written`. -/
+def lowersInState (written : EffRow) : Case := inState "Shelf" slots4 [] written (setting Layout.len 2)
+
+/-- In an opened state, the callee's code overwrites the whole ring with one
+of another capacity, while its body exhibits an append. -/
+def overwritesInState : Case :=
+  inState "RingPair" ring4 [window 0 8] appendRow [into "w" fun w => .write w (.owned wider) (goTo (1, 1)), leave]
+
+/-- Supplied code with `place_back`'s row that lowers the length, and one that
+overwrites the ring with one of another capacity. -/
+def suppliedLowers : Case :=
+  viaSupplied slots4 [into "window" fun w => .write (lenOfWindow w) (.owned (u 2)) (.finish (.ret [.unit]))]
+def suppliedOverwrites : Case :=
+  viaSupplied ring4 [into "window" fun w => .write w (.owned wider) (.finish (.ret [.unit]))]
+
+/-- A member of a nested run takes back the element the other member's callee
+was passed. -/
+def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (1, 5))
+
+#eval expectEq "a length lowered with no element named" onlyLen.refusals [["LengthFallsWithElements"]]
+#eval expectEq "a head moved by its own word" onlyHead.refusals [["WritesNameOnlyLengths", "LengthFallsWithElements"]]
+#eval expectEq "a reference passed to a started call" startedWithReference.refusals [["StartArgsAreValues"]]
+#eval expectEq "a length lowered in a state" (lowersInState appendRow).refusals [["LengthFallsWithElements"]]
+#eval expectEq "a length lowered in a state that no path of the body writes" (lowersInState []).refusals
+  [["LengthFallsWithElements", "RowWritesCovered"]]
+#eval expectEq "a window overwritten in a state" overwritesInState.refusals [["RowWritesCovered"]]
+#eval expectEq "supplied code that lowers a length" suppliedLowers.refusals [["LengthFallsWithElements"]]
+#eval expectEq "supplied code that overwrites a window" suppliedOverwrites.refusals [["SuppliedWritesWithinCall"]]
+
+/- The cover of writes at another activation's bindings alone says nothing of
+the write into the state. -/
+#eval expectEq "a cover of bindings alone, of the window overwritten in a state"
+  (overwritesInState.runs.all fun h => h.all (overwritesInState.writeCovered false)) true
+
+/- The caller may take the element once the call has returned. Asked of every
+activation that ever ran, the conclusion would be false of this program, which
+meets every premise. -/
+#eval expectEq "a removal after the return" (takenAfter.failures, takenAfter.lost false) ([], true)
+
+/- An interleaving where the member takes the element before the other member
+makes its call is refused by the bound that call was accepted under. -/
+#eval expectEq "a removal by a nested member"
+  (memberTakes.refusals.contains ["SiblingsKeepArguments"],
+    memberTakes.refusals.filter fun r => r != ["SiblingsKeepArguments"] && r != ["AnswersHoldAt"])
+  (true, [])
+
+/-! ## A removal beside an element [EFF-5] -/
+
+def arrayA : RPlace T := ⟨.binding "a", []⟩
+
+/-- EFF-5's verdict on `f(&a[..], &a)` for a callee that reads the first
+argument and writes `written` through the second. -/
+def accepts (arg : List RStep) (facts : List (Query T)) (written : EffRow) : Bool :=
+  let x : Case := { appendOnce with facts := facts.map fun q => ((0, 1), q) }
+  (eff5Check (x.states (fnName 0) 1) (pairFn 1 "Slots<u64>" written).boundary
+    { callee := fnName 1, args := [.ref [own "a" arg], .ref [own "a"]] }).isNone
+
+/- An append is accepted beside each argument, a removal beside neither, though
+the range `a[4..4]` has no element. -/
+#eval expectEq "EFF-5 beside an element"
+  ([appendRow, takeRow].map (accepts [.index "i"] [.ltLen (.at 100) arrayA])) [true, false]
+#eval expectEq "EFF-5 beside an empty range"
+  ([appendRow, takeRow].map (accepts [.range "j" "j"] [.leLen (.at 101) arrayA, .le (.at 101) (.at 101)])) [true, false]
+
+/-- What `x` selects lies in no slot of the window at `w`, and `x` is no range
+over it. -/
+def outsideSlots (w : Place) (x : Sel) : Bool :=
+  x.places.all (fun p => !(w.below [Layout.slots]).covers p) &&
+    x.base?.all fun b => b != w && !(w.below [Layout.slots]).covers b
+
+/-- An activation whose `w` is the window `a` and whose `x` is `held`. -/
+def activation (held : Held) : Store :=
+  { roots := [(.binding ([], 0) "a", .owned (window 4 8)), (.binding ([], 1) (entryName "x"), held),
+      (.binding ([], 1) (entryName "w"), .ref (v ([], 0) "a"))],
+    acts := [([], 1), ([], 0)] }
+
+/-- For the covers `x`, `w.last` and `w.len`: whether each written one is
+beside `x` and clear of what the other's shorter path ends at (`CoversApart`),
+and whether `x`'s referent is outside the slots of the window. -/
+def clauses (held : Held) : Option (Bool × Bool × Bool) := do
+  let sel := fun (y : String) (s : List (StepR T)) => concretize cells values (activation held) ([], 1) ⟨.refParam y, s⟩
+  let x ← sel "x" []
+  let w ← sel "w" []
+  let last ← sel "w" [.part "Slots<u64>" .last]
+  let len ← sel "w" [.measure Layout.len]
+  let misses := fun (p q : Sel) => p.places.all fun a =>
+    q.places.all (fun b => !a.overlaps b) && q.base?.all fun b => !a.covers b
+  let clears := fun (p q : Sel) => p.places.all fun a => !a.covers q.storage
+  return ([last, len].all fun p => misses p x && misses x p,
+    clears x w && [last, len].all fun p => clears p x, outsideSlots w.storage x)
+
+/- The clauses that ask of places alone hold beside an empty range over the
+window, and the one on the window's slots does not. -/
+#eval expectEq "an empty range over a window whose last element is written"
+  (clauses (.range (v ([], 0) "a") [])) (some (true, true, false))
+#eval expectEq "the last element beside itself"
+  ((clauses (.ref (slot (v ([], 0) "a") 3))).map fun c => (c.1, c.2.2)) (some (false, false))
+#eval expectEq "a range over another window" (clauses (.range (v ([], 0) "b") [])) (some (true, true, true))
+
+/-! ## The operations' rows [OP-10, OP-17, PRE-1] -/
+
+namespace Operations
+
+open WindowVectors (mk slotsTy ringTy elemTy e u64)
+
+def pagedTy : Ty := Ty.prelude "Paged" [elemTy]
+
+/-- Each storage row with the type arguments and operands of one application. -/
+def applications : List (WindowRow × List Ty × Option (List Owned)) :=
+  let ring := mk ringTy [1, 2, 3] 5 3
+  let slots := mk slotsTy [1, 2, 3] 5 0
+  [(winPlaceBack, [slotsTy, elemTy], slots.map fun w => [w, e 9]),
+    (winPlaceBack, [ringTy, elemTy], ring.map fun w => [w, e 9]),
+    (winTakeBack, [ringTy, elemTy], ring.map fun w => [w]),
+    (winInsertAt, [ringTy, elemTy], ring.map fun w => [w, u64 1, e 9]),
+    (winRemoveAt, [ringTy, elemTy], ring.map fun w => [w, u64 1]),
+    (winAppend, [ringTy, slotsTy], (mk ringTy [1] 5 2).bind fun d => slots.map fun w => [d, w]),
+    (winSplitOff, [ringTy, slotsTy], ring.bind fun w => (mk slotsTy [] 4 0).map fun d => [w, u64 1, d]),
+    (winGrow, [elemTy], slots.map fun w => [rebox w, u64 7]),
+    (winGrowPaged, [elemTy], (mk pagedTy [1, 2] 4 0).map fun w => [rebox w, u64 8]),
+    (winPlaceFront, [ringTy, elemTy], ring.map fun w => [w, e 9]),
+    (winTakeFront, [ringTy, elemTy], ring.map fun w => [w]),
+    (winClear, [ringTy, elemTy], ring.map fun w => [w])]
+
+/-- What an operation did to one window: whether its `len` fell or its `head`
+moved, and whether its `cap` changed. -/
+def changes (before after : Owned) : Bool × Bool :=
+  let word := fun (w : Owned) (i : Nat) => natAt? ((unbox w).getD w) [i]
+  let falls := match word before Layout.len, word after Layout.len with
+    | some k, some k' => decide (k' < k)
+    | _, _ => true
+  (falls || word before Layout.head != word after Layout.head, word before Layout.cap != word after Layout.cap)
+
+/-- What a row says too little of, where the operation leaves its windows with
+the second content: no write names a word of a window but its `len`; a window
+whose `len` falls or `head` moves is written whole or has its `last` or `filled`
+part written; and one whose `cap` changes is written whole. -/
+def problems (row : EffRow) (windows : List (String × Owned × Owned)) : List String :=
+  let written := row.filter fun e => e.cat == .writes
+  let words := written.filter fun e =>
+    match e.steps.getLast? with
+    | some (.measure m) => m != "len"
+    | _ => false
+  words.map Entry.text ++ windows.flatMap fun (x, before, after) =>
+    let whole := written.any fun e => e.root == x && e.steps == []
+    let taken := written.any fun e => e.root == x && (e.steps == [.part .last] || e.steps == [.part .filled])
+    let c := changes before after
+    (if c.1 && !(whole || taken) then [s!"{x}: its elements leave or move"] else []) ++
+      (if c.2 && !whole then [s!"{x}: its capacity changes"] else [])
+
+/-- One application: the row PRE-1 declares and each window parameter's
+content before and after. -/
+def applied (op : WindowRow) (types : List Ty) (args : List Owned) :
+    Option (EffRow × List (String × Owned × Owned)) := do
+  let fn ← Prelude.instanceOf op.op.spelling types
+  let params := fn.boundary.params
+  let result ← op.eval Layouts.machine (params.map (·.type)) args
+  let windows := (params.zip args).filter fun x => x.1.mode != .owned
+  guard (windows.length == result.windows.length)
+  return (fn.boundary.row, (windows.zip result.windows).map fun x => (x.1.1.name, x.1.2, x.2))
+
+/-- The problems of each operation's declared row, changed by `change`. -/
+def checked (change : EffRow → EffRow) : List (String × List String) :=
+  applications.map fun (op, types, args) => (op.op.spelling,
+    match args.bind (applied op types) with
+    | some (row, windows) => problems (change row) windows
+    | none => ["not applied"])
+
+#eval expectNone "the declared rows of the window operations"
+  ((checked id).flatMap fun x => x.2.map fun p => s!"{x.1}: {p}")
+
+/-- A row that writes the length and the next slot of each window alone. -/
+def onlyAppends (row : EffRow) : EffRow :=
+  ((row.filter fun e => e.cat == .writes).map (·.root)).eraseDups.flatMap fun x =>
+    [ent .writes x [.measure "len"], ent .writes x [.part .next]]
+
+/- Such a row is wrong of each operation that takes or moves elements or
+changes the capacity. -/
+#eval expectEq "the operations of which an append's row says too little"
+  ((checked onlyAppends).filterMap fun x => if x.2.isEmpty then none else some x.1)
+  ["take_back", "remove_at", "append", "split_off", "grow", "grow_paged", "place_front", "take_front", "clear"]
+
+#eval expectEq "a row that writes a capacity"
+  ((checked fun row => row ++ [ent .writes "window" [.measure "cap"]]).all fun x => !x.2.isEmpty) true
+
+/-- The windows chapter 7 reads as losing elements or gaining them among the
+filled slots (`windowChanges`), for a row whose parameters are `Slots`. -/
+def changing (row : EffRow) : List String :=
+  let params := (row.map (·.root)).eraseDups.map fun x => (x, "Slots<u64>", BindMode.ref)
+  let c : Ctx T := { tc := cells, pr := fun _ _ => false, node := 0, body := { params } }
+  let writes := (row.filter fun e => e.cat == .writes).filterMap fun e =>
+    (readSteps "Slots<u64>" e.steps).map fun s => (⟨.refParam e.root, s⟩ : RPlace T)
+  (windowChanges c writes).filterMap fun x =>
+    match x.1.root with
+    | .refParam y => some y
+    | _ => none
+
+/-- The windows that lose elements, are not written whole, and are none
+chapter 7 reads as changed, with each operation's row changed by `change`. -/
+def unread (change : EffRow → EffRow) : List String :=
+  applications.flatMap fun (op, types, args) =>
+    match args.bind (applied op types) with
+    | none => ["not applied"]
+    | some (row, windows) => windows.filterMap fun (x, before, after) =>
+        if (changes before after).1 && !(change row).contains (ent .writes x []) && !(changing (change row)).contains x
+        then some s!"{op.op.spelling}: {x}" else none
+
+#eval expectNone "a removal chapter 7 does not read of a declared row" (unread id)
+#eval expectEq "a removal chapter 7 does not read of an append's row" (unread onlyAppends)
+  ["take_back: window", "remove_at: window", "append: source", "split_off: source", "place_front: window",
+    "take_front: window", "clear: window"]
+
+end Operations
+
+end ArgumentPathCases
