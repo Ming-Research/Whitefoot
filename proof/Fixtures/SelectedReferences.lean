@@ -415,7 +415,7 @@ would be valid in its own binding, and the state has no target it selects. -/
 root of the code's says so. With the rest of `PlaceAt.InUse` alone a walk of it would
 owe `PlaceAt.Is`, which asks for the target selected. -/
 theorem unknown_unused {σ : StateSetting} {st : State σ} {ref : String} (unknown : st.placesKnown ref = false)
-    (later : List (Act σ)) : ¬ ({ through := some ref } : PlaceAt).InUse st later := fun used =>
+    (later : List (Act σ)) : ¬ ({ root := none, path := [], through := some ref } : PlaceAt).InUse st later := fun used =>
   Bool.false_ne_true (unknown.symm.trans (used.2.2 rfl ref rfl))
 -- The edge of `let q = p;` stops at the read of `p`, after the block that ended it.
 #eval expectStuckRead "copiedEnded" "main [3] 0 to [4] 0" "p@[1]" (failures DeclaredPlaces.params copiedEnded)
