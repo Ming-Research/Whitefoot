@@ -104,7 +104,7 @@ pub(super) fn check(
                 file.display_path(),
                 &file.bytes()[range.clone()],
             );
-            let segment = SourceBundle::with_limits(&[input], limits.source)
+            let segment = SourceBundle::with_limits_under(&[input], limits.source, bundle.rule_set())
                 .map_err(CompilationFailure::source_envelope)?;
             if let Err(mut failure) = derive_syntax(&segment, limits, graph, graph) {
                 if failure.kind() != CompilationFailureKind::Source {

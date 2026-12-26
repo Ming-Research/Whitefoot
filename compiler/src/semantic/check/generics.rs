@@ -1633,7 +1633,29 @@ impl<'unit> Checker<'_, 'unit> {
         template: &FunctionTemplate,
         caller: &GenericSubstitution,
     ) -> Result<GenericSubstitution, CheckStop> {
-        let leading_regions = match self.types.declarations.tree.argument_list(node)? {
+        let written_list = self.types.declarations.tree.argument_list(node)?;
+        // The draft's [FN-2] condition 4 refuses the written list itself at
+        // the callee, whatever number of arguments it expands to.
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && template.generic_parameters.is_empty()
+            && written_list.is_some()
+        {
+            let callee = self
+                .types
+                .declarations
+                .tree
+                .first_child_with(node, Production::Callee)?
+                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
+            return self.types.declarations.issue_node(
+                SemanticRule::Fn2,
+                callee,
+                SemanticIssueKind::type_mismatch(
+                    crate::semantic::written_count(0, "generic argument"),
+                    "a written generic argument list",
+                ),
+            );
+        }
+        let leading_regions = match written_list {
             Some(targs) => self.types.declarations.user_call_region_prefix(
                 &self
                     .types
@@ -1905,7 +1927,10 @@ impl<'unit> Checker<'_, 'unit> {
                             &spelling,
                             required,
                             ty,
-                            bound_site,
+                            (
+                                self.types.declarations.cited(SemanticRule::Prov6, SemanticRule::Fn2),
+                                bound_site,
+                            ),
                         )?;
                     }
                 }

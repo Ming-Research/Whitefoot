@@ -218,8 +218,11 @@ impl<'unit> Checker<'_, 'unit> {
         if offset.expression.ty() != CheckedType::Integer(IntegerType::U64)
             || offset.mode != CheckedMode::Own
         {
+            self.reject_reference_as_u64(node, offset)?;
             return self.types.declarations.issue_node(
-                SemanticRule::Type5,
+                self.types
+                    .declarations
+                    .cited(SemanticRule::Type5, SemanticRule::Op4),
                 node,
                 SemanticIssueKind::type_mismatch(
                     "own u64",
@@ -229,6 +232,30 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         Ok(())
+    }
+
+    /// The draft's [TYPE-7] condition 1 at a position that takes an owned
+    /// `u64`: a subscript's offset or a range's endpoint that names a
+    /// reference to one is an implicit read, not a value of another type. The
+    /// active specification refuses it as every other wrong type there.
+    pub(in crate::semantic::check) fn reject_reference_as_u64(
+        &self,
+        node: NodeId,
+        value: &TypedExpression,
+    ) -> Result<(), CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft
+            || !value.reference_value
+            || value.expression.ty() != CheckedType::Integer(IntegerType::U64)
+        {
+            return Ok(());
+        }
+        self.types.declarations.issue_node(
+            SemanticRule::Type7,
+            node,
+            SemanticIssueKind::MissingDereference {
+                mechanical_fix: "write `p^`".to_owned(),
+            },
+        )
     }
 
     /// Chooses the subscript that establishes the indexable base of a place.
@@ -591,7 +618,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if options.explicit_move && Checker::judges_class_spelling(check_context) {
                 return self.types.declarations.issue_node(
-                    self.moved_copy_rule(place)?,
+                    self.misspelled_use_rule(place)?,
                     use_node,
                     self.ownership_issue(
                         check_context,
@@ -684,7 +711,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 if options.explicit_move && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        self.moved_copy_rule(place)?,
+                        self.misspelled_use_rule(place)?,
                         use_node,
                         self.ownership_issue(
                             check_context,
@@ -801,7 +828,7 @@ impl<'unit> Checker<'_, 'unit> {
         // measured value nor an affine use of it.
         if options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                self.moved_copy_rule(place)?,
+                self.misspelled_use_rule(place)?,
                 use_node,
                 self.ownership_issue(
                     check_context,

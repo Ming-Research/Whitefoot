@@ -1039,14 +1039,14 @@ impl<'unit> Checker<'_, 'unit> {
                 let copy = self.types.is_copy_type(check_context, ty)?;
                 if options.explicit_move && copy && Checker::judges_class_spelling(check_context) {
                     return self.types.declarations.issue_node(
-                        self.moved_copy_rule(node)?,
+                        self.misspelled_use_rule(node)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, true, None, None)?,
                     );
                 }
                 if !copy && !options.explicit_move {
                     return self.types.declarations.issue_node(
-                        self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                        self.misspelled_use_rule(node)?,
                         use_node,
                         self.ownership_issue(check_context, node, ty, false, None, None)?,
                     );
@@ -1365,6 +1365,21 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Const2,
                 node,
                 SemanticIssueKind::ImmutableSetTarget,
+            );
+        }
+        // The draft's [TYPE-2] condition 3: a measure is no target in any
+        // module. A range's length reaches here, because its place is the
+        // elements the reference names and no field of a declared shape.
+        if self.types.declarations.rule_set() == crate::RuleSet::Draft
+            && let Some(measure) = place.measure
+        {
+            return self.types.declarations.issue_node(
+                SemanticRule::Type2,
+                node,
+                SemanticIssueKind::ReadonlyWriteTarget {
+                    spelling: measure.spelling().to_owned(),
+                    mechanical_fix: Checker::READONLY_WRITE_TARGET_FIX,
+                },
             );
         }
         let places = &place.resolved.members;

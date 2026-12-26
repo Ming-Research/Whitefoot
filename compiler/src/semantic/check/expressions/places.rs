@@ -275,7 +275,7 @@ impl<'unit> Checker<'_, 'unit> {
         let copy = place.measure.is_some() || self.types.is_copy_type(check_context, place.ty)?;
         if copy && options.explicit_move && Checker::judges_class_spelling(check_context) {
             return self.types.declarations.issue_node(
-                self.moved_copy_rule(node)?,
+                self.misspelled_use_rule(node)?,
                 use_node,
                 self.ownership_issue(
                     check_context,
@@ -460,7 +460,7 @@ impl<'unit> Checker<'_, 'unit> {
                 || !self.types.declarations.tree.place_has_dereference(node)?
             {
                 return self.types.declarations.issue_node(
-                    self.types.declarations.cited(SemanticRule::Own1, SemanticRule::Own16),
+                    self.misspelled_use_rule(node)?,
                     use_node,
                     self.ownership_issue(
                         check_context,

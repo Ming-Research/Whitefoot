@@ -392,6 +392,12 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<FunctionArgument, CheckStop> {
         #[cfg(test)]
         counted::add(|counts| counts.expansions += 1);
+        // The draft states what a function argument or a binding entry may
+        // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
+        let argument_rule = self
+            .types
+            .declarations
+            .cited(SemanticRule::Fn2, SemanticRule::Fn3);
         let callee = self
             .types
             .declarations
@@ -401,7 +407,7 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(application) = self.types.declarations.tree.callee_application(callee)? {
             if self.types.declarations.tree.argument_list(node)?.is_some() {
                 return self.types.declarations.behavior_mismatch(
-                    SemanticRule::Fn2,
+                    argument_rule,
                     node,
                     "a group member has an already instantiated signature",
                 );
@@ -425,7 +431,7 @@ impl<'unit> Checker<'_, 'unit> {
             } => {
                 if self.types.declarations.tree.argument_list(node)?.is_some() {
                     return self.types.declarations.behavior_mismatch(
-                        SemanticRule::Fn2,
+                        argument_rule,
                         node,
                         "a function parameter has an already instantiated signature",
                     );
@@ -451,12 +457,22 @@ impl<'unit> Checker<'_, 'unit> {
                     .node_with_path(written.origin().node())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 let parameters = self.types.parse_generic_parameters(check_context, source)?;
+                if parameters.is_empty()
+                    && self.types.declarations.rule_set() == crate::RuleSet::Draft
+                    && self.types.declarations.tree.argument_list(node)?.is_some()
+                {
+                    return self.types.declarations.behavior_mismatch(
+                        argument_rule,
+                        node,
+                        "a function without generic parameters takes no written arguments, a list that expands to none included",
+                    );
+                }
                 let substitution = self.generic_substitution(
                     check_context,
                     node,
                     &parameters,
                     caller,
-                    SemanticRule::Fn2,
+                    argument_rule,
                     0,
                 )?;
                 if self.is_snapshot_export(declaration)? {

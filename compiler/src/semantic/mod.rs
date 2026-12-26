@@ -287,7 +287,8 @@ pub enum SemanticRule {
     Own16,
     /// Use of a dead binding, or a write below one [OWN-17], which only the draft defines.
     Own17,
-    /// Resolution of an operation spelling to a family and a row [OP-7], which only the draft defines.
+    /// Resolution of an operation spelling to a family and a row, by the draft's [OP-7]; the active
+    /// OP-7 is another rule, a naming convention that rejects nothing.
     Op7,
     /// A certificate that separates two iterations of a loop [PAR-3], which only the draft defines.
     Par3,
@@ -411,7 +412,7 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 17] = [
+    pub(crate) const DRAFT_ONLY: [Self; 16] = [
         Self::Op17,
         Self::Rel5,
         Self::Rel6,
@@ -419,7 +420,6 @@ impl SemanticRule {
         Self::Inv2,
         Self::Own16,
         Self::Own17,
-        Self::Op7,
         Self::Par3,
         Self::Prf2,
         Self::Prov7,
