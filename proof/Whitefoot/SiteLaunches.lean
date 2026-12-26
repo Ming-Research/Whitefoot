@@ -29,9 +29,9 @@ sites meet two for every source: that they separate as OWN-7's judgment does
 call moves (`siteCode_widenedApart`), since the places below two parameters
 that this reading answers apart (`rowSeparates`) name no such part. Of the
 third, `LaunchFactsHold`, what is left is that the derivation's answers are true
-and two offsets of one key one number (`SiteAnswersHold`), that the places the row keeps apart are apart
-(`SiteParametersApart`) and that the references are well formed
-(`SiteReferencesHold`).
+and two offsets of one key one number (`SiteAnswersHold`), that the places the
+row keeps apart are apart (`SiteParametersApart`) and that the references are
+well formed (`SiteReferencesHold`).
 
 A place of this reading selects by its root and its offsets alone
 (`concretize_plain`): a container the member itself writes keeps the slots its

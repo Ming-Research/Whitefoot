@@ -346,7 +346,7 @@ theorem member_begins {c : SiteCode} (names : ∀ f ∈ c.base.source.fns, FnNam
     rw [member]
     exact begins_outside _
   · have zero : (pt.phase == 0) = true := beq_iff_eq.mpr entry
-    rw [if_neg (show ¬ pt.returnsMember = true by rw [plain]; exact Bool.false_ne_true), if_pos zero]
+    rw [ite_eq_right (show ¬ pt.returnsMember = true by rw [plain]; exact Bool.false_ne_true), ite_eq_left zero]
     unfold memberCallRow
     split
     · exact begins_outside _
