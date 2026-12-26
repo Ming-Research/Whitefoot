@@ -618,6 +618,52 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     have roots := roots_under enc (constant e he cat paths arg z hz)
     exact ⟨fun p hp => roots.1 p (pre.places_subset hp), fun b hb => roots.2 b (by rw [← pre.base_eq]; exact hb)⟩
 
+/-! ## The call that starts an execution -/
+
+/-- The entry's caller has no reference parameter, so no answer of its row. -/
+theorem outside_apart (o : OverlapAt T) (p q : RPlace T) :
+    rowApart (Boundary.outside : Boundary T K) o p q = false := by
+  have opened (a b : RPlace T) : besideOpened (Boundary.outside : Boundary T K) o a b = false := by
+    obtain ⟨ra, as⟩ := a
+    obtain ⟨rb, bs⟩ := b
+    cases ra <;> cases rb <;> exact Bool.and_false _
+  have none_ : comparedCovers (Boundary.outside : Boundary T K) = [] := rfl
+  obtain ⟨rp, ps⟩ := p
+  obtain ⟨rq, qs⟩ := q
+  unfold rowApart
+  rw [none_]
+  cases rp <;> cases rq <;>
+    first
+      | exact Bool.and_false _
+      | exact (congrArg (_ && ·) (opened _ _)).trans (Bool.and_false _)
+      | exact (congrArg (_ && ·) (Bool.and_false _)).trans (Bool.and_false _)
+
+/-- The covers of the entry are apart in every store in which the paths of the
+call that started it still select what it passed. -/
+theorem entry_apart {e : EntryCall T} {start now : Store} (made : e.Made callee o v start a)
+    (lawful : LawfulCells o.tc) (kept : e.Selects callee start a now) :
+    CoversApart callee o v (start.recall now a) a := by
+  have rows : RowApartOn (Boundary.outside : Boundary T K) e.state e.val (start.recall now e.act) e.act := by
+    intro p q y says _
+    rw [outside_apart, outside_apart] at says
+    exact says.elim (fun h => by cases h) fun h => by cases h
+  have facts := rowFacts (entry := start) (by rw [← made.cells]; exact lawful) kept.1 made.answers rows
+  have linked : Linked e.state e.val (start.recall now e.act) e.act (fun _ => none) callee e.site.args o v
+      (start.recall now a) a e.passed := by
+    refine ⟨made.cells, made.chosen, ?_, made.steps⟩
+    intro w cv x u mem root hu
+    rw [rootSel_recall] at hu
+    obtain ⟨arg, roots, rest⟩ := kept.2 w cv x u mem root hu
+    exact ⟨arg, ⟨fun p hp => (recall_other (roots.1 p hp).1).trans (recall_other (roots.1 p hp).2).symm,
+      fun b hb => (recall_other (roots.2 b hb).1).trans (recall_other (roots.2 b hb).2).symm⟩, rest⟩
+  refine linked.coversApart facts.1 facts.2 made.judged made.rooted ?_
+  intro w hw cat paths _ z hz
+  rcases made.owned w.root with ⟨x, root⟩ | ⟨_, unwritten⟩
+  · rw [root] at hz
+    cases hz
+    exact one_root fun _ h => by cases h
+  · exact absurd cat (unwritten w hw rfl)
+
 end
 
 /-! ## What acceptance gives of the constants a call passes -/

@@ -81,7 +81,7 @@ the one the trusted base owes among the trusted base's conditions.
 | `PathsResolveByStep` | #762's reading; REF-1, EFF-1, FN-6 | place resolution takes a path step by step: the points read one table of cells, a path keeps its root, holds no referent step and is cut short as it is written, a cover of a function resolves alike at each of its nodes, and the path a call compares for it goes on from the argument's location with steps of the same shapes. A step from a range may name the range's own base type (`SameFrom`) |
 | `CoverPositionsKeptAt` | #762's valuation and L4's; EFF-1, STATE-6 | at a running frame, each position of a cover of its function has the value it had where the activation began: the caller's for the position the call put for it, the starter's for an overlapped member, the entry node's in the entry's first activation |
 | `ArgumentsStillSelectAt` | `ArgumentsStillSelect` ([S5-PREMISES/508.md](S5-PREMISES/508.md)); EFF-5, REF-1, WAIT-3 | the path of each reference argument still selects what was passed, while the activation or one it began has a frame |
-| `EntryReferentsApartAt` | the trusted base that starts the entry with its invocation inputs [PROG-3] | what the entry was passed keeps the covers of its row and contract apart in the store of the machine in question, bases of ranges and the storage a path cut short ends at included (`CoversApart`) |
+| `EntryReferentsApartAt` | the trusted base that starts the entry with its invocation inputs [PROG-3], for `EntryCallMade`; #508's record for `EntryCallKeptAt` | the start is an ordinary call: EFF-5 accepts it of the paths of its caller, those paths select what the entry was passed, and it writes no named constant (`EntryCall.Made`); and the paths still select it in the store of the machine in question. `entry_apart` proves from the two what the call of any other activation gives (`CoversApart`) |
 | `ParametersMissOpenedStatesAt` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, what a reference parameter of its function refers to has other roots than the state one of the function's atomic statements opens (`besideOpened`) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
@@ -142,7 +142,8 @@ with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
 node be `(r.states fn i).withRow` of its function, which #762 gives when it
 reads a node's answers. The answer is true by
 `RowApartSound`, an induction over activations whose base is
-`EntryReferentsApartAt` at the entry.
+`EntryReferentsApartAt` at the entry: the start is one more call, judged as
+the others are.
 
 A callee may move what a step of its cover reads: `two(v: &Slots<u8, 4>)` with
 the row `writes(v.len), writes(v.next)` calls `place_back` twice, and at the
