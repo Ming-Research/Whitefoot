@@ -1371,6 +1371,7 @@ import Whitefoot.DescribeProof.RootTypes.Backed
 import Whitefoot.DescribeProof.RootTypes.Shapes
 import Whitefoot.DescribeProof.RootTypes.Fuel
 import Whitefoot.DescribeProof.RootTypes.Rows
+import Whitefoot.DescribeProof.RootTypes.Writes
 import Whitefoot.TypeProof.PreludeSignatures
 import Whitefoot.ValidityDigest
 import Whitefoot.ValidityDigestProof

@@ -158,6 +158,30 @@ theorem let_form {s : Tree} (is : s.prod = "let_stmt") {o : String × String} (h
     | exact absurd ‹("let_stmt" : String) = "call"› (by decide)
     | (cases h <;> rfl)
 
+/-- The place a scrutinee names is one of the tree's own. -/
+theorem through_place {t c p : Tree} (R : Root t) (own : Own t c) (h : scrutineeThrough? c = some p) :
+    Own t p ∧ p.prod = "place" := by
+  unfold scrutineeThrough? at h
+  split at h
+  · next a p' hk =>
+    cases h
+    have own1 := own.kid R (y := .node "atom" [.node "borrow_expr" [a, p]]) (by rw [hk]; exact List.mem_cons_self)
+      (show "atom" ∈ exprNames by decide)
+    have own2 := own1.kid R (y := .node "borrow_expr" [a, p]) List.mem_cons_self
+      (show "borrow_expr" ∈ exprNames by decide)
+    have is := borrow_place (own2.derived R).self
+    exact ⟨own2.kid R (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [is]; decide), is⟩
+  · next p' _ hk =>
+    split at h
+    · next both =>
+      cases h
+      have is := eq_of_beq (Bool.and_eq_true_iff.1 both).1
+      have own1 := own.kid R (y := .node "atom" [p]) (by rw [hk]; exact List.mem_cons_self)
+        (show "atom" ∈ exprNames by decide)
+      exact ⟨own1.kid R List.mem_cons_self (by rw [is]; decide), is⟩
+    · cases h
+  · cases h
+
 /-- The place a scrutinee names is typed where the scrutinee is. -/
 theorem dispatched_typed {t c : Tree} (R : Root t) (own : Own t c) (is : c.prod = "expr") :
     dispatchedExpr c ∈ typedTrees t := by
@@ -165,28 +189,8 @@ theorem dispatched_typed {t c : Tree} (R : Root t) (own : Own t c) (is : c.prod 
   cases h : scrutineeThrough? c with
   | none => exact Listed.trees_expr own is
   | some p =>
-    have place : Own t p ∧ p.prod = "place" := by
-      unfold scrutineeThrough? at h
-      split at h
-      · next a p' hk =>
-        cases h
-        have own1 := own.kid R (y := .node "atom" [.node "borrow_expr" [a, p]]) (by rw [hk]; exact List.mem_cons_self)
-          (show "atom" ∈ exprNames by decide)
-        have own2 := own1.kid R (y := .node "borrow_expr" [a, p]) List.mem_cons_self
-          (show "borrow_expr" ∈ exprNames by decide)
-        have is := borrow_place (own2.derived R).self
-        exact ⟨own2.kid R (List.mem_cons_of_mem _ List.mem_cons_self) (by rw [is]; decide), is⟩
-      · next p' _ hk =>
-        split at h
-        · next both =>
-          cases h
-          have is := eq_of_beq (Bool.and_eq_true_iff.1 both).1
-          have own1 := own.kid R (y := .node "atom" [p]) (by rw [hk]; exact List.mem_cons_self)
-            (show "atom" ∈ exprNames by decide)
-          exact ⟨own1.kid R List.mem_cons_self (by rw [is]; decide), is⟩
-        · cases h
-      · cases h
-    exact Listed.trees_place place.1 place.2
+    obtain ⟨own, place⟩ := through_place R own h
+    exact Listed.trees_place own place
 
 /-- The tree `s` a row carries out at the statement `s0` is the source's, once
 the held values' moves are written back. -/
@@ -232,6 +236,8 @@ structure RowTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
       pathTy σ ty [.payload (((firstLeaf? arm.kids).map (·.text)).getD "") p.1] = some u ∧
       if (scrutineeThrough? c).isSome then ∃ r, sp.refOf u = some r ∧ Bound f rootTy (binderName p.2 (pos ++ [k])) r
       else Bound f rootTy (binderName p.2 (pos ++ [k])) u
+  dispatch : (testKind? s).getD s.prod = "match_stmt" → ∀ c, (matched s).kids.find? (·.prod == "expr") = some c →
+    ∀ p, scrutineeThrough? c = some p → p.prod = "place"
   counted : s.prod = "for_stmt" → ∀ b lo hi x, s.kids.find? (·.prod == "for_binding") = some b →
     b.kids.filter (·.prod == "atom") = [lo, hi] → bindsIn s 0 = [x] →
     ∃ t u, (P → AtomTyped rd B lo ∧ AtomTyped rd B hi) ∧ rd.exprTy (atomExpr lo) = some t ∧
@@ -636,6 +642,33 @@ theorem back_arms (kind : (testKind? s).getD s.prod = "match_stmt") {c : Tree}
     rw [ite_eq_right (by decide)]
     exact ⟨bound, root⟩
 
+omit laws map here w in
+/-- What a scrutinee names through a reference is a place. -/
+theorem back_dispatch (kind : (testKind? s).getD s.prod = "match_stmt") {c p : Tree}
+    (expr : (matched s).kids.find? (·.prod == "expr") = some c) (through : scrutineeThrough? c = some p) :
+    p.prod = "place" := by
+  have R := root_of (stmt_derived reads hf hs)
+  obtain ⟨_, _, _, _, _, kids, only⟩ := matched_back b R (matched_kind kind)
+  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written c) := by
+    rw [kids, find_back b.atoms, expr] <;> rfl
+  obtain ⟨own, only⟩ := only _ expr0
+  obtain ⟨back, both⟩ := dispatched_back b.atoms (found_prod expr) (b.plain.imp id fun ⟨e, he, moves⟩ => by
+    rw [only e he] at moves
+    exact moves)
+  cases there : scrutineeThrough? (m.written c) with
+  | none =>
+    rw [through, there] at both
+    cases both
+  | some p' =>
+    have place := (through_place R own there).2
+    unfold dispatchedExpr at back
+    rw [through, there] at back
+    dsimp only at back
+    rw [written_one (p := "expr") _ (by decide) (by decide), written_single] at back
+    have e := (List.cons.inj (Tree.node.inj (List.cons.inj (Tree.node.inj back).2).1).2).1
+    rw [← written_prod b.atoms p, e]
+    exact place
+
 /-! ## A counted loop and an atomic statement -/
 
 omit reads laws hf map here hs w in
@@ -783,6 +816,7 @@ theorem types_apart (apart : s0.stmt.prod = "let_stmt" → ∀ k ∈ s0.stmt.kid
     exact absurd (found_prod found0) (apart (b.prod.symm.trans is) _ (List.mem_of_find?_eq_some found0))
   gives is _ _ _ init expr := back_gives reads laws hf map here hs b w is init expr
   arms kind _ expr _ _ ha _ hp := back_arms reads laws hf map here hs b w kind expr ha hp
+  dispatch kind _ expr _ through := back_dispatch reads hf hs b kind expr through
   counted is _ _ _ _ found two one := back_counted reads laws hf map here hs b w is found two one
   atomic is _ _ one := back_atomic reads map here hs b w is one
 
@@ -811,8 +845,24 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
       · exact absurd (beq_iff_eq.2 e) (List.find?_eq_none.1 (alone hn ne) k hk0)
   have none_ : ∀ {n : String}, letParts.contains n = true → n ≠ "place" → s.kids.find? (·.prod == n) = none :=
     fun hn ne => List.find?_eq_none.2 fun k hk e => gone hn ne k hk (eq_of_beq e)
+  have other : (testKind? s).getD s.prod ≠ "match_stmt" := fun kind => by
+    have v : valueForm? s = none := by
+      cases v : valueForm? s with
+      | none => rfl
+      | some t =>
+        obtain ⟨_, ht, right⟩ := value_right v
+        have ne : t.prod ≠ "place" := fun e => by
+          rw [e] at right
+          exact absurd right (by decide)
+        exact absurd rfl (gone (right_part _ right) ne t ht)
+    have kind := matched_kind kind
+    unfold matched at kind
+    rw [v] at kind
+    have kind : s.prod = "match_stmt" ∨ s.prod = "value_match" := kind
+    rw [is] at kind
+    exact absurd kind (by decide)
   refine ⟨fun _ _ _ _ rhs _ _ right => ?_, fun _ e h => ?_, fun _ _ c _ _ found => ?_, fun _ p1 found fb hb fld y bt hk => ?_,
-    fun e => ?_, fun kind => ?_, fun e => ?_, fun e => ?_⟩
+    fun e => ?_, fun kind => absurd kind other, fun kind => absurd kind other, fun e => ?_, fun e => ?_⟩
   · rw [none_ (n := "ordinary_let_rhs") (by decide) (by decide)] at right
     cases right
   · unfold propagated? at h
@@ -860,21 +910,6 @@ theorem types_place {B : String → Option σ.Ty} {p p' : Tree} (is0 : s0.stmt.p
     exact introduced_root (e := (bt.text, binderName bt.text pos)) here hs (.inl ⟨part_after R is0 mem place hb0 hk, rfl⟩)
   · rw [is] at e
     exact absurd e (by decide)
-  · have v : valueForm? s = none := by
-      cases v : valueForm? s with
-      | none => rfl
-      | some t =>
-        obtain ⟨_, ht, right⟩ := value_right v
-        have ne : t.prod ≠ "place" := fun e => by
-          rw [e] at right
-          exact absurd right (by decide)
-        exact absurd rfl (gone (right_part _ right) ne t ht)
-    have kind := matched_kind kind
-    unfold matched at kind
-    rw [v] at kind
-    have kind : s.prod = "match_stmt" ∨ s.prod = "value_match" := kind
-    rw [is] at kind
-    exact absurd kind (by decide)
   · rw [is] at e
     exact absurd e (by decide)
   · rw [is] at e

@@ -113,7 +113,7 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
     (h : exprActs prm sp src rd σ.truth fuel name e = some (acts, v))
     (is : (∃ w, e.kids = [.node "atom" [.leaf w, p]]) ∨ e.kids = [.node "atom" [p]] ∧ p.prod = "place") :
     v = name ∧ ((∃ as q read, placeActs rd name fuel p = some (as, q) ∧ q.reading name = some read ∧
-      (acts = as ++ [read] ∨ ∃ root, q = { q with root := some root, through := none } ∧
+      (e.kids = [.node "atom" [p]] ∧ acts = as ++ [read] ∨ ∃ root, q = { q with root := some root, through := none } ∧
         acts = as ++ [read, .write root [] .consumed (name ++ " consumed")])) ∨
       e.kids = [.node "atom" [p]] ∧ (rd.measure p).isSome = true) := by
   have atom : ∃ ak, e.kids = [.node "atom" ak] ∧ ((∃ w, ak = [.leaf w, p]) ∨ ak = [p] ∧ p.prod = "place") := by
@@ -187,6 +187,6 @@ theorem scrutinee_acts {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
         obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨read, hr, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        exact ⟨rfl, .inl ⟨as, q, read, (walks_more rd fuel).place _ _ _ hp, hr, .inl rfl⟩⟩
+        exact ⟨rfl, .inl ⟨as, q, read, (walks_more rd fuel).place _ _ _ hp, hr, .inl ⟨hk, rfl⟩⟩⟩
 
 end Kernel.DescribeProof.RootTypes
