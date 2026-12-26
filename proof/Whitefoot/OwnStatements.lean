@@ -756,7 +756,7 @@ def RangeLenIsDifference : Prop :=
         ∃ q es n ks, store.root? (.binding f.act r) = some (.range q es ks) ∧
           ((R.stateAt fn j).bind fun input =>
             pageBaseLen (ctxAt R.tc (R.pr fn) b j) (R.val m f) f.act
-              (rowStoreBefore R.code m st f) input node.evs base) = some (q, n) ∧
+              (rowStoreBefore R.code m st f) input node.evs base) = some (q.toPlace, n) ∧
           es.length = min ((R.val m f k + 1) * R.tc.pageSize t) n - R.val m f k * R.tc.pageSize t)
 
 /-- REF-2, line 1: in a realized run, a reference the static judgment holds

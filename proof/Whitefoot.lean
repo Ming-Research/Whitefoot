@@ -249,6 +249,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness
@@ -406,6 +407,7 @@ import Whitefoot.ConcurrencyProof.ReorderOrders
 import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality

@@ -338,7 +338,7 @@ access at a place the activation was passed (`PassedIn`; it opens no state of
 an object itself) lies at a place its row names, a write at a place its row
 writes, and the value it returns meets the declaration
 (`ResultMeets`). -/
-def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
+def SuppliedMeets [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
     (start : Machine P) : Prop :=
   ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)

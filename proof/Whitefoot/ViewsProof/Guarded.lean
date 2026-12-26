@@ -135,7 +135,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rfl
     exact (node_at va body atNode view).bound
   obtain ⟨y, hy, _, z, root, covers⟩ := contributed_covers va mine steps (m := m) (now := m.store) (fr := f)
-    (by rw [runs.2.2 m f]; exact selects) passed
+    (by rw [runs.2.2 m f]; exact selects) (fun write => nomatch write) passed
   obtain ⟨n, len, exhibits⟩ := exhibited_cut (self := g.boundary) bound hy root
   exact ⟨_, exhibits, covers n len⟩
 

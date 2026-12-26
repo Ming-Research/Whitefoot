@@ -68,12 +68,22 @@ def Realization.placesAt [DecidableEq T] (r : Realization T P) (m : Machine P) (
 (`OverlapAt.reached`), at frame `fr` of machine `m` and node `i` of function
 `fn`: read in the store `now` the step's accesses before it leave [EXEC-5], a
 reference parameter's root naming the target the step started with
-(`formationStore`). -/
+(`formationStore`), a read of the number of selected entries included
+(`Sel.accessed`). -/
 def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (now : Store) (fr : Frame P)
     (fn : String) (i : Nat) (write : Bool) (a : CodePath) : List Place :=
   ((r.states fn i).reached write a).flatMap fun l =>
     ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
-      (r.targets m fr)).map Sel.places).getD []
+      (r.targets m fr)).map (Sel.accessed write)).getD []
+
+/-- The places an access through path `a` may lie under at frame `fr` of
+machine `m`: a write under those the path selects, and a read also under the
+number of the entries it selects (`OverlapAt.readPlaces`). -/
+def Realization.accessPlaces [DecidableEq T] (r : Realization T P) (write : Bool) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (a : CodePath) : List Place :=
+  match write with
+  | true => r.placesAt m fr fn i a
+  | false => (r.states fn i).readPlaces (r.val m fr) m.store fr.act (r.targets m fr) a
 
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its

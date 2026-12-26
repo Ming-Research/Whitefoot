@@ -142,7 +142,7 @@ def accessesUnder (x : ViewsFixture.Both) (j : Nat := 0) (write : Bool := false)
   let targets : Nat × String → Option Sel := fun t => (m.store.root? (.binding f.act t.2)).bind Held.sel?
   let paths : List CodePath := ((exhibited x.prog g.boundary b).filter fun e => !write || e.write).map (·.path)
   let reached : Store → CodePath → List Place := fun now p => (o.reached write p).flatMap fun l =>
-    ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map Sel.places).getD []
+    ((l.select o.tc val (formationStore m.store now f.act l.root) f.act targets).map (Sel.accessed write)).getD []
   let accs := RowEvent.accesses evs
   let passed : Store → Place → Bool := fun now q => match q.root with
     | .binding act _ => act != f.act
