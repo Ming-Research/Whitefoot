@@ -17,7 +17,7 @@ including work introduced earlier in this row.
 
 namespace Kernel.RowOwners
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
     (he : EmptyParts ps) (hw : w.any Owned.releaseWork = false)
@@ -409,7 +409,10 @@ theorem noWrites_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     NoWrites (resolveAccesses kw c st p) :=
   fun _ h => by rw [resolveAccesses_read h]; decide
 
-attribute [local simp] noWrites_resolve
+theorem noWrites_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : NoWrites (valueRead kw c st p) :=
+  fun _ h => by rw [valueRead_read h]; decide
+
+attribute [local simp] noWrites_resolve noWrites_valueRead
 
 theorem noWrites_leaf (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     NoWrites (leafAccesses kw c st l) := by
@@ -1687,7 +1690,11 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
         revert hk
         cases targetConsumed c p <;> simp
     · exact absurd hk (noWrites_args c a args sa h)
-  | read p | test p _ | branch p =>
+  | read p =>
+    rcases List.mem_append.mp hsa with h | h
+    · exact absurd hk (noWrites_resolve c a p sa h)
+    · exact absurd hk (noWrites_valueRead c a p sa h)
+  | test p _ | branch p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)
     · obtain rfl := List.mem_singleton.mp h
@@ -2219,17 +2226,14 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
           exact .inr ⟨p, g, actual, ws, hl, rfl, hm⟩
     · contradiction
   case create k w v dest n =>
-    cases k
-    case shared =>
-      simp only [Control.pendingDest, List.mem_singleton] at hq
-      subst hq
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · rename_i x src t hl
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
-      · contradiction
-    all_goals simp at hc
+    simp only [Control.pendingDest, List.mem_singleton] at hq
+    subst hq
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · rename_i x src t hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact .inl ⟨_, x, hl, .inr (.inl ⟨src, t, rfl⟩), h.1.2⟩
+    · contradiction
   case share o dest n =>
     simp only [Control.pendingDest, List.mem_singleton] at hq
     subst hq

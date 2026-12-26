@@ -495,15 +495,12 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact frames_set h2 fun c hc =>
         Or.inl (Old.self hmem (by rw [hfr, hcn]; exact List.mem_cons_of_mem _ hc))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      obtain ⟨lp, hedge⟩ := rf.edge
-      have h2 := ctlCreate_strands hss
-      rw [hM1s] at h2
-      have pl := create_plain hss
-      exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
-        fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
-    | _ => exact False.elim rf.edge
+    obtain ⟨lp, hedge⟩ := rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [hM1s] at h2
+    have pl := create_plain hss
+    exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
   | start entry args dest n walk =>
     obtain ⟨lp, _, hedge⟩ := rf.edge
     obtain ⟨Sn, h2, hSid, hSfr, _⟩ := start_out hss

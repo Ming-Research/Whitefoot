@@ -2575,7 +2575,6 @@ theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
       exact ⟨follow n last.2, start_args_origin d ctl heq⟩
     · contradiction
   case create kind walk value dest n =>
-    cases kind <;> try contradiction
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last
     · exact follow _ (Bool.and_eq_true_iff.mp last).2
@@ -2726,12 +2725,11 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
-/-- A statement's end: every holder reached through its binding becomes
-invalid, so what stays valid has an entry target's origin. -/
-theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
+/-- What a statement's end leaves: every holder reached through its binding
+becomes invalid, so what stays valid has an entry target's origin. -/
+theorem end_kept (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String}
-    (mem : Ev.atomicEnd x ∈ d.node.evs) :
-    originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
+    (mem : Ev.atomicEnd x ∈ d.node.evs) : OutKept d (after d) [] (fun _ => False) := by
   have only := alone d mem rfl
   have atomic : d.b.hasAtomic = true := by
     unfold Body.hasAtomic
@@ -2741,7 +2739,6 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
     exact ⟨_, mem, rfl⟩
   obtain ⟨lj, out, hl, ho, _⟩ := alone_labels d hasl frames only atomic
   obtain ⟨rfl, rfl⟩ := end_open ho
-  have hlast : d.node.evs.getLast? = some (Ev.atomicEnd x) := by rw [only]; rfl
   have np : d.node.evs.any Ev.isTailCall = false := by rw [only]; rfl
   have writes : d.node.evs.flatMap refWrites = [] := by rw [only]; rfl
   have outEq : d.output = (evStep d.context d.input (.atomicEnd x)).1 := by
@@ -2761,6 +2758,39 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
     · rintro ⟨dd, hd, root⟩
       have hit := nod dd hd
       simp [invalidates, root] at hit
+  have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o, selectsState d.store d.f.act g.name o →
+      entryRecords (after d) d.f.act d.b o := by
+    intro g hm valid o sel
+    obtain ⟨hin, miss⟩ := missed g hm valid
+    have free : g.name ∉ d.node.evs.flatMap refWrites := by rw [writes]; simp
+    have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
+      (fun _ => ⟨free, input_user d hin⟩) (.state o) sel
+    rcases tin.1 g hin valid o points with en | ⟨y, hy, _, has⟩
+    · exact entry_kept d en
+    · rw [hl] at hy
+      cases hy
+      rcases has with has | has
+      · exact absurd has miss.1
+      · exact absurd has miss.2
+  refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_, ?_,
+    fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
+  · intro i _ _ _ o sel
+    exact absurd sel (temp_empty (no_prepared d np) i o)
+  · intro y hy g hm name valid
+    obtain ⟨hin, miss⟩ := missed g hm valid
+    obtain ⟨lab, has⟩ := tin.2.2.1 y hy g hin name valid
+    rw [hl] at lab
+    cases lab
+    exact absurd has miss.1
+
+/-- A statement's end keeps the origins at the next point of its control. -/
+theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String}
+    (mem : Ev.atomicEnd x ∈ d.node.evs) :
+    originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
+  have only := alone d mem rfl
+  have hlast : d.node.evs.getLast? = some (Ev.atomicEnd x) := by rw [only]; rfl
+  have kept := end_kept d hasl frames tin mem
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
@@ -2772,31 +2802,6 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
   cases ctl : d.ctl <;> rw [ctl] at control
   case atomicEnd n =>
     simp only [hlast, Bool.and_eq_true] at control
-    have kept : OutKept d (after d) [] (fun _ => False) := by
-      have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o, selectsState d.store d.f.act g.name o →
-          entryRecords (after d) d.f.act d.b o := by
-        intro g hm valid o sel
-        obtain ⟨hin, miss⟩ := missed g hm valid
-        have free : g.name ∉ d.node.evs.flatMap refWrites := by rw [writes]; simp
-        have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
-          (fun _ => ⟨free, input_user d hin⟩) (.state o) sel
-        rcases tin.1 g hin valid o points with en | ⟨y, hy, _, has⟩
-        · exact entry_kept d en
-        · rw [hl] at hy
-          cases hy
-          rcases has with has | has
-          · exact absurd has miss.1
-          · exact absurd has miss.2
-      refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_, ?_,
-        fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
-      · intro i _ _ _ o sel
-        exact absurd sel (temp_empty (no_prepared d np) i o)
-      · intro y hy g hm name valid
-        obtain ⟨hin, miss⟩ := missed g hm valid
-        obtain ⟨lab, has⟩ := tin.2.2.1 y hy g hin name valid
-        rw [hl] at lab
-        cases lab
-        exact absurd has miss.1
     exact OutKept.frame d kept (fun _ _ _ h => h.elim) n control.2
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
@@ -2884,7 +2889,6 @@ theorem stateOriginsLanding : StateOriginsLanding := by
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a' node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp at control
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
       obtain ⟨k, target, kind⟩ := SelfTransfer.target hn checked.2 (fun _ => single)

@@ -539,13 +539,10 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
               show lastFn R.nodeOf (g :: rest) = _
               rw [hfr, lastFn_cons_cons]
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [hM1s] at h2
-              obtain ⟨_, k, hn, _⟩ := rf.edge
-              exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
-            | _ => exact False.elim rf.edge
+            have h2 := ctlCreate_strands hss
+            rw [hM1s] at h2
+            obtain ⟨_, k, hn, _⟩ := rf.edge
+            exact go n k _ hn h2 rfl rfl rfl hcomp rfl rfl rfl
           | start entry args dest n walk =>
             have h2 := start_full hss
             rw [hM1s, hM1c] at h2

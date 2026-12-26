@@ -494,7 +494,7 @@ variable {Ty : Type} [DecidableEq Ty]
 write and is at a written place, those the value found there holds at the
 place's type. A place's resolution reads only words, so the accesses of a
 begin and of a further handle find the handle they read and no other. -/
-def handlesFound (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
+def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
     (k n : Nat) (e : Ev Ty) : List (ObjId × Ty) :=
   (evAccesses kw c st k e).zipIdx.flatMap fun (sa, i) =>
     match sa.kind, sa.place.bind (c.body.placeTy c.tc), foundAt before accs (n + i) with
@@ -514,7 +514,7 @@ update and a start, a self-tail call's as its last accesses leave them in their
 temporaries; those of a returned value; and the object of a further
 handle or of a begun statement, at the state type of the handle it is written
 to read. -/
-def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
+def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
     (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
     List (ObjId × Ty) :=
   match e, ctl with
@@ -537,7 +537,7 @@ def handlesHandedOn {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram 
 is one its own accesses found (`handlesFound`). The events are those from
 index `k` on, the row having made `n` accesses before them, as
 `writesMatchSourcesFrom` counts them. -/
-def handleTypesKeptFrom {P : Type} (kw : KeyWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (before : Nat → Option Store)
+def handleTypesKeptFrom {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (before : Nat → Option Store)
     (accs : List Access) (ctl : Control P) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | k, n, st, e :: es =>

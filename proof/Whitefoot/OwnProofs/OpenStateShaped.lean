@@ -454,15 +454,12 @@ theorem dest_own (reach : R.Reached m) (running : RunningFrame R.code R.env m s 
     | some x => exact ⟨x, List.eq_of_mem_singleton hq⟩
   | create k w v dest n =>
     obtain rfl := List.mem_singleton.mp hq
-    cases k with
-    | shared =>
-      dsimp only at hc
-      have h := (Bool.and_eq_true_iff.mp hc).2
-      split at h
-      · simp only [Bool.and_eq_true, beq_iff_eq] at h
-        exact ⟨_, h.1.2⟩
-      · contradiction
-    | _ => simp at hc
+    dsimp only at hc
+    have h := (Bool.and_eq_true_iff.mp hc).2
+    split at h
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      exact ⟨_, h.1.2⟩
+    · contradiction
   | share o dest n =>
     obtain rfl := List.mem_singleton.mp hq
     dsimp only at hc
@@ -524,16 +521,13 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
-      intro same
-      have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-      have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
-      have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
-      rw [S.hM1c] at eq
-      exact fresh (eq ▸ ho)
-    | _ => exact False.elim S.rf.edge
+    refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
+    intro same
+    have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
+    have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
+    have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
+    rw [S.hM1c] at eq
+    exact fresh (eq ▸ ho)
   | _ => exact False.elim S.rf.edge
 
 /-- Replacing a strand, and perhaps adding strands that hold nothing and are
@@ -725,15 +719,12 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
       (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
-      obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
-      exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
-        (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    refine set_fit_one (st := st) old h2 rfl (Strand.awaited_run S.hmode) others ?_
+    obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+    exact moved (fun _ h => nomatch h) rfl { f with point := n } rfl
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | share o dest n =>
     have h2 := ctlShare_strands hss
     rw [S.hM1s] at h2

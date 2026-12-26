@@ -421,7 +421,8 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Re
       | binding a x => exact .inr (.inl ⟨a, x, rfl⟩)
       | state o => exact .inr (.inr ⟨.shared, o, rfl⟩)
       | constant c => exact .inl ((ConstantsKept.execRow_consts _ _ exec c).symm.trans root)
-      | _ => exact .inl ((untyped _ (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
+      | frozen o => exact .inl ((untyped (.frozen o) (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
+      | word o => exact .inl ((untyped (.word o) (fun _ => rfl) fun _ eq => nomatch eq).symm.trans root)
   exact ((base.trans (.emit _ _ _)).trans (.claims _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
 
 end CountRows

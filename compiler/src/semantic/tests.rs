@@ -79,6 +79,7 @@ mod operation_table;
 mod options;
 mod ordinary_effects;
 mod originating_acceptance;
+pub(crate) mod overlap;
 mod owned_places;
 mod permission;
 mod place_graph;
@@ -311,7 +312,7 @@ fn run_resolved_semantics(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        rule_set.grammar_hash(),
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },

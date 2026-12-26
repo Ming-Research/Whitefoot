@@ -747,7 +747,6 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     · subst fs; exact replace _ h id .pop
     · subst fs; exact replace _ h id .pop
   case create kind walk value dest n =>
-    cases kind <;> try contradiction
     refine ⟨?_, replace _ (ctlCreate_strands hc) id (.top rfl (nextPoint point stays))⟩
     simp only [applyControl] at hc
     split at hc

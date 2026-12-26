@@ -581,7 +581,7 @@ theorem atomic (reach : R.Reached m) (count : Count R (fun _ => 0) m hist)
   have effect : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → st'.mode = .run →
       Shared m o := by
     intro st' strands id run
-    obtain ⟨x, strands', id', _, kinds⟩ := OpenStates.atomic_out live found open_ more idle mode frames hss
+    obtain ⟨x, strands', id', _, kinds⟩ := atomic_out live found open_ more idle mode frames hss
     have here : st' ∈ setL m.strands x := by
       rw [← strands', strands]
       exact List.mem_map.mpr ⟨st, mem, by rw [id]; simp⟩

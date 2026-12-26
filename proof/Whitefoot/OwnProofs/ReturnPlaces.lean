@@ -488,13 +488,10 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     exact set_vacant_one (st := st) reach live old h2 rfl others
       (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      exact set_vacant_one (st := st) reach live old h2 rfl others
-        (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' := { f with point := n }) rfl (kept fun _ h => nomatch h))
   | share o dest n =>
     have h2 := ctlShare_strands hss
     rw [S.hM1s] at h2

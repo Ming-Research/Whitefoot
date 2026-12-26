@@ -41,7 +41,7 @@ use super::super::model::{
     BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
     CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
-use super::super::permission::visit_read_bindings;
+use super::super::overlap::recognize::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;
@@ -58,16 +58,18 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A bare truth value and a relation
-/// compared with `==` or `!=` have none: the accepted forms write `is True`
-/// and truth rows applied to relations, which the active grammar does not
-/// admit in a clause, so no program carries those repairs out. A relation of
-/// too many nodes, which the active rules accept, has none yet either. The
-/// switch to the draft's rules (#480) adds them with the programs that do.
+/// refused form that lets the relation form. A relation of too many nodes,
+/// which the active rules accept, has none yet (#480).
 pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
     Some(match reason {
-        RelationRefusal::BareTruth | RelationRefusal::RelationAsValue | RelationRefusal::TooManyNodes => return None,
+        RelationRefusal::TooManyNodes => return None,
+        RelationRefusal::BareTruth => {
+            "name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation"
+        }
+        RelationRefusal::RelationAsValue => {
+            "combine relations with truth rows, each side being a relation such as `flag is True`: write `bnot(bxor(a, b))` for `a == b`, and `bxor(a, b)` for `a != b`"
+        }
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }

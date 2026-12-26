@@ -239,7 +239,6 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at goes
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at goes
-    case create kind walk value dest n => cases kind <;> simp at goes
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at goes
     case goto n =>
       let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (recording reach) body tr single res acts leaves
@@ -264,10 +263,7 @@ private theorem lands_of {t : History} {h : List ObjId} {callers : List (Frame P
   case scopeExit n => exact go n stays
   case call n => exact go n stays.2
   case ret => exact True.intro
-  case create kind walk value dest n =>
-    cases kind
-    · exact go n stays
-    all_goals exact stays.elim
+  case create kind walk value dest n => exact go n stays
   case start n _ => exact go n stays
   case join n =>
     obtain ⟨k, hk, _⟩ := stays

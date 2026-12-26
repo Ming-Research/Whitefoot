@@ -54,7 +54,9 @@ theorem hands_none {xs : List (Strand P)}
 /-- An object's root is the one its kind gives. -/
 theorem object_root {r : Root} {o : ObjId} (h : r.object? = some o) : ∃ k : ObjKind, r = k.root o := by
   cases r <;> cases h
-  exacts [⟨.shared, rfl⟩, ⟨.frozen, rfl⟩, ⟨.word, rfl⟩]
+  · exact ⟨.shared, rfl⟩
+  · exact ⟨.frozen, rfl⟩
+  · exact ⟨.word, rfl⟩
 
 theorem root_object (k : ObjKind) (o : ObjId) : (k.root o).object? = some o := by cases k <;> rfl
 
@@ -75,7 +77,7 @@ theorem state_handles {s : Store} (unique : Unique s)
     rw [List.flatMap_cons, List.flatMap_cons, rest]
     congr 1
     rcases each (r, v) List.mem_cons_self with object | none_
-    · exact (if_pos object).symm
+    · exact (ite_eq_left object).symm
     · have none_ : v.handleList = [] := none_
       show v.handleList = if r.object?.isSome then v.handleList else []
       rw [none_]

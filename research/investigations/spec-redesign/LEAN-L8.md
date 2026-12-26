@@ -1449,7 +1449,7 @@ and a measure overlaps no slot [WIN-2]. The places the entries declare are
 compared, those of a measure included, so a row that writes an element and a
 length inside the same element is refused. With what a call writes,
 `PlaceApart` compares such a word where it is not the length of an element's
-lookup; [1997.md](LEAN-L8/1997.md) gives the limit this leaves. Widening grants no new symbolic read.
+or a segment's lookup ([1997.md](LEAN-L8/1997.md), [2070.md](LEAN-L8/2070.md)). Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -2356,7 +2356,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` states it of both kinds of call: one that runs a body
 (#1993 and #2063, open), and one a row makes in place, of an operation table's
 row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #2009, #2010, #2025, #2026 and #2033) gives only the evaluation of the call's
+its parts are #2010, #2025, #2026, #2033 and #2096) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -2394,11 +2394,11 @@ formal, a length or a value with another tag.
   call is made (L4's validity of a reference), so no other argument leads to
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
-  writes. `callCompared` does not refuse the pair for that word, so here the
-  limit `LookupLengthsRead` is needed until #2070 where the part is a window
-  part, a page or a segment. The limit asks that the other
-  argument's row or contract read the length openly, and `callCompared` then
-  compares the two declared places and refuses the pair.
+  writes. `callCompared` does not refuse the pair for that word. Where the part
+  is a window part or a page, the other argument's row names the length too
+  (`rowLengths`, `StateCallLengths.lean`), and `callCompared` then compares the
+  two declared places and refuses the pair. Of an element or a segment the
+  lookup takes only whether the length admits it (`lookupsKept`).
 - After a new tag, the part lies below a value the row writes through the
   formal, and `callCompared` refuses another argument's write at or below it.
 
@@ -3247,7 +3247,9 @@ every other root, the invariants holding) with the branch's
 `ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
 `AtomicPlacement` requires the new root's place and `StoreRootApart`.
 `.leave` changes only which references the history counts as valid: it ends
-those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)).
+those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)), or,
+of the state an atomic statement opened, those into the object's state
+([1911.md](LEAN-L8/1911.md#what-the-statements-say-of-a-live-reference-2009)).
 
 `StoreRootApart` asks that no root of the state reads under the object's
 store root: none is placed there, and no formal's capture selects a place
@@ -4295,9 +4297,9 @@ its own unless an operation table row gives it. The exchange,
 each with the other's value [OP-11]. A loop's header lists both, and a third
 place of the same root keeps its value. `Act.row` is used only for the
 operation table's rows. An atomic statement whose guard calls a declared
-function has no edge, though the rows carry it out. A
-result list that holds a call has none either, and the rows end outside the
-model there.
+function has no edge, though the rows carry it out. Nor has a call in a result
+list, or a call of a supplied or host function that the rows make through its
+instance (`RowParams.target`), though the rows carry these out too.
 
 A return, and a propagation's failure, that ends its activation at once has
 an edge of its own to an end of the symbolic code (`ExitPoint`,

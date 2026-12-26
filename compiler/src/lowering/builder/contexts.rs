@@ -46,7 +46,7 @@ pub(in crate::lowering) fn permission_site(statement: &CheckedStatement) -> Opti
             ..
         } => Some(call),
         CheckedStatement::Match { .. } => {
-            crate::semantic::permission::conditional_call(statement).map(|call| call.site)
+            crate::semantic::conditional_call(statement).map(|call| call.site)
         }
     }
 }

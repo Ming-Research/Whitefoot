@@ -580,14 +580,11 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | share o dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
-      intro same
-      have read := key_readable reach run live hy hg key
-      rw [same, S.hM1c] at read
-      exact Hold.unheld reach (strand_of reach hy) f.origin read
-    | _ => exact False.elim S.rf.edge
+    refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
+    intro same
+    have read := key_readable reach run live hy hg key
+    rw [same, S.hM1c] at read
+    exact Hold.unheld reach (strand_of reach hy) f.origin read
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | host name args waits d ws n => exact (noHost name args waits d ws n rfl).elim
   | endExecution name args status dest => exact .of_eq (StackOrder.end_store hss)
@@ -874,13 +871,10 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     obtain ⟨_, k, hk, _⟩ := S.rf.edge
     exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
   | create kind w v dest n =>
-    cases kind with
-    | shared =>
-      have h2 := ctlCreate_strands hss
-      rw [S.hM1s] at h2
-      obtain ⟨_, k, hk, _⟩ := S.rf.edge
-      exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
-    | _ => exact False.elim S.rf.edge
+    have h2 := ctlCreate_strands hss
+    rw [S.hM1s] at h2
+    obtain ⟨_, k, hk, _⟩ := S.rf.edge
+    exact set_keys_one (st := st) h2 rfl others (moved (fun _ h => nomatch h) { f with point := n } k rfl rfl hk)
   | share o dest n =>
     have h2 := ctlShare_strands hss
     rw [S.hM1s] at h2

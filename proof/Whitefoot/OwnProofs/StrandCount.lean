@@ -663,7 +663,7 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
   have sharing : ∀ y ∈ m₂.strands, ∀ o ∈ y.holding, Shared m₂ o := by
     intro y hy o ho
     rcases found y hy with rfl | ⟨hy, _⟩ | ⟨hy, _⟩
-    · exact (grew o ho).elim (fun h => mv.shared (old.shared st mem o h)) id
+    · exact (grew o ho).elim (fun h => mv.shared (old.shared st mem o h)) fun h => h
     · exact mv.shared (old.shared y hy o ho)
     · rw [(linked.1 y hy).2.1] at ho
       cases ho

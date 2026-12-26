@@ -139,9 +139,7 @@ theorem control_closed (reach : R.Reached m) (old : AllClosed R m) (stack : st.f
     · exact goes (goto_strands hss) rfl rfl rfl plain next
   | scopeExit es rs n => exact goes (scopeExit_out hss) rfl rfl rfl edge.1 edge.2
   | create kind w v dest n =>
-    cases kind with
-    | shared => exact goes (ctlCreate_strands hss) rfl rfl rfl edge.1 edge.2
-    | _ => exact False.elim edge
+    exact goes (ctlCreate_strands hss) rfl rfl rfl edge.1 edge.2
   | share o dest n => exact goes (ctlShare_strands hss) rfl rfl rfl edge.1 edge.2
   | input dest n => exact goes (ctlInput_strands hss) rfl rfl rfl edge.1 edge.2
   | host name args waits d ws n =>

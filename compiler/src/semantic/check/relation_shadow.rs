@@ -27,7 +27,7 @@ use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, is_generic_numeric_literal};
-use crate::syntax::views::{PlaceSuffix, SyntaxView};
+use crate::syntax::views::{PlaceSuffix, SyntaxView, TruthOperation};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
 };
@@ -40,7 +40,7 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
     Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
@@ -48,13 +48,13 @@ use super::super::{
     RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticLocation, SemanticRule, UnsupportedSemanticFeature,
 };
 use super::super::model::{
-    CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
+    CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
     ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
-use super::super::postcondition::CheckedPostconditionSelector;
+use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -554,10 +554,7 @@ impl Checker<'_, '_> {
                     let Some((place, local)) = root.take() else {
                         continue;
                     };
-                    let in_relation = self.types.declarations.in_range_relation(place)?;
-                    if self.range_read_needs_valid_reference(in_relation) {
-                        self.check_reference_valid(local, place)?;
-                    }
+                    self.check_reference_valid(local, place)?;
                 }
                 Met::Field { .. } => self.judge_access(judged, read)?,
             }
@@ -749,7 +746,7 @@ impl Checker<'_, '_> {
         }
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
-            route: selector.and_then(|selector| selector.route),
+            route: selector.and_then(|selector| selector.route).map(|route| route.tag),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
@@ -988,6 +985,7 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
             tree.production(*child),
             Ok(Production::RangeClause
                 | Production::ClauseExpr
+                | Production::Relation
                 | Production::AffineExpr
                 | Production::CompareOp)
         )
@@ -1096,7 +1094,10 @@ impl Checker<'_, '_> {
         let index = records
             .iter()
             .position(|record| record.block == selector.block)?;
-        let datums = Checker::postcondition_result_datums(&records[index], context.function, selector);
+        let datums = self
+            .types
+            .postcondition_result_datums(&records[index], context.function, selector)
+            .ok()?;
         let check_context = CheckContext {
             active_postcondition: Some(super::PostconditionCheckContext {
                 record: index,
@@ -1107,7 +1108,7 @@ impl Checker<'_, '_> {
         };
         let tree = &self.types.declarations.tree;
         let clause = tree.node_with_path(&selector.block)?;
-        let expression = tree.first_child_with(clause, Production::ClauseExpr).ok()??;
+        let expression = tree.relation(clause).ok()??;
         // A postcondition is keyed by its block and carries its route.
         self.shadow_contract(
             RelationSite {
@@ -1187,7 +1188,7 @@ impl Environment<'_, '_> {
         if tree.production(node).ok()? != Production::ContractDefine {
             return None;
         }
-        tree.first_child_with(node, Production::Expr).ok()?
+        tree.definition(node).ok()
     }
 
     fn parameter_root(&self, declaration: DeclarationId) -> Option<Root> {
@@ -1603,7 +1604,7 @@ impl Env for Environment<'_, '_> {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
-            (Site::Ensures, Root::Result(_)) => (!entry).then_some(Version::Exit),
+            (Site::Ensures, Root::Result(_) | Root::Routed { .. }) => (!entry).then_some(Version::Exit),
             // [MSR-3] a postcondition reads a reference parameter whose row
             // writes it at two versions, and every other parameter at its
             // one version at entry; the entry former names the first kind.
@@ -1656,11 +1657,18 @@ impl Env for Environment<'_, '_> {
             if self.site.site != Site::Ensures {
                 return Err(unbound);
             }
-            let (ordinal, ty) = Checker::active_result_datum(self.site.check_context, &spelling)
+            let datum = Checker::active_result_datum(self.site.check_context, &spelling)
                 .ok_or(unbound)?;
             return Ok(Name::Value {
-                root: Root::Result(ordinal),
-                selected: Selected::Value(ty),
+                root: match datum.route {
+                    Some(PayloadRoute { tag, field, .. }) => Root::Routed {
+                        ordinal: datum.ordinal,
+                        variant: tag,
+                        field,
+                    },
+                    None => Root::Result(datum.ordinal),
+                },
+                selected: Selected::Value(datum.ty),
             });
         }
         let (declaration, class) = self.used(pbase, &VALUE_ROLES).ok_or(unbound)?;
@@ -1949,7 +1957,7 @@ impl Env for Environment<'_, '_> {
     // The switch to the draft's rules (#480) makes this always false: it
     // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // repairs of the three refusals (`repairs::relation_not_formed`).
+    // repair of a relation of too many nodes (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
     }
@@ -2015,21 +2023,11 @@ impl Env for Environment<'_, '_> {
             return Err(Unanswered::Refused(Refusal::NotAValue));
         };
         let spelling = crate::operation_family_spelling(operation).ok_or(Unanswered::Malformed)?;
-        let boolean = [
-            CheckedBooleanOperation::And,
-            CheckedBooleanOperation::Or,
-            CheckedBooleanOperation::ExclusiveOr,
-            CheckedBooleanOperation::Not,
-        ]
-        .into_iter()
-        .find(|operation| operation.spelling() == spelling);
-        if let Some(operation) = boolean {
-            return Ok(CallForm::Connective(match operation {
-                CheckedBooleanOperation::And => Connective::And,
-                CheckedBooleanOperation::Or => Connective::Or,
-                CheckedBooleanOperation::ExclusiveOr => Connective::Xor,
-                CheckedBooleanOperation::Not => Connective::Not,
-            }));
+        if let Some(operation) = TruthOperation::ALL
+            .into_iter()
+            .find(|operation| operation.spelling() == spelling)
+        {
+            return Ok(CallForm::Connective(operation));
         }
         // A type argument the formation reads no numeric type from selects
         // no row whose result is a value of a relation.

@@ -49,6 +49,15 @@ def TypedRoot (R : Realized C P Ty) (H : List (ObjId × Ty)) (xs : List (Strand 
   | .state o, t => (o, t) ∈ H
   | _, _ => False
 
+omit [DecidableEq Ty] in
+/-- An object's root has only the type `H` has of the object. -/
+theorem typed_object {k : ObjKind} {o : ObjId} {t' : Ty}
+    (root : TypedRoot R H xs (k.root o) t') : (o, t') ∈ H := by
+  cases k with
+  | shared => exact root
+  | frozen => exact False.elim root
+  | word => exact False.elim root
+
 /-- Strand `y` is to join strand `i`, which a frame with activation `a`
 started. -/
 def Linked (y : Strand P) (a : ActId) (i : StrandId) : Prop :=

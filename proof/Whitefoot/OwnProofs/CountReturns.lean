@@ -707,9 +707,7 @@ theorem control {ctl : Control P} (exits : ExitsWalkTheirType R)
       · exact root T outer hss back
       · exact last T outer hss back
   | create kind w v dest n =>
-    cases kind with
-    | shared => exact create T hss back
-    | _ => exact False.elim T.row.rf.edge
+    exact create T hss back
   | start entry args dest n walk => exact start T hss back
   | join n => exact join T hss back
   | joinOne dest n => exact joinOne T hss back

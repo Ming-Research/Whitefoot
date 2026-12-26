@@ -253,12 +253,9 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
               intro g' hg'
               exact hF g' (by rw [hfr]; exact List.mem_cons_of_mem _ hg')
           | create kind w v dest n =>
-            cases kind with
-            | shared =>
-              have h2 := ctlCreate_strands hss
-              rw [h2, hM1s]
-              exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
-            | _ => exact False.elim stays
+            have h2 := ctlCreate_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
           | start entry args dest n walk =>
             obtain ⟨S, h2, hSid, hSfr, hSres, hSmode, hScomp, hSresult, hSred, hSwit, hShold⟩ :=
               start_strands hss
