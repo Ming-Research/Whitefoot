@@ -80,16 +80,6 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
-/-- What the relation language reads of a source's types: the second case's,
-and the run of elements a reference to one refers to [REF-4]. -/
-def siteRelSetting : RelSetting :=
-  { secondCaseRelSetting with
-    referent := fun t =>
-      match t with
-      | .ref (.one t) => some (MT.owned t)
-      | .ref (.run _ e) => some (MT.owned (.run false e))
-      | _ => none }
-
 /-- The cells by which a run of the elements of an array or of another run is
 formed [REF-4]: the elements in the order of their offsets, one slot each. -/
 def siteRunCells : TypeCells MT where
@@ -114,9 +104,6 @@ def siteRunCells : TypeCells MT where
 their elements, and the effect rows the source's functions declare. -/
 def siteStateSetting (src : Source) : StateSetting :=
   { secondCaseStateSetting with
-    toRelSetting := siteRelSetting
-    theoryContra := ObligationProblem.contra siteRelSetting
-    theorySup := ObligationProblem.sup siteRelSetting
     rangeCells := some siteRunCells
     rowPaths := declaredRegions src false
     rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>

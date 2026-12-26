@@ -85,7 +85,8 @@ def secondCaseTyped (v : Owned) (t : MT) : Bool :=
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
-[TYPE-12], and those of the plain sequence a range's projection is. -/
+[TYPE-12], and those of the plain sequence a range's projection is, which is
+also what a reference to a run refers to [REF-4]. -/
 def secondCaseRelSetting : RelSetting where
   Ty := MT
   sameTy := MT.same
@@ -115,6 +116,7 @@ def secondCaseRelSetting : RelSetting where
   referent t :=
     match t with
     | .ref (.one t) => some (MT.owned t)
+    | .ref (.run _ e) => some (MT.owned (.run false e))
     | _ => none
   element t :=
     match runOf? t with
@@ -210,6 +212,16 @@ def secondCaseTypeAmong (src : Source) (kids : List Tree) : Option Ty :=
 def secondCaseDecl (src : Source) (name : String) : Option Tree :=
   src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
 
+/-- The type of a reference parameter from what is written after its name: to a
+run of elements in brackets, or to the prelude's `Run`, whose elements may lie
+in several pages, or to one value of the type written [TYPE-8, REF-4]. -/
+def secondCaseRefTy (src : Source) (kids : List Tree) : Option MT :=
+  if hasLeaf kids "[" then (secondCaseTypeAmong src kids).map fun e => MT.ref (.run false e)
+  else
+    match (kids.find? (·.prod == "type")).map fun k => k.tokens.map (·.text) with
+    | some ("Run" :: "<" :: e) => (secondCaseTyOf src e.dropLast).map fun e => MT.ref (.run true e)
+    | _ => (secondCaseTypeAmong src kids).map fun t => MT.ref (.one t)
+
 /-- A function's parameters with their modes and types, and whether each is
 a reference parameter. -/
 def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bool) :=
@@ -218,8 +230,8 @@ def secondCaseParamTys (src : Source) (name : String) : List (String × MT × Bo
     (pl.kids.filter (·.prod == "param")).filterMap fun p =>
       match p.kids with
       | .leaf x :: rest =>
-        (secondCaseTypeAmong src rest).map fun t =>
-          if hasLeaf rest "&" then (x.text, MT.ref (.one t), true) else (x.text, MT.owned t, false)
+        if hasLeaf rest "&" then (secondCaseRefTy src rest).map fun t => (x.text, t, true)
+        else (secondCaseTypeAmong src rest).map fun t => (x.text, MT.owned t, false)
       | _ => none
   | none => []
 
