@@ -569,7 +569,7 @@ theorem run_tracks (d : RowWhole C P Ty) (input : RootTracks d.m.store d.f.act d
       rw [targets]
       refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
       exact ⟨o, kind⟩
-    all_goals simp at atomic
+    all_goals simp [Ev.begun] at atomic
   · rw [d.output_after] at hg
     have before := EntryHolder.earlier_of_unbound d.context d.node.evs write valid hg
     exact input g before valid r (inherited d (fun _ => ⟨write, user⟩) r p)

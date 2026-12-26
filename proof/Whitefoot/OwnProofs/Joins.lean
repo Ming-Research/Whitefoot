@@ -1560,7 +1560,7 @@ theorem final_pass {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bo
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
   final_pass_for hc hf hb (fun _ => trivial) (by
     intro n _ e _
-    cases e <;> exact True.intro)
+    cases e <;> first | exact True.intro | exact fun _ _ => True.intro)
 
 theorem FinalPass.atNode (h : FinalPass allow tc pr b po extra) {j : Nat} (hj : j < b.nodes.length) :
     Recorded tc pr b extra po j := by rw [h.run]; exact recorded tc pr b extra hj

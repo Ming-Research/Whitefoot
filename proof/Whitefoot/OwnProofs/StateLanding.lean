@@ -2720,7 +2720,7 @@ theorem begun_names (d : RowWhole C P Ty) {x : String} {q : RPlace Ty} {gs : Ato
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at control
-  obtain ⟨x', q', gs', last', named⟩ := Hold.begin_ctl control
+  obtain ⟨x', q', gs', last', named⟩ := begin_ctl control
   rw [last] at last'
   cases last'
   exact named
@@ -2743,7 +2743,7 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   have np : d.node.evs.any Ev.isTailCall = false := by rw [only]; rfl
   have writes : d.node.evs.flatMap refWrites = (Ev.atomicBegin x q gs).begun := by
     rw [only]
-    simp [refWrites, Ev.boundRefs]
+    simp [refWrites, Ev.boundRefs, Ev.begun]
   have nd := Body.binders_nodup (by
     have form := d.reached.1.2.1
     simp only [programFormed, Bool.and_eq_true] at form

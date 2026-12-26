@@ -414,6 +414,7 @@ theorem stackHolding_cons {C P Ty : Type} {R : Realized C P Ty} {store : Store} 
         simp only [hA, ↓reduceIte, hl] at h
         exact .inr (.inr ⟨x, rfl, rfl, h⟩)
 
+omit [DecidableEq Ty] in
 /-- A statement holds an object: its target. -/
 theorem holds_target {store : Store} {act : ActId} {b : Body Ty} {x : String} {objs : List ObjId}
     (h : ExitFacts.NamesAll store act x (b.statementBinders x) objs) :

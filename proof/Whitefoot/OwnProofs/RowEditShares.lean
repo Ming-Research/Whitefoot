@@ -535,9 +535,10 @@ theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : Strin
     y0 ≠ k.h.name ∧ (∀ x, y0 ≠ entryName x) ∧ ∀ x ∈ d.b.atomicBinders, y0 ≠ x := by
   have clause : y0 ∈ k.e.boundRefs ∨ (∃ t, d.b.decl? y0 = some (t, .own)) ∨
       (d.b.decl? y0 = none ∧ isEntryName y0 = false) := by
-    rcases write with bound | ⟨p, g, he⟩ | other
+    rcases write with bound | begun | other
     · exact Or.inl bound
-    · exact (nonread (k.beginReads y0 p g he)).elim
+    · obtain ⟨x, p, g, _, he, _⟩ := Ev.begin_of_begun begun
+      exact (nonread (k.beginReads x p g he)).elim
     · exact Or.inr other
   have atomicNo := binding_write_apart k.event_mem (fun y p g he => nonread (k.beginReads y p g he)) write
   obtain ⟨tn, hdecl⟩ := RowEditClass.qualified_ref k.witness.1.2.2.2.2.1

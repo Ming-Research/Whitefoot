@@ -1576,11 +1576,11 @@ theorem open_fit {c : Ctx Ty} {entry after : Store} {act : ActId} {node : Node T
     split
     · rename_i heq
       intro hz
-      rw [mem_ite_nil hz, heq]
+      rw [mem_ite_nil hz]
       exact List.mem_singleton_self _
     · rename_i heq
       intro hz
-      rw [mem_ite_nil hz, heq]
+      rw [mem_ite_nil hz]
       exact List.mem_singleton_self _
     · intro hz
       simp at hz

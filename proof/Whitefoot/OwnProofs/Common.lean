@@ -192,11 +192,11 @@ theorem flatMap_member_unique {α β : Type} {l : List α} {f : α → List β} 
   | cons z zs ih =>
     rw [List.flatMap_cons] at nd
     obtain ⟨_, rest, apart⟩ := List.nodup_append.mp nd
-    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hc with rfl | hc
-    · rfl
-    · exact (apart x hx x (List.mem_flatMap.mpr ⟨c, hc, hy⟩) rfl).elim
-    · exact (apart x hy x (List.mem_flatMap.mpr ⟨a, ha, hx⟩) rfl).elim
-    · exact ih rest ha hc
+    rcases List.mem_cons.mp ha with ea | ha' <;> rcases List.mem_cons.mp hc with ec | hc'
+    · exact ea.trans ec.symm
+    · exact (apart x (ea ▸ hx) x (List.mem_flatMap.mpr ⟨c, hc', hy⟩) rfl).elim
+    · exact (apart x (ec ▸ hy) x (List.mem_flatMap.mpr ⟨a, ha', hx⟩) rfl).elim
+    · exact ih rest ha' hc'
 
 theorem flatMap_member_nodup {α β : Type} {l : List α} {f : α → List β} (nd : (l.flatMap f).Nodup) {a : α}
     (ha : a ∈ l) : (f a).Nodup := by
@@ -222,6 +222,7 @@ theorem Body.mem_statementBinders {Ty : Type} {b : Body Ty} {x y : String} :
     obtain ⟨e, he, mem⟩ := List.mem_flatMap.mp mem
     cases e with
     | atomicBegin z h g =>
+      replace mem : y ∈ (if z == x then g.beside.map (·.1) else []) := mem
       split at mem
       · rename_i same
         obtain rfl : z = x := beq_iff_eq.mp same
@@ -310,7 +311,8 @@ theorem AState.mem_bindStates {Ty : Type} {a : AState Ty} {ns : List (String × 
   | cons y ys ih =>
     show h ∈ ((a.bindRef y.1 [.path ⟨.state y.1, []⟩]).bindStates ys).holders ↔ _
     rw [ih]
-    simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton, List.mem_cons, bne_iff_ne, ne_eq]
+    simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_cons, List.not_mem_nil, or_false,
+      bne_iff_ne, ne_eq]
     constructor
     · rintro (⟨⟨old, ne⟩ | rfl, others⟩ | ⟨z, hz, rfl⟩)
       · refine .inl ⟨old, ?_⟩

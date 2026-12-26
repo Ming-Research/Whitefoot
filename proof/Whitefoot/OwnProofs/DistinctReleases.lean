@@ -861,7 +861,7 @@ theorem node (d : ReleaseSite Ty) (c : Ctx Ty) (names : SourceNames c.body)
     obtain ⟨hc, hw⟩ := Bool.and_eq_true_iff.mp hp
     have head := event (d := d) (k := k) (later := es.flatMap Ev.valueWrites)
       ha names e (clean [] e es rfl) hw (by cases e <;> first | exact hc | rfl)
-    have hg := ha.event c e ⟨formed _ List.mem_cons_self, by cases e <;> trivial⟩
+    have hg := ha.event c e ⟨formed _ List.mem_cons_self, by cases e <;> first | trivial | exact fun _ _ => trivial⟩
     have rest := ih (k + 1) _ hg (fun f hf => formed f (List.mem_cons_of_mem _ hf)) tail
       (fun pre f post he => clean (e :: pre) f post (by rw [he]; rfl))
     have both := combine head rest

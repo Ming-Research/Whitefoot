@@ -24,8 +24,8 @@ variable {Ty : Type} [DecidableEq Ty]
 
 /-- A begin reads, then writes each binding it names. -/
 theorem begin_shape (c : Ctx Ty) (a : AState Ty) (k : Nat) (n : String) (p : RPlace Ty) (g : AtomicHead Ty) :
-    ∃ lead, evAccesses kw c a k (.atomicBegin n p g) =
-        lead ++ (Ev.atomicBegin n p g).begun.map fun y => ⟨.write, [bindingLoc y], false, none, none⟩ ∧
+    ∃ lead : List (SAccess Ty), evAccesses kw c a k (.atomicBegin n p g) =
+        lead ++ (Ev.atomicBegin n p g).begun.map (fun y => ⟨.write, [bindingLoc y], false, none, none⟩) ∧
       ∀ sa ∈ lead, sa.kind = .read := by
   refine ⟨(g.named n p).flatMap fun y => resolveAccesses kw c a y.2 ++
     [⟨.read, resolve a y.2, false, some y.2, none⟩], ?_, ?_⟩
@@ -113,20 +113,23 @@ theorem listed_alike {P : Type} {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {s
       ∃ store es o' hd n, res = .ok store es (.atomicBegin o' hd n) ∧ z ∈ node.evs.flatMap Ev.begun ∧
         store.root? (.binding act z) = some (.ref ⟨.state o, []⟩ ks)) :
     c.body.decl? x = c.body.decl? y := by
-  have into : ∀ z, z = x ∨ z = y → (o, c.body.decl? z) ∈
-      c.body.statesNamed st act c.body.atomicBinders ++
-        (match res with
-          | .ok store _ (.atomicBegin ..) => c.body.statesNamed store act (node.evs.flatMap Ev.begun)
-          | _ => []) := by
-    intro z hz
-    obtain ⟨ks, ⟨mem, root⟩ | ⟨store, es, o', hd, n, eq, mem, root⟩⟩ := listed z hz
-    · exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨z, mem, by simp [root]⟩)
-    · rw [eq]
-      exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨z, mem, by simp [root]⟩)
+  have both : ∀ named : List (ObjId × Option (Ty × BindMode)),
+      (named.all fun x => named.all fun y => x.1 != y.1 || x.2 == y.2) = true →
+      (∀ z, z = x ∨ z = y → (o, c.body.decl? z) ∈ named) → c.body.decl? x = c.body.decl? y := by
+    intro named all into
+    have same := List.all_eq_true.mp (List.all_eq_true.mp all _ (into x (.inl rfl))) _ (into y (.inr rfl))
+    simpa using same
+  have old : ∀ z ks, z ∈ c.body.atomicBinders → st.root? (.binding act z) = some (.ref ⟨.state o, []⟩ ks) →
+      (o, c.body.decl? z) ∈ c.body.statesNamed st act c.body.atomicBinders := fun z ks mem root =>
+    List.mem_filterMap.mpr ⟨z, mem, by simp [root]⟩
   unfold rowNamesAlike at h
   dsimp only at h
-  have both := List.all_eq_true.mp (List.all_eq_true.mp h _ (into x (.inl rfl))) _ (into y (.inr rfl))
-  simpa using both
+  refine both _ h fun z hz => ?_
+  obtain ⟨ks, ⟨mem, root⟩ | ⟨store, es, o', hd, n, eq, mem, root⟩⟩ := listed z hz
+  · exact List.mem_append_left _ (old z ks mem root)
+  · clear listed
+    subst eq
+    exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨z, mem, by simp [root]⟩)
 
 end Shape
 
@@ -182,7 +185,7 @@ theorem begin_slot (only : d.node.evs = [.atomicBegin n p g]) :
         x.access.place = .binding d.f.act y := by
   obtain ⟨lead, shape, reads⟩ := begin_shape (kw := d.widths) d.context d.input 0 n p g
   have whole : nodeAccesses d.widths d.context d.input d.node.evs =
-      lead ++ (Ev.atomicBegin n p g).begun.map fun y => ⟨.write, [bindingLoc y], false, none, none⟩ := by
+      lead ++ (Ev.atomicBegin n p g).begun.map (fun y => ⟨.write, [bindingLoc y], false, none, none⟩) := by
     rw [only]
     simp only [nodeAccesses, nodeAccessesFrom, List.append_nil]
     exact shape
@@ -229,7 +232,7 @@ theorem begin_access (only : d.node.evs = [.atomicBegin n p g]) {y : String}
       List.mem_append_right _ hy⟩)
   obtain ⟨v, inV⟩ := record_access d.toRowRun record
   obtain ⟨kind, place, _⟩ := v.advance.binding_write inV
-  exact ⟨v, by rw [kind]; exact fun h => by cases h, place, ts, base, inV⟩
+  exact ⟨v, fun h => by rw [kind] at h; cases h, place, ts, base, inV⟩
 
 /-- An access of a begin that is no read writes a binding the begin names, and
 records it. -/

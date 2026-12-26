@@ -621,7 +621,7 @@ theorem valid_before (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {p
       obtain ⟨_, count', row', path', _⟩ := d.finalBoundary
       rw [(path.same_cut d.f.point path' (count.trans count'.symm)).2]
       exact d.toRowRun.binds_of_refWrites (List.mem_flatMap.mpr ⟨_, inNode, List.mem_append_right _ ha⟩)
-    | _ => simp at ha
+    | _ => simp [Ev.begun] at ha
 
 /-- The reference variable a formed place goes through is a user's, valid at
 the event. -/

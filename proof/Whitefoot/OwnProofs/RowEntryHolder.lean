@@ -134,14 +134,14 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     · split <;> first | exact hs | exact hs.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
   | read | test | storeRef | branch | transfer | join => exact ha
-  | formRef x p => exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs] using free) p
+  | formRef x p => exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs, Ev.begun] using free) p
   | formRange x p lo hi =>
     simp only [evStep, formRange]
     split
     · exact ha
-    · exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _
+    · exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs, Ev.begun] using free) _
   | formEntries x m keys i =>
-    have ne : h.name ≠ x := by simpa [refWrites, Ev.boundRefs] using free
+    have ne : h.name ≠ x := by simpa [refWrites, Ev.boundRefs, Ev.begun] using free
     simp only [evStep]
     split
     · unfold AState.bindEntries
@@ -157,7 +157,7 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
       have ne : h.name ≠ x := by
         intro eq
         apply free
-        simp only [refWrites, Ev.boundRefs, List.append_nil]
+        simp only [refWrites, Ev.boundRefs, Ev.begun, List.append_nil]
         exact List.mem_map.mpr ⟨(x, i), mem, eq.symm⟩
       exact hs.bindRef ne _ _
   | select | destructure =>

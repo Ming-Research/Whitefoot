@@ -74,6 +74,24 @@ theorem BeginTarget.begins {g : Frame P} {x : String} (h : BeginTarget R g x) : 
   exact ⟨fn, j, b, node, h1, h2, h3, _, last, Ev.target_begun x p gd⟩
 
 omit [Code C P] [DecidableEq Ty] in
+/-- A binding of the statement a frame at a node begins is one the node's last
+event names. -/
+theorem beginAt_mem {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x' : String} {e : Ev Ty}
+    (hg : R.nodeOf g.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (hlast : node.evs.getLast? = some e) (hB : BeginAt R g x') : x' ∈ e.begun := by
+  obtain ⟨fn2, j2, b2, node2, hn2, hb2, hnd2, e2, hl2, mem⟩ := hB
+  have e3 : (fn, j) = (fn2, j2) := Option.some.inj (hg.symm.trans hn2)
+  have efn : fn = fn2 := (Prod.mk.inj e3).1
+  have ej : j = j2 := (Prod.mk.inj e3).2
+  rw [← efn] at hb2
+  have eb : b = b2 := Option.some.inj (hb.symm.trans hb2)
+  rw [← eb, ← ej] at hnd2
+  have en : node = node2 := Option.some.inj (hn.symm.trans hnd2)
+  rw [← en] at hl2
+  rw [Option.some.inj (hlast.symm.trans hl2)]
+  exact mem
+
+omit [Code C P] [DecidableEq Ty] in
 /-- The binding a frame is open at is a binder of its body. -/
 theorem OpenAt.binder {g : Frame P} {x : String} (h : OpenAt R g x) :
     ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by

@@ -951,7 +951,7 @@ theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     · exact (nonread (RowEditEvents.allRead_resolveAccesses c st y.2 sa m)).elim
     · exact (nonread rfl).elim
     · exact (path y.1 rfl).elim
-  | _ => simp [refWrites, Ev.boundRefs]
+  | _ => simp [refWrites, Ev.boundRefs, Ev.begun]
 
 end Accesses
 
@@ -1773,7 +1773,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (assign_held clean hr) hr
         obtain ⟨found', member, passed⟩ := lift sU found valid
-        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs])
+        refine ⟨h, found', passes_of inside0 member valid (by simp [refWrites, Ev.boundRefs, Ev.begun])
           (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl, List.append_nil] at hy
@@ -1806,7 +1806,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (update_checked clean) hr
         refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
-          (by simp [refWrites, Ev.boundRefs]) (fun _ _ he => by cases he) ?_⟩
+          (by simp [refWrites, Ev.boundRefs, Ev.begun]) (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl, List.append_nil] at hy
         exact answers_read (RowEditEvents.allRead_resolveAccesses _ _ _ y hy)
@@ -1836,7 +1836,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         cases hp
         obtain ⟨h, found, valid⟩ := held_valid (swap_checked clean) hr
         refine ⟨h, found, passes_of inside0 (List.mem_of_find?_eq_some found) valid
-          (by simp [refWrites, Ev.boundRefs]) (fun _ _ he => by cases he) ?_⟩
+          (by simp [refWrites, Ev.boundRefs, Ev.begun]) (fun _ _ he => by cases he) ?_⟩
         intro y hy
         rw [hl] at hy
         rcases List.mem_append.mp hy with hy | hy
@@ -1851,7 +1851,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
         have member := List.mem_of_find?_eq_some found
         have named : h.name = r := by simpa using List.find?_some found
         obtain ⟨steps, shape, ref⟩ := RowBinding.holder_shape hr
-        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs], fun _ _ he => (by cases he),
+        refine ⟨h, found, member, valid, by simp [refWrites, Ev.boundRefs, Ev.begun], fun _ _ he => (by cases he),
           fun j hj y hy _ l' hl' => ?_⟩
         rw [inside0, List.getElem?_append_left hj, hl] at hy
         rcases before_last hy with hy | rfl | rfl | ⟨rfl, rfl⟩
@@ -2272,7 +2272,7 @@ theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e 
         rw [evEvents] at len
         simp only [List.length_append, List.length_cons, List.length_nil] at len
         omega
-      | _ => simp at atomic
+      | _ => simp [Ev.begun] at atomic
   have inputs := input_append d.toRowRun pre (e :: mid)
   have whole : pre ++ e :: mid = pre' := by rw [hmid]; simp
   rw [whole] at inputs

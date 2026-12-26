@@ -131,7 +131,7 @@ theorem filled_kept (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
     · exact notP above
     obtain ⟨pre, op, dest, post, s, prior, events, boundary, ⟨k, window⟩, sa, atEvent, kind, written⟩ :=
       EntryOccupancy.word_write d x nr hT ne place
-    have carried := RowShares.carried_of_unwritten atEvent (by simp [refWrites, Ev.boundRefs]) survives
+    have carried := RowShares.carried_of_unwritten atEvent (by simp [refWrites, Ev.boundRefs, Ev.begun]) survives
     obtain ⟨G, entry⟩ := d.shares
     have shared := RowShares.shared_of_witnesses
       (RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior boundary)
@@ -436,7 +436,7 @@ theorem holder_before (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     · exact bound
     · cases e with
       | atomicBegin n q g => exact absurd ⟨n, q, g, rfl⟩ begins
-      | _ => simp at atomic
+      | _ => simp [Ev.begun] at atomic
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp bound
   have within := (List.getElem?_eq_some_iff.mp hi).1
   obtain ⟨y, ts, base, source⟩ := d.toRowRun.source_records.1 pre e post split i h.name hi

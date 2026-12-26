@@ -456,7 +456,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
   | atomicBegin x q gd =>
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
-    exact (access (by simpa using List.flatMap_eq_nil_iff.mp h.1 y hy)).place
+    exact (access (by simpa using List.filterMap_eq_nil_iff.mp h.1 y hy)).place
   | storeRef | scopeExit | transfer | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent

@@ -124,7 +124,7 @@ theorem begin_input {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hold
     (survives : x.SurvivesTo h) (fresh : h.name ∉ (Ev.atomicBegin n q g).begun) : h ∈ d.input.holders := by
   obtain ⟨mem, valid⟩ := begin_output only survives
   exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n q g]
-    (by simpa [refWrites, Ev.boundRefs] using fresh) valid mem
+    (by simpa [refWrites, Ev.boundRefs, Ev.begun] using fresh) valid mem
 
 /-- What a reference that survives an atomic begin's binding write and that
 the begin does not name selects is no object's state: the reference was valid
@@ -326,7 +326,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   exact RowEditAccess.Case.keeps_selected (d := d)
     ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly carried,
-      (fun n q g he => by rw [he] at writes; simp [refWrites] at writes), shared, hc.1,
+      (fun n q g he => by rw [he] at writes; exact writes (List.mem_append_right _ (Ev.target_begun n q g))), shared, hc.1,
       RowEditAccess.answers_of_survives events mem popOnly hc.2.2.1 hc.2.1,
       hc.2.1, (fun m => hc.2.2.2 (List.mem_append_left _ m)), hw'⟩
     read known hd

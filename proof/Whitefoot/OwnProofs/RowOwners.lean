@@ -2384,7 +2384,7 @@ private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
       · obtain ⟨q, hq⟩ := atomic_held hc hl ha
         rw [hq] at hv
         cases hv
-    all_goals simp at ha
+    all_goals simp [Ev.begun] at ha
 
 /-- A pending destination that was live before the node's last event, of a
 call, a creation, a further handle or a join, has a primitive declared type. -/

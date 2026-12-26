@@ -482,7 +482,8 @@ private theorem taken_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (
     · exact .nil
   | atomicBegin x p guard =>
     simp only [evAccesses]
-    exact .append (taken_resolve c a _ a p) (.cons (taken_other (by simp)) (.cons (taken_other (by simp)) .nil))
+    exact .append (.flatMap fun y _ => .append (taken_resolve c a _ a y.2) (.cons (taken_other (by simp)) .nil))
+      (writes _ _ (fun _ => rfl) _)
   | read p =>
     simp only [evAccesses]
     exact .append (taken_resolve c a _ a p) (taken_valueRead c a _ a p)

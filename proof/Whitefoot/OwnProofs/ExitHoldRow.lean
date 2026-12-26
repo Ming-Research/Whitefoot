@@ -27,42 +27,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 
 /-! ## What the control of a row says -/
 
-/-- A begin the control `controlMatches` admits ends a node whose last event begins the
-statement, whose target's binding references the target and whose bindings name the
-objects the statement holds. -/
-theorem begin_ctl {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
-    {o : ObjId} {hd : Atomic} {n : P}
-    (hc : controlMatches c fn prog nodeOf val st0 evs store act (.atomicBegin o hd n) = true) :
-    ∃ x h g, evs.getLast? = some (Ev.atomicBegin x h g) ∧
-      NamesAll store act x (Ev.atomicBegin x h g).begun (hd.held o) := by
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  cases hl : evs.getLast? with
-  | none => simp [hl] at hc
-  | some e =>
-    cases e
-    case atomicBegin x h g =>
-      simp only [hl, Bool.and_eq_true, beq_iff_eq] at hc
-      obtain ⟨_, ⟨⟨root, _⟩, len, zips⟩, _⟩ := hc
-      have fellow : ∀ {y q i}, ((y, q), i) ∈ g.beside.zip hd.beside →
-          store.root? (.binding act y) = some (.ref ⟨.state i, []⟩) := by
-        intro y q i mem
-        have both := List.all_eq_true.mp zips _ mem
-        simp only [Bool.and_eq_true, beq_iff_eq] at both
-        exact both.1
-      refine ⟨x, h, g, rfl, ⟨o, rfl, root⟩, fun y hy => ?_, fun i hi => ?_⟩
-      · rcases Ev.mem_begun.mp hy with rfl | ⟨q, mem⟩
-        · exact ⟨o, hd.target_mem_held o, root⟩
-        · obtain ⟨i, hi, both⟩ := zip_of_left len mem
-          exact ⟨i, Atomic.mem_held.mpr (.inr hi), fellow both⟩
-      · rcases Atomic.mem_held.mp hi with rfl | mem
-        · exact ⟨x, Ev.target_begun x h g, root⟩
-        · obtain ⟨⟨y, q⟩, hy, both⟩ := zip_of_right len mem
-          exact ⟨y, Ev.mem_begun.mpr (.inr ⟨q, hy⟩), fellow both⟩
-    all_goals simp [hl] at hc
-
 /-- The function an event calls or starts has a body. -/
 theorem entry_body {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} {f : Nat} (ct : callsTyped tc prog = true)
@@ -175,24 +139,6 @@ theorem not_open_of_closed {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
   obtain ⟨_, _, hl', _⟩ := openAt_node hg hb h
   rw [hl] at hl'
   cases hl'
-
-omit [Code C P] [DecidableEq Ty] in
-/-- A binding of the statement a frame at a node begins is one the node's last
-event names. -/
-theorem beginAt_mem {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x' : String} {e : Ev Ty}
-    (hg : R.nodeOf g.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (hlast : node.evs.getLast? = some e) (hB : BeginAt R g x') : x' ∈ e.begun := by
-  obtain ⟨fn2, j2, b2, node2, hn2, hb2, hnd2, e2, hl2, mem⟩ := hB
-  have e3 : (fn, j) = (fn2, j2) := Option.some.inj (hg.symm.trans hn2)
-  have efn : fn = fn2 := (Prod.mk.inj e3).1
-  have ej : j = j2 := (Prod.mk.inj e3).2
-  rw [← efn] at hb2
-  have eb : b = b2 := Option.some.inj (hb.symm.trans hb2)
-  rw [← eb, ← ej] at hnd2
-  have en : node = node2 := Option.some.inj (hn.symm.trans hnd2)
-  rw [← en] at hl2
-  rw [Option.some.inj (hlast.symm.trans hl2)]
-  exact mem
 
 omit [Code C P] [DecidableEq Ty] in
 /-- The statement a node's last event begins is the only statement a frame at the node

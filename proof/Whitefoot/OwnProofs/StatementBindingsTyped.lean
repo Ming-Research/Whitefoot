@@ -49,7 +49,7 @@ structure BindersTyped (R : Realized C P Ty) (m : Machine P) : Prop where
 
 /-- A store changed only by writes of values that hold no reference, and by dropped
 activations, held each reference it holds before. -/
-theorem plain_back {s t : Store} (h : StackOrder.Plain s t) {r : Root} {q : Place} {ks : List KeySet}
+theorem plain_back {s t : Store} (h : StackOrder.Plain s t) {r : Root} {q : Place} {ks : List Place}
     (hr : t.root? r = some (.ref q ks)) : s.root? r = some (.ref q ks) := by
   revert hr
   induction h with

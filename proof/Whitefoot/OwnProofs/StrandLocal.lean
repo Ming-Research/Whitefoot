@@ -805,7 +805,7 @@ Only the global well-formedness of range references is a premise. -/
 theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
     (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {val val' : Valuation}
     {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
-    {holes releasing : List Place} {a : AState Ty} {waiting : Option (String × Place)}
+    {holes releasing : List Place} {a : AState Ty} {waiting : List (String × Place)}
     (hact : ∀ n, Z (.binding act n))
     (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
     (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i))

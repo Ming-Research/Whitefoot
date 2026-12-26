@@ -670,7 +670,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
         have early : (RowEvent.accesses w.prior).length < (RowEvent.accesses prior').length := by omega
         exact notBound (RowAccess.later_binds_to x w cut' lt early htail ⟨ts', base', recordW⟩)
       · have hat : ∃ y p g, e' = .atomicBegin y p g := by
-          cases e' <;> first | exact ⟨_, _, _, rfl⟩ | (simp at atom)
+          cases e' <;> first | exact ⟨_, _, _, rfl⟩ | (simp [Ev.begun] at atom)
         obtain ⟨y, p, g, rfl⟩ := hat
         have only := d.toRowRun.atomic_only he'node
         have eIn : e ∈ [Ev.atomicBegin y p g] := by rw [← only]; exact he
