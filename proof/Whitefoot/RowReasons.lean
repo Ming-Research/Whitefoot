@@ -4,11 +4,11 @@ import Whitefoot.StuckOwners
 /-!
 # The reasons and the points a source's rows give
 
-Chapter 12 has twenty-five of the reasons a strand can be stuck for
+Chapter 12 has twenty-four of the reasons a strand can be stuck for
 (`contextTexts`). Twelve of them no execution of a source's code gives, for
 what the code is: a strand that runs a row has a frame, no site accumulates a
 cell, no row makes a host call, and a site's members are call statements of
-the source (`codeStops`). The other thirteen are of joins, of atomic
+the source (`codeStops`). The other twelve are of joins, of atomic
 statements and of guards (`joinStops`, `statementStops`, `guardStops`).
 
 This file reads the rows for it: each reason a row gives has an owner and is
@@ -43,12 +43,13 @@ def joinStops : List String :=
    "a join point of no binding statement's starting call",
    "a join in a function that starts no whole statement"]
 
-/-- The reasons of an atomic statement's beginning [SHARE-2]. -/
+/-- The reasons of an atomic statement's beginning [SHARE-2]. That its
+handle's place holds a handle is a fact of the place's type, which `stopTable`
+gives part L3, as it does for a share. -/
 def statementStops : List String :=
   ["an atomic statement inside another",
    "an atomic statement on an object every handle of which has ended",
-   "an atomic statement on no object",
-   "an atomic statement's handle place that holds no handle"]
+   "an atomic statement on no object"]
 
 /-- The reasons of an atomic statement's guard [SHARE-2, SHARE-3]. -/
 def guardStops : List String :=
