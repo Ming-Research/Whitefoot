@@ -229,10 +229,12 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
             &format!("fn keep{cells} pure contract {{ {requirement} }} {{ return unit; }}"),
         )
     };
-    let verdict = |items: &str| judge(&format!("{}{MAIN}", laid_out(items)), RuleSet::Draft);
+    // The layout is made by the active grammar, which has neither conclusion.
+    let place = "a^[k] <= 7_u64";
+    let verdict = |items: String, conclusion: &str| judge(&format!("{}{MAIN}", laid_out(&items).replace(place, conclusion)), RuleSet::Draft);
     for conclusion in ["a^[k] +defined 1_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)"] {
-        for (side, items) in [("promised", promised(conclusion)), ("required", required(conclusion))] {
-            let failure = verdict(&items).expect_err(side);
+        for (side, items) in [("promised", promised(place)), ("required", required(place))] {
+            let failure = verdict(items, conclusion).expect_err(side);
             assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
             assert_eq!(failure.kind_name(), Some("UnjudgedBinding"), "{side}: {conclusion}: {failure}");
         }
@@ -261,10 +263,10 @@ fn a_waiting_call_uses_the_contract_the_parameter_states() {
     let direct = "let built = build(n: n);";
     let started = "let begun = spawn build(n: n); let built = begun;";
     let mut programs = Vec::new();
-    for call in [direct, started] {
+    for (call, site) in [(direct, "build(n: n)"), (started, "spawn build(n: n)")] {
         programs.extend([
             ("both", program(both, both, call), Accepted),
-            ("the requirement open", program(both, "ensures r <= 20_u64;", call), Rejected("REL-6", "build(n: n)")),
+            ("the requirement open", program(both, "ensures r <= 20_u64;", call), Rejected("REL-6", site)),
             ("only the supplied function promises", program("requires n <= 10_u64;", both, call), Rejected("REL-6", "")),
         ]);
     }
