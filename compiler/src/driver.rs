@@ -1169,7 +1169,7 @@ pub enum CheckOutcome {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TaskKind {
     /// A definition that no longer repeats its interface declaration
-    /// [MOD-7].
+    /// [MOD-7], in the draft [MOD-15].
     Definition,
     /// A function body, such as one whose call a changed declaration no
     /// longer admits.
@@ -1559,7 +1559,7 @@ fn impact_task(
     let implementation = item
         .is_some_and(|(record, _, _)| records[*record].role() == crate::SourceRole::Implementation);
     let kind = match (implementation, &function) {
-        (true, Some(_)) if failure.rule_id() == Some("MOD-7") => TaskKind::Definition,
+        (true, Some(_)) if failure.kind_name() == Some("Correspondence") => TaskKind::Definition,
         (true, Some(_)) => TaskKind::Body,
         _ => TaskKind::Declaration,
     };

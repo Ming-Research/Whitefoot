@@ -181,6 +181,7 @@ fn check_inventory(
                     inventory_ordinal,
                     mechanical_fix,
                 },
+                unformed: None,
             }));
         }
         let Some(record_index) = declaration_by_role.get(role_index).and_then(|entry| *entry)
@@ -260,6 +261,7 @@ fn check_inventory(
                         conflicts: Vec::new(),
                         mechanical_fix: COLLIDES_WITH_MODULE,
                     },
+                    unformed: None,
                 }));
             }
         }
@@ -403,6 +405,7 @@ fn match_binder_issue(
                 earlier_binder,
                 arm_entry_conflicts,
             },
+            unformed: None,
         }));
     }
     Ok(None)
@@ -652,6 +655,7 @@ fn collision(
             conflicts,
             mechanical_fix,
         },
+        unformed: None,
     }
 }
 

@@ -219,7 +219,7 @@ const PENDING_REFERENT: &str = r#"fn worker() -> out: u8 pure waits {
 fn main() -> status: std::process::ExitStatus pure waits {
   let pending = spawn worker();
   invariant ready: pending >= 0_u8 {
-    use 0 times (pending^.len >= 0_u64);
+    use (pending^.len >= 0_u64);
   }
   let other = 1_u8;
   let seen = pending;
@@ -235,7 +235,8 @@ fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
 #[test]
 fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
+    let multiplied = available.replace("use (", "use 0 times (");
+    assert_rule_kind(multiplied.as_bytes(), SemanticRule::Prf1, |kind| {
         matches!(
             kind,
             SemanticIssueKind::InvalidSourceProof {
@@ -244,8 +245,7 @@ fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
             }
         )
     });
-    let premise = available.replace("0 times ", "");
-    assert_rule_kind(premise.as_bytes(), SemanticRule::Prf1, |kind| {
+    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
         matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
     });
 }

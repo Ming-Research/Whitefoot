@@ -90,7 +90,7 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             if tree.has_fixed(template.node, FixedTerminal::Opaque)? {
-                return self.types.declarations.issue_node(
+                let refused = self.types.declarations.issue_node(
                     SemanticRule::Type11,
                     first,
                     SemanticIssueKind::InvalidTypeInvariant {
@@ -98,6 +98,7 @@ impl<'unit> Checker<'_, 'unit> {
                         mechanical_fix: TYPE11_DROP_OPAQUE,
                     },
                 );
+                return self.types.declarations.formed(refused, 4);
             }
             for field in tree.children_with(template.node, Production::Field)? {
                 if tree.has_fixed(field, FixedTerminal::Public)?
@@ -109,7 +110,7 @@ impl<'unit> Checker<'_, 'unit> {
                         .tree
                         .direct_token_with(field, crate::TerminalPredicate::Identifier)?
                         .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-                    return self.types.declarations.issue_node(
+                    let refused = self.types.declarations.issue_node(
                         SemanticRule::Type11,
                         field,
                         SemanticIssueKind::TypeInvariantWritableField {
@@ -120,6 +121,7 @@ impl<'unit> Checker<'_, 'unit> {
                             mechanical_fix: super::repairs::INVARIANT_FIELD_READONLY,
                         },
                     );
+                    return self.types.declarations.formed(refused, 4);
                 }
             }
             if generic {
@@ -240,14 +242,15 @@ impl<'unit> Checker<'_, 'unit> {
     /// [TYPE-11] the rejection of `invariant`, whose name an earlier one of
     /// its struct has.
     fn repeated_type_invariant_name<T>(&self, invariant: NodeId) -> Result<T, CheckStop> {
-        self.types.declarations.issue_node(
+        let refused = self.types.declarations.issue_node(
             SemanticRule::Type11,
             invariant,
             SemanticIssueKind::InvalidTypeInvariant {
                 reason: "another type invariant of its struct has its name",
                 mechanical_fix: TYPE11_RENAME_THE_INVARIANT,
             },
-        )
+        );
+        self.types.declarations.formed(refused, 4)
     }
 
     /// The new formation of `invariant` over a value of `nominal` [REL-3],
@@ -1187,15 +1190,16 @@ impl TypeContext<'_> {
         invariant: NodeId,
         expanded: ExpandedClauseExpression,
     ) -> Result<RelationTemplate, CheckStop> {
-        let invalid = |reason, mechanical_fix| {
-            self.declarations.issue_node(
+        let invalid = |condition, reason, mechanical_fix| {
+            let refused = self.declarations.issue_node(
                 SemanticRule::Type11,
                 invariant,
                 SemanticIssueKind::InvalidTypeInvariant {
                     reason,
                     mechanical_fix,
                 },
-            )
+            );
+            self.declarations.formed(refused, condition)
         };
         let ExpandedClauseExpression::Operation {
             row:
@@ -1208,18 +1212,21 @@ impl TypeContext<'_> {
         } = expanded
         else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
         };
         let Some(normalized) = super::ensures::normalized_relation(operation) else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
         };
         let [left, right] = arguments.as_slice() else {
             return invalid(
+                1,
                 "its relation is not one comparison between two sides",
                 TYPE11_STATE_ONE_COMPARISON,
             );
@@ -1229,18 +1236,21 @@ impl TypeContext<'_> {
             Checker::postcondition_relation_term(right, operand_type),
         ) else {
             return invalid(
+                1,
                 "a side is not one datum displaced by a constant",
                 TYPE11_ONE_DATUM_A_SIDE,
             );
         };
         if left.parameter.is_some() || right.parameter.is_some() {
             return invalid(
+                1,
                 "a side is not one datum displaced by a constant",
                 TYPE11_ONE_DATUM_A_SIDE,
             );
         }
         if !left.datum.is_exit_state() && !right.datum.is_exit_state() {
             return invalid(
+                4,
                 "no side names a field or measure of its binder",
                 TYPE11_NAME_THE_BINDER,
             );
