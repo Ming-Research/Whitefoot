@@ -330,7 +330,7 @@ theorem reads_selected {o : Option String} {v : SValuation} {memo : List (String
     obtain ⟨rest, there, h⟩ := Option.bind_eq_some_iff.1 h
     cases Option.some.inj h
     obtain ⟨origin, target⟩ := of_ p r here
-    have ih := reads_selected of_ l there
+    have ih := reads_selected (o := o) (v := v) (memo := memo) of_ l there
     obtain ⟨name, t⟩ := p
     dsimp only at origin target
     have same : RefRead.selected o v memo r = (o == some name && t.selected v memo) := by
@@ -490,7 +490,7 @@ theorem through_read_taken (laws : StateLaws σ) {st : State σ} (well : st.Well
       have typed := ok.typed
       rw [source] at typed
       simp only [Option.isSome_none, Bool.false_or] at typed
-      obtain ⟨s, eq, same⟩ := Option.any_eq_true.1 typed
+      obtain ⟨s, eq, same⟩ := (Option.any_eq_true _ _).1 typed
       rw [laws.same_ty _ _ same]
       exact eq
     obtain ⟨m, mem, called, ofType, value, found⟩ := readVer_found laws readable new (fresh_alias fresh) type
