@@ -2485,17 +2485,24 @@ theorem entry_set {s : Sparse} {k i : Nat} {rest : Path} {c d : Owned} {y : Opti
   cases hf : s.find? k with
   | none =>
     simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
-    rw [← hg] at hs
-    cases kind : s.numbers <;> cases rest <;> simp [kind, Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
+    cases kind : s.numbers with
+    | map b =>
+      rw [← hg, kind] at hs
+      cases b <;> cases rest <;> simp [Sparse.absent, Owned.setAt, Parts.set?, Parts.get?] at hs
+    | filled w =>
+      rw [kind] at hg
+      exact some_entry w.parts (by cases w <;> simp [EntryFill.parts, Parts.length]) hg.symm
   | some ps =>
-    cases ps with
-    | nil => simp [Sparse.get, hf, Sparse.unpack] at hg
-    | vacant r =>
-      simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
-      exact some_entry (.vacant r) (by simp [Parts.length]) hg.symm
-    | full v r =>
-      simp only [Sparse.get, hf, Sparse.unpack, Option.some.injEq] at hg
-      exact some_entry (.full v r) (by simp [Parts.length]) hg.symm
+    by_cases empty : ps = .nil
+    · subst empty
+      simp [Sparse.get, hf, Sparse.unpack] at hg
+    simp only [Sparse.get, hf, Sparse.unpack_present empty, Option.some.injEq] at hg
+    rcases Sparse.present_cases s.numbers ps with eq | ⟨eq, _⟩
+    · exact some_entry ps (by cases ps with
+        | nil => exact absurd rfl empty
+        | _ => simp [Parts.length]) (hg.symm.trans eq)
+    · rw [← hg, eq] at hs
+      cases rest <;> simp [Owned.setAt, Parts.set?, Parts.get?] at hs
 
 /-- A part can be set exactly where the value above it takes it. -/
 theorem setAt_isSome : ∀ (q : Path) (w : Owned) (i : Nat) (y : Option Owned),

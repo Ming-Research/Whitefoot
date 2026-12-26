@@ -3,25 +3,19 @@
 //! acceptance path until one merge makes the new specification active.
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
-//! unit, and the walk's answers decide each function whose goals it all
-//! answers, those with range clauses, those that owe type invariants and those
-//! with separation certificates among them. The active checker
-//! decides the others. `check/draft_acceptance.rs` states the exact
-//! conditions.
+//! unit, and the walk's answers alone accept or reject each function; what it
+//! cannot form or judge stops the function as unsupported.
+//! `check/draft_acceptance.rs` states the exact conditions.
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the walk judges certificates beside the active checker, and only the compiler's tests read their verdicts, their formation with no state and their recording")
+    expect(dead_code, reason = "only the compiler's tests read the certificates' recording, their formation with no state and the parts of a rejection those two compare; the draft's verdict reads the rest")
 )]
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
 pub(crate) mod meeting;
 pub(crate) mod number;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the overlap permissions are judged beside the active checker, and only compiler tests read them; the draft reads the certificates")
-)]
 pub(crate) mod permission;
 pub(crate) mod property;
 #[cfg_attr(
