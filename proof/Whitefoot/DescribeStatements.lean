@@ -1038,7 +1038,9 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 
 /-- At a call's return what the clauses its continuation adds read is
 available, in the machine in which the call ended (`CallEnds`). At another the
-reference a clause reads through may be no longer valid, or not yet made. -/
+reference a clause reads through may be no longer valid, or not yet made. The
+values the call was given are those the row gave it (`ArgumentsGiven`), where
+the row evaluated them: a join of a started call does not. -/
 structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   returns : ∀ s act made earlier g strand store events c,
@@ -1048,8 +1050,10 @@ structure ReturnReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
     R.stateAt src (SPt.of g.point) = some st →
     R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
-    ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args → args v →
-    CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args →
+    ((∀ dest next, c ≠ .joinOne dest next) →
+      ArgumentsGiven R src st before info (R.reading src made earlier s g) inputs store events c a1 args) →
+    args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
     (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧

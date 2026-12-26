@@ -207,7 +207,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
     exact returnFrame_lookup_result σ params result a.store a'.store a'.history
   have hformed : info.clausesFormed = true := by
     simp only [CallInfo.formedIn, Bool.and_eq_true] at hf
-    exact hf.2
+    exact hf.2.1
   have hclauses := hformed
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at hformed
   have hP : ∀ e ∈ info.contract.ensures, ∀ body,

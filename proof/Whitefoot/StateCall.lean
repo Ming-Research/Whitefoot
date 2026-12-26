@@ -288,8 +288,14 @@ def CallInfo.argumentsFormed {σ : StateSetting} (info : CallInfo σ) (st : Stat
     st.aliases.all (fun a => !a.1.startsWith (info.site ++ " ")) &&
     st.nodes.all fun n => !n.name.startsWith (info.site ++ " ")
 
+/-- What a return's clauses are read in: no result is a reference [TYPE-12], and
+only a route's own binders stand for fields of the result [REL-5], so the
+context names none. -/
+def CallInfo.returnsFormed {σ : StateSetting} (info : CallInfo σ) : Bool :=
+  info.ctx.routeFields.isEmpty && (σ.referent info.resultTy).isNone
+
 def CallInfo.formedIn {σ : StateSetting} (info : CallInfo σ) (st : State σ) : Bool :=
-  info.argumentsFormed st && info.clausesFormed
+  info.argumentsFormed st && (info.clausesFormed && info.returnsFormed)
 
 -- spec CALL-6 0ab100b868d21ffc
 /-- The frame a callee's exit is read in from a call: each parameter passed
