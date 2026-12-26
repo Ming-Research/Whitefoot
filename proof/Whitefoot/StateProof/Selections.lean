@@ -2194,7 +2194,7 @@ theorem run_held {t s : State σ} {v : SValuation} {entry S : Store} {tg : RefTa
         obtain ⟨q0, hk0, hcov⟩ := harr
         have hap := versionOf_apart hver hf hh
         -- The array lies below the captured element its path starts at.
-        obtain ⟨j, e', hj, hje⟩ : ∃ j e', es0[j]? = some e' ∧ e'.covers b = true := by
+        obtain ⟨j, e', hj, hje⟩ : ∃ (j : Nat) (e' : Place), es0[j]? = some e' ∧ e'.covers b = true := by
           rcases hk0 with ⟨h, _⟩ | ⟨_, hsel⟩
           · exact absurd h hp0
           · obtain ⟨m, hm0⟩ := covers_split hcov
