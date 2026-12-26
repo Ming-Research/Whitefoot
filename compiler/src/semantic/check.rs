@@ -5,6 +5,7 @@ pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
 mod cleanup;
 mod contract_reads;
+mod contradictory_contracts;
 mod control;
 mod decision_cell;
 mod carried_limit;
@@ -56,6 +57,8 @@ mod write_admission;
 /// What the draft's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use draft_acceptance::{Kept as DraftKept, log as draft_decisions};
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
@@ -677,6 +680,12 @@ struct TypeContext<'unit> {
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
     draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    /// Under the draft's rules, what the new checker's judgment of each
+    /// contract with a postcondition gave [CALL-6].
+    contract_runs: HashMap<FunctionId, super::analysis_form::self_call::ContractRun>,
+    /// Under the draft's rules, the interface members' contracts not judged
+    /// yet [CALL-6].
+    member_contracts: Vec<contradictory_contracts::MemberContract>,
     /// Under the draft's rules, each goal the new checker proved only because
     /// the state at its point is contradictory [STATE-1], described, in the
     /// functions it decided, for a test that shows a repair is not dead code.
@@ -761,10 +770,13 @@ struct BodyChecker {
     /// [RANGE-1, RANGE-4] the range facts that state nothing at this
     /// concrete instance, which a certificate's `use` of them skips.
     unformed_range_facts: HashSet<DeclarationId>,
-    /// The loop header invariants that read a measure below a computed
-    /// subscript offset, which no certificate step can name: the flow has no
-    /// value for one.
+    /// The loop header and local invariants that read a measure below a
+    /// computed subscript offset, or a step of whose certificate does. No
+    /// certificate step can name one: the flow has no value for it.
     computed_invariants: HashSet<DeclarationId>,
+    /// The local invariants only the new checker judges, which the finished
+    /// body adds to the function's moved clauses.
+    moved_invariants: Vec<super::model::MovedClause>,
     /// [ENT-2, REF-1] the declarations some `set` of the function being
     /// checked names as its bare target; such a reference variable is never
     /// exact.
@@ -987,6 +999,7 @@ fn check_semantics_attempt(
             let items = checker.types.declarations.item_declarations()?;
             checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
         }
+        declarations.check_result_names()?;
         types.select_view(InventoryView::default());
         types.constants.clear();
         types.checked_constants.clear();
@@ -1379,6 +1392,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         self.collect_function_signatures(check_context, &items)?;
         self.collect_type_invariants(check_context)?;
         self.form_generic_invariants(check_context)?;
+        self.types.judge_member_contracts()?;
         self.judge_constant_invariants(&items)?;
         self.admit_postcondition_selectors(check_context)?;
         self.collect_contract_reads(check_context)?;
@@ -2095,6 +2109,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // A clause the active formation stops at is kept with its stop: the
         // new checker judges it, or the function reports the stop.
         let mut moved_clauses = Vec::new();
+        let mut stopped_definition = None;
         let (mut requirements, mut requirement_places) = if let Some(node) = self
             .types
             .declarations
@@ -2114,6 +2129,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 &mut moved_clauses,
             )?;
             self.body.range_facts.requirements = checked.range;
+            stopped_definition = checked.stopped_definition;
             (checked.requirements, checked.places)
         } else {
             (Vec::new(), Vec::new())
@@ -2173,13 +2189,15 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             postcondition_places.push(places);
         }
         let mut postcondition_selectors = formed_selectors;
-        self.types
-            .declarations
-            .check_published_relation_consistency(
-                signature,
-                &postcondition_selectors,
-                &postcondition_relations,
-            )?;
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            self.types
+                .declarations
+                .check_published_relation_consistency(
+                    signature,
+                    &postcondition_selectors,
+                    &postcondition_relations,
+                )?;
+        }
 
         bindings = parameter_bindings;
         let statements = if summary_source.is_some() {
@@ -2470,6 +2488,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         } else {
             None
         };
+        moved_clauses.append(&mut self.body.moved_invariants);
         let open = std::mem::take(&mut self.body.open_pairs);
         let (separations, mut questions) = self.separations(&open)?;
         questions.sort_by_key(|question| question.site.components().to_vec());
@@ -2513,6 +2532,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             routed_requirements,
             postconditions,
             moved_clauses,
+            stopped_definition,
             range_facts: std::mem::take(&mut self.body.range_facts),
             body: (!declaration_only || supplied_release).then_some(checked.statements),
             reference_origins: std::mem::take(&mut self.body.reference_origins),
@@ -3733,6 +3753,8 @@ impl<'unit> TypeContext<'unit> {
             contracts: Default::default(),
             taken_names: Default::default(),
             draft_runs: Default::default(),
+            contract_runs: Default::default(),
+            member_contracts: Vec::new(),
             #[cfg(test)]
             draft_contradictions: Default::default(),
             functions_by_declaration: Default::default(),
