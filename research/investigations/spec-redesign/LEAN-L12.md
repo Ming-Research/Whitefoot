@@ -208,8 +208,9 @@ rest, and `theorems.txt` groups the rows by block.
 `MembersNeverWait` says that no overlapped member comes to a step that waits
 (`Control.waits`), where the choice overlaps only what is permitted, the
 sites passed are faithful and each step named only its frame's places
-(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it to exclude the
-stop `whyMemberHost`.
+(`ConcurrencyProof/MembersNeverWait.lean`). Part L14 takes it
+(`noMemberWaits`) to exclude the stop `whyMemberHost`, which a member at a
+waiting host call or at an end of the execution would give.
 
 The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in

@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
-use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
+use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
@@ -27,7 +27,7 @@ use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule};
 use super::theory::AtomKind;
 use crate::ir::{IrBlockId, IrBooleanOperation, IrValueId};
-use crate::semantic::model::{CheckedMeasure, CheckedType, ConstOperation, DerivedConstId, IntegerType};
+use crate::semantic::model::{CheckedMeasure, IntegerType};
 
 mod clauses;
 mod combine;
@@ -84,6 +84,9 @@ pub(crate) fn integer_range(ty: IntegerType) -> (Num, Num) {
 
 /// The range of what `value` is read as, by [`State::range_of`].
 pub(crate) fn range_of(state: &State<'_>, value: ValueId) -> Option<(Num, Num)> {
+    if let Node::Product(factors) = state.node(value) {
+        return state.product_range(factors);
+    }
     let (least, greatest) = state.range_of(value)?;
     Some((Num::from(least), Num::from(greatest)))
 }
@@ -176,7 +179,8 @@ pub(crate) struct Forming<S> {
     /// What each subscript of the clause being formed is over the problem's
     /// atoms, by its address in that clause.
     clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
-    domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
+    /// The number of each row a domain atom names.
+    domain_rows: HashMap<SelectedRow, u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
     join_names: HashMap<(u8, IrBlockId), Vec<AtomId>>,
@@ -245,7 +249,7 @@ impl<S> Forming<S> {
             clause_reads: self.clause_reads,
             clause_read_places: self.clause_read_places,
             clause_offsets: self.clause_offsets,
-            domains: self.domains,
+            domain_rows: self.domain_rows,
             join_names: self.join_names,
             joins: self.joins,
             conditions: self.conditions,
@@ -288,7 +292,7 @@ impl<'s, 'f> Former<'s, 'f> {
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
             clause_offsets: HashMap::new(),
-            domains: HashMap::new(),
+            domain_rows: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
             conditions: HashMap::new(),
@@ -539,6 +543,19 @@ impl<'s, 'f> Former<'s, 'f> {
                     return Ok(lin);
                 }
                 Node::InIteration { copy, value } => return self.lin_at(copy, AtomKey::Value(value)),
+                // A product is one for its factors as each iteration names
+                // them.
+                Node::Product(factors) if self.iterations.is_some() => {
+                    let mut named = Vec::with_capacity(factors.len());
+                    for factor in factors {
+                        let factor = self.lin_at(copy, AtomKey::Value(factor))?;
+                        named.push(self.value_of(&factor, 0)?);
+                    }
+                    let product = self.state.product_of(named)?;
+                    if product != value {
+                        return self.lin_at(copy, AtomKey::Value(product));
+                    }
+                }
                 _ => {}
             }
         }
@@ -577,9 +594,15 @@ impl<'s, 'f> Former<'s, 'f> {
         for operand in &atom.operands {
             operands.push(self.lin_of(operand)?);
         }
-        let next = u32::try_from(self.domains.len()).unwrap_or(u32::MAX);
-        let key = *self.domains.entry((atom.row.clone(), operands)).or_insert(next);
-        Ok(Literal::domain(key, atom.positive == positive))
+        let next = u32::try_from(self.domain_rows.len()).unwrap_or(u32::MAX);
+        let row = *self.domain_rows.entry(atom.row.clone()).or_insert(next);
+        Ok(Literal::domain(row, operands, atom.positive == positive))
+    }
+
+    fn whole(&mut self, atom: &WholeAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+        self.problem.unlisted |= atom.unlisted();
+        let [left, right] = atom.operands();
+        Ok(Literal::whole(self.lin_of(left)?, self.lin_of(right)?, atom.equal() == positive))
     }
 
     /// Adds alternatives that hold, as [`hold`] does.
@@ -653,8 +676,6 @@ impl<'s, 'f> Former<'s, 'f> {
         let Some((conclusions, _)) = self.stated(inner)? else {
             return Ok(());
         };
-        let named = conclusions.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
-        self.name_at_joins(under, &named)?;
         // A fact under one join's condition is a case of that join's choice
         // [DER-1]; under several it is asserted where its conditions are
         // entailed.
@@ -662,6 +683,8 @@ impl<'s, 'f> Former<'s, 'f> {
         let selector = AtomKey::Selector(condition.join);
         self.atom_at(self.copy, selector)?;
         let copy = self.copy_of(self.copy, selector);
+        let named = conclusions.iter().flat_map(Literal::names);
+        self.join_names.entry((copy, condition.join)).or_default().extend(named);
         let alone = condition.alternatives.iter().filter(|(_, further)| further.is_none());
         for (arms, _) in alone {
             let cases = self.joins.entry((copy, condition.join.0)).or_default();
@@ -765,27 +788,39 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(number)
     }
 
-    /// Notes that a fact under `condition` names `named`, for the nearness of
-    /// each join's choice [DER-1].
-    fn name_at_joins(&mut self, condition: ConditionId, named: &[AtomId]) -> Result<(), StateFailure> {
-        let mut seen = HashSet::from([condition]);
-        let mut pending = vec![condition];
-        while let Some(condition) = pending.pop() {
-            let join = self.state.condition(condition)?.join;
-            let copy = self.copy_of(self.copy, AtomKey::Selector(join));
-            self.join_names.entry((copy, join)).or_default().extend(named.iter().copied());
-            pending.extend(self.further(condition)?.into_iter().filter(|further| seen.insert(*further)));
+    /// Notes that the instances under joins' conditions, a range fact's among
+    /// them, name what their guards and conclusions do, for the nearness of
+    /// each such join's choice [DER-1]. The instances under one condition are
+    /// taken together, so each condition's joins are walked once.
+    fn name_at_joins(&mut self) {
+        let mut named = BTreeMap::<usize, BTreeSet<AtomId>>::new();
+        for rule in &self.problem.rules {
+            if let Some(under) = rule.under {
+                let atoms = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::names);
+                named.entry(under).or_default().extend(atoms);
+            }
         }
-        Ok(())
+        for (under, named) in named {
+            let mut joins = BTreeSet::new();
+            let mut seen = HashSet::from([under]);
+            let mut pending = vec![under];
+            while let Some(condition) = pending.pop() {
+                for (selector, further) in &self.problem.conditions[condition] {
+                    joins.extend(selector.atoms());
+                    pending.extend(further.filter(|further| seen.insert(*further)));
+                }
+            }
+            for selector in joins {
+                if let (copy, AtomKey::Selector(join)) = self.atom_keys[selector as usize] {
+                    self.join_names.entry((copy, join)).or_default().extend(named.iter().copied());
+                }
+            }
+        }
     }
 
-    /// The problem's condition of a fact under `under` that names `named`.
-    fn under(&mut self, under: Option<ConditionId>, named: &[AtomId]) -> Result<Option<usize>, StateFailure> {
-        let Some(condition) = under else {
-            return Ok(None);
-        };
-        self.name_at_joins(condition, named)?;
-        self.joins_condition(condition, Taken::All).map(Some)
+    /// The problem's condition of a fact under `under`.
+    fn under(&mut self, under: Option<ConditionId>) -> Result<Option<usize>, StateFailure> {
+        under.map(|under| self.joins_condition(under, Taken::All)).transpose()
     }
 
     /// Step 1's instance of a clause "when G:" [DER-1]: `fact` asserted where
@@ -794,12 +829,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let (Some((premises, _)), Some((conclusions, _))) = (self.stated(guard)?, self.stated(fact)?) else {
             return Ok(());
         };
-        let named = premises
-            .iter()
-            .chain(&conclusions)
-            .flat_map(Literal::atoms)
-            .collect::<Vec<_>>();
-        let under = self.under(under, &named)?;
+        let under = self.under(under)?;
         self.problem.rules.push(Rule {
             condition: Vec::new(),
             under,
@@ -873,8 +903,7 @@ impl<'s, 'f> Former<'s, 'f> {
             for j in compared {
                 let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
                 let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
-                let named = premise.atoms().chain(conclusion.atoms()).collect::<Vec<_>>();
-                let under = self.under(under, &named)?;
+                let under = self.under(under)?;
                 self.problem.rules.push(Rule {
                     condition: Vec::new(),
                     under,
@@ -998,7 +1027,10 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
     /// against the measure beside it at the same version, wherever it is read:
-    /// a program's read, a requirement's, a call's or an exit's. It is no
+    /// a program's read, a requirement's, a call's or an exit's. A read's own
+    /// fact (`Fact::Measured`) states the bound too; this gives it of the
+    /// measures no read names, such as one a definition or an instance of a
+    /// range fact brings in, and the cases of a page count. It is no
     /// join's bound and no type's range, so it connects the two. A window's
     /// length and head are at most its capacity. A page count is at most the
     /// length, and with `cases` it is zero where the length is zero and above
@@ -1230,8 +1262,12 @@ impl<'s, 'f> Former<'s, 'f> {
             Node::Constant(constant) => {
                 self.give(Literal::equal(&this, &Lin::constant(Num::from(constant))), true);
             }
-            Node::DerivedConst(id) => {
-                if let Some(computed) = self.derived_const(copy, value, id)? {
+            // A quotient or a remainder is no affine sum, so it is one value
+            // of which nothing else is known [CONST-1].
+            Node::DerivedConst(_) => {
+                let computed = self.state.const_computed(value)?;
+                if computed != value {
+                    let computed = self.lin_at(copy, AtomKey::Value(computed))?;
                     self.give(Literal::equal(&this, &computed), true);
                 }
             }
@@ -1258,7 +1294,7 @@ impl<'s, 'f> Former<'s, 'f> {
         let stated = truth::stated(self.state, whole)?;
         let (holds, fails) = (is(this, true), is(this, false));
         match stated.as_ref() {
-            Stated::Unlisted | Stated::Nothing => {}
+            Stated::Nothing => {}
             Stated::Row { operation, operands } => {
                 let mut tags = Vec::with_capacity(operands.len());
                 for operand in operands {
@@ -1343,35 +1379,6 @@ impl<'s, 'f> Former<'s, 'f> {
         }
     }
 
-    /// What a const expression over const generics computes, exactly in every
-    /// instance [CONST-1]: `+`, `-`, and `*` by a constant. A quotient, a
-    /// remainder and a product of two const generics are no affine sum, so
-    /// such an expression is one value of which nothing else is known.
-    fn derived_const(&mut self, copy: u8, value: ValueId, id: DerivedConstId) -> Result<Option<Lin>, StateFailure> {
-        let derived = self
-            .state
-            .types()
-            .derived_consts
-            .get(id.0 as usize)
-            .copied()
-            .ok_or_else(|| StateFailure(format!("no const expression {id:?}")))?;
-        // Every term of a const expression has the type the expression has.
-        let Some(CheckedType::Integer(ty)) = self.state.type_of(value) else {
-            return Err(StateFailure(format!("the const expression {id:?} has no integer type")));
-        };
-        let left = self.state.const_argument(derived.left, ty)?;
-        let left = self.lin_at(copy, AtomKey::Value(left))?;
-        let right = self.state.const_argument(derived.right, ty)?;
-        let right = self.lin_at(copy, AtomKey::Value(right))?;
-        Ok(match derived.operation {
-            ConstOperation::Add => Some(left.plus(&right)),
-            ConstOperation::Subtract => Some(left.minus(&right)),
-            ConstOperation::Multiply if left.terms.is_empty() => Some(right.scaled(&left.constant)),
-            ConstOperation::Multiply if right.terms.is_empty() => Some(left.scaled(&right.constant)),
-            ConstOperation::Multiply | ConstOperation::Divide | ConstOperation::Remainder => None,
-        })
-    }
-
     /// Each join's one choice [DER-1]: for each input the join does not leave
     /// out [STATE-4], the selector at that
     /// input, each joined value the one that input passes, and the facts that
@@ -1381,6 +1388,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// bypassed, bypassed that earlier join; taking another input, it did
     /// not.
     pub(crate) fn bypasses(&mut self) -> Result<(), StateFailure> {
+        self.name_at_joins();
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
             let arms = self.state.arm_sources(join).len();

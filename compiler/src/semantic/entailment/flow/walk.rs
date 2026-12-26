@@ -422,8 +422,14 @@ impl Analyzer<'_, '_> {
         expression: &CheckedExpression,
         state: &mut ProofFlowState,
     ) {
-        if let CheckedExpression::UserCall { call, .. } = expression {
-            self.judging().judge_window_bounds(call, state);
+        if let CheckedExpression::UserCall {
+            call,
+            goal_arguments,
+            ..
+        } = expression
+        {
+            self.judging()
+                .judge_window_bounds(call, goal_arguments, state);
         }
     }
 
@@ -1083,7 +1089,9 @@ impl Analyzer<'_, '_> {
                 } else {
                     proof
                 };
-                self.judge_affine_relation_subscripts(&proof.target, state);
+                if let Some(target) = &proof.target {
+                    self.judge_affine_relation_subscripts(target, state);
+                }
                 for written_use in &proof.uses {
                     if let CheckedProofUseSource::Relation(relation) = &written_use.source {
                         self.judge_affine_relation_subscripts(relation, state);
@@ -1091,8 +1099,17 @@ impl Analyzer<'_, '_> {
                 }
                 let source_ordinal = u32::try_from(self.output.source_proofs.len())
                     .expect("local invariant count exceeds the u32 identity space");
+                let Some(written_target) = proof.target.as_ref().filter(|_| !proof.has_no_value()) else {
+                    // Only the draft's checker has a value for it: the target
+                    // is not derived here and is no fact.
+                    self.output.source_proof_derivations.push(Vec::new());
+                    self.output
+                        .source_proofs
+                        .push(SourceProofOutcome::without_a_value(proof, source_ordinal, certificate_written));
+                    return true;
+                };
                 let target_result = self.reasoning().checked_affine_relation_inequality(
-                    &proof.target,
+                    written_target,
                     &mut state.affine,
                     &mut AffineCheckState::new(),
                 );
@@ -1105,7 +1122,7 @@ impl Analyzer<'_, '_> {
                 // [INV-1] an `==` statement target is one batch of two
                 // bounds: both are proved here, and both are published.
                 let partner_result = self.reasoning().checked_affine_relation_partner(
-                    &proof.target,
+                    written_target,
                     &mut state.affine,
                     &mut AffineCheckState::new(),
                 );
@@ -1125,7 +1142,7 @@ impl Analyzer<'_, '_> {
                     .uses
                     .iter()
                     .map(|written_use| match &written_use.source {
-                        CheckedProofUseSource::Range(_) => {
+                        CheckedProofUseSource::Range(_) | CheckedProofUseSource::Moved => {
                             unreachable!("range premises were filtered")
                         }
                         CheckedProofUseSource::Named(declaration) => self
@@ -1172,7 +1189,9 @@ impl Analyzer<'_, '_> {
                             .and_then(|formed| formed.as_ref().ok())
                             .zip(state.affine.published_invariants.get(declaration))
                             .is_some_and(|(declared, published)| declared == published),
-                        CheckedProofUseSource::Relation(_) | CheckedProofUseSource::Range(_) => {
+                        CheckedProofUseSource::Relation(_)
+                        | CheckedProofUseSource::Range(_)
+                        | CheckedProofUseSource::Moved => {
                             false
                         }
                     })
@@ -1205,9 +1224,9 @@ impl Analyzer<'_, '_> {
                 let (target_right, partner_right) = if !certificate_written {
                     (
                         self.reasoning()
-                            .checked_affine_right_term(&proof.target.right),
+                            .checked_affine_right_term(&written_target.right),
                         self.reasoning()
-                            .checked_affine_right_term(&proof.target.left),
+                            .checked_affine_right_term(&written_target.left),
                     )
                 } else {
                     (None, None)
@@ -1392,7 +1411,7 @@ impl Analyzer<'_, '_> {
                         .insert(proof.declaration, target);
                     if let Some(event) = self
                         .reasoning()
-                        .establish_invariant_l0(&proof.target, &mut state.facts)
+                        .establish_invariant_l0(written_target, &mut state.facts)
                     {
                         self.vocabulary.invariant_events.push((
                             event,

@@ -217,6 +217,19 @@ def giveReturning (x : String) (body : List StmtW) (clauses : List Clause := [])
 -- body binding may take its spelling [TYPE-6 lines 1005, 1016; TYPE-5 line 947].
 #guard rejectsBy (giveReturning "r" []) "TYPE-5"
 #guard accepted (giveReturning "r" [stmt (.letE "r" (.atom (lit "1" "u64" (cat 110 115)))) (cat 105 116)])
+-- A result binder is one scope with its function's parameters, so one of a
+-- parameter's spelling is a redeclaration, condition 4, and it may not shadow
+-- a declaration of the module it competes with, condition 5 [TYPE-6 line 1035].
+def giveResult (name param const : String) : Program :=
+  constructed [.decl (constItem const (tyP "u64") [.num 1 "u64"] (cat 50 60)),
+    .decl (fnView "give"
+      { params := [{ name := param, ty := tyP "u64" }], results := [{ name := name, ty := tyP "u64" }],
+        row := [.lit "pure"] }
+      [stmt (.ret [.atom (rd param (cat 130 131))]) (cat 125 132)] (cat 100 101)),
+    mainWith []]
+#guard accepted (giveResult "r" "p" "c")
+#guard rejectsBy (giveResult "r" "r" "c") "TYPE-6"
+#guard rejectsBy (giveResult "r" "p" "r") "TYPE-6"
 -- A contract definition is never visible in the body [TYPE-6 line 1006].
 #guard rejectsBy (giveReturning "lim" [] [.define "lim" [.lit "10_u64"]]) "TYPE-5"
 

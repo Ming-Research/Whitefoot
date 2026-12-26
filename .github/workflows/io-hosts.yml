@@ -76,6 +76,11 @@ on:
         # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
+      kind:
+        description: The kind of run the engine asks for (check, precheck or ahead); a run by hand is a check
+        type: string
+        required: false
+        default: check
 
 permissions:
   actions: read
@@ -825,6 +830,20 @@ jobs:
           expected = [name for name, result in jobs.items() if result == "success"]
           missing = [f"{name}/{command}.{kind}.csv" for name in sorted(expected) for kind in ("seconds", "budgets")
                      if not (directory / name / f"{command}.{kind}.csv").is_file()]
+          # A failed job whose name begins with this prefix writes `<job>.xml`,
+          # which may be listed late, as a stage file may. A job listed with no
+          # conclusion has ended but is not yet listed as ended.
+          prefix = os.environ.get("STAGE_FAILED_JOB_FILES")
+          if prefix:
+              pages = json.loads((Path(os.environ["RUNNER_TEMP"]) / "stage-jobs.json").read_text(encoding="utf-8"))
+              for job in sorted((job for page in pages for job in page["jobs"]), key=lambda job: job["name"]):
+                  name = job["name"]
+                  if not name.startswith(prefix):
+                      continue
+                  if job["conclusion"] is None:
+                      missing.append(f"the conclusion of {name}")
+                  elif job["conclusion"] == "failure" and not (directory / name / f"{name}.xml").is_file():
+                      missing.append(f"{name}/{name}.xml")
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES

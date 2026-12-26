@@ -511,7 +511,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
   | scopeExit => exact ha.scopeExit _ _ _
   | start => exact ha.leaves _ _
   | join => exact ha
-  | joinOne | handle => exact (ha.write _ _).bind _
+  | joinOne | input | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     apply ha.bindRef x
     intro l hl y hy _

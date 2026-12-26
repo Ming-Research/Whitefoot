@@ -221,28 +221,51 @@ theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i
 theorem setAt_comm {w w1 w2 : Owned} {i j n : Nat} {y : Option Owned} (hij : i ≠ j)
     (h1 : w.setAt [i] (some (u64V n)) = some w1) (h2 : w1.setAt [j] y = some w2) :
     ∃ u, w.setAt [j] y = some u ∧ u.setAt [i] (some (u64V n)) = some w2 := by
-  obtain ⟨hp, tg, ps, _, rfl, _, _⟩ := setAt_word h1
-  generalize some (u64V n) = x at h1 ⊢
-  obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
-  obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
-  have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
-  have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
-  obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
-  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
-  have he : r = p2 := by
-    refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
-    · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
-    · by_cases hki : k = i
-      · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
-      · rw [get?_set?_ne q i x r k hr hki]
-        by_cases hkj : k = j
-        · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
-        · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
-  refine ⟨.agg hp tg q, ?_, ?_⟩
-  · rw [setAt_single, hq]
-    rfl
-  · rw [setAt_single, hr, he]
-    rfl
+  cases w
+  case agg hp tg ps =>
+    generalize some (u64V n) = x at h1 ⊢
+    obtain ⟨p1, s1, rfl⟩ := setAt_one_agg h1
+    obtain ⟨p2, s2, rfl⟩ := setAt_one_agg h2
+    have hj : j < p1.length := (set?_isSome p1 j y).1 (by rw [s2]; rfl)
+    have hi : i < ps.length := (set?_isSome ps i x).1 (by rw [s1]; rfl)
+    obtain ⟨q, hq⟩ := Option.isSome_iff_exists.1 ((set?_isSome ps j y).2 (by rw [set?_length s1]; exact hj))
+    obtain ⟨r, hr⟩ := Option.isSome_iff_exists.1 ((set?_isSome q i x).2 (by rw [← set?_length hq]; exact hi))
+    have he : r = p2 := by
+      refine parts_ext r p2 ?_ fun k => congrArg Option.join ?_
+      · rw [← set?_length hr, ← set?_length hq, ← set?_length s2, set?_length s1]
+      · by_cases hki : k = i
+        · rw [hki, get?_set?_self q i x r hr, get?_set?_ne p1 j y p2 i s2 hij, get?_set?_self ps i x p1 s1]
+        · rw [get?_set?_ne q i x r k hr hki]
+          by_cases hkj : k = j
+          · rw [hkj, get?_set?_self ps j y q hq, get?_set?_self p1 j y p2 s2]
+          · rw [get?_set?_ne ps j y q k hq hkj, get?_set?_ne p1 j y p2 k s2 hkj, get?_set?_ne ps i x p1 k s1 hki]
+    refine ⟨.agg hp tg q, ?_, ?_⟩
+    · rw [setAt_single, hq]
+      rfl
+    · rw [setAt_single, hr, he]
+      rfl
+  case keyed s =>
+    obtain ⟨p1, k1, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack s.numbers i (some (u64V n))).map (fun ps => Owned.keyed (s.put i ps)) = some w1 from h1)
+    obtain ⟨p2, k2, rfl⟩ := Option.map_eq_some_iff.mp
+      (show (Sparse.pack (s.put i p1).numbers j y).map (fun ps => Owned.keyed ((s.put i p1).put j ps)) =
+        some w2 from h2)
+    rw [Sparse.numbers_put] at k2
+    refine ⟨.keyed (s.put j p2), ?_, ?_⟩
+    · show (Sparse.pack s.numbers j y).map (fun ps => Owned.keyed (s.put j ps)) = _
+      rw [k2]
+      rfl
+    · show (Sparse.pack (s.put j p2).numbers i (some (u64V n))).map
+        (fun ps => Owned.keyed ((s.put j p2).put i ps)) = _
+      rw [Sparse.numbers_put, k1]
+      refine congrArg (fun z => some (Owned.keyed z))
+        (Sparse.find_ext _ _ (by simp only [Sparse.numbers_put]) fun k => ?_)
+      simp only [Sparse.find_put]
+      by_cases a : k = i
+      · have b : k ≠ j := fun b => hij (a.symm.trans b)
+        rw [ite_eq_left a, ite_eq_right b, ite_eq_left a]
+      · rw [ite_eq_right a, ite_eq_right a]
+  all_goals simp [Owned.setAt] at h1
 
 /-! ## The overlay of a window stored by the machine's layout -/
 

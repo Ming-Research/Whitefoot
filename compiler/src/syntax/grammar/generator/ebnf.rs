@@ -2,10 +2,10 @@
 //!
 //! Every normative production lives in a fenced block whose info string is
 //! `wf-ebnf` followed by the id of the rule that owns it, so extraction keys
-//! on the info string and never on a prose anchor. Seven such fences define
-//! source productions: GRAM-2..GRAM-5 carry the source grammar, and
-//! CONST-1, CONST-2, and EFF-1 carry `const`, `cvalue`, `effects`, and
-//! `effect`, which were written inline in prose before v0.30.
+//! on the info string and never on a prose anchor. GRAM-2..GRAM-5 carry the
+//! source grammar, CONST-1, CONST-2, and EFF-1 carry `const`, `cvalue`,
+//! `effects`, and `effect`, and the redesigned specification's REL-1 carries
+//! the contract, invariant and relation productions.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,7 @@ pub enum Owner {
     Const1,
     Const2,
     Eff1,
+    Rel1,
 }
 
 impl Owner {
@@ -31,6 +32,7 @@ impl Owner {
             "CONST-1" => Owner::Const1,
             "CONST-2" => Owner::Const2,
             "EFF-1" => Owner::Eff1,
+            "REL-1" => Owner::Rel1,
             _ => return None,
         })
     }
@@ -44,6 +46,7 @@ impl Owner {
             Owner::Const1 => "RuleOwner::Const1",
             Owner::Const2 => "RuleOwner::Const2",
             Owner::Eff1 => "RuleOwner::Eff1",
+            Owner::Rel1 => "RuleOwner::Rel1",
         }
     }
 }
@@ -119,22 +122,20 @@ fn split_block(block: &str, owner: Owner, out: &mut Vec<RawProduction>) {
     }
 }
 
-/// Every normative production in specification-definition order.
-pub fn productions(spec: &str) -> Vec<RawProduction> {
+/// Every normative production in specification-definition order, from a
+/// specification that writes `fences` `wf-ebnf` fences with `productions`
+/// productions in all.
+pub fn productions(spec: &str, fences: usize, productions: usize) -> Vec<RawProduction> {
     let mut out = Vec::new();
     let blocks = ebnf_blocks(spec);
-    assert_eq!(
-        blocks.len(),
-        7,
-        "the specification has seven wf-ebnf fences"
-    );
+    assert_eq!(blocks.len(), fences, "the specification's wf-ebnf fences");
     for (owner, block) in blocks {
         split_block(&block, owner, &mut out);
     }
     assert_eq!(
         out.len(),
-        103,
-        "the seven wf-ebnf fences define 103 productions"
+        productions,
+        "the productions the wf-ebnf fences define"
     );
     out
 }

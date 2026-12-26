@@ -21,6 +21,7 @@
 pub(crate) mod audit;
 pub(crate) mod branches;
 pub(crate) mod contracts;
+pub(crate) mod contradiction;
 pub(crate) mod derivation;
 pub(crate) mod loops;
 pub(crate) mod measures;
@@ -209,11 +210,6 @@ pub(crate) enum Unsupported {
     Unformed(String),
     /// No reachable block holds the record's instruction.
     Unreached,
-    /// A call through a function-kind formal, whose contract is the
-    /// formal's, which the contract table does not hold.
-    FormalContract,
-    /// A computed value equality whose parts are not listed.
-    EqualityParts,
     /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
@@ -988,9 +984,6 @@ impl<'c> Walk<'c> {
                     payload,
                     order: self.next_order(),
                 }));
-                for (draft, drafted) in formed.drafts {
-                    self.draft(state, derivation, point, draft, drafted)?;
-                }
             }
             Err(unsupported) => self.stop(record, unsupported),
         }
@@ -1014,10 +1007,6 @@ impl<'c> Walk<'c> {
         };
         let value = state.class(*scrutinee)?;
         let decided = match derivation.condition(state, point, value)? {
-            Tested::Unlisted => {
-                self.stop(record, Unsupported::EqualityParts);
-                return Ok(());
-            }
             Tested::Admitted => None,
             Tested::Decided(truth) => {
                 let function = self.context.function;
@@ -1095,6 +1084,33 @@ impl<'c> Walk<'c> {
             self.open(point, Unsupported::RangeClause);
         }
         Ok(answer.map(|answer| answer.outcome))
+    }
+
+    /// Judges the bound `formed` of a subscript the relation at `clause` reads
+    /// and which has no record; whether it is proved, as one that owes no
+    /// bound is: a map's key selects an entry [TYPE-12].
+    pub(crate) fn draft_bound(
+        &mut self,
+        state: &mut State<'_>,
+        derivation: &mut dyn Derivation,
+        point: Point,
+        kind: DraftKind,
+        (clause, formed): (&NodePath, Result<obligations::Formed, Unsupported>),
+    ) -> Result<bool, StateFailure> {
+        match formed {
+            Ok(formed) => {
+                let formed = obligations::Formed {
+                    relation: Some(clause.clone()),
+                    ..formed
+                };
+                Ok(self.draft(state, derivation, point, kind, formed)? == Some(Outcome::Proved))
+            }
+            Err(Unsupported::NoInstruction) => Ok(true),
+            Err(unsupported) => {
+                self.open(point, unsupported);
+                Ok(false)
+            }
+        }
     }
 
     /// Judges a carried invariant's goal and lists it under its identity
@@ -1452,14 +1468,8 @@ impl<'c> Walk<'c> {
                 value,
                 ..
             } => return Self::publish_checked(state, derivation, point, result, std::slice::from_ref(value)),
-            IrOperation::ValueEquality { .. } => {
-                // What it states is read where its truth is.
-                let result = state.class(result)?;
-                if *super::truth::stated(state, result)? == super::truth::Stated::Unlisted {
-                    self.sources.unformed.push(Unsupported::EqualityParts);
-                }
-                return Ok(());
-            }
+            // What it states is read where its truth is.
+            IrOperation::ValueEquality { .. } => return Ok(()),
             IrOperation::NumericConversion {
                 mode: IrConversionMode::Wrap,
                 source_type,
@@ -1543,7 +1553,6 @@ impl<'c> Walk<'c> {
                 site: None,
                 clause: None,
                 relation: None,
-                drafts: Vec::new(),
                 stated: None,
             },
         )?;

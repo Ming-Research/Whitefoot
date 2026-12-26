@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Regions, RewriteFailure};
 use crate::lowering::builder::guarded_call;
-use crate::semantic::{CheckedStatement, FunctionPermissions};
+use crate::semantic::{CheckedStatement, FunctionOverlap};
 use crate::{
     IrAnalysisInstruction, IrBlock, IrBlockId, IrInstruction, IrParameterOf, IrRegionId, IrRegionKind,
     IrTerminator, IrValueId, NodePath, OverlapLowering,
@@ -30,7 +30,7 @@ pub(super) fn guards(
     regions: &Regions,
     statements: &HashMap<&NodePath, &CheckedStatement>,
     overlap: OverlapLowering,
-    permissions: Option<&FunctionPermissions>,
+    permissions: Option<&FunctionOverlap>,
 ) -> Result<Guards, RewriteFailure> {
     let mut guards = Guards::default();
     if overlap != OverlapLowering::On {

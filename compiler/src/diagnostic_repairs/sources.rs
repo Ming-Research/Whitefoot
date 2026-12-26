@@ -68,6 +68,21 @@ pub(crate) fn add_earlier_requirement(construct: &str, goal: &str) -> String {
     )
 }
 
+/// An unproved read of a type invariant, or of its ranges: an invariant of the
+/// type before it, since each is judged after the earlier ones alone.
+pub(crate) fn add_earlier_invariant(construct: &str, goal: &str) -> String {
+    format!(
+        "add an invariant that states `{goal}` to the type ahead of the invariant that contains `{construct}`, so that every value of the type satisfies it"
+    )
+}
+
+/// The same, stated by the later invariant whose relation is `clause`.
+pub(crate) fn move_invariant(clause: &str, construct: &str, goal: &str) -> String {
+    format!(
+        "move the invariant that states `{clause}` ahead of the invariant that contains `{construct}`: it already gives `{goal}`"
+    )
+}
+
 /// An unproved bound of a subscript a postcondition reads at the exit `exit`:
 /// a test that reaches it, and each other exit that owes the clause.
 pub(crate) fn establish_before_exits(goal: &str, exit: &str) -> String {
@@ -125,6 +140,15 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     format!(
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
+}
+
+/// A goal over a ceiling that is itself the equality of values of many parts
+/// [REL-1, DER-2]: only the parts relied on are stated and compared, since the
+/// equality of the whole values is over the ceiling wherever it is read.
+pub(crate) fn state_only_the_parts(goal: &str) -> String {
+    format!(
+        "in place of `{goal}`, state only the equality of each part that is relied on, such as one field of the two values, or a range clause over the elements of an array, and compare only those parts where it is proved, since the equality of the whole values takes every goal it reaches over the ceiling; where a type parameter's function states `{goal}`, call one written for this type"
     )
 }
 

@@ -46,7 +46,7 @@ fn take_at<T: drop, const n: u64>(window: &Ring<T, n>, at: u64) -> taken: T writ
   return move endv;
 }
 
-fn try_place<T: drop, const n: u64>(window: &Ring<T, n>, value: T) -> unplaced: Option<T> writes(window.next), writes(window.len) contract {
+fn try_place<T: drop, const n: u64>(window: &Ring<T, n>, value: T) -> unplaced: Option<T> writes(window.len), writes(window.next) contract {
   ensures window^.len <= entry(window)^.len + 1_u64;
   ensures window^.len >= entry(window)^.len;
 } {

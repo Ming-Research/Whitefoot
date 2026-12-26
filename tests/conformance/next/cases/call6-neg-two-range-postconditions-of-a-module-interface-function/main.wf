@@ -1,0 +1,12 @@
+fn bound(v: &[Slots<u8, 8>]) -> r: u64 pure contract {
+  requires 0_u64 < v^.len;
+  requires v^[0_u64].len <= 7_u64;
+  ensures forall high(k in 0_u64..v^.len): 5_u64 <= v^[k].len;
+  ensures forall low(k in 0_u64..v^.len): v^[k].len <= 3_u64;
+} {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

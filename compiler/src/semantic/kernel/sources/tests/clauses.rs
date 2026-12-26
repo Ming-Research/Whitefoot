@@ -5,7 +5,9 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Version, Written};
+use super::super::super::relation::{
+    Atom, DomainAtom, Formed as FormedRelation, RangeClause, Read, Relation, SelectedRow, Version, Written,
+};
 use super::super::derivation::{Derivation, One};
 use super::super::obligations::{self, RecordKind};
 use super::super::payloads::Disposition;
@@ -15,7 +17,7 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::{Point, State, SumOf};
 use crate::semantic::model::IntegerType;
 
 fn one() -> One {
@@ -272,7 +274,11 @@ fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
 /// even when a different fact suffices for its goal.
 fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
     let mut clause = range_requirement(kept);
-    clause.guards.push(Relation::Or(clause.conclusions.clone()));
+    clause.guards.push(Relation::Atom(Atom::Domain(DomainAtom {
+        row: SelectedRow { family: "/", types: Vec::new() },
+        operands: Vec::new(),
+        positive: true,
+    })));
     goal.assuming.push(Fact::Clause {
         name: ClauseName::Unnamed,
         clause,
@@ -343,7 +349,18 @@ fn caller() -> result: u64 pure {
             let Fact::Clause { clause, roots, .. } = &**fact else { return None };
             Some((&**guard, clause, roots))
         }).expect("the range clause is guarded by Some");
-        let [(crate::semantic::kernel::relation::Root::Result(1), _, _)] = roots.as_slice() else {
+        let [
+            (
+                crate::semantic::kernel::relation::Root::Routed {
+                    ordinal: 1,
+                    field: 0,
+                    ..
+                },
+                _,
+                _,
+            ),
+        ] = roots.as_slice()
+        else {
             panic!("the payload of result 1: {roots:?}");
         };
         let mut reads = Vec::new();
@@ -359,7 +376,7 @@ fn caller() -> result: u64 pure {
                 roots,
                 &[zero],
                 &clause.binders[0].1,
-                Some(IntegerType::U64),
+                SumOf::Operand(Some(IntegerType::U64)),
                 &mut Default::default(),
             )
             .expect("upper bound")

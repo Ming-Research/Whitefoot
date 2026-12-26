@@ -1,0 +1,9 @@
+struct Slotted<T: copy> {
+  tag: T;
+  slot: Option<u64>;
+  invariant some(v): v.slot.Some.value >= 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

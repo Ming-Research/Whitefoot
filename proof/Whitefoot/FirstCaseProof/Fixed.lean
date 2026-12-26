@@ -37,6 +37,7 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
     exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
   remaining := by simp [firstCaseParams]
   resultRelease := by simp [firstCaseParams]
+  target := by simp [firstCaseParams]
   displaced := by
     intro pt act w eq
     simp only [firstCaseParams, Option.some.injEq, TargetValue.held.injEq] at eq
