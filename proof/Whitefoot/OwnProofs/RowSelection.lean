@@ -47,7 +47,8 @@ theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.a
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
     ∃ y ∈ d.b.atomicBinders, RootPoints d.m.store d.f.act y (.state o) := by
   cases WriteSource.write_origin d x wr with
-  | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover)
+  | entry e mem writes q selected cover => exact .inl (RowKept.entry_covered d mem writes selected cover
+    (by rw [root]; rfl))
   | own y own => cases root.symm.trans own
   | statement y binder o' here bound =>
     obtain rfl : o = o' := Root.state.inj (root.symm.trans here)
@@ -281,8 +282,8 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
       (fun z hz => entry_exempt (List.mem_append_left _ hz)) before.root typed ?_
       (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
     rw [before.places]
-    intro q hq ty tq
-    rcases guarded d begins (traced_here d x survives free before.root before.places q hq sorry) (outs q hq) tq with
+    intro q hq nf ty tq
+    rcases guarded d begins (traced_here d x survives free before.root before.places q hq nf) (outs q hq) tq with
       const | ⟨z, hz, cover⟩ | foreign
     · exact .inl const
     · exact .inr (.inl ⟨z, entry_exempt hz, cover⟩)

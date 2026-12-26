@@ -313,6 +313,12 @@ def placeTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (want :
 theorem placeTyped_of_typed (h : typedAt tc s rt want q = true) : placeTyped tc s rt want q = true :=
   Bool.or_eq_true_iff.mpr (.inl h)
 
+/-- Outside the frozen values, recorded handles say nothing of a place's type. -/
+theorem placeTyped_reach {hs : List Place} (nf : q.root.isFrozen = false) :
+    placeTyped tc s (RowEdit.reachTy tc s rt hs) want q = placeTyped tc s rt want q := by
+  unfold placeTyped
+  rw [RowEdit.typedAt_reach nf, RowEdit.wordTyped_reach nf]
+
 theorem placeTyped_of_word (h : wordTyped tc s rt want q = true) : placeTyped tc s rt want q = true :=
   Bool.or_eq_true_iff.mpr (.inr h)
 

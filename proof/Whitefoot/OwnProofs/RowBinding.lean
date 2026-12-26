@@ -3,6 +3,8 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Resolution
+import Whitefoot.OwnProofs.ReachTypes
+import Whitefoot.OwnProofs.RowOwners
 
 /-!
 # One reference binding (part L4, block D, part 5c4d)
@@ -193,8 +195,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
   | _ => simp [Ev.boundRefs] at hn
 
-/-- The concrete sets a binder captures have witnesses in the new holder
-whenever its operands did. A parameter may carry an additional set in
+/-- The concrete sets and handles a binder captures have witnesses in the new
+holder whenever its operands did. A parameter may carry an additional set in
 its entry binding. Selecting entries also brings in the set operand's
 own place, even when the selection contains no entries. -/
 def BindingSelectors : Prop :=
@@ -204,7 +206,8 @@ def BindingSelectors : Prop :=
     evTyped c.tc prog fn c.body e = true → e.referentFormed c = true →
     (evStep c s.input e).2 = [] → h ∈ (evStep c s.input e).1.holders →
     h.name ∈ e.boundRefs → e.formedPlace c h.name = some p → h.targets ≠ [] →
-    let prior := pathSelectors now act (fun r => (s.rev.find? (·.name == r)).map (·.selectors))
+    let prior := fun a => pathSelectors now act s.selectors a ++ crossedHandle c.tc c.body val now now act s.refs a
+    let crossed := fun q (l : Loc T) => selectorCrossed c.tc val entry now act q l = true
     let fromPath := fun a => argSelectorsMatch c.tc val entry now act s.input a (prior a) = true
     let selects := fun q (l : Loc T) =>
       argLocHolds c.tc val (formationStore entry now act l.known.root) act l [q] none = true
@@ -215,22 +218,24 @@ def BindingSelectors : Prop :=
           ∃ l ∈ resolve s.input keys, selects q l
     | _ => True) →
     ∀ q ∈ captureSelectors c val act s (some now) e h.name,
-      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true) ∨
-      ∃ d ∈ h.dependencies, inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector
+      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true ∨ crossed q t) ∨
+      ∃ d ∈ h.dependencies, (inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector) ∨
+        crossed q d.selector
 
 theorem bindingSelectors : BindingSelectors := by
   intro T dec c s e h p prog fn val entry now act typed formed clean member bound place nonempty
-  intro prior fromPath selects source other q hq
+  intro prior crossed fromPath selects source other q hq
   obtain ⟨keep, targets, _⟩ := formed_source typed formed clean member bound place
   have inherited : q ∈ prior p →
-      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true) ∨
-      ∃ d ∈ h.dependencies, inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector := by
+      (∃ t ∈ h.targets, inheritedSelector entry act q t.root = true ∨ crossed q t) ∨
+      ∃ d ∈ h.dependencies, (inheritedSelector entry act q d.selector.root = true ∨ selects q d.selector) ∨
+        crossed q d.selector := by
     intro hq'
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp source q hq') with first | rest
     · obtain ⟨t, ht, yes⟩ := List.any_eq_true.mp first
-      exact .inl ⟨t, targets.symm ▸ ht, yes⟩
+      exact .inl ⟨t, targets.symm ▸ ht, Bool.or_eq_true_iff.mp yes⟩
     · obtain ⟨d, hd, yes⟩ := List.any_eq_true.mp rest
-      exact .inr ⟨d, keep.1 d hd, Bool.or_eq_true_iff.mp yes⟩
+      exact .inr ⟨d, keep.1 d hd, (Bool.or_eq_true_iff.mp yes).imp_left Bool.or_eq_true_iff.mp⟩
   simp only [captureSelectors, place] at hq
   cases e <;> try exact inherited hq
   case formEntries r m keys i =>
@@ -251,12 +256,13 @@ theorem bindingSelectors : BindingSelectors := by
           · exact inherited mapSource
           rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp fromKeys q keySource) with first | rest
           · obtain ⟨l, hl, yes⟩ := List.any_eq_true.mp first
-            exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), .inl yes⟩
+            exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), (Bool.or_eq_true_iff.mp yes).imp_left .inl⟩
           · obtain ⟨d, hd, yes⟩ := List.any_eq_true.mp rest
-            exact .inr ⟨⟨t, d.selector⟩, keep.2 t ht _ (.inr ⟨d, hd, rfl⟩), Bool.or_eq_true_iff.mp yes⟩
+            exact .inr ⟨⟨t, d.selector⟩, keep.2 t ht _ (.inr ⟨d, hd, rfl⟩),
+              (Bool.or_eq_true_iff.mp yes).imp_left Bool.or_eq_true_iff.mp⟩
         · obtain rfl := List.mem_singleton.mp fresh
           obtain ⟨l, hl, yes⟩ := selected _ hk
-          exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), .inr yes⟩
+          exact .inr ⟨⟨t, l⟩, keep.2 t ht l (.inl hl), .inl (.inr yes)⟩
 
 private theorem capture_targets (sel : Sel) (ks : List Place) : (sel.capture ks).targets = some sel.places := by
   cases sel <;> rfl
@@ -661,10 +667,14 @@ private theorem holds_leLen {act : ActId} {q : RPlace Ty} {z : Sel} (i : Sym)
   simp only [Query.holds, len]
   cases z.len? s <;> rfl
 
-theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+/-- A location of typed bases selects what it did in a store that agrees at the
+typed roots, where what it selected in a frozen value is still reached. -/
+theorem known_moved (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {act : ActId} {l : Loc Ty} {places : List Place} {base : Option RunBase}
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
-    (nd : .deref ∉ l.known.steps) (out : ∀ q, q ∈ places ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (nd : .deref ∉ l.known.steps)
+    (reached : ∀ q, q ∈ places ∨ (∃ b, base = some b ∧ b.toPlace = q) →
+      EnteredO s (concretize tc val s act l.known) q → EnteredO u (concretize tc val s act l.known) q)
     (typed : l.knownTyped tc val s rt act = true) (holds : locHolds tc val s act l places base = true) :
     l.knownTyped tc val u rt act = true ∧ locHolds tc val u act l places base = true := by
   let p := l.known
@@ -749,9 +759,21 @@ theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
       obtain ⟨z, before, _, shaped⟩ := stepInfo atStep
       simpa only [atStep, prefixEq i, before, Option.all_some, shaped] using old
   have selection' : locSelects tc val u act l places base = true :=
-    Joins.selects_moved_outside conc out selection
+    Joins.selects_moved conc reached selection
   exact ⟨by unfold Loc.knownTyped; rw [root]; exact typedAfter,
     Bool.and_eq_true_iff.mpr ⟨selection', Bool.and_eq_true_iff.mpr ⟨bounds', shape'⟩⟩⟩
+
+/-- `known_moved` of a selection outside every frozen value. -/
+theorem known_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+    {act : ActId} {l : Loc Ty} {places : List Place} {base : Option RunBase}
+    (root : rootSel u act l.known.root = rootSel s act l.known.root)
+    (nd : .deref ∉ l.known.steps) (out : ∀ q, q ∈ places ∨ base.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (typed : l.knownTyped tc val s rt act = true) (holds : locHolds tc val s act l places base = true) :
+    l.knownTyped tc val u rt act = true ∧ locHolds tc val u act l places base = true := by
+  refine known_moved same root nd (fun q hq entered => ?_) typed holds
+  have inside := entered.frozen
+  rw [out q (hq.imp_right fun ⟨b, hb, eq⟩ => by rw [hb, ← eq]; rfl)] at inside
+  cases inside
 
 private theorem slot_of_parent (z : Sel) (a : StepR Ty)
     (parent : RowEdit.parentFits tc s rt z a = true) : RowEdit.slotBase tc s rt z a = true := by
@@ -889,6 +911,17 @@ private structure TypedLocation (tc : TypeCells Ty) (val : Valuation) (s : Store
 
 variable {act : ActId} {G : TargetMap} {l : Loc Ty} {sel : Sel}
 
+private theorem TypedLocation.more {rt' : Root → Option Ty} (h : TypedLocation tc val s rt act G l sel)
+    (more : RowEdit.Extends rt rt') : TypedLocation tc val s rt' act G l sel := by
+  refine ⟨h.selection, RowEdit.knownTyped_more more h.known, h.resolved, ?_⟩
+  cases l with
+  | path => trivial
+  | cover => exact RowEdit.basesTyped_more more _ h.suffix
+
+omit [DecidableEq Ty] in
+private theorem capture_selectors (sel : Sel) (ks : List Place) : (sel.capture ks).selectors = ks := by
+  cases sel <;> rfl
+
 private theorem selects_held (sel : Sel) (ks : List Place) : (sel.capture ks).selects sel = true := by
   cases sel <;> simp [Sel.capture, Held.selects]
 
@@ -942,22 +975,33 @@ theorem selection_outside {t : Ty} {sel : Sel} (closed : RowEdit.ClosedTypes rt)
 private theorem TypedLocation.finish (h : TypedLocation tc val s rt act G l sel)
     (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (root : rootSel u act l.known.root = rootSel s act l.known.root)
-    (out : ∀ q, q ∈ sel.places ∨ sel.base?.map RunBase.toPlace = some q → q.root.isFrozen = false)
+    (outside : ∀ x ∈ ovReach (concretize tc val s act l.known), u.root? x.root = s.root? x.root)
+    (frozen : ∀ o, u.root? (.frozen o) = s.root? (.frozen o))
     {b : Body Ty} {holder : Holder Ty} {t : Ty} (decl : b.decl? holder.name = some (t, .ref))
     (typed : RowEdit.selectionTyped tc s rt t sel = true ∨
       (holder.targets.any (Loc.mayWord b) = true ∧ RowEdit.selectionPlaced tc s rt t sel = true))
     (member : l ∈ holder.targets)
-    {ks : List Place} (stored : u.root? (.binding act holder.name) = some (sel.capture ks)) :
-    RowSelection.Witness tc val act G u rt b holder ⟨sel.capture ks, sel.places, l⟩ := by
+    {ks : List Place} (stored : u.root? (.binding act holder.name) = some (sel.capture ks))
+    {rt₀ : Root → Option Ty} (types : RowEdit.reachTy tc u rt₀ ks = rt) :
+    RowSelection.Witness tc val act G u rt₀ b holder ⟨sel.capture ks, sel.places, l⟩ := by
   have nd : .deref ∉ l.known.steps := fun mem => h.selection.resolved _ mem rfl
-  have ⟨known, holds⟩ := known_eq same root nd out h.known h.selection.holds
+  have ⟨known, holds⟩ := known_moved same root nd (fun _ _ entered => entered.kept outside frozen)
+    h.known h.selection.holds
+  have types' : RowEdit.reachTy tc u rt₀ (sel.capture ks).selectors = rt := by rw [capture_selectors, types]
   have targets : (sel.capture ks).targets = some sel.places := by cases sel <;> rfl
   have base : (sel.capture ks).base = sel.base? := by cases sel <;> rfl
   have selection : (sel.capture ks).sel? = some sel := by cases sel <;> rfl
-  refine ⟨⟨stored, targets, member, by rwa [base], ?_, known⟩, ?_⟩
-  · exact qualified_iff.mpr ⟨t, sel, decl, selection,
+  refine ⟨⟨stored, targets, member, by rwa [base], ?_, ?_⟩, ?_⟩
+  · change (sel.capture ks).qualified tc u (RowEdit.reachTy tc u rt₀ (sel.capture ks).selectors) b holder = true
+    rw [types']
+    exact qualified_iff.mpr ⟨t, sel, decl, selection,
       by simpa only [selection_type_eq same, placed_type_eq same] using typed⟩
-  · cases l with
+  · change l.knownTyped tc val u (RowEdit.reachTy tc u rt₀ (sel.capture ks).selectors) act = true
+    rw [types']
+    exact known
+  · change l.typedBelow tc val u (RowEdit.reachTy tc u rt₀ (sel.capture ks).selectors) G (sel.capture ks) = true
+    rw [types']
+    cases l with
     | path => rfl
     | cover anchor id tail _ =>
       obtain ⟨start, map, shape, full, before, captured⟩ := h.selection.mapped
@@ -973,7 +1017,8 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
     (good : Joins.Good (fun _ => True) a) (shared : targetsShared tc val s rt b act G a = true)
     (member : holder ∈ a.holders) (valid : holder.invalid = none) :
     ∃ l ∈ holder.targets, ∃ (sel : Sel) (ks : List Place),
-      s.root? (.binding act holder.name) = some (sel.capture ks) ∧ TypedLocation tc val s rt act G l sel := by
+      s.root? (.binding act holder.name) = some (sel.capture ks) ∧
+        TypedLocation tc val s (RowEdit.reachTy tc s rt ks) act G l sel := by
   have hit := List.all_eq_true.mp shared holder member
   rw [valid, Option.isSome_none, Bool.false_or] at hit
   cases found : s.root? (.binding act holder.name) with
@@ -992,6 +1037,8 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
         | ref q ks => exact ⟨.one q, ks, rfl, (Option.some.inj ht), rfl⟩
         | range b es ks => exact ⟨.elems b es, ks, rfl, (Option.some.inj ht), rfl⟩
       have paths := good.holders.paths holder member l mem
+      have ids : held.selectors = ks := by rw [written, capture_selectors]
+      rw [ids] at typed below
       refine ⟨l, mem, sel, ks, by rw [written], ⟨⟨paths.1, ?_, ?_⟩, typed, paths.suffix, ?_⟩⟩
       · rwa [places, base]
       · cases l with
@@ -1088,18 +1135,25 @@ theorem holder_shape {c : Ctx Ty} {p : RPlace Ty} {name : String} (hh : holderOf
       · simp [isRef] at hh
   | _ => simp [holderOf] at hh
 
+/-- What the typing `rt'` a written place is judged at gives the reference the
+place starts from: the types of the frozen values its recorded handles name. -/
+def TypesMore (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId) (p : RPlace Ty)
+    (rt' : Root → Option Ty) : Prop :=
+  ∀ (name : String) (x : Sel) (ks : List Place), holderOf c p = some name →
+    s.root? (.binding act name) = some (x.capture ks) → RowEdit.Extends (RowEdit.reachTy c.tc s rt ks) rt'
+
 private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : ActId}
-    {rt : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {sel : Sel}
+    {rt rt' : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {sel : Sel}
     {refs : List (String × Option Sel)}
     (good : Joins.Good (fun _ => True) a) (shared : targetsShared c.tc val s rt c.body act G a = true)
-    (ready : FirstEvent.Ready c a p) (nd : .deref ∉ (writtenSteps c p).2)
+    (more : TypesMore c s rt act p rt') (ready : FirstEvent.Ready c a p) (nd : .deref ∉ (writtenSteps c p).2)
     (saved : ∀ name, p.root = .refParam name →
       rootSel entry act (.refParam name) = rootSel s act (.refParam name))
     (lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
       s.root? (.binding act name) = some (x.capture ks) →
       refs.lookup name = none ∨ refs.lookup name = some (some x))
-    (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) :
-    ∃ l ∈ resolve a p, TypedLocation c.tc val s rt act G l sel := by
+    (fresh : RowEdit.fresh c val entry s rt' act refs p = some sel) :
+    ∃ l ∈ resolve a p, TypedLocation c.tc val s rt' act G l sel := by
   cases hh : holderOf c p with
   | none =>
     have hd : .deref ∉ p.steps := by simpa [writtenSteps, hh] using nd
@@ -1121,10 +1175,11 @@ private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store}
       typed_holder good shared (List.mem_of_find?_eq_some found) valid
     have named : holder.name = name := by simpa using List.find?_some found
     rw [named] at stored
+    have witness := witness.more (more _ _ _ hh stored)
     obtain ⟨steps, rfl, ref⟩ := holder_shape hh
     have no : .deref ∉ steps := by simpa [writtenSteps, hh] using nd
     have oldSel : (old.capture ks).sel? = some old := by cases old <;> rfl
-    have suffix : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val s rt x b)
+    have suffix : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val s rt' x b)
         (some old) = some sel := by
       rcases lookup _ _ _ rfl stored with missing | captured
       · simpa [RowEdit.fresh, resolvePlaceWith, formationStore, ref, missing, stored, oldSel] using fresh
@@ -1142,7 +1197,8 @@ theorem held_start {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt 
     (hh : holderOf c p = some name) :
     ∃ holder t z ks l, a.holders.find? (·.name == name) = some holder ∧ l ∈ holder.targets ∧
       s.root? (.binding act name) = some (z.capture ks) ∧ SibsO (some z) ∧
-      (RowEdit.selectionTyped c.tc s rt t z = true ∨ holder.targets.any (Loc.mayWord c.body) = true) := by
+      (RowEdit.selectionTyped c.tc s (RowEdit.reachTy c.tc s rt ks) t z = true ∨
+        holder.targets.any (Loc.mayWord c.body) = true) := by
   obtain ⟨holder, found, valid⟩ := ready name hh
   have hit := List.all_eq_true.mp shared holder (List.mem_of_find?_eq_some found)
   rw [valid, Option.isSome_none, Bool.false_or] at hit
@@ -1164,7 +1220,7 @@ theorem held_start {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt 
       cases z with
       | one => trivial
       | elems b es =>
-        have ranged : RowEdit.selectionTyped c.tc s rt t (.elems b es) = true := by
+        have ranged : RowEdit.selectionTyped c.tc s (RowEdit.reachTy c.tc s rt held.selectors) t (.elems b es) = true := by
           rcases typed with typed | ⟨_, placed⟩
           · exact typed
           · rwa [selectionPlaced_elems] at placed
@@ -1172,14 +1228,14 @@ theorem held_start {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt 
 
 /-- A written place has a location which may be a descriptor word where it
 writes a measure, and where the reference variable it names holds a word. -/
-theorem ends_marked {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt : Root → Option Ty}
+theorem ends_marked {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt rt' : Root → Option Ty}
     {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
-    (shared : targetsShared c.tc val s rt c.body act G a = true)
+    (shared : targetsShared c.tc val s rt c.body act G a = true) (more : TypesMore c s rt act p rt')
     (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name)
     (nd : .deref ∉ (writtenSteps c p).2)
     (ends : (writtenSteps c p).2.any StepR.isMeasure = true ∨
       ∃ name, holderOf c p = some name ∧
-        (s.root? (.binding act name)).bind Held.sel? = some (.one q) ∧ RowEdit.wordPos c.tc s rt q = true) :
+        (s.root? (.binding act name)).bind Held.sel? = some (.one q) ∧ RowEdit.wordPos c.tc s rt' q = true) :
     (resolve a p).any (Loc.mayWord c.body) = true := by
   cases hh : holderOf c p with
   | none =>
@@ -1191,6 +1247,7 @@ theorem ends_marked {c : Ctx Ty} {val : Valuation} {s : Store} {act : ActId} {rt
       cases held
   | some name =>
     obtain ⟨holder, t, z, ks, l, found, member, stored, _, typed⟩ := held_start shared ready hh
+    have typed := typed.imp_left (RowEdit.selectionTyped_more (more _ _ _ hh stored))
     obtain ⟨steps, rfl, ref⟩ := holder_shape hh
     have targets : resolve a ⟨.binding name, .deref :: steps⟩ = holder.targets.map (·.extend steps) := by
       simp [resolve, found]
@@ -1217,9 +1274,9 @@ measure it is a reference whose holder has the mark. The steps are checked in
 the store `now`, and `s` is the store of the boundary, where the place selects
 the same. -/
 theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act : ActId}
-    {rt rt' : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
+    {rt rt' rt'' : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
     {refs : List (String × Option Sel)}
-    (shared : targetsShared c.tc val s rt c.body act G a = true)
+    (shared : targetsShared c.tc val s rt c.body act G a = true) (more : TypesMore c s rt act p rt'')
     (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name) (nd : .deref ∉ (writtenSteps c p).2)
     (written : ∀ name, p.root ≠ .refParam name)
     (slotted : ∀ name, holderOf c p = some name → SibsO ((now.root? (.binding act name)).bind Held.sel?))
@@ -1230,12 +1287,12 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
     (word : RowEdit.wordPos c.tc now rt' q = true)
     (held : ∀ name, holderOf c p = some name → (writtenSteps c p).2 = [] →
       (s.root? (.binding act name)).bind Held.sel? = some (.one q))
-    (here : RowEdit.wordPos c.tc s rt q = true) :
+    (here : RowEdit.wordPos c.tc s rt'' q = true) :
     (resolve a p).any (Loc.mayWord c.body) = true := by
   have notRoot (r : Root) : q ≠ ⟨r, []⟩ := by
     rintro rfl
     simp [RowEdit.wordPos] at word
-  refine ends_marked (q := q) shared ready nd ?_
+  refine ends_marked (q := q) shared more ready nd ?_
   cases hh : holderOf c p with
   | none =>
     have hd : .deref ∉ p.steps := by simpa [writtenSteps, hh] using nd
@@ -1274,18 +1331,18 @@ theorem source_marked {c : Ctx Ty} {val : Valuation} {entry s now : Store} {act 
 
 /-- `source_marked` where the steps are checked in the boundary's own store. -/
 theorem source_marked_here {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : ActId}
-    {rt : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
+    {rt rt' : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {q : Place}
     {refs : List (String × Option Sel)}
-    (shared : targetsShared c.tc val s rt c.body act G a = true)
+    (shared : targetsShared c.tc val s rt c.body act G a = true) (more : TypesMore c s rt act p rt')
     (ready : ∀ name, holderOf c p = some name → FirstEvent.Valid a.holders name) (nd : .deref ∉ (writtenSteps c p).2)
     (written : ∀ name, p.root ≠ .refParam name)
     (lookup : ∀ (name : String) (x : Sel) (ks : List Place), p.root = .binding name →
       s.root? (.binding act name) = some (x.capture ks) →
       refs.lookup name = none ∨ refs.lookup name = some (some x))
-    (fresh : RowEdit.fresh c val entry s rt act refs p = some (.one q))
-    (word : RowEdit.wordPos c.tc s rt q = true) :
+    (fresh : RowEdit.fresh c val entry s rt' act refs p = some (.one q))
+    (word : RowEdit.wordPos c.tc s rt' q = true) :
     (resolve a p).any (Loc.mayWord c.body) = true := by
-  refine source_marked shared ready nd written ?_ lookup fresh word ?_ word
+  refine source_marked shared more ready nd written ?_ lookup fresh word ?_ word
   · intro name hh
     obtain ⟨_, _, z, ks, _, _, _, stored, slots, _⟩ := held_start shared ready hh
     have oldSel : (z.capture ks).sel? = some z := by cases z <;> rfl
@@ -1660,6 +1717,132 @@ theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
     · rw [boundSoFar_append, cert_lookup_append_some here]
       exact .inr rfl
 
+private theorem boundSelectors_append (act : ActId) (xs ys : List RowEvent) (name : String) :
+    boundSelectors act (xs ++ ys) name = (boundSelectors act ys name).or (boundSelectors act xs name) := by
+  unfold boundSelectors
+  rw [List.reverse_append, List.findSome?_append]
+
+private theorem boundSelectors_unbound {act : ActId} {name : String} {added : List RowEvent}
+    (unbound : ∀ ts base, RowEvent.refBind (.binding act name) ts base ∉ added) :
+    boundSelectors act added name = none := by
+  unfold boundSelectors
+  rw [List.findSome?_eq_none_iff]
+  intro e mem
+  have mem := List.mem_reverse.mp mem
+  cases e with
+  | access => rfl
+  | refBind r ts base =>
+    cases r with
+    | binding a x =>
+      by_cases ha : a = act
+      · subst ha
+        by_cases hx : x = name
+        · subst hx
+          exact absurd mem (unbound ts base)
+        · simp [hx]
+      · simp [ha]
+    | _ => rfl
+
+private theorem ofWrite_free (a : Access) (p : Place) (v : Held) (act : ActId) (name : String)
+    (other : p ≠ ⟨.binding act name, []⟩) (ts : List Place) (base : RefSupport) :
+    RowEvent.refBind (.binding act name) ts base ∉ RowEvent.ofWrite a p v := by
+  intro mem
+  rcases p with ⟨root, path⟩
+  cases path with
+  | cons i rest => simp [RowEvent.ofWrite] at mem
+  | nil =>
+    cases ht : v.targets with
+    | none => simp [RowEvent.ofWrite, ht] at mem
+    | some targets =>
+      simp [RowEvent.ofWrite, ht] at mem
+      have same := mem.1
+      subst same
+      exact other rfl
+
+/-- `advance_newest` for the key sets and handles the reference depends on. -/
+private theorem advance_selectors {P : Type} {reach : StrandReach} {row next : Row P}
+    {s t : Store} {a : Access} {added : List RowEvent}
+    (adv : RowAdvance reach row s a added next t)
+    (claims : ∀ a value, RowEvent.access a value ∈ added → a.claim = true →
+      (value.bind Held.targets).isNone = true)
+    (act : ActId) (name : String) {sel : Sel} {ks : List Place}
+    (held : t.root? (.binding act name) = some (sel.capture ks)) :
+    (s.root? (.binding act name) = some (sel.capture ks) ∧ boundSelectors act added name = none) ∨
+      boundSelectors act added name = some ks := by
+  have ht : (sel.capture ks).targets = some sel.places := by cases sel <;> rfl
+  have hk : (sel.capture ks).selectors = ks := by cases sel <;> rfl
+  cases adv with
+  | read => exact .inl ⟨held, rfl⟩
+  | consume _ _ _ put =>
+    rcases reference_after_put put held ht with before | ⟨_, eq⟩
+    · exact .inl ⟨before, rfl⟩
+    · cases eq
+  | @write p v nxt s a t ha hd put =>
+    by_cases same : a.place = ⟨.binding act name, []⟩
+    · rw [same, Store.put_root] at put
+      have stored : t = s.setRoot (.binding act name) (some v) := (Option.some.inj put).symm
+      subst stored
+      rw [Store.root?_setRoot_self] at held
+      have hv : v = sel.capture ks := Option.some.inj held
+      subst hv
+      right
+      rw [same]
+      simp [RowEvent.ofWrite, ht, hk, Held.support, boundSelectors]
+    · rcases reference_after_put put held ht with before | ⟨eq, _⟩
+      · exact .inl ⟨before, boundSelectors_unbound (ofWrite_free a a.place v act name same)⟩
+      · exact absurd eq same
+  | @claim p u k s a old value t ha hd hg hu hp =>
+    cases value with
+    | none =>
+      cases hp
+      exact .inl ⟨held, rfl⟩
+    | some new =>
+      rcases reference_after_put hp held ht with before | ⟨_, eq⟩
+      · exact .inl ⟨before, rfl⟩
+      · have hnew : new = sel.capture ks := Option.some.inj eq
+        subst hnew
+        have hclaim : a.claim = true := by rw [ha]
+        have hnone := claims a (some (sel.capture ks)) List.mem_cons_self hclaim
+        simp [ht] at hnone
+
+/-- The newest record of a binding in a row prefix gives the key sets and
+handles the reference the binding holds depends on. -/
+theorem prefix_selectors {P : Type} {reach : StrandReach} {start row : Row P}
+    {initial s : Store} {prior : List RowEvent}
+    (path : RowPrefix reach start initial row s prior)
+    (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
+      (value.bind Held.targets).isNone = true)
+    (act : ActId) (name : String) {sel : Sel} {ks : List Place}
+    (held : s.root? (.binding act name) = some (sel.capture ks)) :
+    boundSelectors act prior name = none ∨ boundSelectors act prior name = some ks := by
+  induction path with
+  | entry => exact .inl rfl
+  | step prev adv ih =>
+    rcases advance_selectors adv (fun a value h => claims a value (List.mem_append.mpr (.inr h))) act name held with
+      ⟨before, unbound⟩ | here
+    · rw [boundSelectors_append, unbound, Option.none_or]
+      exact ih (fun a value h => claims a value (List.mem_append.mpr (.inl h))) before
+    · rw [boundSelectors_append, here]
+      exact .inr rfl
+
+/-- The typing a written place is judged at after a row prefix gives the
+reference the place starts from the types of the values its handles name. -/
+theorem after_more {C P : Type} [Code C P] {d : RowRun C P Ty} {row : Row P} {s : Store} {prior : List RowEvent}
+    (path : RowPrefix d.st.reach d.start d.m.store row s prior)
+    (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
+      (value.bind Held.targets).isNone = true) (p : RPlace Ty) :
+    TypesMore d.context s (d.R.rootTy d.st.frames s) d.f.act p (d.typesAfter s prior p) := by
+  intro name x ks hh stored
+  obtain ⟨rest, rfl, _⟩ := holder_shape hh
+  have here : pathSelectors s d.f.act (boundSelectors d.f.act prior) ⟨.binding name, .deref :: rest⟩ = ks := by
+    rcases prefix_selectors path claims d.f.act name stored with none_ | some_
+    · simp only [pathSelectors, none_, stored, Option.map_some, Option.getD_some]
+      cases x <;> rfl
+    · simp only [pathSelectors, some_]
+  unfold RowRun.typesAfter RowEdit.writtenTy
+  simp only [formationStore, here]
+  exact RowEdit.reachTy_append _ _ _ _ _
+
 /-- A fresh step refuses a second dereference, even on an operand
 that binds no new reference. The one leading dereference of a holder
 is resolved by its lookup before any steps run. -/
@@ -1713,12 +1896,12 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
     (ready : FirstEvent.Ready d.context a p)
     (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p)
       d.f.act (boundSoFar d.f.act prior) p = some sel) :
     ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
   obtain ⟨_, path, _⟩ := cut.2.2
   obtain ⟨l, member, loc⟩ := source_location (c := d.context) (entry := d.m.store)
-    (refs := boundSoFar d.f.act prior) good shared ready (fresh_suffix fresh)
+    (refs := boundSoFar d.f.act prior) good shared (after_more path (d.cut_claims cut) p) ready (fresh_suffix fresh)
     (fun n _ => (roots n).symm)
     (fun name _ _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
   exact ⟨l, member, loc.selection⟩
@@ -1860,7 +2043,7 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
     (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesAfter s prior p) d.f.act
       (boundSoFar d.f.act prior) p = some (.one q)) :
     ∃ l ∈ resolve (d.captures pre).input p, l.selectsUnder d.R.tc (d.R.val d.m d.f) s d.f.act G (.one q) := by
   have ready := FirstEvent.access (take_checked (d := d) events)
@@ -1876,13 +2059,56 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
       (stored : s.root? (.binding d.f.act name) = some (sel.capture ks)) :
       (boundSoFar d.f.act prior).lookup name = none ∨ (boundSoFar d.f.act prior).lookup name = some (some sel) :=
     prefix_newest path (d.cut_claims boundary) d.f.act name stored
-  obtain ⟨l, member, hl⟩ := source_location (c := d.context) good shared ready (slot_written_resolved typed)
+  obtain ⟨l, member, hl⟩ := source_location (c := d.context) good shared
+    (after_more path (d.cut_claims boundary) p) ready (slot_written_resolved typed)
     (fun name _ => (roots name).symm) lookup fresh
   refine ⟨l, member, ?_, hl.selection.holds, ?_⟩
   · simpa [RPlace.hasDeref] using show .deref ∉ l.known.steps from fun h => hl.selection.resolved _ h rfl
   · cases l with
     | path => trivial
     | cover p id ss _ => exact ⟨hl.resolved, hl.selection.mapped⟩
+
+private theorem formed_selectors {entry s : Store} {act : ActId} {prior : String → Option (List Place)} {p : RPlace Ty}
+    (same : ∀ n, p.root = .refParam n →
+      entry.root? (.binding act (entryName n)) = s.root? (.binding act (entryName n))) :
+    pathSelectors (formationStore entry s act p.root) act prior p = pathSelectors s act prior p := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | refParam n => simp only [pathSelectors, formationStore, Store.root?_setRoot_self, same n rfl]
+  | _ => rfl
+
+private theorem formed_crossed {tc : TypeCells Ty} {b : Body Ty} {val : Valuation} {entry s : Store} {act : ActId}
+    {refs : List (String × Option Sel)} {p : RPlace Ty}
+    (same : ∀ n, p.root = .refParam n →
+      entry.root? (.binding act (entryName n)) = s.root? (.binding act (entryName n))) :
+    crossedHandle tc b val (formationStore entry s act p.root) s act refs p = crossedHandle tc b val s s act refs p := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | refParam n =>
+    have eq : rootSel (formationStore entry s act (.refParam n)) act (.refParam n) = rootSel s act (.refParam n) := by
+      simp only [rootSel, formationStore, Store.root?_setRoot_self, same n rfl]
+    unfold crossedHandle
+    cases beforeContent steps with
+    | none => rfl
+    | some ss => simp only [Option.bind_some, resolvePlaceWith, eq]
+  | _ => rfl
+
+/-- What a formed place is judged at gives the reference it starts from the
+types of the values its handles name. -/
+private theorem formed_more {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {source : String}
+    (before : d.boundary pre s prior) (bound : source ∈ d.node.evs.flatMap Ev.boundRefs)
+    (user : ∀ x, p.root = .binding x → machineName x = false) :
+    TypesMore d.context s (d.R.rootTy d.st.frames s) d.f.act p (d.typesIn s (d.captures pre) p) := by
+  obtain ⟨_, path, _⟩ := before.2.2
+  rw [← d.types_agree before bound user]
+  exact after_more path (d.cut_claims before) p
+
+/-- Two boundaries of a row have the same frozen values. -/
+private theorem boundary_frozen {pre next : List (Ev Ty)} {s u : Store} {prior later : List RowEvent}
+    (before : d.boundary pre s prior) (after : d.boundary next u later) : u.frozenRoots = s.frozenRoots := by
+  obtain ⟨_, first, _⟩ := before.2.2
+  obtain ⟨_, second, _⟩ := after.2.2
+  exact (RowEdit.prefix_frozen second).trans (RowEdit.prefix_frozen first).symm
 
 /-- What the event's check recorded about one binder's formation. -/
 private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
@@ -1893,8 +2119,8 @@ private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {
         some (s, sel, reads) ∧
       resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel ∧
       d.b.decl? holder.name = some (t, .ref) ∧
-      sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true ∧
-      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      sourcePlaced d.R.tc s (d.typesIn s (d.captures pre) p) d.b p t sel = true ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
         (d.captures pre).refs p = some sel := by
   obtain ⟨p, sel, reads, place, capture, _, _, ⟨t, decl, layout⟩, fresh, _⟩ := forms _ bound
   obtain ⟨q, placeQ, resolved⟩ := capture_selection_place capture
@@ -1925,12 +2151,12 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
       (d.captures pre).input = true)
     (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel)
     (ready : FirstEvent.Ready d.context (d.captures pre).input p)
     (noDeref : .deref ∉ (writtenSteps d.context p).2) :
     ∃ l ∈ resolve (d.captures pre).input p,
-      TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel := by
+      TypedLocation d.context.tc (d.R.val d.m d.f) s (d.typesIn s (d.captures pre) p) d.f.act G l sel := by
   have good := RowEdit.prefix_good (d := d.toRowRun) before.1
   have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   have saved : ∀ name, p.root = .refParam name →
@@ -1945,7 +2171,8 @@ private theorem binding_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {p
     rw [← d.written_lookup before source user]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   exact source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-    good shared ready noDeref saved lookup fresh
+    good shared (formed_more before source fun x root => d.formed_root_written he place root) ready noDeref saved
+    lookup fresh
 
 /-- What an event forms is a part of its type, or the new holder may refer to
 a descriptor word. -/
@@ -1955,15 +2182,15 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
     (bound : holder.name ∈ e.boundRefs) (place : e.formedPlace d.context holder.name = some p)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel)
     (targets : holder.targets = resolve (d.captures pre).input p)
     (ready : FirstEvent.Ready d.context (d.captures pre).input p)
     (noDeref : .deref ∉ (writtenSteps d.context p).2)
-    (layout : sourcePlaced d.R.tc s (d.R.rootTy d.st.frames s) d.b p t sel = true) :
-    RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true ∨
+    (layout : sourcePlaced d.R.tc s (d.typesIn s (d.captures pre) p) d.b p t sel = true) :
+    RowEdit.selectionTyped d.R.tc s (d.typesIn s (d.captures pre) p) t sel = true ∨
       (holder.targets.any (Loc.mayWord d.b) = true ∧
-        RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true) := by
+        RowEdit.selectionPlaced d.R.tc s (d.typesIn s (d.captures pre) p) t sel = true) := by
   rcases Bool.or_eq_true_iff.mp layout with typed | marked
   · exact .inl typed
   obtain ⟨start, layout⟩ := Bool.and_eq_true_iff.mp marked
@@ -1991,7 +2218,8 @@ private theorem binding_layout {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {pri
       rw [← d.written_lookup before source user]
       exact prefix_newest path (d.cut_claims before) d.f.act name stored
     exact source_marked_here (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-      shared ready.1 noDeref written lookup fresh word
+      shared (formed_more before source fun x root => d.formed_root_written he place root) ready.1 noDeref written
+      lookup fresh word
 
 /-- A place an event reads its keys from resolves, in the state before the
 event, to a location typed there that selects what the event reads. -/
@@ -2002,14 +2230,14 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
       (d.captures pre).input = true)
     (bound : name ∈ e.boundRefs) (user : ∀ x, p.root = .binding x → machineName x = false)
     (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
-    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.typesIn s (d.captures pre) p) d.f.act
       (d.captures pre).refs p = some sel)
     (ready : FirstEvent.Ready d.context (d.captures pre).input p) :
     ∃ l ∈ resolve (d.captures pre).input p,
       RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel ∧
-        l.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true ∧
+        l.knownTyped d.R.tc (d.R.val d.m d.f) s (d.typesIn s (d.captures pre) p) d.f.act = true ∧
         ∀ a t suf crossed, l = .cover a t suf crossed →
-          basesTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) (G t) suf = true := by
+          basesTyped d.R.tc (d.R.val d.m d.f) s (d.typesIn s (d.captures pre) p) (G t) suf = true := by
   have good := RowEdit.prefix_good (d := d.toRowRun) before.1
   have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
   have saved : ∀ name, p.root = .refParam name →
@@ -2023,7 +2251,7 @@ theorem selecting_location {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     rw [← d.written_lookup before source (user name root)]
     exact prefix_newest path (d.cut_claims before) d.f.act name stored
   obtain ⟨l, hl, typed⟩ := source_location (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
-    good shared ready (fresh_suffix fresh) saved lookup fresh
+    good shared (formed_more before source user) ready (fresh_suffix fresh) saved lookup fresh
   refine ⟨l, hl, typed.selection, typed.known, ?_⟩
   rintro a t suf _ rfl
   exact typed.suffix
@@ -2047,23 +2275,135 @@ private theorem binding_stored {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Stor
   subst actual
   exact ⟨kept, stored⟩
 
+/-- The typing an event's formed place is judged at is the one recorded with
+the new reference, which depends on what the place does and, where a key set
+selects entries, on that set and what its place depends on. -/
+private theorem captured_types {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {name : String} {p : RPlace Ty} {sel : Sel} {reads : List (Nat × Place)}
+    (before : d.boundary pre s prior) (he : e ∈ d.node.evs) (bound : name ∈ e.boundRefs)
+    (place : e.formedPlace d.context name = some p)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
+    (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name =
+      some (s, sel, reads)) :
+    RowEdit.Extends (d.typesIn s (d.captures pre) p) (RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s)
+      (captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e name)) := by
+  have source : name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
+  have saved : ∀ n, p.root = .refParam n →
+      d.m.store.root? (.binding d.f.act (entryName n)) = s.root? (.binding d.f.act (entryName n)) := by
+    intro n root
+    have present := refParam_present resolved root
+    cases held : s.root? (.binding d.f.act (entryName n)) with
+    | none => simp [rootSel, held] at present
+    | some v =>
+      cases v with
+      | owned => simp [rootSel, held] at present
+      | ref q ks => exact d.cut_entry_reference before source held (show (Held.ref q ks).targets = some [q] from rfl)
+      | range b es ks => exact d.cut_entry_reference before source held (show (Held.range b es ks).targets = some es from rfl)
+  have same : d.typesIn s (d.captures pre) p = RowEdit.reachTy d.R.tc s (d.R.rootTy d.st.frames s)
+      (pathSelectors s d.f.act (d.captures pre).selectors p ++
+        crossedHandle d.context.tc d.context.body (d.R.val d.m d.f) s s d.f.act (d.captures pre).refs p) := by
+    unfold RowRun.typesIn RowEdit.writtenTy
+    simp only [formed_selectors saved, formed_crossed saved]
+    rfl
+  rw [same]
+  cases e with
+  | formEntries r m keys i =>
+    cases hk : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs keys with
+    | none => simp [captureSelection, formationReads, place, hk] at capture
+    | some z =>
+      cases z with
+      | elems => simp [captureSelection, formationReads, place, hk] at capture
+      | one q =>
+        simp only [captureSelectors, place, hk]
+        exact (RowEdit.reachTy_append _ _ _ _ _).trans (RowEdit.reachTy_append _ _ _ _ _)
+  | formRef | formRange | selectRef =>
+    simp only [captureSelectors, place]
+    exact .of_eq fun _ => rfl
+  | _ => simp [Ev.boundRefs] at bound
+
+/-- What a selection by a location of the source reaches lies at no reference
+variable the event binds: a valid reference's local roots are live, and live
+bindings are owned. -/
+private theorem reach_unbound {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
+    {holder : Holder Ty} {l : Loc Ty} (before : d.boundary pre s prior) (split : d.node.evs = pre ++ e :: post)
+    (bound : holder.name ∈ e.boundRefs)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : holder.invalid = none)
+    (mem : l ∈ holder.targets) (nd : .deref ∉ l.known.steps) :
+    ∀ x ∈ ovReach (concretize d.R.tc (d.R.val d.m d.f) s d.f.act l.known),
+      ∀ n ∈ e.boundRefs, x.root ≠ .binding d.f.act n := by
+  intro x hx n hn eq
+  have he : e ∈ d.node.evs := by simp [split]
+  have facts := RowOwners.row_facts d.toRowRun
+  have inv : RowOwners.RInv d.context (d.captures pre).input := by
+    rw [(d.capturePositions pre).2.2.1]
+    exact facts.1.events fun e' mem' => facts.2 e' (by rw [split]; exact List.mem_append_left _ mem')
+  have next := inv.event (facts.2 e he)
+  have nf : x.root.isFrozen = false := by rw [eq]; rfl
+  rw [ov_conc_fold] at hx
+  obtain ⟨r, hr, cover⟩ := ov_fold_covers_nd l.known.steps (fun a ha eq => nd (eq ▸ ha)) _ x hx (.inl nf)
+  have root : r.root = .binding d.f.act n := (ov_covers_iff.mp cover).1.symm.trans eq
+  have source : holder.name ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, bound⟩
+  have pass : passedRefsOutside d.m.store d.f.act = true := by
+    have h := d.agrees
+    simp only [frameAgrees, Bool.and_eq_true] at h
+    exact h.1.2.2.1
+  have ok : RootOK d.f.act l.known.root r.root := by
+    refine RowOwners.root_ok_formation (now := s) pass l.known.root r ?_
+    cases hk : l.known.root with
+    | refParam name =>
+      rw [hk] at hr
+      have present : rootSel s d.f.act (.refParam name) ≠ none := fun none_ => by
+        rw [none_] at hr
+        exact ov_reach_none hr
+      have old := d.entry_root_agrees before source present
+      have set : rootSel (formationStore d.m.store s d.f.act (.refParam name)) d.f.act (.refParam name) =
+          rootSel d.m.store d.f.act (.refParam name) := by
+        simp only [rootSel, formationStore, Store.root?_setRoot_self]
+      rw [set, old]
+      exact hr
+    | _ => rw [hk] at hr; exact hr
+  rw [root] at ok
+  cases hk : l.known.root with
+  | binding y =>
+    rw [hk] at ok
+    obtain ⟨_, rfl⟩ := Root.binding.inj ok
+    have own := next.own _ (next.targets holder member valid l mem _ ((show l.root = l.known.root by cases l <;> rfl).trans hk))
+    obtain ⟨t, decl⟩ := binding_declared (d := d.toRowRun) he hn
+    simp [RowRun.context, ctxAt, Body.isOwn, decl] at own
+  | refParam y => rw [hk] at ok; exact ok n rfl
+  | constant y => rw [hk] at ok; cases ok
+  | state y =>
+    rw [hk] at ok
+    obtain ⟨_, h⟩ := ok
+    cases h
+
 /-- The location chosen in the incoming state witnesses the new holder in
 the next store. -/
-private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior : List RowEvent}
+private theorem binding_finish {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior : List RowEvent}
     {G : TargetMap} {holder : Holder Ty} {p : RPlace Ty} {sel : Sel} {l : Loc Ty} {t : Ty}
-    (before : d.boundary pre s prior) (he : e ∈ d.node.evs)
+    {reads : List (Nat × Place)}
+    (before : d.boundary pre s prior) (split : d.node.evs = pre ++ e :: post) (bound : holder.name ∈ e.boundRefs)
     (place : e.formedPlace d.context holder.name = some p)
-    (chosen : l ∈ resolve (d.captures pre).input p) (mem : l ∈ holder.targets)
-    (witness : TypedLocation d.context.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G l sel)
+    (resolved : resolveFormation d.context (d.R.val d.m d.f) s d.f.act (d.captures pre).refs p = some sel)
+    (capture : captureSelection d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e holder.name =
+      some (s, sel, reads))
+    (chosen : l ∈ resolve (d.captures pre).input p)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : holder.invalid = none)
+    (mem : l ∈ holder.targets)
+    (witness : TypedLocation d.context.tc (d.R.val d.m d.f) s (d.typesIn s (d.captures pre) p) d.f.act G l sel)
     (decl : d.b.decl? holder.name = some (t, .ref))
-    (layout : RowEdit.selectionTyped d.R.tc s (d.R.rootTy d.st.frames s) t sel = true ∨
+    (layout : RowEdit.selectionTyped d.R.tc s (d.typesIn s (d.captures pre) p) t sel = true ∨
       (holder.targets.any (Loc.mayWord d.b) = true ∧
-        RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t sel = true))
+        RowEdit.selectionPlaced d.R.tc s (d.typesIn s (d.captures pre) p) t sel = true))
     (kept : ∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = s.root? r)
-    {ks : List Place} (stored : u.root? (.binding d.f.act holder.name) = some (sel.capture ks))
+    (frozen : u.frozenRoots = s.frozenRoots)
+    (stored : u.root? (.binding d.f.act holder.name) = some (sel.capture
+      (captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e holder.name)))
     (unique : ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f) :
     RowSelection.Witness d.R.tc (d.R.val d.m d.f) d.f.act G u (d.R.rootTy d.st.frames u) d.b holder
-      ⟨sel.capture ks, sel.places, l⟩ := by
+      ⟨sel.capture (captureSelectors d.context (d.R.val d.m d.f) d.f.act (d.captures pre) (some s) e holder.name),
+        sel.places, l⟩ := by
+  have he : e ∈ d.node.evs := by simp [split]
   have sameTypes := root_types_kept (d := d) he unique kept
   have same : ∀ r, (d.R.rootTy d.st.frames s r).isSome = true → u.root? r = s.root? r := by
     intro r ht
@@ -2072,9 +2412,14 @@ private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {p
     rw [eq, binding_untyped (d := d) he hn] at ht
     simp at ht
   have roots := symbolic_root_kept before.1 he place chosen kept
+  have more := captured_types before he bound place resolved capture
+  have nd : .deref ∉ l.known.steps := fun h => witness.selection.resolved _ h rfl
   rw [sameTypes]
-  exact witness.finish same roots (selection_outside (fun _ => rfl) (layout.elim placed_of_typed And.right))
-    decl layout mem stored
+  exact (witness.more more).finish (RowEdit.reach_same frozen same) roots
+    (fun x hx => kept _ (reach_unbound before split bound member valid mem nd x hx))
+    (fun o => kept _ fun n _ eq => by cases eq) decl
+    (layout.imp (RowEdit.selectionTyped_more more) fun word => ⟨word.1, RowEdit.selectionPlaced_more more word.2⟩)
+    mem stored (RowEdit.reachTy_typed frozen same _)
 
 /-- The coherent witness after a binding event for one new holder. -/
 private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
@@ -2083,7 +2428,7 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
     (forms : d.formations pre e s prior) (records : d.sourceRecords)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : holder.invalid = none)
     (bound : holder.name ∈ e.boundRefs)
     (unique : ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f) :
     ∃ (p : RPlace Ty) (sel : Sel) (w : RowSelection Ty), e.formedPlace d.context holder.name = some p ∧
@@ -2101,8 +2446,9 @@ private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {
     exact chosen
   obtain ⟨kept, stored⟩ := binding_stored before after records split bound capture
   exact ⟨p, sel, ⟨_, sel.places, l⟩, place, resolved, chosen, selects_held sel _,
-    binding_finish before he place chosen mem witness decl
-      (binding_layout before he shared bound place fresh targets ready noDeref layout) kept stored unique⟩
+    binding_finish before split bound place resolved capture chosen member valid mem witness decl
+      (binding_layout before he shared bound place fresh targets ready noDeref layout) kept
+      (boundary_frozen before after) stored unique⟩
 
 /-- The roots a placed selection reaches are declared. -/
 private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty}
@@ -2152,7 +2498,7 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
     (forms : d.formations pre e s prior) (records : d.sourceRecords)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
-    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (member : holder ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : holder.invalid = none)
     (bound : holder.name ∈ e.boundRefs) (slot : e.boundRefs[i]? = some holder.name)
     (source : x.sourceAt pre e i holder.name ts support)
     (unique : ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f) :
@@ -2171,7 +2517,7 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
     rw [targets]
     exact chosen
   unfold RowAccess.sourceAt at source
-  obtain ⟨lower, index, record, s', sel', reads', snap, capture', pick', _⟩ := source
+  obtain ⟨lower, index, record, s', sel', reads', snap, capture', pick', keys⟩ := source
   have startStore : d.snapshot (d.captures pre).accesses = some s :=
     (d.position_of_boundary pre s prior before).2.2.2.1
   have eqs : s' = s := Option.some.inj (snap.symm.trans startStore)
@@ -2192,19 +2538,25 @@ theorem binding_witness_at {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior
   have roots : ∀ q ∈ sel.places, q.root ≠ .binding d.f.act holder.name := by
     intro q hq eq
     have typed := selection_roots_typed (placed_of_source layout) q hq
-    rw [eq, binding_untyped (d := d) he bound] at typed
+    have none_ : d.typesIn s (d.captures pre) p (.binding d.f.act holder.name) = none :=
+      binding_untyped (d := d) he bound
+    rw [eq, none_] at typed
     simp at typed
-  exact ⟨sel, l, pick', mem, write, roots,
-    binding_finish before he place chosen mem witness decl
-      (binding_layout before he shared bound place fresh targets ready noDeref layout) kept stored unique⟩
+  obtain ⟨_, start, _⟩ := before.2.2
+  have frozen : x.after.frozenRoots = s.frozenRoots :=
+    (RowEdit.prefix_frozen (.step x.path x.advance)).trans (RowEdit.prefix_frozen start).symm
+  refine ⟨sel, l, pick', mem, write, roots, ?_⟩
+  rw [keys] at stored ⊢
+  exact binding_finish before split bound place resolved capture chosen member valid mem witness decl
+    (binding_layout before he shared bound place fresh targets ready noDeref layout) kept frozen stored unique
 
 end Binding
 
 /-- A new binding of an event is witnessed in the next store. -/
 theorem rowBindingShares : RowBindingShares := by
   intro distinct C P Ty instCode instEq d pre e s s' prior later G
-  intro val a before after _ forms shared h member _ bound
-  exact binding_witness before after forms (rowPrefixBindings C P Ty d).1 shared member bound
+  intro val a before after _ forms shared h member valid bound
+  exact binding_witness before after forms (rowPrefixBindings C P Ty d).1 shared member valid bound
     (distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running)
 
 end RowBinding

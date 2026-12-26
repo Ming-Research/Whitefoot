@@ -560,7 +560,7 @@ or as a word. -/
 theorem bound_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {act : ActId} {n : String} {t : Ty} {q : Place} {ks : List Place}
     (root : s.root? (.binding act n) = some (.ref q ks))
-    (placed : RowEdit.selectionPlaced tc s rt t (.one q) = true) (ex : s.placeExists q = true) :
+    (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt ks) t (.one q) = true) (ex : s.placeExists q = true) :
     bindingTyped tc s rt act t n = true ∨ bindingWord tc s rt act t n = true := by
   rcases selectionPlaced_one.mp placed with ty | ⟨rfl, word⟩
   · left
@@ -575,13 +575,13 @@ positions. -/
 theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {h : Holder Ty} {held : Held}
     (root : s.root? (.binding act h.name) = some held)
-    (qualified : held.qualified tc s rt b h = true)
+    (qualified : held.qualified tc s (RowEdit.reachTy tc s rt held.selectors) b h = true)
     (exist : (held.targets.getD []).all s.placeExists = true) :
     holderTyped tc s rt b act h = true := by
   obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_iff.mp qualified
   simp only [holderTyped, decl]
   have ranged {c : RunBase} {es : List Place} (z : sel = .elems c es) :
-      RowEdit.selectionTyped tc s rt t sel = true := by
+      RowEdit.selectionTyped tc s (RowEdit.reachTy tc s rt held.selectors) t sel = true := by
     subst z
     rcases typed with typed | ⟨_, placed⟩
     · exact typed
@@ -808,7 +808,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     rw [fold] at hmem'
     have member := EntryHolder.earlier_of_unbound d.context post' free hvalid hmem'
     obtain ⟨sel, l, pick, mem, write, roots, wit⟩ :=
-      RowBinding.binding_witness_at (d := d) x before after forms records shared member bound slot source unique
+      RowBinding.binding_witness_at (d := d) x before after forms records shared member hvalid bound slot source unique
     obtain ⟨ht, hb, hp⟩ := capture_record pick
     have pres := present h.name ts base (sel.capture base.selectors)
       (List.mem_flatMap.mpr ⟨e, he, bound⟩) record ht hb

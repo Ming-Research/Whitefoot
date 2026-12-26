@@ -675,21 +675,55 @@ private theorem inherited_outside {s : Store} {act : ActId} {q : Place} {root : 
         Bool.true_or, Bool.and_eq_true] at ok
       exact List.all_eq_true.mp ok.2 q (List.mem_append_right _ hq)
 
+/-- The handle a location crosses lies under the location's root. -/
+private theorem handle_fromRefParam {T : Type} {l k : Loc T} (crossed : l.handlePart = some k)
+    (rooted : l.fromRefParam = true) : k.fromRefParam = true := by
+  cases l with
+  | path p =>
+    obtain ⟨s, _, rfl⟩ := Option.map_eq_some_iff.mp crossed
+    rcases p with ⟨root, steps⟩
+    cases root <;> first | rfl | cases rooted
+  | cover a t suf c =>
+    rcases a with ⟨root, steps⟩
+    simp only [Loc.handlePart] at crossed
+    split at crossed
+    · cases crossed
+      cases root <;> first | rfl | cases rooted
+    · split at crossed
+      · cases crossed
+        cases root <;> first | rfl | cases rooted
+      · obtain ⟨s, _, rfl⟩ := Option.map_eq_some_iff.mp crossed
+        cases root <;> first | rfl | cases rooted
+
+private theorem crossed_outside {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation}
+    {entry now : Store} {act : ActId} {q : Place} {l : Loc T}
+    (outside : passedRefsOutside entry act = true) (rooted : l.fromRefParam = true)
+    (crossed : selectorCrossed tc val entry now act q l = true) : outsideAct act q = true := by
+  obtain ⟨k, hk, at_⟩ := (Option.any_eq_true _ _).1 crossed
+  exact List.all_eq_true.mp (location_outside outside (handle_fromRefParam hk rooted) at_).1
+    q List.mem_cons_self
+
 /-- An argument's concrete selectors are either inherited from an
-entry or selected at a resolved static dependency. FN-10 applies to
-every alternative, so no choice of predecessor can keep a local set. -/
+entry or selected at a resolved static dependency, or handles one of these or
+a target crosses. FN-10 applies to every alternative, so no choice of
+predecessor can keep a local set. -/
 private theorem selectors_outside {T : Type} [DecidableEq T] {tc : TypeCells T}
     {val : Valuation} {entry now : Store} {act : ActId} {a : AState T} {p : RPlace T}
     {qs : List Place} (outside : passedRefsOutside entry act = true)
+    (targets : (resolve a p).all Loc.fromRefParam = true)
     (rooted : (dependenciesOf a p).all (fun dep => dep.selector.fromRefParam) = true)
     (matchSets : argSelectorsMatch tc val entry now act a p qs = true) :
     qs.all (outsideAct act) = true := by
   apply List.all_eq_true.mpr
   intro q hq
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp matchSets q hq) with target | dependency
-  · obtain ⟨_, _, inherited⟩ := List.any_eq_true.mp target
-    exact inherited_outside outside inherited
+  · obtain ⟨l, member, found⟩ := List.any_eq_true.mp target
+    rcases Bool.or_eq_true_iff.mp found with inherited | crossed
+    · exact inherited_outside outside inherited
+    · exact crossed_outside outside (List.all_eq_true.mp targets l member) crossed
   obtain ⟨dep, member, found⟩ := List.any_eq_true.mp dependency
+  rcases Bool.or_eq_true_iff.mp found with found | crossed
+  case inr => exact crossed_outside outside (List.all_eq_true.mp rooted dep member) crossed
   rcases Bool.or_eq_true_iff.mp found with inherited | direct
   · exact inherited_outside outside inherited
   exact List.all_eq_true.mp (location_outside outside (List.all_eq_true.mp rooted dep member) direct).1
@@ -748,7 +782,7 @@ theorem tail_record (d : RowRun C P Ty) (outside : passedRefsOutside d.m.store d
         obtain ⟨targets, baseOutside⟩ :=
           location_outside outside (List.all_eq_true.mp locations l member) checks
         exact ⟨i, name, t, rfl, param, targets, baseOutside,
-          selectors_outside outside dependencies matchSets, ⟨l, held⟩, _, _, matchSets⟩
+          selectors_outside outside locations dependencies matchSets, ⟨l, held⟩, _, _, matchSets⟩
 
 theorem tailSelectorsOutside : TailSelectorsOutside := by
   intro C P Ty _ _ d r ts support record

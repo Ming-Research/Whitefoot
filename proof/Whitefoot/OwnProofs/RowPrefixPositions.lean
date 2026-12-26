@@ -168,18 +168,23 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
   · cases held
 
 /-- A read of a written place is at a place one of its locations could be
-written at, or at the length of selected entries. -/
+written at, at the length of selected entries, or at a place in a frozen value
+one of its locations enters [SHARE-1]. -/
 theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
     {sa : SAccess Ty} (at' : x.atEvent pre e sa) {p : RPlace Ty} (hp : sa.place = some p)
     (read : x.access.kind = .read) :
-    RowEdit.lengthPlace d.context.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = true ∨
+    RowEdit.lengthPlace d.context.tc x.before (d.typesAfter x.before x.prior p) x.access.place = true ∨
       ∃ l ∈ sa.locs, l.stored d.context.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
-        d.f.act x.access.place = true := by
+          d.f.act x.access.place = true ∨
+        ((x.access.place.root.isFrozen = true ∧ l.throughContent = true) ∧
+          concretizesB d.context.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root)
+            d.f.act l x.access.place = true) := by
   have held := (x.positions.2 pre e sa at').2.2.1
   simp only [accessHeld, hp] at held
   split at held
   · have source := (Bool.and_eq_true_iff.mp held).2
-    simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true] at source
+    simp only [read, bne_self_eq_false, Bool.false_or, Bool.or_eq_true, List.any_eq_true,
+      Bool.and_eq_true] at source
     exact source
   · cases held
 

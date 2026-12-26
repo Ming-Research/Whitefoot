@@ -184,7 +184,107 @@ theorem prefix_frozen {P : Type} {r : StrandReach} {start row : Row P} {es : Lis
   | entry => rfl
   | step _ move ih => exact (advance_frozen move).trans ih
 
+variable [DecidableEq Ty] {want : Ty} {q : Place}
+
+theorem typedAt_root (h : rt' q.root = rt q.root) : typedAt tc s rt' want q = typedAt tc s rt want q := by
+  unfold typedAt
+  cases hr : q.root with
+  | constant => rfl
+  | _ =>
+    rw [hr] at h
+    simp only [h]
+
+theorem wordTyped_types (h : rt' q.root = rt q.root) : wordTyped tc s rt' want q = wordTyped tc s rt want q := by
+  unfold wordTyped
+  rw [h]
+
+/-- Outside the frozen values, recorded handles say nothing of a place's type. -/
+theorem typedAt_reach (nf : q.root.isFrozen = false) :
+    typedAt tc s (reachTy tc s rt hs) want q = typedAt tc s rt want q :=
+  typedAt_root (reachTy_of nf)
+
+theorem wordTyped_reach (nf : q.root.isFrozen = false) :
+    wordTyped tc s (reachTy tc s rt hs) want q = wordTyped tc s rt want q :=
+  wordTyped_types (reachTy_of nf)
+
 end
 
 end RowEdit
+
+section
+variable {Ty : Type}
+
+theorem beforeContent_none : ∀ {ss : List (StepR Ty)}, .content ∉ ss → beforeContent ss = none
+  | [], _ => rfl
+  | s :: ss, no => by
+    have rest : beforeContent ss = none := beforeContent_none fun h => no (List.mem_cons_of_mem _ h)
+    cases s <;> first | exact absurd List.mem_cons_self no | simp [beforeContent, rest]
+
+theorem beforeContent_append {ss : List (StepR Ty)} (no : .content ∉ ss) :
+    ∀ steps : List (StepR Ty), beforeContent (steps ++ ss) = beforeContent steps
+  | [] => beforeContent_none no
+  | s :: steps => by
+    have rest := beforeContent_append no steps
+    cases s <;> simp [beforeContent, rest]
+
+theorem pathSelectors_extend (st : Store) (act : ActId) (prior : String → Option (List Place)) (p : RPlace Ty)
+    {ss : List (StepR Ty)} (nd : .deref ∉ ss) : pathSelectors st act prior (p.extend ss) = pathSelectors st act prior p := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | binding r =>
+    cases steps with
+    | nil =>
+      cases ss with
+      | nil => rfl
+      | cons s ss => cases s <;> first | rfl | exact absurd List.mem_cons_self nd
+    | cons s steps => cases s <;> rfl
+  | _ => rfl
+
+variable [DecidableEq Ty]
+
+/-- A written place extended by steps that leave no reference and enter no
+frozen value is judged at the types it is. -/
+theorem RowEdit.writtenTy_extend (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root → Option Ty) (act : ActId)
+    (refs : List (String × Option Sel)) (prior : String → Option (List Place)) (p : RPlace Ty)
+    {ss : List (StepR Ty)} (nd : .deref ∉ ss) (nc : .content ∉ ss) :
+    RowEdit.writtenTy c val entry now rt act refs prior (p.extend ss) =
+      RowEdit.writtenTy c val entry now rt act refs prior p := by
+  have crossed : ∀ st, crossedHandle c.tc c.body val st now act refs (p.extend ss) =
+      crossedHandle c.tc c.body val st now act refs p := by
+    intro st
+    unfold crossedHandle
+    simp only [RPlace.extend, beforeContent_append nc]
+  show RowEdit.reachTy c.tc now rt (pathSelectors (formationStore entry now act p.root) act prior (p.extend ss) ++
+    crossedHandle c.tc c.body val (formationStore entry now act p.root) now act refs (p.extend ss)) = _
+  rw [pathSelectors_extend _ _ _ _ nd, crossed]
+  rfl
+
+end
+
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+theorem RowRun.typesAfter_extend (d : RowRun C P Ty) (s : Store) (prior : List RowEvent) (p : RPlace Ty)
+    {ss : List (StepR Ty)} (nd : .deref ∉ ss) (nc : .content ∉ ss) :
+    d.typesAfter s prior (p.extend ss) = d.typesAfter s prior p :=
+  RowEdit.writtenTy_extend _ _ _ _ _ _ _ _ _ nd nc
+
+/-- Outside the frozen values, a written place is judged at the declared types. -/
+theorem RowRun.typesAfter_of (d : RowRun C P Ty) {s : Store} {prior : List RowEvent} {p : RPlace Ty} {r : Root}
+    (nf : r.isFrozen = false) : d.typesAfter s prior p r = d.R.rootTy d.st.frames s r :=
+  RowEdit.reachTy_of nf
+
+theorem RowRun.typesIn_of (d : RowRun C P Ty) {s : Store} {a : CaptureState Ty} {p : RPlace Ty} {r : Root}
+    (nf : r.isFrozen = false) : d.typesIn s a p r = d.R.rootTy d.st.frames s r :=
+  RowEdit.reachTy_of nf
+
+/-- The place of an edit is judged at the declared types: no edit is in a
+frozen value [SHARE-1]. -/
+theorem RowAccess.edit_address {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) (p : RPlace Ty) :
+    RowEdit.addressTy d.R.tc x.before (d.typesAfter x.before x.prior p) x.access.place =
+      RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place :=
+  RowTail.addressTy_congr rfl (d.typesAfter_of (x.unfrozen nr))
+
+end
+
 end Kernel

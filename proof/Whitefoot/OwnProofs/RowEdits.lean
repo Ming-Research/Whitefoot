@@ -178,7 +178,8 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
       rw [root]
       exact respects.outside z (.inl kept)
     obtain ⟨e, he, writes, r, hr, cover⟩ := outside.entry origin
-    obtain ⟨a, mem, rfl, ty, start⟩ := entry_hole d.toRowContext he writes hr []
+    obtain ⟨a, mem, rfl, start⟩ := entry_hole d.toRowContext he writes hr []
+    obtain ⟨ty, start⟩ := start (by rw [← (ov_covers_iff.mp cover).1]; exact x.unfrozen nr)
     exact ⟨a, respects.under a mem, ov_covers_trans (ov_covers_below _ _) cover, ty, typed a mem ty start⟩
   have clear : ∀ z, k.apart z → x.access.place.overlaps z = false := by
     intro z apart
@@ -220,7 +221,7 @@ private theorem step_at (respects : Respects d k) (x : RowAccess d.toRowRun) (nr
         obtain ⟨t, _, at'⟩ := RowEditClass.typed_address operand
           (by rw [take.takeKind]; decide) (by intro write; rw [take.takeKind] at write; cases write)
         rw [← before, ← access] at at'
-        exact address t at'
+        exact address t ((x.edit_address nr _).symm.trans at')
       · obtain ⟨before, access⟩ := RowPop.matching_access (length.trans take.shortenIndex.symm)
         have place : x.access.place = take.window.below [Layout.len] := by
           rw [access]
