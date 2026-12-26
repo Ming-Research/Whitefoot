@@ -107,8 +107,8 @@ theorem bounds_up {total : Int} : ∀ (n : Nat) (low : Int) (b : Nat) (s : Bool)
             some (Owned.int 64 false (Int.ofNat (z.toNat + (z'.toNat - z.toNat + x))))
           rw [show z.toNat + (z'.toNat - z.toNat + x) = z'.toNat + x by omega]
         · rw [sum, List.sum_cons, show z.toNat + (z'.toNat - z.toNat + ds.sum) = z'.toNat + ds.sum by omega]
-      | _ => exact (Bool.false_ne_true h).elim
-    | _ => exact (Bool.false_ne_true h).elim
+      | _ => simp [boundsUp] at h
+    | _ => simp [boundsUp] at h
 
 /-- Boundaries that fit are those of as many segments as the length, whose
 elements are as many as the capacity. -/
@@ -386,7 +386,8 @@ theorem parts_lift {F G : Ty → Owned → List Path → Bool} (h : ∀ t w, F t
   | [], .nil, _, _ => by simp only [partsFitF]
   | [], .full .., _, fit | [], .vacant _, _, fit => by simp [partsFitF] at fit
   | _ :: _, .nil, _, fit => by simp [partsFitF] at fit
-  | _ :: _, .vacant _, _, fit => by simp [partsFitF, none_below] at fit
+  | _ :: _, .vacant _, _, fit => by
+    simp only [partsFitF, none_below, Bool.false_and, Bool.false_eq_true] at fit
   | t :: ts, .full w rest, i, fit => by
     simp only [partsFitF, none_below, Bool.false_or, Bool.and_eq_true] at fit ⊢
     exact ⟨h _ _ fit.1, parts_lift h ts rest _ fit.2⟩
@@ -573,13 +574,13 @@ theorem proper_of_fits : ∀ (n : Nat) (t : Ty) (v : Owned), fitsF I.cells n t v
           cases keySet : I.cells.keySet t with
           | true =>
             rw [keySet, no_fields (keySet_row keySet)] at inner
-            simp only [List.isEmpty_nil, Bool.and_self, ↓reduceIte, Bool.and_eq_true] at inner
+            simp only [List.isEmpty_nil, and_self, ↓reduceIte, Bool.and_eq_true] at inner
             obtain ⟨l, c, d, lenAt, capAt, headAt, _⟩ :=
               words_there (heap := I.cells.releaseAction t) (tag := 0) inner.2.2
             exact List.all_eq_true.2 fun m _ => word_admits lenAt capAt headAt m
           | false =>
             rw [keySet] at inner
-            simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at inner
+            simp only [Bool.false_eq_true, false_and, ↓reduceIte] at inner
             exact parts_lift (G := fun u w _ => I.proper n u w) (fun u w hw => lower u w hw) _ _ _ inner
         | cons a as =>
           rw [vs] at inner
