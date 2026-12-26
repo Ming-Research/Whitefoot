@@ -375,10 +375,7 @@ selector's slots. -/
 def positionsOf (σ : StateSetting) (idx : String → Option Int) (projected : Bool) (ty : σ.Ty) (w : Option Owned)
     (sel : SRowSelection) : Option (List Nat) :=
   w.bind fun a => match sel with
-    | .interval lo hi => do
-      let l ← idx lo
-      let h ← idx hi
-      if 0 ≤ l ∧ l ≤ h then some (List.range' l.toNat (h - l).toNat) else none
+    | .interval lo hi => intervalOffsets idx lo hi
     | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
 
 /-- Two contents that answer a selector's query alike have the same slots of
