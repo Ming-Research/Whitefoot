@@ -406,14 +406,14 @@ theorem after_stands (calls : CallsKeepReads) {w : Witness R} {permits : HostPer
     -- After a self-tail transfer the strand runs in the activation no more.
     have tails : ∀ entry args rel, c ≠ .tail entry args rel := by
       rintro entry args rel rfl
-      have from_ := step_from (R := w.realized src env) good reach found mine
+      have from_ := step_from (R := w.realized src env start received) good reach found mine
       have numbered : FrameStep.Allocated n1 g.act := by
-        refine allocated_step (R := w.realized src env) (from_ := .strand s) reach mine
-          ((FrameStep.inv_reaches reach (FrameStep.inv_start (R.code src))).acts _ ?_)
-        exact frameActivationsExist _ _ (R.code src) env n s strand reach found g
+        refine allocated_step (R := w.realized src env start received) (from_ := .strand s) reach mine
+          ((FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).acts _ ?_)
+        exact frameActivationsExist _ _ (R.started src start received) env n s strand reach found g
           (by rw [frames]; exact List.mem_cons_self)
-      exact Retired.apart (R := w.realized src env) (good y reachy).1 reachy
-        (Retired.since (R := w.realized src env) good
+      exact Retired.apart (R := w.realized src env start received) (good y reachy).1 reachy
+        (Retired.since (R := w.realized src env start received) good
           (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pend runs frames res)⟩) later y exy between livey) actsy
     have usable : Usable b out x := by
       rw [at'.output, Joins.passEvents_fst]
