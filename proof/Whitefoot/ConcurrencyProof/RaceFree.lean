@@ -22,7 +22,7 @@ that no chain of premises leads back to its start:
 | `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `HandlesMove` | #1949, `HandleMoves.lean` | nothing; proved |
-| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | nothing; proved |
 | `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
 | `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 

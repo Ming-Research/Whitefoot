@@ -262,6 +262,17 @@ theorem taken_member (reach : Reaches c env (Machine.start c) m) :
 
 /-! ## The read of a guard -/
 
+/-- What each earlier machine keeps of its strands, activations and references. -/
+theorem lineage (t : Turn c env J V den m m' src) (reach : Reaches c env (Machine.start c) m₀)
+    (path : Reaches c env m₀ m) : Lineage.State c env m m₀ := by
+  have faith := t.before
+  have openEnd := t.running
+  have steps : Lineage.Preserves c env m := by
+    apply Lineage.preservesOfRows faith.stayLocal openEnd
+    intro u v x turn mode pending run
+    exact turn.row faith.stayLocal faith.sites t.permitted (Lineage.controls c env openEnd) mode pending run
+  exact steps.state ⟨reach, path⟩
+
 /-- A strand in an atomic statement at an earlier machine `m₀` runs under no
 member of a taken site, then or later. -/
 theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env (Machine.start c) m₀)
@@ -270,13 +281,7 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
     (mode : st.mode = .atomic target h seen next) {y : StrandId} {key : MemberKey}
     (mem : (y, key) ∈ m'.members) (taken : key.taken = true) : ¬ y <+: m₀.originOf s := by
   intro under
-  have faith := t.before
-  have openEnd := t.running
-  have steps : Lineage.Preserves c env m := by
-    apply Lineage.preservesOfRows faith.stayLocal openEnd
-    intro u v x turn mode pending run
-    exact turn.row faith.stayLocal faith.sites t.permitted (Lineage.controls c env openEnd) mode pending run
-  have state := steps.state ⟨reach, path⟩
+  have state := lineage t reach path
   have sound := state.get look
   have origin : m₀.originOf s = st.origin := by simp [Machine.originOf, look]
   rw [origin] at under
@@ -289,6 +294,54 @@ theorem statement_alone (t : Turn c env J V den m m' src) (reach : Reaches c env
   cases Option.some.inj (hz.symm.trans hw)
   rw [is, no] at same
   cases same
+
+/-- A context that is there at a later machine contains a strand exactly when
+it contains the strand whose binding the frame of the first selected: a
+reference stays in its context. -/
+theorem guard_home (values : StartArgsAreValues c) (before : Reaches c env (Machine.start c) m₀)
+    (path : Reaches c env m₀ m') (rows : RowsStayLocalIn c env m') {s : StrandId} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} (look : m₀.strand? s = some st) (frames : st.frames = f :: callers)
+    {act : ActId} {name : String} (root : p.root = .binding act name)
+    (held : m₀.heldAt o (.place p) = true) (selects : m₀.selects f.act p) {x : StrandId} (ne : x ≠ [])
+    (context : IsContext m' x) : x <+: s ↔ x <+: act.1 := by
+  have inv := FrameStep.inv_reaches before (FrameStep.inv_start c)
+  have every := StrandOrigins.everyone before s st look
+  have owner := every.origin inv look
+  have origin : m₀.originOf s = f.origin := by simp [Machine.originOf, look, Strand.origin, frames]
+  have home : f.act.1 = f.origin := every.homed f (by rw [frames]; exact List.mem_cons_self)
+  rw [origin] at owner
+  obtain ⟨z, hz, no⟩ := context
+  -- A context that is there later was there already if its id is reserved.
+  have back (res : Reserved m₀ x) : IsContext m₀ x := by
+    obtain ⟨y, hy⟩ := (StrandTrace.growth before path).old x res ⟨z, hz⟩
+    obtain ⟨w, hw, same⟩ := member_kept before path x y hy
+    cases Option.some.inj (hz.symm.trans hw)
+    exact ⟨y, hy, same.symm.trans no⟩
+  have strand : x <+: s ↔ x <+: f.origin := by
+    refine ⟨fun h => chain h owner.under, fun h => ?_⟩
+    obtain ⟨y, hy, _⟩ := back (owner.used.above h)
+    exact owner.longest x ⟨y, hy⟩ h
+  refine strand.trans ?_
+  rcases selects with ⟨name', eq⟩ | ⟨name', v, r, stored, listed, covers⟩
+  · cases root.symm.trans eq
+    rw [home]
+  · have target : r.root = .binding act name := (covers_root covers).symm.trans root
+    -- The binding exists, since it holds a handle.
+    have lives : act ∈ m₀.store.acts := by
+      refine inv.bound act name ?_
+      cases there : m₀.store.root? (.binding act name) with
+      | some _ => rfl
+      | none =>
+        have none := FrameStep.get?_of_root?_none (q := p) (by rw [root]; exact there)
+        have value : m₀.store.get? p = some (.owned (.handle o)) := of_decide_eq_true held
+        rw [none] at value
+        cases value
+    have same (context : IsContext m₀ x) : x <+: f.origin ↔ x <+: act.1 := by
+      rw [← home]
+      exact (referencesStayInContext C P c env m₀ values before (MemberRestriction.localRows path rows) x ne
+        context).1 f.act name' v stored r (List.mem_append_left _ listed) act name target
+    exact ⟨fun h => (same (back (owner.used.above h))).mp h,
+      fun h => (same (back ((inv.acts act lives).2.above h))).mpr h⟩
 
 /-- The read of a guard's word happens before a later access to a binding the
 guard's frame selected then. -/
@@ -303,13 +356,6 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
   refine (before.longer t.pre).to ?_
   obtain ⟨sk, ok⟩ := own_use on.step low hk use
   have path : Reaches c env m₀ m := .step _ _ _ _ on.step on.after
-  have after := path.tail t.step
-  have inv := FrameStep.inv_reaches on.before (FrameStep.inv_start c)
-  have every := StrandOrigins.everyone on.before s st look
-  have owner := every.origin inv look
-  have origin : m₀.originOf s = f.origin := by simp [Machine.originOf, look, Strand.origin, frames]
-  have home : f.act.1 = f.origin := every.homed f (by rw [frames]; exact List.mem_cons_self)
-  rw [origin] at owner
   rcases strandsOrdered C P c env m' t.next k j e e' less hk' hj use (use_of_access kj) with
     first | ⟨x, ne, context, apart⟩ | ⟨key, _, ⟨y, under, mem⟩, _, taken, _⟩
   · exact first
@@ -319,39 +365,8 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
     have later := startedStrandIsolated C P c env m' t.values t.next t.faithful.stayLocal x e' a' act.1
       act.2 name ne context (mem_trace hj) kj ((roots_eq over).symm.trans root)
     rw [reader, later]
-    obtain ⟨z, hz, no⟩ := context
-    -- A context that is there later was there already if its id is reserved.
-    have back (res : Reserved m₀ x) : IsContext m₀ x := by
-      obtain ⟨y, hy⟩ := (StrandTrace.growth on.before after).old x res ⟨z, hz⟩
-      obtain ⟨w, hw, same⟩ := member_kept on.before after x y hy
-      cases Option.some.inj (hz.symm.trans hw)
-      exact ⟨y, hy, same.symm.trans no⟩
-    have strand : x <+: s ↔ x <+: f.origin := by
-      refine ⟨fun h => chain h owner.under, fun h => ?_⟩
-      obtain ⟨y, hy, _⟩ := back (owner.used.above h)
-      exact owner.longest x ⟨y, hy⟩ h
-    refine strand.trans ?_
-    rcases selects with ⟨name', eq⟩ | ⟨name', v, r, stored, listed, covers⟩
-    · cases root.symm.trans eq
-      rw [home]
-    · have rows := MemberRestriction.localRows (path.tail t.step) t.faithful.stayLocal
-      have target : r.root = .binding act name := (covers_root covers).symm.trans root
-      -- The binding exists, since it holds a handle.
-      have lives : act ∈ m₀.store.acts := by
-        refine inv.bound act name ?_
-        cases there : m₀.store.root? (.binding act name) with
-        | some _ => rfl
-        | none =>
-          have none := FrameStep.get?_of_root?_none (q := p) (by rw [root]; exact there)
-          have value : m₀.store.get? p = some (.owned (.handle o)) := of_decide_eq_true held
-          rw [none] at value
-          cases value
-      have same (context : IsContext m₀ x) : x <+: f.origin ↔ x <+: act.1 := by
-        rw [← home]
-        exact (referencesStayInContext C P c env m₀ t.values on.before rows x ne context).1 f.act name' v stored
-          r (List.mem_append_left _ listed) act name target
-      exact ⟨fun h => (same (back (owner.used.above h))).mp h,
-        fun h => (same (back ((inv.acts act lives).2.above h))).mpr h⟩
+    exact guard_home t.values on.before (path.tail t.step) t.faithful.stayLocal look frames root held selects ne
+      context
   · rw [ok] at under
     exact absurd under (statement_alone t on.before path look mode mem taken)
 

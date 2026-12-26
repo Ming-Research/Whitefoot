@@ -382,7 +382,7 @@ theorem statements_step (reach : Reaches c env (Machine.start c) m) (step : step
         · exact .inr ⟨d, w, lt, at_longer pre hd, rest⟩
     · have quiet : ¬ StepKeeps.Told m n o := by
         rintro ⟨e, he, kind | kind⟩ <;>
-          obtain ⟨i, low, hi⟩ := MemberObjects.index he
+          obtain ⟨i, low, hi⟩ := HandleOrder.step_index he
         · exact takes ⟨i, e, low, hi, kind⟩
         · exact ends ⟨i, e, low, hi, kind⟩
       have same := fun r => StepKeeps.holders (r := r) reach step quiet
@@ -523,7 +523,7 @@ theorem owed_ended (reach : Reaches c env (Machine.start c) m) :
     · refine Classical.byContradiction fun no => ?_
       have quiet : ∀ e ∈ stepEvents a b, e.kind ≠ .handleEnd o := by
         intro e he kind
-        obtain ⟨i, _, hi⟩ := MemberObjects.index he
+        obtain ⟨i, _, hi⟩ := HandleOrder.step_index he
         exact no ⟨e, mem_trace hi, kind⟩
       obtain ⟨ob, found, zero⟩ : OtherStep.Zero b o :=
         (OtherStep.Inv.path next (OtherStep.Inv.start c)).owes t ht _ mem
@@ -569,7 +569,7 @@ theorem begin_in (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   generalize ReplaySteps.rowMachine m x.id store evs = u at control tr₀ recs₀
   suffices ∃ y ∈ stepEvents m (commit b es), y.kind = .atomicBegin o by
     obtain ⟨y, mem, kind⟩ := this
-    obtain ⟨q, low, hq⟩ := MemberObjects.index mem
+    obtain ⟨q, low, hq⟩ := HandleOrder.step_index mem
     exact ⟨q, y, low, hq, kind⟩
   simp only [applyControl] at control
   split at control
