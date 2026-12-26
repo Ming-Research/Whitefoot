@@ -53,9 +53,10 @@ def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : Arriva
       let .range _ es _ ← contentIn memo ver | none
       let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)
       return selected.map fun (t : RefTarget) =>
-        let past := t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver)
+        let base := (st.rootVer t.root).bind st.tyOf
+        let past := t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) base
         let slotted := fun (es : List Place) => es.all fun q =>
-          t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver) q
+          t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) base q
         { size := es.length, saved := t.capture.isSaved
           ofReference := match t.capture with
             | .interval _ _ _ (some _) => true

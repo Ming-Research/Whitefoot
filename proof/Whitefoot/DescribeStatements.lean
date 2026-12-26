@@ -1477,7 +1477,7 @@ def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : Strin
   ∀ b es ks, h = .range b es ks →
     ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
       t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
-        (st.tyOf t.ver) q = true
+        ((st.rootVer t.root).bind st.tyOf) q = true
 
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
