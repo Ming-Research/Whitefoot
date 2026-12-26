@@ -154,6 +154,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   range_ordered := ChapterInput.range_ordered
   variants_distinct := ChapterInput.variants_distinct L
   layout_stable := ChapterInput.layout_stable
+  len_path := ChapterInput.len_path
+  slot_admitted := ChapterInput.slot_admitted
   layout_apart := ChapterInput.layout_apart
   slots_apart := ChapterInput.slots_apart
   steps_fields := ChapterInput.steps_fields

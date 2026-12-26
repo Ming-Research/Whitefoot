@@ -89,6 +89,9 @@ def arrayT : Ty := Ty.prelude "Array" [Ty.u8] [.lit 3]
 def array : Owned := storage 3 3 0 (full [5, 6, 7])
 
 #guard typed arrayT array && inside arrayT array
+-- Its length is the type's in every value, so no word of it moves a slot
+-- (`slot_admitted`).
+#guard [array, storage 1 3 0 (full [5, 6, 7]), .agg false 0 .nil].all fun w => slots arrayT w [2, 3] == [some 2, none]
 #guard slots arrayT array [-1, 0, 2, 3] == [none, some 0, some 2, none]
 #guard measures arrayT array == [some 3, none, none, none, none]
 #guard rows arrayT array .all == some [0, 1, 2]

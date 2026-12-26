@@ -22,11 +22,11 @@ input of `ChapterInput` that another part fills. It mentions no program.
   them. A type that holds the run a reference names is no type of a program,
   and has no such part.
 * **Words.** `MeasureCell.read` reads a measure from its word, bounded as the
-  type's Measures cell bounds it: a constant measure is the type's constant,
-  and a length is at most a constant capacity. So what the cell states of a
-  measure (`MeasureCell.facts`) holds of every value, one that is none of its
-  type too, and a length bears on a subscript only by whether it admits the
-  offset. In a value of the type the measure is the word itself, since
+  type's Measures cell bounds it: a constant measure is the type's constant
+  whatever the word holds, and a length is at most a constant capacity. So what
+  the cell states of a measure (`MeasureCell.facts`) holds of every value, one
+  that is none of its type too, and a length bears on a subscript only by
+  whether it admits the offset. In a value of the type the measure is the word itself, since
   `typed` admits no other word (`MeasureCell.admits`). The facts name the
   measure alone: a law reads a fact in a frame that need not give the value
   its type, where another measure of the value has no reading.
@@ -147,15 +147,17 @@ def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) :
     if cells.contains .capConstant then (cap.map fun (c : Nat) => Rel.cmp .le y (.lit 64 false c)).toList else []
   | _ => []
 
-/-- A measure's value in a value: its word as the cell bounds it, the page
-count of a length at pages of `page` elements, or a run's number of
-elements. -/
+/-- A measure's value in a value: the type's constant where the measure is
+one, its word as the cell bounds it, the page count of a length at pages of
+`page` elements, or a run's number of elements. -/
 def MeasureCell.read (cells : List MeasureCell) (cap : Option Nat) (page : Nat) (w : Owned) (c : MeasureCell) :
     Option Nat :=
+  let word := c.part.bind fun i => (w.numberAt i).map fun n => c.bounded cells cap n
   match c with
   | .runLen => some w.partCount
   | .pageCount => (w.numberAt Layout.len).map (Kernel.pageCount page)
-  | _ => c.part.bind fun i => (w.numberAt i).map fun n => c.bounded cells cap n
+  | .lenConstant | .capConstant => cap.or word
+  | _ => word
 
 /-- Whether a value's word for a measure is a `u64` within the cell's
 bounds. -/

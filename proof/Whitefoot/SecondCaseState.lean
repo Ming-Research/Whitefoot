@@ -225,9 +225,12 @@ def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
       | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
-/-- The contract of the function named at an entry or a call [REL-6]. -/
+/-- The contract of the function named at an entry or a call [REL-6], each
+measure it names read as one. -/
 def secondCaseContract (src : Source) (name : String) : Option Contract :=
-  (secondCaseDecl src name).bind writtenContract
+  (secondCaseDecl src name).bind fun d => (writtenContract d).map
+    (Contract.measures secondCaseRelSetting ((secondCaseParamTys src name).map fun (x, ty, _) => (x, ty))
+      ((secondCaseResult src name).map fun (_, t) => MT.owned t))
 
 /-- The functions a call of the program may name, each by the name its
 callee resolves to: the source's functions with their contracts, and

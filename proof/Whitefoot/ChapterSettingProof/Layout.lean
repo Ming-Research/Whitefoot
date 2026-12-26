@@ -44,15 +44,83 @@ theorem MeasureCell.read_eq {cells : List MeasureCell} {cap : Option Nat} {page 
   | pageCount =>
     show Option.map _ (a.numberAt Layout.len) = Option.map _ (b.numberAt Layout.len)
     rw [num _ rfl]
-  | lenConstant | lenExact | lenBounded =>
+  | lenConstant =>
+    show cap.or (Option.map _ (a.numberAt Layout.len)) = cap.or (Option.map _ (b.numberAt Layout.len))
+    rw [num _ rfl]
+  | capConstant =>
+    show cap.or (Option.map _ (a.numberAt Layout.cap)) = cap.or (Option.map _ (b.numberAt Layout.cap))
+    rw [num _ rfl]
+  | lenExact | lenBounded =>
     show Option.map _ (a.numberAt Layout.len) = Option.map _ (b.numberAt Layout.len)
     rw [num _ rfl]
-  | capConstant | capExact | bytesBounded =>
+  | capExact | bytesBounded =>
     show Option.map _ (a.numberAt Layout.cap) = Option.map _ (b.numberAt Layout.cap)
     rw [num _ rfl]
   | headBounded =>
     show Option.map _ (a.numberAt Layout.head) = Option.map _ (b.numberAt Layout.head)
     rw [num _ rfl]
+
+/-- Whether an offset lies below a length. -/
+def offsetBelow (z : Int) (n : Nat) : Bool := decide (0 ≤ z ∧ z.toNat < n)
+
+theorem Owned.numberAt_admits (w : Owned) (i : Nat) (z : Int) :
+    (w.numberAt i).any (offsetBelow z) = lengthAdmits (w.at? [i]) z := by
+  unfold Owned.numberAt lengthAdmits
+  cases w.at? [i] with
+  | none => rfl
+  | some x =>
+    cases x with
+    | int b s n =>
+      show Option.any (offsetBelow z) (if 0 ≤ n then some n.toNat else none) = decide (0 ≤ z ∧ z < n)
+      by_cases h : 0 ≤ n
+      · rw [if_pos h]
+        show decide (0 ≤ z ∧ z.toNat < n.toNat) = _
+        exact decide_eq_decide.2 (by omega)
+      · rw [if_neg h]
+        exact (decide_eq_false (by omega)).symm
+    | _ => rfl
+
+/-- A length admits the same offsets in two values whose words for it do. -/
+theorem MeasureCell.read_admits {cells : List MeasureCell} {cap : Option Nat} {page : Nat} {a b : Owned}
+    {c : MeasureCell} {z : Int} (len : c.name = "len") (count : a.partCount = b.partCount)
+    (admit : ∀ i, c.part = some i → lengthAdmits (a.at? [i]) z = lengthAdmits (b.at? [i]) z) :
+    (c.read cells cap page a).any (offsetBelow z) = (c.read cells cap page b).any (offsetBelow z) := by
+  have words {f : Nat → Nat} {q : Bool} (bound : ∀ n, offsetBelow z (f n) = (offsetBelow z n && q))
+      (admit : lengthAdmits (a.at? [Layout.len]) z = lengthAdmits (b.at? [Layout.len]) z) :
+      ((a.numberAt Layout.len).map f).any (offsetBelow z) = ((b.numberAt Layout.len).map f).any (offsetBelow z) := by
+    have each (w : Owned) :
+        ((w.numberAt Layout.len).map f).any (offsetBelow z) = (lengthAdmits (w.at? [Layout.len]) z && q) := by
+      rw [← Owned.numberAt_admits]
+      cases w.numberAt Layout.len with
+      | none => rfl
+      | some n => exact bound n
+    rw [each, each, admit]
+  have whole (n : Nat) : offsetBelow z n = (offsetBelow z n && true) := (Bool.and_true _).symm
+  cases c with
+  | runLen =>
+    show (some a.partCount).any _ = (some b.partCount).any _
+    rw [count]
+  | lenBounded => exact words (f := fun n => n) whole (admit _ rfl)
+  | lenConstant =>
+    cases cap with
+    | none => exact words (f := fun n => n) whole (admit _ rfl)
+    | some m => rfl
+  | lenExact =>
+    refine words (f := fun n => MeasureCell.bounded cells cap n .lenExact) (q := (cap.all fun m =>
+      !cells.contains .capConstant || decide (z.toNat < m))) (fun n => ?_) (admit _ rfl)
+    show offsetBelow z (if cells.contains .capConstant = true then (cap.map (min n)).getD n else n) = _
+    by_cases const : cells.contains .capConstant = true
+    · rw [if_pos const, const]
+      cases cap with
+      | none => exact whole n
+      | some m =>
+        show decide (0 ≤ z ∧ z.toNat < min n m) = (decide (0 ≤ z ∧ z.toNat < n) && decide (z.toNat < m))
+        apply Bool.eq_iff_iff.2
+        simp only [Bool.and_eq_true, decide_eq_true_eq]
+        omega
+    · rw [if_neg const, Bool.eq_false_iff.2 const]
+      cases cap <;> exact whole n
+  | _ => exact absurd len (by decide)
 
 /-- The element total of an aggregate, by the parts it reads. -/
 theorem storedTotal_at (h : Bool) (t : Nat) (ps : Parts) :
@@ -294,6 +362,87 @@ theorem layout_stable (ty : MT) (a b : Owned) (q : LayoutQuery) (tag : a.tag? = 
     refine ⟨rfl, ?_⟩
     show (I.measureNat ty m a).map Int.ofNat = (I.measureNat ty m b).map Int.ofNat
     rw [measureNat_eq (fun p hp => words' p (List.mem_append_left _ (Option.mem_toList.2 hp))) count]
+
+/-- The type says where the length lies. -/
+theorem len_path (ty : MT) (a b : Owned) :
+    I.chapterSetting.measurePath ty a "len" = I.chapterSetting.measurePath ty b "len" := rfl
+
+theorem len_word {ty : MT} {p : Path} (h : I.measurePath ty "len" = some p) : p = [Layout.len] := by
+  cases ty with
+  | owned t =>
+    obtain ⟨c, hc, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨i, hi, h⟩ := Option.map_eq_some_iff.1 h
+    have found := List.find?_some hc
+    have name : c.name = "len" := by simpa using found
+    subst h
+    cases c <;> first
+      | exact absurd name (by decide)
+      | (cases hi; rfl)
+      | cases hi
+  | _ => cases h
+
+/-- The length bears on a slot only by the offsets it admits. -/
+theorem slot_below (t : Ty) (w : Owned) (z : Int) : I.slot (.owned t) w z =
+    if (I.element (.owned t)).isNone || I.cells.segmented t then none else
+      if (I.measureNat (.owned t) "len" w).any (offsetBelow z) = true then
+        if (I.cells.subscript t).reads then
+          (w.wordAt Layout.cap).bind fun c => (w.wordAt Layout.head).bind fun h =>
+            if z.toNat < c then some ((I.cells.subscript t).slot h c z.toNat) else none
+        else some z.toNat
+      else none := by
+  simp only [slot]
+  cases out : ((I.element (.owned t)).isNone || I.cells.segmented t) with
+  | true => rfl
+  | false =>
+    cases I.measureNat (.owned t) "len" w with
+    | none => rfl
+    | some n =>
+      simp only [Bool.false_eq_true, ↓reduceIte, Option.bind_some, Option.any_some]
+      by_cases h : 0 ≤ z ∧ z.toNat < n
+      · rw [if_pos h, if_pos (show offsetBelow z n = true from decide_eq_true h)]
+      · rw [if_neg h, if_neg fun e : offsetBelow z n = true => h (of_decide_eq_true e)]
+
+/-- Two values whose lengths admit the same offsets, and whose other words are
+alike, have one slot for an offset [WIN-1]. -/
+theorem slot_admitted (ty : MT) (a b : Owned) (z : Int) (_ : a.tag? = b.tag?) (count : a.partCount = b.partCount)
+    (admit : ∀ p, I.chapterSetting.measurePath ty a "len" = some p →
+      lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z)
+    (words : ∀ p ∈ layoutPaths I.chapterSetting ty a (.slot z),
+      I.chapterSetting.measurePath ty a "len" ≠ some p → a.at? p = b.at? p) :
+    SameLayout I.chapterSetting ty a b (.slot z) := by
+  refine ⟨rfl, ?_⟩
+  show I.slot ty a z = I.slot ty b z
+  have admit' : ∀ p, I.measurePath ty "len" = some p → lengthAdmits (a.at? p) z = lengthAdmits (b.at? p) z := admit
+  have words' : ∀ p ∈ I.lookupPaths ty (.slot z), I.measurePath ty "len" ≠ some p → a.at? p = b.at? p := words
+  cases ty with
+  | owned t =>
+    have same : (I.measureNat (.owned t) "len" a).any (offsetBelow z) =
+        (I.measureNat (.owned t) "len" b).any (offsetBelow z) := by
+      show ((I.measureCell (.owned t) "len").bind _).any _ = ((I.measureCell (.owned t) "len").bind _).any _
+      cases hc : I.measureCell (.owned t) "len" with
+      | none => rfl
+      | some c =>
+        have found := List.find?_some hc
+        have name : c.name = "len" := by simpa using found
+        refine MeasureCell.read_admits name count fun i hi => admit' [i] ?_
+        show (I.measureCell (.owned t) "len").bind _ = some [i]
+        rw [hc]
+        show c.part.map _ = some [i]
+        rw [hi]
+        rfl
+    rw [slot_below, slot_below, same]
+    cases he : I.element (.owned t) with
+    | none => rfl
+    | some el =>
+      cases hr : (I.cells.subscript t).reads with
+      | false => simp only [Bool.false_eq_true, ↓reduceIte]
+      | true =>
+        have at_ : ∀ p ∈ [[Layout.cap], [Layout.head]], a.at? p = b.at? p := fun p hp =>
+          words' p (List.mem_append_right _ (by rw [slot_words he hr]; exact hp)) fun e => by
+            rw [len_word e] at hp
+            exact absurd hp (by decide)
+        rw [Owned.wordAt_eq (at_ [Layout.cap] (by simp)), Owned.wordAt_eq (at_ [Layout.head] (by simp))]
+  | _ => rfl
 
 /-! ## Slots -/
 

@@ -76,6 +76,53 @@ def SPath.subscripts (p : SPath) : List String :=
     | .index i => some i
     | _ => none
 
+/-- Whether two steps are identical whatever the state [OWN-7]: they select
+one field, one payload field of a variant, or an element by one value or by
+two equal literals. `lit` gives the integer of a subscript that is a
+literal. -/
+def SStep.same (lit : String → Option Int) (s t : SStep) : Bool :=
+  s == t ||
+    match s, t with
+    | .index i, .index j =>
+      match lit i, lit j with
+      | some a, some b => a == b
+      | _, _ => false
+    | _, _ => false
+
+/-- Two steps no read and write along which meet, whatever the state: two
+fields, two payload fields, of one variant or of two, only one of which a
+value holds [STATE-3], or two different literal subscripts [OWN-7]. -/
+def SStep.apart (lit : String → Option Int) : SStep → SStep → Bool
+  | .field f, .field g => f != g
+  | .payload v f, .payload w g => v != w || f != g
+  | .index i, .index j =>
+    match lit i, lit j with
+    | some a, some b => a != b
+    | _, _ => false
+  | _, _ => false
+
+/-- Whether two steps leave the comparison of the steps below them open:
+they are one, or both are subscripts, which select one storage or two that
+are apart [OWN-7]. -/
+def SStep.passes (lit : String → Option Int) (s t : SStep) : Bool :=
+  s.same lit t ||
+    match s, t with
+    | .index _, .index _ => true
+    | _, _ => false
+
+/-- Whether the steps of two paths below one root separate them with no fact
+of a state [OWN-7, STATE-3]. -/
+def SPath.apart (lit : String → Option Int) : SPath → SPath → Bool
+  | s :: p, t :: q => s.apart lit t || (s.passes lit t && SPath.apart lit p q)
+  | _, _ => false
+
+/-- The rest of the path `p` below the path `q`, where the steps alone put
+`p` at or below it [OWN-7, STATE-3]. -/
+def SPath.below (lit : String → Option Int) : SPath → SPath → Option SPath
+  | p, [] => some p
+  | s :: p, t :: q => if s.same lit t then SPath.below lit p q else none
+  | [], _ :: _ => none
+
 /-- The read at a particular occurrence. The term includes the whole suffix
 and each subscript. A selection consumes its own base, so a second use of
 the name contributes a separate read. -/
@@ -630,7 +677,7 @@ that gives no cells has no such type. -/
 def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
   σ.rangeCells.all fun tc => !tc.segmented ty
 
--- spec STATE-3 488362a04e61e213
+-- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two
 operands may stand in either [STATE-3]. `same` says which two operands are

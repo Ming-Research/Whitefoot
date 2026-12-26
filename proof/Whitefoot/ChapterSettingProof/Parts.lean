@@ -426,15 +426,35 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
       have mem'' : rel ∈ c.facts (measuresOf I.inv t) (constCapacityOf t) y := mem'
       have bound : ∀ {i : Nat}, c.part = some i → c ≠ .pageCount → ∃ k, c.bounded (measuresOf I.inv t) (constCapacityOf t) k = n := by
         intro i hi page
-        have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w =
-            (w.numberAt i).map fun k => c.bounded (measuresOf I.inv t) (constCapacityOf t) k := by
-          cases c <;> first
-            | exact absurd rfl page
-            | (cases hi; rfl)
-            | cases hi
-        rw [eq] at hn''
-        obtain ⟨k, _, hk⟩ := Option.map_eq_some_iff.1 hn''
-        exact ⟨k, hk⟩
+        by_cases const : (c = .lenConstant ∨ c = .capConstant) ∧ (constCapacityOf t).isSome = true
+        · obtain ⟨kind, given⟩ := const
+          obtain ⟨b, hb⟩ := Option.isSome_iff_exists.1 given
+          refine ⟨0, ?_⟩
+          rw [hb] at hn'' ⊢
+          rcases kind with rfl | rfl
+          · have hn'' : some b = some n := hn''
+            exact Option.some.inj hn''
+          · have hn'' : some b = some n := hn''
+            exact Option.some.inj hn''
+        · have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w =
+              (w.numberAt i).map fun k => c.bounded (measuresOf I.inv t) (constCapacityOf t) k := by
+            cases hb : constCapacityOf t with
+            | none =>
+              cases c <;> first
+                | exact absurd rfl page
+                | (cases hi; rfl)
+                | cases hi
+            | some b =>
+              rw [hb] at const
+              cases c <;> first
+                | exact absurd rfl page
+                | exact absurd ⟨.inl rfl, rfl⟩ const
+                | exact absurd ⟨.inr rfl, rfl⟩ const
+                | (cases hi; rfl)
+                | cases hi
+          rw [eq] at hn''
+          obtain ⟨k, _, hk⟩ := Option.map_eq_some_iff.1 hn''
+          exact ⟨k, hk⟩
       cases cap : constCapacityOf t with
       | none =>
         rw [cap] at mem''
