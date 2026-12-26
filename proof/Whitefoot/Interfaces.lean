@@ -169,59 +169,59 @@ def Loc.targetHeld {T : Type} [DecidableEq T] (tc : TypeCells T) (val : Valuatio
   | .cover a t _ measured =>
     (targets t).any fun sel => sel.wellFormed && locSelects tc val st act (.cover a t [] measured) sel.places sel.base?
 
+/-- Whether one location is where the path of another ends sooner: its path cut
+short, or, of a loop-header summary, the known prefix cut short or the
+suffix. -/
+def Loc.CutOf {T : Type} : Loc T → Loc T → Prop
+  | .path p', .path p => p'.root = p.root ∧ p'.steps <+: p.steps
+  | .path p', .cover a _ _ _ => p'.root = a.root ∧ p'.steps <+: a.steps
+  | .cover a' t' s' _, .cover a t s _ => a' = a ∧ t' = t ∧ s' <+: s
+  | .cover .., .path _ => False
+
+/-- What a path selects at the point, in activation `act` of a store, under
+the valuation of its captured positions and the activation's current targets:
+the selection of its resolution (`Loc.select`), and none for a path with no
+resolution. -/
+def OverlapAt.selected {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : Option Sel :=
+  (o.resolve a).bind (Loc.select o.tc val st act targets)
+
 /-- The machine places a path names at the point, in activation `act` of a
 store, under the valuation of its captured positions and the activation's
-current targets: the places its resolution selects (`Loc.select`), several
+current targets: the places its resolution selects (`OverlapAt.selected`), several
 for a range, a page or a window part, and none for a path with no resolution.
 No other definition of part L6 gives a path's machine places. -/
 def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
-
-/-- One piece of the text that names a value: literal text, the value a name
-stands for, or the referent of the reference a name holds. A call replaces
-each name of the callee's by what its own argument supplies (`KeyPart.at`). -/
-inductive KeyPart where
-  | text (s : String)
-  | value (name : String)
-  | referent (name : String)
-  deriving DecidableEq, Repr
-
-/-- The piece's text in the names it is written with. -/
-def KeyPart.own : KeyPart → String
-  | .text s => s
-  | .value x => x
-  | .referent x => s!"{x}^"
-
-/-- The text of a value, `σ` giving each piece's. -/
-def KeyPart.join (σ : KeyPart → String) (parts : List KeyPart) : String := String.join (parts.map σ)
+  ((o.selected val st act targets a).map Sel.places).getD []
 
 /-- What EFF-5 reads of one position on a contract footprint path: the
-values it stands for, spelled in the callee's names, one for an index or a
-page and two for a range, which a call respells in its own (`footprint`);
-whether it depends on a clause-bound variable or the result; whether it lies
-in a requirement; and whether it is formed by arithmetic from literals, named
-constants, const generics and whole by-value parameters alone. -/
+values it stands for, terms over the callee's names, one for an index or a
+page and two for a range, into which a call puts its arguments
+(`footprint`); whether it depends on a clause-bound variable or the result;
+whether it lies in a requirement; and whether it is formed by arithmetic from
+literals, named constants, const generics and whole by-value parameters
+alone. -/
 structure PosFacts where
-  values : List (List KeyPart)
+  values : List Term
   boundOrResult : Bool
   inRequirement : Bool
   closedArithmetic : Bool
-  deriving DecidableEq, Repr
+  deriving BEq
 
 /-- One step of a contract footprint path: a step with no position, or a
 position step with what EFF-5 reads of it. -/
 inductive FootStep where
   | plain (s : RStep)
   | position (s : RStep) (facts : PosFacts)
-  deriving DecidableEq, Repr
+  deriving BEq
 
 /-- One place a clause reads through reference parameter `param`, after
 definitions expand [REL-1]. -/
 structure FootRead where
   param : String
   steps : List FootStep
-  deriving DecidableEq, Repr
+  deriving BEq
 
 /-- The locations a path reaches at the point: what it resolves to, and, for a
 read, the descriptor words that say which places those are
@@ -231,13 +231,6 @@ def OverlapAt.reached {T : Type} (o : OverlapAt T) (write : Bool) (a : CodePath)
   match o.resolve a with
   | some l => l :: if write then [] else l.positionReads o.tc
   | none => []
-
-/-- The places a read through path `a` may lie under: those it selects, and
-for selected entries of a map the map's lengths, where the number of them is
-(`Sel.reach`). No program writes a length [TYPE-2]. -/
-def OverlapAt.readPlaces {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
-    (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
-  (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.reach).getD []
 
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum

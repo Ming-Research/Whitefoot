@@ -211,7 +211,7 @@ theorem rowAlone (x : Both)
     rw [needs, gives, none, none]
     rfl
   have covers : comparedCovers f.boundary = f.boundary.rowCovers := by
-    unfold comparedCovers selfFootprint footprint
+    unfold comparedCovers selfFootprint footprintAt
     rw [empty, List.filter_nil]
     exact List.append_nil _
   unfold rowApart at apart
