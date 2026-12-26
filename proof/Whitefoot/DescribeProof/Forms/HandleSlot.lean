@@ -61,8 +61,9 @@ theorem valid_created_apart {o : ObjId} {d : Place} (far : ∀ i ts b, lastBind 
   have made : refValid (t.push ⟨s, .create o, g, false⟩) r = refValid t r :=
     valid_after_quiet quiet (by simp [invEvOf]) fun _ h => nomatch h
   have last1 : lastBind (t.push ⟨s, .create o, g, false⟩) r = lastBind t r := last_unbinding quiet
+  have wrote : Unbinding (⟨s, Creation.written ⟨.state o, []⟩, g, false⟩ : Event) := fun _ _ _ h => nomatch h
   have last2 : lastBind ((t.push ⟨s, .create o, g, false⟩).push ⟨s, Creation.written ⟨.state o, []⟩, g, false⟩) r =
-      lastBind t r := (last_unbinding fun _ _ _ h => nomatch h).trans last1
+      lastBind t r := (last_unbinding wrote).trans last1
   simp only [Creation.createdTrace, Creation.append_cons, Creation.append_nil]
   rw [valid_write_apart (p := d) fun i ts b last q mem => (far i ts b (last2.symm.trans last) q mem).2,
     valid_write_apart (p := ⟨.state o, []⟩) fun i ts b last q mem => (far i ts b (last1.symm.trans last) q mem).1, made]
@@ -107,7 +108,7 @@ theorem sameOn_put {t t' : Store} {act : ActId} {w : Option Held} (put : t.put (
     SameOn (· ≠ .binding act x) t t' := by
   rw [Place.binding, Store.put_root] at put
   obtain rfl := Option.some.inj put
-  exact ⟨fun _ apart => Store.root?_setRoot_other _ _ apart, fun _ _ _ => Iff.rfl⟩
+  exact ⟨fun _ apart => Store.root?_setRoot_other _ _ apart, fun _ _ _ => by rw [FrameStep.setRoot_acts]⟩
 
 /-- The slot the handle goes to is apart from what the state and the references
 name. -/
@@ -155,7 +156,7 @@ theorem created_kept {w : Witness R} {permits : HostPermits} (h : DescribePremis
       (Z := fun r => r ≠ .state (f.origin, (m.counts f.origin).creations) ∧ r ≠ .binding f.act x)
       (fun r mem => ?_) (along.step (taken_own formed (typed _) a held)) places
       ((sameOn_fewer (sameOn_put put) fun _ z => z.2).trans (sameOn_fewer kept fun _ z => z.1))
-      (fun _ => ⟨fun wrong => nomatch wrong, fun wrong => nomatch wrong⟩)
+      (fun _ => ⟨(fun wrong => nomatch wrong), (fun wrong => nomatch wrong)⟩)
       (fun r mem p there => ?_) (fun r v ts there targets => ?_)
       ⟨_, callers, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩
     · rw [slot_roots] at mem
