@@ -621,7 +621,7 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
   have same : pi.stmt.prod = t.stmt.prod := carried.prod
   have here : prodAt f.body p.pos = some pi.stmt.prod := by simp [prodAt, at', same]
   -- A closed point of the statement.
-  have closed : p.phase ≠ 7 → ∀ {ph : Nat}, closedPhase ph = true → ph ≠ 13 → To f p { p with phase := ph } := by
+  have closed : p.phase ≠ 7 ∧ p.phase ≠ 8 → ∀ {ph : Nat}, closedPhase ph = true → ph ≠ 13 → To f p { p with phase := ph } := by
     intro ne ph shut ne'
     refine ⟨rfl, plain, stage_own (fun atomic => ?_) ?_, fun b o => ?_⟩
     · have := stage.own atomic
@@ -738,6 +738,12 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
             repeat' first
               | exact .outside _
               | exact out way0 next
+              | (rename_i eq _ _
+                 cases eq
+                 exact out way0 next)
+              | (rename_i eq _
+                 cases eq
+                 exact out way0 next)
               | contradiction
               | split
           · cases way
@@ -752,7 +758,7 @@ theorem lateRow_leads (flat : Flat f.body) (fn : src.fn? p.fn = some f) (plain :
     have atomic := stage.ends h
     simp only [stmtRow, h, early, ↓reduceIte]
     refine .finish _ (completes rfl plain ⟨fun _ => .inr (.inr rfl), fun eq => ?_, fun eq => ?_⟩ (fun b o => ?_)
-      ⟨p.pos, by rw [h], .inr ⟨rfl, h, atomic⟩⟩)
+      ⟨p.pos, by rw [h]; rfl, .inr ⟨rfl, h, atomic⟩⟩)
     · have eq : (8 : Nat) = 7 := eq
       omega
     · have eq : (8 : Nat) = 12 ∨ (8 : Nat) = 13 := eq
@@ -860,11 +866,11 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
         have carried : SourceStarts.Carries pi.scope t.stmt m.stmt := .inr ⟨m, stmt ▸ moves, rfl⟩
         by_cases zero : p.phase = 0
         · simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_left zero]
-          refine AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl ⟨rfl, plain, stage_own no (by decide),
+          refine AtomicInside.of_holdRow fun _ => leads_one rfl trivial rfl ⟨rfl, plain, stage_own no (ph := 11) (by decide),
             fun b o => ⟨by rw [zero]; rfl, .inl (open_other o (by show (11 : Nat) ≠ 7; decide))⟩⟩
         · by_cases second : p.phase = afterPartMove
           · have row := rows { p with phase := 0 } { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope } rfl
-              plain rfl carried (stage_own no (by decide)) rfl
+              plain rfl carried (stage_own no (ph := 0) (by decide)) rfl
             simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_right zero, ite_eq_left second]
             have row := row.mono (Q' := Leads src f p) fun ctl h => by
               have back : ∀ b, Open f.body b p.pos 0 → Open f.body b p.pos p.phase := fun b o =>
@@ -884,6 +890,11 @@ theorem sourceRow_leads (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
           · have row := rows p { pi with stmt := m.stmt, scope := m.names p.pos ++ pi.scope } rfl plain rfl carried
               stage rfl
             simp only [sourceRowWith, plain, fn, hi, list, moves, ite_eq_right zero, ite_eq_right second]
-            simpa only [plain] using row
+            have whole : p = { fn := p.fn, pos := p.pos, phase := p.phase } := by
+              obtain ⟨_, _, _, caller⟩ := p
+              cases (plain : caller = none)
+              rfl
+            rw [← whole]
+            exact row
 
 end Kernel.DescribeProof.AtomicPoints

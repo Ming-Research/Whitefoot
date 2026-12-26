@@ -524,7 +524,7 @@ theorem ready_turns {w : Witness R} {permits : HostPermits} (h : DescribePremise
   obtain ⟨reach, before, after, evs, ran⟩ := ends
   rcases H.row with row | row
   · rw [row] at ran
-    exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts H.mem)
+    exact (own_execRow_finishes reach (sourceRow_leads h.rows.texts H.fn_ H.caller (not_nested h.accepts.contexts H.mem)
       (staged fn H.fn_)) ran).turns H.fn_
   · rw [row] at ran
     cases ran

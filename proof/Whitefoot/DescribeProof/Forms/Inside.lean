@@ -286,7 +286,7 @@ theorem opened_inside {w : Witness R} {permits : HostPermits} (h : DescribePremi
         · -- No atomic statement is inside another.
           exfalso
           rcases in_ with pre | ⟨_, seven | eight⟩
-          · refine AtomicPoints.not_nested h.accepts G.mem c g.point.pos atomic first.1
+          · refine AtomicPoints.not_nested h.accepts.contexts G.mem c g.point.pos atomic first.1
               ⟨atomic, (List.prefix_append c [0]).trans pre, fun eq => ?_⟩
             have := pre.length_le
             simp only [List.length_append, List.length_singleton, eq] at this
