@@ -465,6 +465,11 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
     refine of_edge fun a eq => ⟨name, rfl, ?_⟩
     rw [DescribeProof.Formed.stays at' (.inl (next_.symm.trans eq))]
     exact after eq
+  have jumpResumed : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {est own first}, RowFinishes (Follows src f p)
+      (edge (fun q _ => q) prm info f act p.pos p.phase est (pi.next.map (stmtContinuation info f p.pos)) first own) :=
+    fun no => edge_ no fun a h => by
+      obtain ⟨b, found, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact continues no (after found)
   have tests : prodAt f.body p.pos ≠ some "atomic_stmt" → ∀ {k a}, testEdge f.body p.pos pi.stmt pi.next k = some a →
       Goes f.body False (p.pos, p.phase) a.1 := by
     intro no k a h
@@ -587,6 +592,7 @@ theorem stmtRow_follows (texts : ReaderTexts prm src) (fn : src.fn? p.fn = some 
        first
          | exact jumpNext
          | exact jumpJoined (by assumption)
+         | exact jumpResumed (other _ (by assumption) (by decide))
          | exact jumpEnter (other _ (by assumption) (by decide))
          | exact jumpGive (other _ (by assumption) (by decide)) (by assumption)
          | exact jumpBreak (other _ (by assumption) (by decide)) (by assumption)
