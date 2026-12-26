@@ -238,7 +238,6 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     simp only [listed] at made
     obtain ⟨c, found, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨rs, results, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
     obtain ⟨_, made⟩ := guarded made
     cases made
     rw [found, Option.bind_some] at called

@@ -398,19 +398,20 @@ theorem names_declared (names : Names prm src caller marked e name) {dc : Declar
   rcases declared_cases h with ⟨g, as, d, call, _, rfl⟩ | ⟨t, as, d, _, inst, _, rfl⟩ |
     ⟨ck', _, _, _, _, _, kids', _, callee', _⟩
   · unfold callOf at call
-    rw [kids] at call
-    dsimp only at call
-    by_cases marks : (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true
-    · rw [ite_eq_left marks] at call
-      cases call
-    · rw [ite_eq_right marks] at call
-      obtain ⟨_, plain⟩ : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
-      rcases resolved with callee | ⟨_, _, callee, _⟩
-      · simp only [callee] at call
-        obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 call
-        cases eq
-        exact ⟨mark.symm.trans plain, by simpa using List.find?_some found⟩
-      · simp [callee] at call
+    split at call
+    · rename_i ck' kids'
+      obtain rfl := one kids'
+      split at call
+      · cases call
+      · rename_i marks
+        obtain ⟨_, plain⟩ : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
+        rcases resolved with callee | ⟨_, _, callee, _⟩
+        · simp only [callee] at call
+          obtain ⟨g', found, eq⟩ := Option.map_eq_some_iff.1 call
+          cases eq
+          exact ⟨mark.symm.trans plain, by simpa using List.find?_some found⟩
+        · simp [callee] at call
+    · cases call
   · obtain ⟨ck', n, kids', plain, callee', at_⟩ := instance_shape inst
     obtain rfl := one kids'
     rcases resolved with callee | ⟨_, t', _, at', rfl⟩

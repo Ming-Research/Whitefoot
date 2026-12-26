@@ -153,7 +153,7 @@ set_option maxHeartbeats 1000000 in
 has of edges that go there. -/
 theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ) (fuel : Nat)
     (still : prodAt f.body pt.pos ≠ some "loop_stmt") (zero : pt.phase = 0) (taking : Taking s)
-    (alone : ∀ c, s.kids.find? (·.prod == "call") = some c → (testKind? s).getD s.prod = "let_stmt" →
+    (single : ∀ c, s.kids.find? (·.prod == "call") = some c → (testKind? s).getD s.prod = "let_stmt" →
       propagated? s = none) : Backs prm sp src f.name s pt (stmtEdges prm sp src f pt s rd fuel) := by
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
@@ -302,12 +302,12 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
             obtain ⟨c, found, _⟩ := Option.bind_eq_some_iff.1 called
             split
             · refine hResumed dc _ fun t _ => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' t way => ?_⟩
-              · cases (alone c found kind).symm.trans he'
+              · cases (single c found kind).symm.trans he'
               · exact absurd (kind.symm.trans other) (by decide)
               · cases called.symm.trans called'
                 exact absurd (‹dc.way = CallWay.body›.symm.trans way) (by simp)
             · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' _ _ => ?_⟩
-              · cases (alone c found kind).symm.trans he'
+              · cases (single c found kind).symm.trans he'
               · exact absurd (kind.symm.trans other) (by decide)
               · cases called.symm.trans called'
                 exact val
