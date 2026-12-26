@@ -110,6 +110,17 @@ theorem parts_of {fuel : Nat} {name : String} : ∀ (ns : List Tree) (i : Nat) (
     cases h
     exact .cons _ one (parts_of ns (i + 1) rest more)
 
+theorem PartsOf.rootless {fuel : Nat} {ns : List Tree} {ps : List (List (Act σ) × String)}
+    (made : PartsOf rd fuel ns ps) : Rootless (ps.flatMap (·.1)) := by
+  refine rootless_flat fun y hy => ?_
+  induction made with
+  | nil => cases hy
+  | @cons _ _ p _ _ one _ ih =>
+    rcases List.mem_cons.1 hy with is | hy
+    · rw [is]
+      exact atom_rootless (x := p.2) one
+    · exact ih hy
+
 /-- The names of operands before others stand for what they did after the acts
 of those. -/
 theorem operand_kept (laws : StateLaws σ) {acts : List (Act σ)} {b : ArrivalAt σ} {out : SValuation → Prop}
@@ -143,7 +154,7 @@ theorem OperandsStand.owned {v : SValuation} {ns : List Tree} {xs : List String}
     intro ws is
     have is : some [] = some ws := is
     cases is
-    exact ⟨rfl, fun _ _ mem => by cases mem, [], rfl, rfl, fun _ mem => by cases mem⟩
+    exact ⟨rfl, fun _ _ mem => (by cases mem), [], rfl, rfl, fun _ mem => by cases mem⟩
   | @cons n ns x xs h hs here _ ih =>
     intro ws is
     cases h with
@@ -285,13 +296,15 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
       ns.map (fun n => rd.exprTy (atomExpr n)) = ts.map some → TypedAs σ ts ws → σ.apply r ws = some w →
         σ.typed w ty = true)
     {says : Says σ Held}
-    (value : ∀ v h, contentIn (evalAll σ v (st.applyRow name r xs ty)) ((st.applyRow name r xs ty).canon name) = some h →
-      TypeHolds (st.applyRow name r xs ty) name h → says (st.applyRow name r xs ty) a v h)
+    (value : ∀ v h,
+      contentIn (evalAll σ v (st.applyRow name r xs ty)) ((st.applyRow name r xs ty).canon name) = some h →
+        TypeHolds (st.applyRow name r xs ty) name h → says (st.applyRow name r xs ty) a v h)
     {next : Row Q} (stand : K.Stands next acc st a) :
     EndsTaken K (operated prm row targs hs) [.row name r xs ty] says acc st a held := by
   cases owned : ownedAll hs with
   | none =>
-    have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside "an operation on a reference" := by
+    have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) =
+        fun _ => .outside "an operation on a reference" := by
       funext k
       unfold operated
       rw [owned] <;> rfl
@@ -319,8 +332,8 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
           have typed := result ts ws w given typed applies
           exact row_named laws wf formed a len (fun x y mem => content_of_inputs keeps (values x y mem).1) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
-      exact ⟨_, K.here a.store (.owned w), a, _, taken, rfl, K.left_kept stand (applyRow_roots _ _ _ _ _),
-        fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
+      exact ⟨.gives a.store [] (.owned w), K.here a.store (.owned w), a, _, taken, rfl,
+        K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
     | error why =>
       have walk : (operated prm row targs hs : (Held → Row Q) → Row Q) = fun _ => .outside why := by
         funext k
@@ -371,7 +384,8 @@ theorem operands_evaluated (given : OperandPremises env m prior s f K fn rd q wr
   | @cons n ns p ps name one more ih =>
     intro later st b held acc k edge placed row
     have walk : (withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (n :: ns) :
-        (List Held → Row Q) → Row Q) = fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel n fun x =>
+        (List Held → Row Q) → Row Q) = fun k =>
+          withAtom (R.params src) (R.source src) f.readAct rd.names fuel n fun x =>
           withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs => k (x :: xs) := by
       funext k
       rw [withAtoms]
@@ -381,20 +395,10 @@ theorem operands_evaluated (given : OperandPremises env m prior s f K fn rd q wr
       rw [← List.append_assoc]
       exact edge
     have rootless : Rootless p.1 := atom_rootless (x := p.2) one
-    have others : Rootless (ps.flatMap (·.1)) := by
-      refine rootless_flat fun y hy => ?_
-      clear ih walk row edge placed
-      induction more with
-      | nil => cases hy
-      | cons _ one _ ih =>
-        rcases List.mem_cons.1 hy with rfl | hy
-        · exact atom_rootless (x := _) one
-        · exact ih (fun n hn => typed n (by
-            rcases List.mem_cons.1 hn with rfl | hn
-            · exact List.mem_cons_self
-            · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hn))) hy
+    have others : Rootless (ps.flatMap (·.1)) := more.rootless
     have first := atoms fuel fuel (Nat.le_refl _) n atom reads fuel' name p.1 p.2 one _ st b held acc
-      (fun x => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs => k (x :: xs)) edge placed row
+      (fun x => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs => k (x :: xs)) edge
+      placed row
     refine first.bind (V := fun x k => withAtoms (R.params src) (R.source src) f.readAct rd.names fuel ns fun xs =>
       k (x :: xs)) fun events x y c out taken _ value _ row' => ?_
     obtain ⟨ak, rfl⟩ := node_of atom (by decide)
@@ -406,7 +410,7 @@ theorem operands_evaluated (given : OperandPremises env m prior s f K fn rd q wr
         OperandStands rd (st.applyAll p.1) v (.node "atom" ak) p.2 x := fun v holds covers =>
       ⟨t, is, node, (value v holds covers).1, (value v holds covers).2 t is⟩
     have rest := ih (fun n hn => typed n (List.mem_cons_of_mem _ hn)) edge' (placed.after taken rootless) row'
-    exact (rest.adds (says' := fun st _ v xs => OperandsStand rd st v (.node "atom" ak :: ns) (p.2 :: ps.map (·.2))
+    exact (rest.adds (says' := fun st _ v xs => OperandsStand rd st v (.node "atom" ak :: ns) (p.2 :: ps.map Prod.snd)
       (x :: xs)) fun c' out' taken' v holds covers xs stands =>
         .cons (operand_kept h.laws taken' wf formed others here v holds covers) stands).map
       (k := k) (g := (x :: ·)) (g' := (y :: ·)) (fun _ _ _ _ stands => stands) fun _ _ _ => trivial
@@ -432,7 +436,7 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   · next a op b hk =>
     cases applied
     rw [hk] at gives
-    dsimp only at gives
+    try dsimp only at gives
     obtain ⟨⟨as, xa⟩, one, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨bs, xb⟩, two, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨ty, _, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -440,7 +444,7 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     refine ⟨_, [], [(as, xa), (bs, xb)], ty, rfl, fun k => ?_, .cons _ one (.cons _ two .nil), by simp, rfl,
       .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      dsimp only
+      try dsimp only
       rw [hk]
       rfl
     · rw [hk] at is
@@ -448,12 +452,12 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
   · next row rest hk =>
     cases applied
     rw [hk] at gives
-    dsimp only at gives
+    try dsimp only at gives
     obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
     cases Option.some.inj gives
     refine ⟨_, [], ps, truth, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inl ⟨rfl, fun ck is => ?_⟩⟩
     · unfold withExpr
-      dsimp only
+      try dsimp only
       rw [hk]
       rfl
     · rw [hk] at is
@@ -463,9 +467,9 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
     · next row target =>
       cases applied
       rw [hk] at gives
-      dsimp only at gives
+      try dsimp only at gives
       rw [target] at gives
-      dsimp only at gives
+      try dsimp only at gives
       split at gives
       · cases gives
       · obtain ⟨ps, parts, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -473,9 +477,9 @@ theorem operation_shape {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
         cases Option.some.inj gives
         refine ⟨row, _, ps, ty, rfl, fun k => ?_, parts_of _ 0 _ parts, rfl, rfl, .inr ⟨ck, hk, target, rfl⟩⟩
         unfold withExpr
-        dsimp only
+        try dsimp only
         rw [hk]
-        dsimp only
+        try dsimp only
         rw [target]
         rfl
     · cases applied
@@ -522,14 +526,17 @@ theorem operation_taken (given : OperandPremises env m prior s f K fn rd q writt
   have rootless : Rootless (ps.flatMap (·.1)) := fun act mem =>
     expr_rootless gives act (List.mem_append_left _ mem)
   obtain ⟨wf, formed⟩ := (given.edge (K.edge_after rootless edge taken)).next.formed h.accepts h.reads h.laws
-  have formed : (Act.row x (rowKeyOf spelling targs) (ps.map (·.2)) ty).formedIn (st.applyAll (ps.flatMap (·.1))) = true := by
+  have formed : (Act.row x (rowKeyOf spelling targs) (ps.map (·.2)) ty).formedIn
+      (st.applyAll (ps.flatMap (·.1))) = true := by
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact formed.1
   rw [State.applyAll_append] at node
   have node : ((st.applyAll (ps.flatMap (·.1))).applyRow x (rowKeyOf spelling targs) (ps.map (·.2)) ty).tyOf
-      (((st.applyAll (ps.flatMap (·.1))).applyRow x (rowKeyOf spelling targs) (ps.map (·.2)) ty).canon x) = some t := node
+      (((st.applyAll (ps.flatMap (·.1))).applyRow x (rowKeyOf spelling targs) (ps.map (·.2)) ty).canon x) =
+        some t := node
   cases (applyRow_type h.laws wf formed).symm.trans node
-  refine row_ends h.reads h.laws wf formed key value (fun ts ws w => result ty ts ws w is) (fun v z content holds => ?_) stand
+  refine row_ends h.reads h.laws wf formed key value (fun ts ws w => result t ts ws w is)
+    (fun v z content holds => ?_) stand
   refine ⟨content, fun t' given' => ?_⟩
   cases is.symm.trans given'
   obtain ⟨ty', is', holds⟩ := holds
