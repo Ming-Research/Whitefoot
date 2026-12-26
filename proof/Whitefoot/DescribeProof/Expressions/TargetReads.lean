@@ -237,9 +237,14 @@ theorem target_content (laws : StateLaws σ) {st : State σ} (well : st.WellForm
     rw [refers] at is_
     cases is_
     obtain ⟨p1, selected, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨p2, _, place⟩ := Option.bind_eq_some_iff.1 place
-    obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
-    cases Option.some.inj place
+    have last : p1 = q := by
+      dsimp only at place
+      split at place
+      all_goals
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+        obtain ⟨_, _, place⟩ := Option.bind_eq_some_iff.1 place
+        exact Option.some.inj place
+    rw [← last]
     exact selected
   have agreement := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)
   obtain ⟨p', there, agrees⟩ := agreement
@@ -313,7 +318,7 @@ theorem target_content (laws : StateLaws σ) {st : State σ} (well : st.WellForm
           obtain ⟨h1, ty1, is_, _, _, counted⟩ := counted
           rw [captured] at is_
           cases is_
-          rw [if_neg Bool.false_ne_true] at counted
+          rw [ite_eq_right Bool.false_ne_true] at counted
           obtain ⟨V1, value1, count⟩ := counted.2.2.1 _ _ _ rfl
           rw [value] at value1
           cases value1
@@ -345,7 +350,7 @@ theorem target_content (laws : StateLaws σ) {st : State σ} (well : st.WellForm
         st.rangeSource t.root (t.capture.source ref) := by
       cases capture : t.capture <;>
         simp only [Capture.source, State.rangeSource, canon_of_has well refHas]
-    rcases throughPlace_at place with ⟨plain, _⟩ | ⟨_, k, address⟩
+    rcases Writes.throughPlace_at place with ⟨plain, _⟩ | ⟨_, k, address⟩
     · exact absurd (by simpa using plain) other
     rw [sameSource] at address
     have address := (rangeAddress_spec address).1
