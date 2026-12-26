@@ -14,12 +14,20 @@ so that every row is one the construct table or the prelude gives. `readyBodies`
 and `twiceBodies` are the same programs as chapter 7 judges them, node for node
 those rows, written by hand from the text.
 
-`failures` gathers every machine an execution of the linked code reaches, in
+`stepsFailures` gathers every machine an execution of the linked code reaches, in
 any order of its steps, two that differ in their trace and counts alone taken
 once (`closureOf`), and tests at each what `RealizesProgram` asks of a step
-(`realizedAt`, `strandValuesFit`), and once what it asks of the program alone
-(`staticPremises`, `noReboundHolders`). These are evaluated tests of two
-programs. `StatesBeside.lean` holds a kernel proof of `RealizesProgram`, of a
+(`realizedAt`, `strandValuesFit`). `aloneFailures` tests what it asks of the
+program alone (`staticPremises`, `noReboundHolders`).
+
+Neither program has the whole relation. The construct table's row of a return
+keeps the value and joins the started contexts in one step, and `nodeFormed`
+asks that a join stands alone in its node, so no node is both formed and
+realized by that row (#1888). The steps are tested against bodies with the two
+in one node, and what is asked of the program alone against bodies with the
+join in a node of its own.
+
+These are evaluated tests of two programs. `StatesBeside.lean` holds a kernel proof of `RealizesProgram`, of a
 program whose rows its fixtures lower.
 
 Each control changes one body and is refused at the statement's begin.
@@ -104,12 +112,17 @@ def shares (from_ to_ : T) : Body T :=
     row := [rowReads "shared"]
     nodes := [nd [.handle Prelude.resultName (via "shared")] [1], nd [.ret [move Prelude.resultName] none] []] }
 
-/-- The three nodes after a call of `exit_status` at `pos`: the status kept,
-the scopes left and the return. `n` is the number of the first. -/
-def leaves (pos : SPos) (n : Nat) (left : List String) : List (Node T) :=
+/-- The nodes after a call of `exit_status` at `pos`, from number `n`: the
+status kept, the started contexts joined, the scopes left and the return. The
+construct table's row of a return keeps the value and joins in one step, so they
+are one node, but where the join is `apart`. -/
+def leaves (apart : Bool) (pos : SPos) (n : Nat) (left : List String) : List (Node T) :=
   let result := hiddenName "result" pos
   let kept := hiddenName "ret0" pos
-  [nd [.init kept (move result), .join] [n + 1], nd [scopes (result :: left)] [n + 2], nd [.ret [move kept] none] []]
+  let keeps := if apart then [nd [.init kept (move result)] [n + 1], nd [.join] [n + 2]]
+    else [nd [.init kept (move result), .join] [n + 1]]
+  let n := n + keeps.length
+  keeps ++ [nd [scopes (result :: left)] [n + 1], nd [.ret [move kept] none] []]
 
 def exitLocals (pos : SPos) : List (String × T × BindMode) :=
   [(hiddenName "result" pos, "Status", .own), (hiddenName "ret0" pos, "Status", .own)]
@@ -120,7 +133,8 @@ def exitPoints (pos : SPos) (n : Nat) : List (SPos × Nat × Nat) := [(pos, 0, n
 /-! ## The two programs -/
 
 /-- `readiness`' `main`, whose statement's begin is as `head` changes it. -/
-def readyMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
+def readyMain (head : AtomicHead T → AtomicHead T := id) (apart : Bool := false) : Body T :=
+  let past := if apart then 18 else 17
   let source := binderName "source" [0]
   let watch := binderName "watch" [1]
   let stop := binderName "stop" [2]
@@ -149,9 +163,9 @@ def readyMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.assign (B fired) (copy (via state [.field 0])), scopes []] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [state, work]] [12],
-      nd [.branch (B fired)] [13, 17],
-      nd [.call 5 [.own (lit (byte 1))] [] [hiddenName "result" [9, 0, 0]] false] [14]] ++ leaves [9, 0, 0] 14 left ++ [
-      nd [.call 5 [.own (lit (byte 0))] [] [hiddenName "result" [10]] false] [18]] ++ leaves [10] 18 left }
+      nd [.branch (B fired)] [13, past],
+      nd [.call 5 [.own (lit (byte 1))] [] [hiddenName "result" [9, 0, 0]] false] [14]] ++ leaves apart [9, 0, 0] 14 left ++ [
+      nd [.call 5 [.own (lit (byte 0))] [] [hiddenName "result" [10]] false] [past + 1]] ++ leaves apart [10] (past + 1) left }
 
 def supply : Body T :=
   let yes := binderName "yes" [0]
@@ -170,8 +184,8 @@ def supply : Body T :=
 
 /-- `main`, `supply`, the module's functions, the host function and the
 instances, in the order the program is linked in. -/
-def readyBodies (head : AtomicHead T → AtomicHead T := id) : OwnProgram T := [
-  readyMain head, supply, cancelSource 9, cancelWatch 11, cancelState 8, exitStatus,
+def readyBodies (head : AtomicHead T → AtomicHead T := id) (apart : Bool := false) : OwnProgram T := [
+  readyMain head apart, supply, cancelSource 9, cancelWatch 11, cancelState 8, exitStatus,
   makes "bool" "Shared<bool>", shares "Shared<bool>" "Shared<bool>",
   shares view view, makes "CancelState" shared, shares shared shared, shares shared view]
 
@@ -224,7 +238,8 @@ def ready : Option Program :=
     { code := l.code, points := readyPoints, instances := 6, env := answers 0 }
 
 /-- `namedTwice`'s `main`. -/
-def twiceMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
+def twiceMain (head : AtomicHead T → AtomicHead T := id) (apart : Bool := false) : Body T :=
+  let past := if apart then 18 else 17
   let source := binderName "source" [0]
   let watch := binderName "watch" [1]
   let stop := binderName "stop" [2]
@@ -253,9 +268,9 @@ def twiceMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.assign (B code) (copy (via work)), scopes []] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [second, first, work]] [12],
-      nd [.branch (B agreed)] [13, 17],
-      nd [.call 6 [.own (bare (B code))] [] [hiddenName "result" [8, 0, 0]] false] [14]] ++ leaves [8, 0, 0] 14 left ++ [
-      nd [.call 6 [.own (lit (byte 0))] [] [hiddenName "result" [9]] false] [18]] ++ leaves [9] 18 left }
+      nd [.branch (B agreed)] [13, past],
+      nd [.call 6 [.own (bare (B code))] [] [hiddenName "result" [8, 0, 0]] false] [14]] ++ leaves apart [8, 0, 0] 14 left ++ [
+      nd [.call 6 [.own (lit (byte 0))] [] [hiddenName "result" [9]] false] [past + 1]] ++ leaves apart [9] (past + 1) left }
 
 def fire : Body T :=
   let kept := hiddenName "ret0" [1]
@@ -265,8 +280,8 @@ def fire : Body T :=
       nd [.init kept (.leaf (lit .unit)), scopes ["source"]] [2],
       nd [.ret [copy (B kept)] none] []] }
 
-def twiceBodies (head : AtomicHead T → AtomicHead T := id) : OwnProgram T := [
-  twiceMain head, fire, cancelSource 9, cancelWatch 11, cancelState 8, cancelFire, exitStatus,
+def twiceBodies (head : AtomicHead T → AtomicHead T := id) (apart : Bool := false) : OwnProgram T := [
+  twiceMain head apart, fire, cancelSource 9, cancelWatch 11, cancelState 8, cancelFire, exitStatus,
   makes "u8" "Shared<u8>", shares view view, makes "CancelState" shared, shares shared shared, shares shared view]
 
 def twicePoints : List (String × List (SPos × Nat × Nat)) := [
@@ -309,28 +324,27 @@ def Program.stepFailures (x : Program) (bodies : OwnProgram T) (insOf : Nat → 
   let values := problem (strandValuesFit x.code x.env.unordered tc bodies noAnswers x.nodeOf Sym.own m st) s!"values at {at_}"
   if m.ended.isSome then [] else runs ++ states ++ values
 
-/-- What the relation asks that the bodies fail. -/
-def Program.failures (x : Program) (bodies : OwnProgram T) : List String :=
-  let ins := bodies.zipIdx.map fun (b, fn) => (analyzeBody tc (noAnswers fn) b).pass.ins
+/-- What the relation asks of the program alone that the bodies fail. -/
+def aloneFailures (bodies : OwnProgram T) : List String :=
   let alone := [("accepted", accepted tc noAnswers bodies), ("formed", programFormed tc noAnswers bodies),
     ("typed", callsTyped tc bodies), ("rows", rowsCover tc noAnswers bodies && writesFromRows bodies),
     ("names", namesFormed bodies), ("all of the program alone", staticPremises tc noAnswers bodies),
     ("rebound", noReboundHolders tc noAnswers bodies), ("read-only states", readOnlyStatesKept tc noAnswers bodies)]
-  let refused := (alone.filter (!·.2)).map (·.1)
-  let rules := (checkOwnership tc noAnswers bodies).map fun r => s!"{r.rule} at {r.node}: {r.payload}"
-  let steps := match x.machines with
+  (alone.filter (!·.2)).map (·.1) ++
+    (checkOwnership tc noAnswers bodies).map fun r => s!"{r.rule} at {r.node}: {r.payload}"
+
+/-- What the relation asks of the steps that the bodies fail. -/
+def stepsFailures (x : Option Program) (bodies : OwnProgram T) : List String :=
+  let ins := bodies.zipIdx.map fun (b, fn) => (analyzeBody tc (noAnswers fn) b).pass.ins
+  match x with
+  | none => ["the program does not link"]
+  | some x => match x.machines with
     | none => ["the machines are not gathered"]
     | some S => (S.flatMap fun m => m.strands.flatMap fun st =>
         x.stepFailures bodies (fun fn _ => (ins[fn]?).getD []) m st).eraseDups
-  refused ++ rules ++ steps
 
-def check (x : Option Program) (bodies : OwnProgram T) : List String :=
-  match x with
-  | none => ["the program does not link"]
-  | some x => x.failures bodies
-
-#eval expectNone "readiness beside an unfired cancellation" (check ready readyBodies)
-#eval expectNone "one cancellation named twice" (check twice twiceBodies)
+#eval expectNone "readiness beside an unfired cancellation" (aloneFailures (readyBodies id true) ++ stepsFailures ready readyBodies)
+#eval expectNone "one cancellation named twice" (aloneFailures (twiceBodies id true) ++ stepsFailures twice twiceBodies)
 
 /-- How many objects the root context holds inside its statement, over the
 machines gathered. -/
@@ -343,21 +357,15 @@ def heldTogether (x : Option Program) : Option (List Nat) := do
 #guard heldTogether ready == some [2]
 #guard heldTogether twice == some [2]
 
-#eval IO.println s!"machines {[ready, twice].map fun x => (x.bind (·.machines)).map (·.length)}"
-
 /-! ## Controls -/
-
-/-- What is refused, but for rules of the program alone. -/
-def refusedSteps (x : Option Program) (bodies : OwnProgram T) : List String :=
-  (check x bodies).filter (·.startsWith "step")
 
 def atBegin (n : Nat) : List String := [s!"step at {toString (some (0, n))}"]
 
 -- The state beside is left out, or taken from the target's handle.
-#guard refusedSteps ready (readyBodies fun h => { h with beside := [], guard := h.guard.take 1 }) |>.contains (atBegin 8).head!
-#guard refusedSteps ready (readyBodies fun h => { h with beside := h.beside.map fun y => (y.1, B (binderName "ready" [4])) })
+#guard stepsFailures ready (readyBodies fun h => { h with beside := [], guard := h.guard.take 1 }) |>.contains (atBegin 8).head!
+#guard stepsFailures ready (readyBodies fun h => { h with beside := h.beside.map fun y => (y.1, B (binderName "ready" [4])) })
   |>.contains (atBegin 8).head!
 -- The second name of the one object is left out.
-#guard refusedSteps twice (twiceBodies fun h => { h with beside := h.beside.take 1 }) |>.contains (atBegin 7).head!
+#guard stepsFailures twice (twiceBodies fun h => { h with beside := h.beside.take 1 }) |>.contains (atBegin 7).head!
 
 end CancellationBesideRealizes

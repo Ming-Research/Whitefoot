@@ -320,7 +320,7 @@ theorem binding_event (I : Inside d pre post e) (assign : ∀ p s, e ≠ .assign
               · rw [List.mem_singleton.mp hs]
     rcases handles _ (fun _ h => h) (l₀ := []) rfl (by simp) whole with go | ⟨l, rest⟩
     · exact go
-    · exact writes_go H rest (whole_map (fun y => y.1) _)
+    · exact writes_go H rest (whole_map (fun y : String × RPlace Ty => y.1) (g.named x p))
   | formRef r p =>
     have ok : formationRejection d.context (d.after pre) p = none := by
       simp only [evStep, Kernel.formRef] at clean
