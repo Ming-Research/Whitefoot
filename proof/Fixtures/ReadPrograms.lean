@@ -120,6 +120,28 @@ def introduces (args : String) (header : String := "T") : String :=
 -- as many names as the header takes do not make up for another argument
 #guard refusal (introduces "A, Box<u8>") == some ("FN-3", some "condition 3")
 
+/-! ## What the comparison with a transcription finds -/
+
+def text : String := "struct S { a: Slots<u8, 4>; } fn f(x: p::T) -> r: u64 pure { return 1_u64; }"
+
+/-- Whether section C of `runs` would refuse `written` for the text. -/
+def refused (written : RecordView) : Bool := !(Records.differences written (recordOf text)).isEmpty
+
+def onDecls (g : DeclView → DeclView) : RecordView := (recordOf text).mapDecls g
+
+#guard !refused (recordOf text)
+#guard (Records.textFaults (bytesOf text) (recordOf text)).isEmpty
+-- a field's type, a site, a use and a span of a type argument, each changed
+#guard refused (onDecls fun d => { d with fields := d.fields.map ({ · with ty := tyP "u16" }) })
+#guard refused (onDecls fun d => { d with site := { d.site with stop := d.site.stop - 1 } })
+#guard refused { recordOf text with uses := [] }
+#guard refused (onDecls fun d => { d with argumentSites := d.argumentSites.map fun (k, x) =>
+  (k, { x with argument := { x.argument with start := x.argument.start + 1 } }) })
+-- the spans of type arguments may be left out
+#guard !refused (onDecls fun d => { d with argumentSites := [] })
+-- a table's span that covers other text
+#guard !(Records.textFaults (bytesOf (" " ++ text)) (recordOf text)).isEmpty
+
 /-! ## The names of instances [FN-2, FN-6] -/
 
 def namedText : String :=

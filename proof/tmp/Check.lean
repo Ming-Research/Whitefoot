@@ -80,8 +80,13 @@ def main : IO UInt32 := do
           IO.println s!"SITES {path} {x.length} {y.length} {(x.zip y).filter fun (u, v) => u != v}"
         else
           IO.println s!"PROBE {pr.id} {f.2} items {a.items.length} {b.items.length}"
+          let x := sitesOf (reprStr (Records.required mark { r with frontiers := [] }))
+          let y := sitesOf (reprStr (Records.required mark got))
+          IO.println s!"SITES {path} {x.length} {y.length} {(x.zip y).filter fun (u, v) => u != v}"
           for (x, y) in a.items.zip b.items do
             unless x == y do IO.println (diffAt (flat (reprStr x)) (flat (reprStr y)))
+        for x in (Records.differences { r with frontiers := [] } got) do IO.println s!"DIFF {path} {(flat x).take 300}"
+        for x in Records.textFaults (← bytes path) got do IO.println s!"TEXT {path} {flat x}"
         for (x, y) in r.decls.zip got.decls do
           for a in x.argumentSites do unless y.argumentSites.contains a do IO.println s!"ARG {path} {x.name} {reprStr a.1} {a.2.argument.start} {a.2.argument.stop} R {(y.argumentSites.lookup a.1).map fun b => (b.argument.start, b.argument.stop)}"
           for a in x.rawArgSites do unless y.rawArgSites.contains a do IO.println s!"RAW {path} {x.name} {a.1} {a.2.start} {a.2.stop}"
