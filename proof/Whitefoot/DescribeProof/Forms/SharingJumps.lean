@@ -174,7 +174,10 @@ theorem called_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : Sourc
     obtain ⟨new, list, _⟩ :=
       passChain_facts fn ((R.stateParams src).localInvariant fn) (SPt.of e.src) s!"edge {e.k}" e.passed
         (e.callPoint, leaves) 0 [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]
-    rw [shape, list]
+    rw [shape]
+    show _ ∈ (passChain fn ((R.stateParams src).localInvariant fn) (SPt.of e.src) s!"edge {e.k}" (e.callPoint, leaves)
+      e.passed 0 [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]).1
+    rw [list]
     simp
   refine ⟨e.callPoint, e.acts, c.info, after, ?_⟩
   rw [← source]
@@ -309,7 +312,7 @@ theorem jumping_landed (reads : R.Reads src) (H : Here R src m prior s f strand 
     refine unread_coded rfl ?_
     obtain ⟨pi', _, _, _, next⟩ := later_row (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
       (pt := { fn := f.point.fn, pos := f.point.pos, phase := 1 }) rfl H.fn_ H.stands (by simp [listStage?])
-      (by decide) (by decide)
+      Nat.one_ne_zero (by show 1 ≠ 11; decide)
     have kind' : pi'.stmt.prod = "expr_stmt" := next.kind.trans own
     rw [next.row]
     simp only [stmtRow, early1, kind', ↓reduceIte]
