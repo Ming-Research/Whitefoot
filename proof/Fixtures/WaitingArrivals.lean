@@ -32,7 +32,9 @@ arrival's. -/
 def guarded : String :=
   "fn wait_until_set(cell: Shared<u64>) -> result: unit pure waits {\n  atomic value = &cell when value^ != 0_u64 {\n" ++
     "    set value^ = 2_u64;\n  }\n  return unit;\n}\n\n" ++
-  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++ "".intercalate (["  let cell = shared_new::<u64>(value: 0_u64);", "  let handle = shared_share::<u64>(shared: &cell);",
+  "fn main() -> status: std::process::ExitStatus pure waits {\n" ++
+  "".intercalate (["  let cell = shared_new::<u64>(value: 0_u64);",
+    "  let handle = shared_share::<u64>(shared: &cell);",
     "  spawn wait_until_set(cell: move handle);", "  atomic value = &cell {", "    set value^ = 1_u64;", "  }",
     "  let done = std::process::exit_status(code: 0_u8);", "  return done;", "}"].map (· ++ "\n"))
 
@@ -168,7 +170,8 @@ def same : Compared := { agrees := true, settles := true, states := true }
 -- with the machine right after the row at every object's state, and with the one
 -- in which `main` goes on it does not.
 #eval expectRun "join" (fun
-    | [first, x] => first.atGuard && !first.changed && first.right == some same && !x.atGuard && x.changed && x.right == some same && x.other.any (!·.states) && x.store.any (!·.states)
+    | [first, x] => first.atGuard && !first.changed && first.right == some same &&
+        !x.atGuard && x.changed && x.right == some same && x.other.any (!·.states) && x.store.any (!·.states)
     | _ => false)
   (.ok (waitsOf guardedParams guarded [[], [0]] []) : Except String (List Waited))
 
@@ -197,7 +200,8 @@ def ledStated : Bool :=
 #guard ledStated
 -- The header and the statement are passed as the loop is entered and as it is
 -- gone round.
-#eval expectRun "led" (fun (tags, failed) => failed.isEmpty && (tags.filter fun ts => ts.contains "header" && ts.length ≥ 2).length ≥ 3)
+#eval expectRun "led" (fun (tags, failed) => failed.isEmpty &&
+    (tags.filter fun ts => ts.contains "header" && ts.length ≥ 2).length ≥ 3)
   (.ok ledSeen : Except String (List (List String) × List String))
 
 end WaitingArrivals
