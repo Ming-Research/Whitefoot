@@ -61,6 +61,32 @@ theorem exits_ending {sig : EntrySig σ} (entry : sp.entry f = some sig) {x}
 
 end Built
 
+/-! ## What a point's form needs -/
+
+private theorem range_some (n : Nat) : List.range (max 1 n) ≠ [] := by
+  intro none'
+  have len := congrArg List.length none'
+  rw [List.length_range, List.length_nil] at len
+  omega
+
+/-- A point that needs edges or ends by its statement's form needs one at
+least. -/
+theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {p : SourcePt} {ks ends : List Nat}
+    (h : neededEdges prm src f s p = some (ks, ends)) : ks ≠ [] ∨ ends ≠ [] := by
+  unfold neededEdges at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (simp only [Option.bind_eq_some_iff] at h
+       obtain ⟨_, _, h⟩ := h)
+    | skip
+  all_goals repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; exact .inl (List.cons_ne_nil _ _))
+    | (cases h; exact .inr (List.cons_ne_nil _ _))
+    | (cases h; exact .inl (range_some _))
+
 section Source
 
 variable {R : Reader} {src : SourceProgram}
@@ -90,14 +116,12 @@ theorem found_fn (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src)
     have name : g.name = f.name := by simpa using List.find?_some found
     rw [same_of_nodup_map reads.functionKeys g mem f hf name]
 
-/-- The code goes on from each point the program reaches, or ends there, but
-where a `match` has no arm. -/
+/-- The code goes on from each point the program reaches, or ends there. -/
 theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) :
     ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ s0, stmtAt f.body p.pos = some s0 ∧
-      (((testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ []) →
-        ∃ e, (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
-          e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) ∧ e.src = p) := by
+      ∃ e, (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f ∨
+        e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f) ∧ e.src = p := by
   obtain ⟨f, hf, named, reached⟩ := point_reached reads caller state
   refine ⟨f, hf, named, ?_⟩
   have entered : p ∈ (R.source src).fns.map entryOf ++ (R.symbolic src).arrivals.map (·.1.2) := by
@@ -118,7 +142,7 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     rw [stands] at flow
     exact absurd rfl flow
   | some s0 =>
-    refine ⟨s0, rfl, fun arms => Classical.byContradiction fun none_ => ?_⟩
+    refine ⟨s0, rfl, Classical.byContradiction fun none_ => ?_⟩
     have off : ∀ g ∈ (R.source src).fns, ∀ e,
         (e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g ∨
           e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) g) → (e.src == p) = false := by
@@ -164,24 +188,7 @@ theorem point_edge (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       · rfl
       · rfl
       · rfl
-    refine flow (wants _ fun eq => ?_)
-    cases passes : propagated? s0.stmt with
-    | none =>
-      simp only [passes, Option.bind_none] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
-    | some e =>
-      simp only [passes, Option.bind_some] at eq
-      repeat' split at eq
-      all_goals first
-        | (cases eq; done)
-        | (simp at eq; done)
-        | (simp only [Option.some.injEq, Prod.mk.injEq, List.range_eq_nil, List.length_eq_zero_iff] at eq
-           exact arms (by assumption) eq.1)
+    exact flow (wants _ fun eq => (needed_some eq).elim (fun h => h rfl) fun h => h rfl)
 
 end Source
 
@@ -266,7 +273,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     have row : (R.code src).rowAt f.point f.act = siteRow (R.params src) (R.source src) z f.act := by
       simp only [SiteCode.rowAt, site, caller]
       rfl
-    obtain ⟨_, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+    obtain ⟨_, _, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
     obtain ⟨ms, all, _⟩ := RowReasons.mapM_ok_each (entries f.act)
     have launch : z.positions.mapM (siteMember (R.params src) (R.source src) z g f.act) = .ok ms := all
     right
@@ -302,17 +309,15 @@ theorem along (h : Here R src m prior s f strand fn s0 st0 inputs) :
 
 /-- The code has a transfer for each edge of the point, which has one, and the
 statement is at one of the function's positions. -/
-theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src) (reads : R.Reads src)
-    (arms : (testKind? s0.stmt).getD s0.stmt.prod = "match_stmt" → armsOf s0.stmt ≠ []) :
+theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R.Accepts src) (reads : R.Reads src) :
     symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point ≠ [] ∧
       (∀ e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point, EdgeListed R src f st0 e) ∧
         f.point.pos ∈ fnPositions fn := by
-  obtain ⟨g, hg, named, t0, stands, edge⟩ := Formed.point_edge accepts reads h.caller h.state
+  obtain ⟨g, hg, named, t0, stands, e, he, at_⟩ := Formed.point_edge accepts reads h.caller h.state
   have same : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn h.mem (named.symm.trans h.named)
   subst same
   have same : t0 = s0 := Option.some.inj (stands.symm.trans h.stands)
   subst same
-  obtain ⟨e, he, at_⟩ := edge arms
   have coded := Formed.point_coded accepts reads hg he
   have mem : e ∈ (Formed.fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) := by
     rcases he with he | he <;>

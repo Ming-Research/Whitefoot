@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.VersionsKept
+import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # The way of the symbolic code along an edge (part L8, #2026)
@@ -105,121 +106,9 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
 
 /-! ## The points a function reaches -/
 
-private theorem range_some (n : Nat) : List.range (max 1 n) ≠ [] := by
-  intro none'
-  have len := congrArg List.length none'
-  rw [List.length_range, List.length_nil] at len
-  omega
-
-/-- A point that needs edges or ends by its statement's form needs one at
-least. -/
-theorem needed_some {prm : RowParams} {src : Source} {f : SourceFn} {s : Tree} {p : SourcePt} {ks ends : List Nat}
-    (h : neededEdges prm src f s p = some (ks, ends)) : ks ≠ [] ∨ ends ≠ [] := by
-  unfold neededEdges at h
-  dsimp only at h
-  repeat' split at h
-  all_goals first
-    | (simp only [Option.bind_eq_some_iff] at h
-       obtain ⟨_, _, h⟩ := h)
-    | skip
-  all_goals repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; exact .inl (List.cons_ne_nil _ _))
-    | (cases h; exact .inr (List.cons_ne_nil _ _))
-    | (cases h; exact .inl (range_some _))
-
-/-- The code goes on from each point it enters, or its activation ends
-there. -/
-theorem flow_left {prm : RowParams} {src : Source} {c : SrcCode σ} {states : List (SPt × State σ)}
-    (none' : incompleteFlow prm src c states = []) {p : SourcePt}
-    (entered : p ∈ src.fns.map entryOf ∨ p ∈ c.arrivals.map (·.1.2)) :
-    (∃ a ∈ c.arrivals, a.1.1 = p) ∨ ∃ x ∈ c.exits, x.arrive.src = p := by
-  have here := List.filter_eq_nil_iff.1 none' p (List.mem_eraseDups.2 (List.mem_append.2 entered))
-  have arrival : ∀ a, a ∈ (c.arrivals.flatMap fun (key, es) => if key.1 == p then es else []) →
-      ∃ a ∈ c.arrivals, a.1.1 = p := by
-    intro a mem
-    obtain ⟨⟨key, es⟩, listed, mem⟩ := List.mem_flatMap.1 mem
-    dsimp only at mem
-    split at mem
-    · rename_i same
-      exact ⟨_, listed, beq_iff_eq.1 same⟩
-    · cases mem
-  dsimp only at here
-  split at here
-  · exact absurd rfl here
-  · split at here
-    · exact absurd rfl here
-    · rename_i f s _
-      cases needed : neededEdges prm src f s p with
-      | none =>
-        rw [needed] at here
-        dsimp only at here
-        rw [List.isEmpty_iff] at here
-        obtain ⟨a, mem⟩ := List.exists_mem_of_ne_nil _ here
-        exact .inl (arrival a mem)
-      | some both =>
-        obtain ⟨ks, ends⟩ := both
-        rw [needed] at here
-        dsimp only at here
-        rw [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_true', Bool.not_eq_false, Bool.not_eq_false] at here
-        rcases needed_some needed with some_ | some_
-        · obtain ⟨k, mem⟩ := List.exists_mem_of_ne_nil _ some_
-          obtain ⟨a, ha, _⟩ := List.any_eq_true.1 (List.all_eq_true.1 here.1 k mem)
-          exact .inl (arrival a ha)
-        · obtain ⟨k, mem⟩ := List.exists_mem_of_ne_nil _ some_
-          obtain ⟨x, hx, is⟩ := List.any_eq_true.1 (List.all_eq_true.1 here.2 k mem)
-          simp only [Bool.and_eq_true, beq_iff_eq] at is
-          exact .inr ⟨x, hx, is.1.1⟩
-
 section Source
 
 variable {R : Reader} {src : SourceProgram}
-
-theorem symbolic_exits (R : Reader) (src : SourceProgram) :
-    (R.symbolic src).exits = (R.source src).fns.flatMap fun f => (partOf R src f).exits := by
-  change ((R.source src).fns.map (partOf R src)).flatMap (·.exits) = _
-  rw [List.flatMap_map]
-
-/-- Each arrival a function's part of the code lists is one of an edge the
-function reaches, and each end one of an edge that ends an activation. -/
-theorem part_edges (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) :
-    (∀ a ∈ (partOf R src f).arrivals, ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f,
-        a.1.1 = e.src) ∧
-      ∀ x ∈ (partOf R src f).exits, ∃ e ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) f,
-        x.arrive.src = e.src := by
-  obtain ⟨settled, arrivals, exits⟩ : ∃ settled,
-      (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals ∧
-        (partOf R src f).exits = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).exits := by
-    unfold partOf settledFn
-    dsimp only
-    split
-    · exact ⟨[], rfl, rfl⟩
-    · split
-      · exact ⟨_, rfl, rfl⟩
-      · exact ⟨[], rfl, rfl⟩
-  obtain ⟨sig, entry, _⟩ := reads.entry f hf
-  rw [arrivals, exits]
-  constructor
-  · intro a ha
-    unfold buildFn at ha
-    rw [entry] at ha
-    obtain ⟨key, hk, rfl⟩ := List.mem_map.1 ha
-    obtain ⟨b, hb, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hk)
-    obtain ⟨chain, hc, rfl⟩ := List.mem_map.1 hb
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-    refine ⟨e, he, ?_⟩
-    show (chainOf f ((R.stateParams src).localInvariant f) e).1.src = e.src
-    rw [chainOf_edge]
-  · intro x hx
-    unfold buildFn at hx
-    rw [entry] at hx
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hx
-    obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
-    refine ⟨e, he, ?_⟩
-    unfold SymEdge.exitPoints at found
-    obtain ⟨v, _, rfl⟩ := Option.map_eq_some_iff.1 found
-    rfl
 
 /-- An edge that goes on from a point with a state is one its function
 reaches. -/
@@ -231,26 +120,7 @@ theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have own : f.name = p.fn := by simpa using List.find?_some found
   have source : e.src = p := ((symEdges_fine _ _ _).2.1 e edge).1
-  have entered : p ∈ (R.source src).fns.map entryOf ∨ p ∈ (R.symbolic src).arrivals.map (·.1.2) := by
-    obtain ⟨g, hg, _, same | ⟨e0, he0, same⟩⟩ := point_reached reads caller state
-    · exact .inl (List.mem_map.2 ⟨g, hg, same.symm⟩)
-    · obtain ⟨settled, sig, entry, _, arrivals⟩ := part_built R src reads g hg
-      obtain ⟨a, ha, eq⟩ := buildFn_arrivals _ _ _ g settled entry e0 he0
-      refine .inr (List.mem_map.2 ⟨a, ?_, by rw [eq]; exact same⟩)
-      rw [symbolic_arrivals]
-      exact List.mem_flatMap.2 ⟨g, hg, arrivals ▸ ha⟩
-  obtain ⟨g, hg, e0, at0, some_⟩ : ∃ g ∈ (R.source src).fns, ∃ e0, e0.src = p ∧
-      (e0 ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g ∨
-        e0 ∈ exitEdges (R.params src) (R.stateParams src) (R.source src) g) := by
-    rcases flow_left accepts.complete.1 entered with ⟨a, ha, same⟩ | ⟨x, hx, same⟩
-    · rw [symbolic_arrivals] at ha
-      obtain ⟨g, hg, ha⟩ := List.mem_flatMap.1 ha
-      obtain ⟨e0, he0, eq⟩ := (part_edges reads hg).1 a ha
-      exact ⟨g, hg, e0, eq.symm.trans same, .inl he0⟩
-    · rw [symbolic_exits] at hx
-      obtain ⟨g, hg, hx⟩ := List.mem_flatMap.1 hx
-      obtain ⟨e0, he0, eq⟩ := (part_edges reads hg).2 x hx
-      exact ⟨g, hg, e0, eq.symm.trans same, .inr he0⟩
+  obtain ⟨g, hg, _, _, _, e0, some_, at0⟩ := point_edge accepts reads caller state
   obtain ⟨mem, live⟩ : e0 ∈ (fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) ∧
       (reachable (entryOf g) (fnEdges (R.params src) (R.stateParams src) (R.source src) g).2).contains e0.src := by
     rcases some_ with h | h
@@ -357,7 +227,7 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
     same | ⟨q, part, hq, found, e', he', dst, headed⟩ | ⟨r, is, eq, e', he', dst, headed⟩
   · exact absurd same (entry_later (g := f) rfl good.2 later)
   · -- The walk ends at a loop's header, from which another one goes on.
-    have passes : headerOf e.passed = some q := (alike e' he' dst).trans headed
+    have passes : headerOf e.passed = some q := (alike e' he' dst).trans headed.1
     have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
     have partIn : ∀ x ∈ part.1, SymCode.into (R.symbolic src) x.1 = x.2 := by
       intro x hx
