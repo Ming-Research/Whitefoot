@@ -344,7 +344,7 @@ theorem guardReadsDefined : GuardReadsDefined := by
           obtain rfl := Option.some.inj selects
           exact ⟨(good.1 _ within).1, (good.1 _ within).2.1⟩)
         roots parts (no_deref steps) rooted (by simp) resolving matched held
-    · rw [List.mem_singleton.mp itself] at held
+    · rw [valueRead_mem itself] at held
       have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts rooted
         held).1
       exact ⟨found.1.origin, found.2⟩
