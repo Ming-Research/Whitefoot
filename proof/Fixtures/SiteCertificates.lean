@@ -9,7 +9,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2115 or #2149 is a limit
+an earlier one establishes among them. An entry marked #2115, #2138 or #2149 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -25,9 +25,10 @@ open Kernel
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
 its certificate. The lines `first` stand before the loop, `clause` is one more
 line of the contract, `header` are the invariants the loop's header states before
-its certificate, and `second` adds a parameter `b` that the row reads. -/
-def fill (steps body : List String) (before after first clause header : List String := []) (second : Bool := false) :
-    Source :=
+its certificate, `second` adds a parameter `b` that the row reads, and `range` is
+the end of the loop's range. -/
+def fill (steps body : List String) (before after first clause header : List String := []) (second : Bool := false)
+    (range : String := "count") : Source :=
   readSource (.node "program" (judgedItems (linesBytes (before ++ [
     "fn fill(a: &Array<u64, 64>, " ++ (if second then "b: &Array<u64, 64>, " else "") ++
       "words: u64, count: u64) -> result: unit " ++ (if second then "reads(b), " else "") ++ "writes(a) contract {",
@@ -36,7 +37,7 @@ def fill (steps body : List String) (before after first clause header : List Str
     "  requires count <= 4294967296_u64;"] ++ clause ++ [
     "} {"] ++ first ++ [
     "  for (",
-    "    i in 0_u64..count,"] ++ header.map ("    invariant " ++ · ++ ",") ++ [
+    s!"    i in 0_u64..{range},"] ++ header.map ("    invariant " ++ · ++ ",") ++ [
     "    apart(p, q) {"] ++ steps.map ("      " ++ ·) ++ [
     "    }",
     "  ) {"] ++ body.map ("    " ++ ·) ++ [
@@ -176,6 +177,20 @@ def expected : List (String × Source × List (String × Bool)) := [
     fill [] ["set sum = sum +wrap i;"] (first := ["  let sum = 0_u64;"]), [("left out", false)]),
   ("the same operation with nothing accumulated", fill [] ("let s = i +wrap 1_u64;" :: guarded "i"),
     [("holds", true)]),
+  ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
+    fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
+  ("one element for each two iterations, by a quotient, a limit of the model (#2138)",
+    fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
+  ("one element, where a quotient of the binder is not used",
+    fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),
+  ("a binding written by the only iteration", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 1_u64;"]), [("holds", true)]),
+  ("the same by each of two iterations", fill [] ["set s = i;"] (first := ["  let s = 0_u64;"])
+    (clause := ["  requires count <= 2_u64;"]), [("PAR-3: write s, write s", false)]),
+  ("an element of the only iteration", fill [] (guarded "i") (clause := ["  requires count <= 1_u64;"]),
+    [("holds", true)]),
+  ("one element of the only iteration, by a remainder that ends the range [OP-17]",
+    fill [] ["set a^[0_u64] = i;"] (first := ["  let n = words % 2_u64;"]) (range := "n"), [("holds", true)]),
   ("a step that names a range fact, which the separation needs", limit ["use small(q);"], [("holds", true)]),
   ("the same without it", limit [], [("PAR-3: write a[i], read a[words]", false)]),
   ("the same step where the first element is read",

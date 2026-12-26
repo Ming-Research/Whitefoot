@@ -16,7 +16,8 @@ OWN-7's judgment asks (`siteAnswers`).
 The state is the launch's with each member's whole state where its access is
 made, the values and versions a member has of its own under names of the member's
 side (`mergeSide`), so what each establishes, the conditions of the branches its
-access lies in among it, takes part. The iterations of a loop have two values of
+access lies in among it, takes part, and so does what the operation table says
+of a row's result (`resultRels`). The iterations of a loop have two values of
 its binder, one below the other. Which of the two is lower a certificate says,
 by its names' order [PAR-3]; without one each order is asked, and the answer is
 yes when both give it [PAR-2].
@@ -115,14 +116,35 @@ structure Merged (σ : StateSetting) where
   /-- The binder's value at the launch, where the members are iterations. -/
   binder : Option String
 
+/-- A state with what the operation table says of the results of the rows that a
+member has in its state `here` (`resultRels`), `names` giving the names its values
+have in `st`. `states` are the member's. -/
+def addResults {src : Source} (states : List (SPt × State (siteStateSetting src))) (names : String → Option String)
+    (st here : State (siteStateSetting src)) : State (siteStateSetting src) :=
+  here.nodes.foldl (init := st) fun st n =>
+    match names n.name with
+    | none => st
+    | some v =>
+      let id := s!"{v} result "
+      if st.facts.any (·.id == id ++ "0") then st
+      else
+        (resultRels states n).1.zipIdx.foldl (init := st) fun st (r, i) =>
+          match r.names.mapM fun x => (names x).map fun y => (x, Term.name y) with
+          | some moved => st.addFact (id ++ toString i) [] (.rel (r.substMany moved)) .row
+          | none => st
+
 /-- The state of the launch `launch` with the states `a` of the first member and
-`b` of the second (`mergeSide`). -/
-def merge {σ : StateSetting} (launch : State σ × Option (String × String)) (a b : State σ) : Merged σ :=
+`b` of the second (`mergeSide`), and what the operation table says of the results
+each has. `states` are the states of each member. -/
+def merge {src : Source} (launch : State (siteStateSetting src) × Option (String × String))
+    (states : Bool → List (SPt × State (siteStateSetting src))) (a b : State (siteStateSetting src)) :
+    Merged (siteStateSetting src) :=
   let own := match launch.2 with
     | some (v, ver) => [v, ver]
     | none => []
   let (st, first) := mergeSide launch.1 own (sideTag false) launch.1 a
   let (st, second) := mergeSide launch.1 own (sideTag true) st b
+  let st := addResults (states true) second (addResults (states false) first st a) b
   { state := st, names := fun side => if side then second else first, binder := launch.2.map (·.1) }
 
 /-- The state of two iterations with their order: `lower` says that the second's
@@ -421,7 +443,8 @@ def pairMerged (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePl
   let launch ← s.launch prm src
   let first := s.states prm src false
   let second := if s.first == s.second then first else s.states prm src true
-  let m := SitePair.merge launch (← first.lookup p.point) (← second.lookup q.point)
+  let m := SitePair.merge launch (fun side => if side then second else first) (← first.lookup p.point)
+    (← second.lookup q.point)
   let st ← nameOffsets launch.1 (m.names false) false first p m.state
   let st ← nameOffsets launch.1 (m.names true) true second q st
   match certified, m.binder, s.first.head? with
@@ -541,8 +564,9 @@ names (`named`) [PAR-3, PRF-1]. -/
 def state : Option (State (siteStateSetting src)) := do
   let launch ← l.pair.launch prm src
   let (binder, _) ← launch.2
-  let begins ← (l.pair.states prm src false).lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
-  l.named prm src binder ((SitePair.merge launch begins begins).ordered false)
+  let states := l.pair.states prm src false
+  let begins ← states.lookup { fn := l.f.name, pos := l.loop ++ [0, 0] }
+  l.named prm src binder ((SitePair.merge launch (fun _ => states) begins begins).ordered false)
 
 /-- What part L10 reads at a certificate of a source: the products of `state`,
 one value two names of it read, and the instance a range fact has where the state
@@ -671,11 +695,37 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 
 /-! ## What a certificate's reading leaves out -/
 
+/-- Whether a row's result that bears on the comparison of a place is one of
+which this reading does not have all the operation table says (`resultRels`,
+#2138), in the state `here`, of `states`, where the access is made. A value bears
+on it where it is one of the values `offsets`, where a fact names it, since facts
+that contradict each other separate any two places [DER-1], or where the result
+of a row that bears on it has it as its operand. The facts of a value's type do
+not count: every value has them, and they contradict nothing by themselves. -/
+def resultsLeft {src : Source} (states : List (SPt × State (siteStateSetting src)))
+    (here : State (siteStateSetting src)) (offsets : List String) : Bool :=
+  let step := fun (xs : List String) => here.nodes.flatMap fun n =>
+    match n.kind with
+    | .val (.row _ args) => if xs.contains n.name then args.map here.canon else []
+    | _ => []
+  let rec closure : Nat → List String → List String
+    | 0, xs => xs
+    | n + 1, xs =>
+      let ys := (xs ++ step xs).eraseDups
+      if ys.length == xs.length then xs else closure n ys
+  let named := (here.facts.filter (·.source != .type)).flatMap (·.stated.names)
+  let related := closure here.nodes.length ((offsets ++ named).map here.canon).eraseDups
+  here.nodes.any fun n => related.contains n.name && !(resultRels states n).2
+
 /-- Whether the reading of two places of two iterations that it leaves
 overlapping is not all the draft has to compare them with: two parameters the
-row does not separate, or a state or a value that is not formed. -/
+row does not separate, a state or a value that is not formed, or a row's result
+of which something is left out (`resultsLeft`). -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
-  p.place.root != q.place.root || !(pairMerged prm src true p q).any (fun m => (m.ordered false).WellFormed)
+  p.place.root != q.place.root || !(pairMerged prm src true p q).any (fun m => (m.ordered false).WellFormed) ||
+    [p, q].any fun x => (sitePairOf src x x).any fun s =>
+      let states := s.states prm src false
+      (states.lookup x.point).any fun here => resultsLeft states here (x.offsets.filterMap (·.value? x.fn states))
 
 namespace CertifiedAt
 
@@ -804,7 +854,8 @@ gives is one the draft gives:
   (`CertifiedAt.unfollowed`);
 - a step that may name a type's invariant (#2149);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
-  comparison is not formed (`pairPartial`).
+  comparison is not formed or lacks something the operation table says of a row's
+  result (`pairPartial`, #2138).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out

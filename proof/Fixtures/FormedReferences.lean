@@ -27,7 +27,8 @@ def loop : SourceSite := { fn := "main", first := [7], form := .loop }
 
 def code : SiteCode := ⟨{ source := program, params := secondCaseParams }, [loop]⟩
 
-#guard (sitesOf secondCaseParams program).contains loop
+-- A site granted in the loop's body is written in the loop's entry too.
+#guard (sitesOf secondCaseParams program).any fun s => { s with inner := [] } == loop
 
 def env : Env := { overlap := fun _ _ => true }
 

@@ -39,7 +39,7 @@ private theorem holding_derived {prm : RowParams} {src : Source} {g s : SourceSi
   unfold SourceSite.holding at kept ⊢
   split
   · rename_i around
-    rw [if_pos around, around, Bool.not_true, Bool.false_or] at kept
+    rw [ite_eq_left around, around, Bool.not_true, Bool.false_or] at kept
     exact ⟨kept, d.2⟩
   · exact d
 
@@ -50,8 +50,8 @@ private theorem grant_derived {prm : RowParams} {src : Source} {granted : List S
   intro g hg
   unfold grant at hg
   rcases List.mem_append.mp hg with hg | hg
-  · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg
-    exact holding_derived (all g hg) (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp fit).2 g hg)
+  · obtain ⟨g₀, before, rfl⟩ := List.mem_map.mp hg
+    exact holding_derived (all g₀ before) (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp fit).2 g₀ before)
   · obtain rfl := List.mem_singleton.mp hg
     exact d
 
