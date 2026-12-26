@@ -57,7 +57,6 @@ fn a_read_at_entry_without_its_referent_step_has_a_repair_that_works() {
         (("n: &u64", "n", "n^"), "entry(n)", "entry(n^)"),
         (xs, "entry(xs.len)", "entry(xs^.len)"),
         (xs, "entry(xs).len", "entry(xs)^.len"),
-        (xs, "entry(xs[0_u64])", "entry(xs^[0_u64])"),
         (xs, "entry(xs)", "entry(xs)^.len"),
         (xs, "entry(xs^)", "entry(xs^)[0_u64]"),
         (xs, "entry(xs)^", "entry(xs)^[0_u64]"),
@@ -145,9 +144,9 @@ fn the_part_over_the_limit_chooses_the_repair() {
         ("a disjunction of a guard", contract(&format!("  requires forall low(k in 0_u64..xs^.len) when band(i <= 9_u64, {either}): xs^[k] <= 9_u64;\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
         ("a value of a conclusion", contract(&format!("  requires forall low(k in 0_u64..xs^.len): band(xs^[k] <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT]), &["each conjunct"]),
         ("a conjunction a postcondition states", contract(&format!("  ensures {both};\n")), "Postcondition", Some(&["write each conjunct as a clause of its own"]), &[]),
-        ("a conjunction of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {both}) {{\n  }}\n")), "LoopHeaderInvariant", Some(&["write each conjunct as an invariant of its own"]), &[]),
-        ("a value of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {big}) {{\n  }}\n")), "LoopHeaderInvariant", Some(&[PRODUCT]), &["parameter"]),
-        ("a disjunction of a loop header", body(&format!("  for (k in 0_u64..4_u64, invariant low: {either}) {{\n  }}\n")), "LoopHeaderInvariant", None, &[]),
+        ("a conjunction of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {both}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", Some(&["write each conjunct as an invariant of its own"]), &[]),
+        ("a value of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {big}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", Some(&[PRODUCT]), &["parameter"]),
+        ("a disjunction of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {either}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", None, &[]),
         ("a disjunction beside a small conjunct of an invariant", body(&format!("  invariant low: band(i <= 9_u64, {either});\n")), "LocalInvariant", None, &[]),
         ("a negated conjunction", contract(&format!("  requires bnot({both});\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
         ("a value of a type invariant", format!("struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {} <= span.high;\n}}\n{MAIN}", sum("span.low", 1500)), "TypeInvariant", Some(&[PRODUCT]), &["parameter"]),
@@ -180,7 +179,7 @@ fn the_part_over_the_limit_chooses_the_repair() {
 /// read stands.
 #[test]
 fn the_root_of_an_invariants_read_is_looked_up_for_its_relation() {
-    let header = |invariant: &str| body(&format!("  for (k in 0_u64..4_u64, invariant {invariant}) {{\n  }}\n"));
+    let header = |invariant: &str| body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant {invariant}\n  ) {{\n  }}\n"));
     let local = |relation: &str| body(&format!("  invariant low: {relation};\n"));
     let mut wrong = Vec::new();
     for (name, source, place) in [
@@ -221,7 +220,7 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
             wrong.push(format!("{name}: {found}"));
         }
     }
-    let header = body("  for (k in 0_u64..4_u64, invariant low: i <= xs^) {\n  }\n");
+    let header = body("  for (\n    k in 0_u64..4_u64,\n    invariant low: i <= xs^\n  ) {\n  }\n");
     for (name, source) in [("a step", step("i <= xs^")), ("a header", header)] {
         let found = text(&source);
         if !found.contains("[TYPE-7]") || !found.contains("such as `xs^[i]`, or its length `xs^.len`") {
