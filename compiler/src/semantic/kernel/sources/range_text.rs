@@ -605,7 +605,7 @@ pub(super) fn subscripted_base<'t>(whole: &'t str, subscript: &str, later: usize
 
 #[cfg(test)]
 mod tests {
-    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields};
+    use super::{Meaning, arguments, at_entry, conclusion, free_names, over_fields, subscripted_base};
 
     fn at_call(text: &str, meanings: &[(String, Meaning)], call: &str) -> String {
         super::at_call(
