@@ -80,7 +80,8 @@ theorem call_step (at' : w.At m) (h : R.StepFrom m s st m') :
     | cons z above =>
       refine .inl fun x there => ?_
       obtain rfl := Option.some.inj (now.symm.trans there)
-      rw [frames, (List.cons.inj shape).2, List.length_append, List.length_cons, at'.depth]
+      have rest : X.frames = above ++ g :: w.below := frames.trans (List.cons.inj shape).2
+      rw [rest, List.length_append, List.length_cons, at'.depth]
       omega
 
 /-- While a call is under way its caller does not run. -/
