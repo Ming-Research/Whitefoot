@@ -1960,7 +1960,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     ins.all (fun (p, acts) => ((lookup p).map (·.actsFormed acts)).getD true) &&
       match lookup f, ins.mapM (fun (p, acts) => (lookup p).map (·.applyAll acts)) with
       | some fs, some sts =>
-        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.hasRootsOf (join σ j fs sts))
+        joinFormed j fs sts && sts.all (·.knownRooted) && sts.all (·.hasRootsOf (Kernel.join σ j fs sts))
       | _, _ => true
   | .header e acts h =>
     let names := (h.stated.flatMap Stated.names).eraseDups
