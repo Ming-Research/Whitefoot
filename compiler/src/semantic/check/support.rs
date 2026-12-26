@@ -246,7 +246,7 @@ impl<'unit> DeclarationInventory<'unit> {
             && place.is_none()
         {
             let production = self.tree.production(node).ok();
-            if production == Some(Production::ProofUse) {
+            if production == Some(crate::Production::ProofUse) {
                 return SemanticIssue { rule: SemanticRule::Prf1, ..issue };
             }
             place = production.and_then(super::super::Unformed::place);
