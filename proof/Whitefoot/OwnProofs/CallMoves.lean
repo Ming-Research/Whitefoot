@@ -196,10 +196,13 @@ private theorem waited_present (h : R.StepFrom m s st m') (waits : w.Awaits m q)
   have mem := List.mem_of_find?_eq_some found
   have straight := ((reached_strands reach.1 reach.2.2.1).2.2 _ mem).redirect
   have idle := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
+  have holds : n.store.holds q = true :=
+    HostPlaces.resume_holds live found going supplied idle mode straight taken
   refine .inl ?_
   rw [eq]
-  exact HostPlaces.resume_holds live found going supplied idle mode straight taken
+  exact holds
 
+omit [DecidableEq Ty] in
 /-- A step that keeps the call under way and whose events spare what was there
 before it changes an old root that stands by writes under the selected places,
 and keeps a place present that none of them lies strictly above, if a frame
