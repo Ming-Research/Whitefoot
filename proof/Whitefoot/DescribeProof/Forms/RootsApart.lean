@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.ExitView
 import Whitefoot.DescribeProof.Forms.PlainRows
 
 /-!
