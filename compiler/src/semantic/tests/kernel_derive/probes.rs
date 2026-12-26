@@ -820,12 +820,6 @@ fn grows_at_most_five_fold(name: &str, chain: Generator) {
 
 /// [`grows_at_most_five_fold`] over the lengths given.
 fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3]) {
-    grows_at_most(name, chain, lengths, 50);
-}
-
-/// [`grows_at_most_five_fold`] over the lengths given, with `tenths` tenths
-/// in place of the five.
-fn grows_at_most(name: &str, chain: Generator, lengths: [usize; 3], tenths: usize) {
     let mut report = Vec::new();
     let mut over = Vec::new();
     let mut previous: Option<[usize; 3]> = None;
@@ -852,7 +846,7 @@ fn grows_at_most(name: &str, chain: Generator, lengths: [usize; 3], tenths: usiz
             elapsed.as_secs_f64()
         ));
         if let Some(before) = previous
-            && now.iter().zip(before).any(|(now, before)| 10 * *now > tenths * before.max(1))
+            && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
         {
             over.push(format!("at {k}: {now:?} after {before:?}"));
         }
