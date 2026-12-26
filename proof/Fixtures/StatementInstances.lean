@@ -33,6 +33,11 @@ section Acts
 
 variable {σ : StateSetting}
 
+theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
 /-- A valuation whose places and join choices are an arrival's. -/
 def placed (v : SValuation) (a : ArrivalAt σ) : SValuation := { v with took := a.took, place := a.place }
 
