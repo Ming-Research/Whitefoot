@@ -1067,7 +1067,7 @@ impl Reads for Former<'_, '_> {
                     }
                     let key = AtomKey::Value(whole);
                     let named = (self.copy_of(read_in, key), key);
-                    if !self.keys.contains_key(&named) {
+                    if !self.keys.contains_key(&named) && !self.row_operands.contains(&named) {
                         continue;
                     }
                 }

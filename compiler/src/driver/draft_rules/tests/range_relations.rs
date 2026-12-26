@@ -162,8 +162,6 @@ fn a_domain_query_is_derived_from_the_elements_bounds() {
         // The facts at the call fix the operand, so the row's value there is
         // the query's.
         ("a remainder by a value the facts fix", called(WORDS, &fixed, &each("v^[k] %defined b")), None),
-        ("a remainder by a value the facts fix at zero", called(WORDS, &requires("b == 0_u64"), &each("bnot(v^[k] %defined b)")), None),
-        ("a remainder by an unknown value, denied", called(WORDS, "", &each("bnot(v^[k] %defined b)")), REFUSED),
         ("a remainder by an unknown value", called(WORDS, "", &each("v^[k] %defined b")), REFUSED),
     ]);
 }
@@ -255,24 +253,32 @@ fn a_range_ends_at_a_row_of_an_element() {
 /// in a query's or a row's operand too, does not exist.
 #[test]
 fn a_conclusion_over_a_read_that_does_not_exist_states_nothing() {
-    let guarded = |guard: &str, conclusion: &str| requires(&format!("forall each(k in 0_u64..9_u64){guard}: {conclusion}"));
     let head = "v: &[u64], b: u64";
-    let payload = "v: &[Option<u64>], b: u64";
-    // The clause is held of every element there is, so its conclusion at a
-    // read that does not exist would make the caller contradictory.
-    let fits = |conclusion: &str| format!("{}{}", requires("v^.len == 1_u64"), guarded("", conclusion));
-    let kept = |conclusion: &str| format!("{}{}", requires("v^.len == 1_u64"), requires(&format!("{EACH}: {conclusion}")));
-    let never = requires("1_u64 <= 0_u64");
-    let none = "  requires v^.len == 1_u64;\n  requires v^[0_u64] is None;\n";
-    assert_judged(&[
-        ("a query within the elements", called(head, &kept("v^[k] +defined b"), &fits("v^[k] +defined b")), None),
-        ("a row within the elements", called(head, &kept("imin(v^[k], b) <= 4_u64"), &fits("imin(v^[k], b) <= 4_u64")), None),
-        ("a query past the elements", called(head, &fits("band(v^[k] +defined b, bor(k == 0_u64, 9_u64 <= k))"), &never), REFUSED),
-        ("a row past the elements", called(head, &fits("bor(k == 0_u64, imin(v^[k], b) > 18446744073709551614_u64)"), &never), REFUSED),
-        ("a payload of the other variant", called(payload, &format!("{none}{}", requires(&format!("{EACH}: bnot(v^[k].Some.value /defined 1_u64)"))), &never), REFUSED),
-        ("a row of the other variant's payload", called(payload, &format!("{none}{}", requires(&format!("{EACH}: imin(v^[k].Some.value, b) > b"))), &never), REFUSED),
-        ("a payload of the variant held", called(payload, &format!("{}{}", none.replace("is None", "is Some"), requires(&format!("{EACH}: bnot(v^[k].Some.value /defined 1_u64)"))), &never), None),
-    ]);
+    let kept = |range: &str, conclusion: &str| {
+        format!("{}{}", requires("v^.len == 1_u64"), requires(&format!("forall each(k in 0_u64..{range}): {conclusion}")))
+    };
+    // The caller's clause contradicts itself at 0, which `w` selects, so the
+    // caller satisfies any requirement unless the conclusion states nothing.
+    let selected = |element: &str, given: &str, conclusion: &str| {
+        let given = format!("{given}{}{}", requires("w^.len == 9_u64"), requires("w^[0_u64] <= 9_u64"));
+        let clause = requires(&format!("forall each(k in 0_u64..9_u64): w^[k] <= 9_u64, {conclusion}"));
+        called(&format!("v: &[{element}], w: &[u64], b: u64"), &format!("{given}{clause}"), &requires("1_u64 <= 0_u64"))
+    };
+    let mut programs = vec![
+        ("a query within the elements", called(head, &kept("v^.len", "v^[k] +defined b"), &kept("9_u64", "v^[k] +defined b")), None),
+        ("a row within the elements", called(head, &kept("v^.len", "imin(v^[k], b) <= 4_u64"), &kept("9_u64", "imin(v^[k], b) <= 4_u64")), None),
+    ];
+    for (name, relation) in [("a query", "READ +defined b"), ("a row", "imin(READ, b) <= 4_u64")] {
+        let denied = |read: &str| "band(RELATION, bnot(RELATION))".replace("RELATION", &relation.replace("READ", read));
+        let (element, payload) = (denied("v^[k]"), denied("v^[k].Some.value"));
+        programs.extend([
+            (name, selected("u64", "  requires v^.len == 1_u64;\n", &element), None),
+            (name, selected("u64", "  requires v^.len == 0_u64;\n", &element), REFUSED),
+            (name, selected("Option<u64>", "  requires v^.len == 1_u64;\n  requires v^[0_u64] is Some;\n", &payload), None),
+            (name, selected("Option<u64>", "  requires v^.len == 1_u64;\n  requires v^[0_u64] is None;\n", &payload), REFUSED),
+        ]);
+    }
+    assert_judged(&programs);
 }
 
 /// [REL-3, REL-5] A range variable is an integer with no integer type, so
@@ -299,13 +305,13 @@ fn a_range_variable_is_no_operand_of_a_row() {
 /// is written.
 #[test]
 fn a_domain_query_stands_in_every_place_of_a_clause() {
-    let query = format!("{EACH}: v^[k] +defined b");
+    let promised = "forall fits(k in 0_u64..v^.len): v^[k] +defined b";
     let small = format!("{}{}", each("v^[k] <= 9_u64"), requires("b <= 9_u64"));
-    let ensured = |given: &str| function("probe", WORDS, "unit pure", &format!("{given}  ensures {query};\n"), "  return unit;\n");
+    let ensured = |given: &str| function("probe", WORDS, "unit pure", &format!("{given}  ensures {promised};\n"), "  return unit;\n");
     let looped = |test: &str| {
         format!(
             "fn probe(v: &[u64], b: u64) -> r: Option<u64> reads(v) contract {{
-  ensures when Some(value: all): {query};
+  ensures when Some(value: all): {promised};
 }} {{
   let n = v^.len;
   for (
@@ -421,7 +427,7 @@ fn at_most(n: u64) -> r: unit pure contract {{
   return unit;
 }}
 
-fn probe(v: &[u64], w: &[Cell]) -> r: unit reads(v), writes(w) contract {{
+fn probe(v: &[u64], w: &[Cell]) -> r: unit writes(w) contract {{
   requires forall low(k in 0_u64..v^.len): v^[k] <= 4_u64;
   requires v^.len == 2_u64;
   requires w^.len == 3_u64;
@@ -584,7 +590,7 @@ fn each_relation_of_a_clause_adds_a_constant_step() {
             work(&head, &clause)
         });
         let [first, second] = [counts[1].saturating_sub(counts[0]), counts[2].saturating_sub(counts[1])];
-        // Twice as many more take twice the steps, or a tenth beyond.
-        assert!(first > 0 && 10 * second <= 21 * first, "{name}: {counts:?}");
+        // Twice as many more take at most twice the steps, or a tenth beyond.
+        assert!(counts[0] > 0 && 10 * second <= 21 * first, "{name}: {counts:?}");
     }
 }

@@ -1,6 +1,6 @@
 fn capped(row: &[u64], high: u64) -> made: u64 reads(row) contract {
   requires row^.len == 4_u64;
-  requires forall low(k in 2_u64..row^.len): imin(row^[k], high) <= 4_u64;
+  requires forall low(k in 2_u64..row^.len): bor(imin(row^[k], high) <= 4_u64, row^[k] <= 3_u64);
   ensures made <= 4_u64;
 } {
   let one = row^[1_u64];

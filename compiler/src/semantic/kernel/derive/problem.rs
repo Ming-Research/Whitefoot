@@ -166,8 +166,12 @@ pub(crate) struct Forming<S> {
     /// read one version along one path at one subscript are one atom.
     read_atoms: HashMap<(u32, Vec<Lin>), AtomId>,
     /// Each read the problem names, in the order it came to name them, with
-    /// its base.
+    /// its base: a read an applied row's operands come down to is one, though
+    /// it is no atom.
     named_reads: Vec<(u32, Key)>,
+    /// The operands of the rows the problem's atoms are values of, those of
+    /// their operands included.
+    row_operands: HashSet<Key>,
     /// The reads of the versions among the problem's first `surveyed` atoms:
     /// by version, each read's path, its iteration and its value
     /// ([`super::instances::Reads::survey`]).
@@ -300,6 +304,7 @@ impl<'s, 'f> Former<'s, 'f> {
             bases: HashMap::new(),
             read_atoms: HashMap::new(),
             named_reads: Vec::new(),
+            row_operands: HashSet::new(),
             version_reads: HashMap::new(),
             surveyed: 0,
             clause_reads: Vec::new(),
@@ -440,8 +445,39 @@ impl<'s, 'f> Former<'s, 'f> {
         self.keys.insert(keyed, atom);
         if let Some(read) = read {
             self.read_atoms.insert(read, atom);
+        } else if let AtomKey::Value(value) = key {
+            self.name_operands(copy, value)?;
         }
         Ok(atom)
+    }
+
+    /// Names the reads the operands of the row `value` is an application of
+    /// come down to. A row's value is that row of its operands' values
+    /// [STATE-3], so a clause about the row at a read is about this value
+    /// whether or not a result fact names the read.
+    fn name_operands(&mut self, copy: u8, value: ValueId) -> Result<(), StateFailure> {
+        if self.state.row(value).is_none() {
+            return Ok(());
+        }
+        let mut open = self.state.operands(value).to_vec();
+        while let Some(operand) = open.pop() {
+            let key = AtomKey::Value(operand);
+            let keyed = (self.copy_of(copy, key), key);
+            if !self.row_operands.insert(keyed) {
+                continue;
+            }
+            match self.state.node(operand) {
+                Node::Operation { operands, .. } | Node::Product(operands) => open.extend_from_slice(operands),
+                Node::Sum { terms, .. } => open.extend(terms.iter().map(|(term, _)| *term)),
+                _ => {
+                    if let Some((base, _)) = self.read_base(copy, operand)? {
+                        let base = self.base_id(base);
+                        self.named_reads.push((base, keyed));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {

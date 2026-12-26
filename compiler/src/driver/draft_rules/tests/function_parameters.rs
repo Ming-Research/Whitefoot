@@ -217,7 +217,8 @@ fn a_promise_over_a_range_owes_the_reads_of_its_ends_at_the_binding() {
 fn a_binding_over_any_range_conclusion_is_judged() {
     let cells = "(a: &Array<u64, 2>) -> r: unit";
     let clause = |conclusion: &str| format!("forall room(k in 0_u64..2_u64): {conclusion};");
-    let given = "requires forall low(k in 0_u64..2_u64): a^[k] <= 9_u64;";
+    let known = "a^[k] <= 6_u64";
+    let given = format!("requires forall low(k in 0_u64..2_u64): {known};");
     let promised = |conclusion: &str| {
         let promise = format!("ensures {}", clause(conclusion));
         bound(
@@ -241,12 +242,14 @@ fn a_binding_over_any_range_conclusion_is_judged() {
     // The layout is made by the active grammar, which lacks these conclusions.
     let place = "a^[k] <= 7_u64";
     let mut wrong = Vec::new();
-    for (holds, fails) in [
-        ("a^[k] +defined 1_u64", "a^[k] -defined 1_u64"),
-        ("cvt.defined::<u64, u8>(a^[k])", "bnot(cvt.defined::<u64, u8>(a^[k]))"),
-        ("imin(a^[k], 4_u64) <= 4_u64", "imin(a^[k], 4_u64) <= 3_u64"),
-        ("bor(a^[k] <= 9_u64, a^[k] >= 9_u64)", "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)"),
-        ("a^[k] <= 10_u64", "a^[k] <= 8_u64"),
+    // A row only a contract applies has no result fact [OP-17], so what is
+    // known of it is given.
+    for (known_of, holds, fails) in [
+        ("a^[k] <= 9_u64", "a^[k] +defined 1_u64", "a^[k] -defined 1_u64"),
+        ("a^[k] <= 9_u64", "cvt.defined::<u64, u8>(a^[k])", "bnot(cvt.defined::<u64, u8>(a^[k]))"),
+        ("imin(a^[k], 4_u64) <= 3_u64", "imin(a^[k], 4_u64) <= 4_u64", "imin(a^[k], 4_u64) <= 2_u64"),
+        ("a^[k] <= 9_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)", "bor(a^[k] <= 4_u64, a^[k] >= 9_u64)"),
+        ("a^[k] <= 9_u64", "a^[k] <= 10_u64", "a^[k] <= 8_u64"),
     ] {
         for (name, items, conclusion, rule) in [
             ("promised", promised(place), holds, None),
@@ -255,7 +258,7 @@ fn a_binding_over_any_range_conclusion_is_judged() {
             ("required", required(place), fails, Some("REL-6")),
             ("unbound", unbound(place), fails, None),
         ] {
-            let source = format!("{}{MAIN}", laid_out(&items).replace(place, conclusion));
+            let source = format!("{}{MAIN}", laid_out(&items).replace(known, known_of).replace(place, conclusion));
             let failure = judge(&source, RuleSet::Draft).err();
             if failure.as_ref().map(|failure| failure.rule_id()) != rule.map(Some) {
                 wrong.push(format!("{conclusion} {name}: expected {rule:?}, {}", failure.map_or_else(|| "accepted".to_owned(), |failure| failure.to_string())));
