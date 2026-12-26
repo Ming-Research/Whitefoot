@@ -10,14 +10,14 @@
 
 | 文件 | 讲什么 | 状态 |
 | --- | --- | --- |
-| [`01-program.md`](01-program.md) | 程序的样子：源文件、函数头、`main`、别名、名字和保留字、字面量、唯一的排版 | 已写 |
+| [`01-program.md`](01-program.md) | 程序的样子：源文件、函数头、结果的名字、`main`、别名、名字和保留字、字面量、唯一的排版 | 已写 |
 | [`02-statements.md`](02-statements.md) | 语句和表达式：一个表达式只做一步、`let` 和 `set`、`if` 和取值的 `if`、循环、`match`、`Result` 和 `propagate` | 已写 |
 | [`03-types.md`](03-types.md) | 类型和泛型：struct、enum、构造、能不能复制和丢、泛型的界和接口、常量表 | 已写 |
 | [`04-storage.md`](04-storage.md) | 存储：`Array`、`Slots`、`Ring`、`Box`、`Segments`、`Paged`，窗口操作，下标的界 | 已写 |
 | [`05-ownership.md`](05-ownership.md) | 所有权：谁拥有一个值，怎样交出去，什么时候要亲手交 | 已写 |
 | [`06-references.md`](06-references.md) | 引用和区间：怎样形成、什么让它失效、为什么不能存进值里 | 已写 |
 | [`07-operations.md`](07-operations.md) | 运算和转换：整数的几种模式、浮点、位运算、`cvt` | 已写 |
-| [`08-functions.md`](08-functions.md) | 函数边界：效果行、结果的名字、调用处实参不能重叠、递归和尾调用 | 已写 |
+| [`08-functions.md`](08-functions.md) | 函数边界：效果行、调用处实参不能重叠、递归和尾调用 | 已写 |
 | `09-contracts.md` | 契约：`requires`、`ensures`、类型不变式 | 待写 |
 | `10-proof.md` | 证明：自动得到的事实、循环不变式、`use` 证书、整段区间的事实、多余的测试 | 待写 |
 | [`11-modules.md`](11-modules.md) | 模块和包：模块图、可见性、别名、包、标准库在哪查 | 已写 |

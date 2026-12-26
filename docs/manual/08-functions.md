@@ -32,28 +32,6 @@ fn peek(counter: &u64) -> result: u64 pure {
 }
 ```
 
-## 结果的名字不能和参数、定义、别的结果相同
-
-结果的名字只给契约用。契约里一个名字只能指一样东西，所以结果不能和参数、契约里的 `define` 或同一个函数的另一个结果同名，也不能和这里看得见的常量同名，有没有 `ensures` 都一样。函数体看不见结果的名字，所以函数体里的 `let` 可以再用它。
-
-能过：
-
-```whitefoot
-fn split(total: u64) -> (half: u64, rest: u64) pure {
-  let half = total / 2_u64;
-  let rest = total % 2_u64;
-  return half, rest;
-}
-```
-
-被拒：结果和参数都叫 `total`，契约里也没有 `ensures`。
-
-```whitefoot reject FN-9
-fn keep(total: u64) -> total: u64 pure {
-  return total;
-}
-```
-
 ## 取一段的引用，行里要写读了段的长度
 
 `&s^[i]` 要把这一段的长度记进引用，所以读了 `s[i].len`；`&s^.all` 读了 `s.len`。行里已经有 `writes(s[i])` 的，不用再写这个读。直接读写元素 `s^[i][j]` 不取引用，不读长度。
