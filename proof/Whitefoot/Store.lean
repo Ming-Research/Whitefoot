@@ -26,6 +26,12 @@ inductive Root where
   | word (o : ObjId)
   deriving DecidableEq, Repr
 
+/-- Whether a root is a frozen object's value, which only reads reach after
+the object is made [SHARE-1]. -/
+def Root.isFrozen : Root → Bool
+  | .frozen _ => true
+  | _ => false
+
 /-- The three kinds of object [EXEC-2]. -/
 inductive ObjKind where
   | shared
@@ -62,6 +68,16 @@ paths of one execution this is the overlap relation [OWN-7], whose judgment
 over a program's paths chapter 7 owns and must cover this one. -/
 def overlaps (p q : Place) : Bool :=
   p.covers q || q.covers p
+
+/-- Two places overlap outside a frozen object's value. Two handles may name
+one frozen object, so paths judged disjoint may meet in its value, which no
+step writes [OWN-7, SHARE-1]. -/
+def clashes (p q : Place) : Bool :=
+  p.overlaps q && !p.root.isFrozen
+
+/-- `q` is `p` or a place under it, outside a frozen object's value. -/
+def strikes (p q : Place) : Bool :=
+  p.covers q && !p.root.isFrozen
 
 -- spec WAIT-2 b9f9ca221f21ee68
 /-- The place an access of an overlapped member reaches: under the first
