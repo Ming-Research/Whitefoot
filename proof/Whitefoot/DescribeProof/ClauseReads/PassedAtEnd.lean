@@ -13,7 +13,8 @@ chapter 9's view of the call, with what the callee's row writes through the
 other arguments, and chapter 7 gives from the comparison that the reference is
 valid where the callee ended (`passed_to_end`).
 
-`read_passed` joins the three. Its callee is one function in the three views:
+`read_passed` joins the three, and gives the reference's targets the type
+chapter 7 has for them. Its callee is one function in the three views:
 the one chapter 7's event enters, the one chapter 9's node calls (`call_view`)
 and the one the symbolic code declares (`continuation_declared`), by
 `CalleesNamed`.
@@ -67,7 +68,9 @@ private theorem found_at {α : Type} {f : α → String} : ∀ {l : List α} {n 
 variable {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- **A reference parameter that a return's clause reads through holds what the
-call passed, and is valid where the callee ended.** -/
+call passed, and is valid where the callee ended.** What it selects is of the
+type chapter 7 gives the referent's type, there and where the calling row
+ended. -/
 theorem read_passed (h : DescribePremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -83,10 +86,11 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
     (selects : u.selection.isSome = true) {ty : (R.setting src).Ty} (param : (u.root, ty) ∈ info.ctx.params)
-    (refers : ((R.setting src).referent ty).isSome = true) {v : Held} (given : (u.root, v) ∈ passed) :
-    (∃ i ts, v.targets = some ts ∧
-        lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
-      refValid atEnd.trace (.binding k.act (entryName u.root)) = true := by
+    {rty : (R.setting src).Ty} (referent : (R.setting src).referent ty = some rty) {v : Held} (given : (u.root, v) ∈ passed) :
+    refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
+      ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+  have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
     fun x ty k h' => (h.reads.constants x ty k h').1
   have shape := returnShape_of (continuation_formed code into state)
@@ -119,7 +123,7 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   obtain ⟨f₉, v₉, n₉, o, site, boundary, view, makes, calls, named, params, distinct⟩ :=
     ViewsProof.call_view va caller at'.atNode (Ev.mem_of_getLast? last) arg called callee
   -- The function the symbolic code declares, and its boundary.
-  obtain ⟨f, hf, name⟩ := h.callees.functions entry fa 0 enter
+  obtain ⟨f, hf, name, point⟩ := h.callees.functions entry fa 0 enter
   have callee_name : info.callee = f.name :=
     (h.callees.calls g.point fn j b node e fa ws at'.point caller at'.atNode last called q before info after into).trans
       name.symm
@@ -130,6 +134,16 @@ theorem read_passed (h : DescribePremises w permits src env start received)
     rw [name, ← named]
     exact calls
   obtain ⟨sig, entered, _, agreed⟩ := stateCallsAgree h.reads reading hf of_name
+  -- The type both views give the parameter's referent.
+  obtain ⟨sig', entered', _, _, params', _⟩ := h.reads.declared f hf decl declared
+  obtain rfl := Option.some.inj (entered.symm.trans entered')
+  obtain ⟨rootTy, _, _, equations, decls⟩ := h.bindings f hf entry fa 0 cb point enter body
+  have rooted : rootTy u.root = some ty := by
+    have mem := param
+    rw [ctx, params'] at mem
+    obtain ⟨⟨x, t, r⟩, mem, eq⟩ := List.mem_map.1 mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    exact equations.parameter entered mem
   have agree := agreed decl declared (entry_formed h.reads code hf entered)
   have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
     rw [ctx] at param
@@ -172,7 +186,10 @@ theorem read_passed (h : DescribePremises w permits src env start received)
           rw [o_eq]
           exact h.appends _ _)
         (eq ▸ h.summaries g₉ (ViewsProof.fn_name hg).1) hclause hrd found
-  exact ⟨done.1.elim fun i last => ⟨i, ts, targets, last⟩, done.2⟩
+  have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
+    decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
+  rw [referent] at own
+  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2⟩
 
 end ClauseReads
 end Kernel

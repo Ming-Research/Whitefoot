@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.PassedApart
+import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # The references a call passed, where its callee ends (part L8)
@@ -8,8 +8,10 @@ import Whitefoot.OwnProofs.PassedApart
 A call's return reads the references the call passed at their entry bindings, in
 the machine in which the callee ended (`CalleeEnds`). `passed_to_end` says that
 such a binding is of the activation the call began and is still valid there,
-from what chapter 7 gives over the call (`CallWrites.passed_kept`) at the
-machines of the execution (`DescribeProof.callee_path`).
+and that what it selects is of its parameter's type there and where the calling
+row ended, from what chapter 7 gives over the call (`CallWrites.passed_kept`,
+`CallWrites.passed_fits`) at the machines of the execution
+(`DescribeProof.callee_path`).
 
 A frame is read in the activation its point saves, which only a member of an
 overlap site has. Chapter 7's relation of the code to the bodies admits no row
@@ -90,7 +92,8 @@ theorem ready_own (h : DescribePremises w permits src env start received)
 /-! ## From the call to the callee's end -/
 
 /-- **A reference a call passed is valid where the callee ended**, at the entry
-binding of the activation the call began, where EFF-5 held what the callee's
+binding of the activation the call began, and selects values of its parameter's
+type there and in the store the calling row left, where EFF-5 held what the callee's
 other arguments write apart from the place a contract reads through it
 (`CallWrites.ReadApart`). -/
 theorem passed_to_end (h : DescribePremises w permits src env start received)
@@ -113,7 +116,8 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
         (stateBeforeLast (ctxAt (R.cells src) (R.answers src fn) b j) a node.evs) cb (CallAccess.callActuals e)
         (callOffset e) i) :
     (∃ i, lastBind atEnd.trace (.binding k.act (entryName x)) = some (i, ts, v.support)) ∧
-      refValid atEnd.trace (.binding k.act (entryName x)) = true := by
+      refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have reach₀ := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))
   have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
@@ -138,8 +142,13 @@ theorem passed_to_end (h : DescribePremises w permits src env start received)
   have kept := CallWrites.passed_kept from_ pending mode stack row.row point caller atNode last called body
     (h.tails cb (List.mem_of_getElem? body)) path ownedₙ
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ param given ht read
-  rw [began]
-  exact kept
+  obtain ⟨⟨r, bound⟩, fits⟩ := CallWrites.passed_fits from_ pending mode stack row.row point caller atNode last called
+    body (h.tails cb (List.mem_of_getElem? body)) path ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
+  have counted := h.ownership.counted free n₁ (reach₀.tail (s := .strand s) step) ⟨r, []⟩ v
+    ((Store.get?_root _ _).trans bound)
+  rw [began, Machine.afterRow_store]
+  exact ⟨kept.1, kept.2, counted, fits⟩
 
 end ClauseReads
 end Kernel

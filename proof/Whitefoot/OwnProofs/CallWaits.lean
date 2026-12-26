@@ -367,7 +367,7 @@ theorem Realized.ReachedWith.comparedRows {K : Machine P → Prop} (h : R.Reache
     have hd := List.all_eq_true.mp (List.all_eq_true.mp hp l hl) r hr
     simpa [overlapsLoc] using hd
 
-private theorem Realized.ReachedWith.comparedArguments {K : Machine P → Prop} (h : R.ReachedWith K m)
+theorem Realized.ReachedWith.comparedArguments {K : Machine P → Prop} (h : R.ReachedWith K m)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
     nodeArgsApart (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by

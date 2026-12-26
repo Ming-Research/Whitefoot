@@ -912,13 +912,13 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Ma
     ArgumentsApart (w.realization src) m fr fn i site callee args
 
 /-- Chapter 7's callees are the functions the symbolic code names. Each node a
-point of the code stands at is of a function of the source, by the name chapter
-9's view gives it (`functions`); and where the node of a point ends with a call,
-the call the symbolic code makes there is of that callee (`calls`), as
-`sameNode` has it of chapter 9's node. -/
+point of the code stands at is of the point's function, which the source
+declares, by the name chapter 9's view gives it (`functions`); and where the
+node of a point ends with a call, the call the symbolic code makes there is of
+that callee (`calls`), as `sameNode` has it of chapter 9's node. -/
 structure CalleesNamed (w : Witness R) (src : SourceProgram) : Prop where
   functions : ∀ (p : SourcePt) (k n : Nat), w.nodeOf.node p = some (k, n) →
-    ∃ f ∈ (R.source src).fns, f.name = w.views.name k
+    ∃ f ∈ (R.source src).fns, f.name = w.views.name k ∧ p.fn = f.name
   calls : ∀ (p : SourcePt) (k j : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy) (e : Ev R.BodyTy) (callee : Nat)
     (writes : List (RPlace R.BodyTy)), w.nodeOf.node p = some (k, j) → (R.bodies src)[k]? = some b →
     b.nodes[j]? = some node → node.evs.getLast? = some e → e.callee = some (callee, writes) →
@@ -1160,21 +1160,24 @@ place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row ended with. The store after the
 acts, `a1`'s, is that one but where the row wrote a result after them, which
-only a call made in place does, and at the call's destinations: an in-place
-update takes its target's value, which the acts read, and leaves it to the
-return to put one there [OP-12]. Where the row enters a body, its activation's
-arguments are the values; where it carries the call out in place, the
-operation it ran had them as operands. It is said of no row that evaluates none
-(`Control.evaluatesArguments`). -/
+only a call made in place does. A row that enters a body writes nothing, and
+the two differ only at a destination it left empty: an in-place update takes
+its target's value, which the acts read, and leaves it to the return to put one
+there [OP-12]. So they agree at the target of `x = f(&x)`. Where the row enters
+a body, its activation's arguments are the values; where it carries the call out
+in place, the operation it ran had them as operands. It is said of no row that
+evaluates none (`Control.evaluatesArguments`). -/
 def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src))
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt)
     (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
-  let dests := match c with | .call _ _ ds _ => ds | _ => []
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
-    (∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
-      (∀ d ∈ dests, d.overlaps q = false) → a1.store.get? q = store.get? q) ∧
+    (∀ q : Place,
+      (match c with
+        | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
+        | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+      a1.store.get? q = store.get? q) ∧
     ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
         match c with

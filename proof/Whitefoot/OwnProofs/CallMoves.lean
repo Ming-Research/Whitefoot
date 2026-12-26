@@ -133,8 +133,7 @@ theorem Ongoing.At.standing (at' : w.At m) (h : R.StepFrom m s st m') (old : w.O
 
 /-- A frame above the callee's that saves the place keeps it saved until its
 return, which writes a value there. -/
-private theorem saved_present (at' : w.At m) (h : R.StepFrom m s st m')
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
+private theorem saved_present (h : R.StepFrom m s st m')
     {y : Strand P} {above : List (Frame P)} {g k : Frame P} (there : m.strand? w.call.strand = some y)
     (shape : y.frames = above ++ g :: w.below) (mem : k ∈ above) (dest : q ∈ k.dests) : w.Present m' q := by
   by_cases same : w.call.strand = s
@@ -225,7 +224,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
     cases mark : a.updateTarget with
     | true => exact taken ⟨e, he, a, kind, takes none, mark, place.trans eq⟩
     | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
-  · exact saved_present at' h stays found shape mem dest
+  · exact saved_present h found shape mem dest
 
 /-- **What a call does to an old root**, from one of its machines to a later
 one: writes under the places its written paths select. -/

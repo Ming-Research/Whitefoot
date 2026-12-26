@@ -1022,6 +1022,22 @@ theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType car
   fields := fun _ _ _ _ _ _ h => by cases h
   payloads := fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
   elements := fun _ _ _ _ h => by cases h
+  ranges := by
+    intro t s e ht run
+    unfold sharedType at ht
+    split at ht
+    · split at ht
+      · obtain rfl := Option.some.inj ht
+        have none_ : sharedCells.rangeElem? "Shared" = none := by decide +kernel
+        rw [none_] at run
+        cases run
+      · cases ht
+    · obtain rfl := carriedType_byte ht
+      have ht : some "u8" = some s := ht
+      obtain rfl := Option.some.inj ht
+      have none_ : sharedCells.rangeElem? "u8" = none := by decide +kernel
+      rw [none_] at run
+      cases run
 
 /-- A map that gives `i8`, which carries no invariant, the type it gives `u8`
 is refused: the value 5 satisfies the invariants of the one alone. -/

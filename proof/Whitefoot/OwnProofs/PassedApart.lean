@@ -16,12 +16,14 @@ in the store its row leaves lies strictly above what the reference selects, or
 at or above its range's base or a key set it depends on. What the callee
 writes through the argument itself lies at or below what it selects. The key
 sets are `RowDone.calleeKeysApart`. `passed_kept` gives `passed_valid` from it.
+`dest_apart` says the same of a place the row left empty for the result.
 -/
 
 namespace Kernel
 namespace CallWrites
 
 open CallAccess (callActuals)
+open StructuralRow (split_last)
 
 variable {C P Ty : Type} [DecidableEq Ty]
 
@@ -174,6 +176,88 @@ theorem passed_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (S
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
       (StatesApart.at_boundary d.toRowContext cut) read.order left right dl dr judged
     exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
+
+/-- Where a call's result goes to a place its row left empty, an update's
+target whose value the row took [OP-12], that place overlaps nothing a passed
+reference selects: the call compared the consumed target with each other
+argument (`argumentsApart`), and a binding without a value holds no place. -/
+theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (String × Held)} {dests : List Place}
+    (ctl : d.ctl = .call entry bindings dests resume) {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)} {cb : Body Ty}
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb)
+    {act : ActId} (fresh : ∀ x v, (Root.binding act x, v) ∉ d.store.roots) {j : Nat} {x : String} {t : Ty} {v : Held}
+    {ts : List Place} (param : cb.params[j + callOffset e]? = some (x, t, .ref))
+    (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts)
+    (held : ∀ q ∈ ts, ∃ w, d.store.get? q = some (.owned w)) {dest : Place} (mem : dest ∈ dests)
+    (gone : d.store.get? dest = none) : ∀ q ∈ ts, dest.overlaps q = false := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have pending : d.ctl.pendingDest = dests := by rw [ctl]; rfl
+  rcases Dests.dest_shape acts.2 (q := dest) (by rw [pending]; exact mem) with
+    ⟨_, y, _, _, rfl⟩ | ⟨p, g, actual, ws', here, alone⟩
+  · intro q hq
+    cases over : (Place.binding d.f.act y).overlaps q with
+    | false => rfl
+    | true =>
+      exfalso
+      have root : q.root = .binding d.f.act y := by
+        rcases Bool.or_eq_true_iff.mp over with cover | cover
+        · exact (ov_covers_iff.mp cover).1
+        · exact (ov_covers_iff.mp cover).1.symm
+      obtain ⟨w, there⟩ := held q hq
+      have none_ : d.store.root? q.root = none := by
+        rw [root]
+        exact (Store.get?_root _ _).symm.trans gone
+      rw [FrameStep.get?_of_root?_none none_] at there
+      cases there
+  obtain rfl : e = .update p g actual ws' := Option.some.inj (last.symm.trans here)
+  have args := (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  rw [ctl] at args
+  obtain ⟨old, matched⟩ := callArgsMatch_value last args
+  obtain ⟨_, dest', one, selected⟩ := callArgsMatch_update last args
+  obtain rfl : dests = [dest] := pending.symm.trans alone
+  obtain rfl : dest = dest' := List.singleton_inj.mp one
+  obtain ⟨⟨_, bound⟩, call⟩ := d.checkedCall ctl last callee body
+  have bind : EntryBindings cb d.store act bindings :=
+    ⟨fresh, bound.distinct, bound.names, bound.copies, bound.noArgs⟩
+  obtain ⟨v', hm, i, a, eq, actual', typed, arg, _⟩ := call.atParam bind param
+  obtain rfl : j = i := by omega
+  obtain ⟨w, one', two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
+  obtain rfl : v = w := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
+  obtain rfl : v = v' := Option.some.inj ((bind.lookup one').symm.trans (bind.lookup hm))
+  obtain ⟨G, u, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
+  obtain ⟨formed, _⟩ := call.argumentBefore (d := d) last callee body cut actual' param typed arg
+  obtain ⟨nd, valid⟩ := (call.origin actual' typed arg).ready good
+  obtain ⟨z, hz, _⟩ := arg.walk.concrete
+  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid (formed.trans hz)
+  have sel : ts = z.places := by
+    clear right hr formed
+    cases v with
+    | owned => cases ht
+    | ref => cases hz; cases ht; rfl
+    | range => cases hz; cases ht; rfl
+  -- The row took the target's value, since the target is empty.
+  obtain ⟨_, _, _, _, _, took⟩ :=
+    CallAccess.target (r := d.toRowRun) (split_last last) cut alone selected matched
+  have take : targetConsumed d.context p = true := by
+    rcases took with ⟨take, _⟩ | ⟨_, _, there⟩
+    · exact take
+    · have there : d.store.get? dest = some (.owned old) := there
+      rw [gone] at there
+      cases there
+  have atNode : nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+    simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
+  have ready := updateReady (accepted_last_event d.reached.1.1 atNode last)
+  obtain ⟨l, hl, s, inside, left⟩ := CallAccess.selectedTarget (d := d.toRowContext) (split_last last) cut good shared
+    ready alone selected matched
+  have consume : (true, p) ∈ (Ev.update p g actual ws').argPlaces d.context := by
+    simp [Ev.argPlaces, take]
+  have pass : (false, a) ∈ (Ev.update p g actual ws').argPlaces d.context :=
+    List.mem_cons_of_mem _ (List.mem_filterMap.mpr ⟨.ref a, List.mem_of_getElem? actual', rfl⟩)
+  have node := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  obtain ⟨pairs, _⟩ := lastCallChecks node (d.reached.comparedArguments d.body d.atNode d.state) last callee
+  have sep := moveApart (c := d.context) pairs consume pass l hl r hr
+  have clear := (RowComparison.compare facts left right).2.2 (by simp [overlapsLoc]; exact sep)
+  exact fun q hq => clear.1 dest inside q (sel ▸ hq)
 
 variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 

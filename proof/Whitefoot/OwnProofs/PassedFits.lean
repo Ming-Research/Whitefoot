@@ -55,7 +55,7 @@ theorem mem_written {store : Store} {b : Body Ty} {act : ActId} {r : Root} {q : 
   · rintro ⟨y, T, param, writes, mem⟩
     refine ⟨(y, T, .ref), param, ?_⟩
     show q ∈ if (BindMode.ref == BindMode.ref && b.writesParam y) = true then _ else _
-    rw [if_pos (by simp [writes])]
+    rw [ite_eq_left (by simp [writes])]
     exact mem
 
 /-- A place that lies strictly above nothing of a list is protected from. -/
@@ -109,7 +109,7 @@ private theorem entry_selection {tc : TypeCells Ty} {store : Store} {t : History
       | owned => cases hu
       | ref p' =>
         cases hu
-        simpa only [rootSel, held] using fits
+        simpa only [rootSel, held, Held.sel?] using fits
       | range => simp [Held.base] at base
     | range b es ks =>
       obtain ⟨_, _, now, _⟩ := logged _ _ _ held rfl
@@ -122,7 +122,7 @@ private theorem entry_selection {tc : TypeCells Ty} {store : Store} {t : History
       | range b' es' =>
         cases hu
         obtain rfl : b' = b := by simpa [Held.base] using base
-        simpa only [rootSel, held] using fits
+        simpa only [rootSel, held, Held.sel?] using fits
 
 variable [Code C P]
 
@@ -221,9 +221,22 @@ private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {out 
   have one := List.all_eq_true.mp fits _ param
   simpa [inRow] using one
 
+/-- What a call passed for a reference parameter of type `t`, a reference to
+the places `ts`, selects values of the type in the store `before` its row left
+and in the store `after` its callee returned from. A range is whole on its
+base, and a destination in `dests` that the row left empty is apart from each
+place (`dest_apart`). -/
+structure FitsAcross (tc : TypeCells Ty) (before after : Store) (dests : List Place) (t : Ty) (v : Held)
+    (ts : List Place) : Prop where
+  taken : ∀ dest ∈ dests, before.get? dest = none → ∀ q ∈ ts, dest.overlaps q = false
+  whole : ∃ r : Root, rangeHeldOk (r, v) = true
+  atCall : selFitsExcept tc before [] t v.sel? = true
+  atEnd : selFitsExcept tc after [] t v.sel? = true
+
 /-- **What a passed reference selects is of its parameter's type, at the call
 and at the callee's return.** `m₀` makes the call and `n` is the machine whose
-row is the callee's last. -/
+row is the callee's last. The machine `m₁` in which the callee begins binds the
+reference. -/
 theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
     {out : List Owned} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
@@ -243,8 +256,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     (read : ∀ a, R.stateAt fn' j' = some a →
       ReadApart (ctxAt R.tc (R.pr fn') b' j') (stateBeforeLast (ctxAt R.tc (R.pr fn') b' j') a node'.evs) b
         (callActuals e) (callOffset e) j) :
-    ReferenceAt R.tc store₀ (R.rootTy st₀.frames store₀) t v ∧
-      (v.base.isNone || (R.tc.rangeElem? t).isSome) = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
+    (∃ r, m₁.store.root? r = some v) ∧ FitsAcross R.tc store₀ store dests t v ts := by
   have run₀ := SharesKept.running_of made pending mode stack
   have after : R.Reached m₁ := made.next_reached
   -- The calling row as chapter 7 reads it.
@@ -273,6 +285,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
   have values : ArgumentValues R.tc store₀ (R.rootTy st₀.frames store₀) b args :=
     callValues_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected made pending mode stack row
       enter body
+  have place := param
   have param := List.mem_of_getElem? param
   -- What an argument is as its entry copy is what it is as its parameter.
   have both : ∀ {y T}, (y, T, BindMode.ref) ∈ b.params → ∀ {u}, (entryName y, u) ∈ args → (y, u) ∈ args := by
@@ -281,7 +294,6 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     obtain rfl : u = u' := Option.some.inj ((bind.lookup copy).symm.trans (bind.lookup two))
     exact one
   obtain ⟨value, ranged⟩ := values.reference x t param v (both param passed)
-  refine ⟨value, ranged, ?_⟩
   -- The run of the call.
   obtain ⟨pos, at₁, atEnd, events, trace, spares⟩ :=
     call_run made pending mode stack row point caller node last called body path reach run res
@@ -292,6 +304,23 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     intro y u mem
     rw [stored]
     exact bind.lookup mem
+  have filled : ∀ q ∈ ts, ∃ w, store₀.get? q = some (.owned w) := by
+    intro q hq
+    cases v with
+    | owned => cases ht
+    | ref =>
+      cases ht
+      obtain rfl := List.mem_singleton.mp hq
+      rcases value with part | word
+      · exact EntriesTyped.occupied part.fits
+      · exact EntriesTyped.occupied word.fits
+    | range =>
+      cases ht
+      obtain ⟨_, _, _, all⟩ := value
+      exact EntriesTyped.occupied (all q hq).fits
+  refine ⟨⟨_, root passed⟩,
+    fun dest mem gone => dest_apart d rfl last called body fresh place passed ht filled mem gone,
+    ⟨.binding g₀.act x, whole _ passed _⟩, value.fits ranged, ?_⟩
   obtain ⟨old, _⟩ := at₁.passed_old after run₁ act₁ (root passed) ht
   -- What the references of written parameters select fits at the end.
   have ends : ∀ y T, (y, T, BindMode.ref) ∈ b.params → b.writesParam y = true → ∀ u, (entryName y, u) ∈ args →
@@ -342,7 +371,7 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
       rw [stored]
       refine bindArgs_other _ _ _ _ fun z eq => ?_
       rw [eq] at older
-      exact Ongoing.young (w := w) (Nat.le_refl (m₀.counts g₀.origin).acts) older
+      exact Ongoing.young (w := w) (a := (g₀.origin, (m₀.counts g₀.origin).acts)) (x := z) (Nat.le_refl _) older
     have present : m₁.store.holds q = true := by
       unfold Store.holds
       rw [FrameStep.get?_of_root same, there]

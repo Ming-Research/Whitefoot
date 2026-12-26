@@ -1,0 +1,136 @@
+import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+
+/-!
+# What a return's clauses read is there (part L8)
+
+Where a callee's body ran, `read_passed` gives of each reference parameter a
+clause reads through that it is valid at the end, and that what it selects has
+the shape of its referent's type in chapter 7, where the calling row ended and
+where the callee did. A value of that shape that is `Witness.proper` is a value
+of the type (`DescribePremises.typed`, `proper`), so each place it names holds
+one (`named_there`), of a range the element type's.
+
+A read at the function's entry is in the store the acts before the call leave.
+That store holds at the reference's places what the calling row's store does:
+they differ at most at a destination the row left empty (`ArgumentsGiven`),
+which chapter 7 compared with the reference (`FitsAcross.taken`).
+
+`passed_at_return` puts these together, and `returnsReadThere` is
+`ReturnsReadThere`.
+-/
+
+namespace Kernel
+
+namespace ClauseReads
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+  {received : start.Formed}
+
+private theorem fits_value {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+    (fit : holdsFitExcept tc s t q [] = true) : ∃ u, s.get? q = some (.owned u) ∧ fitsTy tc t u = true := by
+  unfold holdsFitExcept at fit
+  cases there : s.get? q with
+  | none => simp [there, exemptUnder] at fit
+  | some x =>
+    cases x with
+    | owned u => exact ⟨u, rfl, by simpa [there, exemptUnder, fitsTyExcept, fitsTy] using fit⟩
+    | ref => simp [there, exemptUnder] at fit
+    | range => simp [there, exemptUnder] at fit
+
+/-- What a reference names is of its referent's type in the store `s'`, where
+it has the type's shape and is `proper` in a store `s` that holds the same at
+its places. -/
+theorem named_there (h : DescribePremises w permits src env start received) {s s' : Store}
+    {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
+    (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
+    (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) (proper : ReferentProper w src s rty v) :
+    (∃ p ks u, v = .ref p ks ∧ ownedAt s' p = some u ∧ (R.setting src).typed u rty = true) ∨
+      ∃ b es ks, v = .range b es ks ∧ es.Nodup ∧ (∀ p ∈ es, b.covers p = true) ∧
+        ElementsHeld (R.setting src) s' rty es ∧
+        inTypeRange (R.setting src) (.owned (.int 64 false (Int.ofNat es.length))) ((R.setting src).int 64 false) =
+          true := by
+  cases v with
+  | owned => simp [Held.sel?, selFitsExcept] at fit
+  | ref p ks =>
+    simp only [Held.sel?, selFitsExcept] at fit
+    obtain ⟨u, there, shape⟩ := fits_value fit
+    refine .inl ⟨p, ks, u, rfl, ?_, ?_⟩
+    · unfold ownedAt
+      rw [same p (List.mem_singleton_self p), there]
+    · rw [h.typed rty t own u, shape, proper.1 p ks rfl u t (by unfold ownedAt; rw [there]) own shape]
+      rfl
+  | range b es ks =>
+    simp only [Held.sel?, selFitsExcept] at fit
+    split at fit
+    · rename_i e found
+      obtain ⟨el, element⟩ := Option.isSome_iff_exists.1 (h.types.ranges rty t e own found)
+      obtain ⟨e', ownEl, elem⟩ := h.types.elements rty el t own element
+      obtain rfl : e = e' := Option.some.inj ((rangeElem_eq found).symm.trans elem)
+      obtain ⟨r, whole⟩ := whole
+      obtain ⟨slots, nodup⟩ := ov_range_ok whole
+      refine .inr ⟨b, es, ks, rfl, nodup, fun p hp => ?_, ⟨el, element, fun p hp => ?_⟩,
+        count_held h.reads.counts h.laws counted⟩
+      · obtain ⟨k, rfl⟩ := slots p hp
+        exact ov_covers_below _ _
+      · obtain ⟨u, there, shape⟩ := fits_value (List.all_eq_true.1 fit p hp)
+        have typed : (R.setting src).typed u el = true := by
+          rw [h.typed el e ownEl u, shape,
+            proper.2 b es ks rfl el element p hp u e (by unfold ownedAt; rw [there]) ownEl shape]
+          rfl
+        refine ⟨u, ?_, ?_⟩
+        · unfold ownedAt
+          rw [same p hp, there]
+        · simp only [typedHeld, StateProof.inTypeRange_of_typed h.laws typed, typed, Bool.and_self]
+    · cases fit
+
+/-- Each reference parameter a return's clause reads through is there where the
+callee's body ended. -/
+theorem passed_at_return (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior)) : PassedAtReturn R src m prior := by
+  intro s act made earlier g strand store events entry passed dests resume row q before after info st a1 a2 inputs args
+    params v into state _ given hv covers ret k rs atEnd ends atEntry history same c tag hs u hu early sel e he name refers
+  obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.1 refers
+  have formed := continuation_formed code into state
+  have param : (u.root, e.ty) ∈ info.ctx.params := by
+    rw [← ret.1, ← name]
+    exact List.mem_map.2 ⟨e, he, rfl⟩
+  -- The parameter holds what the call passed for it.
+  obtain ⟨params', args', passed'⟩ := given.2.2.2.2.2 v hv covers
+  have reference : ∀ u, e.held ≠ .owned u := (parameter_held formed ret he).2 refers
+  obtain ⟨e', he', name', held⟩ := parameter_same ret args' he reference fun e₂ he₂ eq =>
+    (parameter_held formed args' he₂).2 (by rw [(Prod.mk.inj eq).2]; exact refers)
+  have mem : (u.root, e.held) ∈ passed := by
+    rw [← name, ← name', ← held]
+    exact passed' e' he'
+  obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
+    read_passed h code free ex row into state ends hs hu (by rw [sel]; rfl) param referent mem
+  obtain ⟨atCall, atReturn⟩ := h.proper free m prior ex s act made earlier g strand store events entry passed dests
+    resume row q before info after into u.root e.ty rty e.held param referent mem
+  have places : heldPlaces e.held = ts := by
+    cases eq : e.held with
+    | owned u => exact absurd eq (reference u)
+    | ref => rw [eq] at targets; cases targets; rfl
+    | range => rw [eq] at targets; cases targets; rfl
+  refine ⟨?_, rty, referent, ?_⟩
+  · rw [history, atEntry e he reference, name]
+    exact (h.validity _ _).1.trans valid
+  · cases early with
+    | true =>
+      refine named_there h own (fun p hp => given.2.2.2.2.1 p fun dest mem gone => ?_) fits.atCall fits.whole counted
+        atCall
+      exact fits.taken dest mem gone p (places ▸ hp)
+    | false => exact named_there h own (same e he) fits.atEnd fits.whole counted (atReturn k rs atEnd ends valid)
+
+end ClauseReads
+
+/-- **What a return's clauses read is there** in the machine in which the call
+ended. -/
+theorem returnsReadThere : ReturnsReadThere := by
+  intro _ formed _ _ _ R w permits src env start received h free m prior so
+  have code := formed R src h.accepts h.reads
+  exact ClauseReads.returnReads_of_passed h.reads h.laws code so.execution
+    (ClauseReads.passed_at_return h code free so.execution)
+
+end Kernel
