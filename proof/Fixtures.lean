@@ -175,6 +175,7 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
+import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.TwoStateTypes
@@ -209,6 +210,12 @@ import Fixtures.ExchangeCounterexamples
 import Fixtures.ExchangeUnsafe
 import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
+import Fixtures.OverlapFacts
+import Fixtures.OverlapFacts.Early
+import Fixtures.OverlapFacts.InOrder
+import Fixtures.OverlapFacts.Program
+import Fixtures.OverlapFacts.Recorded
+import Fixtures.OverlapFacts.Site
 import Fixtures.ReturnedOperations
 import Fixtures.EmptyBlocks
 import Fixtures.EmptyLoopOrder
@@ -270,6 +277,9 @@ import Fixtures.OwnershipStuckRows
 import Fixtures.StopSites
 import Fixtures.StopReasons
 import Fixtures.OwnershipStopsTesting
+import Fixtures.OwnershipHostTesting
+import Fixtures.OwnershipHostCornersTesting
+import Fixtures.HostCallRealizes
 import Fixtures.StatedFormsTesting
 import Fixtures.PartialRowsTesting
 import Fixtures.SafetyControls

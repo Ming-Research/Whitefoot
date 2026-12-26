@@ -255,7 +255,8 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         exact HoldingStep.same hst rfl rfl rfl
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -345,6 +346,16 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rw [hM1s] at h2
             exact HoldingStep.ends hst h2 rfl
               ⟨f, callers, n, fn, j, k, b, node, x, hmode, hp, hfr, hfn, hb, hnd, hl, hn, rfl, hmode, rfl⟩
+          | input dest n =>
+            have h2 := ctlInput_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
+          | endExecution name args status dest =>
+            exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
           | _ => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
@@ -355,6 +366,7 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
       · exact HoldingStep.same hst h2 hid hh
       · exact HoldingStep.takes hst h2 hid
           ⟨o, hd, seen, next, g, rest, hmode, hp, hh0, hfr, hwait, hh, hmd, hf'⟩
+    · exact HoldingStep.same hst (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl rfl
 
 /-! ## The labels of the stacks -/
 

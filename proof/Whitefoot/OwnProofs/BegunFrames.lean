@@ -133,6 +133,18 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
   case atomicEnd =>
     obtain ⟨_, eq⟩ := ctlAtomicEnd_strands hc
     exact one eq (.inl (head rfl))
+  case input => exact one (ctlInput_strands hc) (.inl (head rfl))
+  case host =>
+    obtain ⟨_, eq, _⟩ := ctlHost_strands hc
+    exact one eq (.inl (head rfl))
+  case endExecution =>
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+    · cases hc
+      intro y mem
+      rw [Machine.emit_strands] at mem
+      exact .inl mem
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable {Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : Machine P → Prop} {src : StepSource}
@@ -226,7 +238,12 @@ theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
   obtain ⟨_, _, last, _⟩ := recordedAt after _ _ _ get refs
   have before := FrameSteps.unrecorded reach a new
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | host _ =>
+    have quiet := FrameSteps.production_silent step fun _ _ _ _ _ found mode =>
+      (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some found) mode).1
+    have none_ := (quiet (.binding a x)).trans (before x)
+    rw [show lastBind n.trace (.binding a x) = _ from last] at none_
+    cases none_
   | terminate =>
     obtain ⟨_, ended, _⟩ := stepAt_terminate step
     rw [ended] at live
