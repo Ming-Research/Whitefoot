@@ -7,9 +7,13 @@ The new checker's state maps places to values over the IR's analysis phase and k
 - rejected: the owner proposed keeping facts on place names and carrying them at each transfer of a value; the owner rejected it, because 7 of 27 fixed soundness defects were missed invalidations and 4 conflated two things (data: `research/investigations/specification-studies/checker-soundness.md`).
 
 ### decision subscript-only-overlap-reads
-A read differing from a written path only in element or page subscripts keeps its old value where they differ; where they agree it holds the written value, or a new one past a page; a key renews it.
+A read differing from a write only in element or page subscripts keeps its old value where they differ; where they agree it holds the written one, or a new one past a page; another key renews it.
 - rejected: the owner proposed renewing every path a write may overlap, a read at another subscript included; the owner rejected it, because one element write would lose every other element's facts, and the new checker would refuse programs the active one accepts.
 - rejected: an agent proposed asking the derivation at the write whether the subscripts differ, keeping the old value only where it proves so; the owner rejected it, because the table would wait on the derivation, and every subscripted write would need a proof even when no read uses the element.
+
+### decision a-read-beside-a-literal-write-is-the-older-value
+In the draft, a read is one value with the older read where literal positions alone keep a write off it, for a range as for one position; a case only a fact settles is left to the derivation.
+- rejected: an agent proposed settling only single positions so and leaving ranges to proofs; the overseer rejected it for the owner, because the two would follow different rules, and a write of any other byte of its array would make a map key a new one.
 
 ### decision run-reference-length-is-a-reference-value
 A run reference's length is a value of the reference, by its type, which no write of storage renews; a window's and a direct page read's lengths stay storage paths.

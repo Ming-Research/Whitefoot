@@ -99,6 +99,18 @@ def ProofUse.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Proof
 def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (i : LocalInvariant) : LocalInvariant :=
   { i with rel := i.rel.measures σ tyOf, certificate := i.certificate.map (·.map (ProofUse.measures σ tyOf)) }
 
+/-! ## The operation table's queries -/
+
+/-- A setting's domain queries are the operation table's [REL-1, OP-17], where
+`ownTy` gives the operation table's type of a type of the setting: its integer
+types and the types it names are the table's, and a query's value at types and
+values is the table's row's at the same. -/
+structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop where
+  ints : ∀ (bits : Nat) (signed : Bool), ownTy (σ.int bits signed) = some (.int bits signed)
+  named : ∀ {n : String} {T : σ.Ty} {t : Ty}, σ.named n = some T → ownTy T = some t → numTyNamed? n = some t
+  value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
+    ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
+
 /-! ## The condition -/
 
 /-- The parameters and the setting of a symbolic code are read from the
@@ -114,7 +126,10 @@ named constants hold at the start of an execution.
   resolves to an operation [CALL-6, OP-7].
 - `occurrence`, `always`: what `rowReading` says of an act is the table's
   occurrence at the operands' types, or a row that has a result at every value
-  of the operands' types.
+  of the operands' types; and a domain atom over the same operands is the
+  table's query of them (`QueriesRead`).
+- `lengths`: a count up to a value a `u64` has is a value of `u64`, so that a
+  run's length is one wherever an offset or an endpoint is past it [REF-4].
 - `derived`, `functions`, `keys`, `functionKeys`: each declaration is an item
   of a tree its record derives [GRAM-2], each function is a declaration's
   reading, and no two functions and no two bindings of one function have one
@@ -155,12 +170,15 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   occurrence : ∃ ownTy : σ.Ty → Option Ty,
     (∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
       σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
+    QueriesRead σ.toRelSetting ownTy ∧
     ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
       sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ
   always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
     ∀ ws : List Owned, ws.length = args.length →
       (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
       (σ.apply r ws).isSome = true
+  lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+    typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true
   derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
